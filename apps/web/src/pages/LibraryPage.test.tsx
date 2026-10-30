@@ -1,0 +1,297 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { ToastProvider } from '@ravileal/ui';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LibraryPage } from './LibraryPage';
+import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
+
+/**
+ * T7.2 acceptance, end to end through the page and the real client: a mocked `fetch` answers the
+ * four contract routes, the dialog debounces a search, adding closes it and reloads the library,
+ * `409 already_tracked` stays inline, and the monitor switch is optimistic with a rollback.
+ */
+
+const yagateSeries: SeriesDTO = {
+  id: 7,
+  anilistId: 104103,
+  malId: 114417,
+  titleRomaji: 'Yagate Kimi ni Naru',
+  titleEnglish: 'Bloom Into You',
+  titleNative: 'やがて君になる',
+  synonyms: [],
+  format: 'TV',
+  year: 2018,
+  episodesTotal: 13,
+  rootFolder: '/animes',
+  monitored: true,
+  coverImage: null,
+  createdAt: '2026-10-30T03:00:00.000Z',
+};
+
+const yagateMetadata: AnimeMetadataDTO = {
+  anilistId: 104103,
+  malId: 114417,
+  titleRomaji: 'Yagate Kimi ni Naru',
+  titleEnglish: 'Bloom Into You',
+  titleNative: 'やがて君になる',
+  synonyms: [],
+  format: 'TV',
+  year: 2018,
+  episodesTotal: 13,
+  status: 'FINISHED',
+  coverImage: null,
+};
+
+interface FakeResponseInit {
+  status?: number;
+  body?: unknown;
+}
+
+const jsonResponse = ({ status = 200, body }: FakeResponseInit = {}): Response => {
+  const text = body === undefined ? '' : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    text: async () => text,
+  } as unknown as Response;
+};
+
+type ApiHandler = (url: string, init?: RequestInit) => Response | Promise<Response>;
+
+const methodOf = (init?: RequestInit): string => (init?.method ?? 'GET').toUpperCase();
+
+const stubApi = (handler: ApiHandler): ReturnType<typeof vi.fn> => {
+  const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    return Promise.resolve(handler(url, init));
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+};
+
+const renderPage = (): ReturnType<typeof render> =>
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/']}>
+        <LibraryPage />
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+
+const openAddDialog = async (): Promise<HTMLElement> => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Adicionar anime' }));
+  return screen.getByRole('dialog');
+};
+
+const searchFor = (value: string): void => {
+  const input = screen.getByRole('textbox', { name: 'Buscar anime no AniList' });
+  fireEvent.change(input, { target: { value } });
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('LibraryPage', () => {
+  it('renders AniList search results from the mocked api', async () => {
+    const fetchMock = stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [] });
+      }
+      if (url.startsWith('/api/v1/metadata/search')) {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    await openAddDialog();
+    searchFor('yagate');
+
+    expect(
+      await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(screen.getByText('Bloom Into You')).toBeTruthy();
+    expect(screen.getByText('やがて君になる')).toBeTruthy();
+    expect(screen.getByText('TV · 2018 · 13 episódios')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeTruthy();
+
+    const searchCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes('/api/v1/metadata/search'),
+    );
+    expect(searchCall?.[0]).toBe('/api/v1/metadata/search?q=yagate');
+  });
+
+  it('closes the dialog, toasts "Adicionado" and reloads the library after adding', async () => {
+    let library: SeriesDTO[] = [];
+    let listCalls = 0;
+
+    const fetchMock = stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        listCalls += 1;
+        return jsonResponse({ body: library });
+      }
+      if (url === '/api/v1/series' && method === 'POST') {
+        library = [yagateSeries];
+        return jsonResponse({ status: 201, body: yagateSeries });
+      }
+      if (url.startsWith('/api/v1/metadata/search')) {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+    await openAddDialog();
+    searchFor('yagate');
+
+    const row = await screen.findByRole('list', { name: 'Resultados da busca' });
+    fireEvent.click(within(row).getByRole('button', { name: 'Adicionar' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('Adicionado')).toBeTruthy();
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+
+    expect(
+      await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' }),
+    ).toBeTruthy();
+
+    const post = fetchMock.mock.calls.find(
+      ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
+    );
+    expect(post?.[1]?.body).toBe(JSON.stringify({ anilistId: 104103 }));
+  });
+
+  it('shows the inline message on 409 already_tracked and keeps the query and results', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [] });
+      }
+      if (url === '/api/v1/series' && methodOf(init) === 'POST') {
+        return jsonResponse({ status: 409, body: { error: 'already_tracked' } });
+      }
+      if (url.startsWith('/api/v1/metadata/search')) {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    await openAddDialog();
+    searchFor('yagate');
+
+    const row = await screen.findByRole('list', { name: 'Resultados da busca' });
+    fireEvent.click(within(row).getByRole('button', { name: 'Adicionar' }));
+
+    expect(await screen.findByText('Já está na biblioteca')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.queryByText('Adicionado')).toBeNull();
+    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
+    expect(
+      (screen.getByRole('textbox', { name: 'Buscar anime no AniList' }) as HTMLInputElement).value,
+    ).toBe('yagate');
+  });
+
+  it('flips the monitor switch optimistically and rolls back with a toast on failure', async () => {
+    let resolvePatch: (response: Response) => void = () => undefined;
+    const patchResponse = new Promise<Response>((resolve) => {
+      resolvePatch = resolve;
+    });
+
+    const fetchMock = stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url === '/api/v1/series/7' && method === 'PATCH') {
+        return patchResponse;
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+
+    const toggle = await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' })
+          .getAttribute('aria-checked'),
+      ).toBe('false'),
+    );
+
+    const patch = fetchMock.mock.calls.find(
+      ([input, init]) => String(input) === '/api/v1/series/7' && methodOf(init) === 'PATCH',
+    );
+    expect(patch?.[1]?.body).toBe(JSON.stringify({ monitored: false }));
+
+    resolvePatch(
+      jsonResponse({
+        status: 500,
+        body: {
+          statusCode: 500,
+          error: 'Internal Server Error',
+          message: 'falha ao salvar o monitoramento',
+        },
+      }),
+    );
+
+    expect(await screen.findByText('Não foi possível atualizar')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+  });
+
+  it('keeps the query and previous results when the search api fails', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [] });
+      }
+      if (url === '/api/v1/metadata/search?q=yagate') {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      if (url === '/api/v1/metadata/search?q=yagate+kimi') {
+        return jsonResponse({
+          status: 503,
+          body: {
+            statusCode: 503,
+            error: 'Service Unavailable',
+            message: 'AniList indisponível',
+          },
+        });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    await openAddDialog();
+    searchFor('yagate');
+
+    expect(
+      await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 }),
+    ).toBeTruthy();
+
+    searchFor('yagate kimi');
+
+    expect(
+      await screen.findByText('AniList indisponível', undefined, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
+    expect(
+      (screen.getByRole('textbox', { name: 'Buscar anime no AniList' }) as HTMLInputElement).value,
+    ).toBe('yagate kimi');
+  });
+});

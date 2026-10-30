@@ -40,7 +40,14 @@ const stubFetch = (mock: ReturnType<typeof vi.fn>): ReturnType<typeof vi.fn> => 
 
 beforeEach(() => {
   window.history.pushState({}, '', '/');
-  stubFetch(vi.fn().mockResolvedValue(jsonResponse({ body: config })));
+  stubFetch(
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/config') return Promise.resolve(jsonResponse({ body: config }));
+      if (url === '/api/v1/series') return Promise.resolve(jsonResponse({ body: [] }));
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    }),
+  );
 });
 
 afterEach(() => {
@@ -79,20 +86,28 @@ describe('<App /> shell', () => {
   });
 
   it('renders an api failure with a Retry that reloads the data', async () => {
+    let configCalls = 0;
     const fetchMock = stubFetch(
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          jsonResponse({
-            status: 500,
-            body: {
-              statusCode: 500,
-              error: 'Internal Server Error',
-              message: 'banco indisponível',
-            },
-          }),
-        )
-        .mockResolvedValueOnce(jsonResponse({ body: config })),
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/v1/series') return Promise.resolve(jsonResponse({ body: [] }));
+        if (url !== '/config') return Promise.reject(new Error(`unexpected request: ${url}`));
+
+        configCalls += 1;
+        if (configCalls === 1) {
+          return Promise.resolve(
+            jsonResponse({
+              status: 500,
+              body: {
+                statusCode: 500,
+                error: 'Internal Server Error',
+                message: 'banco indisponível',
+              },
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ body: config }));
+      }),
     );
 
     render(<App />);
@@ -104,6 +119,7 @@ describe('<App /> shell', () => {
 
     await waitFor(() => expect(document.body.textContent).toContain('/animes'));
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(configCalls).toBe(2);
+    expect(fetchMock).toHaveBeenCalled();
   });
 });
