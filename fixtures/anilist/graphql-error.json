@@ -1,0 +1,17 @@
+{
+  "data": {
+    "Page": null
+  },
+  "errors": [
+    {
+      "message": "Validation error of type WrongType: argument 'perPage' with value 'StringValue{value='ten'}' is not an Int",
+      "status": 400,
+      "locations": [
+        {
+          "line": 1,
+          "column": 34
+        }
+      ]
+    }
+  ]
+}
