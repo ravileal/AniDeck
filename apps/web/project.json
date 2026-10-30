@@ -1,0 +1,33 @@
+{
+  "name": "web",
+  "projectType": "application",
+  "root": "apps/web",
+  "sourceRoot": "apps/web/src",
+  "tags": ["type:app", "scope:web"],
+  "targets": {
+    "dev": {
+      "command": "vite",
+      "options": { "cwd": "{projectRoot}" }
+    },
+    "build": {
+      "command": "vite build",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "lint": {
+      "command": "eslint src",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "test": {
+      "command": "vitest run",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    }
+  }
+}

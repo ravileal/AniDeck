@@ -1,0 +1,33 @@
+{
+  "name": "api",
+  "projectType": "application",
+  "root": "apps/api",
+  "sourceRoot": "apps/api/src",
+  "tags": ["type:app", "scope:api"],
+  "targets": {
+    "build": {
+      "command": "tsc -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "serve": {
+      "command": "node dist/main.js",
+      "options": { "cwd": "{projectRoot}" }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "lint": {
+      "command": "eslint src",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "test": {
+      "command": "vitest run",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    }
+  }
+}

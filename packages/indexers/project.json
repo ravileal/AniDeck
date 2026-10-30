@@ -1,0 +1,29 @@
+{
+  "name": "indexers",
+  "projectType": "library",
+  "root": "packages/indexers",
+  "sourceRoot": "packages/indexers/src",
+  "tags": ["type:lib", "scope:indexers"],
+  "targets": {
+    "build": {
+      "command": "tsc -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "lint": {
+      "command": "eslint src",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "test": {
+      "command": "vitest run",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    }
+  }
+}

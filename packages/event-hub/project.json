@@ -1,0 +1,29 @@
+{
+  "name": "event-hub",
+  "projectType": "library",
+  "root": "packages/event-hub",
+  "sourceRoot": "packages/event-hub/src",
+  "tags": ["type:lib", "scope:event-hub"],
+  "targets": {
+    "build": {
+      "command": "tsc -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "lint": {
+      "command": "eslint src",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "test": {
+      "command": "vitest run",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    }
+  }
+}

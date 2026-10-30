@@ -1,0 +1,29 @@
+{
+  "name": "domain",
+  "projectType": "library",
+  "root": "packages/domain",
+  "sourceRoot": "packages/domain/src",
+  "tags": ["type:lib", "scope:domain"],
+  "targets": {
+    "build": {
+      "command": "tsc -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p tsconfig.json",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "lint": {
+      "command": "eslint src",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "test": {
+      "command": "vitest run",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    }
+  }
+}
