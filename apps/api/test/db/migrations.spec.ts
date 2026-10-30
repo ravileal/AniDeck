@@ -4,6 +4,7 @@ import { createTempDatabase, indexNames, tableNames } from './helpers.js';
 import type { TempDatabase } from './helpers.js';
 
 const PLAN_TABLES = [
+  'blocklist',
   'episode_files',
   'episodes',
   'queue_item_transitions',
@@ -27,10 +28,14 @@ describe('migrations', () => {
     expect(await tableNames(temp.context)).toEqual([]);
   });
 
-  it('migrates up from empty and creates the six plan tables', async () => {
+  it('migrates up from empty and creates the plan tables', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toEqual(['20261030000001_init', '20261030000002_indexes']);
+    expect(result.migrations).toEqual([
+      '20261030000001_init',
+      '20261030000002_indexes',
+      '20261030000003_blocklist',
+    ]);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -56,7 +61,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(2);
+    expect(result.migrations).toHaveLength(3);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -73,7 +78,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(2);
+    expect(result.migrations).toHaveLength(3);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);

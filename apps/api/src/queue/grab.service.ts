@@ -1,11 +1,25 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
 import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
 import type {
   AppTopic,
   EventPublisherPort,
   PublishResult,
 } from '@ravileal/anime-tracker-event-hub';
-import { QUEUE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import {
+  DATABASE_CONTEXT,
+  QUEUE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  SERIES_REPOSITORY,
+} from '../db/nest.providers.js';
+import type { DatabaseContext } from '../db/index.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { ParsedReleaseData, QueueItem, QueueState, Release } from '../db/types.js';
 import type { CreateGrabDto } from './dto/grab.dto.js';
@@ -70,6 +84,7 @@ export class GrabService {
     @Inject(SERIES_REPOSITORY) private readonly series: SeriesRepository,
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
+    @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
   ) {}
 
   async grab(input: CreateGrabDto): Promise<GrabOutcome> {
@@ -79,6 +94,8 @@ export class GrabService {
 
     const release = await this.releases.findById(releaseId);
     if (release === null) throw new NotFoundException({ error: 'release_not_found' });
+
+    await this.rejectBlocked(release);
 
     const existing = await this.queue.findActiveByRelease(releaseId);
     if (existing !== null) return this.outcome(existing, false);
@@ -128,6 +145,27 @@ export class GrabService {
     );
 
     return this.outcome(item, true);
+  }
+
+  /**
+   * A refused infohash never reaches the download client again: T6.2 records non-transient import
+   * failures in `blocklist`, and `POST /api/v1/queue` answers 409 `release_blocked` with the
+   * stored reason instead of creating a queue row that can only fail the same way.
+   */
+  private async rejectBlocked(release: Release): Promise<void> {
+    if (release.infoHash === null) return;
+
+    const blocked = await this.database
+      .knex('blocklist')
+      .where('info_hash', normaliseInfoHash(release.infoHash))
+      .first();
+
+    if (blocked === undefined) return;
+    const reason = typeof blocked.reason === 'string' ? blocked.reason : 'import_failed';
+    throw new ConflictException({
+      error: 'release_blocked',
+      message: `release_blocked: ${reason}`,
+    });
   }
 
   private queuedPayload(

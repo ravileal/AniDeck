@@ -183,7 +183,15 @@ export class QueueService {
     const downloadId = typeof payload.download_id === 'string' ? payload.download_id.trim() : '';
     if (downloadId !== '') return this.queue.findById(downloadId);
 
-    const hash = typeof payload.hash === 'string' ? normaliseInfoHash(payload.hash) : '';
+    // The contracts example says `hash`; the transmission producer field map (`events.json`) emits
+    // `info_hash`. Accept both so the same subscriber works against either producer shape.
+    const reported =
+      typeof payload.hash === 'string'
+        ? payload.hash
+        : typeof payload.info_hash === 'string'
+          ? payload.info_hash
+          : '';
+    const hash = normaliseInfoHash(reported);
     if (hash === '') return null;
 
     const items = await this.queue.list();

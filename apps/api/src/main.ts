@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { rawBodyOptions } from '@ravileal/anime-tracker-event-hub';
 import { AppModule } from './app.module.js';
 import { createValidationPipe } from './common/validation.js';
 import { APP_CONFIG } from './config/config.module.js';
@@ -20,7 +21,9 @@ import { resolveWebDist } from './static.js';
  * `app.useStaticAssets`).
  */
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // `rawBody` keeps the exact bytes the hub signed: without it every HMAC-verified delivery would
+  // re-serialize the parsed JSON and fail with 401 (T4.3 base, wired here for the T6.2 sandbox).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, rawBodyOptions);
   const config = app.get<AppConfig>(APP_CONFIG);
   const logger = new Logger('Bootstrap');
 

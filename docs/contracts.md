@@ -132,5 +132,8 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 - `IMPORT_MODE=copy` by default (NTFS target has no hardlinks); `hardlink` falls back to copy across
   devices; `auto` picks hardlink only when `st_dev` matches.
 - Success sets `episode_files`, `episodes.has_file=1`, queue state `imported`, publishes `media.imported`.
-- Failure sets queue state `failed`, `last_error`, and writes a blocklist row so the same
-  `info_hash` is not grabbed again.
+- Failure sets queue state `failed`, `last_error`, and writes a `blocklist` row (`info_hash` unique,
+  `series_id`, `release_id`, `reason`, `created_at`) so the same infohash is not grabbed again.
+  `download_dir_missing` is transient and never blocklisted; `target_exists` / `no_video_files` are.
+- `POST /api/v1/queue` for a blocklisted `info_hash` answers `409 {"error":"release_blocked"}`, with
+  the stored `reason` in the message, and creates no queue row.

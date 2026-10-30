@@ -1,0 +1,302 @@
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { signPayload } from '@ravileal/event-hub';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ImporterTestApp } from './helpers.js';
+import { sha256File } from '../../src/importer/files.service.js';
+import {
+  createImporterTestApp,
+  expectedTargetPath,
+  INFO_HASH,
+  RELEASE_TITLE,
+  seedImport,
+  writeDownload,
+} from './helpers.js';
+
+/**
+ * T6.2 acceptance: the real `download.completed` subscriber (HMAC base + queue state machine) with
+ * the real `ImporterService`, a real SQLite database and real temporary download/library trees.
+ *
+ * Every assertion is a contract from docs/contracts.md §Import contract: files land under the flat
+ * romaji path, `episode_files` / `episodes.has_file` follow, `media.imported` is published once,
+ * a repeat delivery is a no-op, a missing directory stays retryable while `target_exists` blocks
+ * the infohash, and a bad HMAC is a 401 that imports nothing.
+ */
+
+const openApps: ImporterTestApp[] = [];
+
+afterEach(async () => {
+  await Promise.all(openApps.splice(0).map((app) => app.close()));
+});
+
+const boot = async (options: Parameters<typeof createImporterTestApp>[0] = {}) => {
+  const app = await createImporterTestApp(options);
+  openApps.push(app);
+  return app;
+};
+
+const completion = (downloadId: string, dir: string, overrides: Record<string, unknown> = {}) => ({
+  event: 'torrent-done',
+  // The real hub route maps transmission's `/hash` to `info_hash` (events.json); `hash` is the
+  // contracts example and must keep working too, so this suite covers the hub shape.
+  info_hash: INFO_HASH.toUpperCase(),
+  name: RELEASE_TITLE,
+  dir,
+  download_id: downloadId,
+  ...overrides,
+});
+
+interface PostOptions {
+  raw?: string;
+  signature?: string;
+  eventId?: string;
+}
+
+const postCompletion = (
+  app: ImporterTestApp,
+  body: Record<string, unknown>,
+  options: PostOptions = {},
+) => {
+  const raw = options.raw ?? JSON.stringify(body);
+  const builder = request(app.app.getHttpServer())
+    .post('/api/v1/events/download.completed')
+    .set('X-Event-Hub-Event', options.eventId ?? '9001')
+    .type('json');
+  if (options.signature !== undefined) builder.set('X-Event-Hub-Signature', options.signature);
+  return builder.send(raw);
+};
+
+const listFiles = async (directory: string): Promise<string[]> => {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const fullPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...(await listFiles(fullPath)));
+    else files.push(fullPath);
+  }
+  return files.sort();
+};
+
+const blockedRows = (app: ImporterTestApp) => app.db.knex('blocklist').select('*');
+
+describe('POST /api/v1/events/download.completed — real importer', () => {
+  it('imports a finished torrent, writes episode_files/has_file and publishes media.imported once', async () => {
+    const app = await boot();
+    const { series, release, item } = await seedImport(app.db);
+    const download = await writeDownload(app.downloads, RELEASE_TITLE, 'episode payload one');
+
+    // Transmission reports its parent download dir (`TR_TORRENT_DIR`); the named child is the
+    // torrent folder and must win over every other finished download under `anime/`.
+    const response = await postCompletion(
+      app,
+      completion(item.id, path.join(app.downloads, 'anime')),
+    ).expect(200);
+
+    expect(response.body).toEqual({ ok: true, imported: true });
+
+    const targetPath = expectedTargetPath(app.library, series);
+    expect(existsSync(targetPath)).toBe(true);
+    const [sourceBytes, targetBytes] = await Promise.all([
+      readFile(download.file),
+      readFile(targetPath),
+    ]);
+    expect(targetBytes.equals(sourceBytes)).toBe(true);
+
+    const [episode] = await app.db.episodes.listBySeries(series.id, { season: 1 });
+    expect(episode).toMatchObject({ number: 1, hasFile: true });
+    expect(episode?.file).toMatchObject({
+      episodeId: episode?.id,
+      path: targetPath,
+      size: sourceBytes.length,
+      quality: '1080p',
+      releaseGroup: 'SubsPlease',
+    });
+
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'imported',
+      lastError: null,
+    });
+    const transitions = await app.db.queue.listTransitions(item.id);
+    expect(transitions.slice(-2)).toEqual([
+      { from: 'downloading', to: 'importing', eventId: null, at: expect.any(String) },
+      { from: 'importing', to: 'imported', eventId: null, at: expect.any(String) },
+    ]);
+
+    expect(app.publisher.topics()).toEqual(['media.imported']);
+    expect(app.publisher.calls[0]?.options).toEqual({ idempotencyKey: `import:${item.id}` });
+    expect(app.publisher.calls[0]?.payload).toEqual({
+      event: 'Download',
+      title: series.titleRomaji,
+      series_id: series.id,
+      season: 1,
+      episodes: [1],
+      path: targetPath,
+      download_id: item.id,
+    });
+    expect(release.infoHash).toBe(INFO_HASH);
+
+    const onDisk = await listFiles(app.library);
+    console.log(`find ${app.library} -type f`);
+    for (const file of onDisk) console.log(file);
+    console.log(`sha256 target ${await sha256File(targetPath)}  ${targetPath}`);
+  });
+
+  it('imports one single-file torrent without sweeping sibling downloads from the parent dir', async () => {
+    const app = await boot();
+    const { series, item } = await seedImport(app.db);
+    const parent = path.join(app.downloads, 'anime');
+    await mkdir(parent, { recursive: true });
+    const sourceName = `${RELEASE_TITLE}.mkv`;
+    const sourcePath = path.join(parent, sourceName);
+    await writeFile(sourcePath, 'single file payload');
+    await mkdir(path.join(parent, 'another finished torrent'), { recursive: true });
+    await writeFile(path.join(parent, 'another finished torrent', 'sibling - 02.mkv'), 'other');
+
+    const body = completion(item.id, parent, { name: sourceName });
+    const response = await postCompletion(app, body).expect(200);
+
+    expect(response.body).toEqual({ ok: true, imported: true });
+    const targetPath = expectedTargetPath(app.library, series);
+    expect(await listFiles(app.library)).toEqual([targetPath]);
+    expect(await readFile(targetPath, 'utf8')).toBe('single file payload');
+  });
+
+  it('treats a repeated delivery as a no-op: 200 already_imported, same file, one media.imported', async () => {
+    const app = await boot();
+    const { series, item } = await seedImport(app.db);
+    const download = await writeDownload(app.downloads, 'Yagate Kimi ni Naru - 01', 'same bytes');
+
+    await postCompletion(app, completion(item.id, download.directory)).expect(200);
+    const targetPath = expectedTargetPath(app.library, series);
+    const before = await readFile(targetPath);
+
+    const second = await postCompletion(app, completion(item.id, download.directory)).expect(200);
+
+    expect(second.body).toEqual({ ok: true, imported: true, reason: 'already_imported' });
+    expect(app.publisher.topics()).toEqual(['media.imported']);
+    expect(await listFiles(app.library)).toEqual([targetPath]);
+    expect((await readFile(targetPath)).equals(before)).toBe(true);
+
+    const transitions = await app.db.queue.listTransitions(item.id);
+    expect(transitions.filter((row) => row.to === 'imported')).toHaveLength(1);
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({ state: 'imported' });
+  });
+
+  it('keeps download_dir_missing retryable: no blocklist row, a later delivery imports', async () => {
+    const app = await boot();
+    const { series, item } = await seedImport(app.db);
+
+    const missing = await postCompletion(
+      app,
+      completion(item.id, path.join(app.downloads, 'nope')),
+    ).expect(200);
+
+    expect(missing.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'download_dir_missing',
+    });
+    expect(await blockedRows(app)).toEqual([]);
+
+    const download = await writeDownload(app.downloads, 'Yagate Kimi ni Naru - 01', 'late file');
+    await request(app.app.getHttpServer()).post(`/api/v1/queue/${item.id}/retry`).expect(202);
+    // The retry only republishes download.queued; simulate the client starting and finishing.
+    await app.db.queue.transition(item.id, 'published', { lastError: null });
+    await app.db.queue.transition(item.id, 'downloading', { lastError: null });
+
+    const retried = await postCompletion(app, completion(item.id, download.directory)).expect(200);
+
+    expect(retried.body).toEqual({ ok: true, imported: true });
+    expect(existsSync(expectedTargetPath(app.library, series))).toBe(true);
+    expect(await blockedRows(app)).toEqual([]);
+  });
+
+  it('blocks the infohash on target_exists and the grab endpoint then answers 409 release_blocked', async () => {
+    const app = await boot();
+    const { series, release, item } = await seedImport(app.db);
+    const download = await writeDownload(
+      app.downloads,
+      'Yagate Kimi ni Naru - 01',
+      'incoming bytes',
+    );
+
+    const targetPath = expectedTargetPath(app.library, series);
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    await writeFile(targetPath, 'different bytes already in the library');
+
+    const response = await postCompletion(app, completion(item.id, download.directory)).expect(200);
+
+    expect(response.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'target_exists',
+    });
+    expect(await readFile(targetPath, 'utf8')).toBe('different bytes already in the library');
+
+    const rows = (await blockedRows(app)) as {
+      info_hash: string;
+      series_id: number;
+      release_id: number | null;
+      reason: string;
+      created_at: string;
+    }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      info_hash: INFO_HASH,
+      series_id: series.id,
+      release_id: release.id,
+      reason: 'target_exists',
+      created_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
+
+    const grab = await request(app.app.getHttpServer())
+      .post('/api/v1/queue')
+      .send({ releaseId: release.id })
+      .expect(409);
+
+    expect(grab.body.error).toBe('release_blocked');
+    expect(grab.body.message).toContain('target_exists');
+    expect((await app.db.queue.list()).filter((row) => row.releaseId === release.id)).toHaveLength(
+      1,
+    );
+  });
+
+  it('blocks no_video_files: an empty torrent directory never becomes a library entry', async () => {
+    const app = await boot();
+    const { item } = await seedImport(app.db);
+    const directory = path.join(app.downloads, 'anime', 'Yagate Kimi ni Naru - 01');
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, 'readme.txt'), 'no episode here');
+
+    await postCompletion(app, completion(item.id, directory)).expect(200);
+
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'no_video_files',
+    });
+    expect(await blockedRows(app)).toEqual([
+      expect.objectContaining({ info_hash: INFO_HASH, reason: 'no_video_files' }),
+    ]);
+  });
+
+  it('rejects a bad HMAC with 401 and imports nothing', async () => {
+    const app = await boot({ env: { HUB_SUBSCRIBER_SECRET: 'sandbox-secret' } });
+    const { series, item } = await seedImport(app.db);
+    const download = await writeDownload(app.downloads, 'Yagate Kimi ni Naru - 01', 'secret bytes');
+    const body = completion(item.id, download.directory);
+
+    const response = await postCompletion(app, body, {
+      raw: JSON.stringify(body),
+      signature: signPayload('sandbox-secret', 'a different body'),
+    }).expect(401);
+
+    expect(response.body).toMatchObject({ statusCode: 401 });
+    expect(app.publisher.calls).toHaveLength(0);
+    expect(existsSync(expectedTargetPath(app.library, series))).toBe(false);
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'downloading',
+    });
+  });
+});

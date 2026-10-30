@@ -51,10 +51,13 @@ Producers:
 - `transmission` — plan §5 verbatim: selector `/event`, route `torrent-done →
   download.completed`, fields `event`, `info_hash`, `name`, `dir`, `download_id`.
 
-Subscribers: one, `transmission-add` on `download.queued` — `kind: command`,
+Subscribers: two. `transmission-add` on `download.queued` — `kind: command`,
 `command: /scripts/transmission-add.sh`, `timeout_ms: 120000`. It is delivered by the
 hub's disposable executor container, exactly like prod's `prioritize-episodes`; the
-script itself is built by media-stack T5.1, not here.
+script itself is built by media-stack T5.1, not here. `anime-tracker-api` on
+`download.completed` — `kind: webhook` to
+`http://api:8481/api/v1/events/download.completed`, with the sandbox-only secret
+`sandbox-secret` (the hub does not interpolate env; prod uses its own secret via `.env`).
 
 Deliberate difference from prod: prod's Sonarr-coupled command subscribers
 (`prioritize-episodes`, `progressive-import`, `license-br`) are **not** copied into the

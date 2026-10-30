@@ -78,7 +78,7 @@ anime-sandbox-hub            Up 33 seconds (healthy)   127.0.0.1:8495->8095/tcp
 == hub http://127.0.0.1:8495 ==
 health: {"ok":true,"version":"1.3.1"}
 topics: 10
-  - download.completed: -
+  - download.completed: anime-tracker-api (webhook)
   - download.queued: transmission-add (command)
   - episode.grabbed: -
   - file.removed: -
@@ -109,7 +109,7 @@ curl -s http://127.0.0.1:8495/topics | python3 -c 'import json,sys; print(len(js
 # 10
 
 curl -s http://127.0.0.1:8495/metrics
-# {"attempts_total":0,"deliveries":{},"events_total":3,"proxied":{},"proxied_total":0,"subscribers":1,"topics":10}
+# {"attempts_total":0,"deliveries":{},"events_total":3,"proxied":{},"proxied_total":0,"subscribers":2,"topics":10}
 # (events_total grows with every ingested event; on a fresh DB it is 0)
 ```
 
@@ -265,6 +265,12 @@ extend the payload with a `download_id` once the queue knows it.
 exist, `http=000`/`curl-error` would mean the hub was unreachable — both are logged
 verbatim in the transmission log instead of being swallowed.
 
+Since T6.2 the hub also delivers `download.completed` to the api webhook
+(`infra/sandbox/events.json`). The sandbox uses the literal secret `sandbox-secret`
+because event-hub 1.3.1 does not interpolate environment variables; `infra/sandbox/.env`
+sets the same value. **Prod uses its own secret through `.env`** — never reuse the
+sandbox literal there.
+
 Cleanup of the fixtures (only if you do not want to keep them; this keeps the hub
 events, it only drops the torrents and their data):
 
@@ -361,7 +367,7 @@ docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -si
 | Item | Value |
 |---|---|
 | compose file | `infra/sandbox/docker-compose.yml` (project `anime-sandbox`, network `anime-sandbox-net`) |
-| topology | `infra/sandbox/events.json` (10 topics, 2 producers, 1 subscriber) |
+| topology | `infra/sandbox/events.json` (10 topics, 2 producers, 2 subscribers) |
 | transmission template | `infra/sandbox/transmission/settings.template.json` → `data/transmission/settings.json` |
 | done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (`:ro`) |
 | hub DB | `infra/sandbox/data/hub/event-hub.db` |
