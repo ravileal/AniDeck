@@ -21,7 +21,6 @@ import { StaticIngressMiddleware } from './static.js';
 @Module({
   imports: [AppConfigModule, DatabaseModule],
   controllers: [HealthController, ConfigController],
-  providers: [StaticIngressMiddleware],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
