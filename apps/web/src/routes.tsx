@@ -1,33 +1,17 @@
 import type { ReactElement } from 'react';
-import { Link, Route, Routes, useParams } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import { EmptyState } from '@ravileal/ui';
 import { LibraryPage } from './pages/LibraryPage';
+import { QueuePage } from './pages/QueuePage';
+import { SeriesPage } from './pages/SeriesPage';
 
 /**
- * Route table of the shell. T7.1 owns the router and the 404; the library (T7.2) and the
- * series/queue screens (T7.3) replace the placeholders below without touching this file's shape.
+ * Route table of the shell. T7.1 owns the router and the 404; the library (T7.2), series detail
+ * and queue (T7.3) are the real screens mounted below.
  *
  * Keeping the 404 *inside* the shell means the header, nav and config badge stay visible and the
  * user can always get back — no dead end on a stale bookmark.
  */
-
-/** `/series/:id` — series detail (T7.3). */
-export function SeriesPage(): ReactElement {
-  const { id } = useParams<{ id: string }>();
-  return (
-    <EmptyState
-      title={`Série #${id ?? '?'}`}
-      description="Detalhes, episódios e lançamentos chegam na próxima etapa."
-    />
-  );
-}
-
-/** `/queue` — download queue (T7.3). */
-export function QueuePage(): ReactElement {
-  return (
-    <EmptyState title="Fila vazia" description="Downloads em andamento e falhas aparecem aqui." />
-  );
-}
 
 /** Catch-all — stays inside the shell. */
 export function NotFoundPage(): ReactElement {

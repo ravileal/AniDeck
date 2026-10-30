@@ -1,0 +1,424 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactElement } from 'react';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  ConfirmModal,
+  DataTable,
+  Dropdown,
+  EmptyState,
+  Section,
+  Skeleton,
+  Switch,
+  useToast,
+} from '@ravileal/ui';
+import type { DataTableColumn, DropdownOption } from '@ravileal/ui';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { api, toApiError } from '../api/client';
+import { fetchReleases } from '../api/releases';
+import { titleInitials, titleMetaLabel } from '../api/series';
+import type { EpisodeDTO, SeriesDetailDTO } from '../api/types';
+import { useApi } from '../state/useApi';
+import { ReleaseTable } from './components/ReleaseTable';
+
+/**
+ * `/series/:id` — series detail, episode list and live release search (task T7.3).
+ *
+ * The page owns three independent pieces of state: the series (with an optimistic monitor toggle),
+ * the season/episode selection, and the delete confirmation. Releases live in `ReleaseSection`,
+ * which mounts only when a selection exists, so the `useApi` hook never has to invent a request.
+ *
+ * The release list is fetched automatically for the first episode on mount — that is the screen's
+ * purpose — and again on every selector change (`GET …/releases?season&episode`).
+ */
+
+export interface ReleaseSectionProps {
+  seriesId: number;
+  season: number;
+  episode: number;
+}
+
+/** Releases for one selection; remounted by `key` on change, so old data never flashes. */
+export function ReleaseSection({ seriesId, season, episode }: ReleaseSectionProps): ReactElement {
+  const { data, error, loading, reload } = useApi(
+    (signal) => fetchReleases(seriesId, { season, episode }, { signal }),
+    [seriesId, season, episode],
+  );
+
+  return (
+    <Section
+      title="Lançamentos"
+      subtitle={`T${season} · E${episode}`}
+      actions={
+        <Button size="sm" variant="secondary" onClick={reload}>
+          Atualizar
+        </Button>
+      }
+    >
+      {error !== null ? (
+        <Alert
+          tone="danger"
+          title="Não foi possível buscar lançamentos"
+          action={
+            <Button size="sm" variant="secondary" onClick={reload}>
+              Tentar novamente
+            </Button>
+          }
+        >
+          {error.message}
+        </Alert>
+      ) : null}
+
+      {loading && data === null ? (
+        <div role="status" aria-label="Buscando lançamentos">
+          <Skeleton width="100%" height={160} />
+        </div>
+      ) : data !== null && data.length > 0 ? (
+        <ReleaseTable releases={data} />
+      ) : data !== null && !loading ? (
+        <EmptyState
+          title="Nenhum lançamento encontrado"
+          description="Os indexadores habilitados não retornaram resultados para este episódio."
+        />
+      ) : null}
+    </Section>
+  );
+}
+
+const episodeColumns: DataTableColumn<EpisodeDTO>[] = [
+  {
+    key: 'number',
+    header: 'Episódio',
+    width: 110,
+    render: (episode) => `E${String(episode.number).padStart(2, '0')}`,
+  },
+  {
+    key: 'title',
+    header: 'Título',
+    render: (episode) => episode.title ?? `Episódio ${episode.number}`,
+  },
+  {
+    key: 'hasFile',
+    header: 'Arquivo',
+    align: 'center',
+    render: (episode) => (
+      <Badge tone={episode.hasFile ? 'success' : 'neutral'} variant="soft">
+        {episode.hasFile ? 'Com arquivo' : 'Sem arquivo'}
+      </Badge>
+    ),
+  },
+];
+
+const headerStyle = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 16,
+  alignItems: 'flex-start',
+} as const;
+
+const coverStyle = {
+  width: 96,
+  height: 136,
+  borderRadius: 8,
+  objectFit: 'cover',
+  flexShrink: 0,
+  background: 'var(--ui-surface-2)',
+} as const;
+
+const coverFallbackStyle = {
+  ...coverStyle,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  color: 'var(--muted)',
+  fontSize: 24,
+  fontWeight: 700,
+} as const;
+
+export function SeriesPage(): ReactElement {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const params = useParams<{ id: string }>();
+  const seriesId = Number(params.id ?? '');
+  const validId = Number.isInteger(seriesId) && seriesId > 0;
+
+  const { data, error, loading, reload } = useApi<SeriesDetailDTO | null>(
+    (signal) => (validId ? api.getSeries(seriesId, { signal }) : Promise.resolve(null)),
+    [seriesId, validId],
+  );
+
+  const [series, setSeries] = useState<SeriesDetailDTO | null>(null);
+  const [season, setSeason] = useState<number | null>(null);
+  const [episode, setEpisode] = useState<number | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (data !== null) setSeries(data);
+  }, [data]);
+
+  const seasons = useMemo(() => {
+    if (series === null) return [] as number[];
+    return [...new Set(series.episodes.map((item) => item.season))].sort(
+      (left, right) => left - right,
+    );
+  }, [series]);
+
+  const seasonEpisodes = useMemo(() => {
+    if (series === null || season === null) return [] as EpisodeDTO[];
+    return series.episodes
+      .filter((item) => item.season === season)
+      .sort((left, right) => left.number - right.number);
+  }, [series, season]);
+
+  // First render with a loaded series: select the first season and its first episode. Later, if
+  // the current episode does not exist in the selected season, snap to that season's first one.
+  useEffect(() => {
+    if (series === null) return;
+    if (season === null) {
+      const firstSeason = seasons[0];
+      if (firstSeason === undefined) return;
+      setSeason(firstSeason);
+      const firstEpisode = series.episodes
+        .filter((item) => item.season === firstSeason)
+        .sort((left, right) => left.number - right.number)[0];
+      setEpisode(firstEpisode?.number ?? null);
+      return;
+    }
+    if (episode === null || !seasonEpisodes.some((item) => item.number === episode)) {
+      const firstEpisode = seasonEpisodes[0];
+      if (firstEpisode !== undefined) setEpisode(firstEpisode.number);
+    }
+  }, [series, seasons, season, episode, seasonEpisodes]);
+
+  const handleSeasonChange = useCallback(
+    (value: string): void => {
+      const nextSeason = Number(value);
+      setSeason(nextSeason);
+      const firstEpisode = series?.episodes
+        .filter((item) => item.season === nextSeason)
+        .sort((left, right) => left.number - right.number)[0];
+      setEpisode(firstEpisode?.number ?? null);
+    },
+    [series],
+  );
+
+  const handleToggleMonitored = useCallback(
+    (monitored: boolean): void => {
+      if (series === null) return;
+      const previous = series.monitored;
+      setSeries({ ...series, monitored });
+
+      void api.updateSeries(series.id, { monitored }).then(
+        (updated) => {
+          setSeries((current) => (current === null ? current : { ...current, ...updated }));
+        },
+        (reason: unknown) => {
+          setSeries((current) =>
+            current === null ? current : { ...current, monitored: previous },
+          );
+          toast.showToast({
+            title: 'Não foi possível atualizar',
+            description: toApiError(reason).message,
+            tone: 'danger',
+          });
+        },
+      );
+    },
+    [series, toast],
+  );
+
+  const handleDelete = useCallback((): void => {
+    setDeleting(true);
+    // `deleteFiles=false` is the contract default the spec asks for: removing the tracked series
+    // must never silently unlink the user's files.
+    void api.deleteSeries(seriesId, { deleteFiles: false }).then(
+      () => {
+        setDeleting(false);
+        setDeleteOpen(false);
+        toast.showToast({
+          title: 'Série removida',
+          description: series?.titleRomaji,
+          tone: 'success',
+        });
+        navigate('/');
+      },
+      (reason: unknown) => {
+        setDeleting(false);
+        setDeleteOpen(false);
+        toast.showToast({
+          title: 'Não foi possível excluir',
+          description: toApiError(reason).message,
+          tone: 'danger',
+        });
+      },
+    );
+  }, [navigate, series, seriesId, toast]);
+
+  if (!validId) {
+    return (
+      <EmptyState
+        title="Série não encontrada"
+        description="O identificador na URL não é válido."
+        action={
+          <Link className="app-link" to="/">
+            Voltar para a biblioteca
+          </Link>
+        }
+      />
+    );
+  }
+
+  if (loading && series === null && error === null) {
+    return (
+      <div role="status" aria-label="Carregando série" style={{ display: 'grid', gap: 12 }}>
+        <Skeleton width="60%" height={28} />
+        <Skeleton width="100%" height={140} />
+        <Skeleton width="100%" height={240} />
+      </div>
+    );
+  }
+
+  if (error !== null && series === null) {
+    return (
+      <Alert
+        tone="danger"
+        title="Não foi possível carregar a série"
+        action={
+          <Button variant="secondary" size="sm" onClick={reload}>
+            Tentar novamente
+          </Button>
+        }
+      >
+        {error.message}
+      </Alert>
+    );
+  }
+
+  if (series === null) {
+    return (
+      <EmptyState
+        title="Série não encontrada"
+        description="Ela pode ter sido removida da biblioteca."
+        action={
+          <Link className="app-link" to="/">
+            Voltar para a biblioteca
+          </Link>
+        }
+      />
+    );
+  }
+
+  const seasonOptions: DropdownOption[] = seasons.map((item) => ({
+    value: String(item),
+    label: `Temporada ${item}`,
+  }));
+  const episodeOptions: DropdownOption[] = seasonEpisodes.map((item) => ({
+    value: String(item.number),
+    label: `Episódio ${item.number}`,
+  }));
+  const synonyms = series.synonyms.filter((synonym) => synonym.trim() !== '');
+
+  return (
+    <section className="series-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <Card padding="md">
+        <div style={headerStyle}>
+          {series.coverImage !== null ? (
+            <img src={series.coverImage} alt="" style={coverStyle} />
+          ) : (
+            <div style={coverFallbackStyle} aria-hidden="true">
+              {titleInitials(series.titleRomaji)}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 240 }}>
+            <Link className="app-link" to="/">
+              ← Voltar para a biblioteca
+            </Link>
+            <h2 style={{ margin: 0, fontSize: 24 }}>{series.titleRomaji}</h2>
+            {synonyms.length > 0 ? (
+              <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
+                Também conhecido como: {synonyms.join(' · ')}
+              </p>
+            ) : null}
+            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
+              {titleMetaLabel(series)}
+            </p>
+            <div style={{ paddingTop: 4 }}>
+              <Switch
+                size="sm"
+                checked={series.monitored}
+                onChange={handleToggleMonitored}
+                label="Monitorado"
+                ariaLabel={`Monitorar ${series.titleRomaji}`}
+              />
+            </div>
+          </div>
+
+          <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+            Excluir série
+          </Button>
+        </div>
+      </Card>
+
+      <Section title="Episódios" subtitle={`${series.episodes.length} episódios`}>
+        {series.episodes.length === 0 ? (
+          <EmptyState
+            title="Nenhum episódio cadastrado"
+            description="O AniList não informou a contagem de episódios para esta série."
+          />
+        ) : (
+          <DataTable
+            ariaLabel="Episódios"
+            columns={episodeColumns}
+            rows={series.episodes}
+            rowKey={(item) => String(item.id)}
+          />
+        )}
+      </Section>
+
+      {season !== null && episode !== null ? (
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ color: 'var(--muted)', fontSize: 13 }}>Temporada</span>
+            <Dropdown
+              ariaLabel="Temporada"
+              value={String(season)}
+              options={seasonOptions}
+              onChange={handleSeasonChange}
+              size="md"
+            />
+            <span style={{ color: 'var(--muted)', fontSize: 13 }}>Episódio</span>
+            <Dropdown
+              ariaLabel="Episódio"
+              value={String(episode)}
+              options={episodeOptions}
+              onChange={(value) => setEpisode(Number(value))}
+              size="md"
+            />
+          </div>
+
+          <ReleaseSection
+            key={`${series.id}:${season}:${episode}`}
+            seriesId={series.id}
+            season={season}
+            episode={episode}
+          />
+        </>
+      ) : null}
+
+      <ConfirmModal
+        open={deleteOpen}
+        danger
+        title="Excluir série"
+        message={`Remover "${series.titleRomaji}" da biblioteca? Os arquivos em disco serão mantidos.`}
+        confirmLabel={deleting ? 'Excluindo' : 'Excluir'}
+        cancelLabel="Cancelar"
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={handleDelete}
+      />
+    </section>
+  );
+}
