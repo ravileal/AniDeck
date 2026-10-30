@@ -15,7 +15,7 @@
       "options": { "cwd": "{projectRoot}" }
     },
     "typecheck": {
-      "command": "tsc --noEmit -p tsconfig.json",
+      "command": "tsc --noEmit -p tsconfig.json --rootDir ../..",
       "options": { "cwd": "{projectRoot}" },
       "cache": true
     },

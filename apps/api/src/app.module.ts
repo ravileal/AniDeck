@@ -1,5 +1,6 @@
 import { Module, RequestMethod } from '@nestjs/common';
 import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { EventHubModule } from '@ravileal/anime-tracker-event-hub';
 import { ConfigController } from './config/config.controller.js';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
@@ -19,7 +20,7 @@ import { StaticIngressMiddleware } from './static.js';
  * `main.ts`, because Nest's own not-found handler is the last thing on the Express stack.
  */
 @Module({
-  imports: [AppConfigModule, DatabaseModule],
+  imports: [AppConfigModule, DatabaseModule, EventHubModule.forRoot({})],
   controllers: [HealthController, ConfigController],
 })
 export class AppModule implements NestModule {
