@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import type { FetchLike, HttpResponseLike } from '../src/http.js';
+import type { RawRelease } from '../src/port.js';
 
 const FIXTURE_DIR = fileURLToPath(new URL('../../../fixtures/rss/', import.meta.url));
 
@@ -46,4 +47,23 @@ export function fakeFetch(routes: { match: string; body?: string; status?: numbe
 /** Always answers the same body, regardless of the URL (used for merge/dedupe tests). */
 export function fixedFetch(body: string): FakeFetch {
   return fakeFetch([{ match: '', body }]);
+}
+
+/** Minimal `RawRelease` for parser/scorer tests; only the fields a test cares about need naming. */
+export function makeRawRelease(overrides: Partial<RawRelease> & { title: string }): RawRelease {
+  return {
+    indexer: 'nyaa',
+    guid: `guid:${overrides.title}`,
+    link: 'https://nyaa.si/download/1.torrent',
+    torrentUrl: null,
+    infoHash: null,
+    size: 0,
+    seeders: null,
+    leechers: null,
+    category: null,
+    trusted: false,
+    publishedAt: null,
+    raw: {},
+    ...overrides,
+  };
 }

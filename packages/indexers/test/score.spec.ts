@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+
+import { makeRawRelease } from './helpers.js';
+
+import { parseRelease } from '../src/parse.js';
+import type { ScoredRelease } from '../src/score.js';
+import { compareScoredReleases, scoreRelease } from '../src/score.js';
+import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '../src/profile.js';
+
+function score(title: string, profile = DEFAULT_SCORE_PROFILE, size = 0): ScoredRelease {
+  return scoreRelease(parseRelease(title), makeRawRelease({ title, size }), profile);
+}
+
+describe('scoreRelease — subtitle weights', () => {
+  it('accepts a PT-BR release and adds 30', () => {
+    const result = score('[Group] Show - 01 [1080p][WEB-DL][x264][PT-BR]');
+
+    expect(result.verdict).toBe('accepted');
+    expect(result.rejectedReason).toBeNull();
+    expect(result.reasons).toContain('subs:ptbr');
+    expect(result.reasons).not.toContain('no_ptbr_signal');
+    expect(result.score).toBe(30 + 10 + 5 + 3);
+  });
+
+  it('scores multi-subs +15 but flags it and keeps it below PT-BR', () => {
+    const multi = score('[Group] Show - 01 [1080p][Multi-Subs]');
+    const ptbr = score('[Group] Show - 01 [1080p][PT-BR]');
+
+    expect(multi.verdict).toBe('unsure');
+    expect(multi.reasons).toContain('no_ptbr_signal');
+    expect(multi.reasons).toContain('subs:multi');
+    expect(multi.score).toBe(15 + 10);
+    expect(multi.score).toBeLessThan(ptbr.score);
+  });
+
+  it('scores unknown 0 and eng -10', () => {
+    expect(score('[Group] Show - 01 [1080p]').score).toBe(10);
+    expect(score('[Group] Show - 01 [1080p][Eng Sub]').score).toBe(10 - 10);
+  });
+
+  it('keeps a CR release out of accepted (CR alone is eng, F2)', () => {
+    const result = score('[Group] Show - 01 [1080p][CR]');
+
+    expect(result.verdict).toBe('unsure');
+    expect(result.reasons).toContain('subs:eng');
+    expect(result.reasons).toContain('no_ptbr_signal');
+  });
+
+  it('accepts a non-PT-BR release once preferPtbr is off', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { preferPtbr: false });
+    expect(score('[Group] Show - 01 [1080p][Multi-Subs]', profile).verdict).toBe('accepted');
+  });
+
+  it('still flags no_ptbr_signal when preferPtbr is off', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { preferPtbr: false });
+    expect(score('[Group] Show - 01 [1080p]', profile).reasons).toContain('no_ptbr_signal');
+  });
+});
+
+describe('scoreRelease — resolution, codec and source weights', () => {
+  it.each([
+    ['[Group] Show - 01 [2160p][PT-BR]', 12],
+    ['[Group] Show - 01 [1080p][PT-BR]', 10],
+    ['[Group] Show - 01 [720p][PT-BR]', 5],
+    ['[Group] Show - 01 [480p][PT-BR]', -5],
+    ['[Group] Show - 01 [PT-BR]', 0],
+  ])('resolution weight for %s is %s', (title, weight) => {
+    expect(score(title).score).toBe(30 + weight);
+  });
+
+  it.each([
+    ['[Group] Show - 01 [PT-BR][AV1]', 6],
+    ['[Group] Show - 01 [PT-BR][HEVC]', 6],
+    ['[Group] Show - 01 [PT-BR][x264]', 3],
+    ['[Group] Show - 01 [PT-BR]', 0],
+  ])('codec weight for %s is %s', (title, weight) => {
+    expect(score(title).score).toBe(30 + weight);
+  });
+
+  it.each([
+    ['[Group] Show - 01 [PT-BR][BD]', 8],
+    ['[Group] Show - 01 [PT-BR][WEB-DL]', 5],
+    ['[Group] Show - 01 [PT-BR][HDTV]', 2],
+    ['[Group] Show - 01 [PT-BR][DVD]', 0],
+    ['[Group] Show - 01 [PT-BR]', 0],
+  ])('source weight for %s is %s', (title, weight) => {
+    expect(score(title).score).toBe(30 + weight);
+  });
+
+  it('reports the parsed signals as reasons', () => {
+    const result = score('[Group] Show - 01 [1080p][BD][HEVC][PT-BR]');
+
+    expect(result.reasons).toEqual(['subs:ptbr', 'resolution:1080p', 'codec:h265', 'source:BD']);
+  });
+});
+
+describe('scoreRelease — profile terms', () => {
+  it('rejects on a rejected term, whatever the score', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { rejected: ['CamRip'] });
+    const result = score('[Group] Show - 01 [1080p][PT-BR] CAMRIP', profile);
+
+    expect(result.verdict).toBe('rejected');
+    expect(result.rejectedReason).toBe('rejected_term:CamRip');
+    expect(result.reasons[0]).toBe('rejected_term:CamRip');
+    expect(result.reasons).toContain('subs:ptbr');
+  });
+
+  it('matches rejected terms as case-insensitive substrings of the raw title', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { rejected: ['watermark'] });
+    expect(score('[Group] Show - 01 WATERMARKED [PT-BR]', profile).verdict).toBe('rejected');
+  });
+
+  it('rejects a release missing a required term', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { required: ['Dual Audio'] });
+    const missing = score('[Group] Show - 01 [1080p][PT-BR]', profile);
+    const present = score('[Group] Show - 01 [1080p][Dual Audio][PT-BR]', profile);
+
+    expect(missing.verdict).toBe('rejected');
+    expect(missing.rejectedReason).toBe('missing_required:Dual Audio');
+    expect(missing.reasons[0]).toBe('missing_required:Dual Audio');
+    expect(present.verdict).toBe('accepted');
+  });
+
+  it('lets a rejected term beat a missing required term', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      required: ['Dual Audio'],
+      rejected: ['camrip'],
+    });
+
+    expect(score('[Group] Show CAMRIP [PT-BR]', profile).rejectedReason).toBe(
+      'rejected_term:camrip',
+    );
+  });
+
+  it('adds the group bonus for a preferred group, case-insensitively', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      preferredGroups: ['SubsPlease'],
+    });
+    const result = score('[subsplease] Show - 01 [1080p][PT-BR]', profile);
+
+    expect(result.reasons).toContain('preferred_group:SubsPlease');
+    expect(result.score).toBe(30 + 10 + 20);
+  });
+
+  it('ignores a group that is not preferred', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      preferredGroups: ['SubsPlease'],
+    });
+    expect(score('[Other] Show - 01 [1080p][PT-BR]', profile).score).toBe(30 + 10);
+  });
+
+  it('adds 8 per preferred term found in the title', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      preferred: ['Dual Audio', 'FLAC'],
+    });
+    const result = score('[Group] Show - 01 [PT-BR][Dual Audio][FLAC]', profile);
+
+    expect(result.score).toBe(30 + 8 + 8);
+    expect(result.reasons).toContain('preferred_term:Dual Audio');
+    expect(result.reasons).toContain('preferred_term:FLAC');
+  });
+});
+
+describe('scoreRelease — size ceiling', () => {
+  const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { maxSizeGb: 2 });
+  const twoGib = 2 * 1024 ** 3;
+
+  it('adds the bonus when the release fits', () => {
+    const result = score('[Group] Show - 01 [1080p][PT-BR]', profile, twoGib);
+    expect(result.reasons).toContain('size_within_limit');
+    expect(result.score).toBe(30 + 10 + 5);
+  });
+
+  it('penalises a release above the ceiling without rejecting it', () => {
+    const result = score('[Group] Show - 01 [1080p][PT-BR]', profile, twoGib + 1);
+
+    expect(result.verdict).toBe('accepted');
+    expect(result.reasons).toContain('size_over_limit');
+    expect(result.score).toBe(30 + 10 - 20);
+  });
+
+  it('skips the size rules when the feed reported no size', () => {
+    const result = score('[Group] Show - 01 [1080p][PT-BR]', profile, 0);
+    expect(result.reasons).not.toContain('size_within_limit');
+    expect(result.reasons).not.toContain('size_over_limit');
+  });
+
+  it('skips the size rules when the profile has no ceiling', () => {
+    const result = score('[Group] Show - 01 [1080p][PT-BR]', DEFAULT_SCORE_PROFILE, 99 * 1024 ** 3);
+    expect(result.reasons).not.toContain('size_over_limit');
+  });
+});
+
+describe('scoreRelease — verdicts', () => {
+  it('marks a negative score unsure even without preferPtbr', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { preferPtbr: false });
+    const result = score('[Group] Show - 01 [480p][Eng Sub]', profile);
+
+    expect(result.score).toBe(-5 - 10);
+    expect(result.verdict).toBe('unsure');
+  });
+
+  it('is deterministic', () => {
+    const title = '[Group] Show - 01 [2160p][BD][AV1][PT-BR][Dual Audio]';
+    expect(score(title)).toEqual(score(title));
+  });
+});
+
+describe('compareScoredReleases', () => {
+  const accepted = { score: 10, verdict: 'accepted' as const, rejectedReason: null, reasons: [] };
+  const acceptedHigh = {
+    score: 50,
+    verdict: 'accepted' as const,
+    rejectedReason: null,
+    reasons: [],
+  };
+  const unsure = { score: 99, verdict: 'unsure' as const, rejectedReason: null, reasons: [] };
+  const rejected = {
+    score: 100,
+    verdict: 'rejected' as const,
+    rejectedReason: 'rejected_term:camrip',
+    reasons: [],
+  };
+
+  it('orders accepted → unsure → rejected before comparing scores', () => {
+    expect([rejected, unsure, accepted].sort(compareScoredReleases)).toEqual([
+      accepted,
+      unsure,
+      rejected,
+    ]);
+  });
+
+  it('orders by score descending inside a verdict', () => {
+    expect([accepted, acceptedHigh].sort(compareScoredReleases)).toEqual([acceptedHigh, accepted]);
+    expect(compareScoredReleases(unsure, unsure)).toBe(0);
+  });
+});

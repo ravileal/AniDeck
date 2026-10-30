@@ -1,0 +1,332 @@
+/**
+ * Release-title parser: feed title → `ParsedRelease`.
+ *
+ * The feeds are plain strings and every adapter keeps them verbatim (`RawRelease.title`), so this
+ * module is the only place that interprets a title. Nothing here touches the network, the clock or
+ * random state: the same title always yields the same object.
+ *
+ * The subtitle verdict is a closed rule table, because a wrong PT-BR guess is worse than no guess
+ * (user rule, plan §6):
+ *
+ * | Signal in the title                              | `subs`  |
+ * |--------------------------------------------------|---------|
+ * | `PT-BR`, `PTBR`, `Português`, `Portuguese`, `Brazilian` | `ptbr`  |
+ * | `[Raw]` / standalone `RAW`                        | `raw`   |
+ * | `[Erai-raws]` / `-Erai-raws` (ships multi-subs)   | `multi` |
+ * | `Multi`, `Multi-Subs`, `MultiSub`, `MultiSubs`    | `multi` |
+ * | `Eng Sub(s)`, `English Sub`, `[CR]`, `Crunchyroll`| `eng`   |
+ * | anything else                                     | `unknown`|
+ *
+ * `[ToonsHub]` and `[DSNP]` are **not** PT-BR signals on their own: they yield `ptbr` only when the
+ * title also carries one of the PT-BR tokens above. `[CR]`/`Crunchyroll` alone is `eng` by design
+ * (F2: CR carries no PT-BR track).
+ *
+ * Group detection is deliberately conservative: only a leading `[Group]` / `【Group】` token or a
+ * trailing `-GROUP` suffix can name a group. A title word is never promoted to a group, and known
+ * technical tokens (`[1080p]`, `[BD]`, `[Multi-Subs]`, …) are skipped.
+ */
+
+export type VideoResolution = '480p' | '720p' | '1080p' | '2160p';
+export type ReleaseSource = 'BD' | 'WEB' | 'TV' | 'DVD';
+export type VideoCodec = 'h264' | 'h265' | 'av1';
+export type SubtitleVerdict = 'ptbr' | 'multi' | 'eng' | 'raw' | 'unknown';
+export type AudioTrack = 'jpn' | 'eng' | 'ptbr' | 'multi';
+
+/** Everything the scorer and the UI need to know about one title. */
+export interface ParsedRelease {
+  readonly resolution: VideoResolution | null;
+  readonly source: ReleaseSource | null;
+  readonly codec: VideoCodec | null;
+  readonly audio: AudioTrack[];
+  readonly group: string | null;
+  readonly season: number | null;
+  readonly episodes: number[];
+  readonly isSeasonPack: boolean;
+  readonly isBatch: boolean;
+  /** `v2` → `2`; absent version → `1`. */
+  readonly version: number;
+  readonly subs: SubtitleVerdict;
+  /** Deterministic 0..1 heuristic: more parsed fields, higher confidence. */
+  readonly confidence: number;
+}
+
+const EXTENSION_RE = /\.(?:mkv|mp4|m4v|avi|mov|webm|ts|zip|rar|7z|torrent)$/i;
+
+const PTBR_RE = /\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\b/i;
+const ERAI_RE = /\berai-raws\b/i;
+const MULTI_SUBS_RE = /\b(?:multi[- ]?subs?|multisubs?|multi)\b(?!\s*[- ]?\s*[aá]udio)/i;
+const RAW_RE = /\[raw\]|\braw\b/i;
+const ENG_SUB_RE = /\beng(?:lish)?\s*(?:sub(?:s|bed|title[sd]?)?)\b|\bsubbed\b/i;
+const CR_RE = /\b(?:cr|crunchyroll)\b/i;
+const TOONSHUB_RE = /\btoonshub\b/i;
+const DSNP_RE = /\bdsnp\b/i;
+
+const SOURCE_PATTERNS: readonly (readonly [ReleaseSource, RegExp])[] = [
+  ['BD', /\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)\b/i],
+  ['WEB', /\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)\b/i],
+  ['DVD', /\b(?:dvd|dvdrip|dvd5|dvd9)\b/i],
+  ['TV', /\b(?:tv|tvrip|hdtv)\b/i],
+];
+
+const CODEC_PATTERNS: readonly (readonly [VideoCodec, RegExp])[] = [
+  ['av1', /\bav1\b/i],
+  ['h265', /\b(?:h\.?\s?265|hevc\d*|x265)\b/i],
+  ['h264', /\b(?:h\.?\s?264|avc|x264)\b/i],
+];
+
+/** Technical tokens that must never become a group name. */
+const TECHNICAL_TOKEN_RE =
+  /^(?:s\d{1,2}(?:e\d{1,4})?|\d{1,4}v\d{1,2}|\d{3,4}[pi]|\d+(?:bit|bits|ch)|hi10p?|av1|h\.?26[45]|hevc\d*|x26[45]|avc|aac\d*|flac|opus|ac3|eac3|dts|mp3|truehd|ddp?\d*|bd|bdrip|bdremux|blu-?ray|bdmv|web|webrip|web-?dl|webdl|tv|tvrip|hdtv|dvd|dvdrip|dvd5|dvd9|pt-?br|ptbr|multi(?:-?(?:subs?|audio))?|dual(?:-?audio)?|audio|eng(?:lish)?|jpn|japanese|raw|sub(?:s|bed)?|dub(?:bed)?)$/i;
+
+function isTechnicalToken(token: string): boolean {
+  const trimmed = token.trim();
+  if (trimmed === '' || /^\d+$/.test(trimmed)) return true;
+  return TECHNICAL_TOKEN_RE.test(trimmed);
+}
+
+/**
+ * Leading `[Group]`/`【Group】`, else a conservative `-GROUP` suffix. A leading technical bracket
+ * (`[1080p]`, `[BD]`, …) is skipped instead of being mistaken for a group.
+ */
+export function detectGroup(title: string): string | null {
+  const leading = /^\s*(?:\[|【)([^\]】]+)(?:\]|】)/.exec(title);
+  if (leading !== null) {
+    const token = leading[1]!.trim();
+    if (!isTechnicalToken(token)) return token;
+  }
+
+  const stem = title.replace(EXTENSION_RE, '').trim();
+  // A suffix may be preceded by whitespace/bracket, or glued to a codec token (`x265-KAF`) — the
+  // digit guard keeps `WEB-DL` and `Dual-Audio` out of group detection.
+  const suffix = /(?:^|[\s\])】]|\d)\s?-\s?([A-Za-z0-9][A-Za-z0-9._+-]*)\s*$/.exec(stem);
+  if (suffix === null) return null;
+
+  const token = suffix[1]!;
+  // A group suffix carries a shape a plain title word does not: an upper-case run, a digit or a
+  // separator (`Erai-raws`, `SubsPlease`, `DBD-Raws`). Lower-case dictionary words are rejected.
+  const looksLikeGroup = /[A-Z0-9+_-]/.test(token) && !/^v\d+$/i.test(token);
+  if (token.length < 2 || isTechnicalToken(token) || !looksLikeGroup) return null;
+  return token;
+}
+
+function detectResolution(title: string): VideoResolution | null {
+  if (/\b2160[pi]\b|\b4k\b|\buhd\b/i.test(title)) return '2160p';
+  if (/\b1080[pi]\b|\b1920\s*[x×]\s*1080\b|\bfhd\b/i.test(title)) return '1080p';
+  if (/\b720[pi]\b|\b1280\s*[x×]\s*720\b/i.test(title)) return '720p';
+  if (/\b480[pi]\b|\b(?:854|640|720|852)\s*[x×]\s*480\b/i.test(title)) return '480p';
+  return null;
+}
+
+function detectSource(title: string): ReleaseSource | null {
+  for (const [source, pattern] of SOURCE_PATTERNS) {
+    if (pattern.test(title)) return source;
+  }
+  return null;
+}
+
+function detectCodec(title: string): VideoCodec | null {
+  for (const [codec, pattern] of CODEC_PATTERNS) {
+    if (pattern.test(title)) return codec;
+  }
+  return null;
+}
+
+function detectAudio(title: string, saysPtbr: boolean): AudioTrack[] {
+  const tracks = new Set<AudioTrack>();
+  const dual = /\bdual\s*[- ]?\s*(?:a|á)udio\b/i.test(title);
+  const multi = /\bmulti\s*[- ]?\s*(?:a|á)udio\b/i.test(title);
+
+  if (multi) {
+    tracks.add('multi');
+  } else if (dual) {
+    tracks.add('jpn');
+    tracks.add(saysPtbr ? 'ptbr' : 'eng');
+  }
+
+  if (/\b(?:jpn|japanese|jap)\b/i.test(title)) tracks.add('jpn');
+  if (/\bdublado\b|\bdublagem\b|[aáAÁ]udio\s*pt[- ]?br\b|\bpt[- ]?br\s*dub/i.test(title)) {
+    tracks.add('ptbr');
+  }
+  if (/\beng(?:lish)?\s*dub\b|\beng(?:lish)?\s*[- ]?\s*(?:audio)\b/i.test(title)) tracks.add('eng');
+  if (
+    !dual &&
+    /\beng(?:lish)?\b(?!\s*[- ]?\s*sub)/i.test(title) &&
+    !/\beng(?:lish)?\s*sub/i.test(title)
+  ) {
+    tracks.add('eng');
+  }
+
+  const order: readonly AudioTrack[] = ['jpn', 'eng', 'ptbr', 'multi'];
+  return order.filter((track) => tracks.has(track));
+}
+
+/** Closed subtitle rule table — see the module docstring. */
+export function detectSubs(title: string): SubtitleVerdict {
+  if (PTBR_RE.test(title)) return 'ptbr';
+  if (RAW_RE.test(title)) return 'raw';
+  if (ERAI_RE.test(title)) return 'multi';
+  if (MULTI_SUBS_RE.test(title)) return 'multi';
+  if (ENG_SUB_RE.test(title) || CR_RE.test(title)) return 'eng';
+  // ToonsHub/DSNP are only PT-BR when the title declared it above; otherwise fall through.
+  if (TOONSHUB_RE.test(title) || DSNP_RE.test(title)) return 'unknown';
+  return 'unknown';
+}
+
+function detectSeason(title: string): number | null {
+  const seasonEpisode = /\bS(\d{1,2})\s*E(?:P)?\s*\d{1,4}/i.exec(title);
+  if (seasonEpisode !== null) return count(seasonEpisode, 1);
+  const short = /\bS(\d{1,2})(?![\dA-Za-z])/.exec(title);
+  if (short !== null) return count(short, 1);
+  const word = /\bseason\s*(\d{1,2})\b/i.exec(title);
+  if (word !== null) return count(word, 1);
+  const ordinal = /\b(\d{1,2})(?:st|nd|rd|th)\s+season\b/i.exec(title);
+  if (ordinal !== null) return count(ordinal, 1);
+  return null;
+}
+
+/** Digits of a regex capture as a number; `0` when the group holds no digits. */
+function count(match: RegExpExecArray, index: number): number {
+  return Number.parseInt(match[index]!, 10) || 0;
+}
+
+/**
+ * Remove tokens that look like episode numbers but are not, before episode extraction: years,
+ * resolutions (`1080p`, `1920x1080`), bit depth/channel counts (`10-bit`, `2ch`), codecs (`x265`)
+ * and volume/season labels. Episode patterns then only see real candidates.
+ */
+function scrubForEpisodes(title: string): string {
+  return (
+    title
+      .replace(EXTENSION_RE, ' ')
+      // `AAC2.0`, `DDP5.1`, `DD+5.1`: codec+channel notation whose trailing `0`/`1` is not an episode.
+      .replace(/\b(?:aac|ddp|dd|e?ac3|dts|flac|opus|truehd|mp3)\s*\d+(?:[ .]\d+)?\b/gi, ' ')
+      .replace(/[_.]/g, ' ')
+      .replace(/×/g, 'x')
+      .replace(/\b(?:19|20)\d{2}\b/g, ' ')
+      .replace(/\b\d{3,4}[pi]\b/gi, ' ')
+      .replace(/\b\d+\s*x\s*\d+\b/gi, ' ')
+      .replace(/\b\d+\s*[- ]?\s*(?:bit|bits|ch|kbps|mbps|fps)\b/gi, ' ')
+      .replace(/\b(?:h\s*\.?\s*26[45]|x\s*26[45]|avc|hevc\d*|av1)\b/gi, ' ')
+      .replace(/\b(?:volume|vol\.?)\s*\d+\b/gi, ' ')
+      .replace(/\b(?:season\s*\d+|\d+(?:st|nd|rd|th)\s+season)\b/gi, ' ')
+  );
+}
+
+interface EpisodeResult {
+  readonly episodes: number[];
+  readonly version: number | null;
+}
+
+function expandRange(start: number, end: number | undefined): number[] {
+  if (end === undefined) return [start];
+  if (end < start || end - start > 1500) return [start];
+  const episodes: number[] = [];
+  for (let episode = start; episode <= end; episode += 1) episodes.push(episode);
+  return episodes;
+}
+
+function detectEpisodes(title: string): EpisodeResult {
+  const text = scrubForEpisodes(title);
+
+  // `01v2` / `E01v2`: the version suffix is glued to the episode, so it needs its own pattern.
+  const attached = /(?:[^\w]|^|E)(\d{1,4})\s*v\s*(\d{1,2})(?![\w])/i.exec(text);
+  if (attached !== null) {
+    const episode = count(attached, 1);
+    if (episode > 0) return { episodes: [episode], version: count(attached, 2) };
+  }
+
+  const seasonEpisode = /\bS\d{1,2}\s*E(?:P)?\s*(\d{1,4})(?:\s*[-~]\s*E?(\d{1,4}))?/i.exec(text);
+  if (seasonEpisode !== null) {
+    const start = count(seasonEpisode, 1);
+    if (start > 0) {
+      const end = seasonEpisode[2] === undefined ? undefined : count(seasonEpisode, 2);
+      return { episodes: expandRange(start, end), version: null };
+    }
+  }
+
+  const word = /\b(?:episode|ep)\.?\s*(\d{1,4})(?:\s*[-~]\s*(\d{1,4}))?/i.exec(text);
+  if (word !== null) {
+    const start = count(word, 1);
+    if (start > 0) {
+      const end = word[2] === undefined ? undefined : count(word, 2);
+      return { episodes: expandRange(start, end), version: null };
+    }
+  }
+
+  const eOnly = /\bE(?:P)?\s*(\d{1,4})(?:\s*[-~]\s*E?(\d{1,4}))?/i.exec(text);
+  if (eOnly !== null) {
+    const start = count(eOnly, 1);
+    if (start > 0) {
+      const end = eOnly[2] === undefined ? undefined : count(eOnly, 2);
+      return { episodes: expandRange(start, end), version: null };
+    }
+  }
+
+  // `01-13`, `01~13`. The start may not follow a word character (`S1 - 03` must not read as 1–3)
+  // and the end may not be followed by a digit (`01-13TV全集` is still 01–13).
+  const range = /(?<![\w])(\d{1,4})\s*[-~]\s*(\d{1,4})(?!\d)/.exec(text);
+  if (range !== null) {
+    const start = count(range, 1);
+    const end = count(range, 2);
+    if (start > 0 && start < 1900 && end >= start) {
+      return { episodes: expandRange(start, end), version: null };
+    }
+  }
+
+  const single = /(?<![\w])(\d{1,4})(?![\w])/.exec(text);
+  if (single !== null) {
+    const episode = count(single, 1);
+    if (episode > 0) return { episodes: [episode], version: null };
+  }
+
+  return { episodes: [], version: null };
+}
+
+function detectVersion(title: string): number {
+  const attached = /(?<=\d)v(\d{1,2})(?![\w])/i.exec(title);
+  if (attached !== null) return count(attached, 1) || 1;
+  const prefixed = /(?<![A-Za-z0-9])v(\d{1,2})(?![\w])/i.exec(title);
+  if (prefixed !== null) return count(prefixed, 1) || 1;
+  const word = /\b(?:ver(?:sion)?\.?\s*)(\d{1,2})(?![\w])/i.exec(title);
+  if (word !== null) return count(word, 1) || 1;
+  return 1;
+}
+
+function computeConfidence(parsed: Omit<ParsedRelease, 'confidence'>): number {
+  let confidence = 0.3;
+  if (parsed.resolution !== null) confidence += 0.2;
+  if (parsed.source !== null) confidence += 0.15;
+  if (parsed.codec !== null) confidence += 0.1;
+  if (parsed.group !== null) confidence += 0.1;
+  if (parsed.episodes.length > 0) confidence += 0.1;
+  if (parsed.subs !== 'unknown') confidence += 0.05;
+  return Math.round(Math.min(1, confidence) * 100) / 100;
+}
+
+/** Parse one release title. Pure, deterministic, no clock/random reads. */
+export function parseRelease(title: string): ParsedRelease {
+  const text = title.replace(/_/g, ' ').replace(/×/g, 'x');
+  const { episodes, version: attachedVersion } = detectEpisodes(title);
+  const season = detectSeason(text);
+  const subs = detectSubs(text);
+  const saysPtbr = subs === 'ptbr';
+  const batchMarker = /\b(?:batch|complete|全集|全\d+集)\b/i.test(text);
+  const seasonMarker = /\bseason\s*\d+\b|\bS\d{1,2}\b/i.test(text);
+  const multiEpisode = episodes.length > 1;
+
+  const base: Omit<ParsedRelease, 'confidence'> = {
+    resolution: detectResolution(text),
+    source: detectSource(text),
+    codec: detectCodec(text),
+    audio: detectAudio(text, saysPtbr),
+    group: detectGroup(title),
+    season,
+    episodes,
+    isSeasonPack: (multiEpisode && episodes[0] === 1) || (seasonMarker && episodes.length === 0),
+    isBatch: batchMarker || multiEpisode,
+    version: attachedVersion ?? detectVersion(text),
+    subs,
+  };
+
+  return { ...base, confidence: computeConfidence(base) };
+}

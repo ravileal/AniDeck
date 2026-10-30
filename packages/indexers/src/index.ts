@@ -1,6 +1,6 @@
 /**
- * Indexers barrel. T3.1 fixed the port (`port.ts`), T3.2 the adapters and the registry; the
- * release parser (`parse.ts`, T3.3) and the scorer (`score.ts`) will hang off the same barrel.
+ * Indexers barrel. T3.1 fixed the port (`port.ts`), T3.2 the adapters and the registry, T3.3 the
+ * release parser (`parse.ts`), the scoring profile (`profile.ts`) and the scorer (`score.ts`).
  *
  * `IndexerId` used to live here; it moved to `port.ts` (where the adapter contract lives) and is
  * re-exported so existing imports keep working.
@@ -36,3 +36,24 @@ export { NYAA_BASE_URL, NYAA_DEFAULT_CATEGORIES, NyaaIndexer, buildNyaaSearchUrl
 export { TOKYOTOSHO_BASE_URL, TokyoToshoIndexer, buildTokyoToshoSearchUrl } from './tokyotosho.js';
 export type { ImplementedIndexerId, ResearchOnlyIndexer } from './registry.js';
 export { IMPLEMENTED_IDS, RESEARCH_ONLY, getIndexers } from './registry.js';
+
+export type {
+  AudioTrack,
+  ParsedRelease,
+  ReleaseSource,
+  SubtitleVerdict,
+  VideoCodec,
+  VideoResolution,
+} from './parse.js';
+export { detectGroup, detectSubs, parseRelease } from './parse.js';
+
+export type { ScoreProfile, SeriesScoreProfile } from './profile.js';
+export {
+  DEFAULT_SCORE_PROFILE,
+  ScoreProfileValidationError,
+  mergeScoreProfile,
+  validateScoreProfile,
+} from './profile.js';
+
+export type { ReleaseVerdict, ScoredRelease } from './score.js';
+export { compareScoredReleases, scoreRelease } from './score.js';

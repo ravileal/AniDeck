@@ -5,6 +5,9 @@
  *
  *   bash scripts/probe-indexers.sh "Yagate Kimi ni Naru"
  *   ./scripts/probe-indexers.sh            # defaults to the title above
+ *   bash scripts/probe-indexers.sh --sample [TITLE]
+ *                                          # print 20 real titles (one per line) on stdout so
+ *                                          # fixtures/releases/titles.txt can be refreshed
  *
  * Builds `packages/indexers` (tsc) and runs the real adapters against the real feeds, printing the
  * item count per indexer plus the count recorded in `fixtures/rss/README.md`, so a drifting feed is
@@ -24,14 +27,20 @@ const repoRoot = path.resolve(__dirname, '..');
 process.chdir(repoRoot);
 
 const DEFAULT_TITLE = 'Yagate Kimi ni Naru';
-const TITLE = (process.argv[2] || DEFAULT_TITLE).trim();
+const ARGS = process.argv.slice(2);
+/** `--sample` dumps exactly this many titles to stdout and skips the count assertions. */
+const SAMPLE_MODE = ARGS.includes('--sample');
+const SAMPLE_SIZE = 20;
+const TITLE = (ARGS.find((arg) => !arg.startsWith('--')) || DEFAULT_TITLE).trim();
 const MIN_ITEMS = 50;
+/** Diagnostics go to stderr in sample mode, so stdout carries only the title list. */
+const log = SAMPLE_MODE ? console.error : console.log;
 
 /** Item counts of the untruncated captures, from fixtures/rss/README.md (2026-10-30). */
 const RECORDED = { nyaa_1_2: 75, nyaa_1_3: 75, tokyotosho: 73 };
 
 function fail(message) {
-  console.log(`PROBE: FAIL ${message}`);
+  log(`PROBE: FAIL ${message}`);
   process.exit(1);
 }
 
@@ -44,8 +53,8 @@ const build = spawnSync('pnpm', ['-s', 'exec', 'tsc', '-p', 'packages/indexers/t
   stdio: 'inherit',
 });
 if (build.status !== 0) fail('build (tsc -p packages/indexers/tsconfig.json)');
-console.log(`build: ok (dist/ up to date)`);
-console.log(`title: ${JSON.stringify(TITLE)}`);
+log(`build: ok (dist/ up to date)`);
+log(`title: ${JSON.stringify(TITLE)}`);
 
 (async () => {
   const mod = await import(
@@ -58,6 +67,8 @@ console.log(`title: ${JSON.stringify(TITLE)}`);
   const [nyaa, tokyotosho] = getIndexers(['nyaa', 'tokyotosho']);
   const counts = {};
   const failures = [];
+  /** Unique titles collected for `--sample`, in feed order (Nyaa first, then TokyoTosho). */
+  const sampleTitles = [];
 
   async function run(label, adapter, query) {
     const started = Date.now();
@@ -65,16 +76,21 @@ console.log(`title: ${JSON.stringify(TITLE)}`);
       const releases = await adapter.search(query);
       const elapsed = Date.now() - started;
       counts[label] = releases.length;
+      if (SAMPLE_MODE) {
+        for (const release of releases) {
+          if (!sampleTitles.includes(release.title)) sampleTitles.push(release.title);
+        }
+      }
       const withHash = releases.filter((release) => release.infoHash !== null).length;
       const withSeeders = releases.filter((release) => typeof release.seeders === 'number').length;
       const withTorrent = releases.filter((release) => release.torrentUrl !== null).length;
-      console.log(
+      log(
         `${label}: ${releases.length} items in ${elapsed} ms ` +
           `(infohash=${withHash} seeders=${withSeeders} torrentUrl=${withTorrent})`,
       );
       const first = releases[0];
       if (first !== undefined) {
-        console.log(
+        log(
           `  first: ${short(first.title)} | size=${first.size} seeders=${first.seeders} ` +
             `hash=${first.infoHash} torch=${first.torrentUrl}`,
         );
@@ -84,7 +100,7 @@ console.log(`title: ${JSON.stringify(TITLE)}`);
       const typed = error instanceof IndexerUnavailableError;
       const detail = error instanceof Error ? error.message : String(error);
       failures.push(`${label}: ${typed ? 'IndexerUnavailableError' : 'unexpected error'} ${detail}`);
-      console.log(`${label}: FAILED ${detail}`);
+      log(`${label}: FAILED ${detail}`);
       return null;
     }
   }
@@ -101,38 +117,48 @@ console.log(`title: ${JSON.stringify(TITLE)}`);
   });
   if (merged !== null) {
     const dropped = perCategory.reduce((sum, n) => sum + n, 0) - merged.length;
-    console.log(`  merge: ${dropped} duplicate guid(s) dropped across categories`);
+    log(`  merge: ${dropped} duplicate guid(s) dropped across categories`);
   }
 
   await run('tokyotosho', tokyotosho, { title: TITLE, categories: [] });
 
-  console.log('');
-  console.log(
+  if (SAMPLE_MODE) {
+    if (failures.length > 0) fail(failures[0]);
+    if (sampleTitles.length < SAMPLE_SIZE) {
+      fail(`only ${sampleTitles.length} unique titles, need ${SAMPLE_SIZE}`);
+    }
+    // Titles only, one per line: `--sample > fixtures/releases/titles.txt` refreshes the corpus.
+    for (const title of sampleTitles.slice(0, SAMPLE_SIZE)) process.stdout.write(`${title}\n`);
+    return;
+  }
+
+  log('');
+  log(
     `recorded on 2026-10-30 (untruncated feed, fixtures/rss/README.md): ` +
       `nyaa 1_3=${RECORDED.nyaa_1_3} nyaa 1_2=${RECORDED.nyaa_1_2} tokyotosho=${RECORDED.tokyotosho}`,
   );
   if (counts['nyaa[1_3]'] !== undefined) {
-    console.log(`  nyaa 1_3 delta: ${counts['nyaa[1_3]'] - RECORDED.nyaa_1_3}`);
+    log(`  nyaa 1_3 delta: ${counts['nyaa[1_3]'] - RECORDED.nyaa_1_3}`);
   }
   if (counts['nyaa[1_2]'] !== undefined) {
-    console.log(`  nyaa 1_2 delta: ${counts['nyaa[1_2]'] - RECORDED.nyaa_1_2}`);
+    log(`  nyaa 1_2 delta: ${counts['nyaa[1_2]'] - RECORDED.nyaa_1_2}`);
   }
   if (counts['tokyotosho'] !== undefined) {
-    console.log(`  tokyotosho delta: ${counts['tokyotosho'] - RECORDED.tokyotosho}`);
+    log(`  tokyotosho delta: ${counts['tokyotosho'] - RECORDED.tokyotosho}`);
   }
 
   for (const label of ['nyaa (merged 1_3+1_2)', 'tokyotosho']) {
     const count = counts[label];
     if (count === undefined) continue;
     const verdict = count >= MIN_ITEMS ? 'PASS' : 'FAIL';
-    console.log(`assert: ${label} >= ${MIN_ITEMS} items -> ${verdict} (${count})`);
+    log(`assert: ${label} >= ${MIN_ITEMS} items -> ${verdict} (${count})`);
     if (verdict === 'FAIL') failures.push(`${label} returned only ${count} items (< ${MIN_ITEMS})`);
   }
 
   if (failures.length > 0) {
-    console.log('');
-    for (const failure of failures) console.log(`  - ${failure}`);
+    log('');
+    for (const failure of failures) log(`  - ${failure}`);
     fail(failures[0]);
   }
-  console.log('PROBE: PASS');
+  log('PROBE: PASS');
 })().catch((error) => fail(error instanceof Error ? error.message : String(error)));
