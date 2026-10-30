@@ -62,7 +62,7 @@ describe('static ingress with a built bundle', () => {
   it('never answers /api/* with the SPA document', async () => {
     const app = await boot();
 
-    const response = await request(app.getHttpServer()).get('/api/v1/series').expect(404);
+    const response = await request(app.getHttpServer()).get('/api/v1/does-not-exist').expect(404);
 
     expect(response.text).not.toContain('<div id="root"></div>');
   });

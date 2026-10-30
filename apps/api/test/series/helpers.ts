@@ -1,0 +1,155 @@
+import 'reflect-metadata';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import type {
+  AppTopic,
+  EventPublisherPort,
+  PublishOptions,
+  PublishResult,
+} from '@ravileal/anime-tracker-event-hub';
+import { AppModule } from '../../src/app.module.js';
+import { createValidationPipe } from '../../src/common/validation.js';
+import { loadConfig } from '../../src/config/config.js';
+import type { AppConfig } from '../../src/config/config.js';
+import { APP_CONFIG } from '../../src/config/config.module.js';
+import { DATABASE_CONTEXT } from '../../src/db/nest.providers.js';
+import type { DatabaseContext } from '../../src/db/index.js';
+import { parseMediaResponse, parseSearchResponse } from '../../src/metadata/index.js';
+import type { AnimeMetadata } from '../../src/metadata/index.js';
+import { ANILIST_CLIENT } from '../../src/series/series.providers.js';
+import type { AniListPort } from '../../src/series/series.providers.js';
+import { fixtureJson } from '../metadata/helpers.js';
+import { missingWebDist } from '../helpers.js';
+
+/**
+ * Harness for the tracking endpoint specs (task T2.2): the real `AppModule` with a real in-memory
+ * SQLite database, the T2.1 recorded fixtures behind a stubbed AniList client and a recording
+ * publisher. Nothing here opens a socket or touches AniList.
+ */
+
+/** Yagate Kimi ni Naru, from the recorded by-id capture (`media-101573.json`). */
+export const YAGATE: AnimeMetadata = requireMedia('media-101573.json');
+
+/** Synthetic all-nulls capture (`media-missing-fields.json`, id 990001). */
+export const MISSING_FIELDS: AnimeMetadata = requireMedia('media-missing-fields.json');
+
+/** Real id that AniList does not know; `getById` answers `null`. */
+export const UNKNOWN_ANILIST_ID = 999_999_999;
+
+const SEARCH_RESULTS: AnimeMetadata[] = parseSearchResponse(
+  fixtureJson('search-yagate-kimi-ni-naru.json'),
+);
+
+function requireMedia(file: string): AnimeMetadata {
+  const media = parseMediaResponse(fixtureJson(file));
+  if (media === null) throw new Error(`fixture ${file} must contain a media node`);
+  return media;
+}
+
+export class AniListStub implements AniListPort {
+  readonly byIdCalls: number[] = [];
+  readonly searchCalls: { query: string; limit: number }[] = [];
+  private readonly media = new Map<number, AnimeMetadata>();
+
+  constructor(entries: AnimeMetadata[] = [YAGATE, MISSING_FIELDS]) {
+    for (const entry of entries) this.media.set(entry.anilistId, entry);
+  }
+
+  async getById(id: number): Promise<AnimeMetadata | null> {
+    this.byIdCalls.push(id);
+    return this.media.get(id) ?? null;
+  }
+
+  async search(query: string, limit = 10): Promise<AnimeMetadata[]> {
+    this.searchCalls.push({ query, limit });
+    return query.trim() === '' ? [] : SEARCH_RESULTS;
+  }
+}
+
+export interface PublishedEvent {
+  topic: AppTopic;
+  payload: unknown;
+  options: PublishOptions;
+}
+
+export class RecordingPublisher implements EventPublisherPort {
+  readonly events: PublishedEvent[] = [];
+
+  constructor(private readonly failure: Error | null = null) {}
+
+  async publish<T>(topic: AppTopic, payload: T, options: PublishOptions): Promise<PublishResult> {
+    this.events.push({ topic, payload, options });
+    if (this.failure !== null) throw this.failure;
+    return { eventId: this.events.length, status: 202 };
+  }
+
+  topics(): AppTopic[] {
+    return this.events.map((event) => event.topic);
+  }
+}
+
+export interface SeriesTestApp {
+  app: NestExpressApplication;
+  config: AppConfig;
+  db: DatabaseContext;
+  anilist: AniListStub;
+  publisher: RecordingPublisher;
+  libraryPath: string;
+  close(): Promise<void>;
+}
+
+export interface SeriesTestOptions {
+  anilist?: AniListStub;
+  publisher?: RecordingPublisher;
+  libraryPath?: string;
+}
+
+export const createSeriesTestApp = async (
+  options: SeriesTestOptions = {},
+): Promise<SeriesTestApp> => {
+  const libraryPath = options.libraryPath ?? mkdtempSync(join(tmpdir(), 'anime-tracker-series-'));
+  const ownsLibrary = options.libraryPath === undefined;
+  const dbPath = ':memory:';
+  // The T1.1 database factory reads DB_PATH itself; keep it in sync with the overridden config.
+  process.env.DB_PATH = dbPath;
+
+  const config = loadConfig({
+    DB_PATH: dbPath,
+    LIBRARY_PATH: libraryPath,
+    WEB_DIST: missingWebDist(),
+    HUB_URL: 'http://127.0.0.1:8095',
+  });
+
+  const anilist = options.anilist ?? new AniListStub();
+  const publisher = options.publisher ?? new RecordingPublisher();
+
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue(config)
+    .overrideProvider(ANILIST_CLIENT)
+    .useValue(anilist)
+    .overrideProvider(EVENT_PUBLISHER)
+    .useValue(publisher)
+    .compile();
+
+  const app = moduleRef.createNestApplication<NestExpressApplication>();
+  app.useGlobalPipes(createValidationPipe());
+  await app.init();
+
+  return {
+    app,
+    config,
+    db: app.get<DatabaseContext>(DATABASE_CONTEXT),
+    anilist,
+    publisher,
+    libraryPath,
+    async close(): Promise<void> {
+      await app.close();
+      if (ownsLibrary) rmSync(libraryPath, { recursive: true, force: true });
+    },
+  };
+};

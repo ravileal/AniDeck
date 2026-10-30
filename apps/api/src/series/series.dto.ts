@@ -1,0 +1,82 @@
+import { Type } from 'class-transformer';
+import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+
+/**
+ * Request DTOs and response shapes for the tracking endpoints (task T2.2).
+ *
+ * The response interfaces mirror `SeriesDTO` / `EpisodeDTO` / `EpisodeFileDTO` in
+ * docs/contracts.md field for field. Request classes carry the validation rules the global pipe
+ * enforces in production; the service repeats the two checks the HTTP contract depends on
+ * (`anilistId` positive, `titleRomaji` non-empty) because the vitest/esbuild pipeline cannot emit
+ * `design:paramtypes`, so DTO validation does not run inside the test suite.
+ */
+
+export class CreateSeriesDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  anilistId!: number;
+
+  @IsOptional()
+  @IsBoolean()
+  monitored?: boolean;
+
+  @IsOptional()
+  @IsString()
+  rootFolder?: string;
+}
+
+export class UpdateSeriesDto {
+  @IsOptional()
+  @IsBoolean()
+  monitored?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  titleRomaji?: string;
+}
+
+export interface EpisodeFileDto {
+  id: number;
+  episodeId: number;
+  path: string;
+  size: number;
+  quality: string | null;
+  releaseGroup: string | null;
+  importedAt: string;
+}
+
+export interface EpisodeDto {
+  id: number;
+  seriesId: number;
+  season: number;
+  number: number;
+  title: string | null;
+  airDate: string | null;
+  monitored: boolean;
+  hasFile: boolean;
+  file: EpisodeFileDto | null;
+}
+
+export interface SeriesDto {
+  id: number;
+  anilistId: number;
+  malId: number | null;
+  titleRomaji: string;
+  titleEnglish: string | null;
+  titleNative: string | null;
+  synonyms: string[];
+  format: string;
+  year: number | null;
+  episodesTotal: number | null;
+  rootFolder: string;
+  monitored: boolean;
+  coverImage: string | null;
+  createdAt: string;
+}
+
+/** `GET /api/v1/series/:id` response: the DTO plus the materialised episode list. */
+export interface SeriesWithEpisodesDto extends SeriesDto {
+  episodes: EpisodeDto[];
+}

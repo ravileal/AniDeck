@@ -5,6 +5,7 @@ import { ConfigController } from './config/config.controller.js';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { HealthController } from './health.controller.js';
+import { SeriesModule } from './series/series.module.js';
 import { StaticIngressMiddleware } from './static.js';
 
 /**
@@ -20,7 +21,7 @@ import { StaticIngressMiddleware } from './static.js';
  * `main.ts`, because Nest's own not-found handler is the last thing on the Express stack.
  */
 @Module({
-  imports: [AppConfigModule, DatabaseModule, EventHubModule.forRoot({})],
+  imports: [AppConfigModule, DatabaseModule, EventHubModule.forRoot({}), SeriesModule],
   controllers: [HealthController, ConfigController],
 })
 export class AppModule implements NestModule {

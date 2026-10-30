@@ -1,0 +1,289 @@
+import { unlink } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import type { AppTopic, EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
+import { DuplicateAnilistIdError } from '../db/errors.js';
+import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
+import type { Series, SeriesUpdate } from '../db/types.js';
+import type { AnimeMetadata } from '../metadata/index.js';
+import type {
+  CreateSeriesDto,
+  SeriesDto,
+  SeriesWithEpisodesDto,
+  EpisodeDto,
+  UpdateSeriesDto,
+} from './series.dto.js';
+import type {
+  FileRemovedPayload,
+  MediaAddedPayload,
+  SeriesRemovedPayload,
+} from './series.events.js';
+import { fileRemovedKey, mediaAddedKey, seriesRemovedKey } from './series.events.js';
+import { toEpisodeDto, toSeriesDto } from './series.mapper.js';
+import { ANILIST_CLIENT } from './series.providers.js';
+import type { AniListPort } from './series.providers.js';
+
+/** `format` is non-nullable in `series`; AniList may omit it for a freshly announced entry. */
+export const UNKNOWN_FORMAT = 'UNKNOWN';
+
+/**
+ * True when `target` is inside `libraryRoot` (lexical check, the path does not have to exist).
+ * `DELETE ?deleteFiles=true` only ever unlinks paths that pass this test.
+ */
+export const isInsideLibrary = (libraryRoot: string, target: string): boolean => {
+  if (target.trim() === '') return false;
+  const root = resolve(libraryRoot);
+  const absolute = resolve(target);
+  const path = relative(root, absolute);
+  return path !== '' && !path.startsWith('..') && !isAbsolute(path);
+};
+
+/**
+ * Business logic of the tracking list endpoints (task T2.2).
+ *
+ * Contract points encoded here, not in the controller:
+ * - persistence happens before publishing; a hub failure is logged and swallowed, because the
+ *   event is best-effort in v1 and must never roll back a write the user already sees;
+ * - episodes are materialised 1..`episodesTotal` for season 1 through `EpisodeRepository`, whose
+ *   unique `(series_id, season, number)` constraint makes the operation idempotent;
+ * - `DELETE ?deleteFiles=true` unlinks only paths inside `LIBRARY_PATH`; anything outside is
+ *   logged and left on disk, but its database row still goes away with the series cascade.
+ *
+ * No SQL in this file: only the repository ports from T1.1 are used.
+ */
+@Injectable()
+export class SeriesService {
+  private readonly logger = new Logger(SeriesService.name);
+
+  constructor(
+    @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
+    @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
+    @Inject(ANILIST_CLIENT) private readonly aniList: AniListPort,
+    @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  async create(input: CreateSeriesDto): Promise<SeriesDto> {
+    const anilistId = input.anilistId;
+    if (!Number.isInteger(anilistId) || anilistId < 1) {
+      throw new BadRequestException('anilistId must be a positive integer');
+    }
+
+    // Friendly 409 before spending an AniList call; the unique index still wins the race.
+    if (await this.seriesRepo.findByAnilistId(anilistId)) {
+      throw new ConflictException({ error: 'already_tracked' });
+    }
+
+    const media = await this.aniList.getById(anilistId);
+    if (media === null) throw new NotFoundException({ error: 'anilist_not_found' });
+
+    const monitored = input.monitored ?? true;
+    const rootFolder = this.resolveRootFolder(input.rootFolder, media);
+
+    let created: Series;
+    try {
+      created = await this.seriesRepo.create({
+        anilistId: media.anilistId,
+        malId: media.malId,
+        titleRomaji: media.titleRomaji,
+        titleEnglish: media.titleEnglish,
+        titleNative: media.titleNative,
+        synonyms: media.synonyms,
+        format: media.format ?? UNKNOWN_FORMAT,
+        year: media.year,
+        episodesTotal: media.episodesTotal,
+        rootFolder,
+        monitored,
+        coverImage: media.coverImage,
+      });
+    } catch (error) {
+      if (error instanceof DuplicateAnilistIdError) {
+        throw new ConflictException({ error: 'already_tracked' });
+      }
+      throw error;
+    }
+
+    await this.materialiseEpisodes(created.id, media.episodesTotal, monitored);
+
+    await this.publish<MediaAddedPayload>(
+      'media.added',
+      {
+        event: 'SeriesAdd',
+        title: created.titleRomaji,
+        series_id: created.id,
+        anilist_id: created.anilistId,
+        path: created.rootFolder,
+      },
+      mediaAddedKey(created.id),
+    );
+
+    return toSeriesDto(created);
+  }
+
+  async list(filter: { monitored?: boolean } = {}): Promise<SeriesDto[]> {
+    const series = await this.seriesRepo.list({
+      ...(filter.monitored === undefined ? {} : { monitored: filter.monitored }),
+    });
+    return series.map(toSeriesDto);
+  }
+
+  async get(id: number): Promise<SeriesWithEpisodesDto> {
+    const series = await this.findSeriesOrThrow(id);
+    const episodes = await this.episodeRepo.listBySeries(id);
+    return { ...toSeriesDto(series), episodes: episodes.map(toEpisodeDto) };
+  }
+
+  async update(id: number, patch: UpdateSeriesDto): Promise<SeriesDto> {
+    const changes: SeriesUpdate = {};
+    if (patch.monitored !== undefined) changes.monitored = patch.monitored;
+    if (patch.titleRomaji !== undefined) {
+      const title = patch.titleRomaji.trim();
+      if (title === '') throw new BadRequestException('titleRomaji must not be empty');
+      changes.titleRomaji = title;
+    }
+
+    if (Object.keys(changes).length === 0) {
+      return toSeriesDto(await this.findSeriesOrThrow(id));
+    }
+
+    const updated = await this.seriesRepo.update(id, changes);
+    if (updated === null) throw new NotFoundException({ error: 'not_found' });
+    return toSeriesDto(updated);
+  }
+
+  async listEpisodes(id: number, season?: number): Promise<EpisodeDto[]> {
+    await this.findSeriesOrThrow(id);
+    const episodes = await this.episodeRepo.listBySeries(
+      id,
+      season === undefined ? {} : { season },
+    );
+    return episodes.map(toEpisodeDto);
+  }
+
+  /**
+   * Persists the delete first (cascade removes episodes, files, releases and queue rows), then
+   * publishes one `file.removed` per unlinked file and `series.removed` last.
+   */
+  async remove(id: number, deleteFiles: boolean): Promise<void> {
+    const series = await this.findSeriesOrThrow(id);
+    const episodes = await this.episodeRepo.listBySeries(id);
+    const files = episodes.flatMap((episode) =>
+      episode.file === null ? [] : [{ episode, file: episode.file }],
+    );
+
+    const unlinked: { payload: FileRemovedPayload; fileId: number }[] = [];
+    if (deleteFiles) {
+      for (const { episode, file } of files) {
+        if (!isInsideLibrary(this.config.libraryPath, file.path)) {
+          this.logger.warn(
+            `refusing to delete ${file.path}: outside LIBRARY_PATH (${this.config.libraryPath})`,
+          );
+          continue;
+        }
+        try {
+          await unlink(file.path);
+        } catch (error) {
+          // A row can outlive its file (manual cleanup); ENOENT still means "removed".
+          if (!isMissingFileError(error)) {
+            this.logger.warn(`could not unlink ${file.path}: ${describe(error)}`);
+            continue;
+          }
+        }
+        unlinked.push({
+          fileId: file.id,
+          payload: {
+            event: 'EpisodeFileDelete',
+            title: series.titleRomaji,
+            series_id: series.id,
+            season: episode.season,
+            episodes: [episode.number],
+            path: file.path,
+          },
+        });
+      }
+    }
+
+    await this.seriesRepo.delete(id);
+
+    for (const entry of unlinked) {
+      await this.publish<FileRemovedPayload>(
+        'file.removed',
+        entry.payload,
+        fileRemovedKey(entry.fileId),
+      );
+    }
+    await this.publish<SeriesRemovedPayload>(
+      'series.removed',
+      {
+        event: 'SeriesDelete',
+        title: series.titleRomaji,
+        series_id: series.id,
+        path: series.rootFolder,
+        deleted_files: deleteFiles,
+      },
+      seriesRemovedKey(series.id),
+    );
+  }
+
+  private async materialiseEpisodes(
+    seriesId: number,
+    episodesTotal: number | null,
+    monitored: boolean,
+  ): Promise<void> {
+    const total = Math.max(0, Math.trunc(episodesTotal ?? 0));
+    if (total === 0) return;
+
+    await this.episodeRepo.createMany(
+      seriesId,
+      Array.from({ length: total }, (_unused, index) => ({
+        season: 1,
+        number: index + 1,
+        title: null,
+        airDate: null,
+        monitored,
+      })),
+    );
+  }
+
+  private resolveRootFolder(rootFolder: string | undefined, media: AnimeMetadata): string {
+    const explicit = rootFolder?.trim();
+    return explicit !== undefined && explicit !== ''
+      ? explicit
+      : join(this.config.libraryPath, media.titleRomaji);
+  }
+
+  private async findSeriesOrThrow(id: number) {
+    const series = await this.seriesRepo.findById(id);
+    if (series === null) throw new NotFoundException({ error: 'not_found' });
+    return series;
+  }
+
+  /**
+   * Best-effort publish: the write is already durable, so a hub outage must not turn a successful
+   * add/delete into a 5xx (documented v1 decision, task T2.2 requirement).
+   */
+  private async publish<T>(topic: AppTopic, payload: T, idempotencyKey: string): Promise<void> {
+    try {
+      await this.publisher.publish(topic, payload, { idempotencyKey });
+    } catch (error) {
+      this.logger.error(`could not publish ${topic} (${idempotencyKey}): ${describe(error)}`);
+    }
+  }
+}
+
+const isMissingFileError = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT';
+
+const describe = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
