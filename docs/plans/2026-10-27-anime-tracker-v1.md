@@ -1,0 +1,363 @@
+# anime-tracker — v1 Implementation Plan
+
+> Status: **plan only, nothing implemented.** Execution starts after the user approves this file.
+> Orchestrator: Hermes (planner, gates, merges). Executors: OpenCode `run --standalone` with
+> `opencode-go/deepseek-v4.1-flash`.
+
+**Goal:** build a self-hosted replacement for Sonarr's anime flow — AniList metadata search → release
+search over indexer RSS feeds → download queue published to the event-hub → Transmission consumes it via
+the existing `command` subscriber mechanism → finished download comes back through the hub → app imports
+into the library with the same naming Sonarr produces today.
+
+**Non-goals for v1:** replacing Sonarr for non-anime; multi-user/auth; quality upgrades/renaming passes;
+subtitle translation (the `subtitle.status` topic already exists, wiring it is a later phase); qBittorrent
+or other clients; Prowlarr integration.
+
+---
+
+## 1. Measured facts this plan is built on
+
+Everything below was observed on this box today (27–29/10/2026), not assumed.
+
+| # | Fact | Evidence |
+|---|------|----------|
+| F1 | Nyaa RSS works, returns **75 items/feed** with `nyaa:infoHash`, `nyaa:seeders`, `nyaa:size`, `nyaa:categoryId`, `nyaa:trusted`, `nyaa:remake` | `curl https://nyaa.si/?page=rss&c=1_2&f=0&term=<title>` |
+| F2 | Nyaa category `1_2` = English-translated, `1_3` = Non-English-translated. Prod Sonarr's Nyaa indexer has **no explicit categories** (`categories: None` in `sonarr.db`) and the search request it actually issues was measured as `c=1_2&f=0&term=…` | indexer settings in `sonarr.db` + `Req:` line of the Sonarr trace; matches the earlier finding that S01E01/E02 of the tracked series had no PT-BR track |
+| F3 | TokyoTosho RSS works, **73 items/feed**, HTML titles only (no infohash in the feed) | `curl https://www.tokyotosho.info/rss.php?filter=1&terms=<title>` |
+| F4 | AniDex is behind **DDoS-Guard** (JS challenge, 902-byte page, 0 items) — not usable server-side | `curl https://anidex.info/rss/?q=...` |
+| F5 | AnimeTosho feed URL returned an error page (0 items) with the plain UA | `curl https://animetosho.org/feed/?q=...` |
+| F6 | SubsPlease API returned `[]` for a known title and its RSS returned **1 item** — endpoint needs research before use | `curl https://subsplease.org/api/?f=search&...` |
+| F7 | AniList GraphQL works with no key: `id`, `idMal`, `title.romaji/english/native`, `synonyms`, `format`, `seasonYear`, `episodes` | `POST https://graphql.anilist.co` |
+| F8 | event-hub client `@ravileal/event-hub@1.3.1` is published on npm; API = `publishEvent`, `ingest`, `listTopics`, `createSubscriber`, `verifyDeliverySignature` | `npm view @ravileal/event-hub version` |
+| F9 | `@ravileal/ui` is on npm at **0.1.0**, local repo is **0.1.1** (unpublished) | `npm view @ravileal/ui version` |
+| F10 | Hub topics today: `episode.grabbed`, `file.removed`, `file.renamed`, `media.added`, `media.imported`, `series.removed`, `subtitle.status`, `unclassified`; subscribers are all `kind: command` (`prioritize-episodes`, `progressive-import`, `license-br`) | `/opt/stacks/plex/hub-data/event-hub.db` |
+| F11 | `command` subscribers receive the event as **`EVENT_HUB_EVENT` (JSON env)** and run inside a disposable `hub-executor` container that already receives `TRANSMISSION_URL`, `TRANSMISSION_USER`, `TRANSMISSION_PASS` | `executor/runner.py` + `docker-compose.hub.yml` |
+| F12 | The Transmission container has **`/usr/bin/curl`**, and already runs a torrent-done style hook (`script-torrent-done-seeding-filename: /config/on-seed-done.sh`) | `docker exec transmission ...` + `transmission/settings.template.json` |
+| F13 | Prod anime library layout is **flat per series, no `Season 01` folder**: `<Root>/<Romaji>/<Romaji> - S01E03 - <Episode Title>.mkv` | `/mnt/hdd_storage/Video/Plex/Anime/Yagate Kimi ni Naru/…` |
+| F14 | Two `opencode run --standalone` in parallel against the shared `XDG_DATA_HOME` both exited 0 (`OK1`, `OK2`) on **v2.1.4** — the old "database is locked" failure came from the shared background server, not the DB | parallel probe script, 27/10 |
+| F15 | Free ports for the sandbox: 8480, 8481, 8490, 8491, 8495, 48932. `/mnt/hdd_storage` has 227 GB free | `ss -ltnp`, `df -h` |
+| F16 | couple-finance template: pnpm workspaces + Nx 22, `targetDefaults` for build/test/typecheck/lint with cache, husky + lint-staged, semantic-release, `.github/workflows/{ci,release}.yml` | `~/Documents/projects/couple-finance/{package.json,nx.json}` |
+
+## 2. Architecture
+
+```
+                 ┌──────────────┐        AniList GraphQL (F7)
+                 │  web (React) │──┐
+                 └──────────────┘  │   ┌───────────────────────────┐
+                                   ├──▶│ api (NestJS)              │
+                 ┌──────────────┐  │   │  - metadata  (AniList)    │
+                 │  Plex/Jellyfin│◀─┘   │  - indexers  (RSS)        │──RSS──▶ nyaa / tokyotosho
+                 └──────────────┘      │  - queue     (state machine)│
+                        ▲              │  - importer  (file layout) │
+                        │              └──────┬───────────────▲────┘
+                  library (bind mount)        │ publish       │ webhook (HMAC)
+                                              ▼               │
+                                       ┌──────────────┐       │
+                                       │  event-hub   │───────┘
+                                       └──┬────────┬──┘
+                        download.queued   │        │  download.completed (POST /ingest?origem=transmission)
+                                          ▼        │
+                              hub-executor (disposable)
+                              command: `transmission-add` ──RPC──▶ Transmission
+                                                                       │ script-torrent-done
+                                                                       └──▶ hub
+```
+
+Key decoupling rules (also the repo's invariants):
+
+1. **No direct app ↔ Transmission link.** The app only knows topic names. The bridge is a `command`
+   subscriber (`transmission-add`) — the mechanism that already exists for `prioritize-episodes`
+   (F10/F11). No new resident service.
+2. **The app is the producer for the Sonarr-shaped topics** (`media.added`, `episode.grabbed`,
+   `media.imported`, `file.removed`, `series.removed`) so downstream subscribers keep working unchanged.
+3. Everything is `docker-compose`, opt-in, idempotent, wired through `setup.sh`; nothing added to the host.
+
+## 3. Repo layout (Nx + pnpm, template from couple-finance)
+
+```
+~/projects/anime-tracker/
+  nx.json  pnpm-workspace.yaml  package.json  tsconfig.base.json
+  eslint.config.js  .prettierrc  .husky/  .github/workflows/{ci,release}.yml
+  apps/
+    api/            @ravileal/anime-tracker-api   NestJS 11, knex + better-sqlite3, vitest, supertest
+    web/            @ravileal/anime-tracker-web   React 18 + Vite + @ravileal/ui, vitest + RTL
+  packages/
+    domain/         entities, value objects, state machine (pure, no IO)
+    indexers/       adapter port + nyaa.ts / tokyotosho.ts + release parser + scorer
+    event-hub/      thin Nest module over @ravileal/event-hub (publish + subscriber controller)
+  infra/
+    sandbox/docker-compose.yml   hub + transmission + api + web (isolated ports/paths)
+    sandbox/events.json          sandbox topology (copy of prod shape + new topics)
+  scripts/
+    gate.sh         lint + typecheck + test + nx affected, prints GATE: PASS|FAIL
+    e2e-sandbox.sh  end-to-end on the running sandbox stack
+  docs/
+    plans/          this file
+    tasks/          one spec per agent task (see §9)
+    runbook.md      how to boot/verify/troubleshoot the sandbox
+```
+
+Env/ports for the sandbox (F15), all overridable in `infra/sandbox/.env`:
+
+| Service | Host port | Notes |
+|---|---|---|
+| web | 8480 | Vite build served by nginx or the api's static handler |
+| api | 8481 | Nest, `/health` for the gate |
+| hub | 8495 | image `ghcr.io/ravileal/event-hub:1.3.1`, own DB under `infra/sandbox/data/hub` |
+| transmission | 8491 | own config under `infra/sandbox/data/transmission` |
+| library | – | `/mnt/hdd_storage/anime-tracker-sandbox/animes` |
+| downloads | – | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` |
+
+## 4. Data model (SQLite via knex, migrations in `apps/api/src/db/migrations`)
+
+- `series`: `id`, `anilist_id` (unique), `mal_id`, `title_romaji`, `title_english`, `title_native`,
+  `synonyms` (json), `format`, `year`, `episodes_total`, `root_folder`, `monitored`, `created_at`.
+- `episodes`: `id`, `series_id`, `season`, `number`, `title`, `air_date`, `monitored`, `has_file`.
+- `episode_files`: `id`, `episode_id`, `path`, `size`, `quality`, `release_group`, `imported_at`.
+- `releases` (ephemeral, TTL 7d): `id`, `series_id`, `indexer`, `title`, `guid`, `info_hash`, `size`,
+  `seeders`, `category`, `parsed` (json), `score`, `rejected_reason`, `fetched_at`.
+- `queue_items`: `id` (uuid, also the `download_id`), `series_id`, `release_id`, `season`,
+  `episodes` (json), `magnet`/`torrent_url`, `info_hash`, `state`, `attempts`, `last_error`,
+  `created_at`, `updated_at`.
+- `queue_items.state`: `queued → published → downloading → importing → imported`, plus `failed`
+  (each transition written with the hub event id that caused it).
+
+## 5. Event contracts
+
+Published by the app (`publishEvent`):
+
+| Topic | When | Payload (snake_case, mirrors today's Sonarr-derived fields) |
+|---|---|---|
+| `download.queued` | user grabs a release | `download_id`, `title`, `magnet`, `torrent_url`, `info_hash`, `series_id`, `series_title`, `season`, `episodes[]`, `indexer`, `size`, `quality` |
+| `episode.grabbed` | right after `download.queued` is accepted | same shape as today: `event`, `title`, `series_id`, `season`, `episodes`, `download_id`, `path=null` |
+| `media.added` | series added | `event`, `title`, `series_id`, `anilist_id`, `path` |
+| `media.imported` | import finished | `event`, `title`, `series_id`, `season`, `episodes`, `path`, `download_id` |
+| `series.removed` / `file.removed` | delete actions | existing shapes |
+
+Consumed by the app (webhook subscriber, `X-Event-Hub-Signature` verified with `verifyDeliverySignature`):
+
+| Topic | Action |
+|---|---|
+| `download.completed` | run the importer, then publish `media.imported` |
+
+New producer route in `infra/sandbox/events.json` (and later in prod's `events.json`):
+
+```json
+"transmission": {
+  "selector": "/event",
+  "routes": { "torrent-done": ["download.completed"] },
+  "fields": { "event": "/event", "info_hash": "/hash", "name": "/name",
+              "dir": "/dir", "download_id": "/download_id" }
+}
+```
+
+Transmission side: enable `script-torrent-done` with `/config/on-torrent-done.sh` (the container already
+has `curl`, F12) which POSTs `{"event":"torrent-done","hash":$TR_TORRENT_HASH,"name":…,"dir":…}` to
+`http://hub:8095/ingest?origem=transmission`. Reuses the same hook slot as `on-seed-done.sh`.
+
+## 6. Scan/search design
+
+- **Add/search titles:** AniList GraphQL only in v1 (F7). Query = romaji + synonyms; the UI lets the user
+  pick which title variants are used to build indexer queries (default: romaji + english + synonyms).
+- **Release search:** `IndexerAdapter` port with `search(query: TitleQuery): Promise<RawRelease[]>`.
+  - `nyaa.ts` — builds `?page=rss&c=<cats>&f=0&term=<query>`; category set `1_2` (eng), `1_3` (non-eng),
+    `1_4` (raw) driven by a per-series preference (default: `1_3` + `1_2`, since PT-BR releases land in
+    `1_3`, F2). Parses `nyaa:*` into `info_hash`, `seeders`, `size`, `category`, `trusted`.
+  - `tokyotosho.ts` — RSS, no infohash: `info_hash = null`, `guid` used for dedupe; the torrent URL is
+    resolved lazily only on grab (keeps search cheap).
+  - Adapters are registered in `packages/indexers/src/registry.ts`; `anidex` and `animetosho` are listed
+    as `research` entries with the measured blockers (F4/F5) so nobody re-litigates them blindly.
+- **Release parsing** (`packages/indexers/src/parse.ts`): resolution, source (BD/WEB/TV), codec, audio,
+  group, episode range, season pack flag, and a `subs` verdict from title tokens
+  (`PT-BR`, `Portuguese`, `Multi-Subs`, `[Erai-raws]`, `[ToonsHub]`, `[DSNP]`, `[CR]`→rejected per user rule).
+- **Scoring** (`score.ts`): required / preferred / rejected term lists per series (a DataTable-editable
+  profile, `@ravileal/ui`), mirrors Sonarr's Custom Formats but as plain arrays — no Sonarr schema.
+  Rejected beats score; a release with no PT-BR signal scores below any that has one, and is flagged in
+  the UI rather than hidden (the user wants to see *why*).
+
+## 7. Import & naming (must match prod, F13)
+
+Target: `<root>/<title_romaji>/<title_romaji> - S{ss}E{ee} - <Episode Title>.mkv` — flat, no `Season 01`
+folder. Steps: map torrent files → episodes by parsed filename; copy (or hardlink when source and target
+share a filesystem — `/animes` is NTFS without hardlinks, so copy is the default); set
+`episodes.has_file`; write `episode_files`; publish `media.imported`. Failures → `queue_items.failed` +
+blocklist entry so the same infohash is not re-grabbed.
+
+## 8. Phases and tasks
+
+Each task = one branch = one agent run (30–90 min) = one review + merge. `Gate: scripts/gate.sh` must print
+`GATE: PASS` before merge; every task lists its own acceptance evidence.
+
+### Phase P0 — Bootstrap (2 tasks, sequential)
+
+**T0.1 Repo skeleton** — branch `chore/bootstrap`
+- `git init`, pnpm workspace, Nx 22 config copied from couple-finance (F16), eslint/prettier, husky +
+  lint-staged, semantic-release config, `.github/workflows/{ci,release}.yml`, `AGENTS.md`, `README.md`,
+  `docker-compose.yml` stub, `.env.example`, `scripts/gate.sh`.
+- Acceptance: `pnpm install && pnpm nx graph` OK; `scripts/gate.sh` prints `GATE: PASS` on an empty suite;
+  CI workflow file parses (`yq`); first commit on `main`.
+
+**T0.2 Sandbox stack skeleton** — branch `chore/sandbox-stack`
+- `infra/sandbox/docker-compose.yml` (hub 1.3.1 + transmission + api + web placeholders, ports F15,
+  paths under `/mnt/hdd_storage/anime-tracker-sandbox`), `infra/sandbox/events.json` (prod topology copy +
+  `download.queued` / `download.completed`), `docs/runbook.md`.
+- Acceptance: `docker compose up -d hub` → `curl -fsS http://127.0.0.1:8495/health` returns ok;
+  `curl http://127.0.0.1:8495/topics` lists 10 topics; no port collision with prod (F15 re-checked).
+
+### Phase P1 — Domain + DB (3 tasks, sequential; the only phase that owns the schema)
+
+**T1.1 Migrations + repositories** — `feat/db-schema` — tables in §4, knex migrations, seed script.
+**T1.2 Domain state machine** — `feat/queue-state-machine` — pure transitions + guarded events, 100% branch
+coverage on `packages/domain`.
+**T1.3 API skeleton** — `feat/api-skeleton` — Nest modules, `/health`, `/config`, DTO validation, static
+serving of the web build (single ingress, no second nginx — same rule as couple-finance).
+- Accepted: `pnpm test` green; `curl :8481/health`; DB file created at the configured path.
+
+### Phase P2 — Metadata (2 tasks)
+
+**T2.1 AniList client** — `feat/anilist-client` — search + get-by-id, 30 min in-memory cache, rate-limit
+guard, tests with recorded fixtures (no live calls in CI).
+**T2.2 Tracking list endpoints** — `feat/series-endpoints` — `GET/POST /api/v1/series`, `PATCH` monitor,
+`DELETE` (publishes `series.removed`), `GET /api/v1/series/:id/episodes`.
+- Accepted: add `Yagate Kimi ni Naru` by AniList id; GET returns romaji + 13 episodes (real call, recorded
+  once as the evidence).
+
+### Phase P3 — Indexers (3 tasks)
+
+**T3.1 Adapter port + registry** — `feat/indexer-port`
+**T3.2 Nyaa + TokyoTosho adapters** — `feat/indexers-rss` — parse to `RawRelease`, size/seeders/infohash.
+- Accepted: `pnpm nx test indexers` with fixtures; a live smoke script (`scripts/probe-indexers.sh`) prints
+  item counts for both — must show ≥50 items each for a popular title (F1/F3 as the baseline).
+**T3.3 Parser + scorer** — `feat/release-scoring` — parse + score + reject reasons, PT-BR weighting.
+- Accepted: fixture corpus (≥20 real titles captured from F1/F3 output) with expected verdicts in
+  `fixtures/expected.json`; `pnpm nx test indexers --coverage` ≥90% on `parse.ts`/`score.ts`.
+- `GET /api/v1/series/:id/releases?season=1&episode=3` returns scored results, sorted, with `rejected_reason`.
+
+### Phase P4 — Queue + hub (3 tasks)
+
+**T4.1 event-hub Nest module** — `feat/event-hub-module` — wraps `@ravileal/event-hub@1.3.1`, publish with
+idempotency key = `download_id`, subscriber controller with HMAC verification, retry-safe (hub retries
+on non-2xx, so the import must be idempotent).
+**T4.2 Grab endpoint** — `feat/grab-endpoint` — `POST /api/v1/queue` (release_id) → row `queued` →
+`publishEvent('download.queued')` → row `published` + `publishEvent('episode.grabbed')`.
+- Accepted (real, sandbox hub): publish returns 202, `deliveries` created for `transmission-add`,
+  `POST` twice with the same `download_id` returns 200 (idempotent, no duplicate delivery).
+**T4.3 Queue read APIs** — `feat/queue-endpoints` — list/detail/retry/cancel + `download.completed` handler
+calling the importer stub.
+- Accepted: state transitions visible after real events; hub `attempts` table shows the delivery result.
+
+### Phase P5 — media-stack side (2 tasks, separate repo, opt-in + idempotent)
+
+**T5.1 `transmission-add` command** — branch `feat/anime-download-queue` in `~/projects/media-stack`
+- `executor/scripts/transmission-add.sh`: reads `EVENT_HUB_EVENT` (F11), RPC `torrent-add` with
+  `download-dir=/downloads/anime`, `paused=false`; if the infohash already exists → exit 0 (idempotent);
+  missing magnet/url → exit 2 with a log line; timeout budget < subscriber `timeout_ms`.
+- `executor/Dockerfile` unchanged (bash/curl/jq already present).
+- Acceptance: `docker run --rm -e EVENT_HUB_EVENT=… hub-executor:local transmission-add` against the sandbox
+  Transmission → torrent appears (`torrent-get` by hash), second run is a no-op.
+
+**T5.2 `download.completed` producer + prod topology** — same branch
+- `transmission/on-torrent-done.sh` (curl → hub `/ingest?origem=transmission`), `settings.template.json`
+  gains `script-torrent-done-enabled`/`-filename` via the existing renderer, `events.json` gains the
+  producer route + the two topics, `setup.sh` gains `ANIME=1` (opt-in, exported, preserved from `.env`,
+  same pattern as `HUB`/`SABLIER`), `docker-compose.hub.yml` passes nothing new beyond the existing env.
+- Acceptance: in the sandbox, a finished torrent produces a `download.completed` event (`/events` shows it,
+  delivery 200 to the api); `ANIME=0` renders a byte-identical compose to today (`diff`).
+
+### Phase P6 — Importer (2 tasks)
+
+**T6.1 File mapping + copy** — `feat/importer-core` — torrent dir → episode list, naming per §7, copy with
+size verification, refuses to overwrite an existing file unless identical.
+**T6.2 Import from `download.completed`** — `feat/importer-events` — resolve `download_id` → queue row →
+import → `media.imported`; idempotent (hub retries), failures → blocklist.
+- Accepted: sandbox E2E: local fixture torrent (created with `transmission-create` on a tiny file, no
+  external network) → `download.queued` → torrent added → done hook → import lands at
+  `/mnt/hdd_storage/anime-tracker-sandbox/animes/<Romaji>/<Romaji> - S01E01 - <Title>.mkv` with matching
+  sha256, and `media.imported` delivered.
+
+### Phase P7 — Web (3 tasks, parallel-friendly with P3/P4 after T2.2)
+
+**T7.1 Shell + API client** — `feat/web-shell` — Vite + React 18 + `@ravileal/ui@0.1.0` (F9; publish 0.1.1
+first if the newer components are needed), routing, theme variables, empty/error states.
+**T7.2 Add + library** — `feat/web-library` — AniList search dialog, add-to-library, library grid/list with
+monitor toggle.
+**T7.3 Series detail + queue** — `feat/web-queue` — episode list, release table (score, seeders, PT-BR flag,
+reject reason), grab action, live queue states (polling 3 s, no extra deps).
+- Accepted: `pnpm nx build web`; browser-validated against the sandbox (`frontend-browser-validation` skill),
+  screenshots kept in `docs/evidence/`.
+
+### Phase P8 — E2E + docs (2 tasks)
+
+**T8.1 `scripts/e2e-sandbox.sh`** — boots/validates the stack, asserts: ports listen, hub routes to the
+right topics, `download.queued` consumed by `transmission-add`, import file exists with sha256, `media.imported`
+delivered, web serves 200 with a rendered release row. Ends with `E2E: PASS|FAIL` and exits accordingly.
+**T8.2 Docs** — `docs/runbook.md`, `docs/architecture.md`, `AGENTS.md` command list, README with the
+event contracts of §5.
+
+**Definition of done for v1** (all measured, not inferred):
+1. Add a series from AniList search in the UI (romaji stored).
+2. Release search for S01E01 returns ≥1 non-rejected PT-BR candidate for a real title.
+3. Grab publishes `download.queued`; `transmission-add` adds the torrent; hub `deliveries` shows 200.
+4. Completion imports into the sandbox library with the prod naming and publishes `media.imported`.
+5. `scripts/gate.sh` → `GATE: PASS`; `scripts/e2e-sandbox.sh` → `E2E: PASS`.
+6. Prod untouched: `ANIME` flag off by default; prod compose renders identical (`diff`).
+
+## 9. Agent orchestration
+
+**Roles.** Hermes is the orchestrator: writes/owns the task specs in `docs/tasks/`, runs the gates, reviews
+diffs, merges. OpenCode runs are the executors. The `.hermes/plans`-style "Max effort" lead is a *review*
+role, not a spawning role (subagents cannot spawn subagents): a `#max` run inspects approved work and the
+risky designs (parser heuristics, importer edge cases, state machine).
+
+**Worktrees.** One per task:
+```bash
+git worktree add ~/projects/anime-tracker-wt/<slug> -b <type>/<slug> main
+```
+Prompt from the spec file, run from the scope root (`~`) with absolute paths (avoids the
+`external_directory` auto-reject documented in the `external-coding-agents` skill):
+
+```bash
+opencode run --standalone --auto -m opencode-go/deepseek-v4.1-flash \
+  "Read ~/projects/anime-tracker/docs/tasks/<slug>.md and implement it. Commit per milestone."
+```
+
+**Concurrency.** Up to 3 agents at once, `--standalone` per run (F14 proves parallel runs are safe on
+v2.1.4). File-ownership lock table prevents collisions:
+
+| Owner area | Paths | Parallel? |
+|---|---|---|
+| db-schema | `apps/api/src/db/**` | **serialized** (one agent at a time) |
+| indexers | `packages/indexers/**` | parallel-safe |
+| api-domain | `apps/api/src/{metadata,queue,series}/**` | parallel-safe |
+| web | `apps/web/**`, `packages/ui-ext/**` | parallel-safe |
+| infra | `infra/**`, `scripts/**` | parallel-safe |
+
+**Review + merge.** After each run Hermes: `git -C <wt> diff main...HEAD`, runs `scripts/gate.sh`, then a
+reviewer run (`#max`) against the spec; fix-ups go back to the same worktree. Merge = `git rebase main` +
+`git checkout main && git merge --squash <branch>` + gate re-run on `main`. Remove the worktree after merge.
+No task merges with a red gate; no task edits another area's paths.
+
+**Prompt rules for every task** (encoded in the spec template): no new dependency without justification;
+English identifiers; PT only in user-facing strings; never touch `main` directly; commit per milestone;
+end the turn with `STATUS: DONE|CONTINUE|BLOCKED <reason>`; never claim success without running the command.
+
+## 10. Risks and open questions
+
+**Risks**
+- **Indexer fragility**: HTML/RSS drift breaks adapters. Mitigation: fixtures + `scripts/probe-indexers.sh`
+  run weekly by cron; a failed probe raises a card in the app, not a silent empty search.
+- **No PT-BR signal in many releases** (F2): the scorer can only rank what titles declare. If PT-BR is
+  missing, the honest fallback is grab + subtitle translation (later phase, `subtitle.status` topic exists).
+- **Import correctness** is the highest-risk area (file mapping, multi-episode packs, NTFS copy). Mitigation:
+  importer is pure+tested, and the E2E uses a real torrent with a real directory.
+- **Hub retries** can duplicate imports: the importer must be idempotent (hash check) from day one.
+- **Sandbox disk**: 227 GB free; downloads stay under `/mnt/hdd_storage/anime-tracker-sandbox`.
+
+**Open questions (need a decision, defaults proposed)**
+1. Repo/app name — default `anime-tracker` (`@ravileal/anime-tracker-*`).
+2. Import mode default — copy (NTFS target); hardlink only when same fs.
+3. Do we publish `@ravileal/ui` 0.1.1 before starting the web phase? (default: yes, patch + semantic-release)
+4. After v1, does the prod cutover happen as a media-stack `ANIME=1` block replacing Sonarr's anime series,
+   with Sonarr kept for non-anime? (default: yes, Sonarr stays for the rest)
+5. Sandbox stack lives in this repo (`infra/sandbox`) — accepted, or should it live in media-stack next to
+   the E2E one?

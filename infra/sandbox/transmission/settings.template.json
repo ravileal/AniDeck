@@ -1,0 +1,18 @@
+{
+  "rpc-enabled": true,
+  "rpc-port": 9091,
+  "rpc-bind-address": "0.0.0.0",
+  "rpc-authentication-required": false,
+  "rpc-host-whitelist-enabled": false,
+  "rpc-whitelist-enabled": false,
+  "download-dir": "/downloads/anime",
+  "incomplete-dir-enabled": false,
+  "start-added-torrents": true,
+  "dht-enabled": true,
+  "lpd-enabled": true,
+  "pex-enabled": true,
+  "port-forwarding-enabled": false,
+  "script-torrent-done-enabled": true,
+  "script-torrent-done-filename": "/config/on-torrent-done.sh",
+  "script-torrent-done-seeding-enabled": false
+}

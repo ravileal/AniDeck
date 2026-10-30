@@ -1,0 +1,88 @@
+{
+  "topics": {
+    "episode.grabbed": {
+      "description": "Episode grabbed by Sonarr (Grab) — things that run on grab, with the download starting",
+      "subscribers": []
+    },
+    "file.removed": {
+      "description": "Episode file removed (EpisodeFileDelete)",
+      "subscribers": []
+    },
+    "file.renamed": {
+      "description": "File renamed by Sonarr (Rename)",
+      "subscribers": []
+    },
+    "media.added": {
+      "description": "Series added in Sonarr (SeriesAdd)",
+      "subscribers": []
+    },
+    "media.imported": {
+      "description": "Media imported in Sonarr (Download/Upgrade)",
+      "subscribers": []
+    },
+    "series.removed": {
+      "description": "Series removed from Sonarr (SeriesDelete)",
+      "subscribers": []
+    },
+    "subtitle.status": {
+      "description": "Subtitle translation result (translator)",
+      "subscribers": []
+    },
+    "unclassified": {
+      "description": "Event received on /ingest with no route in the table",
+      "subscribers": []
+    },
+    "download.queued": {
+      "description": "Release accepted by anime-tracker and queued for the download client",
+      "subscribers": [
+        {
+          "name": "transmission-add",
+          "kind": "command",
+          "command": "/scripts/transmission-add.sh",
+          "timeout_ms": 120000
+        }
+      ]
+    },
+    "download.completed": {
+      "description": "Download finished in the client; the app runs the importer and publishes media.imported",
+      "subscribers": []
+    }
+  },
+  "producers": {
+    "sonarr": {
+      "selector": "/eventType",
+      "routes": {
+        "Download": ["media.imported"],
+        "Grab": ["episode.grabbed"],
+        "SeriesAdd": ["media.added"],
+        "SeriesDelete": ["series.removed"],
+        "EpisodeFileDelete": ["file.removed"],
+        "Rename": ["file.renamed"]
+      },
+      "fields": {
+        "event": "/eventType",
+        "title": "/series/title",
+        "series_id": "/series/id",
+        "tvdb_id": "/series/tvdbId",
+        "path": "/episodeFile/path",
+        "season": "/episodes/0/seasonNumber",
+        "episodes": "/episodes/0/episodeNumber",
+        "download_id": "/downloadId"
+      }
+    },
+    "transmission": {
+      "selector": "/event",
+      "routes": {
+        "torrent-done": ["download.completed"]
+      },
+      "fields": {
+        "event": "/event",
+        "info_hash": "/hash",
+        "name": "/name",
+        "dir": "/dir",
+        "download_id": "/download_id"
+      }
+    }
+  },
+  "default_topic": "unclassified"
+}

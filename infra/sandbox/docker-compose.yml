@@ -1,0 +1,150 @@
+# Isolated sandbox stack for anime-tracker (task T0.2).
+#
+# Everything runs inside compose: no host daemons, no host networking, no sudo.
+# Host ports are chosen to collide with nothing on this box and *never* with prod
+# (32560/32561 nginx, 32400 plex, 8989 sonarr, 9091 transmission, 8095 hub).
+# All state lives under /mnt/hdd_storage/anime-tracker-sandbox (BIG disk) except
+# the hub/transmission config, which lives in ./data inside this directory so a
+# `rm -rf infra/sandbox/data` is a complete reset (see docs/runbook.md).
+#
+#   hub           -> host 127.0.0.1:8495   (real image ghcr.io/ravileal/event-hub:1.3.1)
+#   transmission  -> host 127.0.0.1:8491   (real lscr.io/linuxserver/transmission)
+#   api / web     -> host 127.0.0.1:8481 / 8480  (placeholders, built in P1/P7)
+#
+# Defaults are overridable from infra/sandbox/.env (see .env.example).
+
+name: anime-sandbox
+
+services:
+  # Event hub: receives events, fans out to subscribers, routes producer payloads
+  # (`POST /ingest?origem=<producer>`) into topics. Topology = ./events.json.
+  hub:
+    image: ${HUB_IMAGE:-ghcr.io/ravileal/event-hub:1.3.1}
+    container_name: anime-sandbox-hub
+    restart: unless-stopped
+    # event-hub 1.3.1 parses CLI flags only (it does not read the environment), so the
+    # values below are passed twice on purpose: as environment variables (the documented
+    # contract, visible in `docker inspect`) and as the flags the binary consumes. Both
+    # sides interpolate the same compose variables, so they cannot drift.
+    environment:
+      RUST_LOG: ${HUB_LOG_LEVEL:-info}
+      EVENTS_FILE: ${HUB_EVENTS_FILE:-/data/events.json}
+      DATA_DIR: ${HUB_DATA_DIR:-/data}
+      EXECUTOR_IMAGE: ${HUB_EXECUTOR_IMAGE:-hub-executor:local}
+    command:
+      - --port
+      - '8095'
+      - --db
+      - ${HUB_DATA_DIR:-/data}/event-hub.db
+      - --config
+      - ${HUB_EVENTS_FILE:-/data/events.json}
+      # the file is the truth of THIS deploy's topology: a subscriber removed from
+      # events.json is retired (active=0) instead of being retried forever.
+      - --config-prune
+      - --retention-days
+      - '30'
+      - --backup-dir
+      - ${HUB_DATA_DIR:-/data}/backups
+      - --backup-keep
+      - '7'
+      # deliveries of kind `command` run in a disposable container (the executor), which
+      # needs the docker socket and the real docker network name (not the compose alias).
+      - --docker-socket
+      - /var/run/docker.sock
+      - --executor-image
+      - ${HUB_EXECUTOR_IMAGE:-hub-executor:local}
+      - --executor-network
+      - ${HUB_EXECUTOR_NETWORK:-anime-sandbox-net}
+      - --executor-env
+      - TRANSMISSION_URL
+      - --executor-env
+      - TRANSMISSION_USER
+      - --executor-env
+      - TRANSMISSION_PASS
+    ports:
+      - '${HUB_BIND:-127.0.0.1}:${HUB_PORT:-8495}:8095'
+    volumes:
+      - ./data/hub:${HUB_DATA_DIR:-/data}
+      - ./events.json:${HUB_EVENTS_FILE:-/data/events.json}:ro
+      # only needed for `command` subscribers (disposable executor container).
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - anime_sandbox
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:8095/health']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+  # Real BitTorrent client. The torrent-done hook is the producer of `download.completed`:
+  # transmission runs ./transmission/on-torrent-done.sh, which POSTs to the hub's /ingest.
+  transmission:
+    image: ${TRANSMISSION_IMAGE:-lscr.io/linuxserver/transmission:latest}
+    container_name: anime-sandbox-transmission
+    restart: unless-stopped
+    depends_on:
+      hub:
+        condition: service_healthy
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-America/Sao_Paulo}
+      # read by transmission/on-torrent-done.sh; the default resolves to the hub service
+      # name on the sandbox network, so an override must stay container-reachable.
+      HUB_INGEST_URL: ${HUB_INGEST_URL:-http://hub:8095/ingest?origem=transmission}
+      # no USER/PASS on purpose: the sandbox RPC is unauthenticated, so it is published
+      # on 127.0.0.1 only (never on the LAN). Prod keeps its own credentials.
+    ports:
+      - '${TRANSMISSION_BIND:-127.0.0.1}:${TRANSMISSION_RPC_PORT:-8491}:9091'
+    volumes:
+      - ./data/transmission:/config
+      # downloads and library are the same layout the real app will use; both are bind
+      # mounts on the big disk, nothing is stored in the repo.
+      - ${SANDBOX_DOWNLOADS:-/mnt/hdd_storage/anime-tracker-sandbox/downloads}:/downloads
+      - ${SANDBOX_LIBRARY:-/mnt/hdd_storage/anime-tracker-sandbox/animes}:/animes
+      # the done hook is versioned here and mounted read-only into /config
+      - ./transmission/on-torrent-done.sh:/config/on-torrent-done.sh:ro
+    networks:
+      - anime_sandbox
+    healthcheck:
+      # transmission answers 409 to an unknown session id, which transmission-remote
+      # handles; exit code 0 means the RPC is up and serving.
+      test: ['CMD-SHELL', 'transmission-remote 127.0.0.1:9091 -si >/dev/null 2>&1']
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+
+  # --- placeholders: built in later phases (T1.3 api, T7.1 web) ---------------------
+  # api:
+  #   # NestJS service owning metadata/indexers/queue/importer. Takes host port 8481
+  #   # (container 8481) and mounts the same /downloads + /animes volumes as transmission
+  #   # above, plus ./data/api:/data for its SQLite file. Publishes download.queued,
+  #   # episode.grabbed, media.*; subscribes to download.completed over HTTP with HMAC.
+  #   build: ../../apps/api
+  #   ports:
+  #     - "${API_BIND:-127.0.0.1}:${API_PORT:-8481}:8481"
+  #   environment:
+  #     HUB_URL: http://hub:8095
+  #     TRANSMISSION_URL: http://transmission:9091/transmission/rpc
+  #   volumes:
+  #     - ./data/api:/data
+  #     - ${SANDBOX_DOWNLOADS:-/mnt/hdd_storage/anime-tracker-sandbox/downloads}:/downloads
+  #     - ${SANDBOX_LIBRARY:-/mnt/hdd_storage/anime-tracker-sandbox/animes}:/animes
+  #   networks:
+  #     - anime_sandbox
+  #
+  # web:
+  #   # Static build of apps/web served by the api (single ingress, no second nginx).
+  #   # Takes host port 8480 (container 8480).
+  #   build: ../../apps/web
+  #   ports:
+  #     - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8480}:8480"
+  #   networks:
+  #     - anime_sandbox
+
+networks:
+  anime_sandbox:
+    name: ${SANDBOX_NETWORK:-anime-sandbox-net}
+    driver: bridge

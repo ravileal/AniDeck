@@ -1,0 +1,102 @@
+# Sandbox stack (task T0.2)
+
+An isolated, bootable copy of the anime-tracker runtime: the **real** event hub
+(`ghcr.io/ravileal/event-hub:1.3.1`, same release prod runs) plus a **real**
+Transmission, on ports and paths that touch nothing else on this box. `api` and `web`
+exist only as commented placeholders — they are built in later phases (P1/P7).
+
+Everything runs inside compose. No host daemon, package or service is installed, and
+nothing requires sudo.
+
+Full operational instructions (boot, verify, reset, troubleshooting) live in
+[`docs/runbook.md`](../../docs/runbook.md).
+
+## Ports
+
+| Service | Host | Container | Notes |
+|---|---|---|---|
+| hub | `127.0.0.1:8495` | 8095 | `/health`, `/topics`, `/deliveries`, `/ingest?origem=` |
+| transmission | `127.0.0.1:8491` | 9091 | RPC, no credentials → localhost only |
+| api | `127.0.0.1:8481` | 8481 | placeholder, phase P1 |
+| web | `127.0.0.1:8480` | 8480 | placeholder, phase P7 |
+
+Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex),
+8989 (sonarr), 9091 (prod transmission), 8095 (prod hub).
+
+## Storage
+
+| What | Where |
+|---|---|
+| hub DB + backups | `infra/sandbox/data/hub/` (git-ignored) |
+| transmission config | `infra/sandbox/data/transmission/` (git-ignored) |
+| downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` → `/downloads` in the container, `download-dir = /downloads/anime` |
+| library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` → `/animes` |
+
+`rm -rf infra/sandbox/data` returns the stack to a virgin state (the mounted
+download/library trees are removed separately — see the runbook).
+
+## Event topology (`events.json`)
+
+Ten topics, reconciled into the hub DB on every boot (`--config-prune`, so a subscriber
+removed from the file is retired instead of retried forever):
+
+`episode.grabbed`, `file.removed`, `file.renamed`, `media.added`, `media.imported`,
+`series.removed`, `subtitle.status`, `unclassified` (the prod set) plus
+**`download.queued`** and **`download.completed`**.
+
+Producers:
+
+- `sonarr` — copied verbatim from prod (`/eventType` selector, the six routes and the
+  field map), so the Sonarr-shaped payloads the app will publish keep their meaning.
+- `transmission` — plan §5 verbatim: selector `/event`, route `torrent-done →
+  download.completed`, fields `event`, `info_hash`, `name`, `dir`, `download_id`.
+
+Subscribers: one, `transmission-add` on `download.queued` — `kind: command`,
+`command: /scripts/transmission-add.sh`, `timeout_ms: 120000`. It is delivered by the
+hub's disposable executor container, exactly like prod's `prioritize-episodes`; the
+script itself is built by media-stack T5.1, not here.
+
+Deliberate difference from prod: prod's Sonarr-coupled command subscribers
+(`prioritize-episodes`, `progressive-import`, `license-br`) are **not** copied into the
+sandbox. They call Sonarr's API, which this project replaces; in the sandbox they would
+only produce failing deliveries against nothing. Topic names, descriptions and the
+producer/field shape are the part that must match prod.
+
+## Feedback loop
+
+```
+api publishes download.queued ──▶ hub ──▶ transmission-add (executor container) ──▶ Transmission RPC
+                                                                                       │
+                            hub ◀── POST /ingest?origem=transmission ◀── script-torrent-done
+                             │            {event: torrent-done, hash, name, dir}
+                             ▼
+                     download.completed  ──▶ api webhook (HMAC, phase P4/P6)
+```
+
+`transmission/on-torrent-done.sh` is the producer half: POSIX sh, mounted read-only at
+`/config/on-torrent-done.sh`, one curl (`--max-time 10`), one log line, always exit 0.
+
+## Notes on the image contract
+
+- event-hub 1.3.1 parses **CLI flags only** — it does not read `EVENTS_FILE`/`DATA_DIR`
+  from the environment. The compose service therefore sets those environment variables
+  (the documented contract, visible in `docker inspect`) *and* passes the same values as
+  `--config` / `--db` / `--executor-image`. Both sides interpolate the same compose
+  variables, so they cannot drift.
+- Transmission runs as `PUID/PGID=1000` because `/mnt/hdd_storage` is NTFS mounted with
+  `uid=1000,gid=1000`; any other uid cannot write the downloads tree.
+- `settings.template.json` is seeded to `data/transmission/settings.json` by
+  `scripts/sandbox-up.sh` on the first boot only (the linuxserver image copies its own
+  defaults when the file is absent). Ratio/idle-seeding limits are intentionally left at
+  Transmission's defaults.
+
+## Scripts
+
+| Script | Does |
+|---|---|
+| `scripts/sandbox-up.sh` | create `.env` from `.env.example`, create host dirs, seed transmission settings, `compose up -d`, wait for `/health`, print ports |
+| `scripts/sandbox-down.sh` | `compose down`, state preserved (no `-v`) |
+| `scripts/sandbox-status.sh` | per-service state + `/health` + topic list + DB file + listening ports; exits 1 when the hub is down |
+
+All three are `set -euo pipefail`, resolve their own directory through `BASH_SOURCE`,
+and are safe to run repeatedly.
