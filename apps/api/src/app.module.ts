@@ -5,6 +5,8 @@ import { ConfigController } from './config/config.controller.js';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { HealthController } from './health.controller.js';
+import { GrabController } from './queue/grab.controller.js';
+import { GrabService } from './queue/grab.service.js';
 import { SeriesModule } from './series/series.module.js';
 import { StaticIngressMiddleware } from './static.js';
 
@@ -22,7 +24,8 @@ import { StaticIngressMiddleware } from './static.js';
  */
 @Module({
   imports: [AppConfigModule, DatabaseModule, EventHubModule.forRoot({}), SeriesModule],
-  controllers: [HealthController, ConfigController],
+  controllers: [HealthController, ConfigController, GrabController],
+  providers: [GrabService],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

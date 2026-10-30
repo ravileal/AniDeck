@@ -1,0 +1,254 @@
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import type {
+  AppTopic,
+  EventPublisherPort,
+  PublishResult,
+} from '@ravileal/anime-tracker-event-hub';
+import { QUEUE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import type { ParsedReleaseData, QueueItem, QueueState, Release } from '../db/types.js';
+import type { CreateGrabDto } from './dto/grab.dto.js';
+import type { DownloadQueuedPayload, EpisodeGrabbedPayload } from './dto/grab.events.js';
+import type { QueueItemDto } from './dto/queue-item.dto.js';
+import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
+
+/**
+ * `last_error` written when a hub publish does not produce an event id. Shared with T4.3: the
+ * retry endpoint reads it and republishes `download.queued` for the same row.
+ */
+export const HUB_UNAVAILABLE = 'hub_unavailable';
+
+/**
+ * Idempotency key of `episode.grabbed`. The hub deduplicates keys **globally**, not per topic (the
+ * real sandbox answers 200 with the `download.queued` event id when both use `download_id`), so the
+ * grab event needs its own derived key to exist at all while staying independently idempotent.
+ */
+export const grabbedIdempotencyKey = (downloadId: string): string => `${downloadId}:grabbed`;
+
+export interface GrabOutcome {
+  item: QueueItemDto;
+  /** `true` for a fresh grab (202), `false` when an active row already existed (200). */
+  created: boolean;
+}
+
+/**
+ * Business logic of `POST /api/v1/queue` (task T4.2).
+ *
+ * The sequence is the plan §8 one and the order matters:
+ *
+ * 1. the release row is loaded; a missing id is 404 `release_not_found` (nothing written);
+ * 2. an active queue item for the same `release_id` (`queued|published|downloading`) is returned
+ *    as-is: the endpoint is idempotent per release while the download is in flight, and the
+ *    second POST publishes nothing, so the hub never sees a duplicate delivery;
+ * 3. the row is inserted as `queued` with a fresh uuid — that uuid is the `download_id` of both
+ *    hub events; `download.queued` uses it as its idempotency key, `episode.grabbed` appends
+ *    `:grabbed` because the hub deduplicates keys across topics;
+ * 4. `download.queued` is published, then the row moves to `published`, recording the hub event
+ *    id in `queue_item_transitions`;
+ * 5. `episode.grabbed` is published and its event id is recorded with a second transition row
+ *    (`published → published`, the state machine has no "grabbed" state — only the audit row is
+ *    appended);
+ * 6. the response is 202 with the `QueueItemDTO` (200 on the idempotent replay).
+ *
+ * Hub outage: `EventPublisher` reports it as `{eventId: null, status: 0}` (and this service also
+ * treats a thrown error the same way). The row stays `queued` with `lastError = hub_unavailable`
+ * and the request still answers 202 — the T4.3 retry endpoint republishes `download.queued`
+ * instead of the user having to create a second queue row.
+ *
+ * Magnet/torrent URL: the release row stores the feed `guid` and the infohash. A grab copies the
+ * infohash and derives a magnet from it (`magnet:?xt=urn:btih:<hash>`); `torrent_url` is only set
+ * when there is no infohash (TokyoTosho), because then `guid` is the only handle the downloader
+ * has. The T5.1 executor accepts either field and fails when both are absent.
+ */
+@Injectable()
+export class GrabService {
+  private readonly logger = new Logger(GrabService.name);
+
+  constructor(
+    @Inject(RELEASE_REPOSITORY) private readonly releases: ReleaseRepository,
+    @Inject(SERIES_REPOSITORY) private readonly series: SeriesRepository,
+    @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
+    @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
+  ) {}
+
+  async grab(input: CreateGrabDto): Promise<GrabOutcome> {
+    const releaseId = requirePositiveInteger('releaseId', input?.releaseId);
+    const seasonOverride = optionalPositiveInteger('season', input?.season);
+    const episodesOverride = optionalEpisodes(input?.episodes);
+
+    const release = await this.releases.findById(releaseId);
+    if (release === null) throw new NotFoundException({ error: 'release_not_found' });
+
+    const existing = await this.queue.findActiveByRelease(releaseId);
+    if (existing !== null) return this.outcome(existing, false);
+
+    const series = await this.series.findById(release.seriesId);
+    if (series === null) throw new NotFoundException({ error: 'series_not_found' });
+
+    const season = seasonOverride ?? parsedSeason(release.parsed) ?? 1;
+    const episodes = episodesOverride ?? parsedEpisodes(release.parsed);
+    const magnet = release.infoHash === null ? null : `magnet:?xt=urn:btih:${release.infoHash}`;
+    // Without an infohash the feed's guid is the only download handle the executor can use.
+    const torrentUrl = release.infoHash === null ? release.guid : null;
+
+    let item = await this.queue.create({
+      seriesId: release.seriesId,
+      releaseId: release.id,
+      season,
+      episodes,
+      magnet,
+      torrentUrl,
+      infoHash: release.infoHash,
+    });
+    this.logger.log(`queued download ${item.id} for release ${release.id}`);
+
+    const queued = await this.publish(
+      'download.queued',
+      this.queuedPayload(item, release, series.titleRomaji),
+      item.id,
+    );
+    if (queued.eventId === null) {
+      // Nothing was delivered, so the pipeline stays at its first state until a retry republishes.
+      item = await this.record(item.id, 'queued', null, HUB_UNAVAILABLE);
+      return this.outcome(item, true);
+    }
+    item = await this.record(item.id, 'published', queued.eventId);
+
+    const grabbed = await this.publish(
+      'episode.grabbed',
+      this.grabbedPayload(item, series.titleRomaji, series.id),
+      grabbedIdempotencyKey(item.id),
+    );
+    item = await this.record(
+      item.id,
+      'published',
+      grabbed.eventId,
+      grabbed.eventId === null ? HUB_UNAVAILABLE : null,
+    );
+
+    return this.outcome(item, true);
+  }
+
+  private queuedPayload(
+    item: QueueItem,
+    release: Release,
+    seriesTitle: string,
+  ): DownloadQueuedPayload {
+    return {
+      download_id: item.id,
+      title: release.title,
+      magnet: item.magnet,
+      torrent_url: item.torrentUrl,
+      info_hash: item.infoHash,
+      series_id: release.seriesId,
+      series_title: seriesTitle,
+      season: item.season,
+      episodes: [...item.episodes],
+      indexer: release.indexer,
+      size: release.size,
+      quality: qualityOf(release.parsed),
+    };
+  }
+
+  private grabbedPayload(
+    item: QueueItem,
+    seriesTitle: string,
+    seriesId: number,
+  ): EpisodeGrabbedPayload {
+    return {
+      event: 'Grab',
+      title: seriesTitle,
+      series_id: seriesId,
+      season: item.season,
+      episodes: [...item.episodes],
+      download_id: item.id,
+      path: null,
+    };
+  }
+
+  /**
+   * Appends a transition row and returns the updated item. A `null` here means the row vanished
+   * between two writes (a concurrent delete), which is a bug rather than a user-facing 404.
+   */
+  private async record(
+    id: string,
+    to: QueueState,
+    eventId: number | null,
+    lastError: string | null = null,
+  ): Promise<QueueItem> {
+    const updated = await this.queue.transition(id, to, { eventId, lastError });
+    if (updated === null) throw new Error(`queue item ${id} disappeared during the grab`);
+    return updated;
+  }
+
+  /** 202/200 share this shape: the DTO plus the transition rows that carry the hub event ids. */
+  private async outcome(item: QueueItem, created: boolean): Promise<GrabOutcome> {
+    const transitions = await this.queue.listTransitions(item.id);
+    return {
+      item: {
+        ...toQueueItemDto(item),
+        transitions: transitions.map(toQueueTransitionDto),
+      },
+      created,
+    };
+  }
+
+  /**
+   * Best-effort publish: the queue row is already durable, so an outage (or a `strict` publisher
+   * throwing) is reported as `eventId: null` and turned into `lastError` by the caller instead of
+   * a 5xx that would make the user create a duplicate grab.
+   */
+  private async publish<T>(
+    topic: AppTopic,
+    payload: T,
+    idempotencyKey: string,
+  ): Promise<PublishResult> {
+    try {
+      return await this.publisher.publish(topic, payload, { idempotencyKey });
+    } catch (error) {
+      this.logger.error(`could not publish ${topic} (${idempotencyKey}): ${describe(error)}`);
+      return { eventId: null, status: 0 };
+    }
+  }
+}
+
+const isPositiveInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0;
+
+const requirePositiveInteger = (name: string, value: unknown): number => {
+  if (!isPositiveInteger(value))
+    throw new BadRequestException(`${name} must be a positive integer`);
+  return value;
+};
+
+const optionalPositiveInteger = (name: string, value: unknown): number | undefined => {
+  if (value === undefined) return undefined;
+  return requirePositiveInteger(name, value);
+};
+
+const optionalEpisodes = (value: unknown): number[] | undefined => {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0 || !value.every(isPositiveInteger)) {
+    throw new BadRequestException('episodes must be a non-empty array of positive integers');
+  }
+  return [...value];
+};
+
+const parsedSeason = (parsed: ParsedReleaseData): number | null => {
+  const season = parsed.season;
+  return isPositiveInteger(season) ? season : null;
+};
+
+const parsedEpisodes = (parsed: ParsedReleaseData): number[] => {
+  const episodes = parsed.episodes;
+  return Array.isArray(episodes) ? episodes.filter(isPositiveInteger) : [];
+};
+
+const qualityOf = (parsed: ParsedReleaseData): string | null => {
+  const resolution = parsed.resolution;
+  return typeof resolution === 'string' && resolution !== '' ? resolution : null;
+};
+
+const describe = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
