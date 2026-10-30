@@ -41,7 +41,10 @@ services:
     ports:
       - '${API_BIND:-127.0.0.1}:${API_PORT:-8481}:8481'
     volumes:
-      - ./data/api:/data
+      # named volume: Docker initialises it from the image's /data, so the non-root `node` user
+      # keeps ownership. A bind mount would be created root-owned and the api could not open its
+      # SQLite file — use `./data/api:/data` only after `mkdir -p data/api` as your own user.
+      - api-data:/data
       - ${DOWNLOADS_HOST:-./data/downloads}:/downloads
       - ${LIBRARY_HOST:-./data/animes}:/animes
     extra_hosts:
@@ -66,3 +69,7 @@ networks:
   dev:
     name: anime-tracker-dev
     driver: bridge
+
+volumes:
+  api-data:
+    name: anime-tracker-dev-api-data

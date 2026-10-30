@@ -64,7 +64,8 @@ WORKDIR /app
 COPY --from=build /deploy/node_modules ./node_modules
 COPY --from=build /deploy/package.json ./apps/api/package.json
 COPY --from=build /repo/apps/api/dist ./apps/api/dist
-COPY --from=build /repo/apps/web/dist ./web
+# absolute on purpose: WEB_DIST=/web, and a relative destination would land under /app/web
+COPY --from=build /repo/apps/web/dist /web
 
 # The SQLite file lives on a bind mount in compose; the mount point must be writable by `node`.
 RUN mkdir -p /data && chown -R node:node /data
