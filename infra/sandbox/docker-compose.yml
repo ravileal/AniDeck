@@ -31,6 +31,10 @@ services:
       EVENTS_FILE: ${HUB_EVENTS_FILE:-/data/events.json}
       DATA_DIR: ${HUB_DATA_DIR:-/data}
       EXECUTOR_IMAGE: ${HUB_EXECUTOR_IMAGE:-hub-executor:local}
+      # `command` deliveries run in the disposable executor, so the RPC endpoint has to
+      # reach it through this variable (--executor-env TRANSMISSION_URL below). The
+      # default resolves to the transmission service on the sandbox network.
+      TRANSMISSION_URL: ${TRANSMISSION_URL:-http://transmission:9091/transmission/rpc}
     command:
       - --port
       - '8095'
