@@ -46,7 +46,7 @@ SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd_storage/anime-tracker-sandbox
 for dir in "$SANDBOX_DOWNLOADS/anime" "$SANDBOX_DOWNLOADS/complete" "$SANDBOX_DOWNLOADS/incomplete" "$SANDBOX_LIBRARY"; do
 	mkdir -p "$dir"
 done
-mkdir -p "$SANDBOX_DIR/data/hub" "$SANDBOX_DIR/data/transmission"
+mkdir -p "$SANDBOX_DIR/data/hub" "$SANDBOX_DIR/data/transmission" "$SANDBOX_DIR/data/api"
 
 # The linuxserver image only copies its defaults when settings.json is absent, so this
 # template must land before the first boot. Later boots keep the live file (transmission
@@ -79,8 +79,8 @@ cat <<EOF
 [sandbox-up] stack is up:
   hub           http://${HUB_BIND}:${HUB_PORT}          (health, /topics, /deliveries)
   transmission  http://${HUB_BIND}:${TRANSMISSION_RPC_PORT}  (RPC, no auth, localhost only)
-  api           http://${HUB_BIND}:${API_PORT}           (placeholder, phase P1)
-  web           http://${HUB_BIND}:${WEB_PORT}           (placeholder, phase P7)
+  api           http://${HUB_BIND}:${API_PORT}           (/health, /config, /api/v1/*, and the web bundle at /)
+  web           -                                (single ingress: served by the api; WEB_PORT ${WEB_PORT} is reserved for the Vite dev server)
   downloads     ${SANDBOX_DOWNLOADS}
   library       ${SANDBOX_LIBRARY}
   hub db        ${SANDBOX_DIR}/data/hub/event-hub.db

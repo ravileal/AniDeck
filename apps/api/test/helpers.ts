@@ -1,0 +1,68 @@
+import 'reflect-metadata';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ConsoleLogger } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import { AppModule } from '../src/app.module.js';
+import { createValidationPipe } from '../src/common/validation.js';
+import { loadConfig } from '../src/config/config.js';
+import type { AppConfig } from '../src/config/config.js';
+import { APP_CONFIG } from '../src/config/config.module.js';
+
+/**
+ * Test harness that boots the real `AppModule` with the same wiring as `main.ts`
+ * (global prefix, validation pipe, static ingress middleware) so HTTP specs assert production
+ * behaviour.
+ *
+ * The database is the in-memory SQLite file unless a spec passes its own path; the config provider
+ * is overridden with `loadConfig(...)` so no spec depends on the ambient environment.
+ */
+
+export interface TestAppOptions {
+  /** Extra environment for `loadConfig` (HUB_URL, WEB_DIST, secrets...). */
+  env?: Record<string, string | undefined>;
+  /** `:memory:` by default; a file path when the spec asserts the file is created. */
+  dbPath?: string;
+}
+
+export interface TestApp {
+  app: NestExpressApplication;
+  config: AppConfig;
+}
+
+export const createTestApp = async (options: TestAppOptions = {}): Promise<TestApp> => {
+  const dbPath = options.dbPath ?? ':memory:';
+  // The T1.1 database factory reads DB_PATH itself (it does not take APP_CONFIG), so keep both in sync.
+  process.env.DB_PATH = dbPath;
+  const config = loadConfig({ ...options.env, DB_PATH: dbPath });
+
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue(config)
+    .compile();
+
+  const app = moduleRef.createNestApplication<NestExpressApplication>();
+  app.useGlobalPipes(createValidationPipe());
+  await app.init();
+
+  return { app, config };
+};
+
+/** Creates a throwaway directory shaped like a built Vite app (`index.html` + hashed asset). */
+export const makeWebDist = (): string => {
+  const directory = mkdtempSync(join(tmpdir(), 'anime-tracker-web-'));
+  writeFileSync(
+    join(directory, 'index.html'),
+    '<!doctype html><html><body><div id="root"></div></body></html>',
+  );
+  mkdirSync(join(directory, 'assets'), { recursive: true });
+  writeFileSync(join(directory, 'assets', 'index-abc123.js'), 'console.log("bundle");');
+  writeFileSync(join(directory, 'favicon.ico'), 'icon');
+  return directory;
+};
+
+/** Path to a directory that is guaranteed not to contain a build. */
+export const missingWebDist = (): string =>
+  join(tmpdir(), `anime-tracker-web-missing-${process.pid}-${Date.now()}`);

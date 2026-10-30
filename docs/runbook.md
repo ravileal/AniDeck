@@ -4,10 +4,10 @@ How to boot, verify, reset and troubleshoot the isolated sandbox (`infra/sandbox
 task T0.2). Everything here is measured output from this box (CachyOS, Docker 29.7.2,
 Compose v5.5.0), not illustration.
 
-The stack is two real services — the event hub `ghcr.io/ravileal/event-hub:1.3.1`
-(the same release prod runs) and `lscr.io/linuxserver/transmission` — on their own
-ports, their own network and their own state. `api` and `web` are commented
-placeholders until phases P1/P7.
+The stack is three real services — the event hub `ghcr.io/ravileal/event-hub:1.3.1`
+(the same release prod runs), `lscr.io/linuxserver/transmission` and the Nest api — on
+their own ports, their own network and their own state. There is **no `web` service**:
+the api is the single HTTP ingress and serves the built web bundle itself (§2.5).
 
 **Rules this stack respects**
 
@@ -42,8 +42,8 @@ Expected (first run creates `.env` and seeds the transmission settings):
 [sandbox-up] stack is up:
   hub           http://127.0.0.1:8495          (health, /topics, /deliveries)
   transmission  http://127.0.0.1:8491  (RPC, no auth, localhost only)
-  api           http://127.0.0.1:8481           (placeholder, phase P1)
-  web           http://127.0.0.1:8480           (placeholder, phase P7)
+  api           http://127.0.0.1:8481           (/health, /config, /api/v1/*, and the web bundle at /)
+  web           -                                (single ingress: served by the api; 8480 is reserved for Vite dev)
   downloads     /mnt/hdd_storage/anime-tracker-sandbox/downloads
   library       /mnt/hdd_storage/anime-tracker-sandbox/animes
   hub db        /home/ravi/projects/anime-tracker/infra/sandbox/data/hub/event-hub.db
@@ -128,9 +128,72 @@ docker ps --format '{{.Names}}' | grep -E '^(plex|sonarr|transmission|nginx|hub)
 # transmission
 ```
 
-8480/8481 stay closed until api/web exist; that is expected, not a failure.
+8481 is the api and answers once the `api` service is up; 8480 stays closed on purpose —
+it is only the Vite dev port (`pnpm --filter @ravileal/anime-tracker-web dev`), never a
+second server in the stack.
 `ss -ltnp` shows no process name for the sandbox rows because the sockets are owned by
 dockerd's proxy, same as every other published container port on this box.
+
+### 2.5 The api: single ingress, `/health`, `/config`
+
+**Decision (task T1.3): the api serves the web bundle.** One process owns every port the
+browser talks to — `/api/v1/*`, `/health`, `/config`, and the SPA at `/` — because a second
+server (nginx or another node) would have to duplicate the bundle mount, the fallback rules
+and the port. The plan's `web` port 8480 therefore stays *reserved for the Vite dev server*
+during frontend work; the sandbox and `docker-compose.yml` run the api only. The image bakes
+the Vite output in at `/web` (`WEB_DIST=/web`), and `apps/web/Dockerfile` exists solely to
+produce that bundle image on its own.
+
+```bash
+# from the repo root — the api is published on 127.0.0.1:8481
+docker compose -f infra/sandbox/docker-compose.yml up -d api
+curl -fsS http://127.0.0.1:8481/health | python3 -m json.tool
+```
+```json
+{"status": "ok", "db": "ok", "hub": "ok", "version": "0.0.0"}
+```
+
+`/health` is always 200: it reports `db` (`select 1`, 1 s budget) and `hub`
+(`GET ${HUB_URL}/health`, 1.5 s budget) as `ok`/`down`, probed concurrently, so a hub that
+accepts the connection and never replies still answers in under 3 s instead of hanging. The
+container healthcheck asks the same route, so a wedged hub does not mark the api unhealthy.
+
+```bash
+curl -fsS http://127.0.0.1:8481/config | python3 -m json.tool
+```
+```json
+{
+  "libraryPath": "/animes",
+  "downloadsPath": "/downloads",
+  "hubUrl": "http://hub:8095",
+  "importMode": "copy",
+  "version": "0.0.0",
+  "indexers": ["nyaa", "tokyotosho"]
+}
+```
+
+That is the whole non-secret subset of `docs/contracts.md`; `HUB_SUBSCRIBER_SECRET` and the
+database path are never in it.
+
+```bash
+curl -sI http://127.0.0.1:8481/ | head -3      # 200 text/html — the SPA shell
+curl -s  http://127.0.0.1:8481/library/42     # 200 text/html — SPA fallback (no dot in the last segment)
+curl -s  http://127.0.0.1:8481/assets/nope.js  # 404 — a missing asset keeps its 404
+```
+
+With `WEB_DIST` pointing at a directory that has no build (a fresh checkout, or a container
+built without the web stage) the api keeps working and only the SPA degrades:
+
+```bash
+curl -s http://127.0.0.1:8481/ ; echo
+# {"error":"web_build_missing"}
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8481/health
+# 200
+```
+
+The api speaks `/api/v1/*` from phase P2 on; it runs **without** a global prefix because Nest
+applies a prefix to middleware paths too and the bundle must live at `/`. Feature controllers
+therefore declare their own `api/v1` segment (see `apps/api/src/main.ts`).
 
 ## 3. Verify the `download.completed` loop
 
@@ -305,6 +368,8 @@ docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -si
 | env overrides | `infra/sandbox/.env` (created from `.env.example`; `.env` and `data/` are git-ignored) |
 | downloads / library | `/mnt/hdd_storage/anime-tracker-sandbox/{downloads,animes}` |
 | hub image | `ghcr.io/ravileal/event-hub:1.3.1` |
+| api image | `anime-tracker-api:local` (`docker build -f apps/api/Dockerfile .`), container `anime-sandbox-api`, state in `infra/sandbox/data/api` |
+| web port 8480 | reserved for the Vite dev server; no web service in the stack (single ingress, §2.5) |
 
 The transmission hook is a shell script, not a service: it is run once per finished
 torrent by the daemon, logs a single line, and always exits 0.

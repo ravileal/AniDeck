@@ -1,0 +1,63 @@
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { INestApplication } from '@nestjs/common';
+import { createTestApp, missingWebDist } from './helpers.js';
+
+/**
+ * `GET /config` (docs/contracts.md): exactly the non-secret subset. The secret is present in the
+ * environment on purpose — the assertion is that it never reaches the wire.
+ */
+
+const openApps: INestApplication[] = [];
+
+afterEach(async () => {
+  await Promise.all(openApps.splice(0).map((app) => app.close()));
+});
+
+describe('GET /config', () => {
+  it('returns the contract keys and values', async () => {
+    const { app } = await createTestApp({
+      env: {
+        WEB_DIST: missingWebDist(),
+        HUB_URL: 'http://hub:8095',
+        LIBRARY_PATH: '/animes',
+        DOWNLOADS_PATH: '/downloads',
+        IMPORT_MODE: 'auto',
+        HUB_SUBSCRIBER_SECRET: 'super-secret-value',
+      },
+    });
+    openApps.push(app);
+
+    const response = await request(app.getHttpServer()).get('/config').expect(200);
+
+    expect(response.body).toEqual({
+      libraryPath: '/animes',
+      downloadsPath: '/downloads',
+      hubUrl: 'http://hub:8095',
+      importMode: 'auto',
+      version: expect.stringMatching(/^\d+\.\d+\.\d+/) as unknown as string,
+      indexers: ['nyaa', 'tokyotosho'],
+    });
+  });
+
+  it('never leaks the subscriber secret, the database path or any key outside the contract', async () => {
+    const { app } = await createTestApp({
+      env: { WEB_DIST: missingWebDist(), HUB_SUBSCRIBER_SECRET: 'super-secret-value' },
+    });
+    openApps.push(app);
+
+    const response = await request(app.getHttpServer()).get('/config').expect(200);
+
+    expect(Object.keys(response.body).sort()).toEqual([
+      'downloadsPath',
+      'hubUrl',
+      'importMode',
+      'indexers',
+      'libraryPath',
+      'version',
+    ]);
+    expect(response.text).not.toContain('super-secret-value');
+    expect(response.text).not.toContain('hubSubscriberSecret');
+    expect(response.text).not.toContain('dbPath');
+  });
+});

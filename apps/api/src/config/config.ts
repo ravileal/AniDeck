@@ -1,0 +1,128 @@
+import { DEFAULT_DB_PATH } from '../db/config.js';
+import { readApiVersion } from './version.js';
+
+/**
+ * Typed runtime configuration (task T1.3).
+ *
+ * One source of truth for the env table in docs/contracts.md §Runtime configuration: defaults are
+ * applied here, numbers are coerced, and a malformed value fails fast with every problem listed at
+ * once. The result is a frozen plain object — no `@nestjs/config`, no string keys leaking into the
+ * feature code, no secret in the shape that `GET /config` returns.
+ */
+
+export type ImportMode = 'copy' | 'hardlink' | 'auto';
+export const IMPORT_MODES: readonly ImportMode[] = ['copy', 'hardlink', 'auto'];
+
+/** pino-style level names; the logger is wired in a later phase but the value is validated now. */
+export const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** Defaults from docs/contracts.md; the api is the only consumer of the ones it needs today. */
+export const CONFIG_DEFAULTS = Object.freeze({
+  apiPort: 8481,
+  apiHost: '0.0.0.0',
+  dbPath: DEFAULT_DB_PATH,
+  hubUrl: 'http://127.0.0.1:8095',
+  hubSubscriberSecret: '',
+  libraryPath: './data/animes',
+  downloadsPath: './data/downloads',
+  webDist: '../web/dist',
+  importMode: 'copy' as ImportMode,
+  logLevel: 'info' as LogLevel,
+});
+
+export interface AppConfig {
+  readonly apiPort: number;
+  readonly apiHost: string;
+  readonly dbPath: string;
+  /** HMAC verification is disabled while this is empty (contracts §Runtime configuration). */
+  readonly hubSubscriberSecret: string;
+  readonly hubUrl: string;
+  readonly libraryPath: string;
+  readonly downloadsPath: string;
+  /** Directory the api serves at `/` — the built web bundle, single ingress. */
+  readonly webDist: string;
+  readonly importMode: ImportMode;
+  readonly logLevel: LogLevel;
+  /** Derived from `apps/api/package.json`; never an environment variable. */
+  readonly version: string;
+}
+
+/** Environment shape accepted by `loadConfig` (a subset of `process.env`). */
+export type ConfigEnv = Readonly<Record<string, string | undefined>>;
+
+/** Thrown by `loadConfig` when one or more variables are malformed; nothing is started. */
+export class ConfigError extends Error {
+  readonly problems: readonly string[];
+
+  constructor(problems: readonly string[]) {
+    super(`Invalid configuration:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`);
+    this.name = 'ConfigError';
+    this.problems = [...problems];
+  }
+}
+
+/** Reads a variable, treating an empty/whitespace-only value as "unset" (compose `${VAR:-}`). */
+const readText = (env: ConfigEnv, key: string, fallback: string): string => {
+  const raw = env[key];
+  if (raw === undefined) return fallback;
+  const value = raw.trim();
+  return value === '' ? fallback : value;
+};
+
+export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
+  const problems: string[] = [];
+
+  const apiPortRaw = readText(env, 'API_PORT', String(CONFIG_DEFAULTS.apiPort));
+  let apiPort: number = CONFIG_DEFAULTS.apiPort;
+  if (!/^\d+$/.test(apiPortRaw)) {
+    problems.push(`API_PORT must be an integer between 1 and 65535 (got "${apiPortRaw}")`);
+  } else {
+    const parsed = Number(apiPortRaw);
+    if (parsed < 1 || parsed > 65535) {
+      problems.push(`API_PORT must be an integer between 1 and 65535 (got "${apiPortRaw}")`);
+    } else {
+      apiPort = parsed;
+    }
+  }
+
+  const importModeRaw = readText(env, 'IMPORT_MODE', CONFIG_DEFAULTS.importMode);
+  if (!IMPORT_MODES.includes(importModeRaw as ImportMode)) {
+    problems.push(`IMPORT_MODE must be one of ${IMPORT_MODES.join(', ')} (got "${importModeRaw}")`);
+  }
+
+  const logLevelRaw = readText(env, 'LOG_LEVEL', CONFIG_DEFAULTS.logLevel);
+  if (!LOG_LEVELS.includes(logLevelRaw as LogLevel)) {
+    problems.push(`LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')} (got "${logLevelRaw}")`);
+  }
+
+  const hubUrl = readText(env, 'HUB_URL', CONFIG_DEFAULTS.hubUrl);
+  try {
+    const parsed = new URL(hubUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      problems.push(`HUB_URL must be an absolute http(s) URL (got "${hubUrl}")`);
+    }
+  } catch {
+    problems.push(`HUB_URL must be an absolute http(s) URL (got "${hubUrl}")`);
+  }
+
+  if (problems.length > 0) throw new ConfigError(problems);
+
+  return Object.freeze({
+    apiPort,
+    apiHost: readText(env, 'API_HOST', CONFIG_DEFAULTS.apiHost),
+    dbPath: readText(env, 'DB_PATH', CONFIG_DEFAULTS.dbPath),
+    hubUrl,
+    hubSubscriberSecret: readText(
+      env,
+      'HUB_SUBSCRIBER_SECRET',
+      CONFIG_DEFAULTS.hubSubscriberSecret,
+    ),
+    libraryPath: readText(env, 'LIBRARY_PATH', CONFIG_DEFAULTS.libraryPath),
+    downloadsPath: readText(env, 'DOWNLOADS_PATH', CONFIG_DEFAULTS.downloadsPath),
+    webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
+    importMode: importModeRaw as ImportMode,
+    logLevel: logLevelRaw as LogLevel,
+    version: readApiVersion(),
+  });
+};
