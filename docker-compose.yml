@@ -1,9 +1,68 @@
-# docker-compose stub — intentionally empty.
+# Dev stack for anime-tracker (task T1.3).
 #
-# The runnable stack (event-hub, Transmission, api, web) lives in
-# `infra/sandbox/docker-compose.yml`, owned by task T0.2. This root file exists only
-# so that root-level tooling has a place to point at; it defines no services and must
-# never be started directly.
+# One service: the api. It is a single ingress — no nginx, no separate web server. The Vite build of
+# apps/web is baked into the image at /web and served by the api at `/` with an SPA fallback, while
+# /api/*, /health and /config stay in the api's hands.
 #
-# Rules for that stack, for reference: everything is opt-in, idempotent, brought up by
-# `infra/sandbox/setup.sh`, and no host-level (resident) service is installed.
+#   docker compose up -d --build          # http://127.0.0.1:8481
+#   curl -fsS http://127.0.0.1:8481/health
+#
+# For anything end-to-end (event hub + transmission + api) use the isolated sandbox stack instead:
+# `bash scripts/sandbox-up.sh` → infra/sandbox/docker-compose.yml. This file never touches it: the
+# project name, container name and network below are all distinct.
+#
+# Frontend development does not use this file: run `pnpm --filter @ravileal/anime-tracker-web dev`
+# (Vite on 8480) against `pnpm --filter @ravileal/anime-tracker-api serve` (8481) — the Vite dev
+# server proxies /api, /health and /config to the api.
+
+name: anime-tracker-dev
+
+services:
+  api:
+    build:
+      # the pnpm workspace needs the repo root, not apps/api
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: anime-tracker-api:local
+    container_name: anime-tracker-api-dev
+    restart: unless-stopped
+    environment:
+      API_PORT: 8481
+      API_HOST: 0.0.0.0
+      DB_PATH: /data/anime-tracker.db
+      # the hub runs on the host for dev, not in this compose project
+      HUB_URL: ${HUB_URL:-http://host.docker.internal:8095}
+      LIBRARY_PATH: /animes
+      DOWNLOADS_PATH: /downloads
+      WEB_DIST: /web
+      IMPORT_MODE: ${IMPORT_MODE:-copy}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      HUB_SUBSCRIBER_SECRET: ${HUB_SUBSCRIBER_SECRET:-}
+    ports:
+      - '${API_BIND:-127.0.0.1}:${API_PORT:-8481}:8481'
+    volumes:
+      - ./data/api:/data
+      - ${DOWNLOADS_HOST:-./data/downloads}:/downloads
+      - ${LIBRARY_HOST:-./data/animes}:/animes
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks:
+      - dev
+    healthcheck:
+      # no curl in node:26-slim; node's fetch is always there
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8481/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  dev:
+    name: anime-tracker-dev
+    driver: bridge
