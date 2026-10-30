@@ -1,0 +1,121 @@
+import type { Knex } from 'knex';
+import { nowIso, readCount, toBooleanFlag } from '../codec.js';
+import type { EpisodeRepository } from '../ports.js';
+import { mapEpisode, mapEpisodeFile } from '../rows.js';
+import type { EpisodeFileRow, EpisodeRow } from '../rows.js';
+import type { Episode, EpisodeFile, EpisodeFilter, NewEpisode, NewEpisodeFile } from '../types.js';
+
+const EPISODES = 'episodes';
+const FILES = 'episode_files';
+
+/**
+ * knex implementation of `EpisodeRepository`.
+ *
+ * Files are fetched in a second `whereIn` query and attached in TypeScript instead of a join: it
+ * keeps the row decoding trivial and avoids a cartesian fan-out when more file columns appear.
+ * SQLite's `onConflict(...).ignore()` keeps `createMany` idempotent without SQLite-only JSON/SQL.
+ */
+export class KnexEpisodeRepository implements EpisodeRepository {
+  constructor(private readonly db: Knex) {}
+
+  async listBySeries(seriesId: number, filter: EpisodeFilter = {}): Promise<Episode[]> {
+    const query = this.db<EpisodeRow>(EPISODES).where('series_id', seriesId);
+    if (typeof filter.season === 'number') query.where('season', filter.season);
+    if (typeof filter.monitored === 'boolean') {
+      query.where('monitored', filter.monitored ? 1 : 0);
+    }
+    const rows = await query.orderBy([
+      { column: 'season', order: 'asc' },
+      { column: 'number', order: 'asc' },
+    ]);
+    const files = await this.filesFor(rows.map((row) => row.id));
+    return rows.map((row) => mapEpisode(row, files.get(row.id) ?? null));
+  }
+
+  async findById(id: number): Promise<Episode | null> {
+    const row = await this.db<EpisodeRow>(EPISODES).where('id', id).first();
+    if (!row) return null;
+    const files = await this.filesFor([row.id]);
+    return mapEpisode(row, files.get(row.id) ?? null);
+  }
+
+  async createMany(seriesId: number, episodes: NewEpisode[]): Promise<Episode[]> {
+    if (episodes.length === 0) return [];
+
+    await this.db.transaction(async (trx) => {
+      for (const episode of episodes) {
+        await trx(EPISODES)
+          .insert({
+            series_id: seriesId,
+            season: episode.season ?? 1,
+            number: episode.number,
+            title: episode.title ?? null,
+            air_date: episode.airDate ?? null,
+            monitored: toBooleanFlag(episode.monitored, true),
+            has_file: 0,
+          })
+          .onConflict(['series_id', 'season', 'number'])
+          .ignore();
+      }
+    });
+
+    const wanted = new Set(episodes.map((episode) => `${episode.season ?? 1}:${episode.number}`));
+    const all = await this.listBySeries(seriesId);
+    return all.filter((episode) => wanted.has(`${episode.season}:${episode.number}`));
+  }
+
+  async setMonitored(id: number, monitored: boolean): Promise<Episode | null> {
+    const updated = await this.db(EPISODES)
+      .where('id', id)
+      .update({ monitored: toBooleanFlag(monitored, true) });
+    if (updated === 0) return null;
+    return this.findById(id);
+  }
+
+  async setHasFile(id: number, hasFile: boolean): Promise<Episode | null> {
+    const updated = await this.db(EPISODES)
+      .where('id', id)
+      .update({ has_file: toBooleanFlag(hasFile, false) });
+    if (updated === 0) return null;
+    return this.findById(id);
+  }
+
+  async saveFile(input: NewEpisodeFile): Promise<EpisodeFile> {
+    const row = {
+      episode_id: input.episodeId,
+      path: input.path,
+      size: input.size,
+      quality: input.quality ?? null,
+      release_group: input.releaseGroup ?? null,
+      imported_at: input.importedAt ?? nowIso(),
+    };
+    await this.db(FILES)
+      .insert(row)
+      .onConflict(['episode_id'])
+      .merge(['path', 'size', 'quality', 'release_group', 'imported_at']);
+
+    const saved = await this.findFile(input.episodeId);
+    if (!saved) throw new Error('episode file save succeeded but the row cannot be read back');
+    return saved;
+  }
+
+  async findFile(episodeId: number): Promise<EpisodeFile | null> {
+    const row = await this.db<EpisodeFileRow>(FILES).where('episode_id', episodeId).first();
+    return row ? mapEpisodeFile(row) : null;
+  }
+
+  async deleteFile(episodeId: number): Promise<boolean> {
+    const deleted = await this.db(FILES).where('episode_id', episodeId).del();
+    return deleted > 0;
+  }
+
+  async countBySeries(seriesId: number): Promise<number> {
+    return readCount(await this.db(EPISODES).where('series_id', seriesId).count({ total: '*' }));
+  }
+
+  private async filesFor(episodeIds: number[]): Promise<Map<number, EpisodeFile>> {
+    if (episodeIds.length === 0) return new Map();
+    const rows = await this.db<EpisodeFileRow>(FILES).whereIn('episode_id', episodeIds);
+    return new Map(rows.map((row) => [row.episode_id, mapEpisodeFile(row)]));
+  }
+}

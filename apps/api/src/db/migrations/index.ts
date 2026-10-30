@@ -1,0 +1,52 @@
+import type { Knex } from 'knex';
+import * as init from './20261030000001_init.js';
+import * as indexes from './20261030000002_indexes.js';
+
+/**
+ * Migrations are exported as a typed list rather than discovered from the filesystem.
+ *
+ * Why: the API is ESM/NodeNext and the tests run through vita-node, so `.ts` migration files cannot
+ * be dynamically `require`d the way knex's default directory loader does it. A static source still
+ * goes through `knex.migrate` (the `knex_migrations` bookkeeping table, batch numbers, per-migration
+ * transactions and real `down()` execution), it is just resolved by name from this list. File names
+ * keep the knex timestamp convention (`YYYYMMDDHHmmss_name`), and the list is sorted by name.
+ */
+
+export interface MigrationModule {
+  up(knex: Knex): Promise<void>;
+  down(knex: Knex): Promise<void>;
+}
+
+export interface NamedMigration extends MigrationModule {
+  readonly name: string;
+}
+
+const NAMED: NamedMigration[] = [
+  { name: '20261030000001_init', ...init },
+  { name: '20261030000002_indexes', ...indexes },
+];
+
+export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>
+  left.name.localeCompare(right.name),
+);
+
+export const createMigrationSource = (
+  list: readonly NamedMigration[] = migrations,
+): Knex.MigrationSource<NamedMigration> => {
+  const byName = new Map(list.map((migration) => [migration.name, migration]));
+
+  return {
+    // knex passes the configured `loadExtensions`; this source is already resolved, so it ignores them.
+    async getMigrations(_loadExtensions: readonly string[] = []): Promise<NamedMigration[]> {
+      return [...list].sort((left, right) => left.name.localeCompare(right.name));
+    },
+    getMigrationName(migration: NamedMigration): string {
+      return migration.name;
+    },
+    async getMigration(migration: NamedMigration): Promise<Knex.Migration> {
+      const found = byName.get(migration.name);
+      if (!found) throw new Error(`unknown migration: ${migration.name}`);
+      return { up: found.up, down: found.down };
+    },
+  };
+};

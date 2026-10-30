@@ -1,0 +1,185 @@
+import {
+  fromBooleanFlag,
+  parseNullableQueueState,
+  parseNumberArray,
+  parseObject,
+  parseQueueState,
+  parseStringArray,
+  parseVerdict,
+} from './codec.js';
+import type {
+  Episode,
+  EpisodeFile,
+  ParsedReleaseData,
+  QueueItem,
+  QueueTransition,
+  Release,
+  ReleaseVerdict,
+  Series,
+} from './types.js';
+
+/**
+ * Row shapes are internal to the persistence layer: repositories translate them into domain types
+ * at the boundary, so no caller ever sees a `snake_case` row (task T1.1 requirement).
+ */
+
+export interface SeriesRow {
+  id: number;
+  anilist_id: number;
+  mal_id: number | null;
+  title_romaji: string;
+  title_english: string | null;
+  title_native: string | null;
+  synonyms: string;
+  format: string;
+  year: number | null;
+  episodes_total: number | null;
+  root_folder: string;
+  monitored: number;
+  cover_image: string | null;
+  created_at: string;
+}
+
+export interface EpisodeRow {
+  id: number;
+  series_id: number;
+  season: number;
+  number: number;
+  title: string | null;
+  air_date: string | null;
+  monitored: number;
+  has_file: number;
+}
+
+export interface EpisodeFileRow {
+  id: number;
+  episode_id: number;
+  path: string;
+  size: number;
+  quality: string | null;
+  release_group: string | null;
+  imported_at: string;
+}
+
+export interface ReleaseRow {
+  id: number;
+  series_id: number;
+  indexer: string;
+  title: string;
+  guid: string;
+  info_hash: string | null;
+  size: number;
+  seeders: number;
+  category: string | null;
+  parsed: string;
+  score: number;
+  verdict: ReleaseVerdict;
+  rejected_reason: string | null;
+  reasons: string;
+  fetched_at: string;
+}
+
+export interface QueueItemRow {
+  id: string;
+  series_id: number;
+  release_id: number | null;
+  season: number;
+  episodes: string;
+  magnet: string | null;
+  torrent_url: string | null;
+  info_hash: string | null;
+  state: string;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QueueTransitionRow {
+  id: number;
+  queue_item_id: string;
+  from_state: string | null;
+  to_state: string;
+  event_id: number | null;
+  at: string;
+}
+
+export const mapSeries = (row: SeriesRow): Series => ({
+  id: row.id,
+  anilistId: row.anilist_id,
+  malId: row.mal_id,
+  titleRomaji: row.title_romaji,
+  titleEnglish: row.title_english,
+  titleNative: row.title_native,
+  synonyms: parseStringArray(row.synonyms),
+  format: row.format,
+  year: row.year,
+  episodesTotal: row.episodes_total,
+  rootFolder: row.root_folder,
+  monitored: fromBooleanFlag(row.monitored),
+  coverImage: row.cover_image,
+  createdAt: row.created_at,
+});
+
+export const mapEpisodeFile = (row: EpisodeFileRow): EpisodeFile => ({
+  id: row.id,
+  episodeId: row.episode_id,
+  path: row.path,
+  size: row.size,
+  quality: row.quality,
+  releaseGroup: row.release_group,
+  importedAt: row.imported_at,
+});
+
+export const mapEpisode = (row: EpisodeRow, file: EpisodeFile | null): Episode => ({
+  id: row.id,
+  seriesId: row.series_id,
+  season: row.season,
+  number: row.number,
+  title: row.title,
+  airDate: row.air_date,
+  monitored: fromBooleanFlag(row.monitored),
+  hasFile: fromBooleanFlag(row.has_file),
+  file,
+});
+
+export const mapRelease = (row: ReleaseRow): Release => ({
+  id: row.id,
+  seriesId: row.series_id,
+  indexer: row.indexer,
+  title: row.title,
+  guid: row.guid,
+  infoHash: row.info_hash,
+  size: row.size,
+  seeders: row.seeders,
+  category: row.category,
+  parsed: parseObject(row.parsed) as ParsedReleaseData,
+  score: row.score,
+  verdict: parseVerdict(row.verdict),
+  rejectedReason: row.rejected_reason,
+  reasons: parseStringArray(row.reasons),
+  fetchedAt: row.fetched_at,
+});
+
+export const mapQueueItem = (row: QueueItemRow): QueueItem => ({
+  id: row.id,
+  seriesId: row.series_id,
+  releaseId: row.release_id,
+  season: row.season,
+  episodes: parseNumberArray(row.episodes),
+  magnet: row.magnet,
+  torrentUrl: row.torrent_url,
+  infoHash: row.info_hash,
+  state: parseQueueState(row.state),
+  attempts: row.attempts,
+  lastError: row.last_error,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+export const mapQueueTransition = (row: QueueTransitionRow): QueueTransition => ({
+  from: parseNullableQueueState(row.from_state),
+  to: parseQueueState(row.to_state),
+  eventId: row.event_id,
+  at: row.at,
+});
