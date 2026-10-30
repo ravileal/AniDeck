@@ -1,0 +1,219 @@
+/**
+ * Domain types owned by the persistence layer (T1.1).
+ *
+ * Repositories speak these types only — never database rows. `packages/domain` (T1.2) builds the
+ * queue state machine on top of the same vocabulary, so the state list is declared once, here,
+ * matching docs/contracts.md `QueueItemDTO.state`.
+ */
+
+/** Pipeline states from plan §4: the happy path in order, plus the `failed` terminal escape. */
+export const QUEUE_STATES = [
+  'queued',
+  'published',
+  'downloading',
+  'importing',
+  'imported',
+  'failed',
+] as const;
+
+export type QueueState = (typeof QUEUE_STATES)[number];
+
+/** States that still occupy the release: `POST /api/v1/queue` is idempotent over these. */
+export const ACTIVE_QUEUE_STATES = ['queued', 'published', 'downloading'] as const;
+
+/** States a queue item never leaves without an explicit retry (`POST /queue/:id/retry`). */
+export const TERMINAL_QUEUE_STATES = ['imported', 'failed'] as const;
+
+export const isQueueState = (value: unknown): value is QueueState =>
+  typeof value === 'string' && (QUEUE_STATES as readonly string[]).includes(value);
+
+export const isActiveQueueState = (value: unknown): value is QueueState =>
+  typeof value === 'string' && (ACTIVE_QUEUE_STATES as readonly string[]).includes(value);
+
+/** Scoring verdicts from contracts `ReleaseDTO.verdict`. */
+export const RELEASE_VERDICTS = ['accepted', 'rejected', 'unsure'] as const;
+
+export type ReleaseVerdict = (typeof RELEASE_VERDICTS)[number];
+
+export const isReleaseVerdict = (value: unknown): value is ReleaseVerdict =>
+  typeof value === 'string' && (RELEASE_VERDICTS as readonly string[]).includes(value);
+
+/**
+ * Parsed release metadata (`releases.parsed`). The concrete shape belongs to the parser (T3.3);
+ * the repository only guarantees it round-trips as JSON, so it is intentionally opaque here.
+ */
+export type ParsedReleaseData = Record<string, unknown>;
+
+export interface Series {
+  id: number;
+  anilistId: number;
+  malId: number | null;
+  titleRomaji: string;
+  titleEnglish: string | null;
+  titleNative: string | null;
+  synonyms: string[];
+  format: string;
+  year: number | null;
+  episodesTotal: number | null;
+  rootFolder: string;
+  monitored: boolean;
+  coverImage: string | null;
+  /** ISO-8601 UTC with milliseconds (contracts §HTTP conventions). */
+  createdAt: string;
+}
+
+export interface NewSeries {
+  anilistId: number;
+  malId?: number | null;
+  titleRomaji: string;
+  titleEnglish?: string | null;
+  titleNative?: string | null;
+  synonyms?: string[];
+  format: string;
+  year?: number | null;
+  episodesTotal?: number | null;
+  rootFolder: string;
+  monitored?: boolean;
+  coverImage?: string | null;
+}
+
+export interface SeriesUpdate {
+  titleRomaji?: string;
+  rootFolder?: string;
+  monitored?: boolean;
+}
+
+export interface SeriesFilter {
+  monitored?: boolean;
+}
+
+export interface EpisodeFile {
+  id: number;
+  episodeId: number;
+  path: string;
+  size: number;
+  quality: string | null;
+  releaseGroup: string | null;
+  importedAt: string;
+}
+
+export interface NewEpisodeFile {
+  episodeId: number;
+  path: string;
+  size: number;
+  quality?: string | null;
+  releaseGroup?: string | null;
+  importedAt?: string;
+}
+
+export interface Episode {
+  id: number;
+  seriesId: number;
+  season: number;
+  number: number;
+  title: string | null;
+  airDate: string | null;
+  monitored: boolean;
+  hasFile: boolean;
+  /** One file per episode today; the nullable shape matches `EpisodeDTO.file`. */
+  file: EpisodeFile | null;
+}
+
+export interface NewEpisode {
+  season?: number;
+  number: number;
+  title?: string | null;
+  airDate?: string | null;
+  monitored?: boolean;
+}
+
+export interface EpisodeFilter {
+  season?: number;
+  monitored?: boolean;
+}
+
+export interface Release {
+  id: number;
+  seriesId: number;
+  indexer: string;
+  title: string;
+  guid: string;
+  infoHash: string | null;
+  size: number;
+  seeders: number;
+  category: string | null;
+  parsed: ParsedReleaseData;
+  score: number;
+  verdict: ReleaseVerdict;
+  rejectedReason: string | null;
+  reasons: string[];
+  fetchedAt: string;
+}
+
+export interface NewRelease {
+  seriesId: number;
+  indexer: string;
+  title: string;
+  guid: string;
+  infoHash?: string | null;
+  size: number;
+  seeders?: number;
+  category?: string | null;
+  parsed?: ParsedReleaseData;
+  score?: number;
+  verdict?: ReleaseVerdict;
+  rejectedReason?: string | null;
+  reasons?: string[];
+  fetchedAt?: string;
+}
+
+export interface QueueItem {
+  /** UUID; doubles as `download_id` in every hub event (contracts §DTOs). */
+  id: string;
+  seriesId: number;
+  releaseId: number | null;
+  season: number;
+  episodes: number[];
+  magnet: string | null;
+  torrentUrl: string | null;
+  infoHash: string | null;
+  state: QueueState;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QueueTransition {
+  from: QueueState | null;
+  to: QueueState;
+  /** Hub event id that caused the transition (plan §4); null for the creation row. */
+  eventId: number | null;
+  at: string;
+}
+
+export interface QueueItemWithTransitions extends QueueItem {
+  transitions: QueueTransition[];
+}
+
+export interface NewQueueItem {
+  id?: string;
+  seriesId: number;
+  releaseId?: number | null;
+  season?: number;
+  episodes?: number[];
+  magnet?: string | null;
+  torrentUrl?: string | null;
+  infoHash?: string | null;
+  /** Defaults to `queued`; validated against the plan enum, invalid values persist nothing. */
+  state?: QueueState;
+  attempts?: number;
+}
+
+export interface QueueTransitionOptions {
+  /** Hub event id that caused this transition, captured from `publishEvent`. */
+  eventId?: number | null;
+  lastError?: string | null;
+  /** Increment `attempts` (retry path). */
+  bumpAttempts?: boolean;
+}

@@ -1,0 +1,94 @@
+import type { Knex } from 'knex';
+import {
+  extractInsertedId,
+  isUniqueViolation,
+  nowIso,
+  readCount,
+  toBooleanFlag,
+  toStringArrayJson,
+} from '../codec.js';
+import { DuplicateAnilistIdError } from '../errors.js';
+import type { SeriesRepository } from '../ports.js';
+import { mapSeries } from '../rows.js';
+import type { SeriesRow } from '../rows.js';
+import type { NewSeries, Series, SeriesFilter, SeriesUpdate } from '../types.js';
+
+const TABLE = 'series';
+
+/** knex implementation of `SeriesRepository`; pure class, no Nest imports. */
+export class KnexSeriesRepository implements SeriesRepository {
+  constructor(private readonly db: Knex) {}
+
+  async list(filter: SeriesFilter = {}): Promise<Series[]> {
+    const query = this.db<SeriesRow>(TABLE).select('*');
+    if (typeof filter.monitored === 'boolean') {
+      query.where('monitored', filter.monitored ? 1 : 0);
+    }
+    const rows = await query.orderBy('id', 'asc');
+    return rows.map(mapSeries);
+  }
+
+  async findById(id: number): Promise<Series | null> {
+    const row = await this.db<SeriesRow>(TABLE).where('id', id).first();
+    return row ? mapSeries(row) : null;
+  }
+
+  async findByAnilistId(anilistId: number): Promise<Series | null> {
+    const row = await this.db<SeriesRow>(TABLE).where('anilist_id', anilistId).first();
+    return row ? mapSeries(row) : null;
+  }
+
+  async create(input: NewSeries): Promise<Series> {
+    const existing = await this.findByAnilistId(input.anilistId);
+    if (existing) throw new DuplicateAnilistIdError(input.anilistId);
+
+    const row = {
+      anilist_id: input.anilistId,
+      mal_id: input.malId ?? null,
+      title_romaji: input.titleRomaji,
+      title_english: input.titleEnglish ?? null,
+      title_native: input.titleNative ?? null,
+      synonyms: toStringArrayJson(input.synonyms),
+      format: input.format,
+      year: input.year ?? null,
+      episodes_total: input.episodesTotal ?? null,
+      root_folder: input.rootFolder,
+      monitored: toBooleanFlag(input.monitored, true),
+      cover_image: input.coverImage ?? null,
+      created_at: nowIso(),
+    };
+
+    try {
+      const result: unknown = await this.db(TABLE).insert(row);
+      const id = extractInsertedId(result);
+      const created = await this.findById(id);
+      if (!created) throw new Error('series insert succeeded but the row cannot be read back');
+      return created;
+    } catch (error) {
+      // Race between the pre-check above and the insert: the unique index is the real guard.
+      if (isUniqueViolation(error)) throw new DuplicateAnilistIdError(input.anilistId);
+      throw error;
+    }
+  }
+
+  async update(id: number, patch: SeriesUpdate): Promise<Series | null> {
+    const changes: Record<string, string | number> = {};
+    if (patch.titleRomaji !== undefined) changes.title_romaji = patch.titleRomaji;
+    if (patch.rootFolder !== undefined) changes.root_folder = patch.rootFolder;
+    if (patch.monitored !== undefined) changes.monitored = toBooleanFlag(patch.monitored, true);
+
+    if (Object.keys(changes).length > 0) {
+      await this.db(TABLE).where('id', id).update(changes);
+    }
+    return this.findById(id);
+  }
+
+  async delete(id: number): Promise<boolean> {
+    const deleted = await this.db(TABLE).where('id', id).del();
+    return deleted > 0;
+  }
+
+  async count(): Promise<number> {
+    return readCount(await this.db(TABLE).count({ total: '*' }));
+  }
+}

@@ -1,0 +1,101 @@
+import type {
+  Episode,
+  EpisodeFile,
+  EpisodeFilter,
+  NewEpisode,
+  NewEpisodeFile,
+  NewQueueItem,
+  NewRelease,
+  NewSeries,
+  QueueItem,
+  QueueItemWithTransitions,
+  QueueState,
+  QueueTransition,
+  QueueTransitionOptions,
+  Release,
+  Series,
+  SeriesFilter,
+  SeriesUpdate,
+} from './types.js';
+
+/**
+ * Repository ports (task T1.1). Later phases (metadata, indexers, queue, importer) depend on these
+ * interfaces, never on knex or on table shapes — every method takes and returns domain types.
+ *
+ * `null` means "not found"; `false` from a delete means "nothing matched". Methods that persist a
+ * queue state validate it against the plan enum and throw `InvalidQueueStateError` before writing.
+ */
+
+export interface SeriesRepository {
+  list(filter?: SeriesFilter): Promise<Series[]>;
+  findById(id: number): Promise<Series | null>;
+  findByAnilistId(anilistId: number): Promise<Series | null>;
+  /** Throws `DuplicateAnilistIdError` when `anilistId` is already tracked. */
+  create(input: NewSeries): Promise<Series>;
+  /** Patch semantics: omitted fields are untouched; returns `null` when the series is gone. */
+  update(id: number, patch: SeriesUpdate): Promise<Series | null>;
+  /** Cascades episodes, files, releases and queue items (FKs are ON DELETE CASCADE). */
+  delete(id: number): Promise<boolean>;
+  count(): Promise<number>;
+}
+
+export interface EpisodeRepository {
+  listBySeries(seriesId: number, filter?: EpisodeFilter): Promise<Episode[]>;
+  findById(id: number): Promise<Episode | null>;
+  /**
+   * Materialises the AniList episode list. Idempotent on `(series_id, season, number)`: an episode
+   * that already exists is left untouched and returned, so re-adding a series never duplicates.
+   */
+  createMany(seriesId: number, episodes: NewEpisode[]): Promise<Episode[]>;
+  setMonitored(id: number, monitored: boolean): Promise<Episode | null>;
+  setHasFile(id: number, hasFile: boolean): Promise<Episode | null>;
+  /** One file per episode; re-importing replaces the row (same `episode_id`). */
+  saveFile(input: NewEpisodeFile): Promise<EpisodeFile>;
+  findFile(episodeId: number): Promise<EpisodeFile | null>;
+  deleteFile(episodeId: number): Promise<boolean>;
+  countBySeries(seriesId: number): Promise<number>;
+}
+
+export interface ReleaseRepository {
+  insertMany(inputs: NewRelease[]): Promise<Release[]>;
+  /**
+   * Persisted releases for a series, ordered exactly as the endpoint must return them:
+   * accepted → unsure → rejected, then score desc, then seeders desc (contracts `GET …/releases`).
+   */
+  listBySeries(seriesId: number): Promise<Release[]>;
+  findById(id: number): Promise<Release | null>;
+  /** TTL cleanup (plan §4: releases are ephemeral, 7 days). Returns the number of deleted rows. */
+  deleteExpired(olderThanDays?: number, now?: Date): Promise<number>;
+  deleteBySeries(seriesId: number): Promise<number>;
+  count(): Promise<number>;
+}
+
+export interface QueueRepository {
+  /** Persists the initial row plus a transition `null → state` with `event_id = null`. */
+  create(input: NewQueueItem): Promise<QueueItem>;
+  findById(id: string): Promise<QueueItem | null>;
+  findByIdWithTransitions(id: string): Promise<QueueItemWithTransitions | null>;
+  list(filter?: { state?: QueueState }): Promise<QueueItem[]>;
+  /** Idempotency key for `POST /api/v1/queue`: the live row for a release, if any. */
+  findActiveByRelease(releaseId: number): Promise<QueueItem | null>;
+  /**
+   * Moves the item to `to`, appends a `queue_item_transitions` row carrying the hub event id that
+   * caused it, and returns the updated item (or `null` when the id is unknown). An invalid `to`
+   * writes nothing and throws `InvalidQueueStateError`.
+   */
+  transition(
+    id: string,
+    to: QueueState,
+    options?: QueueTransitionOptions,
+  ): Promise<QueueItem | null>;
+  listTransitions(id: string): Promise<QueueTransition[]>;
+  count(): Promise<number>;
+}
+
+/** Everything a Nest module needs to inject (see `nest.providers.ts`). */
+export interface Repositories {
+  readonly series: SeriesRepository;
+  readonly episodes: EpisodeRepository;
+  readonly releases: ReleaseRepository;
+  readonly queue: QueueRepository;
+}
