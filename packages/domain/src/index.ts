@@ -1,9 +1,50 @@
 /**
- * Domain barrel. Entities, value objects and the queue state machine land in T1.2
- * (phase P1); this skeleton only fixes the package identity and one shared type so the
- * workspace wiring is real rather than an empty file.
+ * Domain barrel: the only entry point other packages import.
+ *
+ * `packages/domain` is pure TypeScript — no IO, no database, no network, no runtime dependency.
+ * Everything here is either a type (contracts §DTOs) or a total function over those types
+ * (the queue state machine, the completion guard, `episodeKey`).
  */
 export const DOMAIN_PACKAGE = '@ravileal/anime-tracker-domain';
 
-/** AniList media formats the tracker cares about (F7). */
-export type MediaFormat = 'TV' | 'MOVIE' | 'OVA' | 'ONA' | 'SPECIAL' | 'MUSIC';
+export type {
+  AudioTrack,
+  Episode,
+  EpisodeFile,
+  MediaFormat,
+  ParsedRelease,
+  QueueItem,
+  QueueTransition,
+  Release,
+  ReleaseCodec,
+  ReleaseResolution,
+  ReleaseSource,
+  ReleaseVerdict,
+  ScoredRelease,
+  Series,
+  SubtitleVerdict,
+} from './entities.js';
+
+export { DomainError, InvalidQueueStateError, InvalidTransitionError } from './errors.js';
+
+export {
+  canTransition,
+  isQueueState,
+  isTerminal,
+  nextStates,
+  QUEUE_STATES,
+  RETRY_STATE,
+  TRANSITIONS,
+  validateQueueState,
+} from './queue-state.js';
+export type { QueueState } from './queue-state.js';
+
+export {
+  applyTransition,
+  CANCELLED_BY_USER,
+  cancelQueueItem,
+  UNKNOWN_ERROR,
+} from './queue-item.js';
+export type { TransitionContext } from './queue-item.js';
+
+export { episodeKey, IMPORT_ELIGIBLE_STATES, normaliseInfoHash, shouldImport } from './guards.js';
