@@ -5,8 +5,12 @@ import { ConfigController } from './config/config.controller.js';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { HealthController } from './health.controller.js';
+import { DownloadCompletedController } from './queue/download-completed.controller.js';
 import { GrabController } from './queue/grab.controller.js';
 import { GrabService } from './queue/grab.service.js';
+import { IMPORT_PORT, StubImporter } from './queue/importer.port.js';
+import { QueueController } from './queue/queue.controller.js';
+import { QueueService } from './queue/queue.service.js';
 import { SeriesModule } from './series/series.module.js';
 import { StaticIngressMiddleware } from './static.js';
 
@@ -24,8 +28,19 @@ import { StaticIngressMiddleware } from './static.js';
  */
 @Module({
   imports: [AppConfigModule, DatabaseModule, EventHubModule.forRoot({}), SeriesModule],
-  controllers: [HealthController, ConfigController, GrabController],
-  providers: [GrabService],
+  controllers: [
+    HealthController,
+    ConfigController,
+    GrabController,
+    QueueController,
+    DownloadCompletedController,
+  ],
+  providers: [
+    GrabService,
+    QueueService,
+    // T4.3 ships the stub; T6.2 swaps this binding for the real importer service.
+    { provide: IMPORT_PORT, useClass: StubImporter },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

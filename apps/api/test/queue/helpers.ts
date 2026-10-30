@@ -1,0 +1,186 @@
+import 'reflect-metadata';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { EVENT_PUBLISHER, rawBodyOptions } from '@ravileal/anime-tracker-event-hub';
+import { AppModule } from '../../src/app.module.js';
+import { createValidationPipe } from '../../src/common/validation.js';
+import { loadConfig } from '../../src/config/config.js';
+import type { AppConfig } from '../../src/config/config.js';
+import { APP_CONFIG } from '../../src/config/config.module.js';
+import { DATABASE_CONTEXT } from '../../src/db/nest.providers.js';
+import type { DatabaseContext } from '../../src/db/index.js';
+import type { NewRelease, QueueItem, QueueState, Release, Series } from '../../src/db/types.js';
+import { IMPORT_PORT } from '../../src/queue/importer.port.js';
+import type {
+  DownloadCompletedPayload,
+  ImportResult,
+  ImporterPort,
+} from '../../src/queue/importer.port.js';
+import { missingWebDist } from '../helpers.js';
+import { GrabPublisher, INFO_HASH } from './grab/helpers.js';
+
+/**
+ * Harness for the T4.3 queue specs: the real `AppModule`, a real in-memory SQLite database, a
+ * recording publisher and a recording importer. Nothing here opens a socket or contacts the hub.
+ *
+ * `rawBodyOptions` is passed to `createNestApplication` for the same reason `main.ts` must pass it
+ * in production: the subscriber base verifies the HMAC over the exact request bytes.
+ */
+
+export interface ImportCall {
+  item: QueueItem;
+  payload: DownloadCompletedPayload;
+}
+
+/** Importer stub that counts calls and can be told to return `imported:false` or throw. */
+export class RecordingImporter implements ImporterPort {
+  readonly calls: ImportCall[] = [];
+  result: ImportResult = { imported: true, files: [] };
+  failure: Error | null = null;
+
+  async import(item: QueueItem, payload: DownloadCompletedPayload): Promise<ImportResult> {
+    this.calls.push({ item, payload });
+    if (this.failure !== null) throw this.failure;
+    return { ...this.result, files: [...this.result.files] };
+  }
+}
+
+export interface QueueTestApp {
+  app: NestExpressApplication;
+  config: AppConfig;
+  db: DatabaseContext;
+  publisher: GrabPublisher;
+  importer: RecordingImporter;
+  close(): Promise<void>;
+}
+
+export interface QueueTestOptions {
+  publisher?: GrabPublisher;
+  importer?: RecordingImporter;
+  /** Extra environment for `loadConfig` (e.g. `HUB_SUBSCRIBER_SECRET`). */
+  env?: Record<string, string | undefined>;
+}
+
+export const createQueueTestApp = async (options: QueueTestOptions = {}): Promise<QueueTestApp> => {
+  const dbPath = ':memory:';
+  // The T1.1 database factory reads DB_PATH itself; keep it in sync with the overridden config.
+  process.env.DB_PATH = dbPath;
+
+  const config = loadConfig({
+    DB_PATH: dbPath,
+    LIBRARY_PATH: '/library',
+    WEB_DIST: missingWebDist(),
+    HUB_URL: 'http://127.0.0.1:8095',
+    ...options.env,
+  });
+  const publisher = options.publisher ?? new GrabPublisher();
+  const importer = options.importer ?? new RecordingImporter();
+
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue(config)
+    .overrideProvider(EVENT_PUBLISHER)
+    .useValue(publisher)
+    .overrideProvider(IMPORT_PORT)
+    .useValue(importer)
+    .compile();
+
+  const app = moduleRef.createNestApplication<NestExpressApplication>(rawBodyOptions);
+  app.useGlobalPipes(createValidationPipe());
+  await app.init();
+
+  return {
+    app,
+    config,
+    db: app.get<DatabaseContext>(DATABASE_CONTEXT),
+    publisher,
+    importer,
+    async close(): Promise<void> {
+      await app.close();
+    },
+  };
+};
+
+/** Legal one-step chains from a freshly created `queued` row to every state we need to seed. */
+const PATH_TO: Readonly<Record<QueueState, readonly QueueState[]>> = {
+  queued: [],
+  published: ['published'],
+  downloading: ['published', 'downloading'],
+  importing: ['published', 'downloading', 'importing'],
+  imported: ['published', 'downloading', 'importing', 'imported'],
+  failed: ['failed'],
+};
+
+export interface SeedQueueOptions {
+  state?: QueueState;
+  /** `null` seeds an item without an infohash (magnet-only grab). */
+  infoHash?: string | null;
+  lastError?: string | null;
+  releaseOverrides?: Partial<NewRelease>;
+}
+
+export interface SeededQueueItem {
+  series: Series;
+  release: Release;
+  item: QueueItem;
+}
+
+/** Unique AniList ids so one test database can hold several independent series. */
+let seriesCounter = 0;
+
+/** One series + release + queue item already sitting in `state` (with its transition history). */
+export const seedQueueItem = async (
+  db: DatabaseContext,
+  options: SeedQueueOptions = {},
+): Promise<SeededQueueItem> => {
+  seriesCounter += 1;
+  const series = await db.series.create({
+    anilistId: 101_573 + seriesCounter,
+    titleRomaji: `Yagate Kimi ni Naru ${seriesCounter}`,
+    format: 'TV',
+    rootFolder: `/library/Yagate Kimi ni Naru ${seriesCounter}`,
+    episodesTotal: 13,
+    monitored: true,
+  });
+
+  const [release] = await db.releases.insertMany([
+    {
+      seriesId: series.id,
+      indexer: 'nyaa',
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [ABCD1234].mkv',
+      guid: `https://nyaa.si/view/${1_998_395 + seriesCounter}`,
+      infoHash: INFO_HASH,
+      size: 1_234_567_890,
+      seeders: 42,
+      category: 'Anime - English-translated',
+      parsed: { resolution: '1080p', season: 1, episodes: [1], subs: 'eng' },
+      score: 55,
+      verdict: 'accepted',
+      reasons: ['resolution_1080p'],
+      ...options.releaseOverrides,
+    },
+  ]);
+  if (release === undefined) throw new Error('release insert returned no row');
+
+  const infoHash = options.infoHash === undefined ? release.infoHash : options.infoHash;
+
+  let item = await db.queue.create({
+    seriesId: series.id,
+    releaseId: release.id,
+    season: 1,
+    episodes: [1],
+    magnet: infoHash === null ? null : `magnet:?xt=urn:btih:${infoHash}`,
+    torrentUrl: null,
+    infoHash,
+  });
+
+  for (const next of PATH_TO[options.state ?? 'queued']) {
+    const updated = await db.queue.transition(item.id, next, {
+      lastError: next === 'failed' ? (options.lastError ?? 'previous_failure') : null,
+    });
+    if (updated === null) throw new Error(`queue item ${item.id} disappeared while seeding`);
+    item = updated;
+  }
+
+  return { series, release, item };
+};

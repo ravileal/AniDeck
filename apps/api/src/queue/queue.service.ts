@@ -1,0 +1,266 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  CANCELLED_BY_USER,
+  IMPORT_ELIGIBLE_STATES,
+  normaliseInfoHash,
+} from '@ravileal/anime-tracker-domain';
+import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort, PublishResult } from '@ravileal/anime-tracker-event-hub';
+import { QUEUE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import type { ParsedReleaseData, QueueItem, QueueState, Release } from '../db/types.js';
+import { QUEUE_STATES, isActiveQueueState, isQueueState } from '../db/types.js';
+import type { DownloadQueuedPayload } from './dto/grab.events.js';
+import type { QueueItemDto } from './dto/queue-item.dto.js';
+import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
+import { HUB_UNAVAILABLE } from './grab.service.js';
+import { IMPORT_PORT } from './importer.port.js';
+import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
+
+/** `last_error` written when the importer returns/produces a failure without a usable message. */
+export const IMPORT_FAILED = 'import_failed';
+
+/**
+ * Answer of `POST /api/v1/events/download.completed` (docs/contracts.md). `reason` is only present
+ * when the delivery did not import anything, so a plain success stays `{ok:true,imported:true}`.
+ */
+export interface CompletionOutcome extends Record<string, unknown> {
+  ok: true;
+  imported: boolean;
+  reason?: 'unknown_download' | 'already_imported' | 'not_eligible' | 'import_failed';
+}
+
+/**
+ * Queue read/transition logic (task T4.3): list, detail, retry, cancel and the
+ * `download.completed` subscriber work.
+ *
+ * State machine rules come from `packages/domain` (T1.2) and the persisted writes from
+ * `QueueRepository` (T1.1); this service only decides *which* edge is legal for a request and what
+ * the hub sees.
+ *
+ * Retry ordering is deliberate: the row moves `failed → queued` **before** `download.queued` is
+ * republished. The subscriber answers `200 not_eligible` for a `failed` item, so publishing first
+ * would let the hub mark a delivery as done that can never import. The event id is appended as a
+ * second, DB-only `queued → queued` transition row (the same audit trick the grab uses), because
+ * the repository cannot amend the row it just wrote.
+ */
+@Injectable()
+export class QueueService {
+  private readonly logger = new Logger(QueueService.name);
+
+  constructor(
+    @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
+    @Inject(RELEASE_REPOSITORY) private readonly releases: ReleaseRepository,
+    @Inject(SERIES_REPOSITORY) private readonly series: SeriesRepository,
+    @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
+    @Inject(IMPORT_PORT) private readonly importer: ImporterPort,
+  ) {}
+
+  /** `GET /api/v1/queue?state=` — newest last, matching the repository's `created_at` order. */
+  async list(state?: string): Promise<QueueItemDto[]> {
+    const filter = state === undefined || state === '' ? {} : { state: requireQueueState(state) };
+    const items = await this.queue.list(filter);
+    return items.map(toQueueItemDto);
+  }
+
+  /** `GET /api/v1/queue/:id` — includes the transition history with the hub event ids. */
+  async detail(id: string): Promise<QueueItemDto> {
+    const item = await this.queue.findByIdWithTransitions(id);
+    if (item === null) throw new NotFoundException({ error: 'not_found' });
+
+    return {
+      ...toQueueItemDto(item),
+      transitions: item.transitions.map(toQueueTransitionDto),
+    };
+  }
+
+  /**
+   * `POST /api/v1/queue/:id/retry` — only from `failed`, 409 otherwise. `attempts` grows by one,
+   * `lastError` is cleared, and `download.queued` is republished with the SAME idempotency key
+   * (`download_id`): the hub deduplicates globally, so the retry never creates a second event row.
+   */
+  async retry(id: string): Promise<QueueItemDto> {
+    const item = await this.findOrThrow(id);
+    if (item.state !== 'failed') throw new ConflictException({ error: 'not_failed' });
+
+    const release = item.releaseId === null ? null : await this.releases.findById(item.releaseId);
+    const series = await this.series.findById(item.seriesId);
+    if (series === null) throw new NotFoundException({ error: 'not_found' });
+
+    const queued = await this.queue.transition(id, 'queued', {
+      bumpAttempts: true,
+      lastError: null,
+    });
+    if (queued === null) throw new NotFoundException({ error: 'not_found' });
+
+    const published = await this.publishQueued(queued, release, series.titleRomaji);
+    await this.queue.transition(id, 'queued', {
+      eventId: published.eventId,
+      lastError: published.eventId === null ? HUB_UNAVAILABLE : null,
+    });
+
+    return this.detail(id);
+  }
+
+  /**
+   * `POST /api/v1/queue/:id/cancel` — `queued|published|downloading → failed` with
+   * `lastError='cancelled_by_user'`; terminal states (including `importing`) answer 409.
+   */
+  async cancel(id: string): Promise<QueueItemDto> {
+    const item = await this.findOrThrow(id);
+    if (!isActiveQueueState(item.state)) {
+      throw new ConflictException({ error: 'not_cancellable' });
+    }
+
+    const cancelled = await this.queue.transition(id, 'failed', { lastError: CANCELLED_BY_USER });
+    if (cancelled === null) throw new NotFoundException({ error: 'not_found' });
+
+    return this.detail(id);
+  }
+
+  /**
+   * Domain work of `POST /api/v1/events/download.completed`.
+   *
+   * Never answers 4xx for a torrent that is not ours: an unknown download is a 200
+   * `unknown_download`, otherwise the hub would retry forever. A repeated delivery of an item that
+   * already imported is a no-op (`already_imported`) and must not call the importer again.
+   *
+   * A matching item walks `published|downloading → importing → imported`; an importer rejection or
+   * throw leaves it `failed` with the importer's message in `lastError` (T6.2 also writes a
+   * blocklist row there). `importing` is accepted so a hub retry after a crash can finish the job.
+   */
+  async complete(payload: DownloadCompletedPayload): Promise<CompletionOutcome> {
+    const item = await this.resolveDownload(payload);
+    if (item === null) return { ok: true, imported: false, reason: 'unknown_download' };
+
+    if (item.state === 'imported') {
+      return { ok: true, imported: true, reason: 'already_imported' };
+    }
+    if (item.state !== 'importing' && !IMPORT_ELIGIBLE_STATES.includes(item.state)) {
+      return { ok: true, imported: false, reason: 'not_eligible' };
+    }
+
+    let current = item;
+    if (current.state !== 'importing') {
+      const importing = await this.queue.transition(item.id, 'importing', { lastError: null });
+      if (importing === null) return { ok: true, imported: false, reason: 'unknown_download' };
+      current = importing;
+    }
+
+    try {
+      const result = await this.importer.import(current, payload);
+      if (!result.imported) {
+        await this.queue.transition(item.id, 'failed', { lastError: IMPORT_FAILED });
+        return { ok: true, imported: false, reason: 'import_failed' };
+      }
+      await this.queue.transition(item.id, 'imported', { lastError: null });
+      return { ok: true, imported: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`import of download ${item.id} failed: ${message}`);
+      await this.queue.transition(item.id, 'failed', {
+        lastError: message === '' ? IMPORT_FAILED : message,
+      });
+      return { ok: true, imported: false, reason: 'import_failed' };
+    }
+  }
+
+  /**
+   * `download_id` when the payload carries one, otherwise the infohash (Transmission upper-case,
+   * feeds lower-case — compared through `normaliseInfoHash`). The most recent match wins so a
+   * re-grab of the same hash resolves the live item, not the historical one.
+   */
+  private async resolveDownload(payload: DownloadCompletedPayload): Promise<QueueItem | null> {
+    if (payload === null || typeof payload !== 'object') return null;
+
+    const downloadId = typeof payload.download_id === 'string' ? payload.download_id.trim() : '';
+    if (downloadId !== '') return this.queue.findById(downloadId);
+
+    const hash = typeof payload.hash === 'string' ? normaliseInfoHash(payload.hash) : '';
+    if (hash === '') return null;
+
+    const items = await this.queue.list();
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const candidate = items[index];
+      if (
+        candidate !== undefined &&
+        candidate.infoHash !== null &&
+        normaliseInfoHash(candidate.infoHash) === hash
+      ) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  private async findOrThrow(id: string): Promise<QueueItem> {
+    const item = await this.queue.findById(id);
+    if (item === null) throw new NotFoundException({ error: 'not_found' });
+    return item;
+  }
+
+  /** `download.queued` for a retry; a deleted release degrades to the queue row's own data. */
+  private queuedPayload(
+    item: QueueItem,
+    release: Release | null,
+    seriesTitle: string,
+  ): DownloadQueuedPayload {
+    const parsed: ParsedReleaseData = release?.parsed ?? {};
+    return {
+      download_id: item.id,
+      title: release?.title ?? seriesTitle,
+      magnet: item.magnet,
+      torrent_url: item.torrentUrl,
+      info_hash: item.infoHash,
+      series_id: item.seriesId,
+      series_title: seriesTitle,
+      season: item.season,
+      episodes: [...item.episodes],
+      indexer: release?.indexer ?? 'unknown',
+      size: release?.size ?? 0,
+      quality: qualityOf(parsed),
+    };
+  }
+
+  /**
+   * Best-effort republish: the queue row is already durable, so a hub outage becomes `eventId:null`
+   * (and `lastError` on the audit row) instead of a 5xx that would leave the retry half-applied.
+   */
+  private async publishQueued(
+    item: QueueItem,
+    release: Release | null,
+    seriesTitle: string,
+  ): Promise<PublishResult> {
+    try {
+      return await this.publisher.publish(
+        'download.queued',
+        this.queuedPayload(item, release, seriesTitle),
+        { idempotencyKey: item.id },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`could not republish download.queued for ${item.id}: ${message}`);
+      return { eventId: null, status: 0 };
+    }
+  }
+}
+
+/** Unknown `?state=` is a 400, never a silent empty list. */
+const requireQueueState = (value: string): QueueState => {
+  if (!isQueueState(value)) {
+    throw new BadRequestException(`state must be one of ${QUEUE_STATES.join(', ')}`);
+  }
+  return value;
+};
+
+const qualityOf = (parsed: ParsedReleaseData): string | null => {
+  const resolution = parsed.resolution;
+  return typeof resolution === 'string' && resolution !== '' ? resolution : null;
+};
