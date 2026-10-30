@@ -1,0 +1,31 @@
+# Docker build context (repo root, see apps/api/Dockerfile).
+#
+# The images install their dependencies from the lockfile inside the build, so host artifacts must
+# not be copied in — a stray node_modules would shadow the container's install and a local dist
+# would ship stale output.
+
+.git
+.github
+.husky
+
+**/node_modules
+**/dist
+**/.nx
+**/coverage
+**/.vitest
+**/*.tsbuildinfo
+
+# runtime state: never part of an image
+data
+infra/sandbox/data
+
+# docs and fixtures are not build inputs
+docs
+fixtures
+
+.env
+.env.*
+!.env.example
+
+*.log
+.DS_Store
