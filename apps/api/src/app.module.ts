@@ -1,12 +1,32 @@
-import { Module } from '@nestjs/common';
+import { Module, RequestMethod } from '@nestjs/common';
+import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { ConfigController } from './config/config.controller.js';
+import { AppConfigModule } from './config/config.module.js';
+import { DatabaseModule } from './db/database.module.js';
 import { HealthController } from './health.controller.js';
+import { StaticIngressMiddleware } from './static.js';
 
 /**
- * Root module. Feature modules (metadata, indexers, queue, importer) are added by the
- * P1/P2/P4 tasks; this skeleton only exposes the health route the gate and the sandbox
- * healthcheck depend on.
+ * Root module (task T1.3). It wires the three things every later feature module assumes exist:
+ * the typed config (`APP_CONFIG`), the persistence layer (`DatabaseModule`, from T1.1) and the two
+ * operational routes the sandbox healthcheck and the web UI read (`/health`, `/config`).
+ *
+ * Feature modules (metadata, indexers, queue, importer) are added by the P2/P3/P4 tasks; their
+ * controllers declare their own `api/v1` path segment (the api runs without a global prefix, see
+ * `main.ts`) and are mounted under `/api/v1`.
+ *
+ * The static ingress is applied through `MiddlewareConsumer` (before the router) rather than in
+ * `main.ts`, because Nest's own not-found handler is the last thing on the Express stack.
  */
 @Module({
-  controllers: [HealthController],
+  imports: [AppConfigModule, DatabaseModule],
+  controllers: [HealthController, ConfigController],
+  providers: [StaticIngressMiddleware],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(StaticIngressMiddleware)
+      .forRoutes({ path: '/{*splat}', method: RequestMethod.ALL });
+  }
+}
