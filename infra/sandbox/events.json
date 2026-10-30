@@ -38,7 +38,7 @@
         {
           "name": "transmission-add",
           "kind": "command",
-          "command": "/scripts/transmission-add.sh",
+          "command": "transmission-add",
           "timeout_ms": 120000
         }
       ]

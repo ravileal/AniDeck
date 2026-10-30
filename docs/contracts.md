@@ -1,0 +1,136 @@
+# API + event contracts (v1)
+
+Status: **frozen** for P1–P8. Every task implements against this file; if something here is wrong,
+change this file in the same branch and say so in the commit body — never diverge silently.
+
+## Runtime configuration
+
+| Variable | Default | Consumed by |
+|---|---|---|
+| `API_PORT` | `8481` | `apps/api` listen port |
+| `API_HOST` | `0.0.0.0` | `apps/api` bind address |
+| `DB_PATH` | `./data/anime-tracker.db` | knex/better-sqlite3 file (dir is created if missing) |
+| `HUB_URL` | `http://127.0.0.1:8095` | event-hub client (sandbox: `http://hub:8095`) |
+| `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
+| `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
+| `DOWNLOADS_PATH` | `./data/downloads` | torrent data dir root (sandbox: `/downloads`) |
+| `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
+| `IMPORT_MODE` | `copy` | `copy` \| `hardlink` \| `auto` (auto = hardlink only on the same device) |
+| `LOG_LEVEL` | `info` | pino-style level strings |
+
+## HTTP conventions
+
+- Every route lives under `/api/v1`, except `/health` and `/config`.
+- JSON in, JSON out, `camelCase` at the API boundary. `snake_case` is used **only** in hub event
+  payloads and DB columns.
+- Errors use Nest's default shape: `{"statusCode":400,"error":"Bad Request","message":"..."}`.
+  `message` may be a string or a string array (validation).
+- List endpoints return a plain JSON array plus `X-Total-Count`; `?limit` (default 50, max 200) and
+  `?offset` (default 0) are accepted where it makes sense.
+- Timestamps are ISO-8601 UTC with milliseconds (`2026-10-30T03:00:00.000Z`).
+
+## DTOs
+
+```ts
+interface SeriesDTO {
+  id: number; anilistId: number; malId: number | null;
+  titleRomaji: string; titleEnglish: string | null; titleNative: string | null;
+  synonyms: string[]; format: string; year: number | null; episodesTotal: number | null;
+  rootFolder: string; monitored: boolean; coverImage: string | null; createdAt: string;
+}
+
+interface EpisodeDTO {
+  id: number; seriesId: number; season: number; number: number;
+  title: string | null; airDate: string | null; monitored: boolean; hasFile: boolean;
+  file?: EpisodeFileDTO | null;
+}
+
+interface EpisodeFileDTO {
+  id: number; episodeId: number; path: string; size: number;
+  quality: string | null; releaseGroup: string | null; importedAt: string;
+}
+
+interface ReleaseDTO {
+  id: number; seriesId: number; indexer: string; title: string; guid: string;
+  infoHash: string | null; size: number; seeders: number; category: string | null;
+  parsed: ParsedRelease; score: number;
+  verdict: 'accepted' | 'rejected' | 'unsure';
+  rejectedReason: string | null; reasons: string[]; fetchedAt: string;
+}
+
+interface QueueItemDTO {
+  id: string;                 // uuid, doubles as download_id in events
+  seriesId: number; releaseId: number | null;
+  season: number; episodes: number[];
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
+  attempts: number; lastError: string | null;
+  createdAt: string; updatedAt: string;
+  transitions?: { from: string | null; to: string; eventId: number | null; at: string }[];
+}
+```
+
+## Endpoints
+
+| Method | Path | Body / query | Success | Notes |
+|---|---|---|---|---|
+| GET | `/health` | – | 200 `{status:'ok',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; hub/db failures are reported, not fatal |
+| GET | `/config` | – | 200 `{libraryPath,downloadsPath,hubUrl,importMode,version,indexers}` | no secrets |
+| GET | `/api/v1/metadata/search?q=` | – | 200 `AnimeMetadata[]` | AniList passthrough, cached |
+| GET | `/api/v1/series` | `?monitored=` | 200 `SeriesDTO[]` | |
+| POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, rootFolder?:string}` | 201 `SeriesDTO` | fetches AniList, materialises `episodes`, publishes `media.added`; 409 `{error:'already_tracked'}` when `anilist_id` exists |
+| GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[]}` | 404 `{error:'not_found'}` |
+| PATCH | `/api/v1/series/:id` | `{monitored?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
+| DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
+| GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | |
+| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc |
+| POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | idempotent per `releaseId` while in `queued\|published\|downloading` → 200 with the existing row; publishes `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
+| GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | |
+| GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
+| POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; republishes `download.queued`; 409 otherwise |
+| POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `failed` + `lastError='cancelled_by_user'`; 409 from terminal states |
+| POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
+| GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent |
+
+## Hub event payloads
+
+Published with `publishEvent(topic, payload, {idempotencyKey})`; `idempotencyKey` is `download_id`
+for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<download_id>` otherwise.
+
+```jsonc
+// download.queued
+{"download_id":"<uuid>","title":"<release title>","magnet":"magnet:?xt=...","torrent_url":null,
+ "info_hash":"abc...","series_id":12,"series_title":"Yagate Kimi ni Naru","season":1,
+ "episodes":[1],"indexer":"nyaa","size":1234567890,"quality":"1080p"}
+
+// episode.grabbed (mirrors today's Sonarr shape)
+{"event":"Grab","title":"<series romaji>","series_id":12,"season":1,"episodes":[1],
+ "download_id":"<uuid>","path":null}
+
+// media.added
+{"event":"SeriesAdd","title":"<romaji>","series_id":12,"anilist_id":104103,"path":"/animes/Yagate Kimi ni Naru"}
+
+// media.imported
+{"event":"Download","title":"<romaji>","series_id":12,"season":1,"episodes":[1],
+ "path":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv",
+ "download_id":"<uuid>"}
+
+// series.removed
+{"event":"SeriesDelete","title":"<romaji>","series_id":12,"path":"/animes/Yagate Kimi ni Naru","deleted_files":false}
+
+// download.completed (produced by transmission/on-torrent-done.sh, consumed by the api)
+{"event":"torrent-done","hash":"abc...","name":"<torrent name>",
+ "dir":"/downloads/anime/<torrent name>","download_id":"<uuid>"}
+```
+
+## Import contract
+
+- Target path: `<LIBRARY_PATH>/<titleRomaji>/<titleRomaji> - S{ss}E{ee} - <Episode Title>.<ext>`,
+  flat (no `Season 01` folder, plan §7/F13). A missing episode title falls back to
+  `Episode {number}`; a missing extension is taken from the source file.
+- Existing target with the **same sha256** → no-op (idempotent, counts as imported). Different content
+  → `failed` with `last_error='target_exists'`, nothing overwritten.
+- `IMPORT_MODE=copy` by default (NTFS target has no hardlinks); `hardlink` falls back to copy across
+  devices; `auto` picks hardlink only when `st_dev` matches.
+- Success sets `episode_files`, `episodes.has_file=1`, queue state `imported`, publishes `media.imported`.
+- Failure sets queue state `failed`, `last_error`, and writes a blocklist row so the same
+  `info_hash` is not grabbed again.

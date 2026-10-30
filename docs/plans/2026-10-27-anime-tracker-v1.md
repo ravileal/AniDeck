@@ -1,8 +1,8 @@
 # anime-tracker — v1 Implementation Plan
 
-> Status: **plan only, nothing implemented.** Execution starts after the user approves this file.
-> Orchestrator: Hermes (planner, gates, merges). Executors: OpenCode `run --standalone` with
-> `opencode-go/deepseek-v4.1-flash`.
+> Status: **in execution (P0–P8)**. Task specs in `docs/tasks/`, contracts in `docs/contracts.md`.
+> Orchestrator: Hermes (planner, gates, merges). Executors: isolated agents on git worktrees,
+> one branch per task.
 
 **Goal:** build a self-hosted replacement for Sonarr's anime flow — AniList metadata search → release
 search over indexer RSS feeds → download queue published to the event-hub → Transmission consumes it via
