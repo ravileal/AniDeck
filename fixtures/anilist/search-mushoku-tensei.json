@@ -1,0 +1,124 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": {
+        "total": 7,
+        "currentPage": 1,
+        "lastPage": 1,
+        "hasNextPage": false
+      },
+      "media": [
+        {
+          "id": 108465,
+          "idMal": 39535,
+          "title": {
+            "romaji": "Mushoku Tensei: Isekai Ittara Honki Dasu",
+            "english": "Mushoku Tensei: Jobless Reincarnation",
+            "native": "無職転生 ～異世界行ったら本気だす～"
+          },
+          "synonyms": [
+            "Jobless Reincarnation: I Will Seriously Try If I Go To Another World",
+            "无职转生 ~到了异世界就拿出真本事~",
+            "เกิดชาตินี้พี่ต้องเทพ",
+            "Thất nghiệp chuyển sinh"
+          ],
+          "format": "TV",
+          "seasonYear": 2021,
+          "episodes": 11,
+          "status": "FINISHED",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx108465-1ANspF1EWyFx.jpg"
+          }
+        },
+        {
+          "id": 146065,
+          "idMal": 51179,
+          "title": {
+            "romaji": "Mushoku Tensei II: Isekai Ittara Honki Dasu",
+            "english": "Mushoku Tensei: Jobless Reincarnation Season 2",
+            "native": "無職転生Ⅱ ～異世界行ったら本気だす～"
+          },
+          "synonyms": [
+            "เกิดชาตินี้พี่ต้องเทพ ซีซั่น 2",
+            "Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season",
+            "Mushoku Tensei II: Jobless Reincarnation",
+            "Mushoku Tensei II: Reencarnación desde cero",
+            "无职转生～到了异世界就拿出真本事～第2季"
+          ],
+          "format": "TV",
+          "seasonYear": 2023,
+          "episodes": 13,
+          "status": "FINISHED",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx146065-IjirxRK26O03.png"
+          }
+        },
+        {
+          "id": 178789,
+          "idMal": 59193,
+          "title": {
+            "romaji": "Mushoku Tensei III: Isekai Ittara Honki Dasu",
+            "english": "Mushoku Tensei: Jobless Reincarnation Season 3",
+            "native": "無職転生Ⅲ ～異世界行ったら本気だす～"
+          },
+          "synonyms": [
+            "無職転生 ～異世界行ったら本気だす～ 第3期",
+            "Mushoku Tensei: Isekai Ittara Honki Dasu 3rd Season",
+            "เกิดชาตินี้พี่ต้องเทพ ซีซั่น 3"
+          ],
+          "format": "TV",
+          "seasonYear": 2026,
+          "episodes": 14,
+          "status": "FINISHED",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx178789-hNXjKFzUq7mk.jpg"
+          }
+        },
+        {
+          "id": 127720,
+          "idMal": 45576,
+          "title": {
+            "romaji": "Mushoku Tensei: Isekai Ittara Honki Dasu Part 2",
+            "english": "Mushoku Tensei: Jobless Reincarnation Cour 2",
+            "native": "無職転生 ～異世界行ったら本気だす～ 第2クール"
+          },
+          "synonyms": [
+            "Mushoku Tensei: Jobless Reincarnation Part 2",
+            "เกิดชาตินี้พี่ต้องเทพ พาร์ท 2"
+          ],
+          "format": "TV",
+          "seasonYear": 2021,
+          "episodes": 12,
+          "status": "FINISHED",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx127720-ADJgIrUVMdU9.jpg"
+          }
+        },
+        {
+          "id": 166873,
+          "idMal": 55888,
+          "title": {
+            "romaji": "Mushoku Tensei II: Isekai Ittara Honki Dasu Part 2",
+            "english": "Mushoku Tensei: Jobless Reincarnation Season 2 Part 2",
+            "native": "無職転生Ⅱ ～異世界行ったら本気だす～ 第2クール"
+          },
+          "synonyms": [
+            "Mushoku Tensei: Jobless Reincarnation Season 2 Cour 2",
+            "เกิดชาตินี้พี่ต้องเทพ ซีซั่น 2 ครึ่งหลัง",
+            "Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season Part 2",
+            "Mushoku Tensei II: Jobless Reincarnation Part 2",
+            "Mushoku Tensei II: Reencarnación desde cero",
+            "无职转生～到了异世界就拿出真本事～第2季"
+          ],
+          "format": "TV",
+          "seasonYear": 2024,
+          "episodes": 12,
+          "status": "FINISHED",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx166873-xO0BRPkmwFll.png"
+          }
+        }
+      ]
+    }
+  }
+}

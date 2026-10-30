@@ -1,0 +1,19 @@
+{
+  "data": {
+    "Media": {
+      "id": 990001,
+      "idMal": null,
+      "title": {
+        "romaji": "Fixture With Missing Fields",
+        "english": null,
+        "native": null
+      },
+      "synonyms": [],
+      "format": null,
+      "seasonYear": null,
+      "episodes": null,
+      "status": "NOT_YET_RELEASED",
+      "coverImage": null
+    }
+  }
+}
