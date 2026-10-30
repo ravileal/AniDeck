@@ -1,0 +1,223 @@
+/**
+ * Web-side mirrors of the frozen API contracts (docs/contracts.md).
+ *
+ * These types are intentionally duplicated instead of imported from `apps/api`: the web bundle
+ * must never pull Nest packages (or Node-only code) into the browser. When the contract changes,
+ * this file changes in the same commit — the api is the source of truth, this is its consumer view.
+ *
+ * Timestamps stay `string` (ISO-8601 UTC with milliseconds) on purpose: the UI formats them at the
+ * edge and never needs a `Date` in state.
+ */
+
+/** `IMPORT_MODE` (contracts §Runtime configuration). */
+export type ImportMode = 'copy' | 'hardlink' | 'auto';
+
+/** Queue state machine states (contracts §DTOs, `QueueItemDTO.state`). */
+export type QueueState =
+  'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
+
+/** Scorer verdict: `unsure` is surfaced to the user, never auto-grabbed. */
+export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
+
+/** Subtitle signal produced by the release-title parser. */
+export type SubtitleVerdict = 'ptbr' | 'multi' | 'eng' | 'raw' | 'unknown';
+
+/** `GET /health` — always 200; dependencies are reported instead of thrown. */
+export interface HealthDTO {
+  status: 'ok';
+  db: 'ok' | 'down';
+  hub: 'ok' | 'down';
+  version: string;
+}
+
+/** `GET /config` — the non-secret subset the shell renders. */
+export interface ConfigDTO {
+  libraryPath: string;
+  downloadsPath: string;
+  hubUrl: string;
+  importMode: ImportMode;
+  version: string;
+  indexers: string[];
+}
+
+/** `GET /api/v1/metadata/search?q=` — AniList passthrough, cached server-side. */
+export interface AnimeMetadataDTO {
+  anilistId: number;
+  malId: number | null;
+  titleRomaji: string;
+  titleEnglish: string | null;
+  titleNative: string | null;
+  synonyms: string[];
+  format: string | null;
+  year: number | null;
+  episodesTotal: number | null;
+  status: string | null;
+  coverImage: string | null;
+}
+
+/** `SeriesDTO`. */
+export interface SeriesDTO {
+  id: number;
+  anilistId: number;
+  malId: number | null;
+  titleRomaji: string;
+  titleEnglish: string | null;
+  titleNative: string | null;
+  synonyms: string[];
+  format: string;
+  year: number | null;
+  episodesTotal: number | null;
+  rootFolder: string;
+  monitored: boolean;
+  coverImage: string | null;
+  createdAt: string;
+}
+
+/** `EpisodeFileDTO`. */
+export interface EpisodeFileDTO {
+  id: number;
+  episodeId: number;
+  path: string;
+  size: number;
+  quality: string | null;
+  releaseGroup: string | null;
+  importedAt: string;
+}
+
+/** `EpisodeDTO`; `file` is `null`/absent until the importer places it. */
+export interface EpisodeDTO {
+  id: number;
+  seriesId: number;
+  season: number;
+  number: number;
+  title: string | null;
+  airDate: string | null;
+  monitored: boolean;
+  hasFile: boolean;
+  file?: EpisodeFileDTO | null;
+}
+
+/** `GET /api/v1/series/:id` — the series plus its episodes. */
+export interface SeriesDetailDTO extends SeriesDTO {
+  episodes: EpisodeDTO[];
+}
+
+/** `ReleaseDTO.parsed` (T3.3 parser fields). */
+export interface ParsedReleaseDTO {
+  resolution: '480p' | '720p' | '1080p' | '2160p' | null;
+  source: 'BD' | 'WEB' | 'TV' | 'DVD' | null;
+  codec: 'h264' | 'h265' | 'av1' | null;
+  audio: ('jpn' | 'eng' | 'ptbr' | 'multi')[];
+  group: string | null;
+  season: number | null;
+  episodes: number[];
+  isSeasonPack: boolean;
+  isBatch: boolean;
+  version: number;
+  subs: SubtitleVerdict;
+  confidence: number;
+}
+
+/** `ReleaseDTO`. */
+export interface ReleaseDTO {
+  id: number;
+  seriesId: number;
+  indexer: string;
+  title: string;
+  guid: string;
+  infoHash: string | null;
+  size: number;
+  seeders: number;
+  category: string | null;
+  parsed: ParsedReleaseDTO;
+  score: number;
+  verdict: ReleaseVerdict;
+  rejectedReason: string | null;
+  reasons: string[];
+  fetchedAt: string;
+}
+
+/** One row of `QueueItemDTO.transitions`. */
+export interface QueueTransitionDTO {
+  from: string | null;
+  to: string;
+  eventId: number | null;
+  at: string;
+}
+
+/** `QueueItemDTO`; `id` doubles as `download_id` in hub events. */
+export interface QueueItemDTO {
+  id: string;
+  seriesId: number;
+  releaseId: number | null;
+  season: number;
+  episodes: number[];
+  state: QueueState;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+  transitions?: QueueTransitionDTO[];
+}
+
+/** `POST /api/v1/series` body. */
+export interface AddSeriesInput {
+  anilistId: number;
+  monitored?: boolean;
+  rootFolder?: string;
+}
+
+/** `PATCH /api/v1/series/:id` body. */
+export interface UpdateSeriesInput {
+  monitored?: boolean;
+  titleRomaji?: string;
+}
+
+/** `POST /api/v1/queue` body; idempotent per `releaseId` while active. */
+export interface CreateQueueItemInput {
+  releaseId: number;
+  season?: number;
+  episodes?: number[];
+}
+
+/** `GET /api/v1/series?monitored=` query. */
+export interface ListSeriesQuery {
+  monitored?: boolean;
+}
+
+/** `GET /api/v1/series/:id/episodes?season=` query. */
+export interface ListEpisodesQuery {
+  season?: number;
+}
+
+/** `GET /api/v1/series/:id/releases?season=&episode=&refresh=` query. */
+export interface ListReleasesQuery {
+  season?: number;
+  episode?: number;
+  refresh?: boolean;
+}
+
+/** `DELETE /api/v1/series/:id?deleteFiles=` query. */
+export interface DeleteSeriesQuery {
+  deleteFiles?: boolean;
+}
+
+/** `GET /api/v1/queue?state=` query. */
+export interface ListQueueQuery {
+  state?: QueueState;
+}
+
+/** Verbatim hub payload accepted by `POST /api/v1/events/download.completed` (snake_case). */
+export interface DownloadCompletedPayload {
+  event: 'torrent-done';
+  hash: string;
+  name: string;
+  dir: string;
+  download_id: string;
+}
+
+/** Response of `POST /api/v1/events/download.completed`. */
+export interface DownloadCompletedResultDTO {
+  ok: true;
+  imported: boolean;
+}
