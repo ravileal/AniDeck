@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Boot the isolated sandbox stack (task T0.2).
+#
+# Idempotent: safe to run any number of times. Creates infra/sandbox/.env from
+# .env.example on first run, seeds the host data directories and the transmission
+# settings file, brings the stack up with compose, then waits for the hub /health.
+# No sudo, nothing is installed on the host.
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+SANDBOX_DIR="$REPO_ROOT/infra/sandbox"
+COMPOSE_FILE="$SANDBOX_DIR/docker-compose.yml"
+ENV_FILE="$SANDBOX_DIR/.env"
+ENV_EXAMPLE="$SANDBOX_DIR/.env.example"
+COMPOSE=(docker compose -f "$COMPOSE_FILE")
+
+log() { printf '[sandbox-up] %s\n' "$*"; }
+die() { printf '[sandbox-up] ERROR: %s\n' "$*" >&2; exit 1; }
+
+[ -f "$COMPOSE_FILE" ] || die "missing $COMPOSE_FILE"
+
+# --- .env -------------------------------------------------------------------------
+if [ ! -f "$ENV_FILE" ]; then
+	cp "$ENV_EXAMPLE" "$ENV_FILE"
+	log "created $ENV_FILE from .env.example"
+fi
+COMPOSE+=(--env-file "$ENV_FILE")
+
+# Read one key from .env without sourcing it (the file is config, not a script).
+env_get() {
+	local key="$1" fallback="$2" value
+	value=$(sed -n "s/^${key}=//p" "$ENV_FILE" | tail -n 1)
+	printf '%s' "${value:-$fallback}"
+}
+
+HUB_PORT=$(env_get HUB_PORT 8495)
+HUB_BIND=$(env_get HUB_BIND 127.0.0.1)
+TRANSMISSION_RPC_PORT=$(env_get TRANSMISSION_RPC_PORT 8491)
+API_PORT=$(env_get API_PORT 8481)
+WEB_PORT=$(env_get WEB_PORT 8480)
+SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd_storage/anime-tracker-sandbox/downloads)
+SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd_storage/anime-tracker-sandbox/animes)
+
+# --- host directories (created once, outside the repo) ------------------------------
+for dir in "$SANDBOX_DOWNLOADS/anime" "$SANDBOX_DOWNLOADS/complete" "$SANDBOX_DOWNLOADS/incomplete" "$SANDBOX_LIBRARY"; do
+	mkdir -p "$dir"
+done
+mkdir -p "$SANDBOX_DIR/data/hub" "$SANDBOX_DIR/data/transmission"
+
+# The linuxserver image only copies its defaults when settings.json is absent, so this
+# template must land before the first boot. Later boots keep the live file (transmission
+# rewrites it on shutdown) — `rm -rf infra/sandbox/data` is the documented reset.
+if [ ! -f "$SANDBOX_DIR/data/transmission/settings.json" ]; then
+	cp "$SANDBOX_DIR/transmission/settings.template.json" "$SANDBOX_DIR/data/transmission/settings.json"
+	log "seeded data/transmission/settings.json from transmission/settings.template.json"
+fi
+
+# --- bring the stack up ------------------------------------------------------------
+log "docker compose up -d"
+"${COMPOSE[@]}" up -d
+
+# --- wait for the hub -------------------------------------------------------------
+log "waiting for hub health on http://${HUB_BIND}:${HUB_PORT}/health"
+deadline=$((SECONDS + 90))
+until curl -fsS --max-time 2 "http://${HUB_BIND}:${HUB_PORT}/health" >/dev/null 2>&1; do
+	if [ "$SECONDS" -ge "$deadline" ]; then
+		"${COMPOSE[@]}" ps >&2 || true
+		"${COMPOSE[@]}" logs --tail 40 hub >&2 || true
+		die "hub did not become healthy within 90s"
+	fi
+	sleep 2
+done
+
+TOPICS=$(curl -fsS --max-time 5 "http://${HUB_BIND}:${HUB_PORT}/topics" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+
+log "hub healthy with ${TOPICS} topics"
+cat <<EOF
+[sandbox-up] stack is up:
+  hub           http://${HUB_BIND}:${HUB_PORT}          (health, /topics, /deliveries)
+  transmission  http://${HUB_BIND}:${TRANSMISSION_RPC_PORT}  (RPC, no auth, localhost only)
+  api           http://${HUB_BIND}:${API_PORT}           (placeholder, phase P1)
+  web           http://${HUB_BIND}:${WEB_PORT}           (placeholder, phase P7)
+  downloads     ${SANDBOX_DOWNLOADS}
+  library       ${SANDBOX_LIBRARY}
+  hub db        ${SANDBOX_DIR}/data/hub/event-hub.db
+EOF

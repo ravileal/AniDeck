@@ -1,0 +1,3 @@
+#!/bin/sh
+# Conventional Commits are enforced so semantic-release can derive versions.
+pnpm exec commitlint --edit "$1"

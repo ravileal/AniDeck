@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+.nx
+pnpm-lock.yaml
+*.md
+LICENSE
+CHANGELOG.md
+.env.example

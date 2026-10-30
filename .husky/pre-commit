@@ -1,0 +1,3 @@
+#!/bin/sh
+# Staged-file formatting only; the full gate runs on push/CI.
+pnpm exec lint-staged

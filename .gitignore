@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Tool caches
+.nx/
+.cache/
+coverage/
+.vitest/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Runtime / sandbox data (never committed)
+/infra/sandbox/data/
+
+# Logs and OS noise
+*.log
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/

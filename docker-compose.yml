@@ -1,0 +1,9 @@
+# docker-compose stub — intentionally empty.
+#
+# The runnable stack (event-hub, Transmission, api, web) lives in
+# `infra/sandbox/docker-compose.yml`, owned by task T0.2. This root file exists only
+# so that root-level tooling has a place to point at; it defines no services and must
+# never be started directly.
+#
+# Rules for that stack, for reference: everything is opt-in, idempotent, brought up by
+# `infra/sandbox/setup.sh`, and no host-level (resident) service is installed.

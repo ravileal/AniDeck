@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Report the isolated sandbox state (task T0.2): per-service state, hub health and the
+# topic count. Read-only — it never starts, stops or writes anything.
+# Exits non-zero when the hub is not answering (usable in a gate).
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+SANDBOX_DIR="$REPO_ROOT/infra/sandbox"
+COMPOSE_FILE="$SANDBOX_DIR/docker-compose.yml"
+ENV_FILE="$SANDBOX_DIR/.env"
+
+[ -f "$COMPOSE_FILE" ] || { printf '[sandbox-status] ERROR: missing %s\n' "$COMPOSE_FILE" >&2; exit 1; }
+
+COMPOSE=(docker compose -f "$COMPOSE_FILE")
+[ -f "$ENV_FILE" ] && COMPOSE+=(--env-file "$ENV_FILE")
+
+env_get() {
+	local key="$1" fallback="$2" value
+	if [ -f "$ENV_FILE" ]; then
+		value=$(sed -n "s/^${key}=//p" "$ENV_FILE" | tail -n 1)
+		printf '%s' "${value:-$fallback}"
+	else
+		printf '%s' "$fallback"
+	fi
+}
+
+HUB_PORT=$(env_get HUB_PORT 8495)
+HUB_BIND=$(env_get HUB_BIND 127.0.0.1)
+HUB_URL="http://${HUB_BIND}:${HUB_PORT}"
+
+echo "== services =="
+# `docker ps` (not `compose ps`) so the status column carries the healthcheck verdict.
+docker ps --filter "label=com.docker.compose.project=anime-sandbox" \
+	--format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+
+echo
+echo "== hub $HUB_URL =="
+if health=$(curl -fsS --max-time 3 "$HUB_URL/health" 2>&1); then
+	echo "health: $health"
+else
+	echo "health: FAILED ($health)"
+	echo
+	echo "sandbox stack is not healthy"
+	exit 1
+fi
+
+topics_json=$(curl -fsS --max-time 5 "$HUB_URL/topics")
+python3 - "$topics_json" <<'PY'
+import json
+import sys
+
+topics = json.loads(sys.argv[1])
+print(f"topics: {len(topics)}")
+for topic in topics:
+    subscribers = topic.get("subscribers") or []
+    names = ", ".join(f"{s.get('name')} ({s.get('kind')})" for s in subscribers) or "-"
+    print(f"  - {topic.get('name')}: {names}")
+PY
+
+echo
+echo "== hub db =="
+db="$SANDBOX_DIR/data/hub/event-hub.db"
+if [ -f "$db" ]; then
+	echo "$db ($(du -h "$db" | cut -f1))"
+else
+	echo "$db: absent"
+fi
+
+echo
+echo "== listening sandbox ports =="
+ss -ltnp 2>/dev/null | grep -E ":(${HUB_PORT}|$(env_get TRANSMISSION_RPC_PORT 8491))\\b" || echo "none of the sandbox ports are listening"

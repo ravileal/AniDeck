@@ -1,0 +1,60 @@
+{
+  "name": "anime-tracker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Self-hosted anime library manager: AniList metadata, RSS indexers, event-hub queue, Transmission downloads.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "prepare": "husky",
+    "gate": "bash scripts/gate.sh",
+    "lint": "NX_DAEMON=false nx run-many -t lint",
+    "typecheck": "NX_DAEMON=false nx run-many -t typecheck",
+    "test": "NX_DAEMON=false nx run-many -t test",
+    "build": "NX_DAEMON=false nx run-many -t build",
+    "graph": "NX_DAEMON=false nx graph",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "nx"
+    ]
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
+    "@eslint/js": "^9.39.5",
+    "@semantic-release/changelog": "^7.0.0",
+    "@semantic-release/commit-analyzer": "^13.0.1",
+    "@semantic-release/git": "^11.0.1",
+    "@semantic-release/github": "^12.0.2",
+    "@semantic-release/release-notes-generator": "^14.1.1",
+    "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^4.1.12",
+    "conventional-changelog-conventionalcommits": "^10.4.1",
+    "eslint": "^9.39.5",
+    "globals": "^15.15.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.0",
+    "nx": "^22.7.12",
+    "prettier": "^3.9.10",
+    "semantic-release": "^25.0.9",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^4.1.12"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx}": [
+      "prettier --write"
+    ],
+    "*.{json,yaml,yml,md,css,html}": [
+      "prettier --write"
+    ]
+  }
+}
