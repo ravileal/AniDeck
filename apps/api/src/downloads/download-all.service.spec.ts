@@ -301,13 +301,13 @@ const config = {
   dbPath: ':memory:',
   hubSubscriberSecret: '',
   hubUrl: 'http://127.0.0.1:8495',
-  transmissionUrl: 'http://127.0.0.1:8491',
   libraryPath: '/library',
   downloadsPath: '/downloads',
   webDist: '/web',
   importMode: 'copy',
   logLevel: 'info',
   version: '0.0.0',
+  transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
 } as const satisfies AppConfig;
 
 const metadata = (anilistId: number): AnimeMetadata => ({
