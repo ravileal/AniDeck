@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import type { AnimeMetadata } from '../metadata/index.js';
+import { deriveAiring, isAired } from './series.airing.js';
+
+/**
+ * T10.1 — the one derivation of "is this series airing, and when is the next episode".
+ *
+ * Pure: every rule is asserted against a hand-built `AnimeMetadata` with a fixed `now`, so the
+ * tests never depend on the machine clock, on AniList or on the database. The persistence and DTO
+ * sides (the three columns round-trip and appear in `SeriesDTO`) live in the repository and route
+ * specs.
+ */
+
+const NOW = new Date('2026-10-31T12:00:00.000Z');
+
+const media = (overrides: Partial<AnimeMetadata> = {}): AnimeMetadata => ({
+  anilistId: 1,
+  malId: null,
+  titleRomaji: 'Entry 1',
+  titleEnglish: null,
+  titleNative: null,
+  synonyms: [],
+  format: 'TV',
+  year: 2026,
+  episodesTotal: 12,
+  status: 'RELEASING',
+  coverImage: null,
+  airDates: {},
+  relations: [],
+  ...overrides,
+});
+
+describe('deriveAiring — the status', () => {
+  it('copies anilist status verbatim, without normalising it', () => {
+    expect(deriveAiring(media({ status: 'RELEASING' }), NOW).airingStatus).toBe('RELEASING');
+    expect(deriveAiring(media({ status: 'Hiatus' }), NOW).airingStatus).toBe('Hiatus');
+  });
+
+  it('answers null when AniList reports no status at all', () => {
+    expect(deriveAiring(media({ status: null }), NOW)).toEqual({
+      airingStatus: null,
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
+  });
+});
+
+describe('deriveAiring — the next episode', () => {
+  it('picks the smallest future episode number, not the earliest date', () => {
+    const airing = deriveAiring(
+      media({
+        airDates: {
+          6: '2026-11-21T12:00:00.000Z',
+          4: '2026-11-28T12:00:00.000Z',
+        },
+      }),
+      NOW,
+    );
+
+    expect(airing).toEqual({
+      airingStatus: 'RELEASING',
+      nextEpisodeNumber: 4,
+      nextEpisodeAt: '2026-11-28T12:00:00.000Z',
+    });
+  });
+
+  it('is not fooled by a hole in the schedule', () => {
+    // Episode 4 is still future while 5 is past: 4 is the next one, never 5.
+    const airing = deriveAiring(
+      media({
+        airDates: {
+          4: '2026-11-07T12:00:00.000Z',
+          5: '2026-10-24T12:00:00.000Z',
+          6: '2026-11-14T12:00:00.000Z',
+        },
+      }),
+      NOW,
+    );
+
+    expect(airing.nextEpisodeNumber).toBe(4);
+    expect(airing.nextEpisodeAt).toBe('2026-11-07T12:00:00.000Z');
+  });
+
+  it('answers both null when every known date is in the past', () => {
+    const airing = deriveAiring(
+      media({
+        airDates: {
+          1: '2026-10-03T12:00:00.000Z',
+          2: '2026-10-10T12:00:00.000Z',
+          3: '2026-10-17T12:00:00.000Z',
+        },
+      }),
+      NOW,
+    );
+
+    expect(airing.nextEpisodeNumber).toBeNull();
+    expect(airing.nextEpisodeAt).toBeNull();
+    expect(airing.airingStatus).toBe('RELEASING');
+  });
+
+  it('answers both null when the payload carries no schedule at all', () => {
+    expect(deriveAiring(media({ airDates: {} }), NOW)).toEqual({
+      airingStatus: 'RELEASING',
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
+  });
+
+  it('answers both null for FINISHED even when the schedule still holds future dates', () => {
+    const airing = deriveAiring(
+      media({
+        status: 'FINISHED',
+        airDates: { 12: '2026-12-19T12:00:00.000Z' },
+      }),
+      NOW,
+    );
+
+    expect(airing).toEqual({
+      airingStatus: 'FINISHED',
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
+  });
+
+  it('answers both null for every status other than RELEASING', () => {
+    const future = { 1: '2026-12-01T12:00:00.000Z' };
+    for (const status of ['NOT_YET_RELEASED', 'CANCELLED', 'HIATUS']) {
+      expect(deriveAiring(media({ status, airDates: future }), NOW)).toMatchObject({
+        nextEpisodeNumber: null,
+        nextEpisodeAt: null,
+      });
+    }
+  });
+
+  it('does not treat a date exactly equal to now as the next episode', () => {
+    const airing = deriveAiring(
+      media({ airDates: { 3: '2026-10-31T12:00:00.000Z', 4: '2026-11-07T12:00:00.000Z' } }),
+      NOW,
+    );
+
+    expect(airing.nextEpisodeNumber).toBe(4);
+  });
+
+  it('compares dates as instants, not as strings', () => {
+    // Same instant, different spelling: the offset form is not lexically after the Z one.
+    const airing = deriveAiring(
+      media({
+        airDates: {
+          2: '2026-10-31T13:00:00+01:00',
+          3: '2026-10-31T20:00:00.000Z',
+        },
+      }),
+      NOW,
+    );
+
+    expect(airing.nextEpisodeNumber).toBe(3);
+    expect(airing.nextEpisodeAt).toBe('2026-10-31T20:00:00.000Z');
+  });
+
+  it('ignores an unparsable date instead of promoting it', () => {
+    const airing = deriveAiring(
+      media({ airDates: { 2: 'not a date', 3: '2026-11-07T12:00:00.000Z' } }),
+      NOW,
+    );
+
+    expect(airing.nextEpisodeNumber).toBe(3);
+  });
+});
+
+describe('isAired — by date', () => {
+  it('is aired when the known date is in the past', () => {
+    expect(isAired(1, '2026-10-24T12:00:00.000Z', { nextEpisodeNumber: null }, NOW)).toBe(true);
+  });
+
+  it('is aired when the known date is exactly now', () => {
+    expect(isAired(1, '2026-10-31T12:00:00.000Z', { nextEpisodeNumber: null }, NOW)).toBe(true);
+  });
+
+  it('falls back to the anchor when the known date is still in the future', () => {
+    // The date rule can only answer "aired"; it never forces "not aired", so the anchor decides.
+    expect(isAired(1, '2026-11-07T12:00:00.000Z', { nextEpisodeNumber: 5 }, NOW)).toBe(true);
+    expect(isAired(5, '2026-11-07T12:00:00.000Z', { nextEpisodeNumber: 5 }, NOW)).toBe(false);
+  });
+
+  it('treats an unparsable date as unknown, never as aired', () => {
+    // Unknown date + no anchor: nothing is aired.
+    expect(isAired(1, 'soon', { nextEpisodeNumber: null }, NOW)).toBe(false);
+    // Unknown date + anchor: the anchor alone decides, the bad date neither helps nor hurts.
+    expect(isAired(4, 'soon', { nextEpisodeNumber: 5 }, NOW)).toBe(true);
+    expect(isAired(5, 'soon', { nextEpisodeNumber: 5 }, NOW)).toBe(false);
+  });
+});
+
+describe('isAired — by the next-episode anchor', () => {
+  it('is aired when the number sits before the next episode', () => {
+    expect(isAired(4, null, { nextEpisodeNumber: 5 }, NOW)).toBe(true);
+  });
+
+  it('is not aired when the number is the next episode or later', () => {
+    expect(isAired(5, null, { nextEpisodeNumber: 5 }, NOW)).toBe(false);
+    expect(isAired(6, null, { nextEpisodeNumber: 5 }, NOW)).toBe(false);
+  });
+});
+
+describe('isAired — nothing known', () => {
+  it('is not aired with neither a date nor a next-episode anchor', () => {
+    expect(isAired(3, null, { nextEpisodeNumber: null }, NOW)).toBe(false);
+    expect(isAired(3, '', { nextEpisodeNumber: null }, NOW)).toBe(false);
+  });
+});

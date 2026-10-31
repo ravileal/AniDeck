@@ -13,6 +13,17 @@ const PLAN_TABLES = [
   'series',
 ];
 
+/** Columns of one table, in declaration order — proves a migration `down()` really dropped them. */
+const columnNames = async (temp: TempDatabase, table: string): Promise<string[]> => {
+  const rows: unknown = await temp.context.knex.raw(`pragma table_info(${table})`);
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map((row) => (typeof row === 'object' && row !== null ? (row as { name?: unknown }).name : ''))
+    .filter((name): name is string => typeof name === 'string');
+};
+
+const AIRING_COLUMNS = ['airing_status', 'next_episode_number', 'next_episode_at'];
+
 describe('migrations', () => {
   let temp: TempDatabase;
 
@@ -39,11 +50,29 @@ describe('migrations', () => {
       '20261031000002_series_season_index',
       '20261031000003_series_auto_download',
       '20261031000004_release_published_at',
+      '20261031000005_series_airing',
     ]);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
     expect(tables).toContain('knex_migrations');
+  });
+
+  it('creates the three nullable airing columns (T10.1)', async () => {
+    expect(await columnNames(temp, 'series')).toEqual(expect.arrayContaining(AIRING_COLUMNS));
+
+    const rows = (await temp.context.knex.raw('pragma table_info(series)')) as {
+      name: string;
+      notnull: number;
+      dflt_value: unknown;
+    }[];
+    for (const column of AIRING_COLUMNS) {
+      const row = rows.find((candidate) => candidate.name === column);
+      expect(row).toBeDefined();
+      // Nullable and undefaulted: a row created before T10.1 honestly stays unknown.
+      expect(row?.notnull).toBe(0);
+      expect(row?.dflt_value).toBeNull();
+    }
   });
 
   it('is idempotent: a second up applies nothing', async () => {
@@ -65,7 +94,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(7);
+    expect(result.migrations).toHaveLength(8);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -82,10 +111,12 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(7);
+    expect(result.migrations).toHaveLength(8);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
+    // The airing columns come back with the rest: `down()` dropped them, `up()` re-created them.
+    expect(await columnNames(temp, 'series')).toEqual(expect.arrayContaining(AIRING_COLUMNS));
     expect(await temp.context.series.count()).toBe(0);
   });
 });
