@@ -251,6 +251,7 @@ export function SeriesPage(): ReactElement {
   const [series, setSeries] = useState<SeriesDetailDTO | null>(null);
   const [season, setSeason] = useState<number | null>(null);
   const [episode, setEpisode] = useState<number | null>(null);
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   /** Bumped after every completed release load; the coverage request depends on it (T9.9). */
@@ -291,6 +292,29 @@ export function SeriesPage(): ReactElement {
       coverage.episodes.map((entry) => [entry.episode, entry]),
     );
   }, [coverage, coverageError, season]);
+
+  /** Coverage is only trustworthy when it answered for the season currently on screen. */
+  const coverageAvailable =
+    coverageError === null && coverage !== null && season !== null && coverage.season === season;
+
+  // The gap the header reports (T9.10): rows of the selected season with no stored release. Unknown
+  // coverage keeps the subtitle at the plain count instead of inventing `NaN` or a fake zero.
+  const missing = useMemo(() => {
+    if (!coverageAvailable) return null;
+    return seasonEpisodes.filter((item) => coverageByEpisode.get(item.number)?.releaseCount === 0)
+      .length;
+  }, [coverageAvailable, coverageByEpisode, seasonEpisodes]);
+
+  // "Só sem lançamento" is a view over the same list — no extra request, no second source of truth.
+  const visibleEpisodes = useMemo(() => {
+    if (!pendingOnly) return seasonEpisodes;
+    return seasonEpisodes.filter(
+      (item) => !item.hasFile && (coverageByEpisode.get(item.number)?.releaseCount ?? 0) === 0,
+    );
+  }, [pendingOnly, seasonEpisodes, coverageByEpisode]);
+
+  /** Before the season effect runs, the section still has to report the whole list's size. */
+  const listedCount = season === null ? (series?.episodes.length ?? 0) : seasonEpisodes.length;
 
   const handleReleasesLoaded = useCallback((): void => {
     setCoverageGeneration((current) => current + 1);
@@ -528,18 +552,45 @@ export function SeriesPage(): ReactElement {
         </div>
       </Card>
 
-      <Section title="Episódios" subtitle={`${series.episodes.length} episódios`}>
+      <Section
+        title="Episódios"
+        subtitle={
+          missing === null
+            ? `${listedCount} episódios`
+            : `${listedCount} episódios · ${missing} sem lançamento`
+        }
+        actions={
+          <Switch
+            size="sm"
+            checked={pendingOnly}
+            onChange={setPendingOnly}
+            label="Só sem lançamento"
+            ariaLabel="Só sem lançamento"
+          />
+        }
+      >
         {series.episodes.length === 0 ? (
           <EmptyState
             title="Nenhum episódio cadastrado"
-            description="O AniList não informou a contagem de episódios para esta série."
+            description={
+              <>
+                O AniList não informou a contagem de episódios para esta série.
+                <br />
+                Busque um lançamento em <strong>Lançamentos</strong> para começar a lista de
+                episódios.
+              </>
+            }
           />
+        ) : pendingOnly && visibleEpisodes.length === 0 ? (
+          <EmptyState title="Nenhum episódio pendente" />
         ) : (
           <DataTable
             ariaLabel="Episódios"
             columns={episodeColumns}
-            rows={series.episodes}
-            rowKey={(item) => String(item.id)}
+            rows={visibleEpisodes}
+            rowKey={(item) =>
+              item.id === null ? `synthetic:${item.season}:${item.number}` : String(item.id)
+            }
             onRowClick={handleSelectEpisode}
           />
         )}

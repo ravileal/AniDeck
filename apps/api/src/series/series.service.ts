@@ -13,8 +13,8 @@ import type { AppTopic, EventPublisherPort } from '@ravileal/anime-tracker-event
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { DuplicateAnilistIdError } from '../db/errors.js';
-import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
+import { EPISODE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { Series, SeriesUpdate } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type {
@@ -31,7 +31,8 @@ import type {
   SeriesRemovedPayload,
 } from './series.events.js';
 import { fileRemovedKey, mediaAddedKey, seriesRemovedKey } from './series.events.js';
-import { toEpisodeDto, toSeriesDto, toSeriesRelationDto } from './series.mapper.js';
+import { buildEpisodeList } from './series.episodes.js';
+import { toSeriesDto, toSeriesRelationDto } from './series.mapper.js';
 import { ANILIST_CLIENT } from './series.providers.js';
 import type { AniListPort } from './series.providers.js';
 
@@ -70,6 +71,7 @@ export class SeriesService {
   constructor(
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
+    @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
     @Inject(ANILIST_CLIENT) private readonly aniList: AniListPort,
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -141,11 +143,13 @@ export class SeriesService {
 
   async get(id: number): Promise<SeriesWithEpisodesDto> {
     const series = await this.findSeriesOrThrow(id);
-    const episodes = await this.episodeRepo.listBySeries(id);
-    const relations = await this.resolveRelations(series);
+    const [episodes, relations] = await Promise.all([
+      this.completeEpisodeList(series),
+      this.resolveRelations(series),
+    ]);
     return {
       ...toSeriesDto(series),
-      episodes: episodes.map(toEpisodeDto),
+      episodes,
       relations,
     };
   }
@@ -169,12 +173,11 @@ export class SeriesService {
   }
 
   async listEpisodes(id: number, season?: number): Promise<EpisodeDto[]> {
-    await this.findSeriesOrThrow(id);
-    const episodes = await this.episodeRepo.listBySeries(
-      id,
-      season === undefined ? {} : { season },
-    );
-    return episodes.map(toEpisodeDto);
+    const series = await this.findSeriesOrThrow(id);
+    const episodes = await this.completeEpisodeList(series);
+    return season === undefined
+      ? episodes
+      : episodes.filter((episode) => episode.season === season);
   }
 
   /**
@@ -263,6 +266,22 @@ export class SeriesService {
     return media.relations.map((relation) =>
       toSeriesRelationDto(relation, tracked.get(relation.anilistId) ?? null),
     );
+  }
+
+  /**
+   * The complete episode list (task T9.10): persisted rows unioned with the numbers a persisted
+   * release proves exist. Called once per detail request so `GET /series/:id` and
+   * `GET /series/:id/episodes` can never disagree; it reads only, never materialises a row.
+   */
+  private async completeEpisodeList(series: Series): Promise<EpisodeDto[]> {
+    const [rows, releases] = await Promise.all([
+      this.episodeRepo.listBySeries(series.id),
+      this.releaseRepo.listBySeries(series.id),
+    ]);
+    return buildEpisodeList(rows, releases, series.episodesTotal, {
+      seriesId: series.id,
+      monitored: series.monitored,
+    });
   }
 
   private async materialiseEpisodes(

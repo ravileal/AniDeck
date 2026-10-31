@@ -15,6 +15,7 @@ import type {
 import { RELEASE_REPOSITORY, SERIES_REPOSITORY, EPISODE_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { NewRelease, ParsedReleaseData, Series } from '../db/types.js';
+import { buildEpisodeList } from '../series/series.episodes.js';
 import { summariseCoverage } from './releases.coverage.js';
 import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { toReleaseDto } from './releases.mapper.js';
@@ -135,17 +136,23 @@ export class ReleasesService {
   /**
    * `GET /api/v1/series/:id/releases/coverage` (task T9.9): a database-only summary.
    *
-   * No search port call and no write: it reads the episode rows and the persisted releases and
-   * folds them through `summariseCoverage`. `404` mirrors the list route.
+   * No search port call and no write: it reads the persisted releases, derives the same complete
+   * episode list the detail screen shows (T9.10) and folds both through `summariseCoverage`, so a
+   * synthetic episode is reported with the very releases that put it on the list. `404` mirrors the
+   * list route.
    */
   async coverage(seriesId: number, season?: number): Promise<CoverageDto> {
     const series = await this.seriesRepo.findById(seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
-    const [episodes, releases] = await Promise.all([
-      this.episodeRepo.listBySeries(seriesId, season === undefined ? {} : { season }),
+    const [rows, releases] = await Promise.all([
+      this.episodeRepo.listBySeries(seriesId),
       this.releaseRepo.listBySeries(seriesId),
     ]);
+    const episodes = buildEpisodeList(rows, releases, series.episodesTotal, {
+      seriesId,
+      monitored: series.monitored,
+    });
 
     return summariseCoverage(episodes, releases, season, seriesId);
   }

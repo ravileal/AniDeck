@@ -32,6 +32,7 @@ export const toEpisodeDto = (episode: Episode): EpisodeDto => ({
   monitored: episode.monitored,
   hasFile: episode.hasFile,
   file: episode.file === null ? null : toEpisodeFileDto(episode.file),
+  synthetic: false,
 });
 
 const titleKeys = (series: Series): Set<string> => {

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeriesPage } from './SeriesPage';
 import type {
   CoverageDTO,
+  CoverageEpisodeDTO,
   EpisodeDTO,
   ParsedReleaseDTO,
   ReleaseDTO,
@@ -26,6 +27,8 @@ const episodes: EpisodeDTO[] = Array.from({ length: 13 }, (_, index) => ({
   airDate: null,
   monitored: true,
   hasFile: index === 0,
+  file: null,
+  synthetic: false,
 }));
 
 const series: SeriesDetailDTO = {
@@ -156,6 +159,67 @@ const detailHandler =
     if (url.startsWith('/api/v1/series/7/releases')) return jsonResponse({ body: [] });
     throw new Error(`unexpected request: ${method} ${url}`);
   };
+
+/** Handler that serves one detail payload plus one coverage payload (T9.10 scenarios). */
+const pageHandler =
+  (detail: SeriesDetailDTO, coverageBody: CoverageDTO) =>
+  (url: string, init?: RequestInit): Response => {
+    const method = methodOf(init);
+    if (url === '/api/v1/series/7' && method === 'GET') return jsonResponse({ body: detail });
+    if (url.startsWith('/api/v1/series/7/releases/coverage')) {
+      return jsonResponse({ body: coverageBody });
+    }
+    if (url.startsWith('/api/v1/series/7/releases')) return jsonResponse({ body: [release({})] });
+    throw new Error(`unexpected request: ${method} ${url}`);
+  };
+
+/** A row the api derived from releases: no id, no file, read-only (T9.10). */
+const syntheticEpisode = (number: number): EpisodeDTO => ({
+  id: null,
+  seriesId: 7,
+  season: 1,
+  number,
+  title: null,
+  airDate: null,
+  monitored: true,
+  hasFile: false,
+  file: null,
+  synthetic: true,
+});
+
+const realEpisode = (number: number, overrides: Partial<EpisodeDTO> = {}): EpisodeDTO => ({
+  id: 200 + number,
+  seriesId: 7,
+  season: 1,
+  number,
+  title: null,
+  airDate: null,
+  monitored: true,
+  hasFile: false,
+  file: null,
+  synthetic: false,
+  ...overrides,
+});
+
+const coverageRow = (overrides: Partial<CoverageEpisodeDTO> & { episode: number }) => ({
+  releaseCount: 0,
+  acceptedCount: 0,
+  bestScore: null,
+  hasFile: false,
+  ...overrides,
+});
+
+const fullCoverage = (entries: CoverageEpisodeDTO[]): CoverageDTO => ({
+  seriesId: 7,
+  season: 1,
+  episodes: entries,
+  packs: 0,
+  unnumbered: 0,
+});
+
+/** Number of calls the page made to one exact URL. */
+const callsTo = (fetchMock: ReturnType<typeof vi.fn>, url: string): number =>
+  fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
 
 /** Coverage payload (T9.9): E1 has accepted rows, E2 only unapproved ones, E3 has none. */
 const coverage = (overrides: Partial<CoverageDTO> = {}): CoverageDTO => ({
@@ -437,5 +501,162 @@ describe('SeriesPage', () => {
     const table = await screen.findByRole('table', { name: 'Episódios' });
     await waitFor(() => expect(within(table).getAllByText('—')).toHaveLength(13));
     expect(screen.getByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+    // T9.10: without coverage the subtitle keeps the single number instead of a fake gap.
+    expect(screen.getByText('13 episódios')).toBeTruthy();
+  });
+
+  it('renders a synthetic row and selects it like a real one (T9.10)', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      episodes: [syntheticEpisode(1), realEpisode(2)],
+    };
+    const fetchMock = stubApi(
+      pageHandler(
+        detail,
+        fullCoverage([
+          coverageRow({
+            episode: 1,
+            releaseCount: 2,
+            acceptedCount: 1,
+            bestScore: 60,
+            hasFile: true,
+          }),
+          coverageRow({ episode: 2 }),
+        ]),
+      ),
+    );
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const syntheticRow = await within(table).findByRole('button', { name: 'E01' });
+    expect(within(table).getByRole('button', { name: 'E02' })).toBeTruthy();
+
+    // Mount selects the synthetic first episode; selecting the real one and coming back proves the
+    // synthetic row is selectable too.
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1')).toBe(1),
+    );
+
+    fireEvent.click(within(table).getByRole('button', { name: 'E02' }));
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=2')).toBe(1),
+    );
+
+    fireEvent.click(syntheticRow);
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1')).toBe(2),
+    );
+
+    // Both row kinds rendered together: no React duplicate-key warning.
+    expect(consoleError.mock.calls.some(([message]) => String(message).includes('same key'))).toBe(
+      false,
+    );
+  });
+
+  it('reports the release gap in the section subtitle (T9.10)', async () => {
+    stubApi(
+      pageHandler(
+        {
+          ...series,
+          episodes: [realEpisode(1, { hasFile: true }), realEpisode(2), realEpisode(3)],
+        },
+        fullCoverage([
+          coverageRow({
+            episode: 1,
+            releaseCount: 2,
+            acceptedCount: 1,
+            bestScore: 60,
+            hasFile: true,
+          }),
+          coverageRow({ episode: 2, releaseCount: 1, acceptedCount: 1, bestScore: 50 }),
+          coverageRow({ episode: 3 }),
+        ]),
+      ),
+    );
+
+    renderPage();
+
+    expect(await screen.findByText('3 episódios · 1 sem lançamento')).toBeTruthy();
+  });
+
+  it('filters the table to pending episodes without another release request (T9.10)', async () => {
+    const fetchMock = stubApi(
+      pageHandler(
+        {
+          ...series,
+          episodes: [realEpisode(1, { hasFile: true }), realEpisode(2), realEpisode(3)],
+        },
+        fullCoverage([
+          coverageRow({
+            episode: 1,
+            releaseCount: 2,
+            acceptedCount: 1,
+            bestScore: 60,
+            hasFile: true,
+          }),
+          coverageRow({ episode: 2, releaseCount: 1, acceptedCount: 1, bestScore: 50 }),
+          coverageRow({ episode: 3 }),
+        ]),
+      ),
+    );
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const releasesBefore = callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1');
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Só sem lançamento' }));
+
+    await waitFor(() => expect(within(table).queryByRole('button', { name: 'E01' })).toBeNull());
+    expect(within(table).queryByRole('button', { name: 'E02' })).toBeNull();
+    expect(within(table).getByRole('button', { name: 'E03' })).toBeTruthy();
+    expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1')).toBe(releasesBefore);
+  });
+
+  it('shows Nenhum episódio pendente when the filter matches nothing (T9.10)', async () => {
+    stubApi(
+      pageHandler(
+        {
+          ...series,
+          episodes: [realEpisode(1, { hasFile: true }), realEpisode(2), realEpisode(3)],
+        },
+        fullCoverage([
+          coverageRow({
+            episode: 1,
+            releaseCount: 2,
+            acceptedCount: 1,
+            bestScore: 60,
+            hasFile: true,
+          }),
+          coverageRow({ episode: 2, releaseCount: 1, acceptedCount: 1, bestScore: 50 }),
+          coverageRow({ episode: 3, releaseCount: 1, acceptedCount: 0, bestScore: 30 }),
+        ]),
+      ),
+    );
+
+    renderPage();
+    expect(await screen.findByRole('table', { name: 'Episódios' })).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Só sem lançamento' }));
+
+    expect(await screen.findByText('Nenhum episódio pendente')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Episódios' })).toBeNull();
+  });
+
+  it('tells the user how to start the list for a series with no episodes at all (T9.10)', async () => {
+    stubApi(pageHandler({ ...series, episodes: [] }, fullCoverage([])));
+
+    renderPage();
+
+    expect(await screen.findByText('Nenhum episódio cadastrado')).toBeTruthy();
+    expect(
+      screen.getByText('O AniList não informou a contagem de episódios para esta série.', {
+        exact: false,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('Lançamentos', { exact: false })).toBeTruthy();
+    expect(screen.getByText('0 episódios')).toBeTruthy();
   });
 });

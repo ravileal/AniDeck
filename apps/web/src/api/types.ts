@@ -86,7 +86,8 @@ export interface EpisodeFileDTO {
 
 /** `EpisodeDTO`; `file` is `null`/absent until the importer places it. */
 export interface EpisodeDTO {
-  id: number;
+  /** Persisted row id, or `null` for a synthetic row derived from releases (task T9.10). */
+  id: number | null;
   seriesId: number;
   season: number;
   number: number;
@@ -95,6 +96,8 @@ export interface EpisodeDTO {
   monitored: boolean;
   hasFile: boolean;
   file?: EpisodeFileDTO | null;
+  /** `true` when the api derived this row from releases; such a row has no id and is read-only. */
+  synthetic: boolean;
 }
 
 /** One AniList relation edge as the detail screen consumes it (api `SeriesRelationDto`). */

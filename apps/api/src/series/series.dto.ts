@@ -48,7 +48,11 @@ export interface EpisodeFileDto {
 }
 
 export interface EpisodeDto {
-  id: number;
+  /**
+   * Persisted row id, or `null` for a synthetic row (task T9.10): an episode the release list
+   * proves exists but that `materialiseEpisodes` never created. Synthetic rows are read-only.
+   */
+  id: number | null;
   seriesId: number;
   season: number;
   number: number;
@@ -57,6 +61,8 @@ export interface EpisodeDto {
   monitored: boolean;
   hasFile: boolean;
   file: EpisodeFileDto | null;
+  /** `true` when the row was derived from releases, `false` for a persisted episode row. */
+  synthetic: boolean;
 }
 
 export interface SeriesDto {

@@ -1,4 +1,4 @@
-import type { Episode, Release } from '../db/types.js';
+import type { Release } from '../db/types.js';
 import type { CoverageDto, CoverageEpisodeDto } from './releases.dto.js';
 
 /**
@@ -22,15 +22,19 @@ interface ParsedReleaseShape {
 const asParsed = (parsed: unknown): ParsedReleaseShape =>
   typeof parsed === 'object' && parsed !== null ? (parsed as ParsedReleaseShape) : {};
 
-/** Episode numbers a release names; anything that is not a number is ignored, never coerced. */
-const parsedEpisodes = (parsed: unknown): number[] => {
+/**
+ * Episode numbers a release names; anything that is not a number is ignored, never coerced.
+ * Exported for the episode-list builder (T9.10): one defensive reader for both consumers.
+ */
+export const parsedEpisodes = (parsed: unknown): number[] => {
   const episodes = asParsed(parsed).episodes;
   return Array.isArray(episodes)
     ? episodes.filter((entry): entry is number => typeof entry === 'number')
     : [];
 };
 
-const parsedSeason = (parsed: unknown): number | null => {
+/** The numeric season a release names, or `null` when absent/garbage. Shared with T9.10. */
+export const parsedSeason = (parsed: unknown): number | null => {
   const season = asParsed(parsed).season;
   return typeof season === 'number' && Number.isFinite(season) ? season : null;
 };
@@ -57,6 +61,18 @@ const addRelease = (totals: Totals, release: Release): void => {
 };
 
 /**
+ * The fields summarising needs from an episode row. `Episode` and the episode list's
+ * `EpisodeDto` both satisfy it, which keeps the coverage endpoint on the same complete list
+ * (T9.10) without duplicating the row shape.
+ */
+export interface CoverageEpisodeSource {
+  readonly seriesId: number;
+  readonly season: number;
+  readonly number: number;
+  readonly hasFile: boolean;
+}
+
+/**
  * The coverage payload for one season — or for every season when `season` is absent.
  *
  * Rules (contracts `GET …/releases/coverage`):
@@ -75,7 +91,7 @@ const addRelease = (totals: Totals, release: Release): void => {
  * which is the only signal they offer.
  */
 export const summariseCoverage = (
-  episodes: readonly Episode[],
+  episodes: readonly CoverageEpisodeSource[],
   releases: readonly Release[],
   season?: number,
   seriesId?: number,

@@ -702,6 +702,10 @@ describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9
 
   it('answers the season payload and never calls the search port', async () => {
     const { app, search } = await boot({
+      // T9.10: coverage describes the complete list, and an AniList count would legitimately
+      // extend season 1 beyond these three rows — this fixture is about attribution, so it uses a
+      // series whose episode count is unknown (rows only).
+      series: [seriesRow({ episodesTotal: null })],
       episodes: seasonEpisodes,
       releases: [
         releaseRow({ id: 1, guid: 'accepted:1', parsed: parsedWith({ episodes: [1] }), score: 68 }),
@@ -759,6 +763,8 @@ describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9
 
   it('reports every season and zero counters when season is absent', async () => {
     const { app, search } = await boot({
+      // T9.10: no AniList count, so the list is exactly the rows the fixture seeds.
+      series: [seriesRow({ episodesTotal: null })],
       episodes: [episodeRow({ season: 2, number: 1 }), episodeRow({ season: 1, number: 1 })],
       releases: [
         releaseRow({ parsed: parsedWith({ episodes: [1] }), score: 40 }),
