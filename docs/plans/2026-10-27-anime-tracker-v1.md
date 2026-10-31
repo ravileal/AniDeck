@@ -404,7 +404,7 @@ end the turn with `STATUS: DONE|CONTINUE|BLOCKED <reason>`; never claim success 
 
 ## 11. Post-v1 fixes (phase 9) — delivered
 
-Eighteen tasks, one branch each, merged on `main` with a cache-less gate and a live sandbox check.
+Twenty tasks, one branch each, merged on `main` with a cache-less gate and a live sandbox check.
 
 | Task | Branch | What it fixed | Evidence |
 |---|---|---|---|
