@@ -12,6 +12,7 @@ import { GrabService } from './queue/grab.service.js';
 import { IMPORT_PORT } from './queue/importer.port.js';
 import { QueueController } from './queue/queue.controller.js';
 import { QueueService } from './queue/queue.service.js';
+import { ReleasesModule } from './releases/releases.module.js';
 import { SeriesModule } from './series/series.module.js';
 import { StaticIngressMiddleware } from './static.js';
 
@@ -28,7 +29,13 @@ import { StaticIngressMiddleware } from './static.js';
  * `main.ts`, because Nest's own not-found handler is the last thing on the Express stack.
  */
 @Module({
-  imports: [AppConfigModule, DatabaseModule, EventHubModule.forRoot({}), SeriesModule],
+  imports: [
+    AppConfigModule,
+    DatabaseModule,
+    EventHubModule.forRoot({}),
+    SeriesModule,
+    ReleasesModule,
+  ],
   controllers: [
     HealthController,
     ConfigController,

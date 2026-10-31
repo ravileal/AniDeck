@@ -1,0 +1,476 @@
+import 'reflect-metadata';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { IndexerUnavailableError } from '@ravileal/anime-tracker-indexers';
+import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createValidationPipe } from '../common/validation.js';
+import { RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import type { NewRelease, Release, ReleaseVerdict, Series } from '../db/types.js';
+import { ReleasesController } from './releases.controller.js';
+import type { ReleaseDto } from './releases.dto.js';
+import { RELEASES_SEARCH_PORT } from './releases.providers.js';
+import type {
+  ReleaseSearchInput,
+  ReleaseSearchOutcome,
+  ReleaseSearchPort,
+} from './releases.providers.js';
+import { ReleasesService } from './releases.service.js';
+
+/**
+ * `GET /api/v1/series/:id/releases` (task T9.1) against the real controller and service, with the
+ * search port and both repository ports replaced by in-memory fakes. The fakes mirror the SQL
+ * repository's ordering (accepted → unsure → rejected, score desc, seeders desc, id asc) so the
+ * "do not re-sort" contract is asserted, not assumed.
+ */
+
+const SERIES_ID = 3;
+const FETCHED_AT = '2026-10-30T03:00:00.000Z';
+
+const seriesRow = (overrides: Partial<Series> = {}): Series => ({
+  id: SERIES_ID,
+  anilistId: 104103,
+  malId: null,
+  titleRomaji: 'Yagate Kimi ni Naru',
+  titleEnglish: null,
+  titleNative: null,
+  synonyms: [],
+  format: 'TV',
+  year: 2018,
+  episodesTotal: 13,
+  rootFolder: '/library/Yagate Kimi ni Naru',
+  monitored: true,
+  coverImage: null,
+  createdAt: FETCHED_AT,
+  ...overrides,
+});
+
+const releaseRow = (overrides: Partial<Release> = {}): Release => ({
+  id: 1,
+  seriesId: SERIES_ID,
+  indexer: 'nyaa',
+  title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+  guid: 'seed:1',
+  infoHash: '9999999999999999999999999999999999999999',
+  size: 1_000_000_000,
+  seeders: 10,
+  category: null,
+  parsed: {
+    resolution: '1080p',
+    source: null,
+    codec: null,
+    audio: [],
+    group: 'SubsPlease',
+    season: 1,
+    episodes: [1],
+    isSeasonPack: false,
+    isBatch: false,
+    version: 1,
+    subs: 'ptbr',
+    confidence: 0.9,
+  },
+  score: 50,
+  verdict: 'accepted',
+  rejectedReason: null,
+  reasons: ['subs:ptbr'],
+  fetchedAt: FETCHED_AT,
+  ...overrides,
+});
+
+interface RawOptions extends Partial<RawRelease> {
+  title: string;
+}
+
+const rawRelease = (options: RawOptions): RawRelease => ({
+  indexer: 'nyaa',
+  guid: `guid:${options.title}`,
+  link: `https://example.test/${encodeURIComponent(options.title)}`,
+  torrentUrl: null,
+  infoHash: null,
+  size: 1_000_000_000,
+  seeders: 0,
+  leechers: 0,
+  category: null,
+  trusted: false,
+  publishedAt: null,
+  raw: {},
+  ...options,
+});
+
+class FakeSeriesRepository implements SeriesRepository {
+  private readonly rows: Series[];
+
+  constructor(rows: readonly Series[]) {
+    this.rows = [...rows];
+  }
+
+  async list(): Promise<Series[]> {
+    return [...this.rows];
+  }
+
+  async findById(id: number): Promise<Series | null> {
+    return this.rows.find((row) => row.id === id) ?? null;
+  }
+
+  async findByAnilistId(anilistId: number): Promise<Series | null> {
+    return this.rows.find((row) => row.anilistId === anilistId) ?? null;
+  }
+
+  async create(): Promise<Series> {
+    throw new Error('FakeSeriesRepository.create is not used by the releases pipeline');
+  }
+
+  async update(): Promise<Series | null> {
+    return null;
+  }
+
+  async delete(): Promise<boolean> {
+    return false;
+  }
+
+  async count(): Promise<number> {
+    return this.rows.length;
+  }
+}
+
+const VERDICT_RANK: Record<ReleaseVerdict, number> = {
+  accepted: 0,
+  unsure: 1,
+  rejected: 2,
+};
+
+class InMemoryReleaseRepository implements ReleaseRepository {
+  readonly rows: Release[] = [];
+  private nextId: number;
+
+  constructor(seed: readonly Release[] = []) {
+    this.rows.push(...seed.map((row) => ({ ...row })));
+    this.nextId = this.rows.reduce((max, row) => Math.max(max, row.id), 0) + 1;
+  }
+
+  async insertMany(inputs: NewRelease[]): Promise<Release[]> {
+    const created: Release[] = inputs.map((input) => ({
+      id: this.nextId++,
+      seriesId: input.seriesId,
+      indexer: input.indexer,
+      title: input.title,
+      guid: input.guid,
+      infoHash: input.infoHash ?? null,
+      size: input.size,
+      seeders: input.seeders ?? 0,
+      category: input.category ?? null,
+      parsed: input.parsed ?? {},
+      score: input.score ?? 0,
+      verdict: input.verdict ?? 'unsure',
+      rejectedReason: input.rejectedReason ?? null,
+      reasons: input.reasons ?? [],
+      fetchedAt: input.fetchedAt ?? FETCHED_AT,
+    }));
+    this.rows.push(...created);
+    return created;
+  }
+
+  async listBySeries(seriesId: number): Promise<Release[]> {
+    return this.rows
+      .filter((row) => row.seriesId === seriesId)
+      .sort((left, right) => {
+        const byVerdict = VERDICT_RANK[left.verdict] - VERDICT_RANK[right.verdict];
+        if (byVerdict !== 0) return byVerdict;
+        if (left.score !== right.score) return right.score - left.score;
+        if (left.seeders !== right.seeders) return right.seeders - left.seeders;
+        return left.id - right.id;
+      });
+  }
+
+  async findById(id: number): Promise<Release | null> {
+    return this.rows.find((row) => row.id === id) ?? null;
+  }
+
+  async deleteExpired(): Promise<number> {
+    return 0;
+  }
+
+  async deleteBySeries(): Promise<number> {
+    return 0;
+  }
+
+  async count(): Promise<number> {
+    return this.rows.length;
+  }
+}
+
+type AdapterAnswer = readonly RawRelease[] | Error;
+
+class FakeSearchPort implements ReleaseSearchPort {
+  readonly calls: ReleaseSearchInput[] = [];
+  private readonly answers: Readonly<Record<string, AdapterAnswer>>;
+
+  constructor(answers: Readonly<Record<string, AdapterAnswer>> = {}) {
+    this.answers = answers;
+  }
+
+  async search(input: ReleaseSearchInput): Promise<ReleaseSearchOutcome[]> {
+    this.calls.push(input);
+    return Object.entries(this.answers).map(([id, answer]) => {
+      const indexer = id as IndexerId;
+      return answer instanceof Error
+        ? { indexer, releases: [], error: answer }
+        : { indexer, releases: [...answer], error: null };
+    });
+  }
+}
+
+interface Harness {
+  app: NestExpressApplication;
+  search: FakeSearchPort;
+  releases: InMemoryReleaseRepository;
+}
+
+interface BootOptions {
+  series?: readonly Series[];
+  search?: Readonly<Record<string, AdapterAnswer>>;
+  releases?: readonly Release[];
+}
+
+const openApps: NestExpressApplication[] = [];
+
+afterEach(async () => {
+  await Promise.all(openApps.splice(0).map((app) => app.close()));
+});
+
+const boot = async (options: BootOptions = {}): Promise<Harness> => {
+  const search = new FakeSearchPort(options.search ?? {});
+  const releases = new InMemoryReleaseRepository(options.releases ?? []);
+  const series = new FakeSeriesRepository(options.series ?? [seriesRow()]);
+
+  const moduleRef = await Test.createTestingModule({
+    controllers: [ReleasesController],
+    providers: [
+      ReleasesService,
+      { provide: RELEASES_SEARCH_PORT, useValue: search },
+      { provide: SERIES_REPOSITORY, useValue: series },
+      { provide: RELEASE_REPOSITORY, useValue: releases },
+    ],
+  }).compile();
+
+  const app = moduleRef.createNestApplication<NestExpressApplication>();
+  app.useGlobalPipes(createValidationPipe());
+  await app.init();
+  openApps.push(app);
+
+  return { app, search, releases };
+};
+
+const getReleases = (app: NestExpressApplication, query = '', seriesId: number = SERIES_ID) =>
+  request(app.getHttpServer()).get(`/api/v1/series/${seriesId}/releases${query}`);
+
+describe('GET /api/v1/series/:id/releases — search → parse → score → persist', () => {
+  it('dedupes two indexers by infohash and returns accepted before unsure', async () => {
+    const accepted = rawRelease({
+      indexer: 'nyaa',
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [PT-BR]',
+      guid: 'nyaa:1',
+      infoHash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      seeders: 42,
+      category: 'Anime - Non-English-translated',
+    });
+    const unsure = rawRelease({
+      indexer: 'tokyotosho',
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][English Sub]',
+      guid: 'tokyotosho:1',
+      infoHash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      seeders: 7,
+    });
+    const duplicate = rawRelease({
+      indexer: 'tokyotosho',
+      title: '[Other] Yagate Kimi ni Naru - 01 [PT-BR]',
+      guid: 'tokyotosho:2',
+      infoHash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      seeders: 99,
+    });
+
+    const { app, search, releases } = await boot({
+      search: { nyaa: [accepted], tokyotosho: [unsure, duplicate] },
+    });
+
+    const response = await getReleases(app, '?season=1&episode=1').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    expect(releases.rows).toHaveLength(2);
+    expect(response.headers['x-total-count']).toBe('2');
+    expect(body.map((release) => release.title)).toEqual([accepted.title, unsure.title]);
+    expect(body.map((release) => release.verdict)).toEqual(['accepted', 'unsure']);
+    expect(body[0]).toMatchObject({
+      seriesId: SERIES_ID,
+      indexer: 'nyaa',
+      infoHash: accepted.infoHash,
+      seeders: 42,
+      fetchedAt: FETCHED_AT,
+    });
+    expect(body[0]?.parsed).toMatchObject({ subs: 'ptbr', episodes: [1], resolution: '1080p' });
+    expect(Array.isArray(body[0]?.reasons)).toBe(true);
+    expect(search.calls).toEqual([{ aliases: ['Yagate Kimi ni Naru'], season: 1, episode: 1 }]);
+  });
+
+  it('keeps season packs and batches for a single episode but drops an S01E05 row', async () => {
+    const seasonPack = rawRelease({
+      title: 'Yagate Kimi ni Naru S01 Complete [1080p]',
+      guid: 'nyaa:pack',
+      infoHash: 'cccccccccccccccccccccccccccccccccccccccc',
+    });
+    const batch = rawRelease({
+      title: 'Yagate Kimi ni Naru Batch 01-13 [1080p]',
+      guid: 'nyaa:batch',
+      infoHash: 'dddddddddddddddddddddddddddddddddddddddd',
+    });
+    const otherEpisode = rawRelease({
+      title: 'Yagate Kimi ni Naru S01E05 [1080p]',
+      guid: 'nyaa:e05',
+      infoHash: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+    });
+
+    const { app, releases } = await boot({
+      search: { nyaa: [seasonPack, batch, otherEpisode] },
+    });
+
+    const response = await getReleases(app, '?episode=1').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    expect(releases.rows).toHaveLength(2);
+    expect(releases.rows.map((release) => release.title)).not.toContain(otherEpisode.title);
+    expect(body.map((release) => release.title)).toEqual([seasonPack.title, batch.title]);
+    expect(response.headers['x-total-count']).toBe('2');
+  });
+
+  it('keeps a title_mismatch rejection visible instead of hiding it', async () => {
+    const unrelated = rawRelease({
+      title: '[Group] Kimi no Na wa - 01',
+      guid: 'nyaa:unrelated',
+      infoHash: 'ffffffffffffffffffffffffffffffffffffffff',
+    });
+
+    const { app, releases } = await boot({ search: { nyaa: [unrelated] } });
+
+    const response = await getReleases(app, '?episode=1').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    expect(releases.rows).toHaveLength(1);
+    expect(body).toHaveLength(1);
+    expect(body[0]).toMatchObject({
+      title: unrelated.title,
+      verdict: 'rejected',
+      rejectedReason: 'title_mismatch',
+    });
+    expect(body[0]?.reasons).toContain('title_mismatch');
+    expect(response.headers['x-total-count']).toBe('1');
+  });
+
+  it('keeps preferPtbr: an English release is unsure with the no_ptbr_signal reason', async () => {
+    const english = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][English Sub]',
+      guid: 'nyaa:eng',
+      infoHash: '1111111111111111111111111111111111111111',
+      seeders: 30,
+    });
+
+    const { app } = await boot({ search: { nyaa: [english] } });
+
+    const response = await getReleases(app, '?episode=1').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    expect(body).toHaveLength(1);
+    expect(body[0]).toMatchObject({ verdict: 'unsure', rejectedReason: null });
+    expect(body[0]?.reasons).toContain('no_ptbr_signal');
+    expect(body[0]?.parsed).toMatchObject({ subs: 'eng' });
+  });
+});
+
+describe('GET /api/v1/series/:id/releases — indexer outages', () => {
+  it('returns the surviving indexer rows when one adapter fails', async () => {
+    const surviving = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      guid: 'nyaa:survivor',
+      infoHash: '2222222222222222222222222222222222222222',
+      seeders: 12,
+    });
+    const outage = new IndexerUnavailableError('tokyotosho timed out', {
+      indexer: 'tokyotosho',
+      retryable: true,
+    });
+
+    const { app, releases } = await boot({
+      search: { nyaa: [surviving], tokyotosho: outage },
+    });
+
+    const response = await getReleases(app, '?episode=1').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    expect(body.map((release) => release.title)).toEqual([surviving.title]);
+    expect(releases.rows).toHaveLength(1);
+    expect(response.headers['x-total-count']).toBe('1');
+  });
+
+  it('answers 502 indexers_unavailable when every adapter failed', async () => {
+    const { app, releases } = await boot({
+      search: {
+        nyaa: new IndexerUnavailableError('nyaa down', { indexer: 'nyaa' }),
+        tokyotosho: new IndexerUnavailableError('tokyotosho down', { indexer: 'tokyotosho' }),
+      },
+    });
+
+    const response = await getReleases(app, '?episode=1').expect(502);
+
+    expect(response.body).toEqual({
+      error: 'indexers_unavailable',
+      indexers: ['nyaa', 'tokyotosho'],
+    });
+    expect(releases.rows).toHaveLength(0);
+  });
+});
+
+describe('GET /api/v1/series/:id/releases — database-only reads and errors', () => {
+  it('answers refresh=false from the repository without calling the search port', async () => {
+    const seeded = releaseRow();
+    const { app, search } = await boot({
+      releases: [seeded],
+      search: { nyaa: [] },
+    });
+
+    const response = await getReleases(app, '?episode=1&refresh=false').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    expect(search.calls).toHaveLength(0);
+    expect(body).toHaveLength(1);
+    expect(body[0]).toMatchObject({ id: seeded.id, fetchedAt: FETCHED_AT, verdict: 'accepted' });
+    expect(response.headers['x-total-count']).toBe('1');
+
+    // The read-side episode filter runs even though the row was persisted for episode 1.
+    const otherEpisode = await getReleases(app, '?episode=2&refresh=false').expect(200);
+    expect(otherEpisode.body).toEqual([]);
+    expect(otherEpisode.headers['x-total-count']).toBe('0');
+    expect(search.calls).toHaveLength(0);
+  });
+
+  it('answers 404 not_found for an unknown series', async () => {
+    const { app, search } = await boot({ series: [] });
+
+    const response = await getReleases(app).expect(404);
+
+    expect(response.body).toEqual({ error: 'not_found' });
+    expect(search.calls).toHaveLength(0);
+  });
+
+  it('rejects season=0, episode=0 and refresh=maybe with 400 before searching', async () => {
+    const { app, search } = await boot();
+
+    await getReleases(app, '?season=0').expect(400);
+    await getReleases(app, '?episode=0').expect(400);
+    await getReleases(app, '?season=abc').expect(400);
+    const response = await getReleases(app, '?refresh=maybe').expect(400);
+
+    expect(response.body).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+    expect(search.calls).toHaveLength(0);
+  });
+});

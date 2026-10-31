@@ -82,7 +82,7 @@ interface QueueItemDTO {
 | PATCH | `/api/v1/series/:id` | `{monitored?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | |
-| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc |
+| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
 | POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | idempotent per `releaseId` while in `queued\|published\|downloading` → 200 with the existing row; publishes `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
 | GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |

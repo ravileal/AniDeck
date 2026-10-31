@@ -1,0 +1,167 @@
+import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  DEFAULT_SCORE_PROFILE,
+  filterTitleAliases,
+  mergeScoreProfile,
+  parseRelease,
+  scoreRelease,
+} from '@ravileal/anime-tracker-indexers';
+import type { RawRelease } from '@ravileal/anime-tracker-indexers';
+import { RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import type { NewRelease, ParsedReleaseData, Series } from '../db/types.js';
+import type { ReleaseDto } from './releases.dto.js';
+import { toReleaseDto } from './releases.mapper.js';
+import { RELEASES_SEARCH_PORT } from './releases.providers.js';
+import type { ReleaseSearchPort } from './releases.providers.js';
+
+/** Query options of `GET /api/v1/series/:id/releases` once the controller has parsed them. */
+export interface ListReleasesOptions {
+  season?: number;
+  episode?: number;
+  /** `false` answers from the database only and never calls the search port. */
+  refresh: boolean;
+}
+
+/** The four aliases the pipeline searches with (task T9.1 step 2). */
+const MAX_SEARCH_ALIASES = 4;
+
+/**
+ * The parts of `parsed` the episode filter needs. The repository stores the parser output opaquely,
+ * so the filter reads the three keys defensively instead of trusting the JSON column.
+ */
+interface ParsedEpisodeShape {
+  readonly episodes?: unknown;
+  readonly isSeasonPack?: unknown;
+  readonly isBatch?: unknown;
+}
+
+/**
+ * Keep a release for the requested episode when it names no episode, names this one, or is a
+ * season pack/batch. With no `episode` in the query everything is kept (task T9.1 steps 6 and 8).
+ */
+export const keepForEpisode = (
+  parsed: ParsedEpisodeShape,
+  episode: number | undefined,
+): boolean => {
+  if (episode === undefined) return true;
+  const episodes = Array.isArray(parsed.episodes)
+    ? parsed.episodes.filter((entry): entry is number => typeof entry === 'number')
+    : [];
+  if (episodes.length === 0) return true;
+  if (episodes.includes(episode)) return true;
+  return parsed.isSeasonPack === true || parsed.isBatch === true;
+};
+
+/**
+ * Dedupe the merged feed by `infoHash` when present, else by `guid`, keeping the first occurrence
+ * (task T9.1 step 5). Indexer order is the configured order, release order is the feed order.
+ */
+export const dedupeReleases = (releases: readonly RawRelease[]): RawRelease[] => {
+  const seen = new Set<string>();
+  const unique: RawRelease[] = [];
+
+  for (const release of releases) {
+    const byHash = release.infoHash !== null && release.infoHash !== '';
+    const key = byHash ? `infoHash:${release.infoHash}` : `guid:${release.guid}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(release);
+  }
+
+  return unique;
+};
+
+/**
+ * `GET /api/v1/series/:id/releases` (task T9.1): search → parse → score → persist → list.
+ *
+ * Determinism: the only clock read is the repository's `fetched_at`; searches, parsing and scoring
+ * are pure functions of the series row and the feed. Nothing here sorts the response — the
+ * repository already returns accepted → unsure → rejected, score desc, seeders desc, and re-sorting
+ * would hide the scorer's ranking from the UI.
+ */
+@Injectable()
+export class ReleasesService {
+  private readonly logger = new Logger(ReleasesService.name);
+
+  constructor(
+    @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
+    @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
+    @Inject(RELEASES_SEARCH_PORT) private readonly search: ReleaseSearchPort,
+  ) {}
+
+  async list(seriesId: number, options: ListReleasesOptions): Promise<ReleaseDto[]> {
+    const series = await this.seriesRepo.findById(seriesId);
+    if (series === null) throw new NotFoundException({ error: 'not_found' });
+
+    const aliases = filterTitleAliases(
+      series.titleRomaji,
+      series.titleEnglish,
+      series.synonyms,
+    ).slice(0, MAX_SEARCH_ALIASES);
+
+    if (options.refresh) await this.refresh(series, aliases, options);
+
+    // Rows persisted by an earlier episode stay in the database; the filter runs again on read.
+    const releases = await this.releaseRepo.listBySeries(seriesId);
+    return releases
+      .filter((release) => keepForEpisode(release.parsed, options.episode))
+      .map(toReleaseDto);
+  }
+
+  private async refresh(
+    series: Series,
+    aliases: readonly string[],
+    options: ListReleasesOptions,
+  ): Promise<void> {
+    if (aliases.length === 0) return;
+
+    const outcomes = await this.search.search({
+      aliases,
+      ...(options.season === undefined ? {} : { season: options.season }),
+      ...(options.episode === undefined ? {} : { episode: options.episode }),
+    });
+
+    const failed = outcomes.filter((outcome) => outcome.error !== null);
+    for (const outcome of failed) {
+      this.logger.warn(
+        `indexer ${outcome.indexer} failed: ${outcome.error?.message ?? 'unknown error'}`,
+      );
+    }
+    // An empty list must mean "the feeds answered and had nothing", never "the network died".
+    if (outcomes.length > 0 && failed.length === outcomes.length) {
+      throw new BadGatewayException({
+        error: 'indexers_unavailable',
+        indexers: failed.map((outcome) => outcome.indexer),
+      });
+    }
+
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: [...aliases] });
+    const fetched = dedupeReleases(outcomes.flatMap((outcome) => outcome.releases));
+
+    const rows: NewRelease[] = [];
+    for (const raw of fetched) {
+      const parsed = parseRelease(raw.title);
+      if (!keepForEpisode(parsed, options.episode)) continue;
+      const scored = scoreRelease(parsed, raw, profile);
+      rows.push({
+        seriesId: series.id,
+        indexer: raw.indexer,
+        title: raw.title,
+        guid: raw.guid,
+        infoHash: raw.infoHash,
+        size: raw.size,
+        seeders: raw.seeders ?? 0,
+        category: raw.category,
+        // The repository serialises this object into the `parsed` JSON column.
+        parsed: parsed as unknown as ParsedReleaseData,
+        score: scored.score,
+        verdict: scored.verdict,
+        rejectedReason: scored.rejectedReason,
+        reasons: scored.reasons,
+      });
+    }
+
+    if (rows.length > 0) await this.releaseRepo.insertMany(rows);
+  }
+}
