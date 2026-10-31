@@ -71,6 +71,8 @@ export interface SeriesDTO {
   season: number;
   rootFolder: string;
   monitored: boolean;
+  /** Queue the best release of every missing episode when the series is added (T9.18). */
+  autoDownload: boolean;
   coverImage: string | null;
   createdAt: string;
 }
@@ -218,12 +220,15 @@ export interface QueueItemDTO {
 export interface AddSeriesInput {
   anilistId: number;
   monitored?: boolean;
+  /** Defaults to `true` on the api: adding the series also queues its missing episodes. */
+  autoDownload?: boolean;
   rootFolder?: string;
 }
 
 /** `PATCH /api/v1/series/:id` body. */
 export interface UpdateSeriesInput {
   monitored?: boolean;
+  autoDownload?: boolean;
   titleRomaji?: string;
 }
 
@@ -277,6 +282,18 @@ export interface CoverageDTO {
 /** `DELETE /api/v1/series/:id?deleteFiles=` query. */
 export interface DeleteSeriesQuery {
   deleteFiles?: boolean;
+}
+/**
+ * Answer of `POST /api/v1/series/:id/download-all` (T9.18). A report, not a resource: `queued` is
+ * what this call added to the queue, `skipped` what already had a file / was in flight / was
+ * unmonitored, and `failed` names every episode that could not be queued.
+ */
+export interface DownloadAllResultDTO {
+  seriesId: number;
+  queued: number;
+  skipped: number;
+  episodes: number[];
+  failed: { episode: number; reason: string }[];
 }
 
 /** `GET /api/v1/queue?state=` query. */

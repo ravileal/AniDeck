@@ -59,6 +59,8 @@ export interface Series {
   episodesTotal: number | null;
   rootFolder: string;
   monitored: boolean;
+  /** Queue the best release of every missing episode when the series is added (T9.18). */
+  autoDownload: boolean;
   coverImage: string | null;
   /**
    * The season of the franchise this item is (task T9.15): `1` for an entry with no AniList
@@ -83,6 +85,8 @@ export interface NewSeries {
   episodesTotal?: number | null;
   rootFolder: string;
   monitored?: boolean;
+  /** Defaults to `true` (the column default): the add queues the missing episodes (T9.18). */
+  autoDownload?: boolean;
   coverImage?: string | null;
   /** Resolved by `resolveSeasonIndex` at add time; the column default is `1`. */
   seasonIndex?: number;
@@ -92,6 +96,7 @@ export interface SeriesUpdate {
   titleRomaji?: string;
   rootFolder?: string;
   monitored?: boolean;
+  autoDownload?: boolean;
   /** `null` clears the stored profile (the reset path); omitted leaves it untouched. */
   scoreProfile?: SeriesScoreProfile | null;
   /** The identity fact is stable, but the column is patchable like every other scalar. */

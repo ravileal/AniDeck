@@ -23,6 +23,7 @@ const series: SeriesDTO = {
   season: 1,
   rootFolder: '/animes',
   monitored: true,
+  autoDownload: true,
   coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/yagate.jpg',
   createdAt: '2026-10-30T03:00:00.000Z',
 };

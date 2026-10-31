@@ -45,6 +45,7 @@ const series: SeriesDetailDTO = {
   season: 1,
   rootFolder: '/animes',
   monitored: true,
+  autoDownload: true,
   coverImage: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   episodes,
@@ -139,8 +140,22 @@ const standardHandler =
       return jsonResponse({ body: releaseForEpisode(episode) });
     }
     if (url === '/api/v1/series/7' && method === 'PATCH') {
-      const body = JSON.parse(String(init?.body)) as { monitored?: boolean };
-      return jsonResponse({ body: { ...series, monitored: body.monitored ?? true } });
+      const body = JSON.parse(String(init?.body)) as {
+        monitored?: boolean;
+        autoDownload?: boolean;
+      };
+      return jsonResponse({
+        body: {
+          ...series,
+          monitored: body.monitored ?? series.monitored,
+          autoDownload: body.autoDownload ?? series.autoDownload,
+        },
+      });
+    }
+    if (url === '/api/v1/series/7/download-all' && method === 'POST') {
+      return jsonResponse({
+        body: { seriesId: 7, queued: 2, skipped: 1, episodes: [1, 2], failed: [] },
+      });
     }
     if (url === '/api/v1/series/7?deleteFiles=false' && method === 'DELETE') {
       return jsonResponse({ status: 204 });
@@ -364,6 +379,104 @@ describe('SeriesPage', () => {
       row.querySelector('button[role="switch"]') as Element,
     );
     expect(labelIndex).toBeLessThan(trackIndex);
+  });
+
+  it('flips the auto-download switch optimistically and PATCHes the series', async () => {
+    const fetchMock = stubApi(standardHandler(() => [release({})]));
+
+    renderPage();
+
+    const toggle = await screen.findByRole('switch', { name: 'Download automático' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    const patch = fetchMock.mock.calls.find(
+      ([input, init]) => String(input) === '/api/v1/series/7' && methodOf(init) === 'PATCH',
+    );
+    expect(patch?.[1]?.body).toBe(JSON.stringify({ autoDownload: false }));
+  });
+
+  it('rolls the auto-download switch back when the PATCH fails', async () => {
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series/7' && method === 'PATCH') {
+        return jsonResponse({ status: 500, body: { error: 'internal_error' } });
+      }
+      return standardHandler(() => [release({})])(url, init);
+    });
+
+    renderPage();
+
+    const toggle = await screen.findByRole('switch', { name: 'Download automático' });
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    expect(await screen.findByText('Não foi possível atualizar')).toBeTruthy();
+  });
+
+  it('puts Baixar todos os episódios under Monitorado and above Excluir série', async () => {
+    stubApi(standardHandler(() => [release({})]));
+
+    renderPage();
+
+    const monitored = await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
+    const actions = monitored.closest('.ui-switch-row')?.parentElement as HTMLElement;
+    const download = screen.getByRole('button', { name: 'Baixar todos os episódios' });
+    const remove = screen.getByRole('button', { name: 'Excluir série' });
+    const children = Array.from(actions.children);
+
+    expect(actions.contains(download)).toBe(true);
+    expect(children.indexOf(download)).toBeGreaterThan(
+      children.indexOf(monitored.closest('.ui-switch-row') as Element),
+    );
+    expect(children.indexOf(download)).toBeLessThan(children.indexOf(remove));
+  });
+
+  it('posts download-all and reports queued, skipped and missing releases', async () => {
+    const fetchMock = stubApi((url, init) => {
+      if (url === '/api/v1/series/7/download-all' && methodOf(init) === 'POST') {
+        return jsonResponse({
+          body: {
+            seriesId: 7,
+            queued: 2,
+            skipped: 1,
+            episodes: [1, 2],
+            failed: [{ episode: 3, reason: 'no_release' }],
+          },
+        });
+      }
+      return standardHandler(() => [release({})])(url, init);
+    });
+
+    renderPage();
+    const download = await screen.findByRole('button', { name: 'Baixar todos os episódios' });
+    fireEvent.click(download);
+
+    expect(await screen.findByText('Download em lote')).toBeTruthy();
+    expect(
+      await screen.findByText('2 episódios na fila, 1 ignorados, 1 sem lançamento'),
+    ).toBeTruthy();
+    const call = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === '/api/v1/series/7/download-all' && methodOf(init) === 'POST',
+    );
+    expect(call).toBeTruthy();
+  });
+
+  it('shows Não foi possível baixar when download-all fails', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series/7/download-all' && methodOf(init) === 'POST') {
+        return jsonResponse({ status: 502, body: { error: 'indexers_unavailable' } });
+      }
+      return standardHandler(() => [release({})])(url, init);
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Baixar todos os episódios' }));
+
+    expect(await screen.findByText('Não foi possível baixar')).toBeTruthy();
   });
 
   it('deletes with deleteFiles=false after the ConfirmModal confirmation', async () => {

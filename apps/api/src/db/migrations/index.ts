@@ -4,6 +4,7 @@ import * as indexes from './20261030000002_indexes.js';
 import * as blocklist from './20261030000003_blocklist.js';
 import * as seriesScoreProfile from './20261031000001_series_score_profile.js';
 import * as seriesSeasonIndex from './20261031000002_series_season_index.js';
+import * as seriesAutoDownload from './20261031000003_series_auto_download.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -30,6 +31,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261030000003_blocklist', ...blocklist },
   { name: '20261031000001_series_score_profile', ...seriesScoreProfile },
   { name: '20261031000002_series_season_index', ...seriesSeasonIndex },
+  { name: '20261031000003_series_auto_download', ...seriesAutoDownload },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

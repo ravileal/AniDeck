@@ -4,6 +4,7 @@ import { EventHubModule } from '@ravileal/anime-tracker-event-hub';
 import { ConfigController } from './config/config.controller.js';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
+import { DownloadsModule } from './downloads/downloads.module.js';
 import { HealthController } from './health.controller.js';
 import { ImporterService } from './importer/importer.service.js';
 import { DownloadCompletedController } from './queue/download-completed.controller.js';
@@ -35,6 +36,7 @@ import { StaticIngressMiddleware } from './static.js';
     EventHubModule.forRoot({}),
     SeriesModule,
     ReleasesModule,
+    DownloadsModule,
   ],
   controllers: [
     HealthController,

@@ -62,6 +62,7 @@ export const toSeriesDto = (series: Series): SeriesDto => {
     season: series.seasonIndex,
     rootFolder: series.rootFolder,
     monitored: series.monitored,
+    autoDownload: series.autoDownload,
     coverImage: series.coverImage,
     createdAt: series.createdAt,
   };

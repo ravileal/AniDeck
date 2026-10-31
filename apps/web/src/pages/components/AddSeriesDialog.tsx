@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
-import { Alert, Button, EmptyState, Modal, SearchInput, Skeleton } from '@ravileal/ui';
+import { Alert, Button, EmptyState, Modal, SearchInput, Skeleton, Switch } from '@ravileal/ui';
 import type { ApiError } from '../../api/client';
 import { toApiError } from '../../api/client';
 import { addAnime, searchAnime, titleInitials, titleMetaLabel } from '../../api/series';
@@ -118,6 +118,7 @@ export function AddSeriesDialog({ open, onClose, onAdded }: AddSeriesDialogProps
   const [inlineMessage, setInlineMessage] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
   const [addingId, setAddingId] = useState<number | null>(null);
+  const [autoDownload, setAutoDownload] = useState(true);
 
   const requestRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -188,6 +189,11 @@ export function AddSeriesDialog({ open, onClose, onAdded }: AddSeriesDialogProps
     setAddingId(null);
   }, [open]);
 
+  // The switch is a per-add choice, not a stored setting: every opening starts at its default.
+  useEffect(() => {
+    if (open) setAutoDownload(true);
+  }, [open]);
+
   const submitSearch = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (timerRef.current !== null) {
@@ -203,7 +209,7 @@ export function AddSeriesDialog({ open, onClose, onAdded }: AddSeriesDialogProps
     setAddError(null);
     setInlineMessage(null);
     try {
-      const created = await addAnime(anime.anilistId);
+      const created = await addAnime(anime.anilistId, autoDownload);
       onAdded(created);
     } catch (reason) {
       const apiError = toApiError(reason);
@@ -229,6 +235,14 @@ export function AddSeriesDialog({ open, onClose, onAdded }: AddSeriesDialogProps
             clearLabel="Limpar busca"
           />
         </form>
+
+        <Switch
+          checked={autoDownload}
+          onChange={setAutoDownload}
+          label="Baixar automaticamente"
+          description="Ao adicionar, baixa o melhor lançamento de cada episódio sem arquivo"
+          ariaLabel="Baixar automaticamente"
+        />
 
         {inlineMessage !== null ? (
           <Alert tone="warning" role="status">

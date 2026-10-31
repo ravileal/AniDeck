@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import type { ParsedRelease } from '@ravileal/anime-tracker-indexers';
+import type { ReleaseDto } from '../releases/releases.dto.js';
+import { compareReleases, coversEpisode, selectBestReleaseForEpisode } from './series.selection.js';
+
+/**
+ * T9.18 — the single selection rule shared by the automatic add and the bulk download.
+ *
+ * Every rule of the spec is asserted one by one: accepted only, episode-specific over pack, pack
+ * only when it names the episode, and the four-level tiebreak (score, seeders, fetchedAt, id).
+ * No clock, no database: a release is whatever the caller persisted.
+ */
+
+const parsed = (overrides: Partial<ParsedRelease> = {}): ParsedRelease => ({
+  resolution: '1080p',
+  source: 'WEB',
+  codec: 'h264',
+  audio: ['jpn'],
+  group: 'SubsPlease',
+  season: 1,
+  episodes: [1],
+  isSeasonPack: false,
+  isBatch: false,
+  version: 1,
+  subs: 'ptbr',
+  confidence: 0.9,
+  ...overrides,
+});
+
+const release = (overrides: Partial<ReleaseDto> = {}): ReleaseDto => ({
+  id: 1,
+  seriesId: 7,
+  indexer: 'nyaa',
+  title: 'Yagate Kimi ni Naru - 01 [1080p]',
+  guid: 'guid-1',
+  infoHash: 'hash-1',
+  size: 1_000_000_000,
+  seeders: 10,
+  category: '1_2',
+  parsed: parsed(),
+  score: 80,
+  verdict: 'accepted',
+  rejectedReason: null,
+  reasons: [],
+  fetchedAt: '2026-10-30T03:00:00.000Z',
+  ...overrides,
+});
+
+const episodeRelease = (episode: number, overrides: Partial<ReleaseDto> = {}): ReleaseDto =>
+  release({ ...overrides, parsed: parsed({ episodes: [episode] }) });
+
+const packRelease = (episodes: number[], overrides: Partial<ReleaseDto> = {}): ReleaseDto =>
+  release({
+    ...overrides,
+    parsed: parsed({ episodes, isSeasonPack: true }),
+    title: 'Yagate Kimi ni Naru [1080p]',
+  });
+
+describe('coversEpisode', () => {
+  it('is true for an accepted release that names the episode', () => {
+    expect(coversEpisode(episodeRelease(3), 3)).toBe(true);
+  });
+
+  it('is false for an episode it does not name', () => {
+    expect(coversEpisode(episodeRelease(2), 3)).toBe(false);
+  });
+
+  it('is true for a pack that names the episode', () => {
+    expect(coversEpisode(packRelease([1, 2, 3]), 2)).toBe(true);
+  });
+
+  it('is false for a rejected or unsure release, even when it names the episode', () => {
+    expect(coversEpisode(episodeRelease(3, { verdict: 'rejected' }), 3)).toBe(false);
+    expect(coversEpisode(episodeRelease(3, { verdict: 'unsure' }), 3)).toBe(false);
+  });
+});
+
+describe('selectBestReleaseForEpisode — packs', () => {
+  it('selects a pack for an episode only a pack names', () => {
+    const pack = packRelease([1, 2, 3]);
+
+    expect(selectBestReleaseForEpisode([pack], 2)).toBe(pack);
+  });
+
+  it('never selects a pack that does not name the episode, even when it is the only row', () => {
+    const pack = packRelease([1, 2, 3]);
+
+    expect(selectBestReleaseForEpisode([pack], 4)).toBeNull();
+  });
+
+  it('never selects an episode-specific release of another episode', () => {
+    expect(selectBestReleaseForEpisode([episodeRelease(1)], 2)).toBeNull();
+  });
+
+  it('ignores the pack when an approved episode-specific release exists', () => {
+    const pack = packRelease([1, 2], { id: 9, score: 99 });
+    const single = episodeRelease(2, { id: 4, score: 40 });
+
+    expect(selectBestReleaseForEpisode([pack, single], 2)).toBe(single);
+  });
+
+  it('falls back to the pack when the episode-specific candidate is not approved', () => {
+    const pack = packRelease([1, 2], { id: 9 });
+    const rejected = episodeRelease(2, { id: 4, verdict: 'rejected', score: 99 });
+
+    expect(selectBestReleaseForEpisode([pack, rejected], 2)).toBe(pack);
+  });
+
+  it('treats a batch like a season pack', () => {
+    const batch = release({
+      parsed: parsed({ episodes: [5, 6], isBatch: true }),
+      title: 'Batch',
+    });
+
+    expect(selectBestReleaseForEpisode([batch], 6)).toBe(batch);
+  });
+});
+
+describe('selectBestReleaseForEpisode — verdicts', () => {
+  it('never selects a rejected release, even when it is the only row', () => {
+    expect(selectBestReleaseForEpisode([episodeRelease(1, { verdict: 'rejected' })], 1)).toBeNull();
+  });
+
+  it('never selects an unsure release', () => {
+    expect(selectBestReleaseForEpisode([episodeRelease(1, { verdict: 'unsure' })], 1)).toBeNull();
+  });
+
+  it('answers null for an empty list', () => {
+    expect(selectBestReleaseForEpisode([], 1)).toBeNull();
+  });
+});
+
+describe('selectBestReleaseForEpisode — tiebreaks', () => {
+  it('ranks by score first', () => {
+    const low = episodeRelease(1, { id: 1, score: 50, seeders: 999 });
+    const high = episodeRelease(1, { id: 2, score: 90, seeders: 0 });
+
+    expect(selectBestReleaseForEpisode([low, high], 1)).toBe(high);
+  });
+
+  it('ties on score by seeders desc', () => {
+    const few = episodeRelease(1, { id: 1, score: 80, seeders: 3 });
+    const many = episodeRelease(1, { id: 2, score: 80, seeders: 30 });
+
+    expect(selectBestReleaseForEpisode([few, many], 1)).toBe(many);
+  });
+
+  it('ties on score and seeders by fetchedAt desc', () => {
+    const older = episodeRelease(1, {
+      id: 1,
+      score: 80,
+      seeders: 5,
+      fetchedAt: '2026-10-29T03:00:00.000Z',
+    });
+    const newer = episodeRelease(1, {
+      id: 2,
+      score: 80,
+      seeders: 5,
+      fetchedAt: '2026-10-30T03:00:00.000Z',
+    });
+
+    expect(selectBestReleaseForEpisode([older, newer], 1)).toBe(newer);
+  });
+
+  it('ties on score, seeders and fetchedAt by id desc', () => {
+    const first = episodeRelease(1, { id: 11, score: 80, seeders: 5 });
+    const second = episodeRelease(1, { id: 12, score: 80, seeders: 5 });
+
+    expect(selectBestReleaseForEpisode([first, second], 1)).toBe(second);
+  });
+
+  it('keeps the comparator total: equal rows compare as zero', () => {
+    const row = episodeRelease(1);
+
+    expect(compareReleases(row, { ...row })).toBe(0);
+  });
+});

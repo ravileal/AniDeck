@@ -1,6 +1,6 @@
 import { api } from './client';
 import type { RequestOptions } from './client';
-import type { AnimeMetadataDTO, SeriesDTO } from './types';
+import type { AnimeMetadataDTO, DownloadAllResultDTO, SeriesDTO } from './types';
 
 /**
  * Series/metadata data access for the library and the add dialog (task T7.2).
@@ -21,9 +21,21 @@ export const searchAnime = (
   options: RequestOptions = {},
 ): Promise<AnimeMetadataDTO[]> => api.searchMetadata(query, options);
 
-/** `POST /api/v1/series` — materialises the series and its episodes on the api side. */
-export const addAnime = (anilistId: number, options: RequestOptions = {}): Promise<SeriesDTO> =>
-  api.addSeries({ anilistId }, options);
+/**
+ * `POST /api/v1/series` — materialises the series and its episodes on the api side. `autoDownload`
+ * is forwarded as sent: the api defaults it to `true` and fills the queue in the background.
+ */
+export const addAnime = (
+  anilistId: number,
+  autoDownload: boolean,
+  options: RequestOptions = {},
+): Promise<SeriesDTO> => api.addSeries({ anilistId, autoDownload }, options);
+
+/** `POST /api/v1/series/:id/download-all` — the bulk download report (T9.18). */
+export const downloadAllEpisodes = (
+  id: number,
+  options: RequestOptions = {},
+): Promise<DownloadAllResultDTO> => api.downloadAllEpisodes(id, options);
 
 /** `PATCH /api/v1/series/:id` — the one field the library toggle owns. */
 export const setSeriesMonitored = (

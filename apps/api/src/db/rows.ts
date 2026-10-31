@@ -39,6 +39,7 @@ export interface SeriesRow {
   episodes_total: number | null;
   root_folder: string;
   monitored: number;
+  auto_download: number;
   cover_image: string | null;
   season_index: number;
   score_profile: string | null;
@@ -145,6 +146,7 @@ export const mapSeries = (row: SeriesRow): Series => ({
   episodesTotal: row.episodes_total,
   rootFolder: row.root_folder,
   monitored: fromBooleanFlag(row.monitored),
+  autoDownload: fromBooleanFlag(row.auto_download),
   coverImage: row.cover_image,
   seasonIndex: row.season_index,
   scoreProfile: parseScoreProfile(row.score_profile),

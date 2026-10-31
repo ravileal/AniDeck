@@ -37,7 +37,8 @@ interface SeriesDTO {
   titleRomaji: string; titleEnglish: string | null; titleNative: string | null;
   synonyms: string[]; format: string; year: number | null; episodesTotal: number | null;
   season: number;
-  rootFolder: string; monitored: boolean; coverImage: string | null; createdAt: string;
+  rootFolder: string; monitored: boolean; autoDownload: boolean;
+  coverImage: string | null; createdAt: string;
 }
 
 interface SeriesRelationDTO {
@@ -74,6 +75,14 @@ interface CoverageEpisodeDTO {
 interface CoverageDTO {
   seriesId: number; season: number | null;
   episodes: CoverageEpisodeDTO[]; packs: number; unnumbered: number;
+}
+
+interface DownloadAllResultDTO {
+  seriesId: number;
+  queued: number;                       // episodes this call put in the queue
+  skipped: number;                      // already had a file / already queued / not monitored
+  episodes: number[];                   // episode numbers queued, ascending
+  failed: { episode: number; reason: string }[];  // no_release | release_blocked | grab_failed
 }
 
 interface QueueSeriesDTO {
@@ -140,9 +149,10 @@ Persisted rows always carry `synthetic: false`, so the client never has to infer
 | GET | `/config` | – | 200 `{libraryPath,downloadsPath,hubUrl,importMode,version,indexers}` | no secrets |
 | GET | `/api/v1/metadata/search?q=` | – | 200 `AnimeMetadata[]` | AniList passthrough, cached |
 | GET | `/api/v1/series` | `?monitored=` | 200 `SeriesDTO[]` | |
-| POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, rootFolder?:string}` | 201 `SeriesDTO` | fetches AniList, resolves `season` from its `PREQUEL` chain, materialises that season's `episodes`, publishes `media.added`; 409 `{error:'already_tracked'}` when `anilist_id` exists |
+| POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, autoDownload?:boolean, rootFolder?:string}` | 201 `SeriesDTO` | fetches AniList, resolves `season` from its `PREQUEL` chain, materialises that season's `episodes`, publishes `media.added`; `autoDownload` defaults to `true` and, when on, launches the bulk download in the background (`201` never waits for the indexers; a failure is logged, never a failed add); 409 `{error:'already_tracked'}` when `anilist_id` exists |
 | GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[], relations: SeriesRelationDTO[]}` | 404 `{error:'not_found'}`; `relations` is `[]` when AniList is unavailable; `episodes` is the complete list of the series' one season, synthetic rows included (same list as `/episodes`) |
-| PATCH | `/api/v1/series/:id` | `{monitored?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
+| PATCH | `/api/v1/series/:id` | `{monitored?:boolean, autoDownload?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
+| POST | `/api/v1/series/:id/download-all` | – | 200 `DownloadAllResultDTO` | one release refresh for the whole series, then the best accepted release of every episode without a file is queued sequentially; episodes already `queued\|published\|downloading` count as skipped, so a second call is idempotent; 404 `{error:'not_found'}`; 502 `{error:'indexers_unavailable',indexers}` propagates from the refresh |
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]` |
 | GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |

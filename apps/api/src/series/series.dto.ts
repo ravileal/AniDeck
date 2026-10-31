@@ -22,6 +22,10 @@ export class CreateSeriesDto {
   monitored?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  autoDownload?: boolean;
+
+  @IsOptional()
   @IsString()
   rootFolder?: string;
 }
@@ -30,6 +34,10 @@ export class UpdateSeriesDto {
   @IsOptional()
   @IsBoolean()
   monitored?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  autoDownload?: boolean;
 
   @IsOptional()
   @IsString()
@@ -80,6 +88,8 @@ export interface SeriesDto {
   season: number;
   rootFolder: string;
   monitored: boolean;
+  /** Queue the best release of every missing episode when the series is added (T9.18). */
+  autoDownload: boolean;
   coverImage: string | null;
   createdAt: string;
 }

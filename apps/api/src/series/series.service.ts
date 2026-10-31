@@ -16,6 +16,7 @@ import { DuplicateAnilistIdError } from '../db/errors.js';
 import { EPISODE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { Series, SeriesUpdate } from '../db/types.js';
+import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type {
   CreateSeriesDto,
@@ -76,8 +77,17 @@ export class SeriesService {
     @Inject(ANILIST_CLIENT) private readonly aniList: AniListPort,
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(DownloadAllService) private readonly downloadAll: DownloadAllService,
   ) {}
 
+  /**
+   * `POST /api/v1/series` (task T2.2), plus the T9.18 automatic download.
+   *
+   * The response is 201 as soon as the row, the episodes and `media.added` are durable: the
+   * automatic download is launched in the background and **never** awaited. Indexer time therefore
+   * is not part of the add, and a failed search/grab is logged, never surfaced as a failed add —
+   * the series the user just created stays created.
+   */
   async create(input: CreateSeriesDto): Promise<SeriesDto> {
     const anilistId = input.anilistId;
     if (!Number.isInteger(anilistId) || anilistId < 1) {
@@ -93,6 +103,7 @@ export class SeriesService {
     if (media === null) throw new NotFoundException({ error: 'anilist_not_found' });
 
     const monitored = input.monitored ?? true;
+    const autoDownload = input.autoDownload ?? true;
     const rootFolder = this.resolveRootFolder(input.rootFolder, media);
     // Identity before persistence (T9.15): the season is an input of the row, never a later guess.
     const seasonIndex = await resolveSeasonIndex(this.aniList, media.anilistId);
@@ -111,6 +122,7 @@ export class SeriesService {
         episodesTotal: media.episodesTotal,
         rootFolder,
         monitored,
+        autoDownload,
         coverImage: media.coverImage,
         seasonIndex,
       });
@@ -134,6 +146,13 @@ export class SeriesService {
       },
       mediaAddedKey(created.id),
     );
+
+    // T9.18: the queue fills in the background; the add never waits for the indexers.
+    if (autoDownload) {
+      void this.downloadAll.run(created.id).catch((error: unknown) => {
+        this.logger.warn(`auto download for series ${created.id} failed: ${describe(error)}`);
+      });
+    }
 
     return toSeriesDto(created);
   }
@@ -161,6 +180,7 @@ export class SeriesService {
   async update(id: number, patch: UpdateSeriesDto): Promise<SeriesDto> {
     const changes: SeriesUpdate = {};
     if (patch.monitored !== undefined) changes.monitored = patch.monitored;
+    if (patch.autoDownload !== undefined) changes.autoDownload = patch.autoDownload;
     if (patch.titleRomaji !== undefined) {
       const title = patch.titleRomaji.trim();
       if (title === '') throw new BadRequestException('titleRomaji must not be empty');

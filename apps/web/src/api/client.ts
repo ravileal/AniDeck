@@ -4,6 +4,7 @@ import type {
   ConfigDTO,
   CreateQueueItemInput,
   DeleteSeriesQuery,
+  DownloadAllResultDTO,
   DownloadCompletedPayload,
   DownloadCompletedResultDTO,
   EpisodeDTO,
@@ -295,6 +296,19 @@ export const api = {
     return send<void>(
       'DELETE',
       withQuery(`/api/v1/series/${segment(id)}`, { deleteFiles: query.deleteFiles }),
+      undefined,
+      options,
+    );
+  },
+
+  /**
+   * `POST /api/v1/series/:id/download-all` (T9.18): one refresh for the whole series, then the
+   * queue gains the best release of every episode without a file. Answers the report (200).
+   */
+  downloadAllEpisodes(id: number, options: RequestOptions = {}): Promise<DownloadAllResultDTO> {
+    return send<DownloadAllResultDTO>(
+      'POST',
+      `/api/v1/series/${segment(id)}/download-all`,
       undefined,
       options,
     );

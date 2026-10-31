@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
+import { DownloadsModule } from '../downloads/downloads.module.js';
 import { MetadataController } from './metadata.controller.js';
 import { SeriesController } from './series.controller.js';
 import { aniListClientProvider } from './series.providers.js';
@@ -14,7 +15,7 @@ import { SeriesService } from './series.service.js';
  * connection. The event publisher comes from the global `EventHubModule` (T4.1).
  */
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, DownloadsModule],
   controllers: [SeriesController, MetadataController],
   providers: [SeriesService, SeriesScoringService, aniListClientProvider],
   exports: [SeriesService],

@@ -55,6 +55,7 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   episodesTotal: 13,
   rootFolder: '/library/Yagate Kimi ni Naru',
   monitored: true,
+  autoDownload: true,
   coverImage: null,
   seasonIndex: 1,
   scoreProfile: null,

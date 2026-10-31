@@ -25,6 +25,7 @@ const yagateSeries: SeriesDTO = {
   season: 1,
   rootFolder: '/animes',
   monitored: true,
+  autoDownload: true,
   coverImage: null,
   createdAt: '2026-10-30T03:00:00.000Z',
 };
@@ -165,7 +166,7 @@ describe('LibraryPage', () => {
     const post = fetchMock.mock.calls.find(
       ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
     );
-    expect(post?.[1]?.body).toBe(JSON.stringify({ anilistId: 104103 }));
+    expect(post?.[1]?.body).toBe(JSON.stringify({ anilistId: 104103, autoDownload: true }));
   });
 
   it('shows the inline message on 409 already_tracked and keeps the query and results', async () => {

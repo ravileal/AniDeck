@@ -17,10 +17,11 @@ import type { DataTableColumn } from '@ravileal/ui';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
 import { fetchCoverage, fetchReleases } from '../api/releases';
-import { titleInitials, titleMetaLabel } from '../api/series';
+import { downloadAllEpisodes, titleInitials, titleMetaLabel } from '../api/series';
 import type {
   CoverageDTO,
   CoverageEpisodeDTO,
+  DownloadAllResultDTO,
   EpisodeDTO,
   ReleaseDTO,
   SeriesDetailDTO,
@@ -243,6 +244,15 @@ export const orderedRelations = (relations: SeriesRelationDTO[]): SeriesRelation
   ].slice(0, 4);
 
 /**
+ * One line the bulk-download toast shows (T9.18): what entered the queue, what was ignored and —
+ * only when it happened — how many episodes had no release at all.
+ */
+export const downloadAllSummary = (result: DownloadAllResultDTO): string => {
+  const base = `${result.queued} episódios na fila, ${result.skipped} ignorados`;
+  return result.failed.length > 0 ? `${base}, ${result.failed.length} sem lançamento` : base;
+};
+
+/**
  * The one row a film renders even when AniList reported no episode count (T9.15). It has no id and
  * is read-only, exactly like a synthetic episode row: the screen only needs something to select.
  */
@@ -276,6 +286,7 @@ export function SeriesPage(): ReactElement {
   const [pendingOnly, setPendingOnly] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [downloadingAll, setDownloadingAll] = useState(false);
   /** Bumped after every completed release load; the coverage request depends on it (T9.9). */
   const [coverageGeneration, setCoverageGeneration] = useState(0);
   const isMovie = series?.format === 'MOVIE';
@@ -387,6 +398,55 @@ export function SeriesPage(): ReactElement {
     },
     [series, toast],
   );
+
+  const handleToggleAutoDownload = useCallback(
+    (autoDownload: boolean): void => {
+      if (series === null) return;
+      const previous = series.autoDownload;
+      setSeries({ ...series, autoDownload });
+
+      void api.updateSeries(series.id, { autoDownload }).then(
+        (updated) => {
+          setSeries((current) => (current === null ? current : { ...current, ...updated }));
+        },
+        (reason: unknown) => {
+          setSeries((current) =>
+            current === null ? current : { ...current, autoDownload: previous },
+          );
+          toast.showToast({
+            title: 'Não foi possível atualizar',
+            description: toApiError(reason).message,
+            tone: 'danger',
+          });
+        },
+      );
+    },
+    [series, toast],
+  );
+
+  const handleDownloadAll = useCallback((): void => {
+    if (series === null || downloadingAll) return;
+    setDownloadingAll(true);
+
+    void downloadAllEpisodes(series.id).then(
+      (result) => {
+        setDownloadingAll(false);
+        toast.showToast({
+          title: 'Download em lote',
+          description: downloadAllSummary(result),
+          tone: 'success',
+        });
+      },
+      (reason: unknown) => {
+        setDownloadingAll(false);
+        toast.showToast({
+          title: 'Não foi possível baixar',
+          description: toApiError(reason).message,
+          tone: 'danger',
+        });
+      },
+    );
+  }, [downloadingAll, series, toast]);
 
   const handleDelete = useCallback((): void => {
     setDeleting(true);
@@ -557,6 +617,21 @@ export function SeriesPage(): ReactElement {
               label="Monitorado"
               ariaLabel={`Monitorar ${series.titleRomaji}`}
             />
+            <Switch
+              size="sm"
+              checked={series.autoDownload}
+              onChange={handleToggleAutoDownload}
+              label="Download automático"
+              ariaLabel="Download automático"
+            />
+            <Button
+              variant="secondary"
+              loading={downloadingAll}
+              loadingLabel="Baixando"
+              onClick={handleDownloadAll}
+            >
+              Baixar todos os episódios
+            </Button>
             <Button variant="danger" onClick={() => setDeleteOpen(true)}>
               Excluir série
             </Button>
