@@ -7,7 +7,7 @@
 # the hub/transmission config, which lives in ./data inside this directory so a
 # `rm -rf infra/sandbox/data` is a complete reset (see docs/runbook.md).
 #
-#   hub           -> host 127.0.0.1:8495   (real image ghcr.io/ravileal/event-hub:1.3.1)
+#   hub           -> host 127.0.0.1:8495   (real image ghcr.io/ravileal/event-hub:1.4.0)
 #   transmission  -> host 127.0.0.1:8491   (real lscr.io/linuxserver/transmission)
 #   api / web     -> host 127.0.0.1:8481 / 8480  (placeholders, built in P1/P7)
 #
@@ -19,10 +19,10 @@ services:
   # Event hub: receives events, fans out to subscribers, routes producer payloads
   # (`POST /ingest?origem=<producer>`) into topics. Topology = ./events.json.
   hub:
-    image: ${HUB_IMAGE:-ghcr.io/ravileal/event-hub:1.3.1}
+    image: ${HUB_IMAGE:-ghcr.io/ravileal/event-hub:1.4.0}
     container_name: anime-sandbox-hub
     restart: unless-stopped
-    # event-hub 1.3.1 parses CLI flags only (it does not read the environment), so the
+    # event-hub 1.4.0 parses CLI flags only (it does not read the environment), so the
     # values below are passed twice on purpose: as environment variables (the documented
     # contract, visible in `docker inspect`) and as the flags the binary consumes. Both
     # sides interpolate the same compose variables, so they cannot drift.

@@ -5,8 +5,7 @@ what to check before a prod cutover. Everything below was run on this box (Cachy
 29.7.2, Compose 5.5.0) unless a section says otherwise. Commands are written for the
 repository root; the scripts resolve their own directory, so they also work from another cwd.
 
-The stack is three real services — event-hub `ghcr.io/ravileal/event-hub:1.3.1` (the release
-prod runs), `lscr.io/linuxserver/transmission`, and the Nest api — on their own ports, network
+The stack is three real services — event-hub `ghcr.io/ravileal/event-hub:1.4.0`, `lscr.io/linuxserver/transmission`, and the Nest api — on their own ports, network
 and state. There is **no `web` service**: the api is the single HTTP ingress and serves the
 built web bundle itself.
 
@@ -101,7 +100,7 @@ anime-sandbox-api            Up About a minute (healthy)   127.0.0.1:8481->8481/
 anime-sandbox-hub            Up About a minute (healthy)   127.0.0.1:8495->8095/tcp
 
 == hub http://127.0.0.1:8495 ==
-health: {"ok":true,"version":"1.3.1"}
+health: {"ok":true,"version":"1.4.0"}
 topics: 10
   - download.completed: anime-tracker-api (webhook)
   - download.queued: transmission-add (command)
@@ -119,7 +118,7 @@ topics: 10
 
 ```bash
 curl -fsS http://127.0.0.1:8495/health
-# {"ok":true,"version":"1.3.1"}
+# {"ok":true,"version":"1.4.0"}
 
 curl -s http://127.0.0.1:8495/topics | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
 # 10
@@ -472,7 +471,7 @@ env), and `ANIME=0` must render a byte-identical compose to the pre-anime state.
 |---|---|
 | compose file | `infra/sandbox/docker-compose.yml` (project `anime-sandbox`, network `anime-sandbox-net`) |
 | topology | `infra/sandbox/events.json` (10 topics, 2 producers, 2 subscribers) |
-| hub image | `ghcr.io/ravileal/event-hub:1.3.1` |
+| hub image | `ghcr.io/ravileal/event-hub:1.4.0` |
 | api image | `anime-tracker-api:local` (inline recipe, `docker compose build api`) |
 | executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |
 | hub DB | `infra/sandbox/data/hub/event-hub.db` |

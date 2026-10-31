@@ -1,7 +1,7 @@
 # Sandbox stack (task T0.2)
 
 An isolated, bootable copy of the anime-tracker runtime: the **real** event hub
-(`ghcr.io/ravileal/event-hub:1.3.1`, same release prod runs) plus a **real**
+(`ghcr.io/ravileal/event-hub:1.4.0`) plus a **real**
 Transmission, on ports and paths that touch nothing else on this box. `api` and `web`
 exist only as commented placeholders — they are built in later phases (P1/P7).
 
@@ -81,7 +81,7 @@ api publishes download.queued ──▶ hub ──▶ transmission-add (executor
 
 ## Notes on the image contract
 
-- event-hub 1.3.1 parses **CLI flags only** — it does not read `EVENTS_FILE`/`DATA_DIR`
+- event-hub 1.4.0 parses **CLI flags only** — it does not read `EVENTS_FILE`/`DATA_DIR`
   from the environment. The compose service therefore sets those environment variables
   (the documented contract, visible in `docker inspect`) *and* passes the same values as
   `--config` / `--db` / `--executor-image`. Both sides interpolate the same compose

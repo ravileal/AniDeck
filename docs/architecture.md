@@ -14,7 +14,7 @@ are frozen in [`contracts.md`](contracts.md).
 | domain | `packages/domain` | Pure entities, queue state machine, `shouldImport`/infohash guards. No IO. |
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
 | event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.3.1`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
-| event hub | `ghcr.io/ravileal/event-hub:1.3.1` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch. |
+| event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch. |
 | executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` is the only anime-tracker command. |
 | Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
 | SQLite | `infra/sandbox/data/api/anime-tracker.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
@@ -35,7 +35,7 @@ flowchart TB
 
   Api -->|"GraphQL"| AniList["AniList"]
   Api -->|"RSS"| Feeds["Nyaa / TokyoTosho"]
-  Api -->|"publish download.queued<br/>episode.grabbed · media.*"| Hub["event-hub 1.3.1"]
+  Api -->|"publish download.queued<br/>episode.grabbed · media.*"| Hub["event-hub 1.4.0"]
 
   Hub -->|"command delivery"| Executor["hub-executor (disposable)<br/>transmission-add"]
   Executor -->|"RPC torrent-add"| Transmission["Transmission"]
@@ -274,7 +274,7 @@ The api treats the hub as best-effort and keeps the local truth in SQLite.
 The only inbound authenticated surface is the hub webhook. `HUB_SUBSCRIBER_SECRET` enables
 HMAC-SHA256 verification over the **raw** request body; an empty value disables verification
 and logs one warning at boot. The sandbox uses the literal `sandbox-secret` in both
-`infra/sandbox/.env` and `events.json` because event-hub 1.3.1 does not interpolate
+`infra/sandbox/.env` and `events.json` because event-hub 1.4.0 does not interpolate
 environment variables into the topology. Prod must use its own secret through `.env` and
 never reuse the sandbox literal.
 
