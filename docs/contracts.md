@@ -295,6 +295,10 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 
 // download.files-selected (api -> executor; idempotency key `<download_id>:files:<indices>`)
 {"download_id":"<uuid>","info_hash":"abc...","files":[3,4,5]}
+
+// airing.scan (hub activity `airing-scan`, every 30 min; consumed by the webhook subscriber
+// `anime-tracker-airing` at http://api:8481/api/v1/events/airing.scan)
+{"reason":"schedule"}
 ```
 
 ## Import contract

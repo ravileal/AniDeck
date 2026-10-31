@@ -35,7 +35,7 @@ built web bundle itself.
 | transmission config/resume | `infra/sandbox/data/transmission/` |
 | downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` → `/downloads` |
 | library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` → `/animes` |
-| topology | `infra/sandbox/events.json` (10 topics, 2 producers, 2 subscribers) |
+| topology | `infra/sandbox/events.json` (12 topics, 2 producers, 4 subscribers, 1 activity) |
 | done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (ro) |
 
 ## 2. Boot
@@ -63,7 +63,7 @@ Expected tail of the first run:
 [sandbox-up] docker compose up -d
  Container anime-sandbox-hub Started
  …
-[sandbox-up] hub healthy with 10 topics
+[sandbox-up] hub healthy with 12 topics
 [sandbox-up] stack is up:
   hub           http://127.0.0.1:8495          (health, /topics, /deliveries)
   transmission  http://127.0.0.1:8491  (RPC, no auth, localhost only)
@@ -101,8 +101,10 @@ anime-sandbox-hub            Up About a minute (healthy)   127.0.0.1:8495->8095/
 
 == hub http://127.0.0.1:8495 ==
 health: {"ok":true,"version":"1.4.0"}
-topics: 10
+topics: 12
+  - airing.scan: anime-tracker-airing (webhook)
   - download.completed: anime-tracker-api (webhook)
+  - download.files-selected: transmission-select-files (command)
   - download.queued: transmission-add (command)
   - episode.grabbed: -
   - file.removed: -
@@ -112,6 +114,10 @@ topics: 10
   - series.removed: -
   - subtitle.status: -
   - unclassified: -
+
+== hub activities ==
+activities: 1
+  - airing-scan: Airing scan, every 30 min, next run 2026-10-31T07:29:53.486886Z, active
 ```
 
 ### 3.2 Health, topics and metrics by hand
@@ -121,13 +127,13 @@ curl -fsS http://127.0.0.1:8495/health
 # {"ok":true,"version":"1.4.0"}
 
 curl -s http://127.0.0.1:8495/topics | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
-# 10
+# 12
 
 curl -s http://127.0.0.1:8495/metrics
-# {"attempts_total":…,"deliveries":{…},"events_total":…,"proxied":{},"proxied_total":0,"subscribers":2,"topics":10}
+# {"attempts_total":…,"deliveries":{…},"events_total":…,"proxied":{},"proxied_total":0,"subscribers":4,"topics":12}
 ```
 
-`events_total` grows with every event; on a fresh DB it is 0. `/topics` must be back to 10
+`events_total` grows with every event; on a fresh DB it is 0. `/topics` must be back to 12
 after any reset — the hub provisions the topology from `events.json` on boot.
 
 ### 3.3 Only the sandbox listens; prod is untouched
@@ -195,6 +201,51 @@ sqlite3 -header -column infra/sandbox/data/hub/event-hub.db \
 
 After a completed E2E the newest rows are `media.added`, `download.queued`, `episode.grabbed`,
 `download.completed`, `media.imported`.
+
+### 3.6 The scheduled activity
+
+Nothing on the host schedules the airing scan: the topology declares the activity and the hub
+fires it. `sandbox-status.sh` prints it under `== hub activities ==`; by hand:
+
+```bash
+curl -s http://127.0.0.1:8495/activities | python3 -m json.tool        # the schedule + next slot
+curl -s http://127.0.0.1:8495/activities/airing-scan/runs              # the slots it fired
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -X POST http://127.0.0.1:8495/activities/airing-scan/run             # 202, publishes now
+curl -s -X POST http://127.0.0.1:8495/activities/airing-scan/pause     # status: paused
+curl -s -X POST http://127.0.0.1:8495/activities/airing-scan/resume    # status: active
+curl -s '127.0.0.1:8495/deliveries?topic=airing.scan&limite=20'
+```
+
+The list answers `{"activities":[…],"total":1}` and the row that matters is, trimmed to the
+stable fields:
+
+```json
+{"action":"publish_event","id":1,"name":"Airing scan","next_run_at":"2026-10-31T07:29:53.486886Z",
+ "payload":{"reason":"schedule"},"runs_count":0,
+ "schedule":{"interval_minutes":30,"kind":"interval"},
+ "slug":"airing-scan","status":"active","topic":"airing.scan"}
+```
+
+- **Run now** publishes the event immediately and answers `202` with the run — that is what E2E
+  step 10 uses instead of waiting for a slot.
+- **Pause / resume** rewrite the same row: `paused` nulls `next_run_at`, `resume` puts it back.
+  The `slug` is the identity the boot reconcile matches, so the activity is never re-created —
+  only patched.
+- **Where the runs are:** `GET /activities/airing-scan/runs` lists one row per slot (`published`,
+  `scheduled_for`, `started_at`, `event_id`); each run's delivery is an ordinary `airing.scan`
+  delivery in `/deliveries`, with the same retry and `last_error` columns as any other topic.
+- **Why 30 minutes:** the scan asks AniList one question per tracked series that is due, and the
+  client caches each answer for 30 minutes — a shorter interval would spend the rate limit on
+  cache hits, a longer one lets the next-episode date drift through an airing day. For the same
+  reason the subscriber's `timeout_ms` is 120 s (up to 25 series) instead of the hub default.
+- **What a failed delivery means:** the next slot fires regardless (`max_attempts: 3`, 5 s
+  backoff), so one bad sweep heals itself within the hour. The api answers `200` even when
+  individual series fail, so `permanent_failure` is never "a bad series": it is the api being
+  down, or `HUB_SUBSCRIBER_SECRET` drifting from the `secret` in `events.json` (a 401). Read the
+  row's `last_error`, then `docker logs anime-sandbox-api`. While the api's `airing.scan` route is
+  not in the running image the delivery ends `404` and retries — the topology is right, the
+  endpoint is missing.
 
 ## 4. Probes
 
@@ -288,7 +339,9 @@ docker exec anime-sandbox-transmission sh -c 'transmission-remote 127.0.0.1:9091
 the stack and walks one deterministic 64 KiB torrent through every hop, asserting each one:
 ports + compose health, hub health/topics, executor image, fixture torrent, series + seeded
 release, `POST /api/v1/queue`, the hub `transmission-add` delivery, Transmission, the done
-hook, the api importer, the library file and sha256, `media.imported`, and the web bundle.
+hook, the api importer, the library file and sha256, `media.imported`, the web bundle, and — as
+the closing step — the `airing-scan` activity run on demand, whose `airing.scan` delivery has to
+end `delivered` against the api.
 
 ```bash
 bash scripts/e2e-sandbox.sh          # clean run; removes the fixture, keeps the library
@@ -319,6 +372,13 @@ E2E: PASS
 The second run creates a new queue row (an `imported` row is not "active", so the grab is not
 a replay) but reuses the same series, release guid and target file: no duplicate torrent, no
 duplicate library file, the sha256 still matches, and the pipeline is green.
+
+The `airing` step above is not in that transcript yet: it needs the api's `airing.scan`
+subscriber route in the `anime-tracker-api:local` image the stack runs, so against an api image
+without it the run reaches `E2E: FAIL airing` carrying the delivery's own state and `last_error`
+(a `404` and then `permanent_failure` after three attempts). The topology half of the step —
+`airing-scan` present, `interval_minutes: 30`, `POST /activities/airing-scan/run` → `202` — is
+already assertable and passes.
 
 Why the completion is real without a peer: the hub's `transmission-add` first adds the magnet
 (title = infohash, no metainfo). The script then re-adds the same infohash as a `.torrent`
@@ -419,7 +479,8 @@ and web. Frontend-only iteration uses the Vite dev server instead:
 |---|---|---|
 | `hub did not become healthy within 90s` | hub exited at boot, usually an invalid `events.json` | `docker compose -f infra/sandbox/docker-compose.yml --env-file infra/sandbox/.env logs hub` — a route citing a missing topic aborts startup |
 | `Bind for 127.0.0.1:8495 failed: port is already allocated` | something else grabbed the port | `ss -ltnp \| grep :8495`; change `HUB_PORT` (or `TRANSMISSION_RPC_PORT`) in `.env` and re-run `sandbox-up.sh` |
-| `/topics` fewer than 10 | stale DB or hub started without `--config` | restart (`sandbox-down.sh && sandbox-up.sh`); if it persists, reset `data/hub` |
+| `/topics` fewer than 12 | stale DB or hub started without `--config` | restart (`sandbox-down.sh && sandbox-up.sh`); if it persists, reset `data/hub` |
+| `E2E: FAIL airing` | activity missing from the hub, or the api image has no `airing.scan` route | `curl -s 127.0.0.1:8495/activities` and `sandbox-status.sh`; restart the hub after editing `events.json` (topology is read at boot); rebuild the api image and read the delivery's `last_error` in `/deliveries?topic=airing.scan` |
 | Transmission marked `unhealthy` | RPC not answering yet (first boot copies defaults) | wait one interval; if it stays red, `docker logs anime-sandbox-transmission` and check `data/transmission/settings.json` is valid JSON |
 | Torrent stuck at 0% with no peers | trackerless local fixture | use §5 (data already on disk → verify to 100%) or add a real tracker |
 | `on-torrent-done: … http=404` | hub has no `download.completed` topic | `curl -s http://127.0.0.1:8495/topics`, fix `events.json`, restart |
@@ -470,7 +531,7 @@ env), and `ANIME=0` must render a byte-identical compose to the pre-anime state.
 | Item | Value |
 |---|---|
 | compose file | `infra/sandbox/docker-compose.yml` (project `anime-sandbox`, network `anime-sandbox-net`) |
-| topology | `infra/sandbox/events.json` (10 topics, 2 producers, 2 subscribers) |
+| topology | `infra/sandbox/events.json` (12 topics, 2 producers, 4 subscribers, 1 activity) |
 | hub image | `ghcr.io/ravileal/event-hub:1.4.0` |
 | api image | `anime-tracker-api:local` (inline recipe, `docker compose build api`) |
 | executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |
