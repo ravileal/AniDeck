@@ -23,6 +23,17 @@ const queueItem = (overrides: Partial<QueueItemDTO>): QueueItemDTO => ({
   lastError: null,
   createdAt: TIMESTAMP,
   updatedAt: TIMESTAMP,
+  series: { id: 7, title: 'Yagate Kimi ni Naru' },
+  source: {
+    indexer: 'nyaa',
+    title: '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p)',
+    pageUrl: 'https://nyaa.si/view/1998395',
+    infoHash: '0123456789abcdef0123456789abcdef01234567',
+    size: 1_234_567_890,
+    category: 'Anime - English-translated',
+  },
+  timeline: [{ state: 'queued', at: TIMESTAMP }],
+  translation: null,
   ...overrides,
 });
 
@@ -154,6 +165,29 @@ describe('QueuePage', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(queueCalls).toBe(2);
+  });
+
+  it('states the missing translation pipeline once, above the list', async () => {
+    vi.useRealTimers();
+    stubApi(() =>
+      jsonResponse({
+        body: [
+          queueItem({ id: '11111111-2222-3333-4444-555555555551' }),
+          queueItem({ id: '11111111-2222-3333-4444-555555555552' }),
+        ],
+      }),
+    );
+
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+
+    const notes = screen.getAllByText(
+      'Tradução automática: ainda não rastreada — o pipeline de legendas entra em uma fase posterior.',
+    );
+    expect(notes).toHaveLength(1);
+    const note = notes[0];
+    if (note === undefined) throw new Error('translation note missing');
+    expect(note.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('calls retry/cancel on the right endpoints and disables them for wrong states', async () => {

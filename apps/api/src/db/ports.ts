@@ -8,6 +8,7 @@ import type {
   NewRelease,
   NewSeries,
   QueueItem,
+  QueueItemWithContext,
   QueueItemWithTransitions,
   QueueState,
   QueueTransition,
@@ -82,6 +83,8 @@ export interface QueueRepository {
   findById(id: string): Promise<QueueItem | null>;
   findByIdWithTransitions(id: string): Promise<QueueItemWithTransitions | null>;
   list(filter?: { state?: QueueState }): Promise<QueueItem[]>;
+  /** Queue rows joined with their series title and release provenance, newest last. */
+  listWithContext(filter?: { state?: QueueState }): Promise<QueueItemWithContext[]>;
   /** Idempotency key for `POST /api/v1/queue`: the live row for a release, if any. */
   findActiveByRelease(releaseId: number): Promise<QueueItem | null>;
   /**
@@ -95,6 +98,8 @@ export interface QueueRepository {
     options?: QueueTransitionOptions,
   ): Promise<QueueItem | null>;
   listTransitions(id: string): Promise<QueueTransition[]>;
+  /** Transitions of several items at once, so the list never queries per row (no query for `[]`). */
+  listTransitionsFor(ids: string[]): Promise<Map<string, QueueTransition[]>>;
   count(): Promise<number>;
 }
 

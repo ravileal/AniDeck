@@ -14,6 +14,7 @@ import type {
   EpisodeFile,
   ParsedReleaseData,
   QueueItem,
+  QueueItemWithContext,
   QueueTransition,
   Release,
   ReleaseVerdict,
@@ -96,6 +97,29 @@ export interface QueueItemRow {
   last_error: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * `queue_items` joined with `series` and `releases` (T9.12). The release columns are aliased
+ * because `releases.id` would collide with the queue row's own `id` and `series_id`.
+ */
+export interface QueueItemContextRow extends QueueItemRow {
+  series_title: string;
+  release_pk: number | null;
+  release_series_id: number | null;
+  release_indexer: string | null;
+  release_title: string | null;
+  release_guid: string | null;
+  release_info_hash: string | null;
+  release_size: number | null;
+  release_seeders: number | null;
+  release_category: string | null;
+  release_parsed: string | null;
+  release_score: number | null;
+  release_verdict: string | null;
+  release_rejected_reason: string | null;
+  release_reasons: string | null;
+  release_fetched_at: string | null;
 }
 
 export interface QueueTransitionRow {
@@ -193,6 +217,31 @@ export const mapQueueItem = (row: QueueItemRow): QueueItem => ({
   lastError: row.last_error,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+});
+
+export const mapQueueItemWithContext = (row: QueueItemContextRow): QueueItemWithContext => ({
+  ...mapQueueItem(row),
+  seriesTitle: row.series_title,
+  release:
+    row.release_pk === null
+      ? null
+      : mapRelease({
+          id: row.release_pk,
+          series_id: row.release_series_id ?? row.series_id,
+          indexer: row.release_indexer ?? '',
+          title: row.release_title ?? '',
+          guid: row.release_guid ?? '',
+          info_hash: row.release_info_hash,
+          size: row.release_size ?? 0,
+          seeders: row.release_seeders ?? 0,
+          category: row.release_category,
+          parsed: row.release_parsed ?? '{}',
+          score: row.release_score ?? 0,
+          verdict: parseVerdict(row.release_verdict),
+          rejected_reason: row.release_rejected_reason,
+          reasons: row.release_reasons ?? '[]',
+          fetched_at: row.release_fetched_at ?? '',
+        }),
 });
 
 export const mapQueueTransition = (row: QueueTransitionRow): QueueTransition => ({

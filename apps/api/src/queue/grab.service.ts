@@ -97,11 +97,11 @@ export class GrabService {
 
     await this.rejectBlocked(release);
 
-    const existing = await this.queue.findActiveByRelease(releaseId);
-    if (existing !== null) return this.outcome(existing, false);
-
     const series = await this.series.findById(release.seriesId);
     if (series === null) throw new NotFoundException({ error: 'series_not_found' });
+
+    const existing = await this.queue.findActiveByRelease(releaseId);
+    if (existing !== null) return this.outcome(existing, release, series.titleRomaji, false);
 
     const season = seasonOverride ?? parsedSeason(release.parsed) ?? 1;
     const episodes = episodesOverride ?? parsedEpisodes(release.parsed);
@@ -128,7 +128,7 @@ export class GrabService {
     if (queued.eventId === null) {
       // Nothing was delivered, so the pipeline stays at its first state until a retry republishes.
       item = await this.record(item.id, 'queued', null, HUB_UNAVAILABLE);
-      return this.outcome(item, true);
+      return this.outcome(item, release, series.titleRomaji, true);
     }
     item = await this.record(item.id, 'published', queued.eventId);
 
@@ -144,7 +144,7 @@ export class GrabService {
       grabbed.eventId === null ? HUB_UNAVAILABLE : null,
     );
 
-    return this.outcome(item, true);
+    return this.outcome(item, release, series.titleRomaji, true);
   }
 
   /**
@@ -221,11 +221,16 @@ export class GrabService {
   }
 
   /** 202/200 share this shape: the DTO plus the transition rows that carry the hub event ids. */
-  private async outcome(item: QueueItem, created: boolean): Promise<GrabOutcome> {
+  private async outcome(
+    item: QueueItem,
+    release: Release,
+    seriesTitle: string,
+    created: boolean,
+  ): Promise<GrabOutcome> {
     const transitions = await this.queue.listTransitions(item.id);
     return {
       item: {
-        ...toQueueItemDto(item),
+        ...toQueueItemDto(item, { seriesTitle, release, transitions }),
         transitions: transitions.map(toQueueTransitionDto),
       },
       created,

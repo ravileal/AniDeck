@@ -122,6 +122,15 @@ export function QueuePage(): ReactElement {
         </Button>
       </div>
 
+      {/*
+        Stated once per screen instead of per row: nothing tracks subtitle translation yet, so the
+        queue must not imply a download was or was not translated.
+      */}
+      <p style={{ margin: 0, fontSize: 12, color: 'var(--ui-text-3)' }}>
+        Tradução automática: ainda não rastreada — o pipeline de legendas entra em uma fase
+        posterior.
+      </p>
+
       {error !== null ? (
         <Alert
           tone="danger"

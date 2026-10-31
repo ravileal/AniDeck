@@ -3,11 +3,12 @@ import type { Knex } from 'knex';
 import { nowIso, parseQueueState, readCount } from '../codec.js';
 import { InvalidQueueStateError } from '../errors.js';
 import type { QueueRepository } from '../ports.js';
-import { mapQueueItem, mapQueueTransition } from '../rows.js';
-import type { QueueItemRow, QueueTransitionRow } from '../rows.js';
+import { mapQueueItem, mapQueueItemWithContext, mapQueueTransition } from '../rows.js';
+import type { QueueItemContextRow, QueueItemRow, QueueTransitionRow } from '../rows.js';
 import type {
   NewQueueItem,
   QueueItem,
+  QueueItemWithContext,
   QueueItemWithTransitions,
   QueueState,
   QueueTransition,
@@ -17,6 +18,32 @@ import { ACTIVE_QUEUE_STATES, isQueueState } from '../types.js';
 
 const ITEMS = 'queue_items';
 const TRANSITIONS = 'queue_item_transitions';
+const SERIES = 'series';
+const RELEASES = 'releases';
+
+/**
+ * Column list of `listWithContext`. `queue_items.*` keeps the row mapping identical to `list`;
+ * every release column is aliased so `releases.id`/`series_id` do not collide with the queue row's.
+ */
+const QUEUE_CONTEXT_COLUMNS = [
+  `${ITEMS}.*`,
+  `${SERIES}.title_romaji as series_title`,
+  `${RELEASES}.id as release_pk`,
+  `${RELEASES}.series_id as release_series_id`,
+  `${RELEASES}.indexer as release_indexer`,
+  `${RELEASES}.title as release_title`,
+  `${RELEASES}.guid as release_guid`,
+  `${RELEASES}.info_hash as release_info_hash`,
+  `${RELEASES}.size as release_size`,
+  `${RELEASES}.seeders as release_seeders`,
+  `${RELEASES}.category as release_category`,
+  `${RELEASES}.parsed as release_parsed`,
+  `${RELEASES}.score as release_score`,
+  `${RELEASES}.verdict as release_verdict`,
+  `${RELEASES}.rejected_reason as release_rejected_reason`,
+  `${RELEASES}.reasons as release_reasons`,
+  `${RELEASES}.fetched_at as release_fetched_at`,
+];
 
 /**
  * knex implementation of `QueueRepository`.
@@ -84,6 +111,18 @@ export class KnexQueueRepository implements QueueRepository {
     return rows.map(mapQueueItem);
   }
 
+  async listWithContext(filter: { state?: QueueState } = {}): Promise<QueueItemWithContext[]> {
+    const query = this.db<QueueItemContextRow>(ITEMS)
+      .innerJoin(SERIES, `${SERIES}.id`, `${ITEMS}.series_id`)
+      .leftJoin(RELEASES, `${RELEASES}.id`, `${ITEMS}.release_id`)
+      .select(QUEUE_CONTEXT_COLUMNS);
+    if (filter.state !== undefined) {
+      query.where(`${ITEMS}.state`, parseQueueState(filter.state));
+    }
+    const rows = await query.orderBy(`${ITEMS}.created_at`, 'asc');
+    return rows.map(mapQueueItemWithContext);
+  }
+
   async findActiveByRelease(releaseId: number): Promise<QueueItem | null> {
     const row = await this.db<QueueItemRow>(ITEMS)
       .where('release_id', releaseId)
@@ -127,6 +166,22 @@ export class KnexQueueRepository implements QueueRepository {
       .where('queue_item_id', id)
       .orderBy('id', 'asc');
     return rows.map(mapQueueTransition);
+  }
+
+  async listTransitionsFor(ids: string[]): Promise<Map<string, QueueTransition[]>> {
+    const grouped = new Map<string, QueueTransition[]>();
+    // `whereIn` with an empty list would still issue a query; callers expect none (T9.12).
+    if (ids.length === 0) return grouped;
+
+    const rows = await this.db<QueueTransitionRow>(TRANSITIONS)
+      .whereIn('queue_item_id', ids)
+      .orderBy('id', 'asc');
+    for (const row of rows) {
+      const list = grouped.get(row.queue_item_id);
+      if (list === undefined) grouped.set(row.queue_item_id, [mapQueueTransition(row)]);
+      else list.push(mapQueueTransition(row));
+    }
+    return grouped;
   }
 
   async count(): Promise<number> {

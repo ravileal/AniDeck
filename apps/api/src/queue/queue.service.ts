@@ -63,11 +63,24 @@ export class QueueService {
     @Inject(IMPORT_PORT) private readonly importer: ImporterPort,
   ) {}
 
-  /** `GET /api/v1/queue?state=` — newest last, matching the repository's `created_at` order. */
+  /**
+   * `GET /api/v1/queue?state=` — newest last, matching the repository's `created_at` order.
+   *
+   * Exactly two queries regardless of row count: the joined rows, then every transition for those
+   * ids in one `whereIn`. The empty list skips the second query entirely (the repository returns
+   * an empty map without touching the database).
+   */
   async list(state?: string): Promise<QueueItemDto[]> {
     const filter = state === undefined || state === '' ? {} : { state: requireQueueState(state) };
-    const items = await this.queue.list(filter);
-    return items.map(toQueueItemDto);
+    const items = await this.queue.listWithContext(filter);
+    const transitions = await this.queue.listTransitionsFor(items.map((item) => item.id));
+    return items.map((item) =>
+      toQueueItemDto(item, {
+        seriesTitle: item.seriesTitle,
+        release: item.release,
+        transitions: transitions.get(item.id) ?? [],
+      }),
+    );
   }
 
   /** `GET /api/v1/queue/:id` — includes the transition history with the hub event ids. */
@@ -75,8 +88,16 @@ export class QueueService {
     const item = await this.queue.findByIdWithTransitions(id);
     if (item === null) throw new NotFoundException({ error: 'not_found' });
 
+    const series = await this.series.findById(item.seriesId);
+    if (series === null) throw new NotFoundException({ error: 'not_found' });
+    const release = item.releaseId === null ? null : await this.releases.findById(item.releaseId);
+
     return {
-      ...toQueueItemDto(item),
+      ...toQueueItemDto(item, {
+        seriesTitle: series.titleRomaji,
+        release,
+        transitions: item.transitions,
+      }),
       transitions: item.transitions.map(toQueueTransitionDto),
     };
   }

@@ -75,6 +75,25 @@ interface CoverageDTO {
   episodes: CoverageEpisodeDTO[]; packs: number; unnumbered: number;
 }
 
+interface QueueSeriesDTO {
+  id: number;
+  title: string;              // series.title_romaji; the NOT NULL FK guarantees the series
+}
+
+interface QueueSourceDTO {
+  indexer: string;            // 'nyaa' | 'tokyotosho' | …
+  title: string;              // verbatim release title
+  pageUrl: string | null;     // releases.guid when it is an absolute http(s) URL, else null
+  infoHash: string | null;
+  size: number;
+  category: string | null;
+}
+
+interface QueueTimelineEntryDTO {
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
+  at: string;                 // ISO-8601 UTC with milliseconds
+}
+
 interface QueueItemDTO {
   id: string;                 // uuid, doubles as download_id in events
   seriesId: number; releaseId: number | null;
@@ -82,9 +101,20 @@ interface QueueItemDTO {
   state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
   attempts: number; lastError: string | null;
   createdAt: string; updatedAt: string;
+  series: QueueSeriesDTO;
+  source: QueueSourceDTO | null;  // null only when release_id was nulled by ON DELETE SET NULL
+  timeline: QueueTimelineEntryDTO[];  // first transition into each state, chronological
+  translation: null;          // reserved for the subtitle pipeline; null in v1
   transitions?: { from: string | null; to: string; eventId: number | null; at: string }[];
 }
 ```
+
+`timeline` is derived from `queue_item_transitions` ordered by `id`: for each `to` state only the
+**first** row is kept, so the `published → published` audit rows the grab writes with a hub event
+id never shift the timestamp. An empty array is legal (a row whose transitions were pruned) and is
+never `null`. `pageUrl` is validated, not trusted: a guid that is not an absolute `http://`/
+`https://` URL (a relative path or `urn:btih:…`) answers `null` instead of a dead link. The
+queue row's `magnet`, `torrent_url` and `info_hash` stay internal.
 
 ## Endpoints
 
@@ -123,6 +153,14 @@ Persisted rows always carry `synthetic: false`, so the client never has to infer
 | POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `failed` + `lastError='cancelled_by_user'`; 409 from terminal states |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
 | GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent |
+
+Every queue response carries the same enriched `QueueItemDTO`: `GET /api/v1/queue`, the detail
+endpoint, `POST /api/v1/queue` on both the fresh 202 and the idempotent 200, `retry` and `cancel`
+all fill `series`, `source` and `timeline`; only `GET /api/v1/queue/:id` also includes
+`transitions`. `downloading` is a legal state with no producer yet — the api learns about a torrent
+when `download.completed` arrives — so a row can walk `published → importing` without ever showing
+`Baixando`. `translation` stays `null` in v1 and until the `subtitle.status` wiring lands: nothing
+tracks whether a download was translated, so the UI says so once instead of implying it per row.
 
 ## Scoring DTOs (T9.11)
 

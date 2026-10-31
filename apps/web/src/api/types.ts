@@ -162,6 +162,37 @@ export interface QueueTransitionDTO {
   at: string;
 }
 
+/** `QueueItemDTO.series` — the FK guarantees the row exists (T9.12). */
+export interface QueueSeriesDTO {
+  id: number;
+  title: string;
+}
+
+/** `QueueItemDTO.source` — provenance of the release the download came from. */
+export interface QueueSourceDTO {
+  indexer: string;
+  title: string;
+  /** `releases.guid` when absolute http(s); `null` for relative or `urn:` guids. */
+  pageUrl: string | null;
+  infoHash: string | null;
+  size: number;
+  category: string | null;
+}
+
+/** One `QueueItemDTO.timeline` entry: the first transition into that state. */
+export interface QueueTimelineEntryDTO {
+  state: QueueState;
+  at: string;
+}
+
+/**
+ * Reserved for the subtitle pipeline. Nothing produces it in v1, so the api sends `null` and the
+ * queue screen says so once instead of guessing per row.
+ */
+export interface QueueTranslationDTO {
+  status: string;
+}
+
 /** `QueueItemDTO`; `id` doubles as `download_id` in hub events. */
 export interface QueueItemDTO {
   id: string;
@@ -174,6 +205,10 @@ export interface QueueItemDTO {
   lastError: string | null;
   createdAt: string;
   updatedAt: string;
+  series: QueueSeriesDTO;
+  source: QueueSourceDTO | null;
+  timeline: QueueTimelineEntryDTO[];
+  translation: QueueTranslationDTO | null;
   transitions?: QueueTransitionDTO[];
 }
 

@@ -86,3 +86,19 @@ export const queueEpisodesLabel = (season: number, episodes: number[]): string =
   if (sorted.length === 0) return `T${season}`;
   return `T${season} · E${sorted.join(', E')}`;
 };
+
+/** Indexer name as the row shows it: the feed's `nyaa` becomes `Nyaa`. */
+export const queueIndexerLabel = (indexer: string): string =>
+  indexer === '' ? indexer : indexer.charAt(0).toUpperCase() + indexer.slice(1);
+
+const pad2 = (value: number): string => String(value).padStart(2, '0');
+
+/**
+ * `HH:MM` in the viewer's local timezone for a timeline entry. An unparsable timestamp falls back
+ * to the raw string rather than printing `NaN:NaN`; the full ISO value stays in the `title`.
+ */
+export const queueTimelineTime = (at: string): string => {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return at;
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+};

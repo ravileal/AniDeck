@@ -202,6 +202,16 @@ export interface QueueItemWithTransitions extends QueueItem {
   transitions: QueueTransition[];
 }
 
+/**
+ * A queue row joined with the two things the UI needs to name it (T9.12): the series romaji title
+ * and the release it came from. `release` is `null` only when `release_id` was nulled by
+ * `ON DELETE SET NULL`; the series inner join cannot miss because the FK is `NOT NULL`.
+ */
+export interface QueueItemWithContext extends QueueItem {
+  seriesTitle: string;
+  release: Release | null;
+}
+
 export interface NewQueueItem {
   id?: string;
   seriesId: number;
