@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Link, Route, Routes } from 'react-router-dom';
 import { EmptyState } from '@ravileal/ui';
+import { AnimePreviewPage } from './pages/AnimePreviewPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { QueuePage } from './pages/QueuePage';
 import { ScoringPage } from './pages/ScoringPage';
@@ -35,6 +36,7 @@ export function AppRoutes(): ReactElement {
       <Route path="/" element={<LibraryPage />} />
       <Route path="/series/:id" element={<SeriesPage />} />
       <Route path="/series/:id/scoring" element={<ScoringPage />} />
+      <Route path="/anilist/:anilistId" element={<AnimePreviewPage />} />
       <Route path="/queue" element={<QueuePage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

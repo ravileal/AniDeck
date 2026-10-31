@@ -55,6 +55,28 @@ export interface AnimeMetadataDTO {
   coverImage: string | null;
 }
 
+/** One `Media.relations` edge of the preview endpoint (api `AnimeRelation`, task T9.16). */
+export interface AnimeRelationDTO {
+  relationType: string;
+  anilistId: number;
+  malId: number | null;
+  titleRomaji: string;
+  titleEnglish: string | null;
+  format: string | null;
+  year: number | null;
+  status: string | null;
+  coverImage: string | null;
+}
+
+/**
+ * `GET /api/v1/metadata/anilist/:id` — the metadata of one entry plus its relation edges and the
+ * local series id, `null` while the entry is not tracked (task T9.16).
+ */
+export interface AnimePreviewDTO extends AnimeMetadataDTO {
+  relations: AnimeRelationDTO[];
+  trackedSeriesId: number | null;
+}
+
 /** `SeriesDTO`. */
 export interface SeriesDTO {
   id: number;

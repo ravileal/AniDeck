@@ -222,7 +222,7 @@ const coverFallbackStyle = {
   fontWeight: 700,
 } as const;
 
-const RELATION_LABELS: Record<string, string> = {
+export const RELATION_LABELS: Record<string, string> = {
   SEQUEL: 'Sequência',
   PREQUEL: 'Predecessora',
 };
@@ -594,14 +594,9 @@ export function SeriesPage(): ReactElement {
                           {title}
                         </Link>
                       ) : (
-                        <a
-                          className="app-link"
-                          href={`https://anilist.co/anime/${relation.anilistId}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
+                        <Link className="app-link" to={`/anilist/${relation.anilistId}`}>
                           {title}
-                        </a>
+                        </Link>
                       )}
                     </li>
                   );

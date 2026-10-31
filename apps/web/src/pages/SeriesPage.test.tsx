@@ -498,7 +498,7 @@ describe('SeriesPage', () => {
     expect(remove).toBeTruthy();
   });
 
-  it('links a tracked sequel internally and an untracked prequel to AniList', async () => {
+  it('links a tracked sequel internally and an untracked prequel to the in-app preview', async () => {
     stubApi(
       detailHandler({
         ...series,
@@ -522,9 +522,9 @@ describe('SeriesPage', () => {
     expect(sequel.getAttribute('target')).toBeNull();
 
     const prequel = screen.getByRole('link', { name: 'Bloom Into You 0' });
-    expect(prequel.getAttribute('href')).toBe('https://anilist.co/anime/2002');
-    expect(prequel.getAttribute('target')).toBe('_blank');
-    expect(prequel.getAttribute('rel')).toBe('noreferrer');
+    expect(prequel.getAttribute('href')).toBe('/anilist/2002');
+    expect(prequel.getAttribute('target')).toBeNull();
+    expect(prequel.getAttribute('rel')).toBeNull();
 
     expect(screen.getByText('Sequência:')).toBeTruthy();
     expect(screen.getByText('Predecessora:')).toBeTruthy();

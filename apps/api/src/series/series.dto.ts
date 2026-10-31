@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import type { AnimeMetadata } from '../metadata/index.js';
 
 /**
  * Request DTOs and response shapes for the tracking endpoints (task T2.2).
@@ -111,4 +112,13 @@ export interface SeriesRelationDto {
 export interface SeriesWithEpisodesDto extends SeriesDto {
   episodes: EpisodeDto[];
   relations: SeriesRelationDto[];
+}
+
+/**
+ * `GET /api/v1/metadata/anilist/:id` (task T9.16): the mapped AniList entry plus the local series
+ * id, `null` while the entry is not tracked. The preview screen needs both to pick between "add to
+ * library" and "open in library" without a second request.
+ */
+export interface AnimePreviewDto extends AnimeMetadata {
+  trackedSeriesId: number | null;
 }

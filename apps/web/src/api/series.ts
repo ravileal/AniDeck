@@ -1,6 +1,6 @@
 import { api } from './client';
 import type { RequestOptions } from './client';
-import type { AnimeMetadataDTO, DownloadAllResultDTO, SeriesDTO } from './types';
+import type { AnimeMetadataDTO, AnimePreviewDTO, DownloadAllResultDTO, SeriesDTO } from './types';
 
 /**
  * Series/metadata data access for the library and the add dialog (task T7.2).
@@ -20,6 +20,21 @@ export const searchAnime = (
   query: string,
   options: RequestOptions = {},
 ): Promise<AnimeMetadataDTO[]> => api.searchMetadata(query, options);
+
+/** `GET /api/v1/metadata/anilist/:id` — one entry plus its relations and local id (T9.16). */
+export const fetchAnimePreview = (
+  anilistId: number,
+  options: RequestOptions = {},
+): Promise<AnimePreviewDTO> => api.getAnimePreview(anilistId, options);
+
+/**
+ * `POST /api/v1/series` — add by AniList id alone (T9.16). The api defaults `monitored` and
+ * `autoDownload`, so the preview screen sends exactly `{ anilistId }`.
+ */
+export const addAnimeToLibrary = (
+  anilistId: number,
+  options: RequestOptions = {},
+): Promise<SeriesDTO> => api.addSeries({ anilistId }, options);
 
 /**
  * `POST /api/v1/series` — materialises the series and its episodes on the api side. `autoDownload`

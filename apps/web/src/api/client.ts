@@ -1,6 +1,7 @@
 import type {
   AddSeriesInput,
   AnimeMetadataDTO,
+  AnimePreviewDTO,
   ConfigDTO,
   CreateQueueItemInput,
   DeleteSeriesQuery,
@@ -266,6 +267,14 @@ export const api = {
 
   searchMetadata(query: string, options: RequestOptions = {}): Promise<AnimeMetadataDTO[]> {
     return get<AnimeMetadataDTO[]>(withQuery('/api/v1/metadata/search', { q: query }), options);
+  },
+
+  /**
+   * `GET /api/v1/metadata/anilist/:id` (T9.16): one entry with its relations and the local series
+   * id when tracked. 404/502 arrive as `ApiError`, so the screen can distinguish them by status.
+   */
+  getAnimePreview(id: number, options: RequestOptions = {}): Promise<AnimePreviewDTO> {
+    return get<AnimePreviewDTO>(`/api/v1/metadata/anilist/${segment(id)}`, options);
   },
 
   listSeries(query: ListSeriesQuery = {}, options: RequestOptions = {}): Promise<SeriesDTO[]> {

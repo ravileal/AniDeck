@@ -308,6 +308,7 @@ const config = {
   importMode: 'copy',
   logLevel: 'info',
   version: '0.0.0',
+  transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
 } as const satisfies AppConfig;
 
 const metadata = (anilistId: number): AnimeMetadata => ({
