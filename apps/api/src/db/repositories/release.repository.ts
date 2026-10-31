@@ -38,30 +38,60 @@ export class KnexReleaseRepository implements ReleaseRepository {
 
     await this.db.transaction(async (trx) => {
       for (const input of inputs) {
-        const row = {
-          series_id: input.seriesId,
-          indexer: input.indexer,
-          title: input.title,
-          guid: input.guid,
-          info_hash: input.infoHash ?? null,
-          size: input.size,
-          seeders: input.seeders ?? 0,
-          category: input.category ?? null,
-          parsed: toObjectJson(input.parsed),
-          score: input.score ?? 0,
-          verdict: parseVerdict(input.verdict),
-          rejected_reason: input.rejectedReason ?? null,
-          reasons: toStringArrayJson(input.reasons),
-          fetched_at: input.fetchedAt ?? fetchedAt,
-        };
-        const result: unknown = await trx(TABLE).insert(row);
+        const result: unknown = await trx(TABLE).insert(toRow(input, fetchedAt));
         ids.push(extractInsertedId(result));
       }
     });
 
-    if (ids.length === 0) return [];
-    const rows = await this.db<ReleaseRow>(TABLE).whereIn('id', ids).orderBy('id', 'asc');
-    return rows.map(mapRelease);
+    return this.readInInputOrder(ids);
+  }
+
+  /**
+   * One row per feed item (T9.7). Identity is `(series_id, guid)`: a known item is updated in place
+   * so `queue_items.release_id` keeps pointing at the same release, and a new one is inserted. The
+   * whole batch shares one transaction and the returned array follows the input order.
+   */
+  async upsertMany(inputs: NewRelease[]): Promise<Release[]> {
+    if (inputs.length === 0) return [];
+    const fetchedAt = nowIso();
+    const ids: number[] = [];
+
+    await this.db.transaction(async (trx) => {
+      for (const input of inputs) {
+        const existing = await trx<ReleaseRow>(TABLE)
+          .select('id')
+          .where('series_id', input.seriesId)
+          .andWhere('guid', input.guid)
+          .orderBy('id', 'asc')
+          .first();
+
+        if (existing === undefined) {
+          const result: unknown = await trx(TABLE).insert(toRow(input, fetchedAt));
+          ids.push(extractInsertedId(result));
+          continue;
+        }
+
+        // `indexer`, `series_id` and `guid` are not part of the update: the feed item is the same.
+        await trx(TABLE)
+          .where('id', existing.id)
+          .update({
+            title: input.title,
+            info_hash: input.infoHash ?? null,
+            size: input.size,
+            seeders: input.seeders ?? 0,
+            category: input.category ?? null,
+            parsed: toObjectJson(input.parsed),
+            score: input.score ?? 0,
+            verdict: parseVerdict(input.verdict),
+            rejected_reason: input.rejectedReason ?? null,
+            reasons: toStringArrayJson(input.reasons),
+            fetched_at: input.fetchedAt ?? fetchedAt,
+          });
+        ids.push(existing.id);
+      }
+    });
+
+    return this.readInInputOrder(ids);
   }
 
   async listBySeries(seriesId: number): Promise<Release[]> {
@@ -86,7 +116,40 @@ export class KnexReleaseRepository implements ReleaseRepository {
   async count(): Promise<number> {
     return readCount(await this.db(TABLE).count({ total: '*' }));
   }
+
+  /**
+   * Reads the written rows back in the order the ids were collected, which is the caller's input
+   * order. Duplicated ids (same feed item twice in one batch) repeat the row instead of collapsing.
+   */
+  private async readInInputOrder(ids: readonly number[]): Promise<Release[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db<ReleaseRow>(TABLE).whereIn('id', ids);
+    const byId = new Map(rows.map((row) => [row.id, mapRelease(row)]));
+    return ids.map((id) => {
+      const release = byId.get(id);
+      if (release === undefined) throw new Error(`release ${id} was not readable after the write`);
+      return release;
+    });
+  }
 }
+
+/** Column shape shared by `insertMany` and `upsertMany`; `fetchedAt` is resolved once per batch. */
+const toRow = (input: NewRelease, fetchedAt: string) => ({
+  series_id: input.seriesId,
+  indexer: input.indexer,
+  title: input.title,
+  guid: input.guid,
+  info_hash: input.infoHash ?? null,
+  size: input.size,
+  seeders: input.seeders ?? 0,
+  category: input.category ?? null,
+  parsed: toObjectJson(input.parsed),
+  score: input.score ?? 0,
+  verdict: parseVerdict(input.verdict),
+  rejected_reason: input.rejectedReason ?? null,
+  reasons: toStringArrayJson(input.reasons),
+  fetched_at: input.fetchedAt ?? fetchedAt,
+});
 
 const compareReleases = (left: Release, right: Release): number => {
   const byVerdict = VERDICT_RANK[left.verdict] - VERDICT_RANK[right.verdict];

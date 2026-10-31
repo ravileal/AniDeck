@@ -59,6 +59,12 @@ export interface EpisodeRepository {
 export interface ReleaseRepository {
   insertMany(inputs: NewRelease[]): Promise<Release[]>;
   /**
+   * Idempotent persistence for feed items (T9.7): identity is `(series_id, guid)`. A known item is
+   * updated in place (same `id`, so `queue_items.release_id` keeps pointing at it) and a missing one
+   * is inserted. Returns the persisted rows in input order.
+   */
+  upsertMany(inputs: NewRelease[]): Promise<Release[]>;
+  /**
    * Persisted releases for a series, ordered exactly as the endpoint must return them:
    * accepted → unsure → rejected, then score desc, then seeders desc (contracts `GET …/releases`).
    */

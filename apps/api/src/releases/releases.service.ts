@@ -183,6 +183,6 @@ export class ReleasesService {
       });
     }
 
-    if (rows.length > 0) await this.releaseRepo.insertMany(rows);
+    if (rows.length > 0) await this.releaseRepo.upsertMany(rows);
   }
 }

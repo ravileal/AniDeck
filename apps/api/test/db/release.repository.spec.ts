@@ -73,6 +73,76 @@ describe('KnexReleaseRepository', () => {
 
   it('returns an empty array for an empty insert', async () => {
     expect(await temp.context.releases.insertMany([])).toEqual([]);
+    expect(await temp.context.releases.upsertMany([])).toEqual([]);
+  });
+
+  it('upserts the same (series_id, guid) in place and keeps the id (T9.7)', async () => {
+    const [first] = await temp.context.releases.upsertMany([
+      release({
+        guid: 'stable',
+        seriesId: series.id,
+        title: 'Yagate Kimi ni Naru - 01 [720p]',
+        score: 10,
+        seeders: 1,
+        fetchedAt: '2026-10-01T00:00:00.000Z',
+      }),
+    ]);
+
+    const [second] = await temp.context.releases.upsertMany([
+      release({
+        guid: 'stable',
+        seriesId: series.id,
+        title: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+        score: 42.5,
+        seeders: 99,
+        fetchedAt: '2026-10-30T00:00:00.000Z',
+      }),
+    ]);
+
+    expect(second?.id).toBe(first?.id);
+    expect(await temp.context.releases.count()).toBe(1);
+    expect(second).toMatchObject({
+      id: first?.id,
+      title: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      score: 42.5,
+      seeders: 99,
+      fetchedAt: '2026-10-30T00:00:00.000Z',
+    });
+    expect(await temp.context.releases.listBySeries(series.id)).toEqual([second]);
+  });
+
+  it('inserts a different guid, and the same guid for another series, as new rows', async () => {
+    const other = await temp.context.series.create({
+      anilistId: 104104,
+      titleRomaji: 'Bloom Into You',
+      format: 'TV',
+      rootFolder: './data/animes/Bloom Into You',
+    });
+
+    const first = await temp.context.releases.upsertMany([
+      release({ guid: 'g1', seriesId: series.id }),
+    ]);
+    const second = await temp.context.releases.upsertMany([
+      release({ guid: 'g1', seriesId: other.id }),
+      release({ guid: 'g2', seriesId: series.id }),
+    ]);
+
+    expect(second.map((item) => item.id)).not.toContain(first[0]?.id);
+    expect(second.map((item) => item.guid)).toEqual(['g1', 'g2']);
+    expect(second.map((item) => item.seriesId)).toEqual([other.id, series.id]);
+    expect(await temp.context.releases.count()).toBe(3);
+  });
+
+  it('returns the upserted rows in input order', async () => {
+    const saved = await temp.context.releases.upsertMany([
+      release({ guid: 'z', seriesId: series.id }),
+      release({ guid: 'a', seriesId: series.id }),
+      release({ guid: 'm', seriesId: series.id }),
+    ]);
+
+    expect(saved.map((item) => item.guid)).toEqual(['z', 'a', 'm']);
+    const ids = saved.map((item) => item.id);
+    expect(ids).toEqual([...ids].sort((left, right) => left - right));
   });
 
   it('sorts accepted → unsure → rejected, then score desc, then seeders desc', async () => {

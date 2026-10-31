@@ -156,8 +156,32 @@ class InMemoryReleaseRepository implements ReleaseRepository {
   }
 
   async insertMany(inputs: NewRelease[]): Promise<Release[]> {
-    const created: Release[] = inputs.map((input) => ({
-      id: this.nextId++,
+    const created: Release[] = inputs.map((input) => this.toRow(input, this.nextId++));
+    this.rows.push(...created);
+    return created;
+  }
+
+  async upsertMany(inputs: NewRelease[]): Promise<Release[]> {
+    const written: Release[] = [];
+    for (const input of inputs) {
+      const existing = this.rows.find(
+        (row) => row.seriesId === input.seriesId && row.guid === input.guid,
+      );
+      if (existing === undefined) {
+        const created = this.toRow(input, this.nextId++);
+        this.rows.push(created);
+        written.push(created);
+        continue;
+      }
+      Object.assign(existing, this.toRow(input, existing.id));
+      written.push(existing);
+    }
+    return written;
+  }
+
+  private toRow(input: NewRelease, id: number): Release {
+    return {
+      id,
       seriesId: input.seriesId,
       indexer: input.indexer,
       title: input.title,
@@ -172,9 +196,7 @@ class InMemoryReleaseRepository implements ReleaseRepository {
       rejectedReason: input.rejectedReason ?? null,
       reasons: input.reasons ?? [],
       fetchedAt: input.fetchedAt ?? FETCHED_AT,
-    }));
-    this.rows.push(...created);
-    return created;
+    };
   }
 
   async listBySeries(seriesId: number): Promise<Release[]> {
@@ -210,10 +232,15 @@ type AdapterAnswer = readonly RawRelease[] | Error;
 
 class FakeSearchPort implements ReleaseSearchPort {
   readonly calls: ReleaseSearchInput[] = [];
-  private readonly answers: Readonly<Record<string, AdapterAnswer>>;
+  private readonly answers: Record<string, AdapterAnswer>;
 
   constructor(answers: Readonly<Record<string, AdapterAnswer>> = {}) {
-    this.answers = answers;
+    this.answers = { ...answers };
+  }
+
+  /** Replaces one indexer's answer so a test can simulate the feed changing between refreshes. */
+  set(indexer: IndexerId, answer: AdapterAnswer): void {
+    this.answers[indexer] = answer;
   }
 
   async search(input: ReleaseSearchInput): Promise<ReleaseSearchOutcome[]> {
@@ -391,6 +418,59 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
     expect(body[0]).toMatchObject({ verdict: 'unsure', rejectedReason: null });
     expect(body[0]?.reasons).toContain('no_ptbr_signal');
     expect(body[0]?.parsed).toMatchObject({ subs: 'eng' });
+  });
+});
+
+describe('GET /api/v1/series/:id/releases — idempotent refresh (T9.7)', () => {
+  it('leaves one row per feed item across two refreshes and persists the second score', async () => {
+    const item = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      guid: 'nyaa:stable',
+      infoHash: '4444444444444444444444444444444444444444',
+      seeders: 10,
+    });
+    const { app, search, releases } = await boot({ search: { nyaa: [item] } });
+
+    const first = await getReleases(app, '?season=1&episode=1').expect(200);
+    const firstBody = first.body as ReleaseDto[];
+
+    expect(firstBody).toHaveLength(1);
+    expect(releases.rows).toHaveLength(1);
+
+    // The same feed item comes back with more seeders; only the mutable fields may change.
+    search.set('nyaa', [{ ...item, seeders: 99 }]);
+
+    const second = await getReleases(app, '?season=1&episode=1').expect(200);
+    const secondBody = second.body as ReleaseDto[];
+
+    expect(releases.rows).toHaveLength(1);
+    expect(secondBody).toHaveLength(firstBody.length);
+    expect(secondBody[0]?.id).toBe(firstBody[0]?.id);
+    expect(releases.rows[0]?.seeders).toBe(99);
+    expect(secondBody[0]?.seeders).toBe(99);
+    expect(secondBody[0]?.score).toBe(releases.rows[0]?.score);
+    expect(secondBody[0]?.score ?? 0).toBeGreaterThan(firstBody[0]?.score ?? 0);
+    expect(second.headers['x-total-count']).toBe('1');
+  });
+
+  it('keeps two rows for two different guids on consecutive refreshes', async () => {
+    const first = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      guid: 'nyaa:one',
+      infoHash: '5555555555555555555555555555555555555555',
+    });
+    const second = rawRelease({
+      title: '[Other] Yagate Kimi ni Naru - 01 [720p][PT-BR]',
+      guid: 'nyaa:two',
+      infoHash: '6666666666666666666666666666666666666666',
+    });
+    const { app, releases } = await boot({ search: { nyaa: [first, second] } });
+
+    await getReleases(app, '?episode=1').expect(200);
+    await getReleases(app, '?episode=1').expect(200);
+
+    expect(releases.rows).toHaveLength(2);
+    expect(releases.rows.map((row) => row.guid).sort()).toEqual(['nyaa:one', 'nyaa:two']);
   });
 });
 
