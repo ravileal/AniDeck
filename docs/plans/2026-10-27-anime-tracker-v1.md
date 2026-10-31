@@ -404,7 +404,7 @@ end the turn with `STATUS: DONE|CONTINUE|BLOCKED <reason>`; never claim success 
 
 ## 11. Post-v1 fixes (phase 9) — delivered
 
-Nine tasks, one branch each, merged on `main` with a cache-less gate and a live sandbox check.
+Twelve tasks, one branch each, merged on `main` with a cache-less gate and a live sandbox check.
 
 | Task | Branch | What it fixed | Evidence |
 |---|---|---|---|
@@ -417,6 +417,9 @@ Nine tasks, one branch each, merged on `main` with a cache-less gate and a live 
 | T9.7 | `feat/release-upsert` | refreshing inserted a second row per feed item (565 rows for 233 distinct guids): upsert on `(series_id, guid)` | two refreshes leave 233 rows, no duplicate guid |
 | T9.8 | `fix/episode-verdicts` | with a season and episode on screen, the scorer still accepted a full pack and stayed silent on an unnumbered release: `episode_pack` now rejects and `episode_missing` answers unsure, only when `context.episode` is defined; the web label renders the new reason in PT-BR | indexers 302 tests, web 43; live verdicts `Em dúvida` on the unnumbered rows |
 | T9.9 | `feat/episode-coverage` | the episode list showed only `Arquivo`, so a season's gaps were invisible: `GET /api/v1/series/:id/releases/coverage?season=` (database only, no indexer call) joins `releaseCount`, `acceptedCount`, `bestScore` and `hasFile` per episode | live series 3: E01 `12 sem aprovado`, E02 `1 aprovado · 21` |
+| T9.10 | `feat/episode-list` | the episode screen only listed rows that `materialiseEpisodes` had created (season 1 only, empty when AniList reports no count), so an episode with releases could be invisible: the list is derived from the releases present as well as the metadata count | live series 1 answers 13 episodes; suite on `main` 326 tests over 40 files |
+| T9.11 | `feat/scoring-rules-ui` | every weight was hardcoded, so a per-series taste could not be expressed: the profile (weights + terms + aliases) is per-series data in `series.score_profile`, edited through `GET/PATCH /series/:id/scoring` and dry-run with `POST …/scoring/preview` | live series 1 preview with `subsPtbr=40`: 67 releases re-scored, 53 scores and 34 verdicts change; suite on `main` 342 tests |
+| T9.12 | `feat/queue-row-context` | a queue row showed neither which anime it was nor where the release came from: every queue payload now carries `series`, the `source` provenance (indexer, title, page, infohash, size, category) and the `timeline` of transitions, in two queries per list | live `GET /api/v1/queue` returns all three blocks; suite on `main` 353 tests, the bundle carries the new `Linha do tempo` block; E2E: PASS |
 
 Open item: `@ravileal/ui` 0.1.1 is built and committed but **not published** — `npm whoami` answers
 401 on this box, so `semantic-release` cannot run. The web app carries its own `border-box` reset, so
