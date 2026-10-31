@@ -18,16 +18,31 @@
  * | size inside the profile ceiling           | +5 |
  * | size above the profile ceiling            | -20 |
  *
+ * With a `ReleaseContext` the scorer also honours the season/episode the user asked for (T9.6):
+ *
+ * | Signal (only with the matching `context` field defined)      | Weight |
+ * |--------------------------------------------------------------|--------|
+ * | `parsed.episodes` includes `context.episode`                 | +8     |
+ * | `parsed.isSeasonPack || parsed.isBatch`                      | -6     |
+ * | `parsed.season === context.season` (both defined)            | +3     |
+ * | `parsed.season` defined and different from `context.season`  | -10    |
+ *
+ * Without a context every number and verdict is the pre-T9.6 one.
+ *
  * Rules, in this order:
  *
  * 1. a `rejected` title substring always wins (`verdict='rejected'`, `rejectedReason` set);
  * 2. a missing `required` substring rejects too (`missing_required:<term>`);
- * 3. when `profile.aliases` is non-empty and no alias matches the title, the release cannot be this
+ * 3. a release that names other episodes and is not a pack/batch rejects with
+ *    `rejectedReason='episode_mismatch'` when `context.episode` is set;
+ * 4. when `profile.aliases` is non-empty and no alias matches the title, the release cannot be this
  *    series: `verdict='rejected'`, `rejectedReason='title_mismatch'`;
- * 4. with `preferPtbr` on, anything without a PT-BR verdict can only be `unsure`, and every
+ * 5. with `preferPtbr` on, anything without a PT-BR verdict can only be `unsure`, and every
  *    non-PT-BR release carries the `no_ptbr_signal` reason so the UI can explain the ordering —
  *    it is sorted below, never hidden;
- * 5. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not.
+ * 6. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not.
+ *
+ * `reasons` starts with `subs:`, then the context signals (`episode:…` / `season:…`), then the rest.
  *
  * An empty `aliases` list means "no title gate", so every pre-T9.2 profile keeps its verdicts.
  *
@@ -39,6 +54,12 @@ import { DEFAULT_SCORE_PROFILE, type SeriesScoreProfile } from './profile.js';
 import { titleMatchScore } from './title-match.js';
 
 export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
+
+/** The season/episode the user asked for; the release that names it must win (T9.6). */
+export interface ReleaseContext {
+  readonly season?: number;
+  readonly episode?: number;
+}
 
 /** What the API persists in `releases` and returns in `ReleaseDTO`. */
 export interface ScoredRelease {
@@ -84,6 +105,10 @@ const TRUSTED_BONUS = 5;
 const CATEGORY_ENGLISH_BONUS = 2;
 const CATEGORY_NON_ENGLISH_BONUS = 3;
 const TITLE_MATCH_WEIGHT = 10;
+const EPISODE_MATCH_BONUS = 8;
+const EPISODE_PACK_PENALTY = -6;
+const SEASON_MATCH_BONUS = 3;
+const SEASON_MISMATCH_PENALTY = -10;
 const GIB = 1024 ** 3;
 
 /** Highest threshold first; a release earns the weight of the first row it clears. */
@@ -144,6 +169,7 @@ export function scoreRelease(
   parsed: ParsedRelease,
   raw: RawRelease,
   profile: SeriesScoreProfile = DEFAULT_SCORE_PROFILE,
+  context?: ReleaseContext,
 ): ScoredRelease {
   const title = raw.title;
   const reasons: string[] = [];
@@ -154,6 +180,34 @@ export function scoreRelease(
 
   score += SUBS_WEIGHTS[parsed.subs];
   reasons.push(`subs:${parsed.subs}`);
+
+  // Context signals sit right after `subs:` so the reason list keeps one stable order.
+  let episodeMismatch = false;
+  if (context?.episode !== undefined) {
+    const requestedEpisode = context.episode;
+    const isPack = parsed.isSeasonPack || parsed.isBatch;
+    const includesEpisode = parsed.episodes.includes(requestedEpisode);
+
+    if (includesEpisode) {
+      score += EPISODE_MATCH_BONUS;
+      reasons.push('episode:match');
+    }
+    if (isPack) {
+      score += EPISODE_PACK_PENALTY;
+      reasons.push('episode:pack');
+    }
+    episodeMismatch = parsed.episodes.length > 0 && !includesEpisode && !isPack;
+  }
+
+  if (context?.season !== undefined) {
+    if (parsed.season !== null && parsed.season === context.season) {
+      score += SEASON_MATCH_BONUS;
+      reasons.push('season:match');
+    } else if (parsed.season !== null && parsed.season !== context.season) {
+      score += SEASON_MISMATCH_PENALTY;
+      reasons.push('season_mismatch');
+    }
+  }
 
   const titleMatch =
     profile.aliases.length === 0
@@ -240,6 +294,15 @@ export function scoreRelease(
       verdict: 'rejected',
       rejectedReason: `missing_required:${missingRequired}`,
       reasons: [`missing_required:${missingRequired}`, ...reasons],
+    };
+  }
+
+  if (episodeMismatch) {
+    return {
+      score,
+      verdict: 'rejected',
+      rejectedReason: 'episode_mismatch',
+      reasons: ['episode_mismatch', ...reasons],
     };
   }
 

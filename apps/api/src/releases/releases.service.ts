@@ -7,6 +7,11 @@ import {
   scoreRelease,
 } from '@ravileal/anime-tracker-indexers';
 import type { RawRelease } from '@ravileal/anime-tracker-indexers';
+import type {
+  ParsedRelease,
+  ScoredRelease,
+  SeriesScoreProfile,
+} from '@ravileal/anime-tracker-indexers';
 import { RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { NewRelease, ParsedReleaseData, Series } from '../db/types.js';
@@ -52,6 +57,22 @@ export const keepForEpisode = (
   if (episodes.includes(episode)) return true;
   return parsed.isSeasonPack === true || parsed.isBatch === true;
 };
+
+/**
+ * Score one feed row with the season/episode the request asked for (T9.6). The pre-filter drops the
+ * obvious mismatch before scoring; this context is the durable rule for what the scorer persists and
+ * for rows that are already in the database.
+ */
+export const scoreWithContext = (
+  parsed: ParsedRelease,
+  raw: RawRelease,
+  profile: SeriesScoreProfile,
+  options: Pick<ListReleasesOptions, 'season' | 'episode'>,
+): ScoredRelease =>
+  scoreRelease(parsed, raw, profile, {
+    season: options.season,
+    episode: options.episode,
+  });
 
 /**
  * Dedupe the merged feed by `infoHash` when present, else by `guid`, keeping the first occurrence
@@ -143,7 +164,7 @@ export class ReleasesService {
     for (const raw of fetched) {
       const parsed = parseRelease(raw.title);
       if (!keepForEpisode(parsed, options.episode)) continue;
-      const scored = scoreRelease(parsed, raw, profile);
+      const scored = scoreWithContext(parsed, raw, profile, options);
       rows.push({
         seriesId: series.id,
         indexer: raw.indexer,

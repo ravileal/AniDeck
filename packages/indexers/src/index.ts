@@ -55,7 +55,7 @@ export {
   validateScoreProfile,
 } from './profile.js';
 
-export type { ReleaseVerdict, ScoredRelease } from './score.js';
+export type { ReleaseContext, ReleaseVerdict, ScoredRelease } from './score.js';
 export { compareScoredReleases, scoreRelease } from './score.js';
 
 export {

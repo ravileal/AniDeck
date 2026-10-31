@@ -4,12 +4,21 @@ import { makeRawRelease } from './helpers.js';
 
 import { parseRelease } from '../src/parse.js';
 import type { RawRelease } from '../src/port.js';
-import type { ScoredRelease } from '../src/score.js';
+import type { ReleaseContext, ScoredRelease } from '../src/score.js';
 import { compareScoredReleases, scoreRelease } from '../src/score.js';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '../src/profile.js';
 
 function score(title: string, profile = DEFAULT_SCORE_PROFILE, size = 0): ScoredRelease {
   return scoreRelease(parseRelease(title), makeRawRelease({ title, size }), profile);
+}
+
+function scoreIn(
+  title: string,
+  context: ReleaseContext,
+  profile = DEFAULT_SCORE_PROFILE,
+  size = 0,
+): ScoredRelease {
+  return scoreRelease(parseRelease(title), makeRawRelease({ title, size }), profile, context);
 }
 
 function scoreRaw(
@@ -348,6 +357,122 @@ describe('scoreRelease — title gate', () => {
     expect(result.verdict).toBe('accepted');
     expect(result.rejectedReason).toBeNull();
     expect(result.reasons.some((reason) => reason.startsWith('title_match:'))).toBe(false);
+  });
+});
+
+describe('scoreRelease — episode context (T9.6)', () => {
+  const EPISODE_ONE: ReleaseContext = { season: 1, episode: 1 };
+
+  it('adds 8 to the exact episode and leaves a film without the bonus', () => {
+    const episode = scoreIn('[Group] Show - 01 [1080p][PT-BR]', EPISODE_ONE);
+    const film = scoreIn('[Group] Show Kanketsu-hen - The Last Attack [1080p][PT-BR]', EPISODE_ONE);
+
+    expect(episode.reasons).toContain('episode:match');
+    expect(episode.score).toBe(30 + 10 + 8);
+    expect(film.reasons).not.toContain('episode:match');
+    expect(film.score).toBe(30 + 10);
+    expect(episode.score).toBeGreaterThan(film.score);
+    expect([film, episode].sort(compareScoredReleases).map((row) => row.score)).toEqual([
+      episode.score,
+      film.score,
+    ]);
+  });
+
+  it('ranks an episode-1 release above the measured movie row', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      aliases: ['Shingeki no Kyojin'],
+    });
+    const episode = scoreIn('[Group] Shingeki no Kyojin - 01 [1080p][PT-BR]', EPISODE_ONE, profile);
+    const movie = scoreIn(
+      '[Group] Shingeki no Kyojin Kanketsu-hen - The Last Attack [1080p][PT-BR]',
+      EPISODE_ONE,
+      profile,
+    );
+
+    expect(movie.reasons).not.toContain('episode:match');
+    expect(compareScoredReleases(episode, movie)).toBeLessThan(0);
+  });
+
+  it('penalises a season pack by 6 and reports episode:pack', () => {
+    const title = '[Group] Show S01 Complete [1080p][PT-BR]';
+    const without = score(title);
+    const pack = scoreIn(title, { episode: 1 });
+
+    expect(pack.reasons).toContain('episode:pack');
+    expect(pack.reasons).not.toContain('episode:match');
+    expect(pack.score).toBe(without.score - 6);
+    expect(pack.verdict).toBe('accepted');
+  });
+
+  it('adds both signals to a batch that includes the requested episode', () => {
+    const batch = scoreIn('[Group] Show Batch 01-13 [1080p][PT-BR]', { episode: 1 });
+
+    expect(batch.reasons).toContain('episode:match');
+    expect(batch.reasons).toContain('episode:pack');
+    expect(batch.score).toBe(30 + 10 + 8 - 6);
+  });
+
+  it('keeps a season-1 pack above a season-2 pack', () => {
+    const seasonOne = scoreIn('[Group] Show S01 Complete [1080p][PT-BR]', EPISODE_ONE);
+    const seasonTwo = scoreIn('[Group] Show S02 Complete [1080p][PT-BR]', EPISODE_ONE);
+
+    expect(seasonOne.reasons).toContain('episode:pack');
+    expect(seasonOne.reasons).toContain('season:match');
+    expect(seasonTwo.reasons).toContain('season_mismatch');
+    expect(seasonOne.score).toBe(30 + 10 - 6 + 3);
+    expect(seasonTwo.score).toBe(30 + 10 - 6 - 10);
+    expect(compareScoredReleases(seasonOne, seasonTwo)).toBeLessThan(0);
+  });
+
+  it('rejects a release that names another episode', () => {
+    const other = scoreIn('[Group] Show S01E05 [1080p][PT-BR]', EPISODE_ONE);
+
+    expect(other.verdict).toBe('rejected');
+    expect(other.rejectedReason).toBe('episode_mismatch');
+    expect(other.reasons[0]).toBe('episode_mismatch');
+    expect(other.reasons).toContain('season:match');
+    expect(other.reasons).not.toContain('episode:match');
+    expect(other.score).toBe(30 + 10 + 3);
+  });
+
+  it('penalises a season mismatch by 10', () => {
+    const seasonTwo = scoreIn('[Group] Show S02E01 [1080p][PT-BR]', EPISODE_ONE);
+
+    expect(seasonTwo.reasons).toContain('season_mismatch');
+    expect(seasonTwo.reasons).not.toContain('season:match');
+    expect(seasonTwo.score).toBe(30 + 10 + 8 - 10);
+    expect(seasonTwo.verdict).toBe('accepted');
+  });
+
+  it('keeps the pre-T9.6 output when no context is given', () => {
+    const title = '[Group] Show - 01 [1080p][BD][HEVC][PT-BR]';
+    const expected: ScoredRelease = {
+      score: 30 + 10 + 6 + 8,
+      verdict: 'accepted',
+      rejectedReason: null,
+      reasons: ['subs:ptbr', 'resolution:1080p', 'codec:h265', 'source:BD'],
+    };
+
+    expect(score(title)).toEqual(expected);
+    expect(scoreIn(title, {})).toEqual(expected);
+  });
+
+  it('orders reasons as subs, episode/season, then the existing signals', () => {
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      aliases: ['Shingeki no Kyojin'],
+    });
+    const result = scoreIn(
+      '[Group] Shingeki no Kyojin S01E01 [1080p][PT-BR]',
+      EPISODE_ONE,
+      profile,
+    );
+
+    expect(result.reasons.slice(0, 4)).toEqual([
+      'subs:ptbr',
+      'episode:match',
+      'season:match',
+      'title_match:Shingeki no Kyojin',
+    ]);
   });
 });
 

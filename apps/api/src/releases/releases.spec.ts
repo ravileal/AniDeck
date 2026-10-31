@@ -1,7 +1,12 @@
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { IndexerUnavailableError } from '@ravileal/anime-tracker-indexers';
+import {
+  DEFAULT_SCORE_PROFILE,
+  IndexerUnavailableError,
+  mergeScoreProfile,
+  parseRelease,
+} from '@ravileal/anime-tracker-indexers';
 import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,7 +22,7 @@ import type {
   ReleaseSearchOutcome,
   ReleaseSearchPort,
 } from './releases.providers.js';
-import { ReleasesService } from './releases.service.js';
+import { ReleasesService, scoreWithContext } from './releases.service.js';
 
 /**
  * `GET /api/v1/series/:id/releases` (task T9.1) against the real controller and service, with the
@@ -340,7 +345,9 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
 
     expect(releases.rows).toHaveLength(2);
     expect(releases.rows.map((release) => release.title)).not.toContain(otherEpisode.title);
-    expect(body.map((release) => release.title)).toEqual([seasonPack.title, batch.title]);
+    // T9.6: the batch names episode 1 (+8) and both rows are packs (-6), so the batch wins.
+    expect(body.map((release) => release.title)).toEqual([batch.title, seasonPack.title]);
+    expect(releases.rows.every((release) => release.reasons.includes('episode:pack'))).toBe(true);
     expect(response.headers['x-total-count']).toBe('2');
   });
 
@@ -384,6 +391,42 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
     expect(body[0]).toMatchObject({ verdict: 'unsure', rejectedReason: null });
     expect(body[0]?.reasons).toContain('no_ptbr_signal');
     expect(body[0]?.parsed).toMatchObject({ subs: 'eng' });
+  });
+});
+
+describe('GET /api/v1/series/:id/releases — episode context (T9.6)', () => {
+  const aliasProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+    aliases: ['Yagate Kimi ni Naru'],
+  });
+
+  it('passes the requested season/episode to the scorer', () => {
+    const title = '[Group] Yagate Kimi ni Naru S01E05 [1080p][PT-BR]';
+    const scored = scoreWithContext(parseRelease(title), rawRelease({ title }), aliasProfile, {
+      season: 1,
+      episode: 1,
+    });
+
+    expect(scored.verdict).toBe('rejected');
+    expect(scored.rejectedReason).toBe('episode_mismatch');
+  });
+
+  it('rewards the exact episode through the refresh pipeline', async () => {
+    const exact = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru S01E01 [1080p][PT-BR]',
+      guid: 'nyaa:s01e01',
+      infoHash: '3333333333333333333333333333333333333333',
+      seeders: 20,
+    });
+
+    const { app, releases } = await boot({ search: { nyaa: [exact] } });
+
+    const response = await getReleases(app, '?season=1&episode=1').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    expect(releases.rows).toHaveLength(1);
+    expect(releases.rows[0]?.reasons).toContain('episode:match');
+    expect(releases.rows[0]?.reasons).toContain('season:match');
+    expect(body[0]?.reasons).toContain('episode:match');
   });
 });
 
