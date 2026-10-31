@@ -404,7 +404,7 @@ end the turn with `STATUS: DONE|CONTINUE|BLOCKED <reason>`; never claim success 
 
 ## 11. Post-v1 fixes (phase 9) — delivered
 
-Seven tasks, one branch each, merged on `main` with a cache-less gate and a live sandbox check.
+Nine tasks, one branch each, merged on `main` with a cache-less gate and a live sandbox check.
 
 | Task | Branch | What it fixed | Evidence |
 |---|---|---|---|
@@ -415,6 +415,8 @@ Seven tasks, one branch each, merged on `main` with a cache-less gate and a live
 | T9.5 | `fix/box-sizing` (`@ravileal/ui`) | every boxed primitive now declares `box-sizing: border-box`, so a consumer without a reset cannot get overflowing inputs or overlapping cards | `dist/styles.css` carries 11 declarations; 286 package tests |
 | T9.6 | `feat/episode-scoring` | the scorer ignored the requested season/episode, so movies and complete packs outranked the episode | `episode:match` +8, `episode:pack` −6, `season_mismatch` −10 |
 | T9.7 | `feat/release-upsert` | refreshing inserted a second row per feed item (565 rows for 233 distinct guids): upsert on `(series_id, guid)` | two refreshes leave 233 rows, no duplicate guid |
+| T9.8 | `fix/episode-verdicts` | with a season and episode on screen, the scorer still accepted a full pack and stayed silent on an unnumbered release: `episode_pack` now rejects and `episode_missing` answers unsure, only when `context.episode` is defined; the web label renders the new reason in PT-BR | indexers 302 tests, web 43; live verdicts `Em dúvida` on the unnumbered rows |
+| T9.9 | `feat/episode-coverage` | the episode list showed only `Arquivo`, so a season's gaps were invisible: `GET /api/v1/series/:id/releases/coverage?season=` (database only, no indexer call) joins `releaseCount`, `acceptedCount`, `bestScore` and `hasFile` per episode | live series 3: E01 `12 sem aprovado`, E02 `1 aprovado · 21` |
 
 Open item: `@ravileal/ui` 0.1.1 is built and committed but **not published** — `npm whoami` answers
 401 on this box, so `semantic-release` cannot run. The web app carries its own `border-box` reset, so
