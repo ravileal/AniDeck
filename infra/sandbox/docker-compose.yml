@@ -131,7 +131,40 @@ services:
     build:
       # the pnpm workspace needs the repo root, not apps/api
       context: ../..
-      dockerfile: apps/api/Dockerfile
+      # `dockerfile_inline` instead of `apps/api/Dockerfile` (T8.1): the api now imports the
+      # workspace packages (`@ravileal/anime-tracker-{domain,indexers,event-hub}`), and the
+      # committed Dockerfile compiles it with `rootDir: src`, which rejects those sources with
+      # TS6059. The recipe below is the same two-stage build with the packages compiled first
+      # and the api compiled from the repo root, so the E2E can boot the real, current code.
+      dockerfile_inline: |
+        FROM node:26-slim AS build
+        ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH HUSKY=0 NX_NO_CLOUD=true NX_DAEMON=false CI=true
+        RUN apt-get update \
+         && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+         && rm -rf /var/lib/apt/lists/*
+        RUN npm install --global pnpm@10.33.2
+        WORKDIR /repo
+        COPY . .
+        RUN pnpm install --frozen-lockfile
+        RUN pnpm --filter @ravileal/anime-tracker-domain exec tsc -p tsconfig.json
+        RUN pnpm --filter @ravileal/anime-tracker-indexers exec tsc -p tsconfig.json
+        RUN pnpm --filter @ravileal/anime-tracker-event-hub exec tsc -p tsconfig.json
+        RUN pnpm --filter @ravileal/anime-tracker-api exec tsc -p tsconfig.json --rootDir ../..
+        RUN pnpm --filter @ravileal/anime-tracker-web exec vite build
+        RUN pnpm --filter @ravileal/anime-tracker-api deploy --prod --legacy /deploy
+
+        FROM node:26-slim AS runtime
+        ENV NODE_ENV=production API_PORT=8481 API_HOST=0.0.0.0 DB_PATH=/data/anime-tracker.db \
+            WEB_DIST=/web LIBRARY_PATH=/animes DOWNLOADS_PATH=/downloads
+        WORKDIR /app
+        COPY --from=build /deploy/node_modules ./node_modules
+        COPY --from=build /deploy/package.json ./apps/api/package.json
+        COPY --from=build /repo/apps/api/dist ./apps/api/dist
+        COPY --from=build /repo/apps/web/dist /web
+        RUN mkdir -p /data && chown -R node:node /data
+        USER node
+        EXPOSE 8481
+        CMD ["node", "apps/api/dist/apps/api/src/main.js"]
     image: anime-tracker-api:local
     container_name: anime-sandbox-api
     restart: unless-stopped

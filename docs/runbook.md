@@ -279,7 +279,76 @@ docker exec anime-sandbox-transmission sh -c 'transmission-remote 127.0.0.1:9091
 rm -rf /mnt/hdd_storage/anime-tracker-sandbox/downloads/anime/fixture*
 ```
 
-## 4. Stop
+## 4. End-to-end proof (T8.1)
+
+`scripts/e2e-sandbox.sh` is the acceptance gate for the whole pipeline. It boots or validates
+the stack and walks one real release through every hop — series + release row, `POST
+/api/v1/queue`, the hub, `transmission-add`, Transmission, the torrent-done hook, the api
+importer, the library file, `media.imported` and the web bundle — asserting each one. It is
+read-mostly: it only touches the sandbox fixture (one torrent, its download file and the
+queue rows it creates).
+
+```bash
+cd ~/projects/anime-tracker
+bash scripts/e2e-sandbox.sh          # first proof; removes the fixture at the end (library kept)
+bash scripts/e2e-sandbox.sh          # second run: idempotent, no duplicate torrent or import
+bash scripts/e2e-sandbox.sh --reset  # from a wiped sandbox (data, downloads and library)
+```
+
+Expected (real output, second run):
+
+```
+ok: ports (hub 8495, transmission 8491, api 8481 listening; compose healthy)
+ok: hub (/health 200, /topics has download.queued + download.completed)
+ok: executor (hub-executor:local lists transmission-add)
+ok: fixture (64 KiB torrent 433f420bb21601ae357c3add65d937f8fbdfcac1, tracker http://127.0.0.1:8491/announce)
+ok: seed (series 1 "Yagate Kimi ni Naru", release 1 guid e2e:t8.1:fixture)
+ok: queue (202 queue item 47a3dce8-26ad-4e03-b7a8-ae3c2646fdf6, transmission-add delivered event 14, torrent 433f420bb21601ae357c3add65d937f8fbdfcac1 present)
+ok: completion (torrent 100%, done hook stored download.completed event 16)
+ok: import (queue 47a3dce8-26ad-4e03-b7a8-ae3c2646fdf6 imported, /mnt/hdd_storage/anime-tracker-sandbox/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv sha256 de2f256064a0…, media.imported event 17 accepted)
+ok: web (GET / 200 with the app shell, /library 200, library payload contains "Yagate Kimi ni Naru")
+[e2e] cleaned the fixture torrent and its download file (library kept)
+E2E: PASS
+```
+
+The steps are the plan's §8 T8.1 list, in order:
+
+1. the three sandbox ports listen and `docker compose ps` reports every service healthy;
+2. hub `/health` is 200 and `/topics` carries `download.queued` + `download.completed`;
+3. `hub-executor:local` exists and its runner lists `transmission-add`;
+4. a deterministic 64 KiB file is turned into a local torrent (`transmission-create`, tracker
+   `http://127.0.0.1:8491/announce`) inside `/downloads/anime`;
+5. the series is created through `POST /api/v1/series` with a real AniList id (101573,
+   *Yagate Kimi ni Naru*; a 409 means it was already tracked) and the release row is seeded
+   through the sqlite CLI, keyed by its guid so a second run updates instead of duplicating;
+6. `POST /api/v1/queue` answers 202, the hub records the `transmission-add` delivery as
+   delivered / exit 0 for that event, and `torrent-get` finds the infohash;
+7. the torrent reaches 100% and the hook stores `download.completed` in the hub;
+8. the api imports the file at the §7 path, its sha256 matches the source, the queue row is
+   `imported`, the api webhook delivery for the completion is 200 and `media.imported` is on
+   the hub;
+9. `GET /` returns the app shell, `/library` answers the SPA and `/api/v1/series` carries the
+   series row.
+
+Why the completion is "real" without a peer: the hub's `transmission-add` first adds the
+magnet (title = infohash, no metainfo). The script then re-adds the same infohash as a
+`.torrent` over the data already in `/downloads/anime`; Transmission verifies it to 100% and
+fires `script-torrent-done`, which POSTs to the hub exactly like a network completion would.
+No external tracker or peer is involved, and the hook is the same one prod runs.
+
+Flags and overrides: `--keep` leaves the fixture torrent and download file for inspection,
+`--clean` (default) removes them at the end and never touches the library, `--reset` wipes
+`sandbox/data`, the downloads and the library before booting. `SANDBOX_DIR` and the
+`sandbox/.env` values (`HUB_PORT`, `API_PORT`, `TRANSMISSION_RPC_PORT`, the storage paths,
+`HUB_EXECUTOR_IMAGE`) are honoured, so the script also works from a relocated sandbox.
+
+The api image is built by `docker compose build api` (its recipe is inline in the compose file,
+see the comment there): the api imports the workspace packages, so the recipe compiles
+`packages/{domain,indexers,event-hub}` before the api with the repo root as `rootDir`. Use that
+command after changing api code; `docker build -f apps/api/Dockerfile .` still hits the
+pre-existing TS6059 rootDir error.
+
+## 5. Stop
 
 ```bash
 bash scripts/sandbox-down.sh
@@ -306,13 +375,23 @@ afterwards brings the exact same state back — verified twice, both times endin
 done hook again on reboot (Transmission only fires it on the transition to complete),
 so the hub does not accumulate duplicate events.
 
-## 5. Reset
+## 6. Reset
 
-Full reset — hub DB, transmission config **and** downloaded/library files:
+The simplest full reset is the E2E script's own flag — it stops the stack, wipes the state
+(including the root-owned hub files, which a plain `rm -rf` cannot remove as this user) and
+boots clean:
+
+```bash
+bash scripts/e2e-sandbox.sh --reset   # data/, downloads/ and library/ wiped, then E2E: PASS
+```
+
+The same reset by hand — hub DB, transmission config **and** downloaded/library files. The
+hub writes as root, so the wipe goes through a container; `rm -rf infra/sandbox/data` as the
+host user fails with `Permission denied` on `data/hub/backups`:
 
 ```bash
 bash scripts/sandbox-down.sh
-rm -rf infra/sandbox/data
+docker run --rm -v "$PWD/infra/sandbox/data:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
 rm -rf /mnt/hdd_storage/anime-tracker-sandbox/downloads /mnt/hdd_storage/anime-tracker-sandbox/animes
 bash scripts/sandbox-up.sh   # recreates everything from events.json + settings.template.json
 ```
@@ -321,7 +400,7 @@ Hub DB only (keeps the torrents, so Transmission re-verifies them on boot):
 
 ```bash
 bash scripts/sandbox-down.sh
-rm -rf infra/sandbox/data/hub
+docker run --rm -v "$PWD/infra/sandbox/data/hub:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
 bash scripts/sandbox-up.sh
 ```
 
@@ -329,14 +408,14 @@ Transmission config only (torrents and resume data are lost; files on disk are k
 
 ```bash
 bash scripts/sandbox-down.sh
-rm -rf infra/sandbox/data/transmission
+docker run --rm -v "$PWD/infra/sandbox/data/transmission:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
 bash scripts/sandbox-up.sh
 ```
 
 After any reset, `/topics` must be back to 10 — the hub provisions the topology from
 `events.json` on boot, so an empty DB is not an empty hub.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Cause | What to do |
 |---|---|---|
@@ -348,7 +427,12 @@ After any reset, `/topics` must be back to 10 — the hub provisions the topolog
 | `on-torrent-done: … http=404` | hub has no `download.completed` topic | `curl -s http://127.0.0.1:8495/topics`, fix `events.json`, restart |
 | `on-torrent-done: … http=curl-error` | hub unreachable from the transmission container | `docker exec anime-sandbox-transmission curl -sS http://hub:8095/health` — must return the hub JSON; check both containers are on `anime-sandbox-net` |
 | Downloads fail with `Permission denied` | `/mnt/hdd_storage` is NTFS `uid=1000,gid=1000`; the daemon runs as `PUID/PGID` | keep `PUID=1000`/`PGID=1000` in `.env` |
-| `deliveries` stuck for `transmission-add` | the executor image (`hub-executor:local`) and `/scripts/transmission-add.sh` belong to media-stack T5.1 and do not exist yet | expected until T5.1: `curl -s 'http://127.0.0.1:8495/deliveries'` shows the failing attempt with its error; nothing in T0.2 publishes `download.queued` |
+| `E2E: FAIL ports` / `FAIL hub` | the stack is not up or a sandbox port moved | `bash scripts/sandbox-up.sh`, then `ss -ltnp \| grep -E ':(8481\|8491\|8495)'` and `curl -s http://127.0.0.1:8495/topics` |
+| `E2E: FAIL executor` | `hub-executor:local` is missing or has no `transmission-add` | `bash scripts/sandbox-executor.sh` (media-stack T5.1 builds and lists it) |
+| `E2E: FAIL queue` | the hub did not deliver `download.queued` with exit 0 | `curl -s 'http://127.0.0.1:8495/deliveries?topic=download.queued'` and `docker logs anime-sandbox-hub` — a failed attempt carries the `transmission-add` output |
+| `E2E: FAIL completion` | the torrent did not reach 100% or the done hook did not POST | `docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l`, then `docker logs anime-sandbox-transmission \| grep on-torrent-done` |
+| `E2E: FAIL import` | the api rejected the completion | `curl -s 'http://127.0.0.1:8481/api/v1/queue?state=failed'` — `lastError` carries the importer code (`target_exists`, `no_video_files`, …) |
+| `deliveries` stuck for `transmission-add` | the executor image is not the media-stack one, or the sandbox network name changed | rebuild it (`bash scripts/sandbox-executor.sh`) and keep `HUB_EXECUTOR_NETWORK=anime-sandbox-net` in `.env` |
 
 Useful one-liners:
 
@@ -362,7 +446,7 @@ docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
 docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -si
 ```
 
-## 7. Reference
+## 8. Reference
 
 | Item | Value |
 |---|---|
@@ -374,7 +458,8 @@ docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -si
 | env overrides | `infra/sandbox/.env` (created from `.env.example`; `.env` and `data/` are git-ignored) |
 | downloads / library | `/mnt/hdd_storage/anime-tracker-sandbox/{downloads,animes}` |
 | hub image | `ghcr.io/ravileal/event-hub:1.3.1` |
-| api image | `anime-tracker-api:local` (`docker build -f apps/api/Dockerfile .`), container `anime-sandbox-api`, state in `infra/sandbox/data/api` |
+| api image | `anime-tracker-api:local` (`docker compose build api`, inline recipe in the compose file), container `anime-sandbox-api`, state in `infra/sandbox/data/api` |
+| E2E gate | `scripts/e2e-sandbox.sh` (§4) — `E2E: PASS` / `E2E: FAIL <step>` |
 | web port 8480 | reserved for the Vite dev server; no web service in the stack (single ingress, §2.5) |
 
 The transmission hook is a shell script, not a service: it is run once per finished
