@@ -319,6 +319,32 @@ describe('SeriesPage', () => {
     expect(patch?.[1]?.body).toBe(JSON.stringify({ monitored: false }));
   });
 
+  it('keeps the monitor switch and the delete button in one right-aligned actions column', async () => {
+    stubApi(standardHandler(() => [release({})]));
+
+    renderPage();
+
+    const toggle = await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
+
+    // The switch row is a child of the actions column, which stacks and right-aligns its content.
+    const row = toggle.closest('.ui-switch-row') as HTMLElement;
+    const actions = row.parentElement as HTMLElement;
+    expect(actions.style.display).toBe('flex');
+    expect(actions.style.flexDirection).toBe('column');
+    expect(actions.style.alignItems).toBe('flex-end');
+    expect(actions.contains(screen.getByRole('button', { name: 'Excluir série' }))).toBe(true);
+
+    // Label and track are halves of one row, and the label sits on the left of the switch.
+    expect(row.contains(screen.getByText('Monitorado'))).toBe(true);
+    const labelIndex = Array.from(row.children).indexOf(
+      row.querySelector('.ui-switch-copy') as Element,
+    );
+    const trackIndex = Array.from(row.children).indexOf(
+      row.querySelector('button[role="switch"]') as Element,
+    );
+    expect(labelIndex).toBeLessThan(trackIndex);
+  });
+
   it('deletes with deleteFiles=false after the ConfirmModal confirmation', async () => {
     const fetchMock = stubApi(standardHandler(() => [release({})]));
 

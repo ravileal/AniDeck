@@ -540,20 +540,32 @@ export function SeriesPage(): ReactElement {
                 })}
               </ul>
             ) : null}
-            <div style={{ paddingTop: 4 }}>
-              <Switch
-                size="sm"
-                checked={series.monitored}
-                onChange={handleToggleMonitored}
-                label="Monitorado"
-                ariaLabel={`Monitorar ${series.titleRomaji}`}
-              />
-            </div>
           </div>
 
-          <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-            Excluir série
-          </Button>
+          {/* Right-hand actions: the monitor switch and the destructive action hug their content
+              instead of stretching across the header, so the label and its track read as one
+              control (T9.14). `marginLeft: auto` keeps the block right-aligned when the header
+              wraps under a narrow viewport. */}
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-end',
+              gap: 10,
+              marginLeft: 'auto',
+            }}
+          >
+            <Switch
+              size="sm"
+              checked={series.monitored}
+              onChange={handleToggleMonitored}
+              label="Monitorado"
+              ariaLabel={`Monitorar ${series.titleRomaji}`}
+            />
+            <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+              Excluir série
+            </Button>
+          </div>
         </div>
       </Card>
 
