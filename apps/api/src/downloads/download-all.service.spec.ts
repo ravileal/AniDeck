@@ -83,6 +83,9 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   coverImage: null,
   seasonIndex: 1,
   scoreProfile: null,
+  airingStatus: 'FINISHED',
+  nextEpisodeNumber: null,
+  nextEpisodeAt: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });

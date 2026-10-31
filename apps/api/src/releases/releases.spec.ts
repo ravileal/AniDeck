@@ -59,6 +59,9 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   coverImage: null,
   seasonIndex: 1,
   scoreProfile: null,
+  airingStatus: 'FINISHED',
+  nextEpisodeNumber: null,
+  nextEpisodeAt: null,
   createdAt: FETCHED_AT,
   ...overrides,
 });
@@ -171,6 +174,10 @@ class FakeSeriesRepository implements SeriesRepository {
 
   async update(): Promise<Series | null> {
     return null;
+  }
+
+  async updateAiring(): Promise<Series | null> {
+    throw new Error('FakeSeriesRepository.updateAiring is not used by the releases pipeline');
   }
 
   async delete(): Promise<boolean> {

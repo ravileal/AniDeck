@@ -39,7 +39,11 @@ interface SeriesDTO {
   synonyms: string[]; format: string; year: number | null; episodesTotal: number | null;
   season: number;
   rootFolder: string; monitored: boolean; autoDownload: boolean;
-  coverImage: string | null; createdAt: string;
+  coverImage: string | null;
+  airingStatus: string | null;       // AniList status verbatim: RELEASING | FINISHED | NOT_YET_RELEASED | CANCELLED | HIATUS
+  nextEpisodeNumber: number | null;  // first episode AniList reports as not yet aired
+  nextEpisodeAt: string | null;      // its ISO-8601 UTC airing time
+  createdAt: string;
 }
 
 interface SeriesRelationDTO {
@@ -162,6 +166,11 @@ interface TorrentFileDTO {
 
 `SeriesDTO.synonyms` is the display/scoring alias subset of AniList's list — romaji/english are
 separate fields, and translations/non-Latin titles are omitted; the database keeps the raw list.
+
+`SeriesDTO.airingStatus` (T10.1) is AniList's `status` verbatim, and `nextEpisode*` is the first
+episode AniList reports as not yet aired; all three are `null` until the series is added after T10.1
+and refreshed by the scan. They are derived facts: no request body accepts them and `PATCH` cannot
+change them.
 
 `EpisodeDTO` lists are complete by construction (T9.10) and cover exactly one season (T9.15):
 `GET /api/v1/series/:id` and `GET /api/v1/series/:id/episodes` return the union of the persisted

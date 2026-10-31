@@ -1,3 +1,4 @@
+import type { AiringState } from '../series/series.airing.js';
 import type {
   Episode,
   EpisodeFile,
@@ -35,6 +36,12 @@ export interface SeriesRepository {
   create(input: NewSeries): Promise<Series>;
   /** Patch semantics: omitted fields are untouched; returns `null` when the series is gone. */
   update(id: number, patch: SeriesUpdate): Promise<Series | null>;
+  /**
+   * Overwrites the three derived airing columns (task T10.1) and returns the refreshed row, or
+   * `null` when it is gone. Dedicated so the airing scan never has to widen `SeriesUpdate` — these
+   * facts are written by the tracker, not patched by the user.
+   */
+  updateAiring(id: number, airing: AiringState): Promise<Series | null>;
   /** Cascades episodes, files, releases and queue items (FKs are ON DELETE CASCADE). */
   delete(id: number): Promise<boolean>;
   count(): Promise<number>;

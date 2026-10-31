@@ -153,6 +153,15 @@ export interface SeriesDto {
   /** Queue the best release of every missing episode when the series is added (T9.18). */
   autoDownload: boolean;
   coverImage: string | null;
+  /**
+   * AniList `status` verbatim (task T10.1): `RELEASING`, `FINISHED`, `NOT_YET_RELEASED`,
+   * `CANCELLED`, `HIATUS`. `null` for a row created before the column existed.
+   */
+  airingStatus: string | null;
+  /** The first episode AniList reports as not yet aired; `null` when none is known. */
+  nextEpisodeNumber: number | null;
+  /** That episode's ISO-8601 UTC airing time; `null` whenever `nextEpisodeNumber` is. */
+  nextEpisodeAt: string | null;
   createdAt: string;
 }
 
