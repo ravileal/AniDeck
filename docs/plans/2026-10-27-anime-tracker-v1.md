@@ -401,3 +401,21 @@ end the turn with `STATUS: DONE|CONTINUE|BLOCKED <reason>`; never claim success 
    with Sonarr kept for non-anime? (default: yes, Sonarr stays for the rest)
 5. Sandbox stack lives in this repo (`infra/sandbox`) — accepted, or should it live in media-stack next to
    the E2E one?
+
+## 11. Post-v1 fixes (phase 9) — delivered
+
+Seven tasks, one branch each, merged on `main` with a cache-less gate and a live sandbox check.
+
+| Task | Branch | What it fixed | Evidence |
+|---|---|---|---|
+| T9.1 | `feat/releases-endpoint` | `GET /api/v1/series/:id/releases` did not exist (screen answered `Cannot GET …`): search → parse → score → persist → list, 502 when every indexer is down | live: 166 rows in 1.9 s for series 3 |
+| T9.2 | `feat/title-matching` | releases were never compared to the series titles: `normalizeTitle`, `compileTitlePattern` (literal / glob / `/regex/`), `titleMatchScore`, `filterTitleAliases`, tracker signals (seeders, trusted, category) | indexers suite 296 tests |
+| T9.3 | `feat/anilist-relations` | detail screen dumped 12 foreign-language synonyms and had no sequel/prequel: relations from AniList + alias-only synonyms in the DTO | live: `SnK · AoT`; `Sequência: … Season 2` |
+| T9.4 | `feat/web-ux-fixes` | cover not clickable, modal input 21 px outside the modal padding, library cards 26 px taller than their grid cell, no score column | measured at 390 px and 1280 px |
+| T9.5 | `fix/box-sizing` (`@ravileal/ui`) | every boxed primitive now declares `box-sizing: border-box`, so a consumer without a reset cannot get overflowing inputs or overlapping cards | `dist/styles.css` carries 11 declarations; 286 package tests |
+| T9.6 | `feat/episode-scoring` | the scorer ignored the requested season/episode, so movies and complete packs outranked the episode | `episode:match` +8, `episode:pack` −6, `season_mismatch` −10 |
+| T9.7 | `feat/release-upsert` | refreshing inserted a second row per feed item (565 rows for 233 distinct guids): upsert on `(series_id, guid)` | two refreshes leave 233 rows, no duplicate guid |
+
+Open item: `@ravileal/ui` 0.1.1 is built and committed but **not published** — `npm whoami` answers
+401 on this box, so `semantic-release` cannot run. The web app carries its own `border-box` reset, so
+the UI is correct today; the package release and the pinned-version bump stay pending.
