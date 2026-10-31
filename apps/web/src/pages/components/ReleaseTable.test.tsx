@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -191,5 +191,26 @@ describe('ReleaseTable', () => {
     expect(screen.getByText('Multi')).toBeTruthy();
     expect(screen.getByText('Em dúvida')).toBeTruthy();
     expect(screen.getByRole('table', { name: 'Lançamentos' })).toBeTruthy();
+  });
+
+  it('shows the scorer points in the Pontos column without re-sorting rows', () => {
+    renderTable([
+      release({ id: 42, score: 87 }),
+      release({
+        id: 43,
+        title: 'Yagate Kimi ni Naru - 01 [CAMRip]',
+        score: -10,
+        verdict: 'rejected',
+        rejectedReason: 'rejected_term:camrip',
+      }),
+    ]);
+
+    expect(screen.getByText('Pontos')).toBeTruthy();
+
+    const table = screen.getByRole('table', { name: 'Lançamentos' });
+    const rows = within(table).getAllByRole('row');
+    // Header first, then the API order: accepted 87 stays above the rejected -10.
+    expect(within(rows[1] as HTMLElement).getByText('87')).toBeTruthy();
+    expect(within(rows[2] as HTMLElement).getByText('-10')).toBeTruthy();
   });
 });

@@ -1,0 +1,80 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SeriesCard } from './SeriesCard';
+import type { SeriesDTO } from '../../api/types';
+
+/**
+ * T9.4 acceptance for the library card: the cover and the title are one link to the detail screen
+ * (so clicking the artwork navigates) and the monitor switch never sits inside that anchor.
+ */
+
+const series: SeriesDTO = {
+  id: 7,
+  anilistId: 104103,
+  malId: 114417,
+  titleRomaji: 'Yagate Kimi ni Naru',
+  titleEnglish: 'Bloom Into You',
+  titleNative: 'やがて君になる',
+  synonyms: [],
+  format: 'TV',
+  year: 2018,
+  episodesTotal: 13,
+  rootFolder: '/animes',
+  monitored: true,
+  coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/yagate.jpg',
+  createdAt: '2026-10-30T03:00:00.000Z',
+};
+
+const renderCard = (
+  overrides: Partial<SeriesDTO> = {},
+  onToggleMonitored: (series: SeriesDTO, monitored: boolean) => void = vi.fn(),
+): ReturnType<typeof render> =>
+  render(
+    <MemoryRouter>
+      <SeriesCard series={{ ...series, ...overrides }} onToggleMonitored={onToggleMonitored} />
+    </MemoryRouter>,
+  );
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('SeriesCard', () => {
+  it('links the cover and the title to /series/:id with a single focusable link', () => {
+    renderCard();
+
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+
+    const link = links[0] as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('/series/7');
+
+    const image = link.querySelector('img');
+    expect(image).not.toBeNull();
+    expect(image?.getAttribute('src')).toBe(series.coverImage);
+    expect(within(link).getByText('Yagate Kimi ni Naru')).toBeTruthy();
+  });
+
+  it('puts the initials fallback inside the same link when there is no cover', () => {
+    renderCard({ coverImage: null });
+
+    const link = screen.getByRole('link', { name: 'Yagate Kimi ni Naru' });
+    expect(link.querySelector('img')).toBeNull();
+    expect(within(link as HTMLElement).getByText('YK')).toBeTruthy();
+  });
+
+  it('keeps the monitor switch outside the anchor and still toggles it', () => {
+    const onToggleMonitored = vi.fn();
+    renderCard({}, onToggleMonitored);
+
+    const toggle = screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(toggle.closest('a')).toBeNull();
+
+    fireEvent.click(toggle);
+    // The card is presentational: the page owns the PATCH, the card only reports the intent.
+    expect(onToggleMonitored).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), false);
+    expect(toggle.closest('a')).toBeNull();
+  });
+});

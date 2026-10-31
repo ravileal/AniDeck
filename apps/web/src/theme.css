@@ -11,6 +11,18 @@
  * come later by overriding the six app tokens on `[data-theme]`.
  */
 
+/*
+ * The app owns its reset: every box (app markup and `@ravileal/ui` primitives) is sized from the
+ * border, so a `width: 100%` element never grows by its own padding and border. This is what keeps
+ * the modal input inside the modal and the library card inside its grid cell; the `ui-` classes
+ * themselves are never patched here.
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 :root {
   --bg: #0b1422;
   --surface: #101c2e;

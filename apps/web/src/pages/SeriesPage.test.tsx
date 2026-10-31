@@ -3,7 +3,13 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeriesPage } from './SeriesPage';
-import type { EpisodeDTO, ParsedReleaseDTO, ReleaseDTO, SeriesDetailDTO } from '../api/types';
+import type {
+  EpisodeDTO,
+  ParsedReleaseDTO,
+  ReleaseDTO,
+  SeriesDetailDTO,
+  SeriesRelationDTO,
+} from '../api/types';
 
 /**
  * T7.3 acceptance for the series screen: header (romaji + synonyms + meta + monitor + delete),
@@ -37,6 +43,7 @@ const series: SeriesDetailDTO = {
   coverImage: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   episodes,
+  relations: [],
 };
 
 const parsed: ParsedReleaseDTO = {
@@ -133,6 +140,28 @@ const standardHandler =
     throw new Error(`unexpected request: ${method} ${url}`);
   };
 
+/** Handler for a detail payload that differs only in its relations (T9.4). */
+const detailHandler =
+  (detail: SeriesDetailDTO) =>
+  (url: string, init?: RequestInit): Response => {
+    const method = methodOf(init);
+    if (url === '/api/v1/series/7' && method === 'GET') return jsonResponse({ body: detail });
+    if (url.startsWith('/api/v1/series/7/releases')) return jsonResponse({ body: [] });
+    throw new Error(`unexpected request: ${method} ${url}`);
+  };
+
+const relation = (overrides: Partial<SeriesRelationDTO>): SeriesRelationDTO => ({
+  relationType: 'SEQUEL',
+  anilistId: 2001,
+  titleRomaji: 'Bloom Into You 2',
+  titleEnglish: null,
+  format: 'TV',
+  year: 2019,
+  coverImage: null,
+  trackedSeriesId: null,
+  ...overrides,
+});
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -222,5 +251,76 @@ describe('SeriesPage', () => {
         String(input) === '/api/v1/series/7?deleteFiles=false' && methodOf(init) === 'DELETE',
     );
     expect(remove).toBeTruthy();
+  });
+
+  it('links a tracked sequel internally and an untracked prequel to AniList', async () => {
+    stubApi(
+      detailHandler({
+        ...series,
+        relations: [
+          relation({ anilistId: 2001, titleRomaji: 'Bloom Into You 2', trackedSeriesId: 9 }),
+          relation({
+            relationType: 'PREQUEL',
+            anilistId: 2002,
+            titleRomaji: 'Bloom Into You 0',
+            trackedSeriesId: null,
+          }),
+        ],
+      }),
+    );
+
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+
+    const sequel = screen.getByRole('link', { name: 'Bloom Into You 2' });
+    expect(sequel.getAttribute('href')).toBe('/series/9');
+    expect(sequel.getAttribute('target')).toBeNull();
+
+    const prequel = screen.getByRole('link', { name: 'Bloom Into You 0' });
+    expect(prequel.getAttribute('href')).toBe('https://anilist.co/anime/2002');
+    expect(prequel.getAttribute('target')).toBe('_blank');
+    expect(prequel.getAttribute('rel')).toBe('noreferrer');
+
+    expect(screen.getByText('Sequência:')).toBeTruthy();
+    expect(screen.getByText('Predecessora:')).toBeTruthy();
+  });
+
+  it('renders at most four relations with sequels before prequels', async () => {
+    stubApi(
+      detailHandler({
+        ...series,
+        relations: [
+          relation({ relationType: 'PREQUEL', anilistId: 3001, titleRomaji: 'Predecessora 1' }),
+          relation({ anilistId: 3002, titleRomaji: 'Sequência 1' }),
+          relation({ relationType: 'PREQUEL', anilistId: 3003, titleRomaji: 'Predecessora 2' }),
+          relation({ anilistId: 3004, titleRomaji: 'Sequência 2' }),
+          relation({ anilistId: 3005, titleRomaji: 'Sequência 3' }),
+        ],
+      }),
+    );
+
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+
+    const list = screen.getByRole('list', { name: 'Sequências e predecessoras' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(4);
+    expect(within(rows[0] as HTMLElement).getByText('Sequência:')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByRole('link').textContent).toBe('Sequência 1');
+    expect(within(rows[1] as HTMLElement).getByRole('link').textContent).toBe('Sequência 2');
+    expect(within(rows[2] as HTMLElement).getByRole('link').textContent).toBe('Sequência 3');
+    expect(within(rows[3] as HTMLElement).getByText('Predecessora:')).toBeTruthy();
+    expect(within(rows[3] as HTMLElement).getByRole('link').textContent).toBe('Predecessora 1');
+  });
+
+  it('renders no relations block when the list is empty', async () => {
+    stubApi(detailHandler({ ...series, relations: [] }));
+
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+
+    expect(screen.queryByRole('list', { name: 'Sequências e predecessoras' })).toBeNull();
+    expect(screen.queryByText('Sequência:')).toBeNull();
+    expect(screen.queryByText('Predecessora:')).toBeNull();
   });
 });

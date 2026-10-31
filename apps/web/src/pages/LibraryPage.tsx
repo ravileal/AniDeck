@@ -120,7 +120,7 @@ export function LibraryPage(): ReactElement {
       ) : series.length > 0 ? (
         <ul aria-label="Séries acompanhadas" style={gridStyle}>
           {series.map((item) => (
-            <li key={item.id}>
+            <li key={item.id} style={{ minWidth: 0 }}>
               <SeriesCard series={item} onToggleMonitored={handleToggleMonitored} />
             </li>
           ))}

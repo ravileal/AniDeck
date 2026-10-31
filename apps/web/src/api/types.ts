@@ -97,9 +97,23 @@ export interface EpisodeDTO {
   file?: EpisodeFileDTO | null;
 }
 
-/** `GET /api/v1/series/:id` — the series plus its episodes. */
+/** One AniList relation edge as the detail screen consumes it (api `SeriesRelationDto`). */
+export interface SeriesRelationDTO {
+  relationType: string;
+  anilistId: number;
+  titleRomaji: string;
+  titleEnglish: string | null;
+  format: string | null;
+  year: number | null;
+  coverImage: string | null;
+  /** Local series id when the related AniList entry is also tracked; `null` otherwise. */
+  trackedSeriesId: number | null;
+}
+
+/** `GET /api/v1/series/:id` — the series plus its episodes and AniList relations. */
 export interface SeriesDetailDTO extends SeriesDTO {
   episodes: EpisodeDTO[];
+  relations: SeriesRelationDTO[];
 }
 
 /** `ReleaseDTO.parsed` (T3.3 parser fields). */

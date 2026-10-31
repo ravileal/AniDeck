@@ -82,4 +82,11 @@ export const isGrabbable = (release: ReleaseDTO): boolean => release.verdict ===
 /** Display helpers for values the parser may not have found. */
 export const resolutionLabel = (release: ReleaseDTO): string => release.parsed.resolution ?? '—';
 
+/**
+ * Scorer points for the `Pontos` column. Shown verbatim so the user can see the ranking reason
+ * beside the verdict; the table never re-sorts by it because the API already ordered the rows.
+ */
+export const scoreLabel = (release: ReleaseDTO): string =>
+  Number.isFinite(release.score) ? String(release.score) : '—';
+
 export const groupLabel = (release: ReleaseDTO): string => release.parsed.group ?? '—';

@@ -19,7 +19,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
 import { fetchReleases } from '../api/releases';
 import { titleInitials, titleMetaLabel } from '../api/series';
-import type { EpisodeDTO, SeriesDetailDTO } from '../api/types';
+import type { EpisodeDTO, SeriesDetailDTO, SeriesRelationDTO } from '../api/types';
 import { useApi } from '../state/useApi';
 import { ReleaseTable } from './components/ReleaseTable';
 
@@ -136,6 +136,33 @@ const coverFallbackStyle = {
   fontSize: 24,
   fontWeight: 700,
 } as const;
+
+const RELATION_LABELS: Record<string, string> = {
+  SEQUEL: 'Sequência',
+  PREQUEL: 'Predecessora',
+};
+
+const relationListStyle = {
+  listStyle: 'none',
+  margin: 0,
+  padding: 0,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  color: 'var(--muted)',
+  fontSize: 13,
+} as const;
+
+/**
+ * Sequel rows first, then prequels, capped at four. Only the two relation types the detail screen
+ * can act on are rendered; AniList's other edges (side story, alternative, adaptation) would turn
+ * the header into a second synonym dump.
+ */
+export const orderedRelations = (relations: SeriesRelationDTO[]): SeriesRelationDTO[] =>
+  [
+    ...relations.filter((relation) => relation.relationType === 'SEQUEL'),
+    ...relations.filter((relation) => relation.relationType === 'PREQUEL'),
+  ].slice(0, 4);
 
 export function SeriesPage(): ReactElement {
   const toast = useToast();
@@ -320,6 +347,7 @@ export function SeriesPage(): ReactElement {
     label: `Episódio ${item.number}`,
   }));
   const synonyms = series.synonyms.filter((synonym) => synonym.trim() !== '');
+  const relations = orderedRelations(series.relations);
 
   return (
     <section className="series-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -346,6 +374,37 @@ export function SeriesPage(): ReactElement {
             <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
               {titleMetaLabel(series)}
             </p>
+            {relations.length > 0 ? (
+              <ul aria-label="Sequências e predecessoras" style={relationListStyle}>
+                {relations.map((relation) => {
+                  const label = RELATION_LABELS[relation.relationType] ?? relation.relationType;
+                  const title =
+                    relation.titleRomaji.trim() !== ''
+                      ? relation.titleRomaji
+                      : (relation.titleEnglish ?? `AniList ${relation.anilistId}`);
+
+                  return (
+                    <li key={`${relation.relationType}:${relation.anilistId}`}>
+                      <span>{label}: </span>
+                      {relation.trackedSeriesId !== null ? (
+                        <Link className="app-link" to={`/series/${relation.trackedSeriesId}`}>
+                          {title}
+                        </Link>
+                      ) : (
+                        <a
+                          className="app-link"
+                          href={`https://anilist.co/anime/${relation.anilistId}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {title}
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
             <div style={{ paddingTop: 4 }}>
               <Switch
                 size="sm"

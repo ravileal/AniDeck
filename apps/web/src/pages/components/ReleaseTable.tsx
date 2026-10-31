@@ -10,6 +10,7 @@ import {
   groupLabel,
   isGrabbable,
   resolutionLabel,
+  scoreLabel,
   subsLabel,
   verdictLabel,
   verdictTone,
@@ -164,10 +165,12 @@ export function ReleaseTable({ releases }: ReleaseTableProps): ReactElement {
     },
     {
       key: 'score',
-      header: 'Score',
+      header: 'Pontos',
       align: 'right',
       render: (release) => (
-        <span style={release.verdict === 'rejected' ? mutedStyle : undefined}>{release.score}</span>
+        <span style={release.verdict === 'rejected' ? mutedStyle : undefined}>
+          {scoreLabel(release)}
+        </span>
       ),
     },
     {
