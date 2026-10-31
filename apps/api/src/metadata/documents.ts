@@ -16,7 +16,21 @@ const MEDIA_FIELDS = `
     seasonYear
     episodes
     status
-    coverImage { large }`;
+    coverImage { large }
+    relations {
+      edges {
+        relationType
+        node {
+          id
+          idMal
+          title { romaji english }
+          format
+          seasonYear
+          status
+          coverImage { large }
+        }
+      }
+    }`;
 
 export const SEARCH_QUERY = `query SearchAnime($search: String!, $perPage: Int!) {
   Page(page: 1, perPage: $perPage) {

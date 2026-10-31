@@ -5,7 +5,7 @@
  * treated as absent (`null`) rather than stored, because the api's `SeriesDTO` distinguishes
  * "no english title" from "empty english title" and the UI would otherwise render a blank line.
  */
-import type { AnimeMetadata, AniListMediaNode } from './types.js';
+import type { AnimeMetadata, AnimeRelation, AniListMediaNode } from './types.js';
 
 /** Trimmed string, or `null` for missing/blank/non-string values. */
 export function textOrNull(value: unknown): string | null {
@@ -39,7 +39,61 @@ export function mapAnimeMetadata(node: AniListMediaNode): AnimeMetadata {
     episodesTotal: numberOrNull(node.episodes),
     status: textOrNull(node.status),
     coverImage: textOrNull(node.coverImage?.large),
+    relations: mapRelations(node.relations),
   };
+}
+
+/**
+ * `Media.relations` → `AnimeRelation[]`. Edges without a numeric node id, without a usable
+ * (romaji/english) title or without a relation type are dropped; duplicates of the same
+ * `relationType + anilistId` keep their first occurrence. Absent/non-object `relations` is `[]`,
+ * which is how the pre-T9.3 fixtures parse.
+ */
+export function mapRelations(value: unknown): AnimeRelation[] {
+  const edges = asRecord(value)?.edges;
+  if (!Array.isArray(edges)) return [];
+
+  const relations: AnimeRelation[] = [];
+  const seen = new Set<string>();
+  for (const edge of edges) {
+    const relation = mapRelation(edge);
+    if (relation === null) continue;
+    const key = `${relation.relationType}:${relation.anilistId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    relations.push(relation);
+  }
+  return relations;
+}
+
+function mapRelation(value: unknown): AnimeRelation | null {
+  const edge = asRecord(value);
+  const node = edge === null ? null : asRecord(edge.node);
+  if (edge === null || node === null) return null;
+
+  const relationType = textOrNull(edge.relationType);
+  const anilistId = numberOrNull(node.id);
+  const title = asRecord(node.title);
+  const romaji = textOrNull(title?.romaji) ?? textOrNull(title?.english);
+  if (relationType === null || anilistId === null || romaji === null) return null;
+
+  return {
+    relationType,
+    anilistId,
+    malId: numberOrNull(node.idMal),
+    titleRomaji: romaji,
+    titleEnglish: textOrNull(title?.english),
+    format: textOrNull(node.format),
+    year: numberOrNull(node.seasonYear),
+    status: textOrNull(node.status),
+    coverImage: textOrNull(asRecord(node.coverImage)?.large),
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /** Keeps order, drops blanks, non-strings and exact duplicates. */

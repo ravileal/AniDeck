@@ -39,8 +39,8 @@ export {
   AniListUnavailableError,
 } from './errors.js';
 export type { AniListErrorDetails, AniListErrorKind } from './errors.js';
-export { mapAnimeMetadata, numberOrNull, textOrNull } from './mapper.js';
+export { mapAnimeMetadata, mapRelations, numberOrNull, textOrNull } from './mapper.js';
 export { parseMediaResponse, parseSearchResponse, readGraphQLErrors } from './parse.js';
 export { DEFAULT_MIN_INTERVAL_MS, RequestQueue } from './rate-limit.js';
 export type { RequestQueueOptions } from './rate-limit.js';
-export type { AnimeMetadata, AniListMediaNode } from './types.js';
+export type { AnimeMetadata, AnimeRelation, AniListMediaNode } from './types.js';

@@ -22,6 +22,7 @@ import type {
   SeriesDto,
   SeriesWithEpisodesDto,
   EpisodeDto,
+  SeriesRelationDto,
   UpdateSeriesDto,
 } from './series.dto.js';
 import type {
@@ -30,7 +31,7 @@ import type {
   SeriesRemovedPayload,
 } from './series.events.js';
 import { fileRemovedKey, mediaAddedKey, seriesRemovedKey } from './series.events.js';
-import { toEpisodeDto, toSeriesDto } from './series.mapper.js';
+import { toEpisodeDto, toSeriesDto, toSeriesRelationDto } from './series.mapper.js';
 import { ANILIST_CLIENT } from './series.providers.js';
 import type { AniListPort } from './series.providers.js';
 
@@ -141,7 +142,12 @@ export class SeriesService {
   async get(id: number): Promise<SeriesWithEpisodesDto> {
     const series = await this.findSeriesOrThrow(id);
     const episodes = await this.episodeRepo.listBySeries(id);
-    return { ...toSeriesDto(series), episodes: episodes.map(toEpisodeDto) };
+    const relations = await this.resolveRelations(series);
+    return {
+      ...toSeriesDto(series),
+      episodes: episodes.map(toEpisodeDto),
+      relations,
+    };
   }
 
   async update(id: number, patch: UpdateSeriesDto): Promise<SeriesDto> {
@@ -233,6 +239,29 @@ export class SeriesService {
         deleted_files: deleteFiles,
       },
       seriesRemovedKey(series.id),
+    );
+  }
+
+  /**
+   * Relations for the detail screen (task T9.3). Metadata is best-effort: a missing/outage call
+   * yields `[]` so the series payload (and its episodes) still answers 200. The library is small,
+   * so `list()` is a cheap way to mark the related entries the user already tracks.
+   */
+  private async resolveRelations(series: Series): Promise<SeriesRelationDto[]> {
+    let media: AnimeMetadata | null;
+    try {
+      media = await this.aniList.getById(series.anilistId);
+    } catch (error) {
+      this.logger.warn(
+        `could not load AniList relations for series ${series.id}: ${describe(error)}`,
+      );
+      return [];
+    }
+    if (media === null) return [];
+
+    const tracked = new Map((await this.seriesRepo.list()).map((row) => [row.anilistId, row.id]));
+    return media.relations.map((relation) =>
+      toSeriesRelationDto(relation, tracked.get(relation.anilistId) ?? null),
     );
   }
 

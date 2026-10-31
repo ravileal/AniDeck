@@ -34,6 +34,9 @@ import { missingWebDist } from '../helpers.js';
 /** Yagate Kimi ni Naru, from the recorded by-id capture (`media-101573.json`). */
 export const YAGATE: AnimeMetadata = requireMedia('media-101573.json');
 
+/** The same entry plus a derived `relations` block (`media-relations.json`, task T9.3). */
+export const YAGATE_RELATIONS: AnimeMetadata = requireMedia('media-relations.json');
+
 /** Synthetic all-nulls capture (`media-missing-fields.json`, id 990001). */
 export const MISSING_FIELDS: AnimeMetadata = requireMedia('media-missing-fields.json');
 
@@ -53,6 +56,8 @@ function requireMedia(file: string): AnimeMetadata {
 export class AniListStub implements AniListPort {
   readonly byIdCalls: number[] = [];
   readonly searchCalls: { query: string; limit: number }[] = [];
+  /** Ids whose `getById` throws, simulating an AniList outage after the initial add. */
+  readonly failingIds = new Set<number>();
   private readonly media = new Map<number, AnimeMetadata>();
 
   constructor(entries: AnimeMetadata[] = [YAGATE, MISSING_FIELDS]) {
@@ -61,6 +66,7 @@ export class AniListStub implements AniListPort {
 
   async getById(id: number): Promise<AnimeMetadata | null> {
     this.byIdCalls.push(id);
+    if (this.failingIds.has(id)) throw new Error(`AniList unavailable for ${id}`);
     return this.media.get(id) ?? null;
   }
 

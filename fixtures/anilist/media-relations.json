@@ -1,0 +1,57 @@
+{
+  "data": {
+    "Media": {
+      "id": 101573,
+      "idMal": 37786,
+      "title": {
+        "romaji": "Yagate Kimi ni Naru",
+        "english": "Bloom Into You",
+        "native": "やがて君になる"
+      },
+      "synonyms": ["YagaKimi", "สุดท้ายก็คือเธอ"],
+      "format": "TV",
+      "seasonYear": 2018,
+      "episodes": 13,
+      "status": "FINISHED",
+      "coverImage": {
+        "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx101573-Gql3Q3UX1jcu.jpg"
+      },
+      "relations": {
+        "edges": [
+          {
+            "relationType": "SEQUEL",
+            "node": {
+              "id": 101574,
+              "idMal": null,
+              "title": {
+                "romaji": "Yagate Kimi ni Naru: Saeki Sayaka ni Tsuite",
+                "english": null
+              },
+              "format": "MOVIE",
+              "seasonYear": 2024,
+              "status": "FINISHED",
+              "coverImage": { "large": null }
+            }
+          },
+          {
+            "relationType": "PREQUEL",
+            "node": {
+              "id": 101572,
+              "idMal": 39838,
+              "title": {
+                "romaji": "Yagate Kimi ni Naru: Prologue",
+                "english": "Bloom Into You: Prologue"
+              },
+              "format": "OVA",
+              "seasonYear": 2018,
+              "status": "FINISHED",
+              "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx101572-example.jpg"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

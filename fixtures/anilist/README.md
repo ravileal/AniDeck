@@ -31,3 +31,4 @@ mistake them for recorded traffic:
 | `media-not-found.json` | `media-101573.json` with `data.Media` set to `null` | AniList's "unknown id" answer, which must map to `null` |
 | `graphql-error.json` | a real AniList 400 body pattern (`errors[].message`/`status`/`locations`) | proves GraphQL validation errors surface as `AniListRequestError` |
 | `media-missing-fields.json` | `media-101573.json` with every optional leaf nulled and `id` changed | proves the mapper keeps `null`s instead of inventing values; the `id` is synthetic (`990001`) so it cannot collide with a real series |
+| `media-relations.json` | `media-101573.json` plus a hand-written `relations` block (one `SEQUEL`, one `PREQUEL`) | the recorded captures predate the T9.3 relations field; this is the only response that proves the edge mapper (the sequel id is synthetic, the prequel id is not verified against AniList) |

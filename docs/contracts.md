@@ -39,6 +39,13 @@ interface SeriesDTO {
   rootFolder: string; monitored: boolean; coverImage: string | null; createdAt: string;
 }
 
+interface SeriesRelationDTO {
+  relationType: string; anilistId: number;
+  titleRomaji: string; titleEnglish: string | null;
+  format: string | null; year: number | null;
+  coverImage: string | null; trackedSeriesId: number | null;
+}
+
 interface EpisodeDTO {
   id: number; seriesId: number; season: number; number: number;
   title: string | null; airDate: string | null; monitored: boolean; hasFile: boolean;
@@ -71,6 +78,9 @@ interface QueueItemDTO {
 
 ## Endpoints
 
+`SeriesDTO.synonyms` is the display/scoring alias subset of AniList's list — romaji/english are
+separate fields, and translations/non-Latin titles are omitted; the database keeps the raw list.
+
 | Method | Path | Body / query | Success | Notes |
 |---|---|---|---|---|
 | GET | `/health` | – | 200 `{status:'ok',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; hub/db failures are reported, not fatal |
@@ -78,7 +88,7 @@ interface QueueItemDTO {
 | GET | `/api/v1/metadata/search?q=` | – | 200 `AnimeMetadata[]` | AniList passthrough, cached |
 | GET | `/api/v1/series` | `?monitored=` | 200 `SeriesDTO[]` | |
 | POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, rootFolder?:string}` | 201 `SeriesDTO` | fetches AniList, materialises `episodes`, publishes `media.added`; 409 `{error:'already_tracked'}` when `anilist_id` exists |
-| GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[]}` | 404 `{error:'not_found'}` |
+| GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[], relations: SeriesRelationDTO[]}` | 404 `{error:'not_found'}`; `relations` is `[]` when AniList is unavailable |
 | PATCH | `/api/v1/series/:id` | `{monitored?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | |

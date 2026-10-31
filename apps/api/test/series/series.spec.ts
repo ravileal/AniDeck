@@ -43,7 +43,7 @@ describe('POST /api/v1/series', () => {
       titleRomaji: 'Yagate Kimi ni Naru',
       titleEnglish: 'Bloom Into You',
       titleNative: 'やがて君になる',
-      synonyms: ['YagaKimi', 'สุดท้ายก็คือเธอ'],
+      synonyms: ['YagaKimi'],
       format: 'TV',
       year: 2018,
       episodesTotal: 13,

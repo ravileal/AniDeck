@@ -76,7 +76,21 @@ export interface SeriesDto {
   createdAt: string;
 }
 
+/** One AniList relation edge as the detail screen consumes it (task T9.3). */
+export interface SeriesRelationDto {
+  relationType: string;
+  anilistId: number;
+  titleRomaji: string;
+  titleEnglish: string | null;
+  format: string | null;
+  year: number | null;
+  coverImage: string | null;
+  /** Local series id when the related AniList entry is also tracked; `null` otherwise. */
+  trackedSeriesId: number | null;
+}
+
 /** `GET /api/v1/series/:id` response: the DTO plus the materialised episode list. */
 export interface SeriesWithEpisodesDto extends SeriesDto {
   episodes: EpisodeDto[];
+  relations: SeriesRelationDto[];
 }
