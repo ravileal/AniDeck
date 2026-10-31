@@ -496,6 +496,85 @@ grep -qF "$ROMAJI" "$TMP_DIR/series-web.json" ||
 	fail web "the library page payload does not contain the series row \"$ROMAJI\""
 ok "web (GET / 200 with the app shell, /library 200, library payload contains \"$ROMAJI\")"
 
+# --- 10. scheduled airing scan -------------------------------------------------------
+# The clock lives in the hub: the `airing-scan` activity publishes `airing.scan` on an interval
+# and the api consumes it as an ordinary webhook subscriber. Running the activity by hand proves
+# both halves of the wiring without waiting 30 minutes.
+curl -fsS --max-time 5 "$HUB_URL/activities" >"$TMP_DIR/activities.json" 2>/dev/null ||
+	fail airing "/activities did not answer (hub without the activities route?)"
+python3 - "$TMP_DIR/activities.json" <<'PY' || fail airing "airing activity missing from the topology"
+import json, sys
+payload = json.load(open(sys.argv[1]))
+activities = payload.get("activities") if isinstance(payload, dict) else payload
+matches = [a for a in (activities or []) if a.get("slug") == "airing-scan"]
+if len(matches) != 1:
+    print(f"expected exactly one airing-scan activity, found {len(matches)}", file=sys.stderr)
+    sys.exit(1)
+activity = matches[0]
+schedule = activity.get("schedule") or {}
+if schedule.get("kind") != "interval" or schedule.get("interval_minutes") != 30:
+    print(f"airing-scan schedule is {schedule}, expected interval 30", file=sys.stderr)
+    sys.exit(1)
+if activity.get("action") != "publish_event" or activity.get("topic") != "airing.scan":
+    print(f"airing-scan publishes {activity.get('action')} to {activity.get('topic')}", file=sys.stderr)
+    sys.exit(1)
+PY
+
+run_code=$(curl -sS -o "$TMP_DIR/airing-run.json" -w '%{http_code}' \
+	-X POST "$HUB_URL/activities/airing-scan/run")
+[ "$run_code" = 202 ] ||
+	fail airing "POST /activities/airing-scan/run answered $run_code (expected 202): $(head -c 300 "$TMP_DIR/airing-run.json")"
+AIRING_EVENT_ID=$(json_get event_id <"$TMP_DIR/airing-run.json")
+[[ "$AIRING_EVENT_ID" =~ ^[0-9]+$ ]] || fail airing "the run recorded no event id"
+
+# Delivery states are the hub's own: pending/delivering/temporary_failure are in flight,
+# delivered is the success terminal and permanent_failure the failure one.
+deadline=$((SECONDS + 30))
+airing_state=
+airing_delivery=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	curl -fsS "$HUB_URL/deliveries?topic=airing.scan&limite=20" >"$TMP_DIR/airing-deliveries.json" 2>/dev/null || true
+	airing_delivery=$(python3 - "$TMP_DIR/airing-deliveries.json" "$AIRING_EVENT_ID" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1]))
+except Exception:
+    rows = []
+for row in rows:
+    if row.get("event_id") != int(sys.argv[2]) or row.get("subscriber") != "anime-tracker-airing":
+        continue
+    print(f"{row.get('id')}|{row.get('status')}|{row.get('attempts')}|{row.get('output') or ''}|{row.get('last_error') or ''}")
+    break
+PY
+)
+	case "$airing_delivery" in
+	'') ;;
+	*'|pending|'* | *'|delivering|'* | *'|temporary_failure|'*) ;;
+	*'|delivered|'*)
+		airing_state=delivered
+		break
+		;;
+	*)
+		IFS='|' read -r airing_last_id airing_last_state _ _ airing_last_error <<<"$airing_delivery"
+		fail airing "the airing.scan delivery $airing_last_id ended $airing_last_state (event $AIRING_EVENT_ID): ${airing_last_error:-no error recorded}"
+		;;
+	esac
+	sleep 1
+done
+if [ "$airing_state" != delivered ]; then
+	IFS='|' read -r airing_last_id airing_last_state airing_last_attempts _ airing_last_error <<<"${airing_delivery:-|unknown||}"
+	fail airing "the airing.scan delivery ${airing_last_id:-?} for event $AIRING_EVENT_ID is still '${airing_last_state:-unknown}' after ${airing_last_attempts:-0} attempt(s) and 30s: ${airing_last_error:-no error recorded}"
+fi
+
+IFS='|' read -r AIRING_DELIVERY_ID _ AIRING_ATTEMPTS AIRING_OUTPUT AIRING_ERROR <<<"$airing_delivery"
+# A webhook delivery keeps no response body in /deliveries (`output` is command-only in
+# 1.4.0); the api's answer is recorded as the attempt's HTTP status, so that is what the
+# evidence line quotes.
+AIRING_HTTP=$(sqlite3 "file:$HUB_DB?mode=ro" \
+	"SELECT coalesce(status_http, 0) FROM attempts WHERE delivery_id = $AIRING_DELIVERY_ID ORDER BY attempt_number DESC LIMIT 1;" 2>/dev/null || true)
+AIRING_FRAGMENT=${AIRING_OUTPUT:-http ${AIRING_HTTP:-0}}
+ok "airing (activity airing-scan every 30 min, run event $AIRING_EVENT_ID 202, delivery $AIRING_DELIVERY_ID anime-tracker-airing delivered in $AIRING_ATTEMPTS attempt(s), api $AIRING_FRAGMENT)"
+
 # --- cleanup ------------------------------------------------------------------------
 if [ "$MODE" = clean ]; then
 	docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 -t "$INFO_HASH" -r >/dev/null 2>&1 || true

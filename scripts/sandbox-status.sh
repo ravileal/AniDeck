@@ -59,6 +59,54 @@ for topic in topics:
 PY
 
 echo
+echo "== hub activities =="
+# A hub without the activities route (pre-1.4.0) must not fail the whole status: the body is
+# empty and the block reports `activities: 0`.
+activities_json=$(curl -fsS --max-time 5 "$HUB_URL/activities" 2>/dev/null || true)
+python3 - "$activities_json" <<'PY'
+import json
+import sys
+
+raw = sys.argv[1] if len(sys.argv) > 1 else ""
+try:
+    payload = json.loads(raw) if raw.strip() else {}
+except ValueError:
+    payload = {}
+
+if isinstance(payload, dict):
+    activities = payload.get("activities") or []
+elif isinstance(payload, list):
+    activities = payload
+else:
+    activities = []
+
+
+def every(schedule):
+    kind = (schedule or {}).get("kind") or "?"
+    if kind == "interval":
+        return f"every {schedule.get('interval_minutes')} min"
+    if kind == "once":
+        return f"once at {schedule.get('once_at')}"
+    if kind == "daily":
+        return f"daily at {schedule.get('at_time')}"
+    if kind == "weekly":
+        return f"weekly on {schedule.get('weekday')} at {schedule.get('at_time')}"
+    if kind == "monthly":
+        return f"monthly on day {schedule.get('day_of_month')} at {schedule.get('at_time')}"
+    return kind
+
+
+print(f"activities: {len(activities)}")
+for activity in activities:
+    status = activity.get("status") or "active"
+    next_run = activity.get("next_run_at") or "-"
+    print(
+        f"  - {activity.get('slug')}: {activity.get('name')}, "
+        f"{every(activity.get('schedule'))}, next run {next_run}, {status}"
+    )
+PY
+
+echo
 echo "== hub db =="
 db="$SANDBOX_DIR/data/hub/event-hub.db"
 if [ -f "$db" ]; then
