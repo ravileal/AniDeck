@@ -22,6 +22,7 @@ const yagateSeries: SeriesDTO = {
   format: 'TV',
   year: 2018,
   episodesTotal: 13,
+  season: 1,
   rootFolder: '/animes',
   monitored: true,
   coverImage: null,

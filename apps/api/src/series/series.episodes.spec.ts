@@ -3,12 +3,12 @@ import type { Episode, ParsedReleaseData, Release } from '../db/types.js';
 import { buildEpisodeList } from './series.episodes.js';
 
 /**
- * T9.10 — the episode list of a series is complete by construction.
+ * T9.10 + T9.15 — the episode list of a tracked item is one complete season.
  *
- * The builder is pure, so every rule of the spec (union, expected numbers, synthetic rows, season
- * isolation, ordering, defensive `parsed`) is asserted here without HTTP or a database. The route
- * acceptance (both readers agree, coverage lists a synthetic episode, coverage never searches) lives
- * in `test/series/episodes.spec.ts`, against the real `AppModule`.
+ * The builder is pure, so every rule of the spec (single-season rows, foreign-season releases
+ * ignored, expected numbers, synthetic rows, ordering, defensive `parsed`) is asserted here without
+ * HTTP or a database. The route acceptance (both readers agree, another season answers empty,
+ * coverage scope) lives in `test/series/episodes.spec.ts`, against the real `AppModule`.
  */
 
 const SERIES_ID = 3;
@@ -68,14 +68,14 @@ const releaseRow = (overrides: Partial<Release> = {}): Release => ({
 const namedRelease = (episodes: number[], season: number | null = 1): Release =>
   releaseRow({ parsed: parsedShape({ season, episodes }) });
 
-const context = { seriesId: SERIES_ID, monitored: true };
+const context = { seriesId: SERIES_ID, monitored: true, season: 1 };
 
 const persistedRows = (count: number, season = 1): Episode[] =>
   Array.from({ length: count }, (_unused, index) =>
     episodeRow({ id: 100 + index, season, number: index + 1 }),
   );
 
-describe('buildEpisodeList — union of persisted rows and expected numbers', () => {
+describe('buildEpisodeList — one complete season', () => {
   it('creates one synthetic row for a null episode total with a release for E1', () => {
     const list = buildEpisodeList([], [namedRelease([1])], null, context);
 
@@ -95,15 +95,14 @@ describe('buildEpisodeList — union of persisted rows and expected numbers', ()
     ]);
   });
 
-  it('extends a 13-episode series to 14 when a release names E14', () => {
+  it('keeps a 13-episode series at 13 when a same-season release names E14', () => {
     const list = buildEpisodeList(persistedRows(13), [namedRelease([14])], 13, context);
 
-    expect(list).toHaveLength(14);
+    expect(list).toHaveLength(13);
     expect(list.map((episode) => episode.number)).toEqual(
-      Array.from({ length: 14 }, (_unused, index) => index + 1),
+      Array.from({ length: 13 }, (_unused, index) => index + 1),
     );
-    expect(list[13]).toMatchObject({ id: null, season: 1, number: 14, synthetic: true });
-    expect(list.slice(0, 13).every((episode) => episode.synthetic === false)).toBe(true);
+    expect(list.every((episode) => episode.synthetic === false)).toBe(true);
   });
 
   it('keeps the persisted title, airDate, monitored and hasFile on a real row', () => {
@@ -143,74 +142,119 @@ describe('buildEpisodeList — union of persisted rows and expected numbers', ()
   });
 
   it('gives synthetic rows the series monitor flag, not a hardcoded true', () => {
-    const list = buildEpisodeList([], [], null, { seriesId: SERIES_ID, monitored: true });
+    expect(buildEpisodeList([], [], null, { ...context, monitored: true })).toEqual([]);
 
-    expect(list).toEqual([]);
-    const withTotal = buildEpisodeList([], [], 2, { seriesId: SERIES_ID, monitored: false });
+    const withTotal = buildEpisodeList([], [], 2, { ...context, monitored: false });
     expect(withTotal.map((episode) => episode.monitored)).toEqual([false, false]);
   });
 
-  it('keeps seasons isolated: a season-2 release never inflates season 1', () => {
+  it('ignores a persisted row of another season', () => {
     const list = buildEpisodeList(
-      [episodeRow({ number: 1 })],
-      [namedRelease([5], 2), namedRelease([2], 1)],
+      [episodeRow({ id: 200, season: 2, number: 5 }), episodeRow({ number: 1 })],
+      [],
       null,
       context,
     );
 
-    expect(list.map((episode) => `${episode.season}:${episode.number}`)).toEqual([
-      '1:1',
-      '1:2',
-      '2:5',
-    ]);
-    expect(
-      list.filter((episode) => episode.season === 2).map((episode) => episode.synthetic),
-    ).toEqual([true]);
+    expect(list.map((episode) => `${episode.season}:${episode.number}`)).toEqual(['1:1']);
   });
 
-  it('does not inflate season 2 with episodesTotal, only with that season rows or releases', () => {
+  it('ignores a release of another season entirely: no number, no expected episode', () => {
     const list = buildEpisodeList(
-      [episodeRow({ id: 200, season: 2, number: 1 })],
-      [namedRelease([7], 1)],
-      13,
-      context,
-    );
-
-    expect(list.filter((episode) => episode.season === 2).map((episode) => episode.number)).toEqual(
-      [1],
-    );
-    expect(list.filter((episode) => episode.season === 1).map((episode) => episode.number)).toEqual(
-      Array.from({ length: 13 }, (_unused, index) => index + 1),
-    );
-    expect(list.find((episode) => episode.season === 2 && episode.number === 7)).toBeUndefined();
-  });
-
-  it('treats a release with no parsed season as season 1', () => {
-    const list = buildEpisodeList([], [namedRelease([3], null)], null, context);
-
-    expect(list).toHaveLength(3);
-    expect(list.every((episode) => episode.season === 1 && episode.synthetic)).toBe(true);
-  });
-
-  it('orders by season ascending and then by number ascending', () => {
-    const list = buildEpisodeList(
-      [
-        episodeRow({ id: 201, season: 2, number: 2 }),
-        episodeRow({ id: 101, season: 1, number: 2 }),
-        episodeRow({ id: 200, season: 2, number: 1 }),
-      ],
-      [namedRelease([1], 1), namedRelease([3], 2)],
+      [episodeRow({ number: 2 })],
+      [namedRelease([5], 2), namedRelease([1], 1)],
       2,
       context,
     );
 
-    expect(list.map((episode) => `${episode.season}:${episode.number}`)).toEqual([
+    expect(list.map((episode) => `${episode.season}:${episode.number}`)).toEqual(['1:1', '1:2']);
+  });
+
+  it('applies episodesTotal to the series season, even when the series is season 2', () => {
+    const list = buildEpisodeList(
+      [episodeRow({ id: 200, season: 2, number: 1 })],
+      [namedRelease([7], 2), namedRelease([12], 1)],
+      12,
+      { ...context, season: 2 },
+    );
+
+    expect(list.map((episode) => `${episode.season}:${episode.number}`)).toEqual(
+      Array.from({ length: 12 }, (_unused, index) => `2:${index + 1}`),
+    );
+    expect(list.map((episode) => episode.synthetic)).toEqual([
+      false,
+      ...Array.from({ length: 11 }, () => true),
+    ]);
+  });
+
+  it('treats a release with no parsed season as the series season', () => {
+    const seasonOne = buildEpisodeList([], [namedRelease([3], null)], null, context);
+    expect(seasonOne.map((episode) => `${episode.season}:${episode.number}`)).toEqual([
       '1:1',
       '1:2',
+      '1:3',
+    ]);
+
+    const seasonTwo = buildEpisodeList([], [namedRelease([3], null)], null, {
+      ...context,
+      season: 2,
+    });
+    expect(seasonTwo.map((episode) => `${episode.season}:${episode.number}`)).toEqual([
       '2:1',
       '2:2',
       '2:3',
     ]);
+  });
+
+  it('orders by number ascending regardless of input order', () => {
+    const list = buildEpisodeList(
+      [episodeRow({ id: 102, number: 3 }), episodeRow({ id: 100, number: 1 })],
+      [namedRelease([2])],
+      3,
+      context,
+    );
+
+    expect(list.map((episode) => episode.number)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('buildEpisodeList — the AniList total bounds the season', () => {
+  it('does not extend 25 with a season-less release naming E84', () => {
+    const list = buildEpisodeList([], [namedRelease([84], null)], 25, context);
+
+    expect(list).toHaveLength(25);
+    expect(list.at(-1)).toMatchObject({ number: 25, season: 1, synthetic: true });
+  });
+
+  it('yields 25 rows for a release mislabelled season 1 that names 1..87', () => {
+    const oneToEightySeven = Array.from({ length: 87 }, (_unused, index) => index + 1);
+    const list = buildEpisodeList([], [namedRelease(oneToEightySeven, 1)], 25, context);
+
+    expect(list).toHaveLength(25);
+    expect(list.map((episode) => episode.number)).toEqual(
+      Array.from({ length: 25 }, (_unused, index) => index + 1),
+    );
+  });
+
+  it('does not extend 25 with a same-season release naming E30', () => {
+    const list = buildEpisodeList([], [namedRelease([30], 1)], 25, context);
+
+    expect(list).toHaveLength(25);
+    expect(list.some((episode) => episode.number === 30)).toBe(false);
+  });
+
+  it('always lists a persisted row, even above the AniList total', () => {
+    const list = buildEpisodeList([episodeRow({ id: 130, number: 30 })], [], 25, context);
+
+    expect(list).toHaveLength(26);
+    expect(list.at(-1)).toMatchObject({ id: 130, number: 30, synthetic: false });
+  });
+
+  it('still extends to 84 when the AniList total is unknown', () => {
+    const list = buildEpisodeList([], [namedRelease([84], null)], null, context);
+
+    expect(list).toHaveLength(84);
+    expect(list.at(-1)).toMatchObject({ number: 84, synthetic: true });
   });
 });
 

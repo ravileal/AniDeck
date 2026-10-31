@@ -140,7 +140,7 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
     expect(episodes.headers['x-total-count']).toBe('1');
   });
 
-  it('extends the 13-episode series to E14 when a release names it', async () => {
+  it('keeps the 13-episode series at 13 when a release names E14', async () => {
     const app = await boot();
     await seedRelease(app, 1, [14]);
 
@@ -149,20 +149,11 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
       .get('/api/v1/series/1/episodes')
       .expect(200);
 
-    expect(detail.body.episodes).toHaveLength(14);
-    expect(episodes.body).toHaveLength(14);
-    expect(episodes.body[13]).toEqual({
-      id: null,
-      seriesId: 1,
-      season: 1,
-      number: 14,
-      title: null,
-      airDate: null,
-      monitored: true,
-      hasFile: false,
-      file: null,
-      synthetic: true,
-    });
+    expect(detail.body.episodes).toHaveLength(13);
+    expect(episodes.body).toHaveLength(13);
+    expect((episodes.body as { number: number }[]).map((episode) => episode.number)).toEqual(
+      Array.from({ length: 13 }, (_unused, index) => index + 1),
+    );
   });
 
   it('keeps the 404 for an unknown series on both routes', async () => {
@@ -200,7 +191,7 @@ describe('GET /api/v1/series/:id/releases/coverage — same complete list (T9.10
     expect(searchSpy).not.toHaveBeenCalled();
   });
 
-  it('reports E14 as a synthetic row with coverage for the 13-episode series', async () => {
+  it('drops an E14 release above the 13-episode total from coverage', async () => {
     const app = await boot();
     await seedRelease(app, 1, [14]);
 
@@ -208,15 +199,10 @@ describe('GET /api/v1/series/:id/releases/coverage — same complete list (T9.10
       .get('/api/v1/series/1/releases/coverage?season=1')
       .expect(200);
 
-    expect(response.body.episodes).toHaveLength(14);
-    expect(response.body.episodes[13]).toEqual({
-      episode: 14,
-      releaseCount: 1,
-      acceptedCount: 1,
-      bestScore: 68,
-      hasFile: false,
-    });
-    expect(response.body.episodes[0]).toMatchObject({ episode: 1, releaseCount: 0 });
+    expect(response.body.episodes).toHaveLength(13);
+    expect(
+      (response.body.episodes as { episode: number }[]).some((episode) => episode.episode === 14),
+    ).toBe(false);
   });
 
   it('keeps the 404 for an unknown series', async () => {

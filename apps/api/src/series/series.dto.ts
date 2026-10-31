@@ -76,6 +76,8 @@ export interface SeriesDto {
   format: string;
   year: number | null;
   episodesTotal: number | null;
+  /** The one season this tracked item is (T9.15), resolved from AniList's prequel chain. */
+  season: number;
   rootFolder: string;
   monitored: boolean;
   coverImage: string | null;

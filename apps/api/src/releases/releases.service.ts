@@ -61,20 +61,41 @@ export const keepForEpisode = (
 };
 
 /**
- * Score one feed row with the season/episode the request asked for (T9.6). The pre-filter drops the
- * obvious mismatch before scoring; this context is the durable rule for what the scorer persists and
- * for rows that are already in the database.
+ * A release belongs to another season when it names a positive integer season different from the
+ * context. A missing/garbage season (movies, season-less batches) is untouched by this rule (T9.15).
+ */
+export const isForeignSeason = (
+  releaseSeason: number | null,
+  contextSeason: number | undefined,
+): boolean =>
+  contextSeason !== undefined &&
+  releaseSeason !== null &&
+  Number.isInteger(releaseSeason) &&
+  releaseSeason > 0 &&
+  releaseSeason !== contextSeason;
+
+/**
+ * Score one feed row with the season/episode the request asked for (T9.6). A release of another
+ * season is rejected outright (T9.15) instead of just losing the `season_mismatch` points: the
+ * series owns one season, so a different cour is never a candidate for it.
  */
 export const scoreWithContext = (
   parsed: ParsedRelease,
   raw: RawRelease,
   profile: SeriesScoreProfile,
   options: Pick<ListReleasesOptions, 'season' | 'episode'>,
-): ScoredRelease =>
-  scoreRelease(parsed, raw, profile, {
+): ScoredRelease => {
+  const scored = scoreRelease(parsed, raw, profile, {
     season: options.season,
     episode: options.episode,
   });
+
+  if (isForeignSeason(parsed.season, options.season)) {
+    return { ...scored, verdict: 'rejected', rejectedReason: 'season_mismatch' };
+  }
+
+  return scored;
+};
 
 /** One series' scoring preferences plus the derived title aliases. */
 export const scoringProfile = (
@@ -136,7 +157,14 @@ export class ReleasesService {
       series.synonyms,
     ).slice(0, MAX_SEARCH_ALIASES);
 
-    if (options.refresh) await this.refresh(series, aliases, options);
+    // One tracked item is one season (T9.15): the series' season is the default search context, an
+    // explicit query value still wins for previews/inspection.
+    const context: ListReleasesOptions = {
+      ...options,
+      season: options.season ?? series.seasonIndex,
+    };
+
+    if (context.refresh) await this.refresh(series, aliases, context);
 
     // Rows persisted by an earlier episode stay in the database; the filter runs again on read.
     const releases = await this.releaseRepo.listBySeries(seriesId);
@@ -152,11 +180,15 @@ export class ReleasesService {
    * episode list the detail screen shows (T9.10) and folds both through `summariseCoverage`, so a
    * synthetic episode is reported with the very releases that put it on the list. `404` mirrors the
    * list route.
+   *
+   * The series' season is the default and the only one the api knows (T9.15): an explicit `season`
+   * of another cour answers an empty episode list instead of inventing a franchise.
    */
   async coverage(seriesId: number, season?: number): Promise<CoverageDto> {
     const series = await this.seriesRepo.findById(seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
+    const requested = season ?? series.seasonIndex;
     const [rows, releases] = await Promise.all([
       this.episodeRepo.listBySeries(seriesId),
       this.releaseRepo.listBySeries(seriesId),
@@ -164,9 +196,10 @@ export class ReleasesService {
     const episodes = buildEpisodeList(rows, releases, series.episodesTotal, {
       seriesId,
       monitored: series.monitored,
+      season: series.seasonIndex,
     });
 
-    return summariseCoverage(episodes, releases, season, seriesId);
+    return summariseCoverage(episodes, releases, requested, seriesId);
   }
 
   private async refresh(

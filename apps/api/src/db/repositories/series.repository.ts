@@ -55,6 +55,7 @@ export class KnexSeriesRepository implements SeriesRepository {
       root_folder: input.rootFolder,
       monitored: toBooleanFlag(input.monitored, true),
       cover_image: input.coverImage ?? null,
+      season_index: input.seasonIndex ?? 1,
       created_at: nowIso(),
     };
 
@@ -76,6 +77,7 @@ export class KnexSeriesRepository implements SeriesRepository {
     if (patch.titleRomaji !== undefined) changes.title_romaji = patch.titleRomaji;
     if (patch.rootFolder !== undefined) changes.root_folder = patch.rootFolder;
     if (patch.monitored !== undefined) changes.monitored = toBooleanFlag(patch.monitored, true);
+    if (patch.seasonIndex !== undefined) changes.season_index = patch.seasonIndex;
     if (patch.scoreProfile !== undefined) {
       changes.score_profile =
         patch.scoreProfile === null ? null : JSON.stringify(patch.scoreProfile);

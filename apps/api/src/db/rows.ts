@@ -40,6 +40,7 @@ export interface SeriesRow {
   root_folder: string;
   monitored: number;
   cover_image: string | null;
+  season_index: number;
   score_profile: string | null;
   created_at: string;
 }
@@ -145,6 +146,7 @@ export const mapSeries = (row: SeriesRow): Series => ({
   rootFolder: row.root_folder,
   monitored: fromBooleanFlag(row.monitored),
   coverImage: row.cover_image,
+  seasonIndex: row.season_index,
   scoreProfile: parseScoreProfile(row.score_profile),
   createdAt: row.created_at,
 });

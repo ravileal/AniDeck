@@ -36,6 +36,7 @@ interface SeriesDTO {
   id: number; anilistId: number; malId: number | null;
   titleRomaji: string; titleEnglish: string | null; titleNative: string | null;
   synonyms: string[]; format: string; year: number | null; episodesTotal: number | null;
+  season: number;
   rootFolder: string; monitored: boolean; coverImage: string | null; createdAt: string;
 }
 
@@ -121,10 +122,13 @@ queue row's `magnet`, `torrent_url` and `info_hash` stay internal.
 `SeriesDTO.synonyms` is the display/scoring alias subset of AniList's list — romaji/english are
 separate fields, and translations/non-Latin titles are omitted; the database keeps the raw list.
 
-`EpisodeDTO` lists are complete by construction (T9.10): `GET /api/v1/series/:id` and
-`GET /api/v1/series/:id/episodes` return the union of the persisted `episodes` rows and the episode
-numbers the persisted releases name (season 1 expects `1..episodesTotal`, other seasons only what
-their rows and releases name). A number with no row is a **synthetic** row: `id: null`,
+`EpisodeDTO` lists are complete by construction (T9.10) and cover exactly one season (T9.15):
+`GET /api/v1/series/:id` and `GET /api/v1/series/:id/episodes` return the union of the persisted
+`episodes` rows of `SeriesDTO.season` and the episode numbers the persisted releases of that season
+name, expecting `1..N` with `N` the max of `episodesTotal`, the highest persisted number and the
+highest number a same-season release names. Rows and releases of another `parsed.season` are
+ignored; a release with no usable season belongs to the series' season. A number with no row is a
+**synthetic** row: `id: null`,
 `synthetic: true`, `title`/`airDate`/`file` null, `hasFile: false`, `monitored` copied from the
 series. A synthetic row is read-only — there is no id to `PATCH`, no file to import and the api
 never persists it; it exists so an episode the database already has releases for is selectable.
@@ -136,13 +140,13 @@ Persisted rows always carry `synthetic: false`, so the client never has to infer
 | GET | `/config` | – | 200 `{libraryPath,downloadsPath,hubUrl,importMode,version,indexers}` | no secrets |
 | GET | `/api/v1/metadata/search?q=` | – | 200 `AnimeMetadata[]` | AniList passthrough, cached |
 | GET | `/api/v1/series` | `?monitored=` | 200 `SeriesDTO[]` | |
-| POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, rootFolder?:string}` | 201 `SeriesDTO` | fetches AniList, materialises `episodes`, publishes `media.added`; 409 `{error:'already_tracked'}` when `anilist_id` exists |
-| GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[], relations: SeriesRelationDTO[]}` | 404 `{error:'not_found'}`; `relations` is `[]` when AniList is unavailable; `episodes` is the complete list, synthetic rows included (same list as `/episodes`) |
+| POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, rootFolder?:string}` | 201 `SeriesDTO` | fetches AniList, resolves `season` from its `PREQUEL` chain, materialises that season's `episodes`, publishes `media.added`; 409 `{error:'already_tracked'}` when `anilist_id` exists |
+| GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[], relations: SeriesRelationDTO[]}` | 404 `{error:'not_found'}`; `relations` is `[]` when AniList is unavailable; `episodes` is the complete list of the series' one season, synthetic rows included (same list as `/episodes`) |
 | PATCH | `/api/v1/series/:id` | `{monitored?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
-| GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list (persisted rows plus synthetic rows for episodes only releases name); `season` filters it without changing the derivation | |
-| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
-| GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; `episodes` lists that season's complete episode list (synthetic rows included) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered` only when `season` is given (else `0`); `season` absent covers every season; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
+| GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]` |
+| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
+| GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; `season` defaults to the series' season and another season answers an empty episode list; `episodes` lists that season's complete episode list (synthetic rows included) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered`; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
 | GET | `/api/v1/series/:id/scoring` | – | 200 `ScoringDTO` | database only; `profile` is the effective defaults + stored profile and `weights` is always complete; `attributes` counts the stored releases, one group per scorer signal; `stored:false` means the column is `NULL`; 404 `{error:'not_found'}` |
 | PATCH | `/api/v1/series/:id/scoring` | `Partial<SeriesScoreProfile>` (`weights` may be partial) | 200 `ScoringDTO` | validated with `validateScoreProfile`; 400 `{error:'invalid_score_profile',errors:[...]}` and nothing stored; a body that deep-equals the defaults stores `NULL` (the reset) and answers `stored:false` |
 | POST | `/api/v1/series/:id/scoring/preview` | `Partial<SeriesScoreProfile>`; `?season=&episode=` | 200 `ScoringPreviewDTO` | re-scores the stored releases with the candidate and persists nothing; `changedScore`/`changedVerdict` count all rows, `rows` carries at most 20 ordered by the candidate's ranking |

@@ -59,6 +59,7 @@ export const toSeriesDto = (series: Series): SeriesDto => {
     format: series.format,
     year: series.year,
     episodesTotal: series.episodesTotal,
+    season: series.seasonIndex,
     rootFolder: series.rootFolder,
     monitored: series.monitored,
     coverImage: series.coverImage,

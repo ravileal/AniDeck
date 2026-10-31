@@ -67,6 +67,8 @@ export interface SeriesDTO {
   format: string;
   year: number | null;
   episodesTotal: number | null;
+  /** The one season this tracked item is (T9.15). Films still carry `1`. */
+  season: number;
   rootFolder: string;
   monitored: boolean;
   coverImage: string | null;

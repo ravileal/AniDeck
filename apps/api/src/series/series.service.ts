@@ -35,6 +35,7 @@ import { buildEpisodeList } from './series.episodes.js';
 import { toSeriesDto, toSeriesRelationDto } from './series.mapper.js';
 import { ANILIST_CLIENT } from './series.providers.js';
 import type { AniListPort } from './series.providers.js';
+import { resolveSeasonIndex } from './series.season.js';
 
 /** `format` is non-nullable in `series`; AniList may omit it for a freshly announced entry. */
 export const UNKNOWN_FORMAT = 'UNKNOWN';
@@ -57,8 +58,8 @@ export const isInsideLibrary = (libraryRoot: string, target: string): boolean =>
  * Contract points encoded here, not in the controller:
  * - persistence happens before publishing; a hub failure is logged and swallowed, because the
  *   event is best-effort in v1 and must never roll back a write the user already sees;
- * - episodes are materialised 1..`episodesTotal` for season 1 through `EpisodeRepository`, whose
- *   unique `(series_id, season, number)` constraint makes the operation idempotent;
+ * - one tracked item is one season (T9.15): `seasonIndex` is resolved from AniList's prequel chain
+ *   before the row exists, and episodes are materialised for that season only;
  * - `DELETE ?deleteFiles=true` unlinks only paths inside `LIBRARY_PATH`; anything outside is
  *   logged and left on disk, but its database row still goes away with the series cascade.
  *
@@ -93,6 +94,8 @@ export class SeriesService {
 
     const monitored = input.monitored ?? true;
     const rootFolder = this.resolveRootFolder(input.rootFolder, media);
+    // Identity before persistence (T9.15): the season is an input of the row, never a later guess.
+    const seasonIndex = await resolveSeasonIndex(this.aniList, media.anilistId);
 
     let created: Series;
     try {
@@ -109,6 +112,7 @@ export class SeriesService {
         rootFolder,
         monitored,
         coverImage: media.coverImage,
+        seasonIndex,
       });
     } catch (error) {
       if (error instanceof DuplicateAnilistIdError) {
@@ -117,7 +121,7 @@ export class SeriesService {
       throw error;
     }
 
-    await this.materialiseEpisodes(created.id, media.episodesTotal, monitored);
+    await this.materialiseEpisodes(created.id, media.episodesTotal, monitored, created.seasonIndex);
 
     await this.publish<MediaAddedPayload>(
       'media.added',
@@ -174,10 +178,9 @@ export class SeriesService {
 
   async listEpisodes(id: number, season?: number): Promise<EpisodeDto[]> {
     const series = await this.findSeriesOrThrow(id);
-    const episodes = await this.completeEpisodeList(series);
-    return season === undefined
-      ? episodes
-      : episodes.filter((episode) => episode.season === season);
+    // The api knows exactly one season per series (T9.15); another requested season is empty.
+    if (season !== undefined && season !== series.seasonIndex) return [];
+    return this.completeEpisodeList(series);
   }
 
   /**
@@ -269,9 +272,10 @@ export class SeriesService {
   }
 
   /**
-   * The complete episode list (task T9.10): persisted rows unioned with the numbers a persisted
-   * release proves exist. Called once per detail request so `GET /series/:id` and
-   * `GET /series/:id/episodes` can never disagree; it reads only, never materialises a row.
+   * The complete episode list of the series' one season (tasks T9.10, T9.15): persisted rows
+   * unioned with the numbers a persisted same-season release proves exist. Called once per detail
+   * request so `GET /series/:id` and `GET /series/:id/episodes` can never disagree; it reads only,
+   * never materialises a row.
    */
   private async completeEpisodeList(series: Series): Promise<EpisodeDto[]> {
     const [rows, releases] = await Promise.all([
@@ -281,6 +285,7 @@ export class SeriesService {
     return buildEpisodeList(rows, releases, series.episodesTotal, {
       seriesId: series.id,
       monitored: series.monitored,
+      season: series.seasonIndex,
     });
   }
 
@@ -288,6 +293,7 @@ export class SeriesService {
     seriesId: number,
     episodesTotal: number | null,
     monitored: boolean,
+    season: number,
   ): Promise<void> {
     const total = Math.max(0, Math.trunc(episodesTotal ?? 0));
     if (total === 0) return;
@@ -295,7 +301,7 @@ export class SeriesService {
     await this.episodeRepo.createMany(
       seriesId,
       Array.from({ length: total }, (_unused, index) => ({
-        season: 1,
+        season,
         number: index + 1,
         title: null,
         airDate: null,

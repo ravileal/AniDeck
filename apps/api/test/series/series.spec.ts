@@ -47,6 +47,7 @@ describe('POST /api/v1/series', () => {
       format: 'TV',
       year: 2018,
       episodesTotal: 13,
+      season: 1,
       rootFolder: join(libraryPath, 'Yagate Kimi ni Naru'),
       monitored: true,
       coverImage:
@@ -148,7 +149,7 @@ describe('POST /api/v1/series', () => {
     expect((await request(app.getHttpServer()).get('/api/v1/series')).body).toEqual([]);
   });
 
-  it('answers 409 already_tracked without duplicating episodes or calling AniList twice', async () => {
+  it('answers 409 already_tracked without duplicating episodes or calling AniList again', async () => {
     const anilist = new AniListStub();
     const { app, publisher } = await boot({ anilist });
 
@@ -163,7 +164,8 @@ describe('POST /api/v1/series', () => {
       .expect(409);
 
     expect(duplicate.body).toEqual({ error: 'already_tracked' });
-    expect(anilist.byIdCalls).toEqual([YAGATE.anilistId]);
+    // The add needs the media node twice (fields + season chain); the duplicate calls nothing.
+    expect(anilist.byIdCalls).toEqual([YAGATE.anilistId, YAGATE.anilistId]);
     expect(publisher.topics()).toEqual(['media.added']);
 
     const episodes = await request(app.getHttpServer())
@@ -222,7 +224,7 @@ describe('GET /api/v1/series/:id', () => {
 
     const response = await request(app.getHttpServer()).get('/api/v1/series/1').expect(200);
 
-    expect(response.body).toMatchObject({ id: 1, titleRomaji: 'Yagate Kimi ni Naru' });
+    expect(response.body).toMatchObject({ id: 1, titleRomaji: 'Yagate Kimi ni Naru', season: 1 });
     expect(response.body.episodes).toHaveLength(13);
     expect(response.body.episodes[12]).toMatchObject({ seriesId: 1, season: 1, number: 13 });
   });

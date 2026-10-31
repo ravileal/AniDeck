@@ -7,14 +7,13 @@ import {
   Card,
   ConfirmModal,
   DataTable,
-  Dropdown,
   EmptyState,
   Section,
   Skeleton,
   Switch,
   useToast,
 } from '@ravileal/ui';
-import type { DataTableColumn, DropdownOption } from '@ravileal/ui';
+import type { DataTableColumn } from '@ravileal/ui';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
 import { fetchCoverage, fetchReleases } from '../api/releases';
@@ -33,18 +32,22 @@ import { ReleaseTable } from './components/ReleaseTable';
 /**
  * `/series/:id` — series detail, episode list and live release search (task T7.3).
  *
- * The page owns three independent pieces of state: the series (with an optimistic monitor toggle),
- * the season/episode selection, and the delete confirmation. Releases live in `ReleaseSection`,
- * which mounts only when a selection exists, so the `useApi` hook never has to invent a request.
+ * One tracked item is one season (T9.15): the page never offers a season selector. A series shows
+ * the episodes of `series.season`; a film (`format === 'MOVIE'`) shows exactly one row and asks for
+ * its release with no season/episode context, because the scorer must not treat it as a pack.
  *
- * The release list is fetched automatically for the first episode on mount — that is the screen's
- * purpose — and again on every selector change (`GET …/releases?season&episode`).
+ * Releases live in `ReleaseSection`, which mounts once a selection exists, so the `useApi` hook
+ * never has to invent a request. The list is fetched for the first episode on mount and again when
+ * the selected episode changes (`GET …/releases?season&episode`).
  */
 
 export interface ReleaseSectionProps {
   seriesId: number;
-  season: number;
-  episode: number;
+  /** Omitted for a film: the request then carries neither `season` nor `episode` (T9.15). */
+  season?: number;
+  episode?: number;
+  /** Section subtitle override (`Filme`); defaults to `T{season} · E{episode}`. */
+  label?: string;
   /**
    * Called once per completed release load (task T9.9). The parent uses it as a refetch trigger for
    * the coverage column — the only moment the database can have gained rows for this selection.
@@ -57,6 +60,7 @@ export function ReleaseSection({
   seriesId,
   season,
   episode,
+  label,
   onLoaded,
 }: ReleaseSectionProps): ReactElement {
   const { data, error, loading, reload } = useApi(
@@ -74,7 +78,7 @@ export function ReleaseSection({
   return (
     <Section
       title="Lançamentos"
-      subtitle={`T${season} · E${episode}`}
+      subtitle={label ?? `T${season ?? '?'} · E${episode ?? '?'}`}
       actions={
         <Button size="sm" variant="secondary" onClick={reload}>
           Atualizar
@@ -148,22 +152,24 @@ const episodeButtonStyle = {
 const buildEpisodeColumns = (
   coverage: ReadonlyMap<number, CoverageEpisodeDTO>,
   onSelect: (episode: EpisodeDTO) => void,
+  movie: boolean,
 ): DataTableColumn<EpisodeDTO>[] => [
   {
     key: 'number',
     header: 'Episódio',
     width: 110,
     // A real button keeps the row keyboard-reachable; the row itself is clickable through the table.
+    // A film is one row: `E01` would claim an episode number it does not have (T9.15).
     render: (episode) => (
       <button type="button" style={episodeButtonStyle} onClick={() => onSelect(episode)}>
-        {`E${String(episode.number).padStart(2, '0')}`}
+        {movie ? 'Filme' : `E${String(episode.number).padStart(2, '0')}`}
       </button>
     ),
   },
   {
     key: 'title',
     header: 'Título',
-    render: (episode) => episode.title ?? `Episódio ${episode.number}`,
+    render: (episode) => (movie ? 'Filme' : (episode.title ?? `Episódio ${episode.number}`)),
   },
   {
     key: 'hasFile',
@@ -236,6 +242,23 @@ export const orderedRelations = (relations: SeriesRelationDTO[]): SeriesRelation
     ...relations.filter((relation) => relation.relationType === 'PREQUEL'),
   ].slice(0, 4);
 
+/**
+ * The one row a film renders even when AniList reported no episode count (T9.15). It has no id and
+ * is read-only, exactly like a synthetic episode row: the screen only needs something to select.
+ */
+const movieRow = (series: SeriesDetailDTO): EpisodeDTO => ({
+  id: null,
+  seriesId: series.id,
+  season: series.season,
+  number: 1,
+  title: null,
+  airDate: null,
+  monitored: series.monitored,
+  hasFile: false,
+  file: null,
+  synthetic: true,
+});
+
 export function SeriesPage(): ReactElement {
   const toast = useToast();
   const navigate = useNavigate();
@@ -249,61 +272,63 @@ export function SeriesPage(): ReactElement {
   );
 
   const [series, setSeries] = useState<SeriesDetailDTO | null>(null);
-  const [season, setSeason] = useState<number | null>(null);
   const [episode, setEpisode] = useState<number | null>(null);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   /** Bumped after every completed release load; the coverage request depends on it (T9.9). */
   const [coverageGeneration, setCoverageGeneration] = useState(0);
+  const isMovie = series?.format === 'MOVIE';
 
   const { data: coverage, error: coverageError } = useApi<CoverageDTO | null>(
     (signal) =>
-      !validId || season === null
+      !validId || series === null
         ? Promise.resolve(null)
-        : fetchCoverage(seriesId, { season }, { signal }),
-    [seriesId, validId, season, coverageGeneration],
+        : fetchCoverage(seriesId, { season: series.season }, { signal }),
+    [seriesId, validId, series?.season, coverageGeneration],
   );
 
   useEffect(() => {
     if (data !== null) setSeries(data);
   }, [data]);
 
-  const seasons = useMemo(() => {
-    if (series === null) return [] as number[];
-    return [...new Set(series.episodes.map((item) => item.season))].sort(
-      (left, right) => left - right,
-    );
+  // One tracked item is one season (T9.15). The api already returns only that season; filtering
+  // here keeps the screen honest even if a stale payload carries a row of another cour.
+  // A film is exactly one row, labelled `Filme`, whatever AniList reported as its episode count.
+  const seasonEpisodes = useMemo<EpisodeDTO[]>(() => {
+    if (series === null) return [];
+    const ordered = series.episodes
+      .filter((item) => item.season === series.season)
+      .sort((left, right) => left.number - right.number);
+    if (series.format !== 'MOVIE') return ordered;
+    return [ordered[0] ?? movieRow(series)];
   }, [series]);
 
-  const seasonEpisodes = useMemo(() => {
-    if (series === null || season === null) return [] as EpisodeDTO[];
-    return series.episodes
-      .filter((item) => item.season === season)
-      .sort((left, right) => left.number - right.number);
-  }, [series, season]);
-
-  // Coverage for the selected season only; a previous season's payload is ignored until the new one
-  // lands, and a failed request degrades every cell to a dash instead of blocking the screen.
+  // Coverage for the series' season only; a payload for another season is ignored, and a failed
+  // request degrades every cell to a dash instead of blocking the screen.
   const coverageByEpisode = useMemo<ReadonlyMap<number, CoverageEpisodeDTO>>(() => {
-    if (coverageError !== null || coverage === null || season === null) return new Map();
-    if (coverage.season !== season) return new Map();
+    if (coverageError !== null || coverage === null || series === null) return new Map();
+    if (coverage.season !== series.season) return new Map();
     return new Map<number, CoverageEpisodeDTO>(
       coverage.episodes.map((entry) => [entry.episode, entry]),
     );
-  }, [coverage, coverageError, season]);
+  }, [coverage, coverageError, series]);
 
   /** Coverage is only trustworthy when it answered for the season currently on screen. */
   const coverageAvailable =
-    coverageError === null && coverage !== null && season !== null && coverage.season === season;
+    coverageError === null &&
+    coverage !== null &&
+    series !== null &&
+    coverage.season === series.season;
 
-  // The gap the header reports (T9.10): rows of the selected season with no stored release. Unknown
-  // coverage keeps the subtitle at the plain count instead of inventing `NaN` or a fake zero.
+  // The gap the header reports (T9.10): episodes of the season with no stored release. Unknown
+  // coverage keeps the subtitle at the plain count instead of inventing `NaN` or a fake zero, and a
+  // film has no episode list to report a gap for.
   const missing = useMemo(() => {
-    if (!coverageAvailable) return null;
+    if (!coverageAvailable || isMovie || seasonEpisodes.length === 0) return null;
     return seasonEpisodes.filter((item) => coverageByEpisode.get(item.number)?.releaseCount === 0)
       .length;
-  }, [coverageAvailable, coverageByEpisode, seasonEpisodes]);
+  }, [coverageAvailable, coverageByEpisode, seasonEpisodes, isMovie]);
 
   // "Só sem lançamento" is a view over the same list — no extra request, no second source of truth.
   const visibleEpisodes = useMemo(() => {
@@ -313,54 +338,30 @@ export function SeriesPage(): ReactElement {
     );
   }, [pendingOnly, seasonEpisodes, coverageByEpisode]);
 
-  /** Before the season effect runs, the section still has to report the whole list's size. */
-  const listedCount = season === null ? (series?.episodes.length ?? 0) : seasonEpisodes.length;
+  /** The single season, so the count next to the list is never a sum over seasons (T9.15). */
+  const listedCount = seasonEpisodes.length;
 
   const handleReleasesLoaded = useCallback((): void => {
     setCoverageGeneration((current) => current + 1);
   }, []);
 
   const handleSelectEpisode = useCallback((row: EpisodeDTO): void => {
-    setSeason(row.season);
     setEpisode(row.number);
   }, []);
 
   const episodeColumns = useMemo(
-    () => buildEpisodeColumns(coverageByEpisode, handleSelectEpisode),
-    [coverageByEpisode, handleSelectEpisode],
+    () => buildEpisodeColumns(coverageByEpisode, handleSelectEpisode, isMovie ?? false),
+    [coverageByEpisode, handleSelectEpisode, isMovie],
   );
 
-  // First render with a loaded series: select the first season and its first episode. Later, if
-  // the current episode does not exist in the selected season, snap to that season's first one.
+  // First render with a loaded series: select its first episode. Later, if the current episode is
+  // not in the one season, snap to its first one.
   useEffect(() => {
-    if (series === null) return;
-    if (season === null) {
-      const firstSeason = seasons[0];
-      if (firstSeason === undefined) return;
-      setSeason(firstSeason);
-      const firstEpisode = series.episodes
-        .filter((item) => item.season === firstSeason)
-        .sort((left, right) => left.number - right.number)[0];
-      setEpisode(firstEpisode?.number ?? null);
-      return;
-    }
+    if (seasonEpisodes.length === 0) return;
     if (episode === null || !seasonEpisodes.some((item) => item.number === episode)) {
-      const firstEpisode = seasonEpisodes[0];
-      if (firstEpisode !== undefined) setEpisode(firstEpisode.number);
+      setEpisode(seasonEpisodes[0]?.number ?? null);
     }
-  }, [series, seasons, season, episode, seasonEpisodes]);
-
-  const handleSeasonChange = useCallback(
-    (value: string): void => {
-      const nextSeason = Number(value);
-      setSeason(nextSeason);
-      const firstEpisode = series?.episodes
-        .filter((item) => item.season === nextSeason)
-        .sort((left, right) => left.number - right.number)[0];
-      setEpisode(firstEpisode?.number ?? null);
-    },
-    [series],
-  );
+  }, [episode, seasonEpisodes]);
 
   const handleToggleMonitored = useCallback(
     (monitored: boolean): void => {
@@ -468,16 +469,9 @@ export function SeriesPage(): ReactElement {
     );
   }
 
-  const seasonOptions: DropdownOption[] = seasons.map((item) => ({
-    value: String(item),
-    label: `Temporada ${item}`,
-  }));
-  const episodeOptions: DropdownOption[] = seasonEpisodes.map((item) => ({
-    value: String(item.number),
-    label: `Episódio ${item.number}`,
-  }));
   const synonyms = series.synonyms.filter((synonym) => synonym.trim() !== '');
   const relations = orderedRelations(series.relations);
+  const seasonLabel = series.format === 'MOVIE' ? 'Filme' : `Temporada ${series.season}`;
 
   return (
     <section className="series-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -509,6 +503,7 @@ export function SeriesPage(): ReactElement {
             <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
               {titleMetaLabel(series)}
             </p>
+            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>{seasonLabel}</p>
             {relations.length > 0 ? (
               <ul aria-label="Sequências e predecessoras" style={relationListStyle}>
                 {relations.map((relation) => {
@@ -573,8 +568,8 @@ export function SeriesPage(): ReactElement {
         title="Episódios"
         subtitle={
           missing === null
-            ? `${listedCount} episódios`
-            : `${listedCount} episódios · ${missing} sem lançamento`
+            ? `${listedCount} ${listedCount === 1 ? 'episódio' : 'episódios'}`
+            : `${listedCount} ${listedCount === 1 ? 'episódio' : 'episódios'} · ${missing} sem lançamento`
         }
         actions={
           <Switch
@@ -586,7 +581,7 @@ export function SeriesPage(): ReactElement {
           />
         }
       >
-        {series.episodes.length === 0 ? (
+        {seasonEpisodes.length === 0 ? (
           <EmptyState
             title="Nenhum episódio cadastrado"
             description={
@@ -613,35 +608,15 @@ export function SeriesPage(): ReactElement {
         )}
       </Section>
 
-      {season !== null && episode !== null ? (
-        <>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ color: 'var(--muted)', fontSize: 13 }}>Temporada</span>
-            <Dropdown
-              ariaLabel="Temporada"
-              value={String(season)}
-              options={seasonOptions}
-              onChange={handleSeasonChange}
-              size="md"
-            />
-            <span style={{ color: 'var(--muted)', fontSize: 13 }}>Episódio</span>
-            <Dropdown
-              ariaLabel="Episódio"
-              value={String(episode)}
-              options={episodeOptions}
-              onChange={(value) => setEpisode(Number(value))}
-              size="md"
-            />
-          </div>
-
-          <ReleaseSection
-            key={`${series.id}:${season}:${episode}`}
-            seriesId={series.id}
-            season={season}
-            episode={episode}
-            onLoaded={handleReleasesLoaded}
-          />
-        </>
+      {episode !== null ? (
+        <ReleaseSection
+          key={`${series.id}:${isMovie ? 'movie' : `${series.season}:${episode}`}`}
+          seriesId={series.id}
+          season={isMovie ? undefined : series.season}
+          episode={isMovie ? undefined : episode}
+          label={isMovie ? 'Filme' : undefined}
+          onLoaded={handleReleasesLoaded}
+        />
       ) : null}
 
       <ConfirmModal

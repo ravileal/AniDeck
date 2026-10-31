@@ -60,6 +60,11 @@ export interface Series {
   rootFolder: string;
   monitored: boolean;
   coverImage: string | null;
+  /**
+   * The season of the franchise this item is (task T9.15): `1` for an entry with no AniList
+   * prequel, `2` for its sequel, etc. Episodes, search and coverage are scoped to it.
+   */
+  seasonIndex: number;
   /** Persisted scoring profile (T9.11); `null` means the scorer uses the defaults. */
   scoreProfile: SeriesScoreProfile | null;
   /** ISO-8601 UTC with milliseconds (contracts §HTTP conventions). */
@@ -79,6 +84,8 @@ export interface NewSeries {
   rootFolder: string;
   monitored?: boolean;
   coverImage?: string | null;
+  /** Resolved by `resolveSeasonIndex` at add time; the column default is `1`. */
+  seasonIndex?: number;
 }
 
 export interface SeriesUpdate {
@@ -87,6 +94,8 @@ export interface SeriesUpdate {
   monitored?: boolean;
   /** `null` clears the stored profile (the reset path); omitted leaves it untouched. */
   scoreProfile?: SeriesScoreProfile | null;
+  /** The identity fact is stable, but the column is patchable like every other scalar. */
+  seasonIndex?: number;
 }
 
 export interface SeriesFilter {

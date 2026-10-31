@@ -42,6 +42,7 @@ const series: SeriesDetailDTO = {
   format: 'TV',
   year: 2018,
   episodesTotal: 13,
+  season: 1,
   rootFolder: '/animes',
   monitored: true,
   coverImage: null,
@@ -262,6 +263,7 @@ describe('SeriesPage', () => {
     expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
     expect(screen.getByText('Também conhecido como: Bloom Into You · Yagate')).toBeTruthy();
     expect(screen.getByText('TV · 2018 · 13 episódios')).toBeTruthy();
+    expect(screen.getByText('Temporada 1')).toBeTruthy();
 
     const episodeTable = screen.getByRole('table', { name: 'Episódios' });
     expect(within(episodeTable).getAllByRole('row')).toHaveLength(14);
@@ -272,34 +274,53 @@ describe('SeriesPage', () => {
     expect(screen.getByText('Yagate Kimi ni Naru - 01 [1080p][PT-BR]')).toBeTruthy();
 
     const releaseCall = fetchMock.mock.calls.find(([input]) =>
-      String(input).startsWith('/api/v1/series/7/releases'),
+      String(input).startsWith('/api/v1/series/7/releases?'),
     );
     expect(releaseCall?.[0]).toBe('/api/v1/series/7/releases?season=1&episode=1');
   });
 
-  it('refetches releases when the episode selector changes', async () => {
+  it('never offers a season selector (T9.15)', async () => {
+    stubApi(standardHandler(() => [release({})]));
+
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+
+    expect(screen.queryByRole('button', { name: 'Temporada' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Episódio' })).toBeNull();
+    expect(screen.getByText('13 episódios')).toBeTruthy();
+  });
+
+  it('treats a movie as a film: one Filme row and a release request without context (T9.15)', async () => {
+    const movie: SeriesDetailDTO = {
+      ...series,
+      format: 'MOVIE',
+      episodesTotal: 1,
+      episodes: [realEpisode(1)],
+    };
     const fetchMock = stubApi(
-      standardHandler((episode) => [
-        release(
-          episode === '2' ? { id: 44, title: 'Yagate Kimi ni Naru - 02 [1080p][PT-BR]' } : {},
-        ),
-      ]),
+      pageHandler(movie, fullCoverage([coverageRow({ episode: 1, releaseCount: 1 })])),
     );
 
     renderPage();
-    expect(await screen.findByText('Yagate Kimi ni Naru - 01 [1080p][PT-BR]')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Episódio' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Episódio 2' }));
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(within(table).getByRole('button', { name: 'Filme' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'E01' })).toBeNull();
+    expect(screen.getAllByText('Filme').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('1 episódio')).toBeTruthy();
 
-    expect(await screen.findByText('Yagate Kimi ni Naru - 02 [1080p][PT-BR]')).toBeTruthy();
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(
-          ([input]) => String(input) === '/api/v1/series/7/releases?season=1&episode=2',
-        ),
-      ).toBe(true),
-    );
+    await waitFor(() => expect(callsTo(fetchMock, '/api/v1/series/7/releases')).toBe(1));
+    const releaseCall = fetchMock.mock.calls.find(([input]) => {
+      const value = String(input);
+      return (
+        value === '/api/v1/series/7/releases' || value.startsWith('/api/v1/series/7/releases?')
+      );
+    });
+    const url = new URL(String(releaseCall?.[0]), 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/series/7/releases');
+    expect(url.searchParams.has('season')).toBe(false);
+    expect(url.searchParams.has('episode')).toBe(false);
   });
 
   it('flips the monitor switch optimistically and PATCHes the series', async () => {
@@ -631,6 +652,10 @@ describe('SeriesPage', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
+    // Wait for the initial selection's release search so the count cannot move under the assertion.
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1')).toBe(1),
+    );
     const releasesBefore = callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1');
 
     fireEvent.click(await screen.findByRole('switch', { name: 'Só sem lançamento' }));

@@ -20,6 +20,7 @@ const series: SeriesDTO = {
   format: 'TV',
   year: 2018,
   episodesTotal: 13,
+  season: 1,
   rootFolder: '/animes',
   monitored: true,
   coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/yagate.jpg',

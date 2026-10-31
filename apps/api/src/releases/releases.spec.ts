@@ -56,6 +56,7 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   rootFolder: '/library/Yagate Kimi ni Naru',
   monitored: true,
   coverImage: null,
+  seasonIndex: 1,
   scoreProfile: null,
   createdAt: FETCHED_AT,
   ...overrides,
@@ -607,6 +608,61 @@ describe('GET /api/v1/series/:id/releases — episode context (T9.6)', () => {
   });
 });
 
+describe('GET /api/v1/series/:id/releases — season identity (T9.15)', () => {
+  const aliasProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+    aliases: ['Yagate Kimi ni Naru'],
+  });
+
+  it('searches with the series season when the query omits it, and honours an explicit one', async () => {
+    const { app, search } = await boot({
+      series: [seriesRow({ seasonIndex: 2 })],
+      search: { nyaa: [] },
+    });
+
+    await getReleases(app, '?episode=1').expect(200);
+    await getReleases(app, '?season=1&episode=1').expect(200);
+
+    expect(search.calls).toEqual([
+      { aliases: ['Yagate Kimi ni Naru'], season: 2, episode: 1 },
+      { aliases: ['Yagate Kimi ni Naru'], season: 1, episode: 1 },
+    ]);
+  });
+
+  it('rejects a release of another season instead of only deducting points', async () => {
+    const foreign = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru S02E01 [1080p][PT-BR]',
+      guid: 'nyaa:s02e01',
+      infoHash: '8888888888888888888888888888888888888888',
+      seeders: 15,
+    });
+    const native = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru S01E01 [1080p][PT-BR]',
+      guid: 'nyaa:s01e01',
+      infoHash: '9999999999999999999999999999999999999998',
+      seeders: 15,
+    });
+
+    const { app, releases } = await boot({ search: { nyaa: [foreign, native] } });
+
+    await getReleases(app, '?episode=1').expect(200);
+
+    const rejected = releases.rows.find((row) => row.guid === 'nyaa:s02e01');
+    expect(rejected).toMatchObject({ verdict: 'rejected', rejectedReason: 'season_mismatch' });
+    expect(rejected?.reasons).toContain('season_mismatch');
+    expect(releases.rows.find((row) => row.guid === 'nyaa:s01e01')?.verdict).not.toBe('rejected');
+  });
+
+  it('leaves a release with no season (a movie or a batch) untouched by the rule', () => {
+    const title = '[Group] Yagate Kimi ni Naru Movie [1080p][PT-BR]';
+    const scored = scoreWithContext(parseRelease(title), rawRelease({ title }), aliasProfile, {
+      season: 3,
+      episode: 1,
+    });
+
+    expect(scored.rejectedReason).not.toBe('season_mismatch');
+  });
+});
+
 describe('GET /api/v1/series/:id/releases — stored scoring profile (T9.11)', () => {
   it('scores the refresh with the stored weights plus the derived title aliases', async () => {
     const stored = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
@@ -820,7 +876,7 @@ describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9
     expect(search.calls).toHaveLength(0);
   });
 
-  it('reports every season and zero counters when season is absent', async () => {
+  it('defaults to the series season when season is absent (T9.15)', async () => {
     const { app, search } = await boot({
       // T9.10: no AniList count, so the list is exactly the rows the fixture seeds.
       series: [seriesRow({ episodesTotal: null })],
@@ -835,11 +891,27 @@ describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9
     const response = await getCoverage(app).expect(200);
     const body = response.body as CoverageDto;
 
-    expect(body.season).toBeNull();
-    expect(body.packs).toBe(0);
-    expect(body.unnumbered).toBe(0);
-    expect(body.episodes).toHaveLength(2);
+    expect(body.season).toBe(1);
+    expect(body.packs).toBe(1);
+    expect(body.unnumbered).toBe(1);
+    expect(body.episodes).toEqual([
+      { episode: 1, releaseCount: 1, acceptedCount: 1, bestScore: 40, hasFile: false },
+    ]);
     expect(search.calls).toHaveLength(0);
+  });
+
+  it('never reports episodes of another season for an explicit foreign season (T9.15)', async () => {
+    const { app } = await boot({
+      series: [seriesRow({ episodesTotal: null })],
+      episodes: [episodeRow({ season: 2, number: 1 }), episodeRow({ season: 1, number: 1 })],
+      releases: [releaseRow({ parsed: parsedWith({ episodes: [1], season: 2 }) })],
+    });
+
+    const response = await getCoverage(app, '?season=2').expect(200);
+    const body = response.body as CoverageDto;
+
+    expect(body.season).toBe(2);
+    expect(body.episodes).toEqual([]);
   });
 
   it('rejects season=0, season=abc and season=-1 with 400 without searching', async () => {
