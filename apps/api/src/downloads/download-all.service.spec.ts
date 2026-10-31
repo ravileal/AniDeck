@@ -301,6 +301,7 @@ const config = {
   dbPath: ':memory:',
   hubSubscriberSecret: '',
   hubUrl: 'http://127.0.0.1:8495',
+  transmissionUrl: 'http://127.0.0.1:8491',
   libraryPath: '/library',
   downloadsPath: '/downloads',
   webDist: '/web',
