@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import * as init from './20261030000001_init.js';
 import * as indexes from './20261030000002_indexes.js';
 import * as blocklist from './20261030000003_blocklist.js';
+import * as seriesScoreProfile from './20261031000001_series_score_profile.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -26,6 +27,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261030000001_init', ...init },
   { name: '20261030000002_indexes', ...indexes },
   { name: '20261030000003_blocklist', ...blocklist },
+  { name: '20261031000001_series_score_profile', ...seriesScoreProfile },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

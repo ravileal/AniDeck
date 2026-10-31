@@ -7,6 +7,7 @@ import type { RawRelease } from '../src/port.js';
 import type { ReleaseContext, ScoredRelease } from '../src/score.js';
 import { compareScoredReleases, scoreRelease } from '../src/score.js';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '../src/profile.js';
+import type { SeriesScoreProfile } from '../src/profile.js';
 
 function score(title: string, profile = DEFAULT_SCORE_PROFILE, size = 0): ScoredRelease {
   return scoreRelease(parseRelease(title), makeRawRelease({ title, size }), profile);
@@ -539,6 +540,55 @@ describe('scoreRelease — episode-context verdicts (T9.8)', () => {
     expect(other.rejectedReason).toBe('episode_mismatch');
     expect(other.reasons[0]).toBe('episode_mismatch');
     expect(other.reasons).not.toContain('episode_pack');
+  });
+});
+
+describe('scoreRelease — configurable weights (T9.11)', () => {
+  it('scores a profile without `weights` exactly as the defaults do', () => {
+    const legacy = { ...DEFAULT_SCORE_PROFILE } as Partial<SeriesScoreProfile>;
+    delete legacy.weights;
+    const title = '[Group] Show - 01 [1080p][WEB-DL][x264][PT-BR]';
+
+    expect(
+      scoreRelease(parseRelease(title), makeRawRelease({ title }), legacy as SeriesScoreProfile),
+    ).toEqual(score(title));
+  });
+
+  it('changes exactly the edited signal, leaving every other reason untouched', () => {
+    const title = '[Group] Show - 01 [1080p][Eng Sub]';
+    const base = score(title);
+    const tweaked = score(
+      title,
+      mergeScoreProfile(DEFAULT_SCORE_PROFILE, { weights: { subsEng: 5 } }),
+    );
+
+    expect(tweaked.score).toBe(base.score + 15);
+    expect(tweaked.reasons).toEqual(base.reasons);
+    expect(tweaked.verdict).toBe(base.verdict);
+  });
+
+  it('reads the seeder, resolution, codec, source and context weights from the profile', () => {
+    const title = '[Group] Show S01E01 [1080p][WEB-DL][x264]';
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      weights: {
+        res1080p: 40,
+        codecH264: 30,
+        sourceWeb: 20,
+        seeders10: 10,
+        episodeMatch: 50,
+        seasonMatch: 25,
+      },
+    });
+    const result = scoreRelease(
+      parseRelease(title),
+      makeRawRelease({ title, seeders: 10 }),
+      profile,
+      { season: 1, episode: 1 },
+    );
+
+    expect(result.reasons).toContain('episode:match');
+    expect(result.reasons).toContain('season:match');
+    expect(result.score).toBe(40 + 30 + 20 + 10 + 50 + 25);
   });
 });
 

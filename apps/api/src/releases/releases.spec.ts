@@ -6,6 +6,7 @@ import {
   IndexerUnavailableError,
   mergeScoreProfile,
   parseRelease,
+  scoreRelease,
 } from '@ravileal/anime-tracker-indexers';
 import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
@@ -29,7 +30,7 @@ import type {
   ReleaseSearchOutcome,
   ReleaseSearchPort,
 } from './releases.providers.js';
-import { ReleasesService, scoreWithContext } from './releases.service.js';
+import { ReleasesService, scoreWithContext, scoringProfile } from './releases.service.js';
 
 /**
  * `GET /api/v1/series/:id/releases` (task T9.1) against the real controller and service, with the
@@ -55,6 +56,7 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   rootFolder: '/library/Yagate Kimi ni Naru',
   monitored: true,
   coverImage: null,
+  scoreProfile: null,
   createdAt: FETCHED_AT,
   ...overrides,
 });
@@ -602,6 +604,63 @@ describe('GET /api/v1/series/:id/releases — episode context (T9.6)', () => {
     expect(releases.rows[0]?.reasons).toContain('episode:match');
     expect(releases.rows[0]?.reasons).toContain('season:match');
     expect(body[0]?.reasons).toContain('episode:match');
+  });
+});
+
+describe('GET /api/v1/series/:id/releases — stored scoring profile (T9.11)', () => {
+  it('scores the refresh with the stored weights plus the derived title aliases', async () => {
+    const stored = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      weights: { subsEng: 5, res1080p: 40 },
+    });
+    const english = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Eng Sub]',
+      guid: 'nyaa:stored-profile',
+      infoHash: '7777777777777777777777777777777777777777',
+      seeders: 30,
+    });
+
+    const { app, releases } = await boot({
+      series: [seriesRow({ scoreProfile: stored })],
+      search: { nyaa: [english] },
+    });
+
+    await getReleases(app, '?episode=1').expect(200);
+
+    const expected = scoreRelease(
+      parseRelease(english.title),
+      english,
+      scoringProfile({ scoreProfile: stored }, ['Yagate Kimi ni Naru']),
+      { episode: 1 },
+    );
+    expect(releases.rows).toHaveLength(1);
+    expect(releases.rows[0]).toMatchObject({
+      verdict: expected.verdict,
+      score: expected.score,
+      reasons: expected.reasons,
+    });
+    expect(releases.rows[0]?.score).toBe(expected.score);
+  });
+
+  it('builds the pre-T9.11 aliases-only profile when nothing is stored', () => {
+    const profile = scoringProfile({ scoreProfile: null }, [
+      'Yagate Kimi ni Naru',
+      'Bloom Into You',
+    ]);
+
+    expect(profile).toEqual(
+      mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+        aliases: ['Yagate Kimi ni Naru', 'Bloom Into You'],
+      }),
+    );
+  });
+
+  it('de-duplicates stored aliases against the derived ones', () => {
+    const stored = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      aliases: ['Yagate Kimi ni Naru', 'Custom Alias'],
+    });
+    const profile = scoringProfile({ scoreProfile: stored }, ['Yagate Kimi ni Naru']);
+
+    expect(profile.aliases).toEqual(['Yagate Kimi ni Naru', 'Custom Alias']);
   });
 });
 

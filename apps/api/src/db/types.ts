@@ -1,3 +1,5 @@
+import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+
 /**
  * Domain types owned by the persistence layer (T1.1).
  *
@@ -58,6 +60,8 @@ export interface Series {
   rootFolder: string;
   monitored: boolean;
   coverImage: string | null;
+  /** Persisted scoring profile (T9.11); `null` means the scorer uses the defaults. */
+  scoreProfile: SeriesScoreProfile | null;
   /** ISO-8601 UTC with milliseconds (contracts §HTTP conventions). */
   createdAt: string;
 }
@@ -81,6 +85,8 @@ export interface SeriesUpdate {
   titleRomaji?: string;
   rootFolder?: string;
   monitored?: boolean;
+  /** `null` clears the stored profile (the reset path); omitted leaves it untouched. */
+  scoreProfile?: SeriesScoreProfile | null;
 }
 
 export interface SeriesFilter {

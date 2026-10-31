@@ -7,6 +7,8 @@ import {
   parseStringArray,
   parseVerdict,
 } from './codec.js';
+import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type {
   Episode,
   EpisodeFile,
@@ -37,6 +39,7 @@ export interface SeriesRow {
   root_folder: string;
   monitored: number;
   cover_image: string | null;
+  score_profile: string | null;
   created_at: string;
 }
 
@@ -118,8 +121,23 @@ export const mapSeries = (row: SeriesRow): Series => ({
   rootFolder: row.root_folder,
   monitored: fromBooleanFlag(row.monitored),
   coverImage: row.cover_image,
+  scoreProfile: parseScoreProfile(row.score_profile),
   createdAt: row.created_at,
 });
+
+/**
+ * A stored profile is only trusted after validation. Corrupt JSON or a profile written by an older
+ * schema reads as `null` (the defaults still score); it never breaks a series read.
+ */
+const parseScoreProfile = (raw: unknown): SeriesScoreProfile | null => {
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return validateScoreProfile(value);
+  } catch {
+    return null;
+  }
+};
 
 export const mapEpisodeFile = (row: EpisodeFileRow): EpisodeFile => ({
   id: row.id,

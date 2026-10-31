@@ -3,6 +3,7 @@ import { Link, Route, Routes } from 'react-router-dom';
 import { EmptyState } from '@ravileal/ui';
 import { LibraryPage } from './pages/LibraryPage';
 import { QueuePage } from './pages/QueuePage';
+import { ScoringPage } from './pages/ScoringPage';
 import { SeriesPage } from './pages/SeriesPage';
 
 /**
@@ -33,6 +34,7 @@ export function AppRoutes(): ReactElement {
     <Routes>
       <Route path="/" element={<LibraryPage />} />
       <Route path="/series/:id" element={<SeriesPage />} />
+      <Route path="/series/:id/scoring" element={<ScoringPage />} />
       <Route path="/queue" element={<QueuePage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

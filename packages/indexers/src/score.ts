@@ -59,7 +59,12 @@
  */
 import type { ParsedRelease, SubtitleVerdict, VideoCodec, VideoResolution } from './parse.js';
 import type { RawRelease } from './port.js';
-import { DEFAULT_SCORE_PROFILE, type SeriesScoreProfile } from './profile.js';
+import {
+  DEFAULT_SCORE_PROFILE,
+  DEFAULT_SCORING_WEIGHTS,
+  type ScoringWeights,
+  type SeriesScoreProfile,
+} from './profile.js';
 import { titleMatchScore } from './title-match.js';
 
 export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
@@ -78,59 +83,47 @@ export interface ScoredRelease {
   readonly reasons: string[];
 }
 
-const SUBS_WEIGHTS: Record<SubtitleVerdict, number> = {
-  ptbr: 30,
-  multi: 15,
-  unknown: 0,
-  eng: -10,
-  raw: 0,
+const SUBS_WEIGHT_KEYS: Record<SubtitleVerdict, keyof ScoringWeights> = {
+  ptbr: 'subsPtbr',
+  multi: 'subsMulti',
+  unknown: 'subsUnknown',
+  eng: 'subsEng',
+  raw: 'subsRaw',
 };
 
-const RESOLUTION_WEIGHTS: Record<VideoResolution, number> = {
-  '2160p': 12,
-  '1080p': 10,
-  '720p': 5,
-  '480p': -5,
+const RESOLUTION_WEIGHT_KEYS: Record<VideoResolution, keyof ScoringWeights> = {
+  '2160p': 'res2160p',
+  '1080p': 'res1080p',
+  '720p': 'res720p',
+  '480p': 'res480p',
 };
 
-const CODEC_WEIGHTS: Record<VideoCodec, number> = {
-  av1: 6,
-  h265: 6,
-  h264: 3,
+const CODEC_WEIGHT_KEYS: Record<VideoCodec, keyof ScoringWeights> = {
+  av1: 'codecAv1',
+  h265: 'codecH265',
+  h264: 'codecH264',
 };
 
-const SOURCE_WEIGHTS: Record<'BD' | 'WEB' | 'TV' | 'DVD', number> = {
-  BD: 8,
-  WEB: 5,
-  TV: 2,
-  DVD: 0,
+const SOURCE_WEIGHT_KEYS: Record<'BD' | 'WEB' | 'TV' | 'DVD', keyof ScoringWeights> = {
+  BD: 'sourceBd',
+  WEB: 'sourceWeb',
+  TV: 'sourceTv',
+  DVD: 'sourceDvd',
 };
 
-const PREFERRED_GROUP_BONUS = 20;
-const PREFERRED_TERM_BONUS = 8;
-const SIZE_WITHIN_LIMIT_BONUS = 5;
-const SIZE_OVER_LIMIT_PENALTY = -20;
-const TRUSTED_BONUS = 5;
-const CATEGORY_ENGLISH_BONUS = 2;
-const CATEGORY_NON_ENGLISH_BONUS = 3;
-const TITLE_MATCH_WEIGHT = 10;
-const EPISODE_MATCH_BONUS = 8;
-const EPISODE_PACK_PENALTY = -6;
-const SEASON_MATCH_BONUS = 3;
-const SEASON_MISMATCH_PENALTY = -10;
 const GIB = 1024 ** 3;
 
-/** Highest threshold first; a release earns the weight of the first row it clears. */
-const SEEDER_TIERS: readonly (readonly [threshold: number, weight: number])[] = [
-  [50, 9],
-  [10, 6],
-  [1, 2],
+/** Fixed thresholds; only the points each tier is worth come from the profile (T9.11). */
+const SEEDER_TIERS: readonly (readonly [threshold: number, key: keyof ScoringWeights])[] = [
+  [50, 'seeders50'],
+  [10, 'seeders10'],
+  [1, 'seeders1'],
 ];
 
-function seederWeight(seeders: number | null): number {
+function seederWeight(seeders: number | null, weights: ScoringWeights): number {
   if (seeders === null) return 0;
-  for (const [threshold, weight] of SEEDER_TIERS) {
-    if (seeders >= threshold) return weight;
+  for (const [threshold, key] of SEEDER_TIERS) {
+    if (seeders >= threshold) return weights[key];
   }
   return 0;
 }
@@ -182,12 +175,13 @@ export function scoreRelease(
 ): ScoredRelease {
   const title = raw.title;
   const reasons: string[] = [];
+  const weights = profile.weights ?? DEFAULT_SCORING_WEIGHTS;
   let score = 0;
 
   const rejectedTerm = findMatch(title, profile.rejected);
   const missingRequired = findMissing(title, profile.required);
 
-  score += SUBS_WEIGHTS[parsed.subs];
+  score += weights[SUBS_WEIGHT_KEYS[parsed.subs]];
   reasons.push(`subs:${parsed.subs}`);
 
   // Context signals sit right after `subs:` so the reason list keeps one stable order.
@@ -200,11 +194,11 @@ export function scoreRelease(
     const includesEpisode = parsed.episodes.includes(requestedEpisode);
 
     if (includesEpisode) {
-      score += EPISODE_MATCH_BONUS;
+      score += weights.episodeMatch;
       reasons.push('episode:match');
     }
     if (isPack) {
-      score += EPISODE_PACK_PENALTY;
+      score += weights.episodePack;
       reasons.push('episode:pack');
     }
     episodeMismatch = parsed.episodes.length > 0 && !includesEpisode && !isPack;
@@ -214,10 +208,10 @@ export function scoreRelease(
 
   if (context?.season !== undefined) {
     if (parsed.season !== null && parsed.season === context.season) {
-      score += SEASON_MATCH_BONUS;
+      score += weights.seasonMatch;
       reasons.push('season:match');
     } else if (parsed.season !== null && parsed.season !== context.season) {
-      score += SEASON_MISMATCH_PENALTY;
+      score += weights.seasonMismatch;
       reasons.push('season_mismatch');
     }
   }
@@ -227,65 +221,65 @@ export function scoreRelease(
       ? { matchedAlias: null, score: 0 }
       : titleMatchScore(title, profile.aliases);
   if (titleMatch.matchedAlias !== null) {
-    score += Math.round(titleMatch.score * TITLE_MATCH_WEIGHT);
+    score += Math.round(titleMatch.score * weights.titleMatch);
     reasons.push(`title_match:${titleMatch.matchedAlias}`);
   }
 
-  const seeders = seederWeight(raw.seeders);
+  const seeders = seederWeight(raw.seeders, weights);
   if (seeders > 0) {
     score += seeders;
     reasons.push(`seeders:${raw.seeders}`);
   }
 
   if (raw.trusted) {
-    score += TRUSTED_BONUS;
+    score += weights.trusted;
     reasons.push('trusted');
   }
 
   const language = categoryLanguage(raw.category);
   if (language === 'english' && parsed.subs === 'eng') {
-    score += CATEGORY_ENGLISH_BONUS;
+    score += weights.categoryEnglish;
     reasons.push('category:english');
   } else if (language === 'non_english' && parsed.subs === 'ptbr') {
-    score += CATEGORY_NON_ENGLISH_BONUS;
+    score += weights.categoryNonEnglish;
     reasons.push('category:non_english');
   }
 
   if (parsed.resolution !== null) {
-    score += RESOLUTION_WEIGHTS[parsed.resolution];
+    score += weights[RESOLUTION_WEIGHT_KEYS[parsed.resolution]];
     reasons.push(`resolution:${parsed.resolution}`);
   }
 
   if (parsed.codec !== null) {
-    score += CODEC_WEIGHTS[parsed.codec];
+    score += weights[CODEC_WEIGHT_KEYS[parsed.codec]];
     reasons.push(`codec:${parsed.codec}`);
   }
 
   if (parsed.source !== null) {
-    score += SOURCE_WEIGHTS[parsed.source];
+    score += weights[SOURCE_WEIGHT_KEYS[parsed.source]];
     reasons.push(`source:${parsed.source}`);
   }
 
   const preferredGroup = findPreferredGroup(parsed.group, profile.preferredGroups);
   if (preferredGroup !== null) {
-    score += PREFERRED_GROUP_BONUS;
+    score += weights.preferredGroup;
     reasons.push(`preferred_group:${preferredGroup}`);
   }
 
   for (const term of profile.preferred) {
     const trimmed = term.trim();
     if (trimmed !== '' && matches(title, trimmed)) {
-      score += PREFERRED_TERM_BONUS;
+      score += weights.preferredTerm;
       reasons.push(`preferred_term:${trimmed}`);
     }
   }
 
   if (profile.maxSizeGb !== undefined && raw.size > 0) {
     if (raw.size <= profile.maxSizeGb * GIB) {
-      score += SIZE_WITHIN_LIMIT_BONUS;
+      score += weights.sizeWithinLimit;
       reasons.push('size_within_limit');
     } else {
-      score += SIZE_OVER_LIMIT_PENALTY;
+      score += weights.sizeOverLimit;
       reasons.push('size_over_limit');
     }
   }

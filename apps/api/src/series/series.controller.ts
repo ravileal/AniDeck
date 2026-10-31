@@ -16,6 +16,8 @@ import {
 import type { Response } from 'express';
 import { CreateSeriesDto, UpdateSeriesDto } from './series.dto.js';
 import type { SeriesWithEpisodesDto } from './series.dto.js';
+import type { ScoringDto, ScoringPreviewDto } from './series.scoring.dto.js';
+import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
 
 /**
@@ -26,7 +28,10 @@ import { SeriesService } from './series.service.js';
  */
 @Controller('api/v1/series')
 export class SeriesController {
-  constructor(@Inject(SeriesService) private readonly service: SeriesService) {}
+  constructor(
+    @Inject(SeriesService) private readonly service: SeriesService,
+    @Inject(SeriesScoringService) private readonly scoring: SeriesScoringService,
+  ) {}
 
   @Get()
   async list(
@@ -53,6 +58,30 @@ export class SeriesController {
   @Patch(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() body: UpdateSeriesDto) {
     return this.service.update(id, body);
+  }
+
+  @Get(':id/scoring')
+  getScoring(@Param('id', ParseIntPipe) id: number): Promise<ScoringDto> {
+    return this.scoring.get(id);
+  }
+
+  @Patch(':id/scoring')
+  patchScoring(@Param('id', ParseIntPipe) id: number, @Body() body: unknown): Promise<ScoringDto> {
+    return this.scoring.patch(id, body);
+  }
+
+  @Post(':id/scoring/preview')
+  @HttpCode(200)
+  previewScoring(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+    @Query('season') season: string | undefined,
+    @Query('episode') episode: string | undefined,
+  ): Promise<ScoringPreviewDto> {
+    return this.scoring.preview(id, body, {
+      season: parseOptionalInteger('season', season),
+      episode: parseOptionalInteger('episode', episode),
+    });
   }
 
   @Delete(':id')

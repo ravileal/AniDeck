@@ -72,10 +72,14 @@ export class KnexSeriesRepository implements SeriesRepository {
   }
 
   async update(id: number, patch: SeriesUpdate): Promise<Series | null> {
-    const changes: Record<string, string | number> = {};
+    const changes: Record<string, string | number | null> = {};
     if (patch.titleRomaji !== undefined) changes.title_romaji = patch.titleRomaji;
     if (patch.rootFolder !== undefined) changes.root_folder = patch.rootFolder;
     if (patch.monitored !== undefined) changes.monitored = toBooleanFlag(patch.monitored, true);
+    if (patch.scoreProfile !== undefined) {
+      changes.score_profile =
+        patch.scoreProfile === null ? null : JSON.stringify(patch.scoreProfile);
+    }
 
     if (Object.keys(changes).length > 0) {
       await this.db(TABLE).where('id', id).update(changes);

@@ -76,6 +76,18 @@ export const scoreWithContext = (
     episode: options.episode,
   });
 
+/** One series' scoring preferences plus the derived title aliases. */
+export const scoringProfile = (
+  series: Pick<Series, 'scoreProfile'>,
+  aliases: readonly string[],
+): SeriesScoreProfile => {
+  const base =
+    series.scoreProfile === null
+      ? DEFAULT_SCORE_PROFILE
+      : mergeScoreProfile(DEFAULT_SCORE_PROFILE, series.scoreProfile);
+  return mergeScoreProfile(base, { aliases: [...base.aliases, ...aliases] });
+};
+
 /**
  * Dedupe the merged feed by `infoHash` when present, else by `guid`, keeping the first occurrence
  * (task T9.1 step 5). Indexer order is the configured order, release order is the feed order.
@@ -184,7 +196,7 @@ export class ReleasesService {
       });
     }
 
-    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: [...aliases] });
+    const profile = scoringProfile(series, aliases);
     const fetched = dedupeReleases(outcomes.flatMap((outcome) => outcome.releases));
 
     const rows: NewRelease[] = [];

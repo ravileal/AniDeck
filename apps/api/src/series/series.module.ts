@@ -3,6 +3,7 @@ import { DatabaseModule } from '../db/database.module.js';
 import { MetadataController } from './metadata.controller.js';
 import { SeriesController } from './series.controller.js';
 import { aniListClientProvider } from './series.providers.js';
+import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
 
 /**
@@ -15,7 +16,7 @@ import { SeriesService } from './series.service.js';
 @Module({
   imports: [DatabaseModule],
   controllers: [SeriesController, MetadataController],
-  providers: [SeriesService, aniListClientProvider],
+  providers: [SeriesService, SeriesScoringService, aniListClientProvider],
   exports: [SeriesService],
 })
 export class SeriesModule {}

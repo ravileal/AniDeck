@@ -492,9 +492,14 @@ export function SeriesPage(): ReactElement {
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 240 }}>
-            <Link className="app-link" to="/">
-              ← Voltar para a biblioteca
-            </Link>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <Link className="app-link" to="/">
+                ← Voltar para a biblioteca
+              </Link>
+              <Link className="app-link" to={`/series/${series.id}/scoring`}>
+                Regras de pontuação
+              </Link>
+            </div>
             <h2 style={{ margin: 0, fontSize: 24 }}>{series.titleRomaji}</h2>
             {synonyms.length > 0 ? (
               <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>

@@ -47,11 +47,14 @@ export type {
 } from './parse.js';
 export { detectGroup, detectSubs, parseRelease } from './parse.js';
 
-export type { ScoreProfile, SeriesScoreProfile } from './profile.js';
+export type { ScoreProfile, ScoringWeights, SeriesScoreProfile } from './profile.js';
 export {
   DEFAULT_SCORE_PROFILE,
+  DEFAULT_SCORING_WEIGHTS,
+  SCORING_WEIGHT_KEYS,
   ScoreProfileValidationError,
   mergeScoreProfile,
+  mergeScoringWeights,
   validateScoreProfile,
 } from './profile.js';
 

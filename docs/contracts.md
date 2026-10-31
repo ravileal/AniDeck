@@ -113,6 +113,9 @@ Persisted rows always carry `synthetic: false`, so the client never has to infer
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list (persisted rows plus synthetic rows for episodes only releases name); `season` filters it without changing the derivation | |
 | GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
 | GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; `episodes` lists that season's complete episode list (synthetic rows included) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered` only when `season` is given (else `0`); `season` absent covers every season; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
+| GET | `/api/v1/series/:id/scoring` | – | 200 `ScoringDTO` | database only; `profile` is the effective defaults + stored profile and `weights` is always complete; `attributes` counts the stored releases, one group per scorer signal; `stored:false` means the column is `NULL`; 404 `{error:'not_found'}` |
+| PATCH | `/api/v1/series/:id/scoring` | `Partial<SeriesScoreProfile>` (`weights` may be partial) | 200 `ScoringDTO` | validated with `validateScoreProfile`; 400 `{error:'invalid_score_profile',errors:[...]}` and nothing stored; a body that deep-equals the defaults stores `NULL` (the reset) and answers `stored:false` |
+| POST | `/api/v1/series/:id/scoring/preview` | `Partial<SeriesScoreProfile>`; `?season=&episode=` | 200 `ScoringPreviewDTO` | re-scores the stored releases with the candidate and persists nothing; `changedScore`/`changedVerdict` count all rows, `rows` carries at most 20 ordered by the candidate's ranking |
 | POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | idempotent per `releaseId` while in `queued\|published\|downloading` → 200 with the existing row; publishes `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
 | GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
@@ -120,6 +123,40 @@ Persisted rows always carry `synthetic: false`, so the client never has to infer
 | POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `failed` + `lastError='cancelled_by_user'`; 409 from terminal states |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
 | GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent |
+
+## Scoring DTOs (T9.11)
+
+```ts
+interface ScoringDTO {
+  seriesId: number;
+  profile: SeriesScoreProfile;          // defaults + stored; weights always complete
+  defaults: SeriesScoreProfile;         // what "Restaurar padrão" restores
+  stored: boolean;                      // true when series.score_profile is not NULL
+  attributes: ScoringAttributeGroup[];  // counts from the stored releases only
+  releaseCount: number;
+}
+interface ScoringAttributeGroup {
+  key: 'subs' | 'resolution' | 'codec' | 'source' | 'seeders'
+     | 'trusted' | 'category' | 'size' | 'group';
+  label: string;                        // PT-BR
+  values: { value: string; label: string; count: number; weight: number }[];
+}
+interface ScoringPreviewDTO {
+  releaseCount: number;
+  changedScore: number;
+  changedVerdict: number;
+  rows: {
+    id: number; title: string;
+    oldScore: number; newScore: number;
+    oldVerdict: ReleaseVerdict; newVerdict: ReleaseVerdict;
+    reasons: string[];
+  }[];                                  // at most 20, new ranking
+}
+```
+
+`ScoringWeights` is the ordered key list in `packages/indexers/src/profile.ts`; every value is an
+integer in `-100..100`. Validation errors are `weights:unknown_key:<key>`,
+`weights:<key>:expected_integer` and `weights:<key>:out_of_range`, all reported at once.
 
 ## Hub event payloads
 
