@@ -1,7 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Alert, Button, Card, EmptyState, Section, Skeleton } from '@ravileal/ui';
-import { Link, useParams } from 'react-router-dom';
+import {
+  Alert,
+  Button,
+  DataTable,
+  EmptyState,
+  FormField,
+  ListCard,
+  ListRow,
+  NumberStepper,
+  PageHeader,
+  Section,
+  Skeleton,
+  Switch,
+  Tabs,
+  Textarea,
+  TextInput,
+} from '@ravileal/ui';
+import type { DataTableColumn } from '@ravileal/ui';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ScoringRequestError,
   cleanProfile,
@@ -15,20 +32,23 @@ import {
 import type {
   ReleaseVerdict,
   ScoringAttributeGroup,
+  ScoringAttributeKey,
   ScoringDTO,
   ScoringPreviewDTO,
+  ScoringPreviewRow,
   ScoringProfile,
   ScoringProfilePatch,
   WeightKey,
 } from '../api/scoring';
 
 /**
- * `/series/:id/scoring` — the scoring rules editor (task T9.11).
+ * `/series/:id/scoring` — the scoring rules editor (task T9.11, setup layout in T9.13).
  *
- * Four sections: the attributes the stored releases actually carry (with their editable point
- * values), the five title lists + size/PT-BR rules, a debounced preview of what an edit would do to
- * the stored rows, and the save/restore/discard actions. Every label is PT-BR; nothing here scores
- * a release itself — the API is the single source of truth.
+ * The screen follows the setup pattern instead of one long scroll: a `PageHeader` that owns
+ * save/restore/discard, and four numbered tabs — the attribute weights, the five title lists, the
+ * size/language rules and the debounced preview. Each tab body renders one panel at a time; the
+ * page draws the `role="tabpanel"` wrapper itself because `Tabs` only renders the tab strip.
+ * Nothing here scores a release — the API is the single source of truth.
  */
 
 const LIST_FIELDS: readonly {
@@ -71,6 +91,30 @@ const VERDICT_LABELS: Record<ReleaseVerdict, string> = {
   unsure: 'Em dúvida',
 };
 
+/** What each attribute group actually scores — the tab shows the weights, this says why. */
+const GROUP_SUBTITLES: Record<ScoringAttributeKey, string> = {
+  subs: 'O que as legendas do lançamento trazem: PT-BR soma, inglês pode perder pontos.',
+  resolution: 'A resolução do vídeo, do 2160p ao 480p.',
+  codec: 'O codec de vídeo do arquivo (AV1, H.265 ou H.264).',
+  source: 'De onde o lançamento veio: BD, WEB, TV ou DVD.',
+  seeders: 'Quantos seeders o torrent tinha no momento da busca.',
+  trusted: 'Lançamentos de grupos marcados como confiáveis.',
+  category: 'A categoria do lançamento no indexador, em inglês ou não.',
+  size: 'Bônus por caber no limite de tamanho e a perda por ultrapassá-lo.',
+  group: 'Bônus por lançamento do grupo preferido.',
+};
+
+const TABS = [
+  { id: 'attributes', label: '1. Atributos' },
+  { id: 'titles', label: '2. Títulos' },
+  { id: 'limits', label: '3. Tamanho e idioma' },
+  { id: 'preview', label: '4. Prévia' },
+] as const;
+
+type TabId = (typeof TABS)[number]['id'];
+
+const tabLabelOf = (id: TabId): string => TABS.find((item) => item.id === id)?.label ?? id;
+
 const countLabel = (count: number): string =>
   count === 1 ? '1 lançamento' : `${count} lançamentos`;
 
@@ -86,7 +130,33 @@ interface FormProfile extends ScoringProfile {
 const isDirty = (saved: ScoringProfile, current: ScoringProfile): boolean =>
   Object.keys(profilePatch(cleanProfile(saved), cleanProfile(current))).length > 0;
 
-const AttributeGroupBlock = ({
+/** Fixed label/score column pair for the preview; the rows come from the API untouched. */
+const PREVIEW_COLUMNS: DataTableColumn<ScoringPreviewRow>[] = [
+  { key: 'title', header: 'Lançamento', render: (row) => row.title },
+  {
+    key: 'score',
+    header: 'Pontos',
+    render: (row) => `${row.oldScore} → ${row.newScore}`,
+  },
+  {
+    key: 'verdict',
+    header: 'Veredito',
+    render: (row) => `${VERDICT_LABELS[row.oldVerdict]} → ${VERDICT_LABELS[row.newVerdict]}`,
+  },
+  {
+    key: 'reasons',
+    header: 'Motivos',
+    render: (row) => <span className="ui-form-hint">{row.reasons.slice(0, 3).join(' · ')}</span>,
+  },
+];
+
+/**
+ * One attribute group: a `Section` describing what it scores and a `ListCard` with one stepper
+ * per stored value. A value the profile cannot express (`weightKeyFor` returns `null`) keeps its
+ * reported weight and is pinned there — `min` and `max` collapse onto it, so every stepper gesture
+ * clamps back to the same number instead of silently editing a weight the API does not read.
+ */
+const AttributeGroupSection = ({
   group,
   profile,
   onChange,
@@ -95,87 +165,153 @@ const AttributeGroupBlock = ({
   profile: FormProfile;
   onChange: (key: WeightKey, value: number) => void;
 }): ReactElement => (
-  <div
-    className="scoring-attributes-group"
-    style={{
-      border: '1px solid var(--ui-border, #d0d7de)',
-      borderRadius: 8,
-      padding: 12,
-      flex: '1 1 260px',
-      minWidth: 240,
-    }}
-  >
-    <h4 style={{ margin: '0 0 8px', fontSize: 15 }}>{group.label}</h4>
-    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}>
-      {group.values.map((entry) => {
+  <Section title={group.label} subtitle={GROUP_SUBTITLES[group.key]}>
+    <ListCard>
+      {group.values.map((entry, index) => {
         const key = weightKeyFor(group.key, entry.value);
         const weight = key === null ? entry.weight : profile.weights[key];
         const muted = entry.count === 0;
 
         return (
-          <li
+          <ListRow
             key={`${group.key}:${entry.value}`}
+            borderBottom={index < group.values.length - 1}
             style={{
-              display: 'flex',
+              display: 'grid',
+              gridTemplateColumns: '1fr 132px',
               alignItems: 'center',
-              gap: 8,
-              color: muted ? 'var(--muted)' : undefined,
+              gap: 12,
             }}
           >
-            <span style={{ flex: 1, minWidth: 100 }}>{entry.label}</span>
-            <span style={{ fontSize: 12 }}>{countLabel(entry.count)}</span>
-            <input
-              type="number"
-              min={-100}
-              max={100}
+            <span style={{ display: 'grid', gap: 2 }}>
+              <span className="ui-card-title">{entry.label}</span>
+              <span className={muted ? 'ui-form-hint' : undefined}>{countLabel(entry.count)}</span>
+            </span>
+            <NumberStepper
+              ariaLabel={`Peso de ${group.label} para ${entry.label}`}
+              min={key === null ? weight : -100}
+              max={key === null ? weight : 100}
               step={1}
               value={weight}
-              disabled={key === null}
-              aria-label={`Peso de ${group.label} para ${entry.label}`}
-              onChange={(event) => {
-                if (key === null) return;
-                onChange(key, Number(event.target.value));
+              onChange={(value) => {
+                if (key !== null) onChange(key, value);
               }}
-              style={{ width: 72 }}
             />
-          </li>
+          </ListRow>
         );
       })}
-    </ul>
-  </div>
+    </ListCard>
+  </Section>
 );
 
-const PreviewTable = ({ preview }: { preview: ScoringPreviewDTO }): ReactElement => (
-  <table aria-label="Prévia da pontuação" style={{ width: '100%', borderCollapse: 'collapse' }}>
-    <thead>
-      <tr>
-        <th style={{ textAlign: 'left', padding: 4 }}>Lançamento</th>
-        <th style={{ textAlign: 'left', padding: 4 }}>Pontos</th>
-        <th style={{ textAlign: 'left', padding: 4 }}>Veredito</th>
-        <th style={{ textAlign: 'left', padding: 4 }}>Motivos</th>
-      </tr>
-    </thead>
-    <tbody>
-      {preview.rows.map((row) => (
-        <tr key={row.id}>
-          <td style={{ padding: 4 }}>{row.title}</td>
-          <td style={{ padding: 4, whiteSpace: 'nowrap' }}>
-            {row.oldScore} → {row.newScore}
-          </td>
-          <td style={{ padding: 4, whiteSpace: 'nowrap' }}>
-            {VERDICT_LABELS[row.oldVerdict]} → {VERDICT_LABELS[row.newVerdict]}
-          </td>
-          <td style={{ padding: 4, color: 'var(--muted)', fontSize: 12 }}>
-            {row.reasons.slice(0, 3).join(' · ')}
-          </td>
-        </tr>
+/** The five title lists, one `FormField` each, in the order the API documents them. */
+const TitlesPanel = ({
+  profile,
+  onChange,
+}: {
+  profile: FormProfile;
+  onChange: (key: (typeof LIST_FIELDS)[number]['key'], raw: string) => void;
+}): ReactElement => (
+  <Section
+    title="Listas de termos"
+    subtitle="Uma entrada por linha; o texto é procurado no título de cada lançamento."
+  >
+    <div style={{ display: 'grid', gap: 14 }}>
+      {LIST_FIELDS.map((field) => (
+        <FormField key={field.key} label={field.label} hint={field.explanation}>
+          <Textarea
+            rows={6}
+            aria-label={field.label}
+            value={profile[field.key].join('\n')}
+            onChange={(event) => onChange(field.key, event.target.value)}
+          />
+        </FormField>
       ))}
-    </tbody>
-  </table>
+    </div>
+  </Section>
+);
+
+/** Size ceiling and PT-BR preference — the two rules that are not per-attribute. */
+const LimitsPanel = ({
+  profile,
+  onChange,
+}: {
+  profile: FormProfile;
+  onChange: (patch: Partial<ScoringProfile>) => void;
+}): ReactElement => (
+  <Section
+    title="Limite e idioma"
+    subtitle="Regras fixas, aplicadas a todos os lançamentos desta série."
+  >
+    <div style={{ display: 'grid', gap: 14, maxWidth: 420 }}>
+      <FormField
+        label="Tamanho máximo (GiB)"
+        hint="Acima deste tamanho o lançamento perde pontos; vazio desliga o limite."
+      >
+        <TextInput
+          type="number"
+          min={0}
+          step={0.1}
+          value={profile.maxSizeGb ?? ''}
+          onChange={(event) => {
+            const raw = event.target.value;
+            onChange({ maxSizeGb: raw === '' ? undefined : Number(raw) });
+          }}
+        />
+      </FormField>
+
+      <Switch
+        label="Preferir PT-BR"
+        description="Lançamentos com legendas em PT-BR ganham o peso de legendas da etapa 1."
+        checked={profile.preferPtbr}
+        onChange={(checked) => onChange({ preferPtbr: checked })}
+      />
+    </div>
+  </Section>
+);
+
+/** What the pending edit would do to the stored rows; filled by the debounced preview. */
+const PreviewPanel = ({
+  releaseCount,
+  preview,
+  previewing,
+}: {
+  releaseCount: number;
+  preview: ScoringPreviewDTO | null;
+  previewing: boolean;
+}): ReactElement => (
+  <Section title="Prévia" subtitle="O que muda nos lançamentos armazenados com as regras acima.">
+    {releaseCount === 0 ? (
+      <EmptyState
+        title="Sem lançamentos armazenados"
+        description="Atualize a lista de lançamentos desta série primeiro; a prévia precisa de linhas reais para comparar."
+      />
+    ) : preview !== null ? (
+      <div style={{ display: 'grid', gap: 10 }}>
+        <div>
+          <strong>
+            {preview.changedScore} de {preview.releaseCount} scores mudam, {preview.changedVerdict}{' '}
+            vereditos mudam
+          </strong>
+        </div>
+        <DataTable
+          ariaLabel="Prévia da pontuação"
+          columns={PREVIEW_COLUMNS}
+          rows={preview.rows}
+          rowKey={(row) => String(row.id)}
+        />
+      </div>
+    ) : (
+      <div className="ui-card-subtitle">
+        {previewing ? 'Calculando a prévia…' : 'Edite uma regra para ver a prévia.'}
+      </div>
+    )}
+  </Section>
 );
 
 export function ScoringPage(): ReactElement {
   const params = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const seriesId = Number(params.id ?? '');
   const validId = Number.isInteger(seriesId) && seriesId > 0;
 
@@ -189,6 +325,7 @@ export function ScoringPage(): ReactElement {
   const [success, setSuccess] = useState<string | null>(null);
   const [preview, setPreview] = useState<ScoringPreviewDTO | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  const [tab, setTab] = useState<TabId>('attributes');
 
   const load = useCallback(
     async (signal?: AbortSignal): Promise<void> => {
@@ -254,6 +391,10 @@ export function ScoringPage(): ReactElement {
 
   const updateList = useCallback((key: (typeof LIST_FIELDS)[number]['key'], raw: string): void => {
     setProfile((current) => (current === null ? current : { ...current, [key]: raw.split('\n') }));
+  }, []);
+
+  const updateProfile = useCallback((patch: Partial<ScoringProfile>): void => {
+    setProfile((current) => (current === null ? current : { ...current, ...patch }));
   }, []);
 
   const persist = useCallback(
@@ -349,157 +490,92 @@ export function ScoringPage(): ReactElement {
 
   const dirty = savedProfile !== null && isDirty(savedProfile, profile);
 
+  const subtitle = [
+    data.releaseCount === 1
+      ? '1 lançamento armazenado alimenta a prévia.'
+      : `${data.releaseCount} lançamentos armazenados alimentam a prévia.`,
+    data.stored ? 'Perfil próprio salvo para esta série.' : 'Usando o padrão do sistema.',
+    ...(dirty ? ['Há alterações não salvas.'] : []),
+  ].join(' ');
+
   return (
-    <section className="scoring-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Card padding="md">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <Link className="app-link" to={`/series/${seriesId}`}>
-            ← Voltar para a série
-          </Link>
-          <h2 style={{ margin: 0, fontSize: 24 }}>Regras de pontuação</h2>
-          <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
-            {data.releaseCount === 1
-              ? '1 lançamento armazenado alimenta a prévia.'
-              : `${data.releaseCount} lançamentos armazenados alimentam a prévia.`}
-            {data.stored
-              ? ' Perfil próprio salvo para esta série.'
-              : ' Usando o padrão do sistema.'}
-          </p>
-        </div>
-      </Card>
+    <section className="scoring-page" style={{ display: 'grid', gap: 16 }}>
+      <PageHeader
+        title="Regras de pontuação"
+        subtitle={subtitle}
+        onBack={() => navigate(`/series/${seriesId}`)}
+        backLabel="Voltar para a série"
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Button onClick={handleSave} disabled={saving}>
+              {saving ? 'Salvando…' : 'Salvar'}
+            </Button>
+            <Button variant="secondary" onClick={handleRestore} disabled={saving}>
+              Restaurar padrão
+            </Button>
+            <Button variant="secondary" onClick={handleDiscard} disabled={saving || !dirty}>
+              Descartar
+            </Button>
+          </div>
+        }
+      />
 
-      <Section
-        title="Atributos disponíveis"
-        subtitle="O que os lançamentos armazenados realmente têm e quanto cada valor vale."
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-          {groups.map((group) => (
-            <AttributeGroupBlock
-              key={group.key}
-              group={group}
-              profile={profile}
-              onChange={updateWeight}
-            />
-          ))}
-        </div>
-      </Section>
+      {success !== null ? (
+        <Alert tone="success" title="Regras salvas">
+          {success}
+        </Alert>
+      ) : null}
 
-      <Section
-        title="Regras"
-        subtitle="Listas de termos do título, limite de tamanho e preferência por PT-BR."
-      >
-        <div style={{ display: 'grid', gap: 14 }}>
-          {LIST_FIELDS.map((field) => (
-            <label key={field.key} style={{ display: 'grid', gap: 4 }}>
-              <span style={{ fontWeight: 600 }}>{field.label}</span>
-              <span style={{ color: 'var(--muted)', fontSize: 12 }}>{field.explanation}</span>
-              <textarea
-                aria-label={field.label}
-                value={profile[field.key].join('\n')}
-                onChange={(event) => updateList(field.key, event.target.value)}
-                rows={4}
-                style={{ width: '100%', fontFamily: 'inherit' }}
+      {errors.length > 0 ? (
+        <Alert tone="danger" title="Não foi possível salvar as regras">
+          <ul style={{ display: 'grid', gap: 2 }}>
+            {errors.map((error) => (
+              <li key={error}>{error}</li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
+
+      <Tabs
+        items={[...TABS]}
+        value={tab}
+        onChange={(id) => setTab(id as TabId)}
+        ariaLabel="Grupos de regras"
+      />
+
+      <div role="tabpanel" aria-label={tabLabelOf(tab)} style={{ display: 'grid', gap: 16 }}>
+        {tab === 'attributes' ? (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+              gap: 12,
+              alignItems: 'start',
+            }}
+          >
+            {groups.map((group) => (
+              <AttributeGroupSection
+                key={group.key}
+                group={group}
+                profile={profile}
+                onChange={updateWeight}
               />
-            </label>
-          ))}
+            ))}
+          </div>
+        ) : null}
 
-          <label style={{ display: 'grid', gap: 4, maxWidth: 240 }}>
-            <span style={{ fontWeight: 600 }}>Tamanho máximo (GiB)</span>
-            <span style={{ color: 'var(--muted)', fontSize: 12 }}>
-              Acima deste tamanho o lançamento perde pontos; vazio desliga o limite.
-            </span>
-            <input
-              type="number"
-              min={0}
-              step="0.1"
-              aria-label="Tamanho máximo (GiB)"
-              value={profile.maxSizeGb ?? ''}
-              onChange={(event) => {
-                const raw = event.target.value;
-                setProfile((current) =>
-                  current === null
-                    ? current
-                    : {
-                        ...current,
-                        maxSizeGb: raw === '' ? undefined : Number(raw),
-                      },
-                );
-              }}
-            />
-          </label>
+        {tab === 'titles' ? <TitlesPanel profile={profile} onChange={updateList} /> : null}
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={profile.preferPtbr}
-              onChange={(event) =>
-                setProfile((current) =>
-                  current === null ? current : { ...current, preferPtbr: event.target.checked },
-                )
-              }
-            />
-            <span>Preferir PT-BR</span>
-          </label>
-        </div>
-      </Section>
+        {tab === 'limits' ? <LimitsPanel profile={profile} onChange={updateProfile} /> : null}
 
-      <Section
-        title="Prévia"
-        subtitle="O que muda nos lançamentos armazenados com as regras acima."
-      >
-        {data.releaseCount === 0 ? (
-          <EmptyState
-            title="Sem lançamentos armazenados"
-            description="Atualize a lista de lançamentos desta série primeiro; a prévia precisa de linhas reais para comparar."
+        {tab === 'preview' ? (
+          <PreviewPanel
+            releaseCount={data.releaseCount}
+            preview={preview}
+            previewing={previewing}
           />
-        ) : preview !== null ? (
-          <div style={{ display: 'grid', gap: 10 }}>
-            <p style={{ margin: 0, fontWeight: 600 }}>
-              {preview.changedScore} de {preview.releaseCount} scores mudam,{' '}
-              {preview.changedVerdict} vereditos mudam
-            </p>
-            <PreviewTable preview={preview} />
-          </div>
-        ) : (
-          <p style={{ margin: 0, color: 'var(--muted)' }}>
-            {previewing ? 'Calculando a prévia…' : 'Edite uma regra para ver a prévia.'}
-          </p>
-        )}
-      </Section>
-
-      <Section title="Ações" subtitle={dirty ? 'Há alterações não salvas.' : 'Tudo salvo.'}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-          <Button onClick={handleSave} disabled={saving}>
-            {saving ? 'Salvando…' : 'Salvar'}
-          </Button>
-          <Button variant="secondary" onClick={handleRestore} disabled={saving}>
-            Restaurar padrão
-          </Button>
-          <Button variant="secondary" onClick={handleDiscard} disabled={saving || !dirty}>
-            Descartar
-          </Button>
-        </div>
-
-        {success !== null ? (
-          <div style={{ marginTop: 10 }}>
-            <Alert tone="success" title="Regras salvas">
-              {success}
-            </Alert>
-          </div>
         ) : null}
-
-        {errors.length > 0 ? (
-          <div style={{ marginTop: 10 }}>
-            <Alert tone="danger" title="Não foi possível salvar as regras">
-              <ul style={{ margin: 0, paddingLeft: 18 }}>
-                {errors.map((error) => (
-                  <li key={error}>{error}</li>
-                ))}
-              </ul>
-            </Alert>
-          </div>
-        ) : null}
-      </Section>
+      </div>
     </section>
   );
 }

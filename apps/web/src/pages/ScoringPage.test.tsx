@@ -5,8 +5,9 @@ import { ScoringPage } from './ScoringPage';
 import type { ScoringDTO, ScoringPreviewDTO, ScoringProfile } from '../api/scoring';
 
 /**
- * T9.11 rules screen: one weight input per attribute value, the changed-key-only PATCH, the
- * defaults body behind "Restaurar padrão", the `N de M` preview line and every 400 error shown.
+ * T9.11 rules screen, T9.13 setup layout: four numbered tabs over the same behaviour — one weight
+ * stepper per attribute value, the changed-key-only PATCH, the defaults body behind "Restaurar
+ * padrão", the `N de M` preview line inside the preview tab and every 400 error shown.
  */
 
 const weights: ScoringProfile['weights'] = {
@@ -143,6 +144,17 @@ const renderPage = (): ReturnType<typeof render> =>
     </MemoryRouter>,
   );
 
+const clickTab = (name: string): void => {
+  fireEvent.click(screen.getByRole('tab', { name }));
+};
+
+/** The stepper has no native spinner: increase/decrease are the only deterministic way to move. */
+const clickStepper = (direction: 'Increase' | 'Decrease', label: string, times: number): void => {
+  for (let index = 0; index < times; index += 1) {
+    fireEvent.click(screen.getByRole('button', { name: `${direction} ${label}` }));
+  }
+};
+
 const lastCall = (calls: RecordedCall[], method: string): RecordedCall | undefined =>
   [...calls].reverse().find((call) => call.method === method);
 
@@ -158,10 +170,6 @@ describe('ScoringPage', () => {
 
     const ptbr = await screen.findByLabelText('Peso de Legendas para PT-BR');
     expect(ptbr).toHaveProperty('value', '30');
-    expect(ptbr).toHaveProperty('type', 'number');
-    expect(ptbr).toHaveProperty('min', '-100');
-    expect(ptbr).toHaveProperty('max', '100');
-    expect(ptbr).toHaveProperty('step', '1');
 
     expect(screen.getByLabelText('Peso de Legendas para Inglês')).toHaveProperty('value', '-10');
     expect(screen.getByLabelText('Peso de Resolução para 1080p')).toHaveProperty('value', '10');
@@ -169,6 +177,23 @@ describe('ScoringPage', () => {
 
     // A zero count is shown, not hidden.
     expect(screen.getByText('0 lançamentos')).toBeTruthy();
+  });
+
+  it('keeps every weight inside the -100..100 range through the stepper buttons', async () => {
+    stubApi();
+    renderPage();
+
+    const label = 'Peso de Legendas para PT-BR';
+    const ptbr = await screen.findByLabelText(label);
+    expect(ptbr).toHaveProperty('value', '30');
+
+    // 30 - 135 would be -105 without the clamp.
+    clickStepper('Decrease', label, 135);
+    expect(screen.getByLabelText(label)).toHaveProperty('value', '-100');
+
+    // -100 + 205 would be 105 without the clamp.
+    clickStepper('Increase', label, 205);
+    expect(screen.getByLabelText(label)).toHaveProperty('value', '100');
   });
 
   it('sends a PATCH with only the changed weight when Salvar is pressed', async () => {
@@ -195,6 +220,71 @@ describe('ScoringPage', () => {
     expect(lastCall(calls, 'PATCH')?.body).toEqual(dto.defaults);
   });
 
+  it('renders the four rule groups as numbered tabs in order', async () => {
+    stubApi();
+    renderPage();
+
+    await screen.findByLabelText('Peso de Legendas para PT-BR');
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      '1. Atributos',
+      '2. Títulos',
+      '3. Tamanho e idioma',
+      '4. Prévia',
+    ]);
+  });
+
+  it('opens the attributes tab by default', async () => {
+    stubApi();
+    renderPage();
+
+    await screen.findByLabelText('Peso de Legendas para PT-BR');
+    const panels = screen.getAllByRole('tabpanel');
+    expect(panels).toHaveLength(1);
+    expect(panels[0]?.getAttribute('aria-label')).toBe('1. Atributos');
+    expect(screen.getByRole('tab', { name: '1. Atributos' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(screen.getByLabelText('Peso de Legendas para PT-BR')).toBeTruthy();
+    // The other panels are not mounted at all.
+    expect(screen.queryByLabelText('Obrigatórios')).toBeNull();
+  });
+
+  it('shows the five title lists on the 2. Títulos tab', async () => {
+    stubApi();
+    renderPage();
+
+    await screen.findByLabelText('Peso de Legendas para PT-BR');
+    clickTab('2. Títulos');
+
+    expect(screen.getAllByRole('textbox')).toHaveLength(5);
+    for (const label of [
+      'Obrigatórios',
+      'Preferidos',
+      'Descartados',
+      'Apelidos do título',
+      'Grupos preferidos',
+    ]) {
+      expect(screen.getByLabelText(label)).toBeTruthy();
+    }
+    expect(screen.getByLabelText('Descartados')).toHaveProperty('value', 'camrip');
+    expect(screen.queryByLabelText('Peso de Legendas para PT-BR')).toBeNull();
+  });
+
+  it('shows the size limit and the PT-BR switch on the 3. Tamanho e idioma tab', async () => {
+    stubApi();
+    renderPage();
+
+    await screen.findByLabelText('Peso de Legendas para PT-BR');
+    clickTab('3. Tamanho e idioma');
+
+    const size = screen.getByLabelText('Tamanho máximo (GiB)');
+    expect(size).toHaveProperty('type', 'number');
+    expect(size).toHaveProperty('value', '');
+
+    const ptbr = screen.getByRole('switch', { name: 'Preferir PT-BR' });
+    expect(ptbr.getAttribute('aria-checked')).toBe('true');
+  });
+
   it('renders the N de M preview line after an edit', async () => {
     stubApi();
     renderPage();
@@ -202,7 +292,29 @@ describe('ScoringPage', () => {
     const eng = await screen.findByLabelText('Peso de Legendas para Inglês');
     fireEvent.change(eng, { target: { value: '5' } });
 
+    clickTab('4. Prévia');
     expect(await screen.findByText('1 de 2 scores mudam, 1 vereditos mudam')).toBeTruthy();
+  });
+
+  it('only mounts the preview table on the 4. Prévia tab', async () => {
+    stubApi();
+    renderPage();
+
+    const eng = await screen.findByLabelText('Peso de Legendas para Inglês');
+    fireEvent.change(eng, { target: { value: '5' } });
+
+    expect(screen.queryByLabelText('Prévia da pontuação')).toBeNull();
+    clickTab('4. Prévia');
+
+    const table = await screen.findByLabelText('Prévia da pontuação');
+    expect(table).toBeTruthy();
+    expect(screen.getByText('[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]')).toBeTruthy();
+    expect(screen.getByText('40 → 45')).toBeTruthy();
+    expect(screen.getByText('Em dúvida → Aprovado')).toBeTruthy();
+    // Reasons are capped at three.
+    expect(
+      screen.getByText('subs:ptbr · resolution:1080p · title_match:Yagate Kimi ni Naru'),
+    ).toBeTruthy();
   });
 
   it('renders every error string of a 400 in PT-BR', async () => {
@@ -230,6 +342,9 @@ describe('ScoringPage', () => {
       vi.fn(() => Promise.resolve(jsonResponse(200, empty))),
     );
     renderPage();
+
+    await screen.findByLabelText('Peso de Legendas para PT-BR');
+    clickTab('4. Prévia');
 
     expect(await screen.findByText('Sem lançamentos armazenados')).toBeTruthy();
     expect(screen.queryByLabelText('Prévia da pontuação')).toBeNull();
