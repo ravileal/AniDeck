@@ -50,6 +50,11 @@ export interface ReleaseSectionProps {
   /** Section subtitle override (`Filme`); defaults to `T{season} · E{episode}`. */
   label?: string;
   /**
+   * The selected episode already has an imported file (task T9.19). Passed straight to the table so
+   * a grab asks for confirmation before replacing the file.
+   */
+  episodeHasFile?: boolean;
+  /**
    * Called once per completed release load (task T9.9). The parent uses it as a refetch trigger for
    * the coverage column — the only moment the database can have gained rows for this selection.
    */
@@ -62,6 +67,7 @@ export function ReleaseSection({
   season,
   episode,
   label,
+  episodeHasFile = false,
   onLoaded,
 }: ReleaseSectionProps): ReactElement {
   const { data, error, loading, reload } = useApi(
@@ -105,7 +111,7 @@ export function ReleaseSection({
           <Skeleton width="100%" height={160} />
         </div>
       ) : data !== null && data.length > 0 ? (
-        <ReleaseTable releases={data} />
+        <ReleaseTable releases={data} episodeHasFile={episodeHasFile} />
       ) : data !== null && !loading ? (
         <EmptyState
           title="Nenhum lançamento encontrado"
@@ -532,6 +538,13 @@ export function SeriesPage(): ReactElement {
   const synonyms = series.synonyms.filter((synonym) => synonym.trim() !== '');
   const relations = orderedRelations(series.relations);
   const seasonLabel = series.format === 'MOVIE' ? 'Filme' : `Temporada ${series.season}`;
+  // "Already has a file" comes from the selected episode row, never from the coverage map: coverage
+  // is a refetch-triggered snapshot and can lag the row (T9.19).
+  const selectedHasFile =
+    episode !== null &&
+    (series.episodes.find((item) => item.season === series.season && item.number === episode)
+      ?.hasFile ??
+      false);
 
   return (
     <section className="series-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -690,6 +703,7 @@ export function SeriesPage(): ReactElement {
           season={isMovie ? undefined : series.season}
           episode={isMovie ? undefined : episode}
           label={isMovie ? 'Filme' : undefined}
+          episodeHasFile={selectedHasFile}
           onLoaded={handleReleasesLoaded}
         />
       ) : null}

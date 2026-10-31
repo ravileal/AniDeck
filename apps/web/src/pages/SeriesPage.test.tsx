@@ -823,4 +823,27 @@ describe('SeriesPage', () => {
     expect(screen.getByText('Lançamentos', { exact: false })).toBeTruthy();
     expect(screen.getByText('0 episódios')).toBeTruthy();
   });
+
+  it("asks for confirmation before grabbing onto the selected episode's file (T9.19)", async () => {
+    // The row says the episode has a file while the coverage snapshot says it does not: the table
+    // must follow the row, never the lagging coverage map.
+    const fetchMock = stubApi(
+      pageHandler(
+        { ...series, episodes: [realEpisode(1, { hasFile: true }), realEpisode(2)] },
+        fullCoverage([
+          coverageRow({ episode: 1, releaseCount: 1, acceptedCount: 1, bestScore: 60 }),
+          coverageRow({ episode: 2 }),
+        ]),
+      ),
+    );
+
+    renderPage();
+
+    const releases = await screen.findByRole('table', { name: 'Lançamentos' });
+    fireEvent.click(within(releases).getByRole('button', { name: 'Baixar' }));
+
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('Substituir arquivo')).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([, init]) => methodOf(init) === 'POST')).toHaveLength(0);
+  });
 });
