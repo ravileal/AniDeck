@@ -65,6 +65,16 @@ interface ReleaseDTO {
   rejectedReason: string | null; reasons: string[]; fetchedAt: string;
 }
 
+interface CoverageEpisodeDTO {
+  episode: number; releaseCount: number; acceptedCount: number;
+  bestScore: number | null; hasFile: boolean;
+}
+
+interface CoverageDTO {
+  seriesId: number; season: number | null;
+  episodes: CoverageEpisodeDTO[]; packs: number; unnumbered: number;
+}
+
 interface QueueItemDTO {
   id: string;                 // uuid, doubles as download_id in events
   seriesId: number; releaseId: number | null;
@@ -93,6 +103,7 @@ separate fields, and translations/non-Latin titles are omitted; the database kee
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | |
 | GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
+| GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; `episodes` lists that season's episode rows ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered` only when `season` is given (else `0`); `season` absent covers every season; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
 | POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | idempotent per `releaseId` while in `queued\|published\|downloading` → 200 with the existing row; publishes `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
 | GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |

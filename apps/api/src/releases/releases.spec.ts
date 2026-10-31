@@ -11,11 +11,18 @@ import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createValidationPipe } from '../common/validation.js';
-import { RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
-import type { ReleaseRepository, SeriesRepository } from '../db/ports.js';
-import type { NewRelease, Release, ReleaseVerdict, Series } from '../db/types.js';
+import { EPISODE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import type {
+  Episode,
+  NewRelease,
+  ParsedReleaseData,
+  Release,
+  ReleaseVerdict,
+  Series,
+} from '../db/types.js';
 import { ReleasesController } from './releases.controller.js';
-import type { ReleaseDto } from './releases.dto.js';
+import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { RELEASES_SEARCH_PORT } from './releases.providers.js';
 import type {
   ReleaseSearchInput,
@@ -84,6 +91,36 @@ const releaseRow = (overrides: Partial<Release> = {}): Release => ({
   ...overrides,
 });
 
+const episodeRow = (overrides: Partial<Episode> = {}): Episode => ({
+  id: 100,
+  seriesId: SERIES_ID,
+  season: 1,
+  number: 1,
+  title: null,
+  airDate: null,
+  monitored: true,
+  hasFile: false,
+  file: null,
+  ...overrides,
+});
+
+const parsedWith = (overrides: Partial<ParsedReleaseData> = {}): ParsedReleaseData =>
+  ({
+    resolution: '1080p',
+    source: null,
+    codec: null,
+    audio: [],
+    group: 'SubsPlease',
+    season: 1,
+    episodes: [1],
+    isSeasonPack: false,
+    isBatch: false,
+    version: 1,
+    subs: 'ptbr',
+    confidence: 0.9,
+    ...overrides,
+  }) as ParsedReleaseData;
+
 interface RawOptions extends Partial<RawRelease> {
   title: string;
 }
@@ -137,6 +174,58 @@ class FakeSeriesRepository implements SeriesRepository {
 
   async count(): Promise<number> {
     return this.rows.length;
+  }
+}
+
+/** Episode rows power only the T9.9 coverage route; the release pipeline never touches them. */
+class FakeEpisodeRepository implements EpisodeRepository {
+  readonly rows: Episode[];
+
+  constructor(seed: readonly Episode[] = []) {
+    this.rows = seed.map((row) => ({ ...row }));
+  }
+
+  async listBySeries(
+    seriesId: number,
+    filter: { season?: number; monitored?: boolean } = {},
+  ): Promise<Episode[]> {
+    return this.rows
+      .filter((row) => row.seriesId === seriesId)
+      .filter((row) => filter.season === undefined || row.season === filter.season)
+      .filter((row) => filter.monitored === undefined || row.monitored === filter.monitored)
+      .sort((left, right) => left.season - right.season || left.number - right.number);
+  }
+
+  async findById(id: number): Promise<Episode | null> {
+    return this.rows.find((row) => row.id === id) ?? null;
+  }
+
+  async createMany(): Promise<Episode[]> {
+    return [];
+  }
+
+  async setMonitored(): Promise<Episode | null> {
+    return null;
+  }
+
+  async setHasFile(): Promise<Episode | null> {
+    return null;
+  }
+
+  async saveFile(): Promise<never> {
+    throw new Error('FakeEpisodeRepository.saveFile is not used by the releases pipeline');
+  }
+
+  async findFile(): Promise<null> {
+    return null;
+  }
+
+  async deleteFile(): Promise<boolean> {
+    return false;
+  }
+
+  async countBySeries(seriesId: number): Promise<number> {
+    return this.rows.filter((row) => row.seriesId === seriesId).length;
   }
 }
 
@@ -264,6 +353,7 @@ interface BootOptions {
   series?: readonly Series[];
   search?: Readonly<Record<string, AdapterAnswer>>;
   releases?: readonly Release[];
+  episodes?: readonly Episode[];
 }
 
 const openApps: NestExpressApplication[] = [];
@@ -276,6 +366,7 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
   const search = new FakeSearchPort(options.search ?? {});
   const releases = new InMemoryReleaseRepository(options.releases ?? []);
   const series = new FakeSeriesRepository(options.series ?? [seriesRow()]);
+  const episodes = new FakeEpisodeRepository(options.episodes ?? []);
 
   const moduleRef = await Test.createTestingModule({
     controllers: [ReleasesController],
@@ -284,6 +375,7 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
       { provide: RELEASES_SEARCH_PORT, useValue: search },
       { provide: SERIES_REPOSITORY, useValue: series },
       { provide: RELEASE_REPOSITORY, useValue: releases },
+      { provide: EPISODE_REPOSITORY, useValue: episodes },
     ],
   }).compile();
 
@@ -297,6 +389,9 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
 
 const getReleases = (app: NestExpressApplication, query = '', seriesId: number = SERIES_ID) =>
   request(app.getHttpServer()).get(`/api/v1/series/${seriesId}/releases${query}`);
+
+const getCoverage = (app: NestExpressApplication, query = '', seriesId: number = SERIES_ID) =>
+  request(app.getHttpServer()).get(`/api/v1/series/${seriesId}/releases/coverage${query}`);
 
 describe('GET /api/v1/series/:id/releases — search → parse → score → persist', () => {
   it('dedupes two indexers by infohash and returns accepted before unsure', async () => {
@@ -594,6 +689,110 @@ describe('GET /api/v1/series/:id/releases — database-only reads and errors', (
     const response = await getReleases(app, '?refresh=maybe').expect(400);
 
     expect(response.body).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+    expect(search.calls).toHaveLength(0);
+  });
+});
+
+describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9.9)', () => {
+  const seasonEpisodes = [
+    episodeRow({ number: 1, hasFile: true }),
+    episodeRow({ id: 101, number: 2 }),
+    episodeRow({ id: 102, number: 3 }),
+  ];
+
+  it('answers the season payload and never calls the search port', async () => {
+    const { app, search } = await boot({
+      episodes: seasonEpisodes,
+      releases: [
+        releaseRow({ id: 1, guid: 'accepted:1', parsed: parsedWith({ episodes: [1] }), score: 68 }),
+        releaseRow({
+          id: 2,
+          guid: 'unsure:1',
+          parsed: parsedWith({ episodes: [1] }),
+          score: 55,
+          verdict: 'unsure',
+        }),
+        releaseRow({
+          id: 3,
+          guid: 'rejected:1',
+          parsed: parsedWith({ episodes: [1] }),
+          score: 20,
+          verdict: 'rejected',
+        }),
+        releaseRow({
+          id: 4,
+          guid: 'pack:1',
+          parsed: parsedWith({ episodes: [1], isSeasonPack: true }),
+          score: 90,
+        }),
+        releaseRow({
+          id: 5,
+          guid: 'movie',
+          parsed: parsedWith({ episodes: [], season: null }),
+          score: 70,
+        }),
+        releaseRow({
+          id: 6,
+          guid: 'season:2',
+          parsed: parsedWith({ episodes: [1], season: 2 }),
+          score: 99,
+        }),
+      ],
+    });
+
+    const response = await getCoverage(app, '?season=1').expect(200);
+    const body = response.body as CoverageDto;
+
+    expect(body).toEqual({
+      seriesId: SERIES_ID,
+      season: 1,
+      episodes: [
+        { episode: 1, releaseCount: 3, acceptedCount: 1, bestScore: 68, hasFile: true },
+        { episode: 2, releaseCount: 0, acceptedCount: 0, bestScore: null, hasFile: false },
+        { episode: 3, releaseCount: 0, acceptedCount: 0, bestScore: null, hasFile: false },
+      ],
+      packs: 1,
+      unnumbered: 1,
+    });
+    expect(search.calls).toHaveLength(0);
+  });
+
+  it('reports every season and zero counters when season is absent', async () => {
+    const { app, search } = await boot({
+      episodes: [episodeRow({ season: 2, number: 1 }), episodeRow({ season: 1, number: 1 })],
+      releases: [
+        releaseRow({ parsed: parsedWith({ episodes: [1] }), score: 40 }),
+        releaseRow({ id: 2, guid: 'pack', parsed: parsedWith({ isSeasonPack: true }) }),
+        releaseRow({ id: 3, guid: 'movie', parsed: parsedWith({ episodes: [], season: null }) }),
+      ],
+    });
+
+    const response = await getCoverage(app).expect(200);
+    const body = response.body as CoverageDto;
+
+    expect(body.season).toBeNull();
+    expect(body.packs).toBe(0);
+    expect(body.unnumbered).toBe(0);
+    expect(body.episodes).toHaveLength(2);
+    expect(search.calls).toHaveLength(0);
+  });
+
+  it('rejects season=0, season=abc and season=-1 with 400 without searching', async () => {
+    const { app, search } = await boot({ episodes: seasonEpisodes });
+
+    await getCoverage(app, '?season=0').expect(400);
+    await getCoverage(app, '?season=abc').expect(400);
+    await getCoverage(app, '?season=-1').expect(400);
+
+    expect(search.calls).toHaveLength(0);
+  });
+
+  it('answers 404 not_found for an unknown series', async () => {
+    const { app, search } = await boot({ series: [], episodes: seasonEpisodes });
+
+    const response = await getCoverage(app, '?season=1').expect(404);
+
+    expect(response.body).toEqual({ error: 'not_found' });
     expect(search.calls).toHaveLength(0);
   });
 });

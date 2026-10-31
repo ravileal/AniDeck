@@ -1,6 +1,13 @@
-import { api } from './client';
+import { api, request, withQuery } from './client';
 import type { RequestOptions } from './client';
-import type { ListReleasesQuery, ReleaseDTO, ReleaseVerdict, SubtitleVerdict } from './types';
+import type {
+  CoverageDTO,
+  ListCoverageQuery,
+  ListReleasesQuery,
+  ReleaseDTO,
+  ReleaseVerdict,
+  SubtitleVerdict,
+} from './types';
 
 /**
  * Release data access and presentation helpers (task T7.3).
@@ -16,6 +23,25 @@ export const fetchReleases = (
   query: ListReleasesQuery = {},
   options: RequestOptions = {},
 ): Promise<ReleaseDTO[]> => api.listReleases(seriesId, query, options);
+
+/**
+ * `GET /api/v1/series/:id/releases/coverage?season=` (task T9.9).
+ *
+ * Database only: the api never searches and never writes, so this is cheap enough to refetch every
+ * time the selected episode's release list finishes loading. It lives here rather than on the shared
+ * `api` client object because the client is not part of this task's scope.
+ */
+export const fetchCoverage = (
+  seriesId: number,
+  query: ListCoverageQuery = {},
+  options: RequestOptions = {},
+): Promise<CoverageDTO> =>
+  request<CoverageDTO>(
+    withQuery(`/api/v1/series/${encodeURIComponent(String(seriesId))}/releases/coverage`, {
+      ...query,
+    }),
+    options,
+  );
 
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 

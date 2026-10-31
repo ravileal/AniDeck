@@ -4,6 +4,7 @@ import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeriesPage } from './SeriesPage';
 import type {
+  CoverageDTO,
   EpisodeDTO,
   ParsedReleaseDTO,
   ReleaseDTO,
@@ -126,6 +127,9 @@ const standardHandler =
   (url: string, init?: RequestInit): Response => {
     const method = methodOf(init);
     if (url === '/api/v1/series/7' && method === 'GET') return jsonResponse({ body: series });
+    if (url.startsWith('/api/v1/series/7/releases/coverage')) {
+      return jsonResponse({ body: coverage() });
+    }
     if (url.startsWith('/api/v1/series/7/releases')) {
       const episode = new URL(url, 'http://localhost').searchParams.get('episode') ?? '1';
       return jsonResponse({ body: releaseForEpisode(episode) });
@@ -146,9 +150,26 @@ const detailHandler =
   (url: string, init?: RequestInit): Response => {
     const method = methodOf(init);
     if (url === '/api/v1/series/7' && method === 'GET') return jsonResponse({ body: detail });
+    if (url.startsWith('/api/v1/series/7/releases/coverage')) {
+      return jsonResponse({ body: coverage({ episodes: [] }) });
+    }
     if (url.startsWith('/api/v1/series/7/releases')) return jsonResponse({ body: [] });
     throw new Error(`unexpected request: ${method} ${url}`);
   };
+
+/** Coverage payload (T9.9): E1 has accepted rows, E2 only unapproved ones, E3 has none. */
+const coverage = (overrides: Partial<CoverageDTO> = {}): CoverageDTO => ({
+  seriesId: 7,
+  season: 1,
+  episodes: [
+    { episode: 1, releaseCount: 14, acceptedCount: 2, bestScore: 68, hasFile: true },
+    { episode: 2, releaseCount: 3, acceptedCount: 0, bestScore: 44, hasFile: false },
+    { episode: 3, releaseCount: 0, acceptedCount: 0, bestScore: null, hasFile: false },
+  ],
+  packs: 1,
+  unnumbered: 2,
+  ...overrides,
+});
 
 const relation = (overrides: Partial<SeriesRelationDTO>): SeriesRelationDTO => ({
   relationType: 'SEQUEL',
@@ -322,5 +343,99 @@ describe('SeriesPage', () => {
     expect(screen.queryByRole('list', { name: 'Sequências e predecessoras' })).toBeNull();
     expect(screen.queryByText('Sequência:')).toBeNull();
     expect(screen.queryByText('Predecessora:')).toBeNull();
+  });
+
+  it('shows the Lançamentos badge for accepted, unapproved and empty episodes (T9.9)', async () => {
+    stubApi(standardHandler(() => [release({})]));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    expect(await within(table).findByText('2 aprovados · 14')).toBeTruthy();
+    expect(within(table).getByText('3 sem aprovado')).toBeTruthy();
+
+    const header = within(table)
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent);
+    expect(header).toContain('Lançamentos');
+
+    const emptyRow = within(table).getByRole('button', { name: 'E03' }).closest('tr');
+    expect(emptyRow).not.toBeNull();
+    expect(within(emptyRow as HTMLElement).getByText('—')).toBeTruthy();
+  });
+
+  it('selects an episode when its row button is clicked and refetches releases for it', async () => {
+    const fetchMock = stubApi(
+      standardHandler((episode) => [
+        release({
+          id: 40 + Number(episode),
+          title: `Yagate Kimi ni Naru - ${episode.padStart(2, '0')} [1080p][PT-BR]`,
+          parsed: { ...parsed, episodes: [Number(episode)] },
+        }),
+      ]),
+    );
+
+    renderPage();
+    expect(await screen.findByText('Yagate Kimi ni Naru - 01 [1080p][PT-BR]')).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'E02' }));
+
+    expect(await screen.findByText('Yagate Kimi ni Naru - 02 [1080p][PT-BR]')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input]) => String(input) === '/api/v1/series/7/releases?season=1&episode=2',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('refetches coverage only after the release list finishes loading', async () => {
+    let releaseCoverage: () => void = () => undefined;
+    const releaseGate = new Promise<void>((resolve) => {
+      releaseCoverage = resolve;
+    });
+    let coverageCalls = 0;
+
+    stubApi(async (url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series/7' && method === 'GET') return jsonResponse({ body: series });
+      if (url.startsWith('/api/v1/series/7/releases/coverage')) {
+        coverageCalls += 1;
+        return jsonResponse({ body: coverage() });
+      }
+      if (url.startsWith('/api/v1/series/7/releases')) {
+        await releaseGate;
+        return jsonResponse({ body: [release({})] });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+
+    await waitFor(() => expect(coverageCalls).toBe(1));
+    expect(coverageCalls).toBe(1);
+
+    releaseCoverage();
+
+    await waitFor(() => expect(coverageCalls).toBeGreaterThanOrEqual(2));
+  });
+
+  it('degrades the coverage column to dashes when coverage fails', async () => {
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series/7' && method === 'GET') return jsonResponse({ body: series });
+      if (url.startsWith('/api/v1/series/7/releases/coverage')) {
+        return jsonResponse({ status: 500, body: { error: 'internal_error' } });
+      }
+      if (url.startsWith('/api/v1/series/7/releases')) return jsonResponse({ body: [] });
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    await waitFor(() => expect(within(table).getAllByText('—')).toHaveLength(13));
+    expect(screen.getByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
   });
 });

@@ -211,6 +211,29 @@ export interface ListReleasesQuery {
   refresh?: boolean;
 }
 
+/** `GET /api/v1/series/:id/releases/coverage?season=` query (task T9.9). */
+export interface ListCoverageQuery {
+  season?: number;
+}
+
+/** One episode row of `CoverageDTO.episodes`. */
+export interface CoverageEpisodeDTO {
+  episode: number;
+  releaseCount: number;
+  acceptedCount: number;
+  bestScore: number | null;
+  hasFile: boolean;
+}
+
+/** `GET /api/v1/series/:id/releases/coverage` — database-only release summary (task T9.9). */
+export interface CoverageDTO {
+  seriesId: number;
+  season: number | null;
+  episodes: CoverageEpisodeDTO[];
+  packs: number;
+  unnumbered: number;
+}
+
 /** `DELETE /api/v1/series/:id?deleteFiles=` query. */
 export interface DeleteSeriesQuery {
   deleteFiles?: boolean;

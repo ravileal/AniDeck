@@ -9,7 +9,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import type { ReleaseDto } from './releases.dto.js';
+import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { ReleasesService } from './releases.service.js';
 
 /**
@@ -18,6 +18,9 @@ import { ReleasesService } from './releases.service.js';
  * Thin on purpose: it coerces the three query parameters, delegates the pipeline to the service and
  * sets the `X-Total-Count` header the list contract requires. Query parsing mirrors
  * `series.controller.ts` so `season=0` and `refresh=maybe` are 400s here too.
+ *
+ * `GET …/releases/coverage` (task T9.9) is the read-only summary; it shares the same strict `season`
+ * parser and never accepts `refresh`, because it always answers from persisted rows.
  */
 @Controller('api/v1/series/:seriesId/releases')
 export class ReleasesController {
@@ -38,6 +41,14 @@ export class ReleasesController {
     });
     response.setHeader('X-Total-Count', String(releases.length));
     return releases;
+  }
+
+  @Get('coverage')
+  async coverage(
+    @Param('seriesId', ParseIntPipe) seriesId: number,
+    @Query('season') season: string | undefined,
+  ): Promise<CoverageDto> {
+    return this.service.coverage(seriesId, parseOptionalInteger('season', season));
   }
 }
 

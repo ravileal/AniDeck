@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import {
   Alert,
@@ -17,9 +17,16 @@ import {
 import type { DataTableColumn, DropdownOption } from '@ravileal/ui';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
-import { fetchReleases } from '../api/releases';
+import { fetchCoverage, fetchReleases } from '../api/releases';
 import { titleInitials, titleMetaLabel } from '../api/series';
-import type { EpisodeDTO, SeriesDetailDTO, SeriesRelationDTO } from '../api/types';
+import type {
+  CoverageDTO,
+  CoverageEpisodeDTO,
+  EpisodeDTO,
+  ReleaseDTO,
+  SeriesDetailDTO,
+  SeriesRelationDTO,
+} from '../api/types';
 import { useApi } from '../state/useApi';
 import { ReleaseTable } from './components/ReleaseTable';
 
@@ -38,14 +45,31 @@ export interface ReleaseSectionProps {
   seriesId: number;
   season: number;
   episode: number;
+  /**
+   * Called once per completed release load (task T9.9). The parent uses it as a refetch trigger for
+   * the coverage column — the only moment the database can have gained rows for this selection.
+   */
+  onLoaded?: (count: number) => void;
 }
 
 /** Releases for one selection; remounted by `key` on change, so old data never flashes. */
-export function ReleaseSection({ seriesId, season, episode }: ReleaseSectionProps): ReactElement {
+export function ReleaseSection({
+  seriesId,
+  season,
+  episode,
+  onLoaded,
+}: ReleaseSectionProps): ReactElement {
   const { data, error, loading, reload } = useApi(
     (signal) => fetchReleases(seriesId, { season, episode }, { signal }),
     [seriesId, season, episode],
   );
+
+  const reportedRef = useRef<ReleaseDTO[] | null>(null);
+  useEffect(() => {
+    if (data === null || reportedRef.current === data) return;
+    reportedRef.current = data;
+    onLoaded?.(data.length);
+  }, [data, onLoaded]);
 
   return (
     <Section
@@ -87,12 +111,54 @@ export function ReleaseSection({ seriesId, season, episode }: ReleaseSectionProp
   );
 }
 
-const episodeColumns: DataTableColumn<EpisodeDTO>[] = [
+/**
+ * `Lançamentos` cell (task T9.9): accepted releases win, any other release is a warning, and no
+ * stored release is a muted dash. Unknown coverage (still loading, failed, other season) is a dash
+ * too — the badge is an aid, never a gate.
+ */
+const coverageCell = (entry: CoverageEpisodeDTO | undefined): ReactElement => {
+  if (entry === undefined || entry.releaseCount === 0) {
+    return <span style={{ color: 'var(--muted)' }}>—</span>;
+  }
+
+  if (entry.acceptedCount > 0) {
+    const approved = entry.acceptedCount === 1 ? '1 aprovado' : `${entry.acceptedCount} aprovados`;
+    const label =
+      entry.releaseCount > entry.acceptedCount ? `${approved} · ${entry.releaseCount}` : approved;
+    return <Badge tone="success">{label}</Badge>;
+  }
+
+  return (
+    <Badge tone="warning" variant="soft">
+      {entry.releaseCount} sem aprovado
+    </Badge>
+  );
+};
+
+const episodeButtonStyle = {
+  background: 'none',
+  border: 0,
+  padding: 0,
+  font: 'inherit',
+  color: 'var(--link, #4f8cff)',
+  cursor: 'pointer',
+  textDecoration: 'underline',
+} as const;
+
+const buildEpisodeColumns = (
+  coverage: ReadonlyMap<number, CoverageEpisodeDTO>,
+  onSelect: (episode: EpisodeDTO) => void,
+): DataTableColumn<EpisodeDTO>[] => [
   {
     key: 'number',
     header: 'Episódio',
     width: 110,
-    render: (episode) => `E${String(episode.number).padStart(2, '0')}`,
+    // A real button keeps the row keyboard-reachable; the row itself is clickable through the table.
+    render: (episode) => (
+      <button type="button" style={episodeButtonStyle} onClick={() => onSelect(episode)}>
+        {`E${String(episode.number).padStart(2, '0')}`}
+      </button>
+    ),
   },
   {
     key: 'title',
@@ -108,6 +174,12 @@ const episodeColumns: DataTableColumn<EpisodeDTO>[] = [
         {episode.hasFile ? 'Com arquivo' : 'Sem arquivo'}
       </Badge>
     ),
+  },
+  {
+    key: 'coverage',
+    header: 'Lançamentos',
+    align: 'center',
+    render: (episode) => coverageCell(coverage.get(episode.number)),
   },
 ];
 
@@ -181,6 +253,16 @@ export function SeriesPage(): ReactElement {
   const [episode, setEpisode] = useState<number | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  /** Bumped after every completed release load; the coverage request depends on it (T9.9). */
+  const [coverageGeneration, setCoverageGeneration] = useState(0);
+
+  const { data: coverage, error: coverageError } = useApi<CoverageDTO | null>(
+    (signal) =>
+      !validId || season === null
+        ? Promise.resolve(null)
+        : fetchCoverage(seriesId, { season }, { signal }),
+    [seriesId, validId, season, coverageGeneration],
+  );
 
   useEffect(() => {
     if (data !== null) setSeries(data);
@@ -199,6 +281,30 @@ export function SeriesPage(): ReactElement {
       .filter((item) => item.season === season)
       .sort((left, right) => left.number - right.number);
   }, [series, season]);
+
+  // Coverage for the selected season only; a previous season's payload is ignored until the new one
+  // lands, and a failed request degrades every cell to a dash instead of blocking the screen.
+  const coverageByEpisode = useMemo<ReadonlyMap<number, CoverageEpisodeDTO>>(() => {
+    if (coverageError !== null || coverage === null || season === null) return new Map();
+    if (coverage.season !== season) return new Map();
+    return new Map<number, CoverageEpisodeDTO>(
+      coverage.episodes.map((entry) => [entry.episode, entry]),
+    );
+  }, [coverage, coverageError, season]);
+
+  const handleReleasesLoaded = useCallback((): void => {
+    setCoverageGeneration((current) => current + 1);
+  }, []);
+
+  const handleSelectEpisode = useCallback((row: EpisodeDTO): void => {
+    setSeason(row.season);
+    setEpisode(row.number);
+  }, []);
+
+  const episodeColumns = useMemo(
+    () => buildEpisodeColumns(coverageByEpisode, handleSelectEpisode),
+    [coverageByEpisode, handleSelectEpisode],
+  );
 
   // First render with a loaded series: select the first season and its first episode. Later, if
   // the current episode does not exist in the selected season, snap to that season's first one.
@@ -434,6 +540,7 @@ export function SeriesPage(): ReactElement {
             columns={episodeColumns}
             rows={series.episodes}
             rowKey={(item) => String(item.id)}
+            onRowClick={handleSelectEpisode}
           />
         )}
       </Section>
@@ -464,6 +571,7 @@ export function SeriesPage(): ReactElement {
             seriesId={series.id}
             season={season}
             episode={episode}
+            onLoaded={handleReleasesLoaded}
           />
         </>
       ) : null}

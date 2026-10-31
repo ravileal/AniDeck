@@ -12,10 +12,11 @@ import type {
   ScoredRelease,
   SeriesScoreProfile,
 } from '@ravileal/anime-tracker-indexers';
-import { RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
-import type { ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import { RELEASE_REPOSITORY, SERIES_REPOSITORY, EPISODE_REPOSITORY } from '../db/nest.providers.js';
+import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { NewRelease, ParsedReleaseData, Series } from '../db/types.js';
-import type { ReleaseDto } from './releases.dto.js';
+import { summariseCoverage } from './releases.coverage.js';
+import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { toReleaseDto } from './releases.mapper.js';
 import { RELEASES_SEARCH_PORT } from './releases.providers.js';
 import type { ReleaseSearchPort } from './releases.providers.js';
@@ -109,6 +110,7 @@ export class ReleasesService {
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
     @Inject(RELEASES_SEARCH_PORT) private readonly search: ReleaseSearchPort,
+    @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
   ) {}
 
   async list(seriesId: number, options: ListReleasesOptions): Promise<ReleaseDto[]> {
@@ -128,6 +130,24 @@ export class ReleasesService {
     return releases
       .filter((release) => keepForEpisode(release.parsed, options.episode))
       .map(toReleaseDto);
+  }
+
+  /**
+   * `GET /api/v1/series/:id/releases/coverage` (task T9.9): a database-only summary.
+   *
+   * No search port call and no write: it reads the episode rows and the persisted releases and
+   * folds them through `summariseCoverage`. `404` mirrors the list route.
+   */
+  async coverage(seriesId: number, season?: number): Promise<CoverageDto> {
+    const series = await this.seriesRepo.findById(seriesId);
+    if (series === null) throw new NotFoundException({ error: 'not_found' });
+
+    const [episodes, releases] = await Promise.all([
+      this.episodeRepo.listBySeries(seriesId, season === undefined ? {} : { season }),
+      this.releaseRepo.listBySeries(seriesId),
+    ]);
+
+    return summariseCoverage(episodes, releases, season, seriesId);
   }
 
   private async refresh(

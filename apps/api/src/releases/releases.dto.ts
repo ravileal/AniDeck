@@ -26,3 +26,26 @@ export interface ReleaseDto {
   /** ISO-8601 UTC with milliseconds, exactly as stored (contracts §HTTP conventions). */
   fetchedAt: string;
 }
+
+/** One episode row of `GET /api/v1/series/:id/releases/coverage` (task T9.9). */
+export interface CoverageEpisodeDto {
+  episode: number;
+  releaseCount: number;
+  acceptedCount: number;
+  bestScore: number | null;
+  hasFile: boolean;
+}
+
+/**
+ * Response shape of `GET /api/v1/series/:id/releases/coverage`.
+ *
+ * `season` echoes the requested season, or `null` when the request covered every season; `packs`
+ * and `unnumbered` are only counted for a season request (they are `0` otherwise).
+ */
+export interface CoverageDto {
+  seriesId: number;
+  season: number | null;
+  episodes: CoverageEpisodeDto[];
+  packs: number;
+  unnumbered: number;
+}
