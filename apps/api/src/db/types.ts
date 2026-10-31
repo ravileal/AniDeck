@@ -69,6 +69,18 @@ export interface Series {
   seasonIndex: number;
   /** Persisted scoring profile (T9.11); `null` means the scorer uses the defaults. */
   scoreProfile: SeriesScoreProfile | null;
+  /**
+   * AniList `status` verbatim (T10.1): `RELEASING`, `FINISHED`, `NOT_YET_RELEASED`, `CANCELLED`,
+   * `HIATUS`. `null` for a row created before the column existed.
+   */
+  airingStatus: string | null;
+  /**
+   * The first episode AniList reports as not yet aired (T10.1), or `null` when the status is not
+   * `RELEASING` / no future episode is known. Derived, never user input.
+   */
+  nextEpisodeNumber: number | null;
+  /** That episode's ISO-8601 UTC airing time; `null` exactly when `nextEpisodeNumber` is. */
+  nextEpisodeAt: string | null;
   /** ISO-8601 UTC with milliseconds (contracts §HTTP conventions). */
   createdAt: string;
 }
@@ -90,8 +102,20 @@ export interface NewSeries {
   coverImage?: string | null;
   /** Resolved by `resolveSeasonIndex` at add time; the column default is `1`. */
   seasonIndex?: number;
+  /**
+   * Derived airing facts (T10.1), written by the add path and the scan — never by a request DTO.
+   * Omitted means `null`: a row created before the columns existed stays honestly unknown.
+   */
+  airingStatus?: string | null;
+  nextEpisodeNumber?: number | null;
+  nextEpisodeAt?: string | null;
 }
 
+/**
+ * The user-editable patch of a series. Deliberately narrower than `NewSeries`: the three airing
+ * columns (T10.1) are derived facts written by `SeriesRepository.updateAiring`, so no PATCH path
+ * can reach them.
+ */
 export interface SeriesUpdate {
   titleRomaji?: string;
   rootFolder?: string;

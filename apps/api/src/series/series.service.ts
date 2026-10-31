@@ -43,6 +43,7 @@ import type {
   SeriesRemovedPayload,
 } from './series.events.js';
 import { fileRemovedKey, mediaAddedKey, seriesRemovedKey } from './series.events.js';
+import { deriveAiring } from './series.airing.js';
 import { buildEpisodeList, findEpisodeDownload } from './series.episodes.js';
 import { toEpisodeFileDto, toSeriesDto, toSeriesRelationDto } from './series.mapper.js';
 import { ANILIST_CLIENT } from './series.providers.js';
@@ -119,6 +120,9 @@ export class SeriesService {
     const rootFolder = this.resolveRootFolder(input.rootFolder, media);
     // Identity before persistence (T9.15): the season is an input of the row, never a later guess.
     const seasonIndex = await resolveSeasonIndex(this.aniList, media.anilistId);
+    // Airing state from the payload already in hand (T10.1): no extra AniList call, and the add
+    // persists the same derivation the T10.2 scan will refresh later.
+    const airing = deriveAiring(media);
 
     let created: Series;
     try {
@@ -137,6 +141,9 @@ export class SeriesService {
         autoDownload,
         coverImage: media.coverImage,
         seasonIndex,
+        airingStatus: airing.airingStatus,
+        nextEpisodeNumber: airing.nextEpisodeNumber,
+        nextEpisodeAt: airing.nextEpisodeAt,
       });
     } catch (error) {
       if (error instanceof DuplicateAnilistIdError) {

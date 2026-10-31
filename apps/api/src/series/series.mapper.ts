@@ -88,6 +88,9 @@ export const toSeriesDto = (series: Series): SeriesDto => {
     monitored: series.monitored,
     autoDownload: series.autoDownload,
     coverImage: series.coverImage,
+    airingStatus: series.airingStatus,
+    nextEpisodeNumber: series.nextEpisodeNumber,
+    nextEpisodeAt: series.nextEpisodeAt,
     createdAt: series.createdAt,
   };
 };

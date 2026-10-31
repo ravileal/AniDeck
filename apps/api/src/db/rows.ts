@@ -43,6 +43,9 @@ export interface SeriesRow {
   cover_image: string | null;
   season_index: number;
   score_profile: string | null;
+  airing_status: string | null;
+  next_episode_number: number | null;
+  next_episode_at: string | null;
   created_at: string;
 }
 
@@ -152,6 +155,9 @@ export const mapSeries = (row: SeriesRow): Series => ({
   coverImage: row.cover_image,
   seasonIndex: row.season_index,
   scoreProfile: parseScoreProfile(row.score_profile),
+  airingStatus: row.airing_status ?? null,
+  nextEpisodeNumber: row.next_episode_number ?? null,
+  nextEpisodeAt: row.next_episode_at ?? null,
   createdAt: row.created_at,
 });
 

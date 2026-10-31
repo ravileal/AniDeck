@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import type { AiringState } from '../../series/series.airing.js';
 import {
   extractInsertedId,
   isUniqueViolation,
@@ -57,6 +58,9 @@ export class KnexSeriesRepository implements SeriesRepository {
       auto_download: toBooleanFlag(input.autoDownload, true),
       cover_image: input.coverImage ?? null,
       season_index: input.seasonIndex ?? 1,
+      airing_status: input.airingStatus ?? null,
+      next_episode_number: input.nextEpisodeNumber ?? null,
+      next_episode_at: input.nextEpisodeAt ?? null,
       created_at: nowIso(),
     };
 
@@ -90,6 +94,20 @@ export class KnexSeriesRepository implements SeriesRepository {
     if (Object.keys(changes).length > 0) {
       await this.db(TABLE).where('id', id).update(changes);
     }
+    return this.findById(id);
+  }
+
+  /**
+   * Overwrites the three derived airing columns (task T10.1). The read-back is the authority on
+   * "no row matched": `findById` answers `null` exactly when the series is gone, the same way
+   * `update` decides it.
+   */
+  async updateAiring(id: number, airing: AiringState): Promise<Series | null> {
+    await this.db(TABLE).where('id', id).update({
+      airing_status: airing.airingStatus,
+      next_episode_number: airing.nextEpisodeNumber,
+      next_episode_at: airing.nextEpisodeAt,
+    });
     return this.findById(id);
   }
 
