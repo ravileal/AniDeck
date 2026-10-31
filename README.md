@@ -25,7 +25,9 @@ A pnpm + Nx monorepo with one HTTP process and one worker path:
   the importer and the hub webhook. It also serves the built React bundle at `/`.
 - `apps/web` is the React UI (library, series detail, queue). There is no second server.
 - `packages/domain`, `packages/indexers` and `packages/event-hub` are pure/shared libraries.
-- `infra/sandbox` is the isolated compose stack used for every integration proof.
+- `infra/sandbox` is the isolated compose stack used for every integration proof. Its
+  `events.json` is the whole topology, clock included: the `airing-scan` activity publishes
+  `airing.scan` every 30 minutes and the api consumes it as a webhook subscriber.
 
 ## The three invariants
 

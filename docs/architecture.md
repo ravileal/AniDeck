@@ -14,11 +14,11 @@ are frozen in [`contracts.md`](contracts.md).
 | domain | `packages/domain` | Pure entities, queue state machine, `shouldImport`/infohash guards. No IO. |
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
 | event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.3.1`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
-| event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch. |
+| event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch, scheduled activities. |
 | executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` is the only anime-tracker command. |
 | Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
 | SQLite | `infra/sandbox/data/api/anime-tracker.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
-| sandbox | `infra/sandbox` | Isolated compose project, 10-topic topology, host ports 8481/8491/8495. |
+| sandbox | `infra/sandbox` | Isolated compose project, 12-topic topology, host ports 8481/8491/8495. |
 
 ## Diagram
 
@@ -226,6 +226,25 @@ HTTP call failed:
 - same source content already at the target → skipped, counted as imported;
 - different content at the target → `target_exists`, never overwrite;
 - permanent failure → blocklist by infohash; a later grab gets `409 release_blocked`.
+
+## Scheduled activities
+
+The sandbox topology is the single source of the clock: `infra/sandbox/events.json` declares the
+`airing.scan` topic, its `anime-tracker-airing` webhook subscriber and the `airing-scan` activity
+that publishes to it. There is no host cron and no side channel — the hub owns the schedule.
+
+- On boot the hub reconciles the `activities` section **by `slug`**: an absent slug is created, a
+  declared one is patched only where the file says something, and a second boot creates nothing
+  twice. The slug is therefore the activity's identity and never changes afterwards;
+  `--config-prune` retires whatever disappeared from the file.
+- `airing-scan` runs `{"kind": "interval", "interval_minutes": 30}` with action
+  `publish_event` and payload `{"reason": "schedule"}`. Any other field inside the schedule
+  object is rejected by the hub (`unsupported_schedule_field`).
+- A firing publishes an ordinary event, so the api's scan is a webhook subscriber exactly like
+  `download.completed`: same HMAC contract, same delivery rows, same retries and `/deliveries`
+  visibility. That subscriber carries `timeout_ms: 120000` (the scan walks up to 25 series
+  against AniList) and `max_attempts: 3` (the next slot is 30 minutes away, so a fourth attempt
+  buys nothing).
 
 ## When the hub is down
 
