@@ -1,13 +1,14 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
 import type { Series } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import { deriveAiring, isAired } from '../series/series.airing.js';
-import type { AiringState } from '../series/series.airing.js';
 import { ANILIST_CLIENT } from '../series/series.providers.js';
 import type { AniListPort } from '../series/series.providers.js';
 import type { AiringScanDueDto, AiringScanFailureDto, AiringScanResultDto } from './airing.dto.js';
+import type { RefreshedSeries } from './airing.grab.js';
+import { AiringGrabService } from './airing.grab.js';
 
 /**
  * One sweep over the tracked series that are still airing (task T10.2).
@@ -18,8 +19,9 @@ import type { AiringScanDueDto, AiringScanFailureDto, AiringScanResultDto } from
  * `next_episode_at` after the add, and it owns no clock of its own: `run(now)` is driven by the hub
  * activity (`airing.scan`, every 30 min) or by the route, whichever fires.
  *
- * It refreshes and reports, and never grabs: `due` tells the caller which episodes it owes, the
- * decision to download stays with the user.
+ * It refreshes, reports and, when the series has `auto_download` on, queues the due episodes in the
+ * same run through `AiringGrabService` — the policy is a separate class, so a refresh that worked is
+ * never turned into a failed sweep by the download half.
  */
 
 /** Hard cap per run: one AniList pacer and one SQLite file are shared by the whole process. */
@@ -49,18 +51,15 @@ const compareCandidates = (a: Series, b: Series): number => {
   return a.id - b.id;
 };
 
-/** A candidate that answered metadata, with the airing state derived from that payload. */
-interface RefreshedSeries {
-  series: Series;
-  airing: AiringState;
-}
-
 @Injectable()
 export class AiringScanService {
+  private readonly logger = new Logger(AiringScanService.name);
+
   constructor(
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
     @Inject(ANILIST_CLIENT) private readonly aniList: AniListPort,
+    @Inject(AiringGrabService) private readonly airingGrab: AiringGrabService,
   ) {}
 
   async run(now: Date = new Date()): Promise<AiringScanResultDto> {
@@ -111,6 +110,20 @@ export class AiringScanService {
 
     const due = await this.collectDue(refreshed, now);
 
+    // The download policy must never turn a good refresh into a non-2xx: the hub retries any non-2xx
+    // forever, so a bug in `autoGrab` is logged and the answer keeps the refresh report with an empty
+    // grab report.
+    let auto = {
+      grabbed: [] as AiringScanResultDto['grabbed'],
+      grabFailed: [] as AiringScanResultDto['grabFailed'],
+      skippedAuto: { autoDownloadOff: 0, inFlight: 0, retry: 0, capped: 0 },
+    };
+    try {
+      auto = await this.airingGrab.autoGrab({ refreshed, due, now });
+    } catch (error) {
+      this.logger.warn(`automatic download failed after the refresh: ${describe(error)}`);
+    }
+
     return {
       scanned: candidates.length,
       changed,
@@ -118,6 +131,7 @@ export class AiringScanService {
       skipped: all.length - candidates.length,
       due,
       failed,
+      ...auto,
     };
   }
 
@@ -142,3 +156,6 @@ export class AiringScanService {
     return due.sort((a, b) => a.seriesId - b.seriesId || a.episode - b.episode);
   }
 }
+
+const describe = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);

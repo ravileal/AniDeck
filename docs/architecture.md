@@ -245,6 +245,9 @@ that publishes to it. There is no host cron and no side channel — the hub owns
   visibility. That subscriber carries `timeout_ms: 120000` (the scan walks up to 25 series
   against AniList) and `max_attempts: 3` (the next slot is 30 minutes away, so a fourth attempt
   buys nothing).
+- The activity does not only refresh: each due episode of a monitored series whose
+  `auto_download` is on is queued in the same run through `GrabService`, the same writer the
+  download button uses.
 
 ## When the hub is down
 

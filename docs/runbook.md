@@ -229,6 +229,9 @@ stable fields:
 
 - **Run now** publishes the event immediately and answers `202` with the run — that is what E2E
   step 10 uses instead of waiting for a slot.
+- **What a run does:** it refreshes the airing columns and, for every monitored series with
+  `auto_download` on, queues the due episodes through the same `GrabService` as the download
+  button (at most 5 per run, 6 h of rest after a run that queued nothing).
 - **Pause / resume** rewrite the same row: `paused` nulls `next_run_at`, `resume` puts it back.
   The `slug` is the identity the boot reconcile matches, so the activity is never re-created —
   only patched.

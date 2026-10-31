@@ -1,9 +1,10 @@
 import 'reflect-metadata';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DeliveryVerifier } from '@ravileal/anime-tracker-event-hub';
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
 import type { Episode, Series } from '../db/types.js';
@@ -12,6 +13,8 @@ import type { AiringState } from '../series/series.airing.js';
 import { ANILIST_CLIENT } from '../series/series.providers.js';
 import type { AniListPort } from '../series/series.providers.js';
 import { AiringController } from './airing.controller.js';
+import type { AiringGrabResultDto } from './airing.dto.js';
+import { AiringGrabService } from './airing.grab.js';
 import { AiringScanService, MAX_SCAN } from './airing.service.js';
 import { AiringSubscriber } from './airing.subscriber.js';
 
@@ -195,29 +198,40 @@ class FakeAniList implements AniListPort {
   }
 }
 
+const EMPTY_AUTO: AiringGrabResultDto = {
+  grabbed: [],
+  grabFailed: [],
+  skippedAuto: { autoDownloadOff: 0, inFlight: 0, retry: 0, capped: 0 },
+};
+
 interface Harness {
   service: AiringScanService;
   series: FakeSeriesRepository;
   episodes: FakeEpisodeRepository;
   aniList: FakeAniList;
+  autoGrab: ReturnType<typeof vi.fn>;
 }
 
 const harness = (
   rows: Series[],
   answers: Map<number, AnimeMetadata | null | Error>,
   episodes: Map<number, Episode[]> = new Map(),
+  auto: AiringGrabResultDto = EMPTY_AUTO,
 ): Harness => {
   const series = new FakeSeriesRepository(rows);
   const episodeRepo = new FakeEpisodeRepository();
   for (const [seriesId, rowsPerSeries] of episodes)
     episodeRepo.bySeries.set(seriesId, rowsPerSeries);
   const aniList = new FakeAniList(answers);
+  const autoGrab = vi.fn(async () => auto);
+  const grabService = { autoGrab } as unknown as AiringGrabService;
 
   return {
-    service: new AiringScanService(series, episodeRepo, aniList),
+    service: new AiringScanService(series, episodeRepo, aniList, grabService),
     series,
     episodes: episodeRepo,
     aniList,
+    autoGrab,
   };
 };
 
@@ -500,6 +514,43 @@ describe('AiringScanService — due', () => {
   });
 });
 
+describe('AiringScanService — automatic download (T10.5)', () => {
+  it('merges the policy report into the answer and hands it the refreshed rows', async () => {
+    const auto: AiringGrabResultDto = {
+      grabbed: [{ seriesId: 1, episode: 2, releaseId: 9, queueId: 'queue-9' }],
+      grabFailed: [{ seriesId: 1, episode: 3, reason: 'no_release' }],
+      skippedAuto: { autoDownloadOff: 1, inFlight: 2, retry: 0, capped: 0 },
+    };
+    const episodes = new Map<number, Episode[]>([
+      [1, [episodeRow({ id: 11, seriesId: 1, number: 2, airDate: iso(-3 * HOUR) })]],
+    ]);
+    const { service, autoGrab } = harness(
+      [seriesRow({ id: 1, anilistId: 1001, nextEpisodeNumber: 3, nextEpisodeAt: iso(-HOUR) })],
+      new Map([[1001, media({ anilistId: 1001, airDates: {} })]]),
+      episodes,
+      auto,
+    );
+
+    const result = await service.run(NOW);
+
+    expect(autoGrab).toHaveBeenCalledTimes(1);
+    expect(autoGrab).toHaveBeenCalledWith({
+      refreshed: [
+        {
+          series: expect.objectContaining({ id: 1 }),
+          airing: { airingStatus: 'RELEASING', nextEpisodeNumber: null, nextEpisodeAt: null },
+        },
+      ],
+      due: [{ seriesId: 1, episode: 2 }],
+      now: NOW,
+    });
+    expect(result.grabbed).toEqual(auto.grabbed);
+    expect(result.grabFailed).toEqual(auto.grabFailed);
+    expect(result.skippedAuto).toEqual(auto.skippedAuto);
+    expect(result.due).toEqual([{ seriesId: 1, episode: 2 }]);
+  });
+});
+
 describe('AiringModule — the routes', () => {
   let app: NestExpressApplication | undefined;
 
@@ -513,8 +564,10 @@ describe('AiringModule — the routes', () => {
     rows: Series[],
     answers: Map<number, AnimeMetadata | null | Error>,
     episodes: Map<number, Episode[]> = new Map(),
+    auto: AiringGrabResultDto | Error = EMPTY_AUTO,
   ): Promise<NestExpressApplication> => {
-    const context = harness(rows, answers, episodes);
+    const context = harness(rows, answers, episodes, auto instanceof Error ? EMPTY_AUTO : auto);
+    if (auto instanceof Error) context.autoGrab.mockRejectedValue(auto);
     const moduleRef = await Test.createTestingModule({
       controllers: [AiringController, AiringSubscriber],
       providers: [
@@ -522,6 +575,7 @@ describe('AiringModule — the routes', () => {
         { provide: SERIES_REPOSITORY, useValue: context.series },
         { provide: EPISODE_REPOSITORY, useValue: context.episodes },
         { provide: ANILIST_CLIENT, useValue: context.aniList },
+        { provide: AiringGrabService, useValue: { autoGrab: context.autoGrab } },
         {
           provide: DeliveryVerifier,
           useValue: new DeliveryVerifier({
@@ -567,7 +621,7 @@ describe('AiringModule — the routes', () => {
       ],
     ]);
 
-  it('answers 200 with the five counters and two arrays on POST /api/v1/airing/scan', async () => {
+  it('answers 200 with the nine fields on POST /api/v1/airing/scan', async () => {
     const booted = await boot(routeRows(), routeAnswers(), dueEpisodes());
 
     const response = await request(booted.getHttpServer()).post('/api/v1/airing/scan').send();
@@ -577,8 +631,11 @@ describe('AiringModule — the routes', () => {
       'changed',
       'due',
       'failed',
+      'grabFailed',
+      'grabbed',
       'scanned',
       'skipped',
+      'skippedAuto',
       'unchanged',
     ]);
     expect(response.body).toMatchObject({
@@ -613,5 +670,30 @@ describe('AiringModule — the routes', () => {
       .send({ reason: 'schedule' });
 
     expect(response.status).toBe(400);
+  });
+
+  it('still answers 200 with the refresh report when the download policy throws', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const booted = await boot(
+      routeRows(),
+      routeAnswers(),
+      dueEpisodes(),
+      new Error('the policy has a bug'),
+    );
+
+    const response = await request(booted.getHttpServer()).post('/api/v1/airing/scan').send();
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      scanned: 1,
+      changed: 1,
+      due: [{ seriesId: 1, episode: 3 }],
+      failed: [],
+      grabbed: [],
+      grabFailed: [],
+      skippedAuto: { autoDownloadOff: 0, inFlight: 0, retry: 0, capped: 0 },
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('automatic download'));
+    warn.mockRestore();
   });
 });

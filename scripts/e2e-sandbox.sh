@@ -136,6 +136,11 @@ for key in sys.argv[1].split("."):
 print(data)' "$1"
 }
 
+# Number of rows in a JSON array read from stdin (the queue endpoints answer arrays).
+queue_len() {
+	python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'
+}
+
 # --- reset --------------------------------------------------------------------------
 if [ "$RESET" -eq 1 ]; then
 	printf '[e2e] --reset: stopping the stack and wiping sandbox state\n'
@@ -575,14 +580,259 @@ AIRING_HTTP=$(sqlite3 "file:$HUB_DB?mode=ro" \
 AIRING_FRAGMENT=${AIRING_OUTPUT:-http ${AIRING_HTTP:-0}}
 ok "airing (activity airing-scan every 30 min, run event $AIRING_EVENT_ID 202, delivery $AIRING_DELIVERY_ID anime-tracker-airing delivered in $AIRING_ATTEMPTS attempt(s), api $AIRING_FRAGMENT)"
 
+# --- 11. scheduled auto-download (T10.5) ---------------------------------------------
+# The activity does not only refresh: a due episode of a monitored series with auto_download on is
+# queued by the scan itself, through the same GrabService as the button. The fixture is local end to
+# end: a second torrent over a file already on disk, an accepted release row seeded by SQL, and the
+# fixture series pinned to RELEASING with episode 2 aired and every later episode dateless, so the
+# refreshed FINISHED state cannot make E03+ due and no indexer is ever asked.
+FIXTURE_E02_NAME='[E2E] Yagate Kimi ni Naru - S01E02 (1080p) [E2E0002].mkv'
+E02_GUID='e2e:t10.5:fixture-e02'
+E02_HOST_FILE="$SANDBOX_DOWNLOADS/anime/$FIXTURE_E02_NAME"
+E02_CONTAINER_FILE="/downloads/anime/$FIXTURE_E02_NAME"
+E02_TORRENT_CONTAINER_FILE=/tmp/anime-tracker-t105-fixture-e02.torrent
+
+if [ ! -f "$E02_HOST_FILE" ] || [ "$(stat -c %s "$E02_HOST_FILE" 2>/dev/null || printf 0)" != "$RELEASE_SIZE" ]; then
+	head -c "$RELEASE_SIZE" /dev/zero >"$E02_HOST_FILE"
+fi
+
+docker exec "$TRANSMISSION_CONTAINER" transmission-create \
+	-o "$E02_TORRENT_CONTAINER_FILE" -t "$TRACKER_URL" "$E02_CONTAINER_FILE" >/dev/null ||
+	fail auto-download "transmission-create failed for the E02 fixture"
+INFO_HASH_E02=$(docker exec "$TRANSMISSION_CONTAINER" transmission-show "$E02_TORRENT_CONTAINER_FILE" |
+	sed -n 's/^ *Hash v1: *//p' | tr -d '\r')
+INFO_HASH_E02=${INFO_HASH_E02%%$'\n'*}
+[[ "$INFO_HASH_E02" =~ ^[0-9a-fA-F]{40}$ ]] || fail auto-download "could not read the E02 torrent infohash"
+# Any torrent from a previous run is removed (data kept) so this run starts from a clean client.
+docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 -t "$INFO_HASH_E02" -r >/dev/null 2>&1 || true
+
+sqlite3 "$API_DB" <<SQL || fail auto-download "could not seed the E02 release row"
+.bail on
+.timeout 5000
+INSERT INTO releases (series_id, indexer, title, guid, info_hash, size, seeders, category, parsed, score, verdict, rejected_reason, reasons, fetched_at)
+SELECT $SERIES_ID, 'nyaa', '$FIXTURE_E02_NAME', '$E02_GUID', lower('$INFO_HASH_E02'), $RELEASE_SIZE, 5, '1_2',
+       '{"season":1,"episodes":[2],"resolution":"1080p","group":"E2E"}', 90, 'accepted', NULL, '[]',
+       strftime('%Y-%m-%dT%H:%M:%fZ','now')
+WHERE NOT EXISTS (SELECT 1 FROM releases WHERE guid = '$E02_GUID');
+UPDATE releases
+   SET series_id = $SERIES_ID, title = '$FIXTURE_E02_NAME', info_hash = lower('$INFO_HASH_E02'),
+       size = $RELEASE_SIZE, seeders = 5, verdict = 'accepted', rejected_reason = NULL
+ WHERE guid = '$E02_GUID';
+DELETE FROM blocklist WHERE info_hash = lower('$INFO_HASH_E02');
+SQL
+E02_RELEASE_ID=$(sqlite3 "$API_DB" "SELECT id FROM releases WHERE guid = '$E02_GUID';")
+[[ "$E02_RELEASE_ID" =~ ^[0-9]+$ ]] || fail auto-download "the seeded E02 release row has no id"
+
+# Re-run discipline: a previous run left the E02 queue row imported, so remove it and mark episode 2
+# without a file again; the imported library file is reused by the importer (identical target).
+sqlite3 "$API_DB" <<SQL || fail auto-download "could not reset the E02 fixture state"
+.bail on
+.timeout 5000
+DELETE FROM queue_item_transitions WHERE queue_item_id IN (SELECT id FROM queue_items WHERE release_id = $E02_RELEASE_ID);
+DELETE FROM queue_items WHERE release_id = $E02_RELEASE_ID;
+DELETE FROM episode_files WHERE episode_id IN (SELECT id FROM episodes WHERE series_id = $SERIES_ID AND number = 2);
+UPDATE episodes
+   SET has_file = 0, air_date = strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours')
+ WHERE series_id = $SERIES_ID AND number = 2;
+UPDATE episodes SET air_date = NULL WHERE series_id = $SERIES_ID AND number > 2;
+UPDATE series
+   SET airing_status = 'RELEASING', next_episode_number = 3,
+       next_episode_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour'),
+       monitored = 1, auto_download = 1
+ WHERE id = $SERIES_ID;
+SQL
+
+AUTO_QUEUE_BEFORE=$(curl -fsS "$API_URL/api/v1/queue" | queue_len) ||
+	fail auto-download "GET /api/v1/queue failed before the run"
+run_code=$(curl -sS -o "$TMP_DIR/auto-run.json" -w '%{http_code}' \
+	-X POST "$HUB_URL/activities/airing-scan/run")
+[ "$run_code" = 202 ] ||
+	fail auto-download "POST /activities/airing-scan/run answered $run_code (expected 202): $(head -c 300 "$TMP_DIR/auto-run.json")"
+AUTO_EVENT_ID=$(json_get event_id <"$TMP_DIR/auto-run.json")
+[[ "$AUTO_EVENT_ID" =~ ^[0-9]+$ ]] || fail auto-download "the run recorded no event id"
+
+deadline=$((SECONDS + 120))
+AUTO_QUEUE_ID=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	curl -fsS "$API_URL/api/v1/queue" >"$TMP_DIR/auto-queue.json" 2>/dev/null || true
+	AUTO_QUEUE_ID=$(python3 - "$TMP_DIR/auto-queue.json" "$E02_RELEASE_ID" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1]))
+except Exception:
+    rows = []
+for row in rows:
+    if row.get("releaseId") == int(sys.argv[2]):
+        print(row["id"])
+        break
+PY
+)
+	[ -n "$AUTO_QUEUE_ID" ] && break
+	sleep 2
+done
+[ -n "$AUTO_QUEUE_ID" ] ||
+	fail auto-download "the activity run $AUTO_EVENT_ID queued no queue row for release $E02_RELEASE_ID within 120s"
+
+curl -fsS "$API_URL/api/v1/queue/$AUTO_QUEUE_ID" >"$TMP_DIR/auto-item.json" ||
+	fail auto-download "GET /api/v1/queue/$AUTO_QUEUE_ID failed"
+AUTO_QUEUED_EVENT=$(python3 - "$TMP_DIR/auto-item.json" <<'PY'
+import json, sys
+item = json.load(open(sys.argv[1]))
+ids = [t["eventId"] for t in item.get("transitions", [])
+       if t.get("from") == "queued" and t.get("to") == "published" and t.get("eventId")]
+if not ids:
+    sys.exit(1)
+print(ids[0])
+PY
+) || fail auto-download "queue item $AUTO_QUEUE_ID has no queued -> published transition carrying a download.queued event id ($(head -c 300 "$TMP_DIR/auto-item.json"))"
+
+deadline=$((SECONDS + 90))
+auto_delivery=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	curl -fsS "$HUB_URL/deliveries?topic=download.queued" >"$TMP_DIR/auto-deliveries.json" 2>/dev/null || true
+	auto_delivery=$(python3 - "$TMP_DIR/auto-deliveries.json" "$AUTO_QUEUED_EVENT" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1]))
+except Exception:
+    rows = []
+for row in rows:
+    if row.get("event_id") == int(sys.argv[2]) and row.get("subscriber") == "transmission-add":
+        if row.get("status") == "delivered" and row.get("exit_code") == 0 and not row.get("last_error"):
+            print("delivered")
+            break
+PY
+)
+	[ -n "$auto_delivery" ] && break
+	sleep 2
+done
+[ -n "$auto_delivery" ] ||
+	fail auto-download "the hub did not deliver download.queued event $AUTO_QUEUED_EVENT (queue item $AUTO_QUEUE_ID) to transmission-add with exit 0"
+
+deadline=$((SECONDS + 60))
+while ! docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 \
+	-t "$INFO_HASH_E02" -i 2>/dev/null | grep -F "Hash: $INFO_HASH_E02" >/dev/null; do
+	[ "$SECONDS" -ge "$deadline" ] &&
+		fail auto-download "torrent-get does not find $INFO_HASH_E02 in Transmission (queue item $AUTO_QUEUE_ID)"
+	sleep 1
+done
+
+# The same trick as step 7: re-adding the infohash as a .torrent over the data already on disk lets
+# Transmission verify it to 100% and fire the done hook, so download.completed reaches the importer.
+docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 -t "$INFO_HASH_E02" -r >/dev/null 2>&1 || true
+sleep 1
+docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 \
+	-a "$E02_TORRENT_CONTAINER_FILE" -w /downloads/anime >/dev/null 2>&1 ||
+	fail auto-download "transmission-remote could not add the E02 fixture torrent"
+
+deadline=$((SECONDS + 90))
+e02_completed=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	if docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 \
+		-t "$INFO_HASH_E02" -i 2>/dev/null | grep -F 'Percent Done: 100%' >/dev/null; then
+		e02_completed=yes
+		break
+	fi
+	sleep 2
+done
+[ -n "$e02_completed" ] || fail auto-download "the E02 torrent did not reach 100% within 90s"
+
+deadline=$((SECONDS + 120))
+auto_state=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	auto_state=$(curl -fsS "$API_URL/api/v1/queue/$AUTO_QUEUE_ID" 2>/dev/null | json_get state 2>/dev/null || true)
+	[ "$auto_state" = imported ] && break
+	[ "$auto_state" = failed ] &&
+		fail auto-download "queue item $AUTO_QUEUE_ID failed: $(curl -fsS "$API_URL/api/v1/queue/$AUTO_QUEUE_ID")"
+	sleep 2
+done
+[ "$auto_state" = imported ] ||
+	fail auto-download "queue item $AUTO_QUEUE_ID is still '${auto_state:-unknown}' after 120s"
+
+curl -fsS "$API_URL/api/v1/series/$SERIES_ID/episodes?season=1" >"$TMP_DIR/episodes-e02.json" ||
+	fail auto-download "GET /api/v1/series/$SERIES_ID/episodes failed"
+EXPECTED_E02_REL=$(python3 - "$SERIES_ID" "$ROMAJI" "$TMP_DIR/episodes-e02.json" <<'PY'
+import json, re, sys
+series_id, romaji, episodes_file = sys.argv[1:4]
+episodes = json.load(open(episodes_file))
+episode = next((row for row in episodes if int(row.get("number", 0)) == 2), None)
+if episode is None:
+    sys.exit(1)
+clean = lambda value: re.sub(r'[/\\:*?"<>|]', '-', re.sub(r'\s+', ' ', value or '')).strip()
+title = clean(episode.get("title") or '') or "Episode 2"
+series = clean(romaji)
+print(f"{series}/{series} - S01E02 - {title}.mkv")
+PY
+) || fail auto-download "episode 2 is missing from the series"
+EXPECTED_E02_PATH="$SANDBOX_LIBRARY/$EXPECTED_E02_REL"
+[ -f "$EXPECTED_E02_PATH" ] ||
+	fail auto-download "the imported E02 file does not exist at $EXPECTED_E02_PATH"
+E02_SOURCE_SHA=$(sha256sum "$E02_HOST_FILE" | cut -d' ' -f1)
+E02_TARGET_SHA=$(sha256sum "$EXPECTED_E02_PATH" | cut -d' ' -f1)
+[ "$E02_SOURCE_SHA" = "$E02_TARGET_SHA" ] ||
+	fail auto-download "E02 sha256 mismatch (source $E02_SOURCE_SHA, imported $E02_TARGET_SHA)"
+
+# Idempotency: E02 now has a file, so `due` cannot name it again; a second run must queue nothing.
+sqlite3 "$API_DB" <<SQL || fail auto-download "could not re-arm the fixture series for the second run"
+.bail on
+.timeout 5000
+UPDATE series
+   SET airing_status = 'RELEASING', next_episode_number = 3,
+       next_episode_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')
+ WHERE id = $SERIES_ID;
+SQL
+AUTO_SECOND_BEFORE=$(curl -fsS "$API_URL/api/v1/queue" | queue_len) ||
+	fail auto-download "GET /api/v1/queue failed before the second run"
+run_code=$(curl -sS -o "$TMP_DIR/auto-run-2.json" -w '%{http_code}' \
+	-X POST "$HUB_URL/activities/airing-scan/run")
+[ "$run_code" = 202 ] ||
+	fail auto-download "the second POST /activities/airing-scan/run answered $run_code (expected 202)"
+AUTO_SECOND_EVENT_ID=$(json_get event_id <"$TMP_DIR/auto-run-2.json")
+
+# The count is only meaningful once the second scan actually answered, so wait for its delivery.
+deadline=$((SECONDS + 120))
+second_state=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	curl -fsS "$HUB_URL/deliveries?topic=airing.scan&limite=20" >"$TMP_DIR/auto-deliveries-2.json" 2>/dev/null || true
+	second_state=$(python3 - "$TMP_DIR/auto-deliveries-2.json" "$AUTO_SECOND_EVENT_ID" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1]))
+except Exception:
+    rows = []
+for row in rows:
+    if row.get("event_id") != int(sys.argv[2]) or row.get("subscriber") != "anime-tracker-airing":
+        continue
+    print(f"{row.get('status')}|{row.get('last_error') or ''}")
+    break
+PY
+)
+	case "$second_state" in
+	'') ;;
+	*'|'*) [ "${second_state%%|*}" = delivered ] && break ;;
+	esac
+	sleep 2
+done
+[ "${second_state%%|*}" = delivered ] ||
+	fail auto-download "the second run (event $AUTO_SECOND_EVENT_ID) is '${second_state%%|*}' after 120s: ${second_state#*|}"
+AUTO_SECOND_AFTER=$(curl -fsS "$API_URL/api/v1/queue" | queue_len) ||
+	fail auto-download "GET /api/v1/queue failed after the second run"
+AUTO_SECOND_QUEUED=$((AUTO_SECOND_AFTER - AUTO_SECOND_BEFORE))
+[ "$AUTO_SECOND_QUEUED" = 0 ] ||
+	fail auto-download "the second run queued $AUTO_SECOND_QUEUED row(s) (queue $AUTO_SECOND_BEFORE -> $AUTO_SECOND_AFTER, item $AUTO_QUEUE_ID state $auto_state)"
+
+ok "auto-download (activity run event $AUTO_EVENT_ID 202, queue $AUTO_QUEUE_ID from the scan, torrent $INFO_HASH_E02 added, imported $EXPECTED_E02_PATH, second run queued 0)"
+
 # --- cleanup ------------------------------------------------------------------------
 if [ "$MODE" = clean ]; then
 	docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 -t "$INFO_HASH" -r >/dev/null 2>&1 || true
+	docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 -t "$INFO_HASH_E02" -r >/dev/null 2>&1 || true
 	docker exec "$TRANSMISSION_CONTAINER" rm -f "$TORRENT_CONTAINER_FILE" >/dev/null 2>&1 || true
-	rm -f "$FIXTURE_HOST_FILE"
-	printf '[e2e] cleaned the fixture torrent and its download file (library kept)\n'
+	docker exec "$TRANSMISSION_CONTAINER" rm -f "$E02_TORRENT_CONTAINER_FILE" >/dev/null 2>&1 || true
+	rm -f "$FIXTURE_HOST_FILE" "$E02_HOST_FILE"
+	printf '[e2e] cleaned the fixture torrents and their download files (library kept)\n'
 else
-	printf '[e2e] --keep: fixture torrent and download file left in place\n'
+	printf '[e2e] --keep: fixture torrents and download files left in place\n'
 fi
 
 printf 'E2E: PASS\n'
