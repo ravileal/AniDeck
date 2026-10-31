@@ -61,6 +61,7 @@ const releaseDto = (
   verdict: 'accepted',
   rejectedReason: null,
   reasons: [],
+  publishedAt: null,
   fetchedAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });
@@ -322,6 +323,7 @@ const metadata = (anilistId: number): AnimeMetadata => ({
   episodesTotal: 2,
   status: 'FINISHED',
   coverImage: null,
+  airDates: {},
   relations: [],
 });
 
@@ -345,6 +347,7 @@ const createSeriesService = (options: CreateFixtureOptions = {}) => {
     createMany: vi.fn(async () => []),
   } as unknown as EpisodeRepository;
   const releaseRepo = {} as ReleaseRepository;
+  const queueRepo = {} as QueueRepository;
   const aniList: AniListPort = {
     getById: vi.fn(async (id: number) => metadata(id)),
     search: vi.fn(async () => []),
@@ -363,6 +366,7 @@ const createSeriesService = (options: CreateFixtureOptions = {}) => {
     seriesRepo,
     episodeRepo,
     releaseRepo,
+    queueRepo,
     aniList,
     publisher as never,
     config,

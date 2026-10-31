@@ -82,7 +82,7 @@ describe('POST /api/v1/series', () => {
       season: 1,
       number: 1,
       title: null,
-      airDate: null,
+      airDate: '2018-10-05T15:30:00.000Z',
       monitored: true,
       hasFile: false,
       file: null,

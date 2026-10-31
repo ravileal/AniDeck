@@ -42,6 +42,7 @@ const QUEUE_CONTEXT_COLUMNS = [
   `${RELEASES}.verdict as release_verdict`,
   `${RELEASES}.rejected_reason as release_rejected_reason`,
   `${RELEASES}.reasons as release_reasons`,
+  `${RELEASES}.published_at as release_published_at`,
   `${RELEASES}.fetched_at as release_fetched_at`,
 ];
 
@@ -120,6 +121,16 @@ export class KnexQueueRepository implements QueueRepository {
       query.where(`${ITEMS}.state`, parseQueueState(filter.state));
     }
     const rows = await query.orderBy(`${ITEMS}.created_at`, 'asc');
+    return rows.map(mapQueueItemWithContext);
+  }
+
+  async listBySeriesWithContext(seriesId: number): Promise<QueueItemWithContext[]> {
+    const rows = await this.db<QueueItemContextRow>(ITEMS)
+      .innerJoin(SERIES, `${SERIES}.id`, `${ITEMS}.series_id`)
+      .leftJoin(RELEASES, `${RELEASES}.id`, `${ITEMS}.release_id`)
+      .select(QUEUE_CONTEXT_COLUMNS)
+      .where(`${ITEMS}.series_id`, seriesId)
+      .orderBy(`${ITEMS}.created_at`, 'asc');
     return rows.map(mapQueueItemWithContext);
   }
 

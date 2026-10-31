@@ -91,6 +91,7 @@ const releaseRow = (overrides: Partial<Release> = {}): Release => ({
   verdict: 'accepted',
   rejectedReason: null,
   reasons: ['subs:ptbr'],
+  publishedAt: null,
   fetchedAt: FETCHED_AT,
   ...overrides,
 });
@@ -288,6 +289,7 @@ class InMemoryReleaseRepository implements ReleaseRepository {
       verdict: input.verdict ?? 'unsure',
       rejectedReason: input.rejectedReason ?? null,
       reasons: input.reasons ?? [],
+      publishedAt: input.publishedAt ?? null,
       fetchedAt: input.fetchedAt ?? FETCHED_AT,
     };
   }
@@ -521,6 +523,22 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
 });
 
 describe('GET /api/v1/series/:id/releases — idempotent refresh (T9.7)', () => {
+  it('persists and returns the feed publishedAt the indexer parsed (T9.17)', async () => {
+    const item = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      guid: 'nyaa:dated',
+      infoHash: '7777777777777777777777777777777777777777',
+      publishedAt: new Date('2025-07-26T20:18:52.000Z'),
+    });
+    const { app, releases } = await boot({ search: { nyaa: [item] } });
+
+    const response = await getReleases(app, '?season=1&episode=1').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    expect(body[0]?.publishedAt).toBe('2025-07-26T20:18:52.000Z');
+    expect(releases.rows[0]?.publishedAt).toBe('2025-07-26T20:18:52.000Z');
+  });
+
   it('leaves one row per feed item across two refreshes and persists the second score', async () => {
     const item = rawRelease({
       title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',

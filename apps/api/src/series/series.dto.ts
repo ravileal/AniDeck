@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import type { QueueState, ReleaseVerdict } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 
 /**
@@ -56,6 +57,16 @@ export interface EpisodeFileDto {
   importedAt: string;
 }
 
+/** What the tracker has done with an episode (task T9.17). */
+export type EpisodeStatus = 'imported' | 'downloading' | 'waiting' | 'untracked';
+
+/** Where this episode sits inside the pack its covering download names. */
+export interface EpisodePackDto {
+  /** 1-based position of the episode inside `episodes`, ascending. */
+  position: number;
+  total: number;
+}
+
 export interface EpisodeDto {
   /**
    * Persisted row id, or `null` for a synthetic row (task T9.10): an episode the release list
@@ -66,12 +77,62 @@ export interface EpisodeDto {
   season: number;
   number: number;
   title: string | null;
+  /**
+   * Persisted row date, else AniList's airing schedule, else the release behind the download
+   * (task T9.17). `null` when none of the three is known.
+   */
   airDate: string | null;
   monitored: boolean;
   hasFile: boolean;
   file: EpisodeFileDto | null;
+  /** Derived server-side, in the order the contract pins (T9.17). */
+  status: EpisodeStatus;
+  /** Non-null only when the covering download is a pack (more than one episode). */
+  pack: EpisodePackDto | null;
   /** `true` when the row was derived from releases, `false` for a persisted episode row. */
   synthetic: boolean;
+}
+
+/** The release provenance of a queue row; `null` when `release_id` was nulled (T9.17). */
+export interface EpisodeDownloadTorrentDto {
+  indexer: string;
+  title: string;
+  guid: string;
+  infoHash: string | null;
+  size: number;
+  seeders: number;
+  category: string | null;
+  /** The feed's release date, ISO-8601 UTC, or `null` for an older row. */
+  publishedAt: string | null;
+  score: number;
+  verdict: ReleaseVerdict;
+}
+
+/** One entry of the covering download's transition history. */
+export interface EpisodeDownloadTransitionDto {
+  from: QueueState | null;
+  to: QueueState;
+  at: string;
+}
+
+/**
+ * `GET /api/v1/series/:id/episodes/:season/:number/download` (task T9.17).
+ *
+ * A read of the queue row that covers the episode — the newest active one, else the newest in any
+ * state so an imported episode still shows the torrent that produced the file.
+ */
+export interface EpisodeDownloadDto {
+  queueItemId: string;
+  state: QueueState;
+  createdAt: string;
+  updatedAt: string;
+  /** `episodes.length > 1`. */
+  pack: boolean;
+  season: number;
+  episodes: number[];
+  torrent: EpisodeDownloadTorrentDto | null;
+  transitions: EpisodeDownloadTransitionDto[];
+  file: EpisodeFileDto | null;
 }
 
 export interface SeriesDto {

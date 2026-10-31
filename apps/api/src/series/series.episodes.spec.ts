@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Episode, ParsedReleaseData, Release } from '../db/types.js';
+import type { Episode, ParsedReleaseData, QueueItemWithContext, Release } from '../db/types.js';
 import { buildEpisodeList } from './series.episodes.js';
 
 /**
@@ -61,6 +61,7 @@ const releaseRow = (overrides: Partial<Release> = {}): Release => ({
   verdict: 'accepted',
   rejectedReason: null,
   reasons: [],
+  publishedAt: null,
   fetchedAt: FETCHED_AT,
   ...overrides,
 });
@@ -90,6 +91,8 @@ describe('buildEpisodeList — one complete season', () => {
         monitored: true,
         hasFile: false,
         file: null,
+        status: 'waiting',
+        pack: null,
         synthetic: true,
       },
     ]);
@@ -136,6 +139,8 @@ describe('buildEpisodeList — one complete season', () => {
         monitored: false,
         hasFile: true,
         file,
+        status: 'imported',
+        pack: null,
         synthetic: false,
       },
     ]);
@@ -286,5 +291,147 @@ describe('buildEpisodeList — defensive parsed column', () => {
   it('ignores a negative or fractional episodesTotal', () => {
     expect(buildEpisodeList([], [], -5, context)).toEqual([]);
     expect(buildEpisodeList([], [], 3.5, context)).toEqual([]);
+  });
+});
+
+/** One queue row joined with its release context, as `listBySeriesWithContext` returns it. */
+let nextQueueId = 1;
+
+const queueItem = (overrides: Partial<QueueItemWithContext> = {}): QueueItemWithContext => ({
+  id: `queue-${nextQueueId++}`,
+  seriesId: SERIES_ID,
+  releaseId: null,
+  season: 1,
+  episodes: [1],
+  magnet: null,
+  torrentUrl: null,
+  infoHash: null,
+  state: 'downloading',
+  attempts: 0,
+  lastError: null,
+  createdAt: '2026-10-30T03:00:00.000Z',
+  updatedAt: '2026-10-30T03:10:00.000Z',
+  seriesTitle: 'Yagate Kimi ni Naru',
+  release: null,
+  ...overrides,
+});
+
+const downloadWithDate = (publishedAt: string): QueueItemWithContext =>
+  queueItem({ release: releaseRow({ publishedAt }) });
+
+describe('buildEpisodeList — air dates (T9.17)', () => {
+  it('prefers the persisted row date over AniList and the release', () => {
+    const list = buildEpisodeList([episodeRow({ airDate: '2018-10-05' })], [], 1, {
+      ...context,
+      airDates: { 1: '2018-10-12T15:30:00.000Z' },
+      downloads: [downloadWithDate('2018-10-19T15:30:00.000Z')],
+    });
+
+    expect(list[0]?.airDate).toBe('2018-10-05');
+  });
+
+  it('falls back to the AniList schedule when the row has no date', () => {
+    const list = buildEpisodeList([episodeRow({ airDate: null })], [], 1, {
+      ...context,
+      airDates: { 1: '2018-10-12T15:30:00.000Z' },
+      downloads: [downloadWithDate('2018-10-19T15:30:00.000Z')],
+    });
+
+    expect(list[0]?.airDate).toBe('2018-10-12T15:30:00.000Z');
+  });
+
+  it('falls back to the release behind the download, then to null', () => {
+    const withDownload = buildEpisodeList([], [], 1, {
+      ...context,
+      downloads: [downloadWithDate('2018-10-19T15:30:00.000Z')],
+    });
+    expect(withDownload[0]?.airDate).toBe('2018-10-19T15:30:00.000Z');
+
+    const withoutAny = buildEpisodeList([episodeRow()], [], 1, context);
+    expect(withoutAny[0]?.airDate).toBeNull();
+  });
+});
+
+describe('buildEpisodeList — status and pack (T9.17)', () => {
+  it('computes the status in the contract order', () => {
+    const imported = buildEpisodeList([episodeRow({ hasFile: true })], [], 1, {
+      ...context,
+      downloads: [queueItem({ state: 'downloading' })],
+    });
+    expect(imported[0]?.status).toBe('imported');
+
+    const downloading = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [queueItem({ state: 'importing' })],
+    });
+    expect(downloading[0]?.status).toBe('downloading');
+
+    const untracked = buildEpisodeList([], [], 1, { ...context, monitored: false });
+    expect(untracked[0]?.status).toBe('untracked');
+
+    const waiting = buildEpisodeList([episodeRow()], [], 1, context);
+    expect(waiting[0]?.status).toBe('waiting');
+  });
+
+  it('does not call a queued or failed row a download', () => {
+    for (const state of ['queued', 'failed', 'imported'] as const) {
+      const list = buildEpisodeList([episodeRow()], [], 1, {
+        ...context,
+        downloads: [queueItem({ state })],
+      });
+      expect(list[0]?.status).toBe('waiting');
+    }
+  });
+
+  it('prefers the newest active row over a newer finished one', () => {
+    const list = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [
+        queueItem({
+          id: 'active',
+          state: 'published',
+          createdAt: '2026-10-01T03:00:00.000Z',
+          release: releaseRow({ publishedAt: '2018-10-05T15:30:00.000Z' }),
+        }),
+        queueItem({
+          id: 'finished',
+          state: 'imported',
+          createdAt: '2026-10-30T03:00:00.000Z',
+          release: releaseRow({ publishedAt: '2018-10-12T15:30:00.000Z' }),
+        }),
+      ],
+    });
+
+    expect(list[0]?.status).toBe('downloading');
+    expect(list[0]?.airDate).toBe('2018-10-05T15:30:00.000Z');
+  });
+
+  it('labels a multi-episode download with the position of this episode (2 de 3)', () => {
+    const list = buildEpisodeList(persistedRows(3), [], 3, {
+      ...context,
+      downloads: [queueItem({ episodes: [1, 2, 3] })],
+    });
+
+    expect(list[1]).toMatchObject({
+      number: 2,
+      status: 'downloading',
+      pack: { position: 2, total: 3 },
+    });
+    expect(list[0]?.pack).toEqual({ position: 1, total: 3 });
+    expect(list[2]?.pack).toEqual({ position: 3, total: 3 });
+  });
+
+  it('gives a single-episode download no pack and a synthetic row the series monitor flag', () => {
+    const list = buildEpisodeList([], [], 1, {
+      ...context,
+      downloads: [queueItem({ episodes: [1], state: 'published' })],
+    });
+
+    expect(list[0]).toMatchObject({
+      status: 'downloading',
+      pack: null,
+      monitored: true,
+      synthetic: true,
+    });
   });
 });

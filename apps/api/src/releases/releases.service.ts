@@ -252,6 +252,8 @@ export class ReleasesService {
         verdict: scored.verdict,
         rejectedReason: scored.rejectedReason,
         reasons: scored.reasons,
+        // The indexer parses the feed date; persist its ISO form and keep `null` when absent.
+        publishedAt: raw.publishedAt === null ? null : raw.publishedAt.toISOString(),
       });
     }
 

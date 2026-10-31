@@ -82,6 +82,7 @@ export interface ReleaseRow {
   verdict: ReleaseVerdict;
   rejected_reason: string | null;
   reasons: string;
+  published_at: string | null;
   fetched_at: string;
 }
 
@@ -121,6 +122,7 @@ export interface QueueItemContextRow extends QueueItemRow {
   release_verdict: string | null;
   release_rejected_reason: string | null;
   release_reasons: string | null;
+  release_published_at: string | null;
   release_fetched_at: string | null;
 }
 
@@ -204,6 +206,7 @@ export const mapRelease = (row: ReleaseRow): Release => ({
   verdict: parseVerdict(row.verdict),
   rejectedReason: row.rejected_reason,
   reasons: parseStringArray(row.reasons),
+  publishedAt: row.published_at,
   fetchedAt: row.fetched_at,
 });
 
@@ -244,6 +247,7 @@ export const mapQueueItemWithContext = (row: QueueItemContextRow): QueueItemWith
           verdict: parseVerdict(row.release_verdict),
           rejected_reason: row.release_rejected_reason,
           reasons: row.release_reasons ?? '[]',
+          published_at: row.release_published_at,
           fetched_at: row.release_fetched_at ?? '',
         }),
 });

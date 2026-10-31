@@ -132,6 +132,8 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
         monitored: true,
         hasFile: false,
         file: null,
+        status: 'waiting',
+        pack: null,
         synthetic: true,
       },
     ];
@@ -213,5 +215,164 @@ describe('GET /api/v1/series/:id/releases/coverage — same complete list (T9.10
       .expect(404);
 
     expect(response.body).toEqual({ error: 'not_found' });
+  });
+});
+
+const seedDownload = async (
+  app: SeriesTestApp,
+  seriesId: number,
+  episodes: number[],
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed',
+  options: { season?: number; publishedAt?: string | null } = {},
+): Promise<{ queueItemId: string; releaseId: number }> => {
+  const season = options.season ?? 1;
+  const [release] = await app.db.releases.upsertMany([
+    {
+      seriesId,
+      indexer: 'nyaa',
+      title: `[SubsPlease] pack - ${episodes.join(',')} [1080p][PT-BR]`,
+      guid: `download:${seriesId}:${episodes.join('-')}:${state}`,
+      infoHash: '0123456789abcdef0123456789abcdef01234567',
+      size: 2_000_000_000,
+      seeders: 18,
+      category: '1_2',
+      parsed: parsedShape({ season, episodes }),
+      score: 87,
+      verdict: 'accepted',
+      publishedAt: options.publishedAt ?? '2025-07-26T20:18:52.000Z',
+      fetchedAt: FETCHED_AT,
+    },
+  ]);
+  if (release === undefined) throw new Error('release seed failed');
+  const item = await app.db.queue.create({
+    seriesId,
+    releaseId: release.id,
+    season,
+    episodes,
+    state,
+  });
+  return { queueItemId: item.id, releaseId: release.id };
+};
+
+describe('GET /api/v1/series/:id/episodes — status and air dates (T9.17)', () => {
+  it('reports imported for a file, the AniList date, and the download route payload', async () => {
+    const app = await boot();
+    const { queueItemId } = await seedDownload(app, 1, [1], 'imported');
+
+    const rows = await app.db.episodes.listBySeries(1);
+    const first = rows.find((row) => row.number === 1);
+    if (first === undefined) throw new Error('episode 1 was not materialised');
+    const file = await app.db.episodes.saveFile({
+      episodeId: first.id,
+      path: '/library/Yagate/E01.mkv',
+      size: 1_500_000_000,
+      quality: '1080p',
+    });
+    await app.db.episodes.setHasFile(first.id, true);
+
+    const episodes = await request(app.app.getHttpServer())
+      .get('/api/v1/series/1/episodes')
+      .expect(200);
+
+    expect(episodes.body[0]).toMatchObject({
+      number: 1,
+      airDate: '2018-10-05T15:30:00.000Z',
+      status: 'imported',
+      pack: null,
+    });
+    expect(episodes.body[1]).toMatchObject({ number: 2, status: 'waiting' });
+
+    const download = await request(app.app.getHttpServer())
+      .get('/api/v1/series/1/episodes/1/1/download')
+      .expect(200);
+
+    expect(download.body).toMatchObject({
+      queueItemId,
+      state: 'imported',
+      pack: false,
+      season: 1,
+      episodes: [1],
+      torrent: {
+        indexer: 'nyaa',
+        infoHash: '0123456789abcdef0123456789abcdef01234567',
+        size: 2_000_000_000,
+        seeders: 18,
+        publishedAt: '2025-07-26T20:18:52.000Z',
+        verdict: 'accepted',
+      },
+      file: { id: file.id, path: '/library/Yagate/E01.mkv', size: 1_500_000_000 },
+    });
+    expect(download.body.transitions).toHaveLength(1);
+    expect(download.body.transitions[0]).toMatchObject({ from: null, to: 'imported' });
+
+    const missing = await request(app.app.getHttpServer())
+      .get('/api/v1/series/1/episodes/1/9/download')
+      .expect(404);
+    expect(missing.body).toEqual({ error: 'no_download' });
+  });
+
+  it('marks an active pack as downloading with the position inside the pack', async () => {
+    const app = await boot();
+    const { queueItemId } = await seedDownload(app, 1, [1, 2, 3], 'downloading');
+
+    const episodes = await request(app.app.getHttpServer())
+      .get('/api/v1/series/1/episodes')
+      .expect(200);
+
+    expect(episodes.body[0]).toMatchObject({
+      status: 'downloading',
+      pack: { position: 1, total: 3 },
+    });
+    expect(episodes.body[1]).toMatchObject({
+      status: 'downloading',
+      pack: { position: 2, total: 3 },
+    });
+    expect(episodes.body[3]).toMatchObject({ status: 'waiting', pack: null });
+
+    const download = await request(app.app.getHttpServer())
+      .get('/api/v1/series/1/episodes/1/2/download')
+      .expect(200);
+    expect(download.body).toMatchObject({
+      queueItemId,
+      state: 'downloading',
+      pack: true,
+      episodes: [1, 2, 3],
+    });
+  });
+
+  it('answers torrent: null when the covering queue row has no release', async () => {
+    const app = await boot();
+    const item = await app.db.queue.create({
+      seriesId: 1,
+      releaseId: null,
+      season: 1,
+      episodes: [4],
+      state: 'importing',
+    });
+
+    const download = await request(app.app.getHttpServer())
+      .get('/api/v1/series/1/episodes/1/4/download')
+      .expect(200);
+
+    expect(download.body).toMatchObject({
+      queueItemId: item.id,
+      state: 'importing',
+      torrent: null,
+      file: null,
+    });
+  });
+
+  it('returns the rows with airDate null when AniList is unavailable', async () => {
+    const app = await boot();
+    app.anilist.failingIds.add(YAGATE.anilistId);
+
+    const episodes = await request(app.app.getHttpServer())
+      .get('/api/v1/series/1/episodes')
+      .expect(200);
+
+    expect(episodes.body).toHaveLength(13);
+    expect(
+      (episodes.body as { airDate: string | null }[]).every((row) => row.airDate === null),
+    ).toBe(true);
   });
 });

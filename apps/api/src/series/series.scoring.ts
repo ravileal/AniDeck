@@ -213,7 +213,7 @@ const toRawRelease = (release: Release): RawRelease => {
     leechers: null,
     category: release.category,
     trusted: parsed.trusted === true,
-    publishedAt: null,
+    publishedAt: release.publishedAt === null ? null : new Date(release.publishedAt),
     raw: {},
   };
 };

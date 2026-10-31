@@ -85,6 +85,11 @@ export interface QueueRepository {
   list(filter?: { state?: QueueState }): Promise<QueueItem[]>;
   /** Queue rows joined with their series title and release provenance, newest last. */
   listWithContext(filter?: { state?: QueueState }): Promise<QueueItemWithContext[]>;
+  /**
+   * The same joined rows, scoped to one series (task T9.17). One query for the whole episode list,
+   * so `GET …/episodes` never issues a queue query per row.
+   */
+  listBySeriesWithContext(seriesId: number): Promise<QueueItemWithContext[]>;
   /** Idempotency key for `POST /api/v1/queue`: the live row for a release, if any. */
   findActiveByRelease(releaseId: number): Promise<QueueItem | null>;
   /**

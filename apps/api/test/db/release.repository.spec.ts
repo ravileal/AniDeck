@@ -44,6 +44,7 @@ describe('KnexReleaseRepository', () => {
         score: 87.5,
         verdict: 'accepted',
         reasons: ['pt-br', 'bd'],
+        publishedAt: '2026-10-29T20:18:52.000Z',
       }),
     ]);
 
@@ -53,6 +54,7 @@ describe('KnexReleaseRepository', () => {
     expect(saved?.verdict).toBe('accepted');
     expect(saved?.score).toBe(87.5);
     expect(saved?.infoHash).toBe('abc123');
+    expect(saved?.publishedAt).toBe('2026-10-29T20:18:52.000Z');
     expect(saved?.rejectedReason).toBeNull();
     expect(saved?.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(await temp.context.releases.findById(saved?.id ?? 0)).toEqual(saved);
@@ -69,6 +71,7 @@ describe('KnexReleaseRepository', () => {
     expect(saved?.seeders).toBe(10);
     expect(saved?.score).toBe(0);
     expect(saved?.infoHash).toBeNull();
+    expect(saved?.publishedAt).toBeNull();
   });
 
   it('returns an empty array for an empty insert', async () => {
@@ -84,6 +87,7 @@ describe('KnexReleaseRepository', () => {
         title: 'Yagate Kimi ni Naru - 01 [720p]',
         score: 10,
         seeders: 1,
+        publishedAt: '2026-09-01T00:00:00.000Z',
         fetchedAt: '2026-10-01T00:00:00.000Z',
       }),
     ]);
@@ -95,6 +99,7 @@ describe('KnexReleaseRepository', () => {
         title: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
         score: 42.5,
         seeders: 99,
+        publishedAt: '2026-10-29T20:18:52.000Z',
         fetchedAt: '2026-10-30T00:00:00.000Z',
       }),
     ]);
@@ -106,6 +111,7 @@ describe('KnexReleaseRepository', () => {
       title: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
       score: 42.5,
       seeders: 99,
+      publishedAt: '2026-10-29T20:18:52.000Z',
       fetchedAt: '2026-10-30T00:00:00.000Z',
     });
     expect(await temp.context.releases.listBySeries(series.id)).toEqual([second]);

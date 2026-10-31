@@ -39,8 +39,36 @@ export function mapAnimeMetadata(node: AniListMediaNode): AnimeMetadata {
     episodesTotal: numberOrNull(node.episodes),
     status: textOrNull(node.status),
     coverImage: textOrNull(node.coverImage?.large),
+    airDates: mapAirDates(node.airingSchedule),
     relations: mapRelations(node.relations),
   };
+}
+
+/**
+ * `Media.airingSchedule` → `episode → ISO-8601 UTC` (task T9.17).
+ *
+ * `airingAt` is AniList's Unix timestamp in seconds. A node without a positive integer episode or
+ * a finite timestamp is dropped; the first node of a duplicated episode wins, so a malformed
+ * later entry can never overwrite a good date.
+ */
+export function mapAirDates(value: unknown): Record<number, string> {
+  const nodes = asRecord(value)?.nodes;
+  if (!Array.isArray(nodes)) return {};
+
+  const airDates: Record<number, string> = {};
+  for (const candidate of nodes) {
+    const node = asRecord(candidate);
+    if (node === null) continue;
+    const episode = numberOrNull(node.episode);
+    const airingAt = numberOrNull(node.airingAt);
+    if (episode === null || !Number.isInteger(episode) || episode < 1) continue;
+    if (airingAt === null || airingAt <= 0) continue;
+    const date = new Date(airingAt * 1000);
+    if (Number.isNaN(date.getTime())) continue;
+    if (airDates[episode] !== undefined) continue;
+    airDates[episode] = date.toISOString();
+  }
+  return airDates;
 }
 
 /**

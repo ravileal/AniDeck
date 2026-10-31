@@ -43,6 +43,11 @@ export interface AnimeMetadata {
   /** `coverImage.large`, `null` when AniList has no artwork. */
   coverImage: string | null;
   /**
+   * Airing schedule by episode number (task T9.17): `episode → ISO-8601 UTC` of `airingAt`.
+   * Unusable nodes are dropped and an absent schedule is `{}`, never `null`.
+   */
+  airDates: Record<number, string>;
+  /**
    * AniList `relations.edges`, in AniList order, deduped by `relationType + anilistId`. Empty for
    * a payload recorded before T9.3 (the field is simply absent).
    */
@@ -64,9 +69,18 @@ export interface AniListMediaNode {
   episodes?: number | null;
   status?: string | null;
   coverImage?: { large?: string | null } | null;
+  airingSchedule?: {
+    nodes?: (AniListAiringNode | null)[] | null;
+  } | null;
   relations?: {
     edges?: (AniListRelationEdge | null)[] | null;
   } | null;
+}
+
+/** One `Media.airingSchedule.nodes` entry: `airingAt` is a Unix timestamp in seconds. */
+export interface AniListAiringNode {
+  episode?: number | null;
+  airingAt?: number | null;
 }
 
 export interface AniListRelationEdge {

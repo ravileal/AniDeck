@@ -167,6 +167,8 @@ export interface Release {
   verdict: ReleaseVerdict;
   rejectedReason: string | null;
   reasons: string[];
+  /** The feed's release date as ISO-8601 UTC, or `null` for a row persisted before T9.17. */
+  publishedAt: string | null;
   fetchedAt: string;
 }
 
@@ -184,6 +186,8 @@ export interface NewRelease {
   verdict?: ReleaseVerdict;
   rejectedReason?: string | null;
   reasons?: string[];
+  /** Indexer-parsed feed date; the service converts the parsed `Date` to its ISO string. */
+  publishedAt?: string | null;
   fetchedAt?: string;
 }
 

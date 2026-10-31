@@ -23,6 +23,8 @@ export interface ReleaseDto {
   verdict: ReleaseVerdict;
   rejectedReason: string | null;
   reasons: string[];
+  /** The feed's release date (ISO-8601 UTC), or `null` when the indexer did not send one. */
+  publishedAt: string | null;
   /** ISO-8601 UTC with milliseconds, exactly as stored (contracts §HTTP conventions). */
   fetchedAt: string;
 }

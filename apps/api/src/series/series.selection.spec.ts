@@ -42,6 +42,7 @@ const release = (overrides: Partial<ReleaseDto> = {}): ReleaseDto => ({
   verdict: 'accepted',
   rejectedReason: null,
   reasons: [],
+  publishedAt: null,
   fetchedAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });

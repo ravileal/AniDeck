@@ -110,6 +110,16 @@ export interface EpisodeFileDTO {
   importedAt: string;
 }
 
+/** `EpisodeDTO.status` — what the tracker has done with the episode (task T9.17). */
+export type EpisodeStatus = 'imported' | 'downloading' | 'waiting' | 'untracked';
+
+/** Where the episode sits inside the pack its covering download names (task T9.17). */
+export interface EpisodePackDTO {
+  /** 1-based position inside `episodes`, ascending. */
+  position: number;
+  total: number;
+}
+
 /** `EpisodeDTO`; `file` is `null`/absent until the importer places it. */
 export interface EpisodeDTO {
   /** Persisted row id, or `null` for a synthetic row derived from releases (task T9.10). */
@@ -118,10 +128,14 @@ export interface EpisodeDTO {
   season: number;
   number: number;
   title: string | null;
+  /** Persisted date, else AniList's schedule, else the release date behind the download. */
   airDate: string | null;
   monitored: boolean;
   hasFile: boolean;
   file?: EpisodeFileDTO | null;
+  status: EpisodeStatus;
+  /** Non-null only when the covering download is a pack. */
+  pack: EpisodePackDTO | null;
   /** `true` when the api derived this row from releases; such a row has no id and is read-only. */
   synthetic: boolean;
 }
@@ -177,6 +191,8 @@ export interface ReleaseDTO {
   verdict: ReleaseVerdict;
   rejectedReason: string | null;
   reasons: string[];
+  /** The feed's release date (ISO-8601 UTC), or `null` when the indexer sent none. */
+  publishedAt: string | null;
   fetchedAt: string;
 }
 
@@ -293,27 +309,39 @@ export interface ListReleasesQuery {
   refresh?: boolean;
 }
 
-/** `GET /api/v1/series/:id/releases/coverage?season=` query (task T9.9). */
-export interface ListCoverageQuery {
-  season?: number;
+/** Release provenance of the download detail route (task T9.17). */
+export interface EpisodeDownloadTorrentDTO {
+  indexer: string;
+  title: string;
+  guid: string;
+  infoHash: string | null;
+  size: number;
+  seeders: number;
+  category: string | null;
+  publishedAt: string | null;
+  score: number;
+  verdict: ReleaseVerdict;
 }
 
-/** One episode row of `CoverageDTO.episodes`. */
-export interface CoverageEpisodeDTO {
-  episode: number;
-  releaseCount: number;
-  acceptedCount: number;
-  bestScore: number | null;
-  hasFile: boolean;
+/** One transition of the covering queue row (task T9.17). */
+export interface EpisodeDownloadTransitionDTO {
+  from: QueueState | null;
+  to: QueueState;
+  at: string;
 }
 
-/** `GET /api/v1/series/:id/releases/coverage` — database-only release summary (task T9.9). */
-export interface CoverageDTO {
-  seriesId: number;
-  season: number | null;
-  episodes: CoverageEpisodeDTO[];
-  packs: number;
-  unnumbered: number;
+/** `GET /api/v1/series/:id/episodes/:season/:number/download` (task T9.17). */
+export interface EpisodeDownloadDTO {
+  queueItemId: string;
+  state: QueueState;
+  createdAt: string;
+  updatedAt: string;
+  pack: boolean;
+  season: number;
+  episodes: number[];
+  torrent: EpisodeDownloadTorrentDTO | null;
+  transitions: EpisodeDownloadTransitionDTO[];
+  file: EpisodeFileDTO | null;
 }
 
 /** `DELETE /api/v1/series/:id?deleteFiles=` query. */

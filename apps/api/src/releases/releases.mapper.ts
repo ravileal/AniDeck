@@ -26,5 +26,6 @@ export const toReleaseDto = (release: Release): ReleaseDto => ({
   verdict: release.verdict,
   rejectedReason: release.rejectedReason,
   reasons: [...release.reasons],
+  publishedAt: release.publishedAt,
   fetchedAt: release.fetchedAt,
 });

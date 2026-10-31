@@ -1,8 +1,7 @@
-import { api, request, withQuery } from './client';
+import { api } from './client';
 import type { RequestOptions } from './client';
 import type {
-  CoverageDTO,
-  ListCoverageQuery,
+  EpisodeDownloadDTO,
   ListReleasesQuery,
   ReleaseDTO,
   ReleaseVerdict,
@@ -25,23 +24,17 @@ export const fetchReleases = (
 ): Promise<ReleaseDTO[]> => api.listReleases(seriesId, query, options);
 
 /**
- * `GET /api/v1/series/:id/releases/coverage?season=` (task T9.9).
+ * `GET /api/v1/series/:id/episodes/:season/:number/download` (task T9.17).
  *
- * Database only: the api never searches and never writes, so this is cheap enough to refetch every
- * time the selected episode's release list finishes loading. It lives here rather than on the shared
- * `api` client object because the client is not part of this task's scope.
+ * The queue row behind one episode. It lives here, with `formatBytes`, because the modal that
+ * renders it is a release-provenance view and needs no other data source.
  */
-export const fetchCoverage = (
+export const fetchEpisodeDownload = (
   seriesId: number,
-  query: ListCoverageQuery = {},
+  season: number,
+  number: number,
   options: RequestOptions = {},
-): Promise<CoverageDTO> =>
-  request<CoverageDTO>(
-    withQuery(`/api/v1/series/${encodeURIComponent(String(seriesId))}/releases/coverage`, {
-      ...query,
-    }),
-    options,
-  );
+): Promise<EpisodeDownloadDTO> => api.getEpisodeDownload(seriesId, season, number, options);
 
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 

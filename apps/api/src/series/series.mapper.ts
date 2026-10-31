@@ -1,7 +1,14 @@
 import { filterTitleAliases } from '@ravileal/anime-tracker-indexers';
 import type { Episode, EpisodeFile, Series } from '../db/types.js';
 import type { AnimeRelation } from '../metadata/index.js';
-import type { EpisodeDto, EpisodeFileDto, SeriesDto, SeriesRelationDto } from './series.dto.js';
+import type {
+  EpisodeDto,
+  EpisodeFileDto,
+  EpisodePackDto,
+  EpisodeStatus,
+  SeriesDto,
+  SeriesRelationDto,
+} from './series.dto.js';
 
 /**
  * Domain → DTO mapping (task T2.2). Repositories already return camelCase domain objects, so this
@@ -22,16 +29,33 @@ export const toEpisodeFileDto = (file: EpisodeFile): EpisodeFileDto => ({
   importedAt: file.importedAt,
 });
 
-export const toEpisodeDto = (episode: Episode): EpisodeDto => ({
+/**
+ * Episode-level facts the row cannot carry: the AniList schedule, the release date of the torrent
+ * behind the download, the derived status and its pack position (task T9.17).
+ */
+export interface EpisodeDtoContext {
+  /** `episode number → ISO-8601 UTC`, from `AniList.getById(...).airDates`. */
+  airDates?: Record<number, string>;
+  /** `publishedAt` of the release behind the episode's covering download, when there is one. */
+  publishedAt?: string | null;
+  status?: EpisodeStatus;
+  pack?: EpisodePackDto | null;
+}
+
+export const toEpisodeDto = (episode: Episode, context: EpisodeDtoContext = {}): EpisodeDto => ({
   id: episode.id,
   seriesId: episode.seriesId,
   season: episode.season,
   number: episode.number,
   title: episode.title,
-  airDate: episode.airDate,
+  // Preference order is the contract (T9.17): the persisted row wins, then AniList, then the
+  // release date of the torrent that is already behind the episode.
+  airDate: episode.airDate ?? context.airDates?.[episode.number] ?? context.publishedAt ?? null,
   monitored: episode.monitored,
   hasFile: episode.hasFile,
   file: episode.file === null ? null : toEpisodeFileDto(episode.file),
+  status: context.status ?? (episode.hasFile ? 'imported' : 'waiting'),
+  pack: context.pack ?? null,
   synthetic: false,
 });
 

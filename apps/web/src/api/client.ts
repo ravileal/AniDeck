@@ -9,6 +9,7 @@ import type {
   DownloadCompletedPayload,
   DownloadCompletedResultDTO,
   EpisodeDTO,
+  EpisodeDownloadDTO,
   HealthDTO,
   ListEpisodesQuery,
   ListQueueQuery,
@@ -330,6 +331,22 @@ export const api = {
   ): Promise<EpisodeDTO[]> {
     return get<EpisodeDTO[]>(
       withQuery(`/api/v1/series/${segment(seriesId)}/episodes`, { ...query }),
+      options,
+    );
+  },
+
+  /**
+   * `GET /api/v1/series/:id/episodes/:season/:number/download` (T9.17): the queue row that covers
+   * the episode, its torrent and the imported file. A 404 `no_download` is an `ApiError`.
+   */
+  getEpisodeDownload(
+    seriesId: number,
+    season: number,
+    number: number,
+    options: RequestOptions = {},
+  ): Promise<EpisodeDownloadDTO> {
+    return get<EpisodeDownloadDTO>(
+      `/api/v1/series/${segment(seriesId)}/episodes/${segment(season)}/${segment(number)}/download`,
       options,
     );
   },

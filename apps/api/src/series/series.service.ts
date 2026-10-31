@@ -13,16 +13,27 @@ import type { AppTopic, EventPublisherPort } from '@ravileal/anime-tracker-event
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { DuplicateAnilistIdError } from '../db/errors.js';
-import { EPISODE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import {
+  EPISODE_REPOSITORY,
+  QUEUE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  SERIES_REPOSITORY,
+} from '../db/nest.providers.js';
+import type {
+  EpisodeRepository,
+  QueueRepository,
+  ReleaseRepository,
+  SeriesRepository,
+} from '../db/ports.js';
 import type { Series, SeriesUpdate } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type {
   CreateSeriesDto,
+  EpisodeDownloadDto,
+  EpisodeDto,
   SeriesDto,
   SeriesWithEpisodesDto,
-  EpisodeDto,
   SeriesRelationDto,
   UpdateSeriesDto,
 } from './series.dto.js';
@@ -32,8 +43,8 @@ import type {
   SeriesRemovedPayload,
 } from './series.events.js';
 import { fileRemovedKey, mediaAddedKey, seriesRemovedKey } from './series.events.js';
-import { buildEpisodeList } from './series.episodes.js';
-import { toSeriesDto, toSeriesRelationDto } from './series.mapper.js';
+import { buildEpisodeList, findEpisodeDownload } from './series.episodes.js';
+import { toEpisodeFileDto, toSeriesDto, toSeriesRelationDto } from './series.mapper.js';
 import { ANILIST_CLIENT } from './series.providers.js';
 import type { AniListPort } from './series.providers.js';
 import { resolveSeasonIndex } from './series.season.js';
@@ -74,6 +85,7 @@ export class SeriesService {
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
+    @Inject(QUEUE_REPOSITORY) private readonly queueRepo: QueueRepository,
     @Inject(ANILIST_CLIENT) private readonly aniList: AniListPort,
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -292,21 +304,96 @@ export class SeriesService {
   }
 
   /**
-   * The complete episode list of the series' one season (tasks T9.10, T9.15): persisted rows
-   * unioned with the numbers a persisted same-season release proves exist. Called once per detail
-   * request so `GET /series/:id` and `GET /series/:id/episodes` can never disagree; it reads only,
-   * never materialises a row.
+   * `GET /api/v1/series/:id/episodes/:season/:number/download` (task T9.17).
+   *
+   * Reads the queue rows once and picks the newest active item covering the episode, falling back
+   * to the newest in any state: that is how an imported episode still shows the torrent that
+   * produced its file. A row whose `release_id` was nulled answers `torrent: null` instead of
+   * inventing provenance, and no covering row is a 404 `no_download`.
+   */
+  async download(seriesId: number, season: number, number: number): Promise<EpisodeDownloadDto> {
+    const series = await this.findSeriesOrThrow(seriesId);
+    const downloads = await this.queueRepo.listBySeriesWithContext(series.id);
+    const match = findEpisodeDownload(downloads, season, number);
+    if (match === null) throw new NotFoundException({ error: 'no_download' });
+
+    const item = match.item;
+    const [transitions, rows] = await Promise.all([
+      this.queueRepo.listTransitions(item.id),
+      this.episodeRepo.listBySeries(series.id),
+    ]);
+    const row = rows.find((episode) => episode.season === season && episode.number === number);
+
+    return {
+      queueItemId: item.id,
+      state: item.state,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      pack: item.episodes.length > 1,
+      season: item.season,
+      episodes: [...item.episodes],
+      torrent:
+        item.release === null
+          ? null
+          : {
+              indexer: item.release.indexer,
+              title: item.release.title,
+              guid: item.release.guid,
+              infoHash: item.release.infoHash,
+              size: item.release.size,
+              seeders: item.release.seeders,
+              category: item.release.category,
+              publishedAt: item.release.publishedAt,
+              score: item.release.score,
+              verdict: item.release.verdict,
+            },
+      transitions: transitions.map((transition) => ({
+        from: transition.from,
+        to: transition.to,
+        at: transition.at,
+      })),
+      file: row?.file === null || row?.file === undefined ? null : toEpisodeFileDto(row.file),
+    };
+  }
+
+  /**
+   * The complete episode list of the series' one season (tasks T9.10, T9.15, T9.17): persisted
+   * rows unioned with the numbers a persisted same-season release proves exist, enriched with the
+   * AniList schedule and the queue rows behind each episode. Called once per detail request so
+   * `GET /series/:id` and `GET /series/:id/episodes` can never disagree; it reads only, never
+   * materialises a row.
    */
   private async completeEpisodeList(series: Series): Promise<EpisodeDto[]> {
-    const [rows, releases] = await Promise.all([
+    const [rows, releases, downloads, airDates] = await Promise.all([
       this.episodeRepo.listBySeries(series.id),
       this.releaseRepo.listBySeries(series.id),
+      this.queueRepo.listBySeriesWithContext(series.id),
+      this.loadAirDates(series),
     ]);
     return buildEpisodeList(rows, releases, series.episodesTotal, {
       seriesId: series.id,
       monitored: series.monitored,
       season: series.seasonIndex,
+      airDates,
+      downloads,
     });
+  }
+
+  /**
+   * AniList's airing schedule for the series, or `{}` on any failure. One call per listing (the
+   * client caches it for 30 minutes) — never one per episode or per row, and an AniList outage
+   * degrades the dates to `null` instead of failing the episode list.
+   */
+  private async loadAirDates(series: Series): Promise<Record<number, string>> {
+    try {
+      const media = await this.aniList.getById(series.anilistId);
+      return media?.airDates ?? {};
+    } catch (error) {
+      this.logger.warn(
+        `could not load AniList air dates for series ${series.id}: ${describe(error)}`,
+      );
+      return {};
+    }
   }
 
   private async materialiseEpisodes(

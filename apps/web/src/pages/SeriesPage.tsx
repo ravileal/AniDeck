@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import {
   Alert,
@@ -8,6 +8,7 @@ import {
   ConfirmModal,
   DataTable,
   EmptyState,
+  IconButton,
   Section,
   Skeleton,
   Switch,
@@ -16,18 +17,17 @@ import {
 import type { DataTableColumn } from '@ravileal/ui';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
-import { fetchCoverage, fetchReleases } from '../api/releases';
+import { fetchReleases } from '../api/releases';
 import { downloadAllEpisodes, titleInitials, titleMetaLabel } from '../api/series';
 import type {
-  CoverageDTO,
-  CoverageEpisodeDTO,
   DownloadAllResultDTO,
   EpisodeDTO,
-  ReleaseDTO,
+  EpisodeStatus,
   SeriesDetailDTO,
   SeriesRelationDTO,
 } from '../api/types';
 import { useApi } from '../state/useApi';
+import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
 import { ReleaseTable } from './components/ReleaseTable';
 
 /**
@@ -54,11 +54,6 @@ export interface ReleaseSectionProps {
    * a grab asks for confirmation before replacing the file.
    */
   episodeHasFile?: boolean;
-  /**
-   * Called once per completed release load (task T9.9). The parent uses it as a refetch trigger for
-   * the coverage column — the only moment the database can have gained rows for this selection.
-   */
-  onLoaded?: (count: number) => void;
 }
 
 /** Releases for one selection; remounted by `key` on change, so old data never flashes. */
@@ -68,19 +63,11 @@ export function ReleaseSection({
   episode,
   label,
   episodeHasFile = false,
-  onLoaded,
 }: ReleaseSectionProps): ReactElement {
   const { data, error, loading, reload } = useApi(
     (signal) => fetchReleases(seriesId, { season, episode }, { signal }),
     [seriesId, season, episode],
   );
-
-  const reportedRef = useRef<ReleaseDTO[] | null>(null);
-  useEffect(() => {
-    if (data === null || reportedRef.current === data) return;
-    reportedRef.current = data;
-    onLoaded?.(data.length);
-  }, [data, onLoaded]);
 
   return (
     <Section
@@ -122,28 +109,47 @@ export function ReleaseSection({
   );
 }
 
+/** Status column labels (task T9.17), PT-BR because they are user-facing. */
+export const EPISODE_STATUS_LABELS: Record<EpisodeStatus, string> = {
+  imported: 'Importado',
+  downloading: 'Baixando',
+  waiting: 'Aguardando',
+  untracked: 'Não monitorado',
+};
+
+const EPISODE_STATUS_TONES: Record<EpisodeStatus, 'success' | 'info' | 'warning' | 'neutral'> = {
+  imported: 'success',
+  downloading: 'info',
+  waiting: 'warning',
+  untracked: 'neutral',
+};
+
 /**
- * `Lançamentos` cell (task T9.9): accepted releases win, any other release is a warning, and no
- * stored release is a muted dash. Unknown coverage (still loading, failed, other season) is a dash
- * too — the badge is an aid, never a gate.
+ * `dd/MM/yyyy` (pt-BR, no time) for the AniList/persisted date. `null` and unparseable values are
+ * an empty cell: a placeholder symbol in a date column reads as a date that exists.
  */
-const coverageCell = (entry: CoverageEpisodeDTO | undefined): ReactElement => {
-  if (entry === undefined || entry.releaseCount === 0) {
-    return <span style={{ color: 'var(--muted)' }}>—</span>;
-  }
+export const formatAirDate = (value: string | null): string => {
+  if (value === null || value.trim() === '') return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+};
 
-  if (entry.acceptedCount > 0) {
-    const approved = entry.acceptedCount === 1 ? '1 aprovado' : `${entry.acceptedCount} aprovados`;
-    const label =
-      entry.releaseCount > entry.acceptedCount ? `${approved} · ${entry.releaseCount}` : approved;
-    return <Badge tone="success">{label}</Badge>;
+/**
+ * A pack replaces `Baixando` with the position of this episode inside it (`2 de 3`), which tells
+ * the user where the torrent is without opening the modal (T9.17).
+ */
+export const episodeStatusLabel = (episode: EpisodeDTO): string => {
+  const pack = episode.pack ?? null;
+  if (episode.status === 'downloading' && pack !== null) {
+    return `${pack.position} de ${pack.total}`;
   }
-
-  return (
-    <Badge tone="warning" variant="soft">
-      {entry.releaseCount} sem aprovado
-    </Badge>
-  );
+  return EPISODE_STATUS_LABELS[episode.status];
 };
 
 const episodeButtonStyle = {
@@ -156,9 +162,12 @@ const episodeButtonStyle = {
   textDecoration: 'underline',
 } as const;
 
+const episodeCode = (episode: EpisodeDTO, movie: boolean): string =>
+  movie ? 'Filme' : `E${String(episode.number).padStart(2, '0')}`;
+
 const buildEpisodeColumns = (
-  coverage: ReadonlyMap<number, CoverageEpisodeDTO>,
   onSelect: (episode: EpisodeDTO) => void,
+  onDetails: (episode: EpisodeDTO) => void,
   movie: boolean,
 ): DataTableColumn<EpisodeDTO>[] => [
   {
@@ -169,7 +178,7 @@ const buildEpisodeColumns = (
     // A film is one row: `E01` would claim an episode number it does not have (T9.15).
     render: (episode) => (
       <button type="button" style={episodeButtonStyle} onClick={() => onSelect(episode)}>
-        {movie ? 'Filme' : `E${String(episode.number).padStart(2, '0')}`}
+        {episodeCode(episode, movie)}
       </button>
     ),
   },
@@ -179,20 +188,45 @@ const buildEpisodeColumns = (
     render: (episode) => (movie ? 'Filme' : (episode.title ?? `Episódio ${episode.number}`)),
   },
   {
-    key: 'hasFile',
-    header: 'Arquivo',
+    key: 'airDate',
+    header: 'Lançado em',
+    width: 130,
+    align: 'center',
+    render: (episode) => formatAirDate(episode.airDate),
+  },
+  {
+    key: 'status',
+    header: 'Status',
+    width: 150,
     align: 'center',
     render: (episode) => (
-      <Badge tone={episode.hasFile ? 'success' : 'neutral'} variant="soft">
-        {episode.hasFile ? 'Com arquivo' : 'Sem arquivo'}
+      <Badge variant="soft" tone={EPISODE_STATUS_TONES[episode.status]}>
+        {episodeStatusLabel(episode)}
       </Badge>
     ),
   },
   {
-    key: 'coverage',
-    header: 'Lançamentos',
+    key: 'action',
+    header: 'Ação',
+    width: 90,
     align: 'center',
-    render: (episode) => coverageCell(coverage.get(episode.number)),
+    render: (episode) => {
+      const nothingToShow = episode.status === 'untracked' || episode.status === 'waiting';
+      return (
+        <IconButton
+          size="sm"
+          variant="ghost"
+          aria-label={`Detalhes do download de ${episodeCode(episode, movie)}`}
+          disabled={nothingToShow}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDetails(episode);
+          }}
+        >
+          ⋯
+        </IconButton>
+      );
+    },
   },
 ];
 
@@ -272,6 +306,8 @@ const movieRow = (series: SeriesDetailDTO): EpisodeDTO => ({
   monitored: series.monitored,
   hasFile: false,
   file: null,
+  status: series.monitored ? 'waiting' : 'untracked',
+  pack: null,
   synthetic: true,
 });
 
@@ -289,21 +325,12 @@ export function SeriesPage(): ReactElement {
 
   const [series, setSeries] = useState<SeriesDetailDTO | null>(null);
   const [episode, setEpisode] = useState<number | null>(null);
-  const [pendingOnly, setPendingOnly] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [downloadingAll, setDownloadingAll] = useState(false);
-  /** Bumped after every completed release load; the coverage request depends on it (T9.9). */
-  const [coverageGeneration, setCoverageGeneration] = useState(0);
+  /** The row whose download detail is open; `null` keeps the modal closed (T9.17). */
+  const [downloadEpisode, setDownloadEpisode] = useState<EpisodeDTO | null>(null);
   const isMovie = series?.format === 'MOVIE';
-
-  const { data: coverage, error: coverageError } = useApi<CoverageDTO | null>(
-    (signal) =>
-      !validId || series === null
-        ? Promise.resolve(null)
-        : fetchCoverage(seriesId, { season: series.season }, { signal }),
-    [seriesId, validId, series?.season, coverageGeneration],
-  );
 
   useEffect(() => {
     if (data !== null) setSeries(data);
@@ -321,54 +348,24 @@ export function SeriesPage(): ReactElement {
     return [ordered[0] ?? movieRow(series)];
   }, [series]);
 
-  // Coverage for the series' season only; a payload for another season is ignored, and a failed
-  // request degrades every cell to a dash instead of blocking the screen.
-  const coverageByEpisode = useMemo<ReadonlyMap<number, CoverageEpisodeDTO>>(() => {
-    if (coverageError !== null || coverage === null || series === null) return new Map();
-    if (coverage.season !== series.season) return new Map();
-    return new Map<number, CoverageEpisodeDTO>(
-      coverage.episodes.map((entry) => [entry.episode, entry]),
-    );
-  }, [coverage, coverageError, series]);
-
-  /** Coverage is only trustworthy when it answered for the season currently on screen. */
-  const coverageAvailable =
-    coverageError === null &&
-    coverage !== null &&
-    series !== null &&
-    coverage.season === series.season;
-
-  // The gap the header reports (T9.10): episodes of the season with no stored release. Unknown
-  // coverage keeps the subtitle at the plain count instead of inventing `NaN` or a fake zero, and a
-  // film has no episode list to report a gap for.
-  const missing = useMemo(() => {
-    if (!coverageAvailable || isMovie || seasonEpisodes.length === 0) return null;
-    return seasonEpisodes.filter((item) => coverageByEpisode.get(item.number)?.releaseCount === 0)
-      .length;
-  }, [coverageAvailable, coverageByEpisode, seasonEpisodes, isMovie]);
-
-  // "Só sem lançamento" is a view over the same list — no extra request, no second source of truth.
-  const visibleEpisodes = useMemo(() => {
-    if (!pendingOnly) return seasonEpisodes;
-    return seasonEpisodes.filter(
-      (item) => !item.hasFile && (coverageByEpisode.get(item.number)?.releaseCount ?? 0) === 0,
-    );
-  }, [pendingOnly, seasonEpisodes, coverageByEpisode]);
-
   /** The single season, so the count next to the list is never a sum over seasons (T9.15). */
   const listedCount = seasonEpisodes.length;
-
-  const handleReleasesLoaded = useCallback((): void => {
-    setCoverageGeneration((current) => current + 1);
-  }, []);
 
   const handleSelectEpisode = useCallback((row: EpisodeDTO): void => {
     setEpisode(row.number);
   }, []);
 
+  const handleOpenDownload = useCallback((row: EpisodeDTO): void => {
+    setDownloadEpisode(row);
+  }, []);
+
+  const handleCloseDownload = useCallback((): void => {
+    setDownloadEpisode(null);
+  }, []);
+
   const episodeColumns = useMemo(
-    () => buildEpisodeColumns(coverageByEpisode, handleSelectEpisode, isMovie ?? false),
-    [coverageByEpisode, handleSelectEpisode, isMovie],
+    () => buildEpisodeColumns(handleSelectEpisode, handleOpenDownload, isMovie ?? false),
+    [handleSelectEpisode, handleOpenDownload, isMovie],
   );
 
   // First render with a loaded series: select its first episode. Later, if the current episode is
@@ -538,8 +535,8 @@ export function SeriesPage(): ReactElement {
   const synonyms = series.synonyms.filter((synonym) => synonym.trim() !== '');
   const relations = orderedRelations(series.relations);
   const seasonLabel = series.format === 'MOVIE' ? 'Filme' : `Temporada ${series.season}`;
-  // "Already has a file" comes from the selected episode row, never from the coverage map: coverage
-  // is a refetch-triggered snapshot and can lag the row (T9.19).
+  // "Already has a file" comes from the selected episode row, never from a lagging snapshot
+  // (T9.19).
   const selectedHasFile =
     episode !== null &&
     (series.episodes.find((item) => item.season === series.season && item.number === episode)
@@ -649,20 +646,7 @@ export function SeriesPage(): ReactElement {
 
       <Section
         title="Episódios"
-        subtitle={
-          missing === null
-            ? `${listedCount} ${listedCount === 1 ? 'episódio' : 'episódios'}`
-            : `${listedCount} ${listedCount === 1 ? 'episódio' : 'episódios'} · ${missing} sem lançamento`
-        }
-        actions={
-          <Switch
-            size="sm"
-            checked={pendingOnly}
-            onChange={setPendingOnly}
-            label="Só sem lançamento"
-            ariaLabel="Só sem lançamento"
-          />
-        }
+        subtitle={`${listedCount} ${listedCount === 1 ? 'episódio' : 'episódios'}`}
       >
         {seasonEpisodes.length === 0 ? (
           <EmptyState
@@ -676,13 +660,11 @@ export function SeriesPage(): ReactElement {
               </>
             }
           />
-        ) : pendingOnly && visibleEpisodes.length === 0 ? (
-          <EmptyState title="Nenhum episódio pendente" />
         ) : (
           <DataTable
             ariaLabel="Episódios"
             columns={episodeColumns}
-            rows={visibleEpisodes}
+            rows={seasonEpisodes}
             rowKey={(item) =>
               item.id === null ? `synthetic:${item.season}:${item.number}` : String(item.id)
             }
@@ -699,9 +681,16 @@ export function SeriesPage(): ReactElement {
           episode={isMovie ? undefined : episode}
           label={isMovie ? 'Filme' : undefined}
           episodeHasFile={selectedHasFile}
-          onLoaded={handleReleasesLoaded}
         />
       ) : null}
+
+      <EpisodeDownloadModal
+        open={downloadEpisode !== null}
+        seriesId={series.id}
+        episode={downloadEpisode}
+        label={isMovie === true ? 'Filme' : undefined}
+        onClose={handleCloseDownload}
+      />
 
       <ConfirmModal
         open={deleteOpen}

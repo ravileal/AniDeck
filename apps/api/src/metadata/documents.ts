@@ -17,6 +17,9 @@ const MEDIA_FIELDS = `
     episodes
     status
     coverImage { large }
+    airingSchedule(perPage: 50) {
+      nodes { episode airingAt }
+    }
     relations {
       edges {
         relationType

@@ -1,10 +1,10 @@
-import type { Episode, Release } from '../db/types.js';
+import type { Episode, QueueItemWithContext, Release } from '../db/types.js';
 import { parsedEpisodes, parsedSeason } from '../releases/releases.coverage.js';
-import type { EpisodeDto } from './series.dto.js';
+import type { EpisodeDto, EpisodePackDto, EpisodeStatus } from './series.dto.js';
 import { toEpisodeDto } from './series.mapper.js';
 
 /**
- * Complete episode list of one season (tasks T9.10, T9.15).
+ * Complete episode list of one season (tasks T9.10, T9.15, T9.17).
  *
  * One tracked item **is** one season of the franchise — the season it was when it was added
  * (`context.season`). The list therefore never leaves that season:
@@ -23,6 +23,11 @@ import { toEpisodeDto } from './series.mapper.js';
  * 4. A missing number becomes a synthetic row (`id: null`, `synthetic: true`), read-only by
  *    construction: there is no id to PATCH, no file, and the api never persists it.
  *
+ * T9.17 adds the three facts the row now answers: `airDate` (persisted row → AniList schedule →
+ * release published date), `status` (file → active download → monitor flag) and `pack` (where the
+ * episode sits inside a multi-episode torrent). The queue rows are passed in once, so the list
+ * never queries per row.
+ *
  * Nothing here writes, searches or reads a clock, and `parsed` is read defensively through the same
  * helpers `releases.coverage.ts` uses, so a garbage JSON column can never throw or invent an episode.
  */
@@ -33,9 +38,85 @@ export interface EpisodeListContext {
   monitored: boolean;
   /** The only season this series owns (T9.15). */
   season: number;
+  /** `episode number → ISO-8601 UTC`, from the AniList airing schedule (T9.17). */
+  airDates?: Record<number, string>;
+  /** Queue rows of the series joined with their release, newest last (T9.17). */
+  downloads?: readonly QueueItemWithContext[];
+}
+
+/**
+ * States that mean "a download is working on this episode" (T9.17). `queued` is deliberately out:
+ * the contract only calls the episode `downloading` once the torrent was published.
+ */
+export const DOWNLOADING_QUEUE_STATES = ['published', 'downloading', 'importing'] as const;
+
+/** One episode's covering download: the active row if there is one, else the newest in any state. */
+export interface EpisodeDownloadMatch {
+  item: QueueItemWithContext;
+  /** The item is in `published|downloading|importing`. */
+  active: boolean;
+  /** Position inside a multi-episode torrent; `null` for a single-episode download. */
+  pack: EpisodePackDto | null;
+  /** The release's feed date, which becomes the episode's last-resort air date. */
+  publishedAt: string | null;
 }
 
 const isPositiveInteger = (value: number): boolean => Number.isInteger(value) && value > 0;
+
+const isDownloading = (state: QueueItemWithContext['state']): boolean =>
+  (DOWNLOADING_QUEUE_STATES as readonly string[]).includes(state);
+
+/** Newest by `createdAt`, with the id as a deterministic tie-break. */
+const newestFirst = (items: readonly QueueItemWithContext[]): QueueItemWithContext[] =>
+  [...items].sort(
+    (left, right) =>
+      right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
+  );
+
+const packOf = (item: QueueItemWithContext, number: number): EpisodePackDto | null => {
+  const ordered = [...new Set(item.episodes)].sort((left, right) => left - right);
+  if (ordered.length <= 1) return null;
+  const index = ordered.indexOf(number);
+  return index < 0 ? null : { position: index + 1, total: ordered.length };
+};
+
+/**
+ * The queue item behind an episode: the newest active one covering `(season, number)`; when none
+ * is active, the newest in any state (an imported episode still shows the torrent that produced
+ * its file). A row is covering when its season matches and its `episodes` array names the number.
+ */
+export const findEpisodeDownload = (
+  downloads: readonly QueueItemWithContext[],
+  season: number,
+  number: number,
+): EpisodeDownloadMatch | null => {
+  const covering = downloads.filter(
+    (item) => item.season === season && item.episodes.includes(number),
+  );
+  if (covering.length === 0) return null;
+
+  const active = covering.filter((item) => isDownloading(item.state));
+  const item = newestFirst(active.length > 0 ? active : covering)[0];
+  if (item === undefined) return null;
+
+  return {
+    item,
+    active: isDownloading(item.state),
+    pack: packOf(item, number),
+    publishedAt: item.release?.publishedAt ?? null,
+  };
+};
+
+/** Contract order (T9.17): file wins, then an active download, then the monitor flag. */
+export const episodeStatus = (
+  hasFile: boolean,
+  monitored: boolean,
+  match: EpisodeDownloadMatch | null,
+): EpisodeStatus => {
+  if (hasFile) return 'imported';
+  if (match?.active === true) return 'downloading';
+  return monitored ? 'waiting' : 'untracked';
+};
 
 /**
  * Episode numbers a release names, keeping only usable ones: `parsed` is opaque JSON, so a string,
@@ -60,16 +141,22 @@ const seasonTotal = (episodesTotal: number | null): number =>
 const numericMax = (values: readonly number[], fallback = 0): number =>
   values.reduce((max, value) => (value > max ? value : max), fallback);
 
-const syntheticRow = (context: EpisodeListContext, number: number): EpisodeDto => ({
+const syntheticRow = (
+  context: EpisodeListContext,
+  number: number,
+  match: EpisodeDownloadMatch | null,
+): EpisodeDto => ({
   id: null,
   seriesId: context.seriesId,
   season: context.season,
   number,
   title: null,
-  airDate: null,
+  airDate: context.airDates?.[number] ?? match?.publishedAt ?? null,
   monitored: context.monitored,
   hasFile: false,
   file: null,
+  status: episodeStatus(false, context.monitored, match),
+  pack: match?.pack ?? null,
   synthetic: true,
 });
 
@@ -87,8 +174,11 @@ export const buildEpisodeList = (
     seriesId: context.seriesId,
     monitored: context.monitored,
     season: isPositiveInteger(context.season) ? context.season : 1,
+    airDates: context.airDates ?? {},
+    downloads: context.downloads ?? [],
   };
   const season = seriesContext.season;
+  const airDates = seriesContext.airDates ?? {};
 
   const persisted = new Map<number, Episode>();
   for (const row of rows) {
@@ -114,7 +204,15 @@ export const buildEpisodeList = (
   return [...expected]
     .sort((left, right) => left - right)
     .map((number) => {
+      const match = findEpisodeDownload(seriesContext.downloads ?? [], season, number);
       const row = persisted.get(number);
-      return row === undefined ? syntheticRow(seriesContext, number) : toEpisodeDto(row);
+      if (row === undefined) return syntheticRow(seriesContext, number, match);
+
+      return toEpisodeDto(row, {
+        airDates,
+        publishedAt: match?.publishedAt ?? null,
+        status: episodeStatus(row.hasFile, row.monitored, match),
+        pack: match?.pack ?? null,
+      });
     });
 };

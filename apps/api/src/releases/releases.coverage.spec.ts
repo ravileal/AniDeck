@@ -59,6 +59,7 @@ const releaseRow = (overrides: Partial<Release> = {}): Release => ({
   verdict: 'unsure',
   rejectedReason: null,
   reasons: [],
+  publishedAt: null,
   fetchedAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });

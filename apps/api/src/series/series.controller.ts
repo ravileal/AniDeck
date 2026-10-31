@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { CreateSeriesDto, UpdateSeriesDto } from './series.dto.js';
-import type { SeriesWithEpisodesDto } from './series.dto.js';
+import type { EpisodeDownloadDto, SeriesWithEpisodesDto } from './series.dto.js';
 import type { ScoringDto, ScoringPreviewDto } from './series.scoring.dto.js';
 import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
@@ -102,6 +102,16 @@ export class SeriesController {
     const episodes = await this.service.listEpisodes(id, parseOptionalInteger('season', season));
     response.setHeader('X-Total-Count', String(episodes.length));
     return episodes;
+  }
+
+  /** The torrent behind one episode's download (task T9.17). */
+  @Get(':id/episodes/:season/:number/download')
+  download(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('season', ParseIntPipe) season: number,
+    @Param('number', ParseIntPipe) number: number,
+  ): Promise<EpisodeDownloadDto> {
+    return this.service.download(id, season, number);
   }
 }
 

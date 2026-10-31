@@ -85,6 +85,7 @@ export class KnexReleaseRepository implements ReleaseRepository {
             verdict: parseVerdict(input.verdict),
             rejected_reason: input.rejectedReason ?? null,
             reasons: toStringArrayJson(input.reasons),
+            published_at: input.publishedAt ?? null,
             fetched_at: input.fetchedAt ?? fetchedAt,
           });
         ids.push(existing.id);
@@ -148,6 +149,7 @@ const toRow = (input: NewRelease, fetchedAt: string) => ({
   verdict: parseVerdict(input.verdict),
   rejected_reason: input.rejectedReason ?? null,
   reasons: toStringArrayJson(input.reasons),
+  published_at: input.publishedAt ?? null,
   fetched_at: input.fetchedAt ?? fetchedAt,
 });
 

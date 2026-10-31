@@ -25,6 +25,19 @@ describe('recorded AniList fixtures', () => {
     expect(entry?.titleRomaji).toBe('Yagate Kimi ni Naru');
     expect(entry?.episodesTotal).toBe(13);
     expect(entry?.format).toBe('TV');
+    expect(entry?.airDates).toMatchObject({
+      1: '2018-10-05T15:30:00.000Z',
+      13: '2018-12-28T15:30:00.000Z',
+    });
+  });
+
+  it('maps the airing schedule to episode dates and drops the malformed node (T9.17)', () => {
+    const entry = parseMediaResponse(fixtureJson('media-airing-schedule.json'));
+
+    expect(entry?.airDates).toEqual({
+      1: '2018-10-05T15:30:00.000Z',
+      2: '2018-10-12T15:30:00.000Z',
+    });
   });
 
   it('has the same media in the search fixture and the by-id capture', () => {
@@ -76,6 +89,7 @@ describe('recorded AniList fixtures', () => {
       coverImage: null,
     });
     expect(entry?.synonyms).toEqual([]);
+    expect(entry?.airDates).toEqual({});
   });
 
   it('falls back to english, then native, then a generated title when romaji is absent', () => {
