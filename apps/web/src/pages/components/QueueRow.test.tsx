@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatBytes } from '../../api/releases';
 import type { QueueItemDTO } from '../../api/types';
@@ -114,5 +114,57 @@ describe('QueueRow context', () => {
 
     expect(screen.getByText('Tokyotosho')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Página do torrent' })).toBeNull();
+  });
+});
+
+describe('QueueRow pack files (T9.20)', () => {
+  it('renders no Arquivos button when the page does not pass onFiles', () => {
+    renderRow();
+
+    expect(screen.queryByRole('button', { name: 'Arquivos' })).toBeNull();
+  });
+
+  it('renders Arquivos before Cancelar and calls onFiles with the item', () => {
+    const onFiles = vi.fn();
+    const row = item();
+    render(<QueueRow item={row} onRetry={vi.fn()} onCancel={vi.fn()} onFiles={onFiles} />);
+
+    const button = screen.getByRole('button', { name: 'Arquivos' });
+    expect(button).toBeTruthy();
+
+    const labels = screen.getAllByRole('button').map((entry) => entry.textContent);
+    expect(labels.indexOf('Arquivos')).toBeLessThan(labels.indexOf('Cancelar'));
+
+    fireEvent.click(button);
+    expect(onFiles).toHaveBeenCalledWith(row);
+  });
+
+  it('disables Arquivos while busy and when the row has no infohash', () => {
+    render(<QueueRow item={item()} busy onRetry={vi.fn()} onCancel={vi.fn()} onFiles={vi.fn()} />);
+    expect((screen.getByRole('button', { name: 'Arquivos' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    cleanup();
+    render(
+      <QueueRow
+        item={item({
+          source: {
+            indexer: 'tokyotosho',
+            title: 'Yagate Kimi ni Naru - 01',
+            pageUrl: null,
+            infoHash: null,
+            size: 1024,
+            category: null,
+          },
+        })}
+        onRetry={vi.fn()}
+        onCancel={vi.fn()}
+        onFiles={vi.fn()}
+      />,
+    );
+    expect((screen.getByRole('button', { name: 'Arquivos' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 });

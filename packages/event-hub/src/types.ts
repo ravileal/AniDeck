@@ -14,7 +14,8 @@ export type AppTopic =
   | 'media.added'
   | 'media.imported'
   | 'file.removed'
-  | 'series.removed';
+  | 'series.removed'
+  | 'download.files-selected';
 
 /** Envelope the hub attaches to a delivery (`X-Event-Hub-*` headers, plan §5). */
 export interface DeliveryMeta {

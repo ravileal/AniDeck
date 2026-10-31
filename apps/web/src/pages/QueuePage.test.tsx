@@ -282,4 +282,93 @@ describe('QueuePage', () => {
       ).toBe(true),
     );
   });
+
+  it('lists the pack files, toggles a switch and publishes the selection', async () => {
+    vi.useRealTimers();
+
+    const row = queueItem({ state: 'downloading' });
+    const fetchMock = stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/queue' && method === 'GET') return jsonResponse({ body: [row] });
+      if (url === `/api/v1/queue/${row.id}/files` && method === 'GET') {
+        return jsonResponse({
+          body: [
+            {
+              index: 0,
+              name: 'Pack/Ep 01.mkv',
+              size: 100,
+              bytesCompleted: 0,
+              wanted: true,
+            },
+            {
+              index: 1,
+              name: 'Pack/Ep 02.mkv',
+              size: 200,
+              bytesCompleted: 0,
+              wanted: false,
+            },
+          ],
+        });
+      }
+      if (url === `/api/v1/queue/${row.id}/files` && method === 'POST') {
+        return jsonResponse({ status: 202, body: { downloadId: row.id, files: [0, 1] } });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    fireEvent.click(within(list).getByRole('button', { name: 'Arquivos' }));
+
+    const first = await screen.findByRole('switch', {
+      name: 'Ep 01.mkv · 100 B',
+    });
+    const second = screen.getByRole('switch', { name: 'Ep 02.mkv · 200 B' });
+    expect(first.getAttribute('aria-checked')).toBe('true');
+    expect(second.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(second);
+    expect(second.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar seleção' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === `/api/v1/queue/${row.id}/files` && methodOf(init) === 'POST',
+        ),
+      ).toBe(true),
+    );
+
+    const posted = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === `/api/v1/queue/${row.id}/files` && methodOf(init) === 'POST',
+    );
+    expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ wanted: [0, 1] });
+
+    expect(await screen.findByText('Seleção enviada')).toBeTruthy();
+    expect(screen.getByText('2 arquivos marcados')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Arquivos do torrent')).toBeNull());
+  });
+
+  it('shows the empty state when the GET answers before Transmission has the metadata', async () => {
+    vi.useRealTimers();
+
+    const row = queueItem({ state: 'downloading' });
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/queue' && method === 'GET') return jsonResponse({ body: [row] });
+      if (url === `/api/v1/queue/${row.id}/files` && method === 'GET') {
+        return jsonResponse({ body: [] });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    fireEvent.click(within(list).getByRole('button', { name: 'Arquivos' }));
+
+    expect(await screen.findByText('Nenhum arquivo no torrent')).toBeTruthy();
+  });
 });

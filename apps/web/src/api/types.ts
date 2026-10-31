@@ -189,6 +189,21 @@ export interface QueueTimelineEntryDTO {
   at: string;
 }
 
+/** One file of a torrent pack (`GET /api/v1/queue/:id/files`, task T9.20). */
+export interface TorrentFileDTO {
+  index: number;
+  name: string;
+  size: number;
+  bytesCompleted: number;
+  wanted: boolean;
+}
+
+/** Answer of `POST /api/v1/queue/:id/files` — the selection that was published. */
+export interface QueueFilesResultDTO {
+  downloadId: string;
+  files: number[];
+}
+
 /**
  * Reserved for the subtitle pipeline. Nothing produces it in v1, so the api sends `null` and the
  * queue screen says so once instead of guessing per row.

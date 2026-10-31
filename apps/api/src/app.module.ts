@@ -12,7 +12,11 @@ import { GrabController } from './queue/grab.controller.js';
 import { GrabService } from './queue/grab.service.js';
 import { IMPORT_PORT } from './queue/importer.port.js';
 import { QueueController } from './queue/queue.controller.js';
+import { QueueFilesController } from './queue/queue.files.controller.js';
+import { QueueFilesService } from './queue/queue.files.service.js';
 import { QueueService } from './queue/queue.service.js';
+import { TRANSMISSION_PORT } from './queue/transmission.port.js';
+import { TransmissionClient } from './queue/transmission.client.js';
 import { ReleasesModule } from './releases/releases.module.js';
 import { SeriesModule } from './series/series.module.js';
 import { StaticIngressMiddleware } from './static.js';
@@ -43,11 +47,14 @@ import { StaticIngressMiddleware } from './static.js';
     ConfigController,
     GrabController,
     QueueController,
+    QueueFilesController,
     DownloadCompletedController,
   ],
   providers: [
     GrabService,
     QueueService,
+    QueueFilesService,
+    { provide: TRANSMISSION_PORT, useClass: TransmissionClient },
     // T6.2: the real importer (T4.3 shipped `StubImporter` behind the same port).
     { provide: IMPORT_PORT, useClass: ImporterService },
   ],

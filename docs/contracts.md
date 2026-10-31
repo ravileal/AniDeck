@@ -11,6 +11,7 @@ change this file in the same branch and say so in the commit body — never dive
 | `API_HOST` | `0.0.0.0` | `apps/api` bind address |
 | `DB_PATH` | `./data/anime-tracker.db` | knex/better-sqlite3 file (dir is created if missing) |
 | `HUB_URL` | `http://127.0.0.1:8095` | event-hub client (sandbox: `http://hub:8095`) |
+| `TRANSMISSION_URL` | `http://127.0.0.1:9091/transmission/rpc` | Transmission RPC read by pack-file selection (sandbox: `http://transmission:9091/transmission/rpc`) |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data dir root (sandbox: `/downloads`) |
@@ -126,6 +127,16 @@ never `null`. `pageUrl` is validated, not trusted: a guid that is not an absolut
 `https://` URL (a relative path or `urn:btih:…`) answers `null` instead of a dead link. The
 queue row's `magnet`, `torrent_url` and `info_hash` stay internal.
 
+```ts
+interface TorrentFileDTO {
+  index: number;              // 0-based file index inside the torrent
+  name: string;               // path as Transmission reports it ("Folder/file.mkv")
+  size: number;               // bytes
+  bytesCompleted: number;
+  wanted: boolean;            // Transmission fileStats[i].wanted
+}
+```
+
 ## Endpoints
 
 `SeriesDTO.synonyms` is the display/scoring alias subset of AniList's list — romaji/english are
@@ -165,6 +176,8 @@ Persisted rows always carry `synthetic: false`, so the client never has to infer
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
 | POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; republishes `download.queued`; 409 otherwise |
 | POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `failed` + `lastError='cancelled_by_user'`; 409 from terminal states |
+| GET | `/api/v1/queue/:id/files` | – | 200 `TorrentFileDTO[]` | live read of Transmission, index ascending; 404 `{error:'not_found'}` unknown queue id; 409 `{error:'info_hash_missing'}` row has no infohash; 409 `{error:'torrent_not_live'}` the client does not have the torrent; 502 `{error:'transmission_unavailable'}` |
+| POST | `/api/v1/queue/:id/files` | `{wanted:number[]}` | 202 `{downloadId:string, files:number[]}` | indices validated against the live file list (ascending, de-duplicated); publishes `download.files-selected` with key `<downloadId>:files:<sorted.join('-')>`; never calls Transmission itself; 400 `wanted must be a non-empty array of file indices`; 404/409 as above; 502 `{error:'hub_unavailable'}` when the publish returns no event id |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
 | GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent |
 
@@ -239,6 +252,9 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 // download.completed (produced by transmission/on-torrent-done.sh, consumed by the api)
 {"event":"torrent-done","hash":"abc...","name":"<torrent name>",
  "dir":"/downloads/anime/<torrent name>","download_id":"<uuid>"}
+
+// download.files-selected (api -> executor; idempotency key `<download_id>:files:<indices>`)
+{"download_id":"<uuid>","info_hash":"abc...","files":[3,4,5]}
 ```
 
 ## Import contract

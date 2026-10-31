@@ -31,6 +31,8 @@ export interface QueueRowProps {
   busy?: boolean;
   onRetry: (item: QueueItemDTO) => void;
   onCancel: (item: QueueItemDTO) => void;
+  /** Opens the pack-file modal; the button is absent when the page does not pass it (T9.20). */
+  onFiles?: (item: QueueItemDTO) => void;
 }
 
 const metaStyle: CSSProperties = { color: 'var(--ui-text-3)', fontSize: 12 };
@@ -57,7 +59,13 @@ const errorStyle: CSSProperties = {
   overflowWrap: 'anywhere',
 };
 
-export function QueueRow({ item, busy = false, onRetry, onCancel }: QueueRowProps): ReactElement {
+export function QueueRow({
+  item,
+  busy = false,
+  onRetry,
+  onCancel,
+  onFiles,
+}: QueueRowProps): ReactElement {
   const retryable = canRetry(item.state);
   const cancellable = canCancel(item.state);
 
@@ -146,6 +154,16 @@ export function QueueRow({ item, busy = false, onRetry, onCancel }: QueueRowProp
           >
             Tentar novamente
           </Button>
+          {onFiles !== undefined ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy || item.source?.infoHash == null}
+              onClick={() => onFiles(item)}
+            >
+              Arquivos
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="danger"

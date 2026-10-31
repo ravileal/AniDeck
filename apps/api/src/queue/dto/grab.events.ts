@@ -21,6 +21,16 @@ export interface DownloadQueuedPayload {
   quality: string | null;
 }
 
+/**
+ * `download.files-selected` — the user picked which files of a torrent pack should download
+ * (task T9.20). `files` are 0-based indices, ascending; the executor applies them in Transmission.
+ */
+export interface DownloadFilesSelectedPayload {
+  download_id: string;
+  info_hash: string;
+  files: number[];
+}
+
 /** `episode.grabbed` — Sonarr-shaped grab notification published right after the queue event. */
 export interface EpisodeGrabbedPayload {
   event: 'Grab';

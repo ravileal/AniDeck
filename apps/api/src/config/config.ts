@@ -23,6 +23,7 @@ export const CONFIG_DEFAULTS = Object.freeze({
   apiHost: '0.0.0.0',
   dbPath: DEFAULT_DB_PATH,
   hubUrl: 'http://127.0.0.1:8095',
+  transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
   hubSubscriberSecret: '',
   libraryPath: './data/animes',
   downloadsPath: './data/downloads',
@@ -38,6 +39,8 @@ export interface AppConfig {
   /** HMAC verification is disabled while this is empty (contracts §Runtime configuration). */
   readonly hubSubscriberSecret: string;
   readonly hubUrl: string;
+  /** Transmission RPC endpoint the pack-file selection reads (T9.20). */
+  readonly transmissionUrl: string;
   readonly libraryPath: string;
   readonly downloadsPath: string;
   /** Directory the api serves at `/` — the built web bundle, single ingress. */
@@ -106,6 +109,16 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     problems.push(`HUB_URL must be an absolute http(s) URL (got "${hubUrl}")`);
   }
 
+  const transmissionUrl = readText(env, 'TRANSMISSION_URL', CONFIG_DEFAULTS.transmissionUrl);
+  try {
+    const parsed = new URL(transmissionUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      problems.push(`TRANSMISSION_URL must be an absolute http(s) URL (got "${transmissionUrl}")`);
+    }
+  } catch {
+    problems.push(`TRANSMISSION_URL must be an absolute http(s) URL (got "${transmissionUrl}")`);
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return Object.freeze({
@@ -113,6 +126,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     apiHost: readText(env, 'API_HOST', CONFIG_DEFAULTS.apiHost),
     dbPath: readText(env, 'DB_PATH', CONFIG_DEFAULTS.dbPath),
     hubUrl,
+    transmissionUrl,
     hubSubscriberSecret: readText(
       env,
       'HUB_SUBSCRIBER_SECRET',

@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { queueIndexerLabel, queueTimelineTime } from './queue';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  fetchQueueFiles,
+  queueIndexerLabel,
+  queueTimelineTime,
+  selectQueueFiles,
+  torrentFileName,
+} from './queue';
 
 /**
  * T9.12 presentation helpers used by the queue row: the indexer badge name and the local `HH:MM`
@@ -31,5 +37,76 @@ describe('queueTimelineTime', () => {
 
   it('falls back to the raw value instead of printing NaN', () => {
     expect(queueTimelineTime('not-a-date')).toBe('not-a-date');
+  });
+});
+
+describe('torrentFileName', () => {
+  it('returns the last path segment', () => {
+    expect(torrentFileName('Yagate Kimi ni Naru/Season 1/Yagate Kimi ni Naru - 01.mkv')).toBe(
+      'Yagate Kimi ni Naru - 01.mkv',
+    );
+    expect(torrentFileName('Yagate Kimi ni Naru - 01.mkv')).toBe('Yagate Kimi ni Naru - 01.mkv');
+  });
+
+  it('accepts Windows separators and never returns an empty label', () => {
+    expect(torrentFileName('Season 1\\Episode 01.mkv')).toBe('Episode 01.mkv');
+    expect(torrentFileName('')).toBe('');
+  });
+});
+
+interface FakeResponseInit {
+  status?: number;
+  body?: unknown;
+}
+
+const jsonResponse = ({ status = 200, body }: FakeResponseInit = {}): Response => {
+  const text = body === undefined ? '' : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    text: async () => text,
+  } as unknown as Response;
+};
+
+const stubFetch = (response: Response): ReturnType<typeof vi.fn> => {
+  const mock = vi.fn(async () => response);
+  vi.stubGlobal('fetch', mock);
+  return mock;
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('pack-file endpoints', () => {
+  it('fetchQueueFiles GETs the files route', async () => {
+    const fetchMock = stubFetch(
+      jsonResponse({
+        body: [{ index: 0, name: 'ep 01.mkv', size: 100, bytesCompleted: 0, wanted: true }],
+      }),
+    );
+
+    await expect(fetchQueueFiles('queue-1')).resolves.toEqual([
+      { index: 0, name: 'ep 01.mkv', size: 100, bytesCompleted: 0, wanted: true },
+    ]);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/v1/queue/queue-1/files');
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect((init.method ?? 'GET').toUpperCase()).toBe('GET');
+  });
+
+  it('selectQueueFiles POSTs the wanted array', async () => {
+    const fetchMock = stubFetch(
+      jsonResponse({ status: 202, body: { downloadId: 'q', files: [0, 2] } }),
+    );
+
+    await expect(selectQueueFiles('queue-1', [2, 0])).resolves.toEqual({
+      downloadId: 'q',
+      files: [0, 2],
+    });
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/v1/queue/queue-1/files');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ wanted: [2, 0] });
   });
 });

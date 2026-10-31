@@ -178,6 +178,7 @@ services:
       DB_PATH: /data/anime-tracker.db
       # service name on the sandbox network; the api probes <HUB_URL>/health with a 1.5 s budget
       HUB_URL: http://hub:8095
+      TRANSMISSION_URL: http://transmission:9091/transmission/rpc
       LIBRARY_PATH: /animes
       DOWNLOADS_PATH: /downloads
       WEB_DIST: /web

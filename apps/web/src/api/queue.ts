@@ -1,6 +1,6 @@
-import { api } from './client';
+import { api, request } from './client';
 import type { RequestOptions } from './client';
-import type { QueueItemDTO, QueueState } from './types';
+import type { QueueFilesResultDTO, QueueItemDTO, QueueState, TorrentFileDTO } from './types';
 
 /**
  * Queue data access, state predicates and labels (task T7.3).
@@ -28,6 +28,34 @@ export const retryQueueItem = (id: string, options: RequestOptions = {}): Promis
 
 export const cancelQueueItem = (id: string, options: RequestOptions = {}): Promise<QueueItemDTO> =>
   api.cancelQueueItem(id, options);
+
+/** `GET /api/v1/queue/:id/files` — live file list of the torrent, index ascending. */
+export const fetchQueueFiles = (
+  id: string,
+  options: RequestOptions = {},
+): Promise<TorrentFileDTO[]> =>
+  request<TorrentFileDTO[]>(`/api/v1/queue/${encodeURIComponent(id)}/files`, options);
+
+/** `POST /api/v1/queue/:id/files` — the api publishes `download.files-selected` and answers 202. */
+export const selectQueueFiles = (
+  id: string,
+  wanted: readonly number[],
+  options: RequestOptions = {},
+): Promise<QueueFilesResultDTO> =>
+  request<QueueFilesResultDTO>(`/api/v1/queue/${encodeURIComponent(id)}/files`, {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify({ wanted: [...wanted] }),
+  });
+
+/**
+ * Last path segment of a Transmission file name. Torrents store paths with `/` (and Windows
+ * clients may report `\`), so the helper accepts both and never returns an empty label.
+ */
+export const torrentFileName = (path: string): string => {
+  const segments = path.split(/[\\/]/).filter((segment) => segment !== '');
+  return segments.length === 0 ? path : String(segments[segments.length - 1]);
+};
 
 /** Terminal states never move again; `importing` is non-terminal but not cancellable. */
 export const isTerminalQueueState = (state: QueueState): boolean =>

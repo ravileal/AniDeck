@@ -1,10 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Alert, Button, EmptyState, Skeleton, useToast } from '@ravileal/ui';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  ListCard,
+  ListRow,
+  Modal,
+  Skeleton,
+  Switch,
+  useToast,
+} from '@ravileal/ui';
 import { toApiError } from '../api/client';
 import type { ApiError } from '../api/client';
-import { QUEUE_POLL_INTERVAL_MS, cancelQueueItem, fetchQueue, retryQueueItem } from '../api/queue';
-import type { QueueItemDTO } from '../api/types';
+import {
+  QUEUE_POLL_INTERVAL_MS,
+  cancelQueueItem,
+  fetchQueue,
+  fetchQueueFiles,
+  retryQueueItem,
+  selectQueueFiles,
+  torrentFileName,
+} from '../api/queue';
+import { formatBytes } from '../api/releases';
+import type { QueueItemDTO, TorrentFileDTO } from '../api/types';
 import { QueueRow } from './components/QueueRow';
 
 /**
@@ -30,6 +49,13 @@ export function QueuePage(): ReactElement {
   const [error, setError] = useState<ApiError | null>(null);
   const [generation, setGeneration] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** The row whose pack modal is open; `null` closes it (task T9.20). */
+  const [filesFor, setFilesFor] = useState<QueueItemDTO | null>(null);
+  const [files, setFiles] = useState<TorrentFileDTO[] | null>(null);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [filesError, setFilesError] = useState<string | null>(null);
+  const [wantedFiles, setWantedFiles] = useState<ReadonlySet<number>>(new Set());
+  const [applying, setApplying] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -70,6 +96,46 @@ export function QueuePage(): ReactElement {
       controller.abort();
     };
   }, [generation]);
+
+  /**
+   * Live file list of the row whose modal is open. The GET can answer with zero files before
+   * Transmission has the metadata, so "loading" and "empty" are distinct states in the modal.
+   */
+  useEffect(() => {
+    if (filesFor === null) {
+      setFiles(null);
+      setFilesError(null);
+      setFilesLoading(false);
+      setWantedFiles(new Set());
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    setFiles(null);
+    setFilesError(null);
+    setFilesLoading(true);
+    setWantedFiles(new Set());
+
+    void fetchQueueFiles(filesFor.id, { signal: controller.signal }).then(
+      (list) => {
+        if (!active) return;
+        setFiles(list);
+        setWantedFiles(new Set(list.filter((file) => file.wanted).map((file) => file.index)));
+        setFilesLoading(false);
+      },
+      (reason: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setFilesError(toApiError(reason).message);
+        setFilesLoading(false);
+      },
+    );
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [filesFor]);
 
   const runAction = useCallback(
     (kind: QueueAction, item: QueueItemDTO): void => {
@@ -112,6 +178,52 @@ export function QueuePage(): ReactElement {
     (item: QueueItemDTO): void => runAction('cancel', item),
     [runAction],
   );
+
+  const handleFiles = useCallback((item: QueueItemDTO): void => {
+    setFilesFor(item);
+  }, []);
+
+  const closeFiles = useCallback((): void => {
+    setFilesFor(null);
+  }, []);
+
+  const toggleFile = useCallback((index: number, checked: boolean): void => {
+    setWantedFiles((current) => {
+      const next = new Set(current);
+      if (checked) next.add(index);
+      else next.delete(index);
+      return next;
+    });
+  }, []);
+
+  /** Publish the selection; the api answers 202 and the executor applies it in Transmission. */
+  const applySelection = useCallback((): void => {
+    if (filesFor === null || applying) return;
+    const wanted = [...wantedFiles].sort((left, right) => left - right);
+    if (wanted.length === 0) return;
+
+    setApplying(true);
+    void selectQueueFiles(filesFor.id, wanted).then(
+      (result) => {
+        setApplying(false);
+        setFilesFor(null);
+        toast.showToast({
+          title: 'Seleção enviada',
+          description: `${result.files.length} arquivos marcados`,
+          tone: 'info',
+        });
+      },
+      (reason: unknown) => {
+        setApplying(false);
+        setFilesFor(null);
+        toast.showToast({
+          title: 'Não foi possível aplicar a seleção',
+          description: toApiError(reason).message,
+          tone: 'danger',
+        });
+      },
+    );
+  }, [applying, filesFor, toast, wantedFiles]);
 
   return (
     <section className="queue-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -174,6 +286,7 @@ export function QueuePage(): ReactElement {
                 busy={busyId === item.id}
                 onRetry={handleRetry}
                 onCancel={handleCancel}
+                onFiles={handleFiles}
               />
             </li>
           ))}
@@ -184,6 +297,54 @@ export function QueuePage(): ReactElement {
           description="Nenhum download em andamento. Escolha um lançamento na página da série."
         />
       ) : null}
+
+      <Modal open={filesFor !== null} title="Arquivos do torrent" onClose={closeFiles}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {filesLoading ? (
+            <div role="status" aria-label="Carregando arquivos" style={{ display: 'grid', gap: 8 }}>
+              {[0, 1, 2].map((row) => (
+                <Skeleton key={row} width="100%" height={32} />
+              ))}
+            </div>
+          ) : filesError !== null ? (
+            <Alert tone="danger" title="Não foi possível carregar os arquivos">
+              {filesError}
+            </Alert>
+          ) : files !== null && files.length === 0 ? (
+            <EmptyState
+              title="Nenhum arquivo no torrent"
+              description="O Transmission ainda não reportou os arquivos deste pacote."
+            />
+          ) : files !== null ? (
+            <ListCard>
+              {files.map((file) => (
+                <ListRow key={file.index} borderBottom>
+                  <Switch
+                    checked={wantedFiles.has(file.index)}
+                    onChange={(checked) => toggleFile(file.index, checked)}
+                    label={`${torrentFileName(file.name)} · ${formatBytes(file.size)}`}
+                  />
+                </ListRow>
+              ))}
+            </ListCard>
+          ) : null}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button variant="secondary" size="sm" onClick={closeFiles}>
+              Fechar
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={applying}
+              disabled={applying || files === null || wantedFiles.size === 0}
+              onClick={applySelection}
+            >
+              Aplicar seleção
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </section>
   );
 }
