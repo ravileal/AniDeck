@@ -57,3 +57,12 @@ export {
 
 export type { ReleaseVerdict, ScoredRelease } from './score.js';
 export { compareScoredReleases, scoreRelease } from './score.js';
+
+export {
+  InvalidTitlePatternError,
+  compileTitlePattern,
+  filterTitleAliases,
+  matchesTitlePattern,
+  normalizeTitle,
+  titleMatchScore,
+} from './title-match.js';

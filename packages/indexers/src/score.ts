@@ -3,30 +3,40 @@
  *
  * Weights (plan §6):
  *
- * | Signal                                   | Weight |
- * |------------------------------------------|--------|
- * | subs `ptbr` / `multi` / `unknown` / `eng`| +30 / +15 / 0 / -10 |
- * | resolution 2160p / 1080p / 720p / 480p   | +12 / +10 / +5 / -5 |
- * | codec av1 / h265 / h264                  | +6 / +6 / +3 |
- * | source BD / WEB / TV / DVD               | +8 / +5 / +2 / 0 |
- * | preferred group / preferred term (each)  | +20 / +8 |
- * | size inside the profile ceiling          | +5 |
- * | size above the profile ceiling           | -20 |
+ * | Signal                                    | Weight |
+ * |-------------------------------------------|--------|
+ * | subs `ptbr` / `multi` / `unknown` / `eng` | +30 / +15 / 0 / -10 |
+ * | resolution 2160p / 1080p / 720p / 480p    | +12 / +10 / +5 / -5 |
+ * | codec av1 / h265 / h264                   | +6 / +6 / +3 |
+ * | source BD / WEB / TV / DVD                | +8 / +5 / +2 / 0 |
+ * | seeders `>= 50` / `>= 10` / `>= 1`        | +9 / +6 / +2 |
+ * | trusted release (`raw.trusted`)           | +5 |
+ * | category English-translated + subs `eng`  | +2 |
+ * | category Non-English + subs `ptbr`        | +3 |
+ * | best title-alias match                    | +round(score × 10) |
+ * | preferred group / preferred term (each)   | +20 / +8 |
+ * | size inside the profile ceiling           | +5 |
+ * | size above the profile ceiling            | -20 |
  *
  * Rules, in this order:
  *
  * 1. a `rejected` title substring always wins (`verdict='rejected'`, `rejectedReason` set);
  * 2. a missing `required` substring rejects too (`missing_required:<term>`);
- * 3. with `preferPtbr` on, anything without a PT-BR verdict can only be `unsure`, and every
+ * 3. when `profile.aliases` is non-empty and no alias matches the title, the release cannot be this
+ *    series: `verdict='rejected'`, `rejectedReason='title_mismatch'`;
+ * 4. with `preferPtbr` on, anything without a PT-BR verdict can only be `unsure`, and every
  *    non-PT-BR release carries the `no_ptbr_signal` reason so the UI can explain the ordering —
  *    it is sorted below, never hidden;
- * 4. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not.
+ * 5. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not.
+ *
+ * An empty `aliases` list means "no title gate", so every pre-T9.2 profile keeps its verdicts.
  *
  * Pure and deterministic: no clock, no randomness, no IO. `reasons` is a stable, ordered list.
  */
 import type { ParsedRelease, SubtitleVerdict, VideoCodec, VideoResolution } from './parse.js';
 import type { RawRelease } from './port.js';
 import { DEFAULT_SCORE_PROFILE, type SeriesScoreProfile } from './profile.js';
+import { titleMatchScore } from './title-match.js';
 
 export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
 
@@ -70,7 +80,34 @@ const PREFERRED_GROUP_BONUS = 20;
 const PREFERRED_TERM_BONUS = 8;
 const SIZE_WITHIN_LIMIT_BONUS = 5;
 const SIZE_OVER_LIMIT_PENALTY = -20;
+const TRUSTED_BONUS = 5;
+const CATEGORY_ENGLISH_BONUS = 2;
+const CATEGORY_NON_ENGLISH_BONUS = 3;
+const TITLE_MATCH_WEIGHT = 10;
 const GIB = 1024 ** 3;
+
+/** Highest threshold first; a release earns the weight of the first row it clears. */
+const SEEDER_TIERS: readonly (readonly [threshold: number, weight: number])[] = [
+  [50, 9],
+  [10, 6],
+  [1, 2],
+];
+
+function seederWeight(seeders: number | null): number {
+  if (seeders === null) return 0;
+  for (const [threshold, weight] of SEEDER_TIERS) {
+    if (seeders >= threshold) return weight;
+  }
+  return 0;
+}
+
+/** Which way the feed's category label says the release is translated. */
+function categoryLanguage(category: string | null): 'english' | 'non_english' | null {
+  if (category === null) return null;
+  if (/non[-_ ]?english/i.test(category)) return 'non_english';
+  if (/english/i.test(category)) return 'english';
+  return null;
+}
 
 function matches(haystack: string, needle: string): boolean {
   return haystack.toLowerCase().includes(needle.toLowerCase());
@@ -117,6 +154,35 @@ export function scoreRelease(
 
   score += SUBS_WEIGHTS[parsed.subs];
   reasons.push(`subs:${parsed.subs}`);
+
+  const titleMatch =
+    profile.aliases.length === 0
+      ? { matchedAlias: null, score: 0 }
+      : titleMatchScore(title, profile.aliases);
+  if (titleMatch.matchedAlias !== null) {
+    score += Math.round(titleMatch.score * TITLE_MATCH_WEIGHT);
+    reasons.push(`title_match:${titleMatch.matchedAlias}`);
+  }
+
+  const seeders = seederWeight(raw.seeders);
+  if (seeders > 0) {
+    score += seeders;
+    reasons.push(`seeders:${raw.seeders}`);
+  }
+
+  if (raw.trusted) {
+    score += TRUSTED_BONUS;
+    reasons.push('trusted');
+  }
+
+  const language = categoryLanguage(raw.category);
+  if (language === 'english' && parsed.subs === 'eng') {
+    score += CATEGORY_ENGLISH_BONUS;
+    reasons.push('category:english');
+  } else if (language === 'non_english' && parsed.subs === 'ptbr') {
+    score += CATEGORY_NON_ENGLISH_BONUS;
+    reasons.push('category:non_english');
+  }
 
   if (parsed.resolution !== null) {
     score += RESOLUTION_WEIGHTS[parsed.resolution];
@@ -174,6 +240,15 @@ export function scoreRelease(
       verdict: 'rejected',
       rejectedReason: `missing_required:${missingRequired}`,
       reasons: [`missing_required:${missingRequired}`, ...reasons],
+    };
+  }
+
+  if (profile.aliases.length > 0 && titleMatch.score === 0) {
+    return {
+      score,
+      verdict: 'rejected',
+      rejectedReason: 'title_mismatch',
+      reasons: ['title_mismatch', ...reasons],
     };
   }
 

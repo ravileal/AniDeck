@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  InvalidTitlePatternError,
+  compileTitlePattern,
+  filterTitleAliases,
+  matchesTitlePattern,
+  normalizeTitle,
+  titleMatchScore,
+} from '../src/title-match.js';
+
+describe('normalizeTitle', () => {
+  it('drops the group tag, the quality tag, the checksum tag and the extension', () => {
+    expect(normalizeTitle('[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [ABCD1234].mkv')).toBe(
+      'yagate kimi ni naru 01',
+    );
+  });
+
+  it('turns dots and dashes into spaces and keeps every token', () => {
+    expect(normalizeTitle('Shingeki.no.Kyojin.S01E01.1080p.WEB-DL.x264-GRP')).toBe(
+      'shingeki no kyojin s01e01 1080p web dl x264 grp',
+    );
+  });
+
+  it('folds diacritics to the base letter', () => {
+    expect(normalizeTitle('Titãs')).toBe('titas');
+    expect(normalizeTitle('Ataque dos Titãs')).toBe('ataque dos titas');
+    expect(normalizeTitle('Pokémon')).toBe('pokemon');
+    expect(normalizeTitle('L’Attaque des Titans')).toBe('l attaque des titans');
+  });
+
+  it('drops 【…】 tags and collapses runs of spaces', () => {
+    expect(normalizeTitle('【Group】  Show   -  01  【1080p】')).toBe('show 01');
+  });
+
+  it('is idempotent', () => {
+    const once = normalizeTitle('[Group] Attack on Titan - 01 [1080p].mkv');
+    expect(normalizeTitle(once)).toBe(once);
+  });
+
+  it('returns an empty string when nothing is left', () => {
+    expect(normalizeTitle('[Group]')).toBe('');
+    expect(normalizeTitle('   ')).toBe('');
+  });
+});
+
+describe('compileTitlePattern', () => {
+  it('compiles a literal to an unanchored, case- and accent-insensitive regex', () => {
+    const pattern = compileTitlePattern('Attack on Titan');
+
+    expect(pattern.test('attack on titan')).toBe(true);
+    expect(pattern.test('attack on titan 01')).toBe(true);
+    expect(pattern.test('bleach')).toBe(false);
+    expect(compileTitlePattern('Titãs').test('titas')).toBe(true);
+  });
+
+  it('compiles a glob to an anchored regex tested against the normalised title', () => {
+    expect(compileTitlePattern('yagate*kimi').test('yagate kimi')).toBe(true);
+    expect(compileTitlePattern('yagate*kimi').test('yagate kimi ni naru')).toBe(false);
+    expect(compileTitlePattern('*kimi*').test('yagate kimi ni naru')).toBe(true);
+
+    // `attack?on titan` → `^attack.on titan$`: one optional character, anchor included.
+    expect(compileTitlePattern('attack?on titan').test('attack on titan')).toBe(true);
+    expect(compileTitlePattern('attack?on titan').test('attack on titan 01')).toBe(false);
+  });
+
+  it('compiles a /regex/ term and adds the i flag when absent', () => {
+    const pattern = compileTitlePattern('/(aot|snk)/i');
+
+    expect(pattern.flags).toContain('i');
+    expect(pattern.test('snk')).toBe(true);
+    expect(pattern.test('the aot movie')).toBe(true);
+    expect(pattern.test('bleach')).toBe(false);
+    expect(compileTitlePattern('/^shingeki/').test('Shingeki no Kyojin')).toBe(true);
+  });
+
+  it('throws InvalidTitlePatternError on a bad regex, carrying the term', () => {
+    expect(() => compileTitlePattern('/[/')).toThrow(InvalidTitlePatternError);
+    try {
+      compileTitlePattern('/[/');
+      throw new Error('expected compileTitlePattern to throw');
+    } catch (error) {
+      expect(error).toBeInstanceOf(InvalidTitlePatternError);
+      expect((error as InvalidTitlePatternError).pattern).toBe('/[/');
+      expect((error as InvalidTitlePatternError).name).toBe('InvalidTitlePatternError');
+    }
+  });
+});
+
+describe('matchesTitlePattern', () => {
+  it('matches a literal substring of the normalised title', () => {
+    expect(matchesTitlePattern('[Group] Attack on Titan - 01 [1080p].mkv', 'attack on titan')).toBe(
+      true,
+    );
+    expect(matchesTitlePattern('[Group] Attack on Titan - 01 [1080p].mkv', 'Titãs')).toBe(false);
+  });
+
+  it('matches a glob against the whole normalised title', () => {
+    expect(matchesTitlePattern('Yagate Kimi', 'yagate*kimi')).toBe(true);
+    expect(matchesTitlePattern('Attack on Titan', 'attack?on titan')).toBe(true);
+  });
+
+  it('matches a regex against the normalised title', () => {
+    expect(matchesTitlePattern('Shingeki no Kyojin', '/(aot|snk)/i')).toBe(false);
+    // Bracketed tags are dropped before matching, so the tagless release title is the one tested.
+    expect(matchesTitlePattern('SnK Episode 5', '/(aot|snk)/i')).toBe(true);
+    expect(matchesTitlePattern('[SnK] Episode 5', '/(aot|snk)/i')).toBe(false);
+    expect(matchesTitlePattern('Shingeki.no.Kyojin.S01E01', '/^shingeki/')).toBe(true);
+  });
+
+  it('never matches an empty or punctuation-only term', () => {
+    expect(matchesTitlePattern('Attack on Titan', '')).toBe(false);
+    expect(matchesTitlePattern('Attack on Titan', '   ')).toBe(false);
+    expect(matchesTitlePattern('Attack on Titan', '!!!')).toBe(false);
+  });
+
+  it('throws on a bad regex term', () => {
+    expect(() => matchesTitlePattern('Attack on Titan', '/[/')).toThrow(InvalidTitlePatternError);
+  });
+});
+
+describe('titleMatchScore', () => {
+  it('scores an exact normalised match 1.0', () => {
+    expect(titleMatchScore('[Group] Attack on Titan (1080p)', ['Attack on Titan'])).toEqual({
+      matchedAlias: 'Attack on Titan',
+      score: 1,
+    });
+  });
+
+  it('scores a prefix match 0.9', () => {
+    expect(titleMatchScore('Shingeki.no.Kyojin.S01E01.1080p', ['Shingeki no Kyojin'])).toEqual({
+      matchedAlias: 'Shingeki no Kyojin',
+      score: 0.9,
+    });
+  });
+
+  it('scores an in-order token match 0.75', () => {
+    expect(titleMatchScore('Shingeki no Kyojin Final Season', ['Shingeki Kyojin'])).toEqual({
+      matchedAlias: 'Shingeki Kyojin',
+      score: 0.75,
+    });
+  });
+
+  it('scores a pattern match 0.7', () => {
+    expect(titleMatchScore('Yagate Kimi ni Naru - 01', ['yagate*kimi*naru*'])).toEqual({
+      matchedAlias: 'yagate*kimi*naru*',
+      score: 0.7,
+    });
+    expect(titleMatchScore('SnK Episode 5', ['/(aot|snk)/i'])).toEqual({
+      matchedAlias: '/(aot|snk)/i',
+      score: 0.7,
+    });
+  });
+
+  it('scores a single-token alias that occurs as a whole token 0.75', () => {
+    expect(titleMatchScore('Attack on Titan', ['Titan'])).toEqual({
+      matchedAlias: 'Titan',
+      score: 0.75,
+    });
+  });
+
+  it('scores a partial-word substring 0.6', () => {
+    expect(titleMatchScore('Attack on Titan', ['Tita'])).toEqual({
+      matchedAlias: 'Tita',
+      score: 0.6,
+    });
+  });
+
+  it('scores 0 and reports no alias for an unrelated title', () => {
+    expect(
+      titleMatchScore('Bleach - 01 [1080p]', ['Attack on Titan', 'Shingeki no Kyojin']),
+    ).toEqual({ matchedAlias: null, score: 0 });
+  });
+
+  it('keeps the alias that produced the best score', () => {
+    expect(
+      titleMatchScore('Attack on Titan - 01 [1080p]', [
+        'Shingeki no Kyojin',
+        'Attack on Titan',
+        'Titan',
+      ]),
+    ).toEqual({ matchedAlias: 'Attack on Titan', score: 0.9 });
+  });
+
+  it('scores 0 for an empty alias list', () => {
+    expect(titleMatchScore('Attack on Titan', [])).toEqual({ matchedAlias: null, score: 0 });
+  });
+});
+
+describe('filterTitleAliases', () => {
+  const synonyms = [
+    'SnK',
+    'AoT',
+    'Ataque a los Titanes',
+    'Ataque dos Titãs',
+    "L'Attacco dei Giganti",
+    'מתקפת הטיטאנים',
+    '进击的巨人',
+    "L'Attaque des Titans",
+    'الهجوم على العمالقة',
+    'ผ่าพิภพไททัน',
+    'حمله به تایتان',
+    'Ataque de Titãs',
+    'Atak Tytanów',
+    'Атака титанов',
+    'Đại Chiến Titan',
+  ];
+
+  it('keeps romaji, english and the usable abbreviations of the measured AniList list', () => {
+    expect(filterTitleAliases('Shingeki no Kyojin', 'Attack on Titan', synonyms)).toEqual([
+      'Shingeki no Kyojin',
+      'Attack on Titan',
+      'SnK',
+      'AoT',
+    ]);
+  });
+
+  it('orders romaji first, then english, then synonyms in AniList order', () => {
+    expect(
+      filterTitleAliases('Shingeki no Kyojin', 'Attack on Titan', ['Eren', 'Titanes']),
+    ).toEqual(['Shingeki no Kyojin', 'Attack on Titan', 'Eren', 'Titanes']);
+  });
+
+  it('trims, drops empties and de-duplicates case-insensitively', () => {
+    expect(
+      filterTitleAliases(' Shingeki no Kyojin ', 'attack on titan', [
+        ' ',
+        'Shingeki no Kyojin',
+        'ATTACK ON TITAN',
+        'SnK',
+      ]),
+    ).toEqual(['Shingeki no Kyojin', 'attack on titan', 'SnK']);
+  });
+
+  it('accepts a null english title', () => {
+    expect(filterTitleAliases('Shingeki no Kyojin', null, ['SnK'])).toEqual([
+      'Shingeki no Kyojin',
+      'SnK',
+    ]);
+  });
+
+  it('drops a multi-word synonym that is neither an abbreviation nor a near-variant', () => {
+    const aliases = filterTitleAliases('Shingeki no Kyojin', 'Attack on Titan', [
+      'Ataque a los Titanes',
+      "L'Attacco dei Giganti",
+    ]);
+
+    expect(aliases).toEqual(['Shingeki no Kyojin', 'Attack on Titan']);
+  });
+
+  it('keeps a multi-word near-variant once 60% of its tokens are title tokens', () => {
+    expect(
+      filterTitleAliases('Shingeki no Kyojin', 'Attack on Titan', [
+        'Shingeki no Kyojin Final Season',
+        'Shingeki no Kyojin: The Final Season',
+      ]),
+    ).toEqual(['Shingeki no Kyojin', 'Attack on Titan', 'Shingeki no Kyojin Final Season']);
+  });
+
+  it('keeps a single-token synonym as an abbreviation', () => {
+    expect(filterTitleAliases('Shingeki no Kyojin', null, ['Kyojin', 'AoT:S4'])).toEqual([
+      'Shingeki no Kyojin',
+      'Kyojin',
+      'AoT:S4',
+    ]);
+  });
+
+  it('drops every non-Latin script synonym', () => {
+    const aliases = filterTitleAliases('Shingeki no Kyojin', 'Attack on Titan', [
+      '進撃の巨人',
+      '진격의 거인',
+      'Атака титанов',
+      'الهجوم على العمالقة',
+      'מתקפת הטיטאנים',
+      'ผ่าพิภพไททัน',
+      'Επίθεση των Τιτάνων',
+    ]);
+
+    expect(aliases).toEqual(['Shingeki no Kyojin', 'Attack on Titan']);
+  });
+});

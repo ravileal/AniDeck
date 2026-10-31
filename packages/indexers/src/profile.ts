@@ -6,12 +6,16 @@
  *
  * - `required` / `rejected` / `preferred` are **substrings of the raw release title**;
  * - `preferredGroups` is compared to the parsed `group` (whole token, case-insensitive);
- * - `maxSizeGb` is compared to `RawRelease.size`.
+ * - `maxSizeGb` is compared to `RawRelease.size`;
+ * - `aliases` are **title patterns** (literal, glob or `/regex/`) matched against the normalised
+ *   release title by `scoreRelease`; an empty list means "no title gate".
  *
  * Defaults are intentionally conservative: nothing is required, no group is favoured, and only
  * obvious junk (cam rips, screeners, watermarked encodes) is rejected. `preferPtbr` is on because
  * PT-BR releases land in Nyaa's non-English category (F2).
  */
+
+import { InvalidTitlePatternError, compileTitlePattern } from './title-match.js';
 
 /** One series' scoring preferences. Arrays are normalised (trimmed, de-duplicated) on merge. */
 export interface SeriesScoreProfile {
@@ -21,6 +25,11 @@ export interface SeriesScoreProfile {
   preferred: string[];
   /** Title substrings that reject the release outright, whatever its score. */
   rejected: string[];
+  /**
+   * Title patterns (literal, glob or `/regex/`) the release title must match; empty means no title
+   * gate. Built by `filterTitleAliases` + user edits, so wildcards and regex are expected.
+   */
+  aliases: string[];
   /** When true, only a PT-BR-looking release can be `accepted`; others are flagged `unsure`. */
   preferPtbr: boolean;
   /** Release-group names that earn the group bonus. */
@@ -36,6 +45,7 @@ export const DEFAULT_SCORE_PROFILE: SeriesScoreProfile = {
   required: [],
   preferred: [],
   rejected: ['camrip', 'hdcam', 'telesync', 'dvdscr', 'watermark'],
+  aliases: [],
   preferPtbr: true,
   preferredGroups: [],
 };
@@ -77,13 +87,14 @@ export function mergeScoreProfile(
     required: cleanList(patch.required ?? base.required),
     preferred: cleanList(patch.preferred ?? base.preferred),
     rejected: cleanList(patch.rejected ?? base.rejected),
+    aliases: cleanList(patch.aliases ?? base.aliases),
     preferPtbr: patch.preferPtbr ?? base.preferPtbr,
     preferredGroups: cleanList(patch.preferredGroups ?? base.preferredGroups),
     maxSizeGb: patch.maxSizeGb ?? base.maxSizeGb,
   };
 }
 
-const LIST_KEYS = ['required', 'preferred', 'rejected', 'preferredGroups'] as const;
+const LIST_KEYS = ['required', 'preferred', 'rejected', 'aliases', 'preferredGroups'] as const;
 
 /**
  * Validate an untrusted profile (API body, JSON column) and merge it over the defaults. Returns a
@@ -111,6 +122,16 @@ export function validateScoreProfile(input: unknown): SeriesScoreProfile {
         continue;
       }
       entries.push(entry.trim());
+    }
+    if (key === 'aliases') {
+      for (const entry of entries) {
+        try {
+          compileTitlePattern(entry);
+        } catch (error) {
+          if (!(error instanceof InvalidTitlePatternError)) throw error;
+          errors.push(`aliases:invalid_pattern:${entry}`);
+        }
+      }
     }
     patch[key] = entries;
   }

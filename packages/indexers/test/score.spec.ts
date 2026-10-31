@@ -3,12 +3,21 @@ import { describe, expect, it } from 'vitest';
 import { makeRawRelease } from './helpers.js';
 
 import { parseRelease } from '../src/parse.js';
+import type { RawRelease } from '../src/port.js';
 import type { ScoredRelease } from '../src/score.js';
 import { compareScoredReleases, scoreRelease } from '../src/score.js';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '../src/profile.js';
 
 function score(title: string, profile = DEFAULT_SCORE_PROFILE, size = 0): ScoredRelease {
   return scoreRelease(parseRelease(title), makeRawRelease({ title, size }), profile);
+}
+
+function scoreRaw(
+  title: string,
+  raw: Partial<RawRelease>,
+  profile = DEFAULT_SCORE_PROFILE,
+): ScoredRelease {
+  return scoreRelease(parseRelease(title), makeRawRelease({ title, ...raw }), profile);
 }
 
 describe('scoreRelease — subtitle weights', () => {
@@ -203,6 +212,142 @@ describe('scoreRelease — verdicts', () => {
   it('is deterministic', () => {
     const title = '[Group] Show - 01 [2160p][BD][AV1][PT-BR][Dual Audio]';
     expect(score(title)).toEqual(score(title));
+  });
+});
+
+describe('scoreRelease — tracker signals', () => {
+  it.each([
+    [50, 9],
+    [999, 9],
+    [10, 6],
+    [49, 6],
+    [1, 2],
+    [9, 2],
+    [0, 0],
+  ])('adds %s seeders as %s', (seeders, weight) => {
+    const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { seeders });
+
+    expect(result.score).toBe(30 + 10 + weight);
+    if (weight === 0) expect(result.reasons).not.toContain('seeders:0');
+    else expect(result.reasons).toContain(`seeders:${seeders}`);
+  });
+
+  it('ignores a missing seeder count', () => {
+    const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { seeders: null });
+
+    expect(result.score).toBe(30 + 10);
+    expect(result.reasons.some((reason) => reason.startsWith('seeders:'))).toBe(false);
+  });
+
+  it('adds 5 for a trusted release', () => {
+    const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { trusted: true });
+
+    expect(result.score).toBe(30 + 10 + 5);
+    expect(result.reasons).toContain('trusted');
+  });
+
+  it('adds 2 when the category says English-translated and the title says eng', () => {
+    const result = scoreRaw('[Group] Show - 01 [1080p][Eng Sub]', {
+      category: 'Anime - English-translated',
+    });
+
+    expect(result.score).toBe(10 - 10 + 2);
+    expect(result.reasons).toContain('category:english');
+  });
+
+  it('adds 3 when the category says Non-English-translated and the title says ptbr', () => {
+    const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', {
+      category: 'Anime - Non-English-translated',
+    });
+
+    expect(result.score).toBe(30 + 10 + 3);
+    expect(result.reasons).toContain('category:non_english');
+  });
+
+  it('does not reward a category that contradicts the title', () => {
+    const ptbrInEnglishCategory = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', {
+      category: 'Anime - English-translated',
+    });
+    const engInNonEnglishCategory = scoreRaw('[Group] Show - 01 [1080p][Eng Sub]', {
+      category: 'Anime - Non-English-translated',
+    });
+
+    expect(ptbrInEnglishCategory.reasons).not.toContain('category:english');
+    expect(ptbrInEnglishCategory.reasons).not.toContain('category:non_english');
+    expect(engInNonEnglishCategory.reasons).not.toContain('category:english');
+    expect(engInNonEnglishCategory.reasons).not.toContain('category:non_english');
+  });
+
+  it('ignores a category with no translation label', () => {
+    const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { category: 'Anime' });
+
+    expect(result.score).toBe(30 + 10);
+    expect(result.reasons).not.toContain('category:non_english');
+  });
+});
+
+describe('scoreRelease — title gate', () => {
+  const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['Shingeki no Kyojin'] });
+
+  it('rejects a release whose title matches no alias', () => {
+    const result = scoreRaw('[Group] Bleach - 01 [1080p][PT-BR]', {}, profile);
+
+    expect(result.verdict).toBe('rejected');
+    expect(result.rejectedReason).toBe('title_mismatch');
+    expect(result.reasons[0]).toBe('title_mismatch');
+    expect(result.reasons).toContain('subs:ptbr');
+  });
+
+  it('rejects even when every other signal is positive', () => {
+    const result = scoreRaw(
+      '[Group] Bleach - 01 [2160p][BD][AV1][PT-BR]',
+      { seeders: 500, trusted: true },
+      profile,
+    );
+
+    expect(result.score).toBeGreaterThan(0);
+    expect(result.verdict).toBe('rejected');
+  });
+
+  it('adds the title weight and the alias as a reason after subs', () => {
+    const result = scoreRaw('[Group] Shingeki no Kyojin - 01 [1080p][PT-BR]', {}, profile);
+
+    expect(result.verdict).toBe('accepted');
+    expect(result.rejectedReason).toBeNull();
+    expect(result.reasons.slice(0, 3)).toEqual([
+      'subs:ptbr',
+      'title_match:Shingeki no Kyojin',
+      'resolution:1080p',
+    ]);
+    expect(result.score).toBe(30 + 9 + 10);
+  });
+
+  it('rounds the title weight from the 0.75 token-sequence score', () => {
+    const tokenProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      aliases: ['Shingeki Kyojin'],
+    });
+    const result = scoreRaw('Shingeki no Kyojin Final Season - 01 [PT-BR]', {}, tokenProfile);
+
+    expect(result.reasons).toContain('title_match:Shingeki Kyojin');
+    expect(result.score).toBe(30 + 8);
+  });
+
+  it('matches a glob and a regex alias', () => {
+    const globProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['shingeki*kyojin*'] });
+    const regexProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['/(aot|snk)/i'] });
+
+    expect(scoreRaw('Shingeki no Kyojin - 01 [PT-BR]', {}, globProfile).verdict).toBe('accepted');
+    expect(scoreRaw('SnK - 01 [PT-BR]', {}, regexProfile).verdict).toBe('accepted');
+    expect(scoreRaw('Bleach - 01 [PT-BR]', {}, globProfile).rejectedReason).toBe('title_mismatch');
+  });
+
+  it('never rejects on the title when the alias list is empty', () => {
+    const result = scoreRaw('[Group] Totally Unrelated Show - 01 [1080p][PT-BR]', {});
+
+    expect(DEFAULT_SCORE_PROFILE.aliases).toEqual([]);
+    expect(result.verdict).toBe('accepted');
+    expect(result.rejectedReason).toBeNull();
+    expect(result.reasons.some((reason) => reason.startsWith('title_match:'))).toBe(false);
   });
 });
 

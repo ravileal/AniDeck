@@ -15,6 +15,7 @@ describe('DEFAULT_SCORE_PROFILE', () => {
     expect(DEFAULT_SCORE_PROFILE.rejected).toContain('watermark');
     expect(DEFAULT_SCORE_PROFILE.preferPtbr).toBe(true);
     expect(DEFAULT_SCORE_PROFILE.preferredGroups).toEqual([]);
+    expect(DEFAULT_SCORE_PROFILE.aliases).toEqual([]);
     expect(DEFAULT_SCORE_PROFILE.maxSizeGb).toBeUndefined();
   });
 });
@@ -40,6 +41,18 @@ describe('mergeScoreProfile', () => {
 
   it('accepts a size ceiling', () => {
     expect(mergeScoreProfile(DEFAULT_SCORE_PROFILE, { maxSizeGb: 8 }).maxSizeGb).toBe(8);
+  });
+
+  it('normalises the alias list like the other lists', () => {
+    const merged = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      aliases: [' Shingeki no Kyojin ', 'shingeki no kyojin', '', '/[snk]/', 'shingeki*kyojin*'],
+    });
+
+    expect(merged.aliases).toEqual(['Shingeki no Kyojin', '/[snk]/', 'shingeki*kyojin*']);
+  });
+
+  it('defaults aliases to an empty list', () => {
+    expect(mergeScoreProfile(DEFAULT_SCORE_PROFILE).aliases).toEqual([]);
   });
 
   it('does not mutate the base profile', () => {
@@ -114,6 +127,32 @@ describe('validateScoreProfile', () => {
       );
     },
   );
+
+  it('accepts an alias list and keeps literal, glob and regex terms', () => {
+    const profile = validateScoreProfile({
+      aliases: ['Shingeki no Kyojin', 'shingeki*kyojin*', '/(aot|snk)/i'],
+    });
+
+    expect(profile.aliases).toEqual(['Shingeki no Kyojin', 'shingeki*kyojin*', '/(aot|snk)/i']);
+  });
+
+  it('rejects an alias whose regex does not compile', () => {
+    let caught: ScoreProfileValidationError | null = null;
+    try {
+      validateScoreProfile({ aliases: ['SnK', '/[/'] });
+    } catch (error) {
+      caught = error as ScoreProfileValidationError;
+    }
+
+    expect(caught).toBeInstanceOf(ScoreProfileValidationError);
+    expect(caught?.errors).toEqual(['aliases:invalid_pattern:/[/']);
+    expect(() => validateScoreProfile({ aliases: ['/[/'] })).toThrow(/aliases:invalid_pattern/);
+  });
+
+  it('validates the alias list shape like the other lists', () => {
+    expect(() => validateScoreProfile({ aliases: 'SnK' })).toThrow(/aliases:expected_array/);
+    expect(() => validateScoreProfile({ aliases: ['', 3] })).toThrow(/aliases:invalid_entry/);
+  });
 
   it('reports every problem at once', () => {
     try {
