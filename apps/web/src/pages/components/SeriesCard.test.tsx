@@ -6,7 +6,8 @@ import type { SeriesDTO } from '../../api/types';
 
 /**
  * T9.4 acceptance for the library card: the cover and the title are one link to the detail screen
- * (so clicking the artwork navigates) and the monitor switch never sits inside that anchor.
+ * (so clicking the artwork navigates) and the monitor switch never sits inside that anchor. Both
+ * facts now come from the kit's `MediaCard`, whose footer renders as a sibling of the lead link.
  */
 
 const series: SeriesDTO = {
@@ -52,6 +53,8 @@ describe('SeriesCard', () => {
 
     const link = links[0] as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/series/7');
+    // The kit renders the cover and the title inside the same lead anchor.
+    expect(link.classList.contains('ui-media-card-lead')).toBe(true);
 
     const image = link.querySelector('img');
     expect(image).not.toBeNull();
@@ -73,6 +76,8 @@ describe('SeriesCard', () => {
 
     const toggle = screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
     expect(toggle.closest('a')).toBeNull();
+    // The footer is the sibling slot the kit reserves for interactive controls.
+    expect(toggle.closest('.ui-media-card-footer')).not.toBeNull();
 
     fireEvent.click(toggle);
     // The card is presentational: the page owns the PATCH, the card only reports the intent.

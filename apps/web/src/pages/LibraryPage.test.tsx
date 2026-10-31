@@ -163,6 +163,16 @@ describe('LibraryPage', () => {
       await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' }),
     ).toBeTruthy();
 
+    // The kit's ItemGrid is the list; the layout menu rides next to the count heading.
+    expect(screen.getByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
+    const switcher = screen.getByRole('radiogroup', { name: 'Formato da biblioteca' });
+    expect(
+      within(switcher).getByRole('radio', { name: 'Adaptável' }).getAttribute('aria-checked'),
+    ).toBe('true');
+
+    fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
+    await waitFor(() => expect(document.querySelector('.ui-item-grid--list')).not.toBeNull());
+
     const post = fetchMock.mock.calls.find(
       ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
     );
@@ -197,6 +207,29 @@ describe('LibraryPage', () => {
     expect(
       (screen.getByRole('textbox', { name: 'Buscar anime no AniList' }) as HTMLInputElement).value,
     ).toBe('yagate');
+  });
+
+  it('keeps exactly one loading status announced while the skeleton cells stay decorative', async () => {
+    let resolveList: (response: Response) => void = () => undefined;
+    const listResponse = new Promise<Response>((resolve) => {
+      resolveList = resolve;
+    });
+
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') return listResponse;
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+
+    const status = screen.getByRole('status', { name: 'Carregando biblioteca' });
+    expect(status.querySelectorAll('li[aria-hidden="true"]').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+
+    resolveList(jsonResponse({ body: [yagateSeries] }));
+
+    expect(await screen.findByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Carregando biblioteca' })).toBeNull();
   });
 
   it('flips the monitor switch optimistically and rolls back with a toast on failure', async () => {
