@@ -381,6 +381,23 @@ describe('AiringScanService — the refresh', () => {
     expect(series.airingWrites).toHaveLength(1);
   });
 
+  it('answers changed: 0 on a second run that asks again and gets the same payload', async () => {
+    // A series with unknown state stays a candidate after the refresh, so the second run really does
+    // ask AniList again, gets the same trio back and must not write: here `unchanged`, not the cost
+    // rule, is what keeps the repeat free of a write.
+    const { service, series } = harness(
+      [seriesRow({ id: 1, anilistId: 1001 })],
+      new Map([[1001, media({ anilistId: 1001, airDates: {} })]]),
+    );
+
+    const first = await service.run(NOW);
+    const second = await service.run(NOW);
+
+    expect(first).toMatchObject({ scanned: 1, changed: 0, unchanged: 1 });
+    expect(second).toMatchObject({ scanned: 1, changed: 0, unchanged: 1 });
+    expect(series.airingWrites).toEqual([]);
+  });
+
   it('records a missing entry and a failed call as failures without stopping the sweep', async () => {
     const { service, aniList } = harness(
       [
