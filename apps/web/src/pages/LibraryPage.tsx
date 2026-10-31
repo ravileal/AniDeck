@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Alert, Button, EmptyState, Skeleton, useToast } from '@ravileal/ui';
+import { Alert, Button, EmptyState, ItemGrid, useToast, ViewSwitcher } from '@ravileal/ui';
+import type { ItemGridLayout } from '@ravileal/ui';
 import { fetchSeries, setSeriesMonitored } from '../api/series';
 import type { SeriesDTO } from '../api/types';
 import { toApiError } from '../api/client';
@@ -14,21 +15,16 @@ import { SeriesCard } from './components/SeriesCard';
  * `useApi` owns the load/error/retry cycle; a local copy owns the optimistic monitor toggle, since
  * `useApi` has no setter and a rollback has to restore the exact row the user changed. Every time a
  * reload resolves, the local copy is replaced by the api's answer.
+ *
+ * The grid, the layout menu and the skeleton cells come from the kit: `adaptive` reproduces the old
+ * `auto-fill minmax(200px, 1fr)` grid and `ViewSwitcher` remembers the choice between visits.
  */
-
-const gridStyle = {
-  listStyle: 'none',
-  margin: 0,
-  padding: 0,
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-  gap: 16,
-} as const;
 
 export function LibraryPage(): ReactElement {
   const toast = useToast();
   const { data, error, loading, reload } = useApi((signal) => fetchSeries({ signal }));
   const [series, setSeries] = useState<SeriesDTO[]>([]);
+  const [layout, setLayout] = useState<ItemGridLayout>('adaptive');
   const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -74,13 +70,25 @@ export function LibraryPage(): ReactElement {
 
   const showInitialLoading = loading && series.length === 0 && error === null;
 
+  const renderSeries = (item: SeriesDTO): ReactElement => (
+    <SeriesCard series={item} onToggleMonitored={handleToggleMonitored} />
+  );
+
   return (
     <section className="library-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {series.length > 0 ? (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0, fontSize: 18 }}>
             {series.length} {series.length === 1 ? 'série' : 'séries'}
           </h2>
+          <ViewSwitcher
+            value={layout}
+            onChange={setLayout}
+            storageKey="anime-tracker:library-layout"
+            labels={{ grid: 'Grade', list: 'Lista', adaptive: 'Adaptável' }}
+            ariaLabel="Formato da biblioteca"
+            style={{ marginLeft: 'auto' }}
+          />
           <Button onClick={() => setDialogOpen(true)}>Adicionar anime</Button>
         </div>
       ) : null}
@@ -100,37 +108,33 @@ export function LibraryPage(): ReactElement {
       ) : null}
 
       {showInitialLoading ? (
-        <div
-          role="status"
-          aria-label="Carregando biblioteca"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-            gap: 16,
-          }}
-        >
-          {[0, 1, 2].map((card) => (
-            <div key={card} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <Skeleton width="100%" height={260} radius={10} />
-              <Skeleton width="80%" height={14} />
-              <Skeleton width="55%" height={12} />
-            </div>
-          ))}
+        <div role="status" aria-label="Carregando biblioteca">
+          <ItemGrid
+            items={series}
+            layout={layout}
+            getKey={(item) => item.id}
+            gap={16}
+            loading
+            renderItem={renderSeries}
+          />
         </div>
-      ) : series.length > 0 ? (
-        <ul aria-label="Séries acompanhadas" style={gridStyle}>
-          {series.map((item) => (
-            <li key={item.id} style={{ minWidth: 0 }}>
-              <SeriesCard series={item} onToggleMonitored={handleToggleMonitored} />
-            </li>
-          ))}
-        </ul>
-      ) : error === null && !loading ? (
-        <EmptyState
-          title="Nenhuma série na biblioteca"
-          description="Adicione um anime pela busca do AniList para começar a acompanhar episódios."
-          action={<Button onClick={() => setDialogOpen(true)}>Adicionar anime</Button>}
-        />
+      ) : series.length > 0 || (error === null && !loading) ? (
+        <div role="group" aria-label="Séries acompanhadas">
+          <ItemGrid
+            items={series}
+            layout={layout}
+            getKey={(item) => item.id}
+            gap={16}
+            renderItem={renderSeries}
+            empty={
+              <EmptyState
+                title="Nenhuma série na biblioteca"
+                description="Adicione um anime pela busca do AniList para começar a acompanhar episódios."
+                action={<Button onClick={() => setDialogOpen(true)}>Adicionar anime</Button>}
+              />
+            }
+          />
+        </div>
       ) : null}
 
       <AddSeriesDialog
