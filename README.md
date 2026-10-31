@@ -1,70 +1,258 @@
 # anime-tracker
 
-Self-hosted anime library manager — the anime-only successor to the Sonarr flow: AniList
-metadata → indexer RSS search (Nyaa / TokyoTosho) → download queue published to the
-existing event-hub → Transmission adds the torrent → completion returns through the hub →
-the app imports into the library with the same naming Sonarr produces today.
+Self-hosted anime library manager: the anime-only successor to the Sonarr flow. AniList
+provides the metadata, Nyaa and TokyoTosho provide RSS releases, the app publishes a download
+to the existing event hub, a disposable executor adds it to Transmission, and the finished
+torrent comes back through the hub for the importer to place in the library with the flat
+naming Sonarr produces today.
 
-Full plan: `docs/plans/2026-10-27-anime-tracker-v1.md`. Per-task specs: `docs/tasks/`.
+**Status: v1.** The pipeline is implemented and proven end to end: the gate passes, the
+sandbox E2E passes on a clean and on a warm stack, and every running hop is a real service
+(event-hub 1.3.1, Transmission, NestJS, SQLite). One contract endpoint is not mounted yet —
+release search (`GET /api/v1/series/:id/releases`) — so the web series screen shows its error
+state and the E2E seeds a release row directly. The full divergence list is below.
 
-**Status: T0.1 skeleton only.** No business logic yet: the five workspace projects are
-typed, buildable, tested stubs, and the sandbox stack lives in `infra/sandbox` (T0.2).
+- Contracts: [`docs/contracts.md`](docs/contracts.md)
+- Architecture and invariants: [`docs/architecture.md`](docs/architecture.md)
+- Operations, reset, E2E and troubleshooting: [`docs/runbook.md`](docs/runbook.md)
+- Plan and what landed: [`docs/plans/2026-10-27-anime-tracker-v1.md`](docs/plans/2026-10-27-anime-tracker-v1.md)
 
-## Requirements
+## What it is
 
-- Node ≥ 22 (developed on 26), pnpm ≥ 10, git.
-- Docker only for the sandbox stack (`infra/sandbox`), never for the gate.
+A pnpm + Nx monorepo with one HTTP process and one worker path:
 
-## Commands
+- `apps/api` owns the database, AniList metadata, the queue state machine, indexer adapters,
+  the importer and the hub webhook. It also serves the built React bundle at `/`.
+- `apps/web` is the React UI (library, series detail, queue). There is no second server.
+- `packages/domain`, `packages/indexers` and `packages/event-hub` are pure/shared libraries.
+- `infra/sandbox` is the isolated compose stack used for every integration proof.
+
+## The three invariants
+
+1. **No direct app ↔ Transmission link.** The app knows topic names only. `download.queued`
+   is consumed by the `transmission-add` command subscriber, which runs in a disposable
+   `hub-executor` container and talks RPC to Transmission. Completion returns as
+   `download.completed`, produced by Transmission's done hook and consumed by the api webhook.
+2. **No script in a service container.** No business logic is baked into or exec'd inside a
+   running service. The only script inside a service container is the read-only Transmission
+   done hook, and it is a one-line notification (curl → hub), not business logic. Import,
+   retry, blocklisting and naming all live in the api or in the executor image built from
+   media-stack.
+3. **Everything runs through compose and `setup.sh`-style scripts.** No host daemon, no
+   package install, no sudo, no prod port. State lives under `infra/sandbox/data` and
+   `/mnt/hdd_storage/anime-tracker-sandbox`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Web["web (React 18)"] -->|"HTTP JSON / same origin"| Api["api (NestJS 11)"]
+  Plex["Plex / Jellyfin"] -.->|"reads"| Library[("library<br/>/animes")]
+  Api -->|"GraphQL"| AniList["AniList"]
+  Api -->|"RSS"| Indexers["Nyaa / TokyoTosho"]
+  Api -->|"publish download.queued"| Hub["event-hub 1.3.1"]
+  Hub -->|"command delivery"| Executor["hub-executor<br/>transmission-add"]
+  Executor -->|"RPC torrent-add"| Transmission["Transmission"]
+  Transmission -->|"script-torrent-done"| Hub
+  Hub -->|"webhook download.completed"| Api
+  Api -->|"import copy / hardlink"| Library
+  Transmission -.->|"writes"| Downloads[("downloads<br/>/downloads")]
+```
+
+The full diagram, data flow and failure modes are in
+[`docs/architecture.md`](docs/architecture.md).
+
+## Boot in five commands
+
+Prerequisites: Node ≥ 22, pnpm ≥ 10, Docker + Compose v2, and the media-stack checkout at
+`~/projects/media-stack` for the executor image (boot works without it; only the
+`transmission-add` delivery needs the image).
 
 ```bash
-pnpm install              # install workspace dependencies (creates pnpm-lock.yaml)
-pnpm -s gate              # lint + typecheck + test, prints GATE: PASS|FAIL <step>
-node scripts/gate.sh      # same gate (also `bash scripts/gate.sh`, `./scripts/gate.sh`)
-pnpm nx graph             # project graph (5 projects)
-pnpm -s build             # build every project
-pnpm -s format:check      # prettier check (pre-commit formats staged files only)
+pnpm install --frozen-lockfile
+bash scripts/sandbox-executor.sh build
+bash scripts/sandbox-up.sh
+curl -fsS http://127.0.0.1:8495/health
+curl -fsS http://127.0.0.1:8481/health
 ```
 
-`pnpm -s lint`, `pnpm -s typecheck` and `pnpm -s test` fan out through `nx run-many`;
-each project declares its targets in its own `project.json`.
+Expected: `{"ok":true,"version":"1.3.1"}` from the hub and
+`{"status":"ok","db":"ok","hub":"ok","version":"0.0.0"}` from the api. The UI is
+`http://127.0.0.1:8481/`; the hub is `http://127.0.0.1:8495`; Transmission RPC is
+`http://127.0.0.1:8491`.
 
-## Layout
+Run every command from the repository root. The scripts resolve their own directory, so they
+also work from another cwd, but the paths below assume the root.
+
+## Verify
+
+```bash
+pnpm -s format:check          # prettier (markdown is ignored by .prettierignore)
+node scripts/gate.sh          # lint + typecheck + test; prints GATE: PASS
+bash scripts/e2e-sandbox.sh   # full pipeline proof; prints E2E: PASS
+```
+
+`node scripts/gate.sh` is the acceptance gate. It runs `lint`, `typecheck` and `test` with the
+Nx daemon and Nx cloud disabled, stops at the first failure and prints exactly one line,
+`GATE: PASS` or `GATE: FAIL <step>`.
+
+The E2E is read-mostly: it boots or validates the stack, walks one deterministic 64 KiB
+torrent through series → release → grab → hub → executor → Transmission → done hook → api
+import → `media.imported` → web, and removes its fixture at the end. `--keep` leaves the
+fixture for inspection; `--reset` wipes the sandbox first. See
+[`docs/runbook.md`](docs/runbook.md) §6.
+
+## Runtime configuration
+
+The contract is [`docs/contracts.md`](docs/contracts.md) §Runtime configuration. Defaults are
+applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, and a malformed
+`API_PORT`, `IMPORT_MODE`, `LOG_LEVEL` or `HUB_URL` fails boot with every problem listed at once.
+
+| Variable | Default | Consumed by |
+|---|---|---|
+| `API_PORT` | `8481` | api listen port |
+| `API_HOST` | `0.0.0.0` | api bind address |
+| `DB_PATH` | `./data/anime-tracker.db` | knex/better-sqlite3 file (directory created if missing) |
+| `HUB_URL` | `http://127.0.0.1:8095` | hub client and `/health` probe (sandbox: `http://hub:8095`) |
+| `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
+| `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
+| `DOWNLOADS_PATH` | `./data/downloads` | torrent data root (sandbox: `/downloads`) |
+| `WEB_DIST` | `../web/dist` | static bundle served at `/` (sandbox: `/web`) |
+| `IMPORT_MODE` | `copy` | `copy`, `hardlink` or `auto` (hardlink only on the same device) |
+| `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` |
+
+The sandbox's own knobs (`HUB_PORT`, `SANDBOX_DOWNLOADS`, `HUB_EXECUTOR_IMAGE`, …) are in
+`infra/sandbox/.env.example`; `scripts/sandbox-up.sh` copies it to the git-ignored
+`infra/sandbox/.env` on first boot. The root `.env.example` is a T0.1 developer draft and is
+not the runtime contract — the table above is.
+
+## HTTP surface
+
+Everything is JSON, `camelCase` at the boundary, timestamps are ISO-8601 UTC with milliseconds.
+`/health` and `/config` sit at the root; every application route is under `/api/v1`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | always 200; reports `db` and `hub` as `ok`/`down` |
+| GET | `/config` | non-secret runtime config, including enabled indexers |
+| GET | `/api/v1/metadata/search?q=` | AniList search (30 min cache, 700 ms pacing) |
+| GET/POST | `/api/v1/series` | list/add a tracked series |
+| GET/PATCH/DELETE | `/api/v1/series/:id` | detail, monitor/title patch, delete |
+| GET | `/api/v1/series/:id/episodes` | materialised episodes, optional `?season=` |
+| POST | `/api/v1/queue` | grab a release; 202 fresh, 200 idempotent replay, 409 blocked |
+| GET | `/api/v1/queue` | list, optional `?state=` |
+| GET | `/api/v1/queue/:id` | detail with transitions and hub event ids |
+| POST | `/api/v1/queue/:id/retry` | failed → queued, republishes `download.queued` |
+| POST | `/api/v1/queue/:id/cancel` | active → failed with `cancelled_by_user` |
+| POST | `/api/v1/events/download.completed` | hub webhook; HMAC-verified when configured |
+
+`GET /api/v1/series/:id/releases` is in `docs/contracts.md` but **not mounted in v1**; see the
+divergence list. The web series page calls it and renders its error state.
+
+## Event contracts
+
+Payloads are `snake_case` on the wire, because the hub and the Sonarr-shaped subscribers read
+them that way. Publishing is idempotent: the hub deduplicates keys globally, so a retry of the
+same action produces no second event.
+
+```jsonc
+// download.queued — app -> hub -> transmission-add
+{"download_id":"<uuid>","title":"<release title>","magnet":"magnet:?xt=urn:btih:...",
+ "torrent_url":null,"info_hash":"abc...","series_id":12,"series_title":"Yagate Kimi ni Naru",
+ "season":1,"episodes":[1],"indexer":"nyaa","size":1234567890,"quality":"1080p"}
+
+// episode.grabbed — Sonarr-shaped audit event
+{"event":"Grab","title":"Yagate Kimi ni Naru","series_id":12,"season":1,"episodes":[1],
+ "download_id":"<uuid>","path":null}
+
+// media.added — published by POST /api/v1/series
+{"event":"SeriesAdd","title":"Yagate Kimi ni Naru","series_id":12,"anilist_id":101573,
+ "path":"/animes/Yagate Kimi ni Naru"}
+
+// media.imported — published by the importer (best effort)
+{"event":"Download","title":"Yagate Kimi ni Naru","series_id":12,"season":1,"episodes":[1],
+ "path":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv",
+ "download_id":"<uuid>"}
+
+// series.removed — DELETE /api/v1/series/:id
+{"event":"SeriesDelete","title":"Yagate Kimi ni Naru","series_id":12,
+ "path":"/animes/Yagate Kimi ni Naru","deleted_files":false}
+
+// download.completed — Transmission done hook -> hub -> api
+{"event":"torrent-done","hash":"abc...","name":"<torrent name>",
+ "dir":"/downloads/anime","download_id":"<uuid or empty>"}
+```
+
+Idempotency keys: `download_id` for queue events, `<download_id>:grabbed` for
+`episode.grabbed` (the hub deduplicates across topics), `series:<id>:added`,
+`series:<id>:removed`, `import:<download_id>` and `file:<fileId>:removed`. The api also
+resolves a completion by infohash when `download_id` is empty, which is what the current
+Transmission hook sends.
+
+## Import and naming
+
+The target is flat, matching prod:
 
 ```
-apps/api          @ravileal/anime-tracker-api    NestJS 11, GET /health -> {"status":"ok"}
-apps/web          @ravileal/anime-tracker-web    React 18 + Vite + TypeScript
-packages/domain   @ravileal/anime-tracker-domain pure entities + queue state machine
-packages/indexers @ravileal/anime-tracker-indexers adapter port + Nyaa/TokyoTosho
-packages/event-hub @ravileal/anime-tracker-event-hub thin Nest module over @ravileal/event-hub
-infra/sandbox     docker-compose stack (owned by T0.2)
-scripts           gate.sh, probe-indexers.sh
+<LIBRARY_PATH>/<titleRomaji>/<titleRomaji> - S{ss}E{ee} - <Episode Title>.<ext>
 ```
 
-## Decisions taken in T0.1
+A missing episode title becomes `Episode {n}`; a missing extension falls back to the source
+file. The importer maps torrent filenames to episodes with the same parser the scorer uses,
+ignores samples and non-video files, copies through a `.part` sibling and verifies size and
+sha256 before renaming into place. An existing identical target is a no-op; a different one is
+`target_exists` and is never overwritten. `copy` is the default because the NTFS library has no
+hardlinks; `hardlink` falls back to copy across devices and `auto` links only when `st_dev`
+matches.
 
-- **Root package is CommonJS, workspace projects are ESM.** `scripts/gate.sh` has to be
-  executable both as a shell script and by `node` (the documented acceptance command).
-  Node refuses an unknown extension such as `.sh` inside a `type: module` package, so the
-  root `package.json` has no `"type"` field and the gate is a sh/Node polyglot; every
-  project under `apps/` and `packages/` sets `"type": "module"` itself.
-- **Nx 22 without the Nx daemon or Nx cloud.** `NX_DAEMON=false`/`NX_NO_CLOUD=true` are
-  exported by the gate so a run never leaves a resident process behind on the host.
-- **No cross-project imports yet.** `tsconfig.base.json` already maps
-  `@ravileal/anime-tracker-{domain,indexers,event-hub}` to each package's `src/index.ts`,
-  but nothing imports them until P1, when the build/packaging story for the libs is set.
-- **`@ravileal/ui@0.1.0`** is declared as a dependency of `apps/web` and installs from the
-  public registry (version 0.1.0, the published one; the local repo is 0.1.1, unpublished
-  — see plan fact F9). The web app does not use it yet.
-- **`docker-compose.yml` at the root is a comment-only stub.** The runnable stack is
-  `infra/sandbox/docker-compose.yml` (T0.2); nothing here starts a service.
+Failures set the queue row to `failed`, record `last_error`, and write a `blocklist` row for
+the infohash (except `download_dir_missing`, which stays retryable). A later grab of a
+blocklisted infohash answers `409 {"error":"release_blocked"}`.
 
-## Known gaps
+## Non-goals for v1
 
-- `scripts/probe-indexers.sh` prints `not implemented` and exits 0 — the live probe for
-  Nyaa/TokyoTosho arrives with the adapters in T3.2.
-- The api and the three packages have no `build` output checked in and no
-  publish/packaging configuration; both are decided in P1.
-- No auth, no database, no hub wiring: `/health` is the only route.
-- CI runs the full matrix (`lint`, `typecheck`, `test`, `format:check`, `build`) on the
-  whole workspace; `nx affected` comes with the first feature task.
+- Replacing Sonarr for non-anime.
+- Multi-user, authentication or authorisation.
+- Quality upgrades and rename passes.
+- Subtitle translation (the `subtitle.status` topic exists; wiring it is later).
+- qBittorrent or any download client other than Transmission.
+- Prowlarr integration.
+- A hosted/multi-tenant deployment: this is a single-operator, self-hosted box.
+
+## Divergences from `docs/contracts.md` (code wins)
+
+These are documented, not fixed here (T8.2 changes docs only):
+
+- **`GET /api/v1/series/:id/releases` is not implemented.** No search/persist endpoint is
+  mounted, so the web release table gets a 404 and shows its error state. The E2E seeds a
+  release row through sqlite to prove grab → download → import. The adapters and scorer exist
+  and are tested; the endpoint is the missing wiring.
+- **No `?limit`/`?offset` paging.** List endpoints return the full array plus `X-Total-Count`.
+- **`downloading` is never written.** The domain state exists and the completion subscriber
+  accepts it, but no code moves a row from `published` to `downloading`; the exercised edge is
+  `published → importing`.
+- **Release TTL is not scheduled.** `deleteExpired()` exists on the repository, but no timer
+  or cron calls it.
+- **`pnpm -s build` fails at `api:build`** with TS6059: the api's local `build` target runs
+  `tsc -p tsconfig.json` with `rootDir: src` while the api imports the workspace packages.
+  `typecheck` and the gate use `--rootDir ../..` and pass, and `docker compose build api` uses
+  the same override, so the shipped image builds. Until the target is fixed, build the other
+  projects with `pnpm -s exec nx run-many -t build --exclude=api`.
+
+## Repository layout
+
+```
+apps/api          NestJS 11: config, DB, metadata, queue, importer, hub webhook, static bundle
+apps/web          React 18 + Vite: library, series detail, queue
+packages/domain   pure entities + queue state machine
+packages/indexers Nyaa/TokyoTosho adapters, parser and scorer
+packages/event-hub thin Nest module over @ravileal/event-hub (publish + HMAC subscriber)
+infra/sandbox     compose stack, event topology, Transmission hook, state under ./data
+scripts           gate, sandbox scripts, probes, E2E
+fixtures          recorded AniList/RSS/importer corpus used by tests
+docs              contracts, plan, task specs, runbook, architecture, evidence
+```
+
+Tests run with vitest through Nx; integration tests use temporary SQLite files and fixture
+replays, never the live network. The only live-network commands are the probes and the E2E
+(which calls AniList and creates its torrent locally).

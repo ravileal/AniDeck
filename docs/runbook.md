@@ -1,79 +1,104 @@
 # Runbook — anime-tracker sandbox stack
 
-How to boot, verify, reset and troubleshoot the isolated sandbox (`infra/sandbox`,
-task T0.2). Everything here is measured output from this box (CachyOS, Docker 29.7.2,
-Compose v5.5.0), not illustration.
+How to boot, verify, probe, reset and troubleshoot the isolated stack (`infra/sandbox`), and
+what to check before a prod cutover. Everything below was run on this box (CachyOS, Docker
+29.7.2, Compose 5.5.0) unless a section says otherwise. Commands are written for the
+repository root; the scripts resolve their own directory, so they also work from another cwd.
 
-The stack is three real services — the event hub `ghcr.io/ravileal/event-hub:1.3.1`
-(the same release prod runs), `lscr.io/linuxserver/transmission` and the Nest api — on
-their own ports, their own network and their own state. There is **no `web` service**:
-the api is the single HTTP ingress and serves the built web bundle itself (§2.5).
+The stack is three real services — event-hub `ghcr.io/ravileal/event-hub:1.3.1` (the release
+prod runs), `lscr.io/linuxserver/transmission`, and the Nest api — on their own ports, network
+and state. There is **no `web` service**: the api is the single HTTP ingress and serves the
+built web bundle itself.
 
 **Rules this stack respects**
 
-- No host service, no daemon, no package install, no sudo: everything is in compose.
-- Prod is never touched: 32560/32561 (nginx), 32400 (plex), 8989 (sonarr),
-  9091 (prod transmission), 8095 (prod hub), `/opt/stacks/plex`.
-- State lives in `infra/sandbox/data` (hub DB, transmission config) and
+- No host service, daemon, package install or sudo: everything is in compose.
+- Prod is never touched: 32560/32561 (nginx), 32400 (Plex), 8989 (Sonarr), 9091 (prod
+  Transmission), 8095 (prod hub), `/opt/stacks/plex`.
+- State lives in `infra/sandbox/data` (hub DB, transmission config, api DB) and
   `/mnt/hdd_storage/anime-tracker-sandbox` (downloads, library).
-- Every script is idempotent and resolves its own directory, so it runs from any cwd.
+- Every script is idempotent. `sandbox-up.sh` keeps an existing `.env` and live settings.
 
----
+## 1. Port map and paths
 
-## 1. Boot
+| Service | Host (loopback) | Container | Purpose |
+|---|---|---|---|
+| web dev server | `127.0.0.1:8480` | – | Vite dev only; **no service in the stack** |
+| api | `127.0.0.1:8481` | 8481 | `/health`, `/config`, `/api/v1/*`, SPA at `/` |
+| transmission RPC | `127.0.0.1:8491` | 9091 | no credentials → localhost only |
+| hub | `127.0.0.1:8495` | 8095 | `/health`, `/topics`, `/deliveries`, `/ingest`, `/metrics` |
+| transmission peer | not published | 51413/tcp+udp | torrent traffic stays inside compose |
+
+| What | Where |
+|---|---|
+| hub DB + backups | `infra/sandbox/data/hub/` (git-ignored, root-owned) |
+| api SQLite | `infra/sandbox/data/api/anime-tracker.db` |
+| transmission config/resume | `infra/sandbox/data/transmission/` |
+| downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` → `/downloads` |
+| library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` → `/animes` |
+| topology | `infra/sandbox/events.json` (10 topics, 2 producers, 2 subscribers) |
+| done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (ro) |
+
+## 2. Boot
 
 ```bash
-cd ~/projects/anime-tracker
+pnpm install --frozen-lockfile
+bash scripts/sandbox-executor.sh build
 bash scripts/sandbox-up.sh
+curl -fsS http://127.0.0.1:8495/health
+curl -fsS http://127.0.0.1:8481/health
 ```
 
-Expected (first run creates `.env` and seeds the transmission settings):
+`pnpm install` is only needed once per checkout. `sandbox-executor.sh build` needs the
+media-stack checkout at `~/projects/media-stack`; without that image the stack still boots,
+but `download.queued` deliveries fail with "image not found". `sandbox-up.sh` creates
+`infra/sandbox/.env` from `.env.example` on first boot, seeds the Transmission settings
+template, creates the host directories, runs `docker compose up -d`, waits up to 90 s for the
+hub and prints the port map.
+
+Expected tail of the first run:
 
 ```
-[sandbox-up] created /home/ravi/projects/anime-tracker/infra/sandbox/.env from .env.example
+[sandbox-up] created /…/infra/sandbox/.env from .env.example
 [sandbox-up] seeded data/transmission/settings.json from transmission/settings.template.json
 [sandbox-up] docker compose up -d
  Container anime-sandbox-hub Started
- Container anime-sandbox-hub Waiting
- Container anime-sandbox-hub Healthy
- Container anime-sandbox-transmission Started
-[sandbox-up] waiting for hub health on http://127.0.0.1:8495/health
+ …
 [sandbox-up] hub healthy with 10 topics
 [sandbox-up] stack is up:
   hub           http://127.0.0.1:8495          (health, /topics, /deliveries)
   transmission  http://127.0.0.1:8491  (RPC, no auth, localhost only)
   api           http://127.0.0.1:8481           (/health, /config, /api/v1/*, and the web bundle at /)
-  web           -                                (single ingress: served by the api; 8480 is reserved for Vite dev)
+  web           -                                (single ingress: served by the api; WEB_PORT 8480 is reserved for the Vite dev server)
   downloads     /mnt/hdd_storage/anime-tracker-sandbox/downloads
   library       /mnt/hdd_storage/anime-tracker-sandbox/animes
-  hub db        /home/ravi/projects/anime-tracker/infra/sandbox/data/hub/event-hub.db
+  hub db        /…/infra/sandbox/data/hub/event-hub.db
 ```
 
-Second and later runs print the same block minus the two "created"/"seeded" lines: the
-`.env` and the live `settings.json` are kept.
+The api image is built by `docker compose build api` (inline recipe in the compose file). The
+api imports the workspace packages, so that recipe compiles
+`packages/{domain,indexers,event-hub}` before the api with the repo root as `rootDir`. Use it
+after changing api code; `docker build -f apps/api/Dockerfile .` still hits the pre-existing
+TS6059 rootDir error. First boot may take a few minutes while that image builds.
 
-## 2. Verify
+## 3. Verify
 
-### 2.1 The compose file is valid
+### 3.1 Compose file and one-screen status
 
 ```bash
 docker compose -f infra/sandbox/docker-compose.yml config -q; echo "exit=$?"
-# exit=0
-```
-
-### 2.2 One-screen status
-
-```bash
 bash scripts/sandbox-status.sh
 ```
 
-Expected:
+`config -q` prints nothing and exits 0. `sandbox-status.sh` is read-only and exits 1 when the
+hub does not answer. Measured output:
 
 ```
 == services ==
-NAMES                        STATUS                    PORTS
-anime-sandbox-transmission   Up 28 seconds (healthy)   51413/tcp, 51413/udp, 127.0.0.1:8491->9091/tcp
-anime-sandbox-hub            Up 33 seconds (healthy)   127.0.0.1:8495->8095/tcp
+NAMES                        STATUS                        PORTS
+anime-sandbox-transmission   Up About a minute (healthy)   51413/tcp, 51413/udp, 127.0.0.1:8491->9091/tcp
+anime-sandbox-api            Up About a minute (healthy)   127.0.0.1:8481->8481/tcp
+anime-sandbox-hub            Up About a minute (healthy)   127.0.0.1:8495->8095/tcp
 
 == hub http://127.0.0.1:8495 ==
 health: {"ok":true,"version":"1.3.1"}
@@ -88,18 +113,9 @@ topics: 10
   - series.removed: -
   - subtitle.status: -
   - unclassified: -
-
-== hub db ==
-/home/ravi/projects/anime-tracker/infra/sandbox/data/hub/event-hub.db (…)
-
-== listening sandbox ports ==
-LISTEN 0      4096       127.0.0.1:8491       0.0.0.0:*
-LISTEN 0      4096       127.0.0.1:8495       0.0.0.0:*
 ```
 
-It exits 1 when the hub does not answer, so it doubles as a gate.
-
-### 2.3 Health and topics by hand
+### 3.2 Health, topics and metrics by hand
 
 ```bash
 curl -fsS http://127.0.0.1:8495/health
@@ -109,59 +125,46 @@ curl -s http://127.0.0.1:8495/topics | python3 -c 'import json,sys; print(len(js
 # 10
 
 curl -s http://127.0.0.1:8495/metrics
-# {"attempts_total":0,"deliveries":{},"events_total":3,"proxied":{},"proxied_total":0,"subscribers":2,"topics":10}
-# (events_total grows with every ingested event; on a fresh DB it is 0)
+# {"attempts_total":…,"deliveries":{…},"events_total":…,"proxied":{},"proxied_total":0,"subscribers":2,"topics":10}
 ```
 
-### 2.4 Ports: only the sandbox listens, prod is untouched
+`events_total` grows with every event; on a fresh DB it is 0. `/topics` must be back to 10
+after any reset — the hub provisions the topology from `events.json` on boot.
+
+### 3.3 Only the sandbox listens; prod is untouched
 
 ```bash
 ss -ltnp | grep -E ':(8480|8481|8491|8495)\b'
-# LISTEN 0      4096       127.0.0.1:8491       0.0.0.0:*
-# LISTEN 0      4096       127.0.0.1:8495       0.0.0.0:*
-
 docker ps --format '{{.Names}}' | grep -E '^(plex|sonarr|transmission|nginx|hub)$'
-# hub
-# nginx
-# plex
-# sonarr
-# transmission
 ```
 
-8481 is the api and answers once the `api` service is up; 8480 stays closed on purpose —
-it is only the Vite dev port (`pnpm --filter @ravileal/anime-tracker-web dev`), never a
-second server in the stack.
-`ss -ltnp` shows no process name for the sandbox rows because the sockets are owned by
-dockerd's proxy, same as every other published container port on this box.
+Measured (with the api up):
 
-### 2.5 The api: single ingress, `/health`, `/config`
+```
+LISTEN 0 4096 127.0.0.1:8481 0.0.0.0:*
+LISTEN 0 4096 127.0.0.1:8491 0.0.0.0:*
+LISTEN 0 4096 127.0.0.1:8495 0.0.0.0:*
+```
 
-**Decision (task T1.3): the api serves the web bundle.** One process owns every port the
-browser talks to — `/api/v1/*`, `/health`, `/config`, and the SPA at `/` — because a second
-server (nginx or another node) would have to duplicate the bundle mount, the fallback rules
-and the port. The plan's `web` port 8480 therefore stays *reserved for the Vite dev server*
-during frontend work; the sandbox and `docker-compose.yml` run the api only. The image bakes
-the Vite output in at `/web` (`WEB_DIST=/web`), and `apps/web/Dockerfile` exists solely to
-produce that bundle image on its own.
+8480 stays closed on purpose: it is only the Vite dev port
+(`pnpm -s exec nx run web:dev`), never a second server in the stack. The
+`ss` rows show no process name because the sockets belong to dockerd's proxy, same as every
+published container port on this box.
+
+### 3.4 The api: single ingress, health, config, SPA
 
 ```bash
-# from the repo root — the api is published on 127.0.0.1:8481
-docker compose -f infra/sandbox/docker-compose.yml up -d api
 curl -fsS http://127.0.0.1:8481/health | python3 -m json.tool
+curl -fsS http://127.0.0.1:8481/config | python3 -m json.tool
+curl -sI http://127.0.0.1:8481/ | head -3
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8481/library/42
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8481/assets/nope.js
 ```
+
+Measured:
+
 ```json
 {"status": "ok", "db": "ok", "hub": "ok", "version": "0.0.0"}
-```
-
-`/health` is always 200: it reports `db` (`select 1`, 1 s budget) and `hub`
-(`GET ${HUB_URL}/health`, 1.5 s budget) as `ok`/`down`, probed concurrently, so a hub that
-accepts the connection and never replies still answers in under 3 s instead of hanging. The
-container healthcheck asks the same route, so a wedged hub does not mark the api unhealthy.
-
-```bash
-curl -fsS http://127.0.0.1:8481/config | python3 -m json.tool
-```
-```json
 {
   "libraryPath": "/animes",
   "downloadsPath": "/downloads",
@@ -172,39 +175,82 @@ curl -fsS http://127.0.0.1:8481/config | python3 -m json.tool
 }
 ```
 
-That is the whole non-secret subset of `docs/contracts.md`; `HUB_SUBSCRIBER_SECRET` and the
-database path are never in it.
+`/health` is always 200: `db` (`select 1`, 1 s budget) and `hub` (`GET ${HUB_URL}/health`,
+1.5 s budget) are probed concurrently and reported as `ok`/`down`. The container healthcheck
+asks the same route, so a wedged hub does not mark the api unhealthy.
+
+`/` is 200 `text/html` (the SPA shell), `/library/42` is 200 (SPA fallback, no dot in the last
+segment), `/assets/nope.js` is 404 (a missing asset keeps its 404). `HUB_SUBSCRIBER_SECRET` and
+`DB_PATH` are never in `/config`.
+
+When `WEB_DIST` points at a directory that has no build, only the SPA degrades: `/` answers
+404 `{"error":"web_build_missing"}` while `/health` stays 200. The static middle layer is
+covered by `apps/api/test/static.spec.ts`; this runbook's stack always has a bundle.
+
+### 3.5 One event in the hub
 
 ```bash
-curl -sI http://127.0.0.1:8481/ | head -3      # 200 text/html — the SPA shell
-curl -s  http://127.0.0.1:8481/library/42     # 200 text/html — SPA fallback (no dot in the last segment)
-curl -s  http://127.0.0.1:8481/assets/nope.js  # 404 — a missing asset keeps its 404
+sqlite3 -header -column infra/sandbox/data/hub/event-hub.db \
+  "select e.id, t.name, e.received_em from events e join topics t on t.id=e.topic_id order by e.id desc limit 5;"
 ```
 
-With `WEB_DIST` pointing at a directory that has no build (a fresh checkout, or a container
-built without the web stage) the api keeps working and only the SPA degrades:
+After a completed E2E the newest rows are `media.added`, `download.queued`, `episode.grabbed`,
+`download.completed`, `media.imported`.
+
+## 4. Probes
+
+### 4.1 Indexers (live network)
 
 ```bash
-curl -s http://127.0.0.1:8481/ ; echo
-# {"error":"web_build_missing"}
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8481/health
-# 200
+bash scripts/probe-indexers.sh "Yagate Kimi ni Naru"
 ```
 
-The api speaks `/api/v1/*` from phase P2 on; it runs **without** a global prefix because Nest
-applies a prefix to middleware paths too and the bundle must live at `/`. Feature controllers
-therefore declare their own `api/v1` segment (see `apps/api/src/main.ts`).
+Builds `packages/indexers` and queries both real feeds. Measured on 2026-10-30:
 
-## 3. Verify the `download.completed` loop
+```
+nyaa[1_3]: 75 items …
+nyaa[1_2]: 75 items …
+nyaa (merged 1_3+1_2): 150 items …
+tokyotosho: 73 items …
+recorded on 2026-10-30 (untruncated feed, fixtures/rss/README.md): nyaa 1_3=75 nyaa 1_2=75 tokyotosho=73
+assert: nyaa (merged 1_3+1_2) >= 50 items -> PASS (150)
+assert: tokyotosho >= 50 items -> PASS (73)
+PROBE: PASS
+```
 
-This is the acceptance path of §5: a finished torrent must reach the hub through the
-transmission producer route. The torrent is built **inside** the sandbox container from
-a 1 MB local file, so no external network or tracker is involved; adding it with the
-data already in place makes Transmission verify it to 100%, and that transition fires
-the same `script-torrent-done` hook a real download would.
+Exit code is 0 only when every indexer answered and met the ≥ 50 item floor. A drift is shown
+as a delta against the recorded baseline instead of silently becoming the new truth.
+
+### 4.2 AniList (live network)
+
+The supported probe is the api route, which uses the real client (30 min cache, 700 ms pacing,
+rate-limit guard):
 
 ```bash
-cd ~/projects/anime-tracker
+curl -fsS 'http://127.0.0.1:8481/api/v1/metadata/search?q=Yagate%20Kimi%20ni%20Naru' \
+  | python3 -m json.tool | head -20
+```
+
+Measured: one result, `anilistId: 101573`, `titleRomaji: "Yagate Kimi ni Naru"`,
+`episodesTotal: 13`. A second identical call is served from the in-process cache.
+
+`scripts/probe-anilist.sh` is **currently broken**: it runs
+`tsc -p apps/api/tsconfig.json` without the `--rootDir` override, and since T6.1 the api
+imports the workspace packages, so tsc exits with TS6059 before the probe starts. That failed
+build can also leave `.js` files next to the package sources; remove them with
+`find packages -path '*/src/*.js' -delete` (and the matching `.js.map` files) before
+committing. The route
+above is the working live check; `pnpm -s test` and the recorded fixtures cover the client
+itself.
+
+## 5. The completion loop by hand
+
+Optional, but useful when debugging the producer half. The torrent is built **inside** the
+sandbox container from a local file, so no external tracker is involved; adding it with the
+data already in place makes Transmission verify it to 100%, which fires the same done hook a
+real download would.
+
+```bash
 STAMP=$(date +%s)
 docker exec -e STAMP="$STAMP" anime-sandbox-transmission sh -c '
   set -e
@@ -215,87 +261,47 @@ docker exec -e STAMP="$STAMP" anime-sandbox-transmission sh -c '
   transmission-create -o "$torrent" "$dir"
   transmission-remote 127.0.0.1:9091 -a "$torrent" -w /downloads/anime
 '
-```
-
-The timestamp keeps every run a fresh torrent — a second add of the same torrent only
-prints `duplicate torrent` and fires no new event.
-
-Expected:
-
-```
-WARNING: no trackers specified
-Creating torrent "/tmp/fixture-1793329881.torrent"
-1 file, 1.05 MB
-64 pieces, 16 KiB each
- done!
-127.0.0.1:9091/transmission/rpc/ returned a successful response
-```
-
-Then the hook (one log line per finished torrent, `$STAMP` is whatever your run used):
-
-```bash
 sleep 5
-docker logs anime-sandbox-transmission 2>&1 | grep on-torrent-done | tail -1
-# on-torrent-done: hash=6bfd69fa141f6e80a8647f8f06d5b8620ecef1c7 name=fixture-1793329881 http=202
+docker logs anime-sandbox-transmission 2>&1 | grep 'on-torrent-done: hash=' | tail -1
 ```
 
-And the event as stored by the hub:
+Expected log line:
+
+```
+on-torrent-done: hash=<40 hex> name=fixture-<stamp> http=202
+```
+
+`http=202` is the hub's accepted status. `http=404` means the topic is missing; `http=000` or
+`curl-error` means the hub was unreachable — the hook logs it verbatim and still exits 0. The
+hub stores the event as `download.completed`; `download_id` is empty because the hook does not
+know the queue uuid, so the api resolves by infohash.
+
+Cleanup (keeps the hub events; drops the torrent and its data). The fixture is created by
+`docker exec` as root, so remove it from inside the container rather than as the host user:
 
 ```bash
-sqlite3 -line infra/sandbox/data/hub/event-hub.db \
-  "select e.id, t.name as topic, e.payload from events e join topics t on t.id=e.topic_id order by e.id desc limit 1;"
+docker exec anime-sandbox-transmission sh -c 'transmission-remote 127.0.0.1:9091 -t all -r; rm -rf /downloads/anime/fixture-*'
 ```
 
-```
-id: 3
-topic: download.completed
-payload: {"dir":"/downloads/anime","download_id":"","event":"torrent-done",
-          "info_hash":"6bfd69fa141f6e80a8647f8f06d5b8620ecef1c7","name":"fixture-1793329881",
-          "raw":{"dir":"/downloads/anime","event":"torrent-done","hash":"6bfd69fa…","name":"fixture-1793329881"},
-          "source":"transmission"}
-```
-
-Read in plain terms: `POST /ingest?origem=transmission` was routed by `/event` =
-`torrent-done` to the topic `download.completed`, and the producer field map renamed
-`hash → info_hash`, adding `source` and `raw`. `download_id` is empty because the hook
-does not know the app's queue id — the importer (P6) matches on `info_hash`; T5.1 can
-extend the payload with a `download_id` once the queue knows it.
-
-`http=202` is the hub's accepted status. A `http=404` would mean the topic does not
-exist, `http=000`/`curl-error` would mean the hub was unreachable — both are logged
-verbatim in the transmission log instead of being swallowed.
-
-Since T6.2 the hub also delivers `download.completed` to the api webhook
-(`infra/sandbox/events.json`). The sandbox uses the literal secret `sandbox-secret`
-because event-hub 1.3.1 does not interpolate environment variables; `infra/sandbox/.env`
-sets the same value. **Prod uses its own secret through `.env`** — never reuse the
-sandbox literal there.
-
-Cleanup of the fixtures (only if you do not want to keep them; this keeps the hub
-events, it only drops the torrents and their data):
-
-```bash
-docker exec anime-sandbox-transmission sh -c 'transmission-remote 127.0.0.1:9091 -t all -r'
-rm -rf /mnt/hdd_storage/anime-tracker-sandbox/downloads/anime/fixture*
-```
-
-## 4. End-to-end proof (T8.1)
+## 6. End-to-end proof
 
 `scripts/e2e-sandbox.sh` is the acceptance gate for the whole pipeline. It boots or validates
-the stack and walks one real release through every hop — series + release row, `POST
-/api/v1/queue`, the hub, `transmission-add`, Transmission, the torrent-done hook, the api
-importer, the library file, `media.imported` and the web bundle — asserting each one. It is
-read-mostly: it only touches the sandbox fixture (one torrent, its download file and the
-queue rows it creates).
+the stack and walks one deterministic 64 KiB torrent through every hop, asserting each one:
+ports + compose health, hub health/topics, executor image, fixture torrent, series + seeded
+release, `POST /api/v1/queue`, the hub `transmission-add` delivery, Transmission, the done
+hook, the api importer, the library file and sha256, `media.imported`, and the web bundle.
 
 ```bash
-cd ~/projects/anime-tracker
-bash scripts/e2e-sandbox.sh          # first proof; removes the fixture at the end (library kept)
-bash scripts/e2e-sandbox.sh          # second run: idempotent, no duplicate torrent or import
-bash scripts/e2e-sandbox.sh --reset  # from a wiped sandbox (data, downloads and library)
+bash scripts/e2e-sandbox.sh          # clean run; removes the fixture, keeps the library
+bash scripts/e2e-sandbox.sh          # second run: idempotent, no duplicate import
+bash scripts/e2e-sandbox.sh --reset  # wipe the sandbox first, then run
 ```
 
-Expected (real output, second run):
+Flags: `--keep` leaves the fixture torrent and download file for inspection; `--clean`
+(default) removes them and never touches the library; `--reset` wipes `sandbox/data`, the
+downloads and the library before booting.
+
+Measured (second, warm run):
 
 ```
 ok: ports (hub 8495, transmission 8491, api 8481 listening; compose healthy)
@@ -303,168 +309,182 @@ ok: hub (/health 200, /topics has download.queued + download.completed)
 ok: executor (hub-executor:local lists transmission-add)
 ok: fixture (64 KiB torrent 433f420bb21601ae357c3add65d937f8fbdfcac1, tracker http://127.0.0.1:8491/announce)
 ok: seed (series 1 "Yagate Kimi ni Naru", release 1 guid e2e:t8.1:fixture)
-ok: queue (202 queue item 47a3dce8-26ad-4e03-b7a8-ae3c2646fdf6, transmission-add delivered event 14, torrent 433f420bb21601ae357c3add65d937f8fbdfcac1 present)
-ok: completion (torrent 100%, done hook stored download.completed event 16)
-ok: import (queue 47a3dce8-26ad-4e03-b7a8-ae3c2646fdf6 imported, /mnt/hdd_storage/anime-tracker-sandbox/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv sha256 de2f256064a0…, media.imported event 17 accepted)
+ok: queue (202 queue item 466bcc62-b8ee-43c7-b8b7-5255ea306e23, transmission-add delivered event 6, torrent 433f420bb21601ae357c3add65d937f8fbdfcac1 present)
+ok: completion (torrent 100%, done hook stored download.completed event 8)
+ok: import (queue 466bcc62-b8ee-43c7-b8b7-5255ea306e23 imported, /mnt/hdd_storage/anime-tracker-sandbox/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv sha256 de2f256064a0…, media.imported event 9 accepted)
 ok: web (GET / 200 with the app shell, /library 200, library payload contains "Yagate Kimi ni Naru")
 [e2e] cleaned the fixture torrent and its download file (library kept)
 E2E: PASS
 ```
 
-The steps are the plan's §8 T8.1 list, in order:
+The second run creates a new queue row (an `imported` row is not "active", so the grab is not
+a replay) but reuses the same series, release guid and target file: no duplicate torrent, no
+duplicate library file, the sha256 still matches, and the pipeline is green.
 
-1. the three sandbox ports listen and `docker compose ps` reports every service healthy;
-2. hub `/health` is 200 and `/topics` carries `download.queued` + `download.completed`;
-3. `hub-executor:local` exists and its runner lists `transmission-add`;
-4. a deterministic 64 KiB file is turned into a local torrent (`transmission-create`, tracker
-   `http://127.0.0.1:8491/announce`) inside `/downloads/anime`;
-5. the series is created through `POST /api/v1/series` with a real AniList id (101573,
-   *Yagate Kimi ni Naru*; a 409 means it was already tracked) and the release row is seeded
-   through the sqlite CLI, keyed by its guid so a second run updates instead of duplicating;
-6. `POST /api/v1/queue` answers 202, the hub records the `transmission-add` delivery as
-   delivered / exit 0 for that event, and `torrent-get` finds the infohash;
-7. the torrent reaches 100% and the hook stores `download.completed` in the hub;
-8. the api imports the file at the §7 path, its sha256 matches the source, the queue row is
-   `imported`, the api webhook delivery for the completion is 200 and `media.imported` is on
-   the hub;
-9. `GET /` returns the app shell, `/library` answers the SPA and `/api/v1/series` carries the
-   series row.
+Why the completion is real without a peer: the hub's `transmission-add` first adds the magnet
+(title = infohash, no metainfo). The script then re-adds the same infohash as a `.torrent`
+over the data already in `/downloads/anime`; Transmission verifies it to 100% and fires
+`script-torrent-done`, which POSTs to the hub exactly like a network completion would. No
+external tracker or peer is involved, and the hook is the same one prod runs.
 
-Why the completion is "real" without a peer: the hub's `transmission-add` first adds the
-magnet (title = infohash, no metainfo). The script then re-adds the same infohash as a
-`.torrent` over the data already in `/downloads/anime`; Transmission verifies it to 100% and
-fires `script-torrent-done`, which POSTs to the hub exactly like a network completion would.
-No external tracker or peer is involved, and the hook is the same one prod runs.
+## 7. Logs and state
 
-Flags and overrides: `--keep` leaves the fixture torrent and download file for inspection,
-`--clean` (default) removes them at the end and never touches the library, `--reset` wipes
-`sandbox/data`, the downloads and the library before booting. `SANDBOX_DIR` and the
-`sandbox/.env` values (`HUB_PORT`, `API_PORT`, `TRANSMISSION_RPC_PORT`, the storage paths,
-`HUB_EXECUTOR_IMAGE`) are honoured, so the script also works from a relocated sandbox.
+Container stdout is the log; there are no host log files.
 
-The api image is built by `docker compose build api` (its recipe is inline in the compose file,
-see the comment there): the api imports the workspace packages, so the recipe compiles
-`packages/{domain,indexers,event-hub}` before the api with the repo root as `rootDir`. Use that
-command after changing api code; `docker build -f apps/api/Dockerfile .` still hits the
-pre-existing TS6059 rootDir error.
+```bash
+docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 hub
+docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 api
+docker compose -f infra/sandbox/docker-compose.yml logs --tail 50 transmission
+docker logs anime-sandbox-transmission 2>&1 | grep on-torrent-done | tail -5
+```
 
-## 5. Stop
+The hub logs deliveries and retries (`delivered (200)`, `delivered (0)` for a command exit 0,
+errors with the attempt). The api logs Nest boot, `GrabService` queue ids, importer failures
+and `media.imported` publish failures. Transmission logs the hook call and its `http=…` line.
+
+State queries (read-only):
+
+```bash
+sqlite3 -header -column infra/sandbox/data/hub/event-hub.db \
+  "select e.id, t.name, e.received_em from events e join topics t on t.id=e.topic_id order by e.id desc limit 10;"
+sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
+  "select id, state, attempts, last_error from queue_items order by created_at desc limit 10;"
+curl -s 'http://127.0.0.1:8495/deliveries?limite=5' | python3 -m json.tool
+docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
+```
+
+`/deliveries` is the best place to see whether `transmission-add` or the api webhook failed:
+`status`, `attempts`, `exit_code`, `last_error` and the command `output` are all there.
+
+## 8. Reset
+
+Stop first; state survives `down` because it never passes `-v`.
 
 ```bash
 bash scripts/sandbox-down.sh
 ```
 
-Expected:
-
-```
-[sandbox-down] docker compose down (state preserved)
- Container anime-sandbox-hub Stopping
- Container anime-sandbox-hub Stopped
- Container anime-sandbox-hub Removing
- Container anime-sandbox-hub Removed
- Network anime-sandbox-net Removing
- Network anime-sandbox-net Removed
-[sandbox-down] containers:
-[sandbox-down] kept: /home/ravi/projects/anime-tracker/infra/sandbox/data and /mnt/hdd_storage/anime-tracker-sandbox
-```
-
-`down` never passes `-v`: the hub DB, the transmission config (with its torrent state
-and resume data) and the downloaded files all survive. `bash scripts/sandbox-up.sh`
-afterwards brings the exact same state back — verified twice, both times ending with
-`hub healthy with 10 topics`. A torrent that was already complete does **not** fire the
-done hook again on reboot (Transmission only fires it on the transition to complete),
-so the hub does not accumulate duplicate events.
-
-## 6. Reset
-
-The simplest full reset is the E2E script's own flag — it stops the stack, wipes the state
-(including the root-owned hub files, which a plain `rm -rf` cannot remove as this user) and
-boots clean:
+Full reset — hub/transmission/api state plus both storage trees:
 
 ```bash
-bash scripts/e2e-sandbox.sh --reset   # data/, downloads/ and library/ wiped, then E2E: PASS
-```
-
-The same reset by hand — hub DB, transmission config **and** downloaded/library files. The
-hub writes as root, so the wipe goes through a container; `rm -rf infra/sandbox/data` as the
-host user fails with `Permission denied` on `data/hub/backups`:
-
-```bash
-bash scripts/sandbox-down.sh
-docker run --rm -v "$PWD/infra/sandbox/data:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
+rm -rf infra/sandbox/data   # see the root-owned caveat below if this fails
 rm -rf /mnt/hdd_storage/anime-tracker-sandbox/downloads /mnt/hdd_storage/anime-tracker-sandbox/animes
-bash scripts/sandbox-up.sh   # recreates everything from events.json + settings.template.json
-```
-
-Hub DB only (keeps the torrents, so Transmission re-verifies them on boot):
-
-```bash
-bash scripts/sandbox-down.sh
-docker run --rm -v "$PWD/infra/sandbox/data/hub:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
 bash scripts/sandbox-up.sh
 ```
 
-Transmission config only (torrents and resume data are lost; files on disk are kept):
+The hub writes its DB as root, so `rm -rf infra/sandbox/data` can fail with `Permission
+denied` on `data/hub/backups` even though the directory itself belongs to the host user. The
+portable form is the same wipe through a throwaway container:
 
 ```bash
-bash scripts/sandbox-down.sh
-docker run --rm -v "$PWD/infra/sandbox/data/transmission:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
-bash scripts/sandbox-up.sh
+docker run --rm -v "$PWD/infra/sandbox/data:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
 ```
 
-After any reset, `/topics` must be back to 10 — the hub provisions the topology from
+`bash scripts/e2e-sandbox.sh --reset` does the whole sequence (stop, container wipe, storage
+wipe, boot) and then runs the E2E, ending in `E2E: PASS`; that is the simplest reproducible
+reset.
+
+After any reset, `/topics` must be 10 again. The hub provisions the topology from
 `events.json` on boot, so an empty DB is not an empty hub.
 
-## 7. Troubleshooting
+## 9. Rebuild images
+
+Executor (media-stack checkout):
+
+```bash
+bash scripts/sandbox-executor.sh build
+bash scripts/sandbox-executor.sh ls
+```
+
+`ls` prints the commands baked into `hub-executor:local`; `transmission-add` must be in the
+list. The hub picks up a rebuilt image on the next delivery; no restart is needed.
+
+Api + web bundle (single ingress, built together):
+
+```bash
+docker compose -f infra/sandbox/docker-compose.yml build api
+docker compose -f infra/sandbox/docker-compose.yml up -d api
+```
+
+The image compiles the three workspace packages first, then the api from the repo root, then
+`vite build`, and serves the result at `/web`. The local `pnpm -s build` is not a substitute:
+its `api:build` target still runs `tsc -p tsconfig.json` with `rootDir: src` and fails with
+TS6059 once the api imports the workspace packages. Use the compose recipe above (it passes
+the rootDir override) and `pnpm -s exec nx run-many -t build --exclude=api` for the libraries
+and web. Frontend-only iteration uses the Vite dev server instead:
+`pnpm -s exec nx run web:dev` on 8480, proxying `/api`, `/health` and `/config` to 8481.
+
+## 10. Troubleshooting
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| `hub did not become healthy within 90s` | hub exited at boot, usually an invalid `events.json` | `docker compose -f infra/sandbox/docker-compose.yml --env-file infra/sandbox/.env logs hub` — a topic cited in a route but missing from `topics` aborts startup with `topics citados ... ausentes of secao topics` |
-| `Bind for 127.0.0.1:8495 failed: port is already allocated` | something else grabbed the port | `ss -ltnp \| grep :8495`, then change `HUB_PORT` (or `TRANSMISSION_RPC_PORT`) in `infra/sandbox/.env` and re-run `sandbox-up.sh` |
-| `/topics` returns fewer than 10 | stale DB from an older `events.json` with the hub started without `--config` | the compose command always passes `--config`, so just restart: `sandbox-down.sh && sandbox-up.sh`; if it persists, reset `data/hub` |
-| Transmission marked `unhealthy` | RPC not answering yet (first boot copies defaults and starts the daemon) | wait one interval; if it stays red: `docker logs anime-sandbox-transmission`, then check `data/transmission/settings.json` is valid JSON |
-| Torrent stuck at `0%` with no peers | torrent has no tracker and LPD/DHT found nobody (normal for a trackerless local fixture) | use the §3 recipe (data already on disk → verify to 100%), or add a real tracker |
+| `hub did not become healthy within 90s` | hub exited at boot, usually an invalid `events.json` | `docker compose -f infra/sandbox/docker-compose.yml --env-file infra/sandbox/.env logs hub` — a route citing a missing topic aborts startup |
+| `Bind for 127.0.0.1:8495 failed: port is already allocated` | something else grabbed the port | `ss -ltnp \| grep :8495`; change `HUB_PORT` (or `TRANSMISSION_RPC_PORT`) in `.env` and re-run `sandbox-up.sh` |
+| `/topics` fewer than 10 | stale DB or hub started without `--config` | restart (`sandbox-down.sh && sandbox-up.sh`); if it persists, reset `data/hub` |
+| Transmission marked `unhealthy` | RPC not answering yet (first boot copies defaults) | wait one interval; if it stays red, `docker logs anime-sandbox-transmission` and check `data/transmission/settings.json` is valid JSON |
+| Torrent stuck at 0% with no peers | trackerless local fixture | use §5 (data already on disk → verify to 100%) or add a real tracker |
 | `on-torrent-done: … http=404` | hub has no `download.completed` topic | `curl -s http://127.0.0.1:8495/topics`, fix `events.json`, restart |
-| `on-torrent-done: … http=curl-error` | hub unreachable from the transmission container | `docker exec anime-sandbox-transmission curl -sS http://hub:8095/health` — must return the hub JSON; check both containers are on `anime-sandbox-net` |
-| Downloads fail with `Permission denied` | `/mnt/hdd_storage` is NTFS `uid=1000,gid=1000`; the daemon runs as `PUID/PGID` | keep `PUID=1000`/`PGID=1000` in `.env` |
-| `E2E: FAIL ports` / `FAIL hub` | the stack is not up or a sandbox port moved | `bash scripts/sandbox-up.sh`, then `ss -ltnp \| grep -E ':(8481\|8491\|8495)'` and `curl -s http://127.0.0.1:8495/topics` |
-| `E2E: FAIL executor` | `hub-executor:local` is missing or has no `transmission-add` | `bash scripts/sandbox-executor.sh` (media-stack T5.1 builds and lists it) |
-| `E2E: FAIL queue` | the hub did not deliver `download.queued` with exit 0 | `curl -s 'http://127.0.0.1:8495/deliveries?topic=download.queued'` and `docker logs anime-sandbox-hub` — a failed attempt carries the `transmission-add` output |
-| `E2E: FAIL completion` | the torrent did not reach 100% or the done hook did not POST | `docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l`, then `docker logs anime-sandbox-transmission \| grep on-torrent-done` |
-| `E2E: FAIL import` | the api rejected the completion | `curl -s 'http://127.0.0.1:8481/api/v1/queue?state=failed'` — `lastError` carries the importer code (`target_exists`, `no_video_files`, …) |
-| `deliveries` stuck for `transmission-add` | the executor image is not the media-stack one, or the sandbox network name changed | rebuild it (`bash scripts/sandbox-executor.sh`) and keep `HUB_EXECUTOR_NETWORK=anime-sandbox-net` in `.env` |
+| `on-torrent-done: … http=curl-error` | hub unreachable from the transmission container | `docker exec anime-sandbox-transmission curl -sS http://hub:8095/health`; check both are on `anime-sandbox-net` |
+| Downloads fail with `Permission denied` | `/mnt/hdd_storage` is NTFS `uid=1000,gid=1000` | keep `PUID=1000`/`PGID=1000` in `.env` |
+| `E2E: FAIL ports` / `FAIL hub` | stack not up or a sandbox port moved | `bash scripts/sandbox-up.sh`, then `ss` / `curl /topics` |
+| `E2E: FAIL executor` | `hub-executor:local` missing or has no `transmission-add` | `bash scripts/sandbox-executor.sh build`, then `ls` |
+| `E2E: FAIL queue` | hub did not deliver `download.queued` with exit 0 | `curl -s 'http://127.0.0.1:8495/deliveries?limite=5'` and `docker logs anime-sandbox-hub` — a failed attempt carries the command output |
+| `E2E: FAIL completion` | torrent did not reach 100% or the hook did not POST | `docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l`, then grep the log |
+| `E2E: FAIL import` | the api rejected the completion | `curl -s 'http://127.0.0.1:8481/api/v1/queue?state=failed'`; `lastError` carries the importer code (`target_exists`, `no_video_files`, `download_dir_missing`, …) |
+| `deliveries` stuck for `transmission-add` | wrong executor image or network name | rebuild the executor and keep `HUB_EXECUTOR_NETWORK=anime-sandbox-net` in `.env` |
+| Webhook 401 | `HUB_SUBSCRIBER_SECRET` differs from the `secret` in `events.json` | set both to the same value; the sandbox uses `sandbox-secret` |
+| Queue stuck `queued` with `hub_unavailable` | hub was down during grab | cancel (`queued → failed`) then retry, or re-grab; the hub deduplicates the key |
+| `download_dir_missing` | torrent data not on disk yet | fix the path, then re-send `download.completed` (retry republishes a queued event, not the completion) |
+| `release_blocked` on grab | infohash is on the blocklist | inspect the stored reason; delete the `blocklist` row only after fixing the cause |
+| Series page shows "Não foi possível buscar lançamentos" | `GET /series/:id/releases` is not implemented in v1 | expected; use the api/E2E path, not the series screen, for release work |
 
-Useful one-liners:
+## 11. Prod cutover notes
 
-```bash
-docker compose -f infra/sandbox/docker-compose.yml ps
-docker compose -f infra/sandbox/docker-compose.yml logs -f --tail 50 hub
-curl -s 'http://127.0.0.1:8495/deliveries?limite=5' | python3 -m json.tool
-sqlite3 -header -column infra/sandbox/data/hub/event-hub.db \
-  "select e.id, t.name, e.received_em from events e join topics t on t.id=e.topic_id order by e.id desc limit 10;"
-docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
-docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -si
-```
+These are deployment notes, not commands executed by this task. The media-stack side is
+opt-in: `ANIME=1` renders the anime additions (topics, producer route, done hook, executor
+env), and `ANIME=0` must render a byte-identical compose to the pre-anime state. Verify that
+`diff` before applying anything to prod.
 
-## 8. Reference
+1. **Back up** the prod hub DB, `events.json`, and Transmission settings. This stack never
+   reads or writes `/opt/stacks/plex`.
+2. **Secrets:** set a prod-only `HUB_SUBSCRIBER_SECRET` in `.env` and the same value in the
+   prod `events.json`. Never reuse `sandbox-secret`.
+3. **Ports:** the api needs a free host port (8481 by default). Keep it on loopback and let
+   nginx (32560/32561) proxy if the UI must be reachable. Do not expose the Transmission RPC
+   without credentials.
+4. **Paths:** point `LIBRARY_PATH` at the prod anime root
+   (`/mnt/hdd_storage/Video/Plex/Anime`) and `DOWNLOADS_PATH` at the prod download root. Do
+   not point them at the sandbox trees; the importer trusts those roots and will copy across
+   whatever it finds there.
+5. **Executor:** build `hub-executor:local` from media-stack and confirm `transmission-add` is
+   listed; set `HUB_EXECUTOR_NETWORK` to the real prod network name.
+6. **Cut over one series first:** add it, grab one episode, and confirm the library path,
+   sha256, `media.imported` delivery and queue row. Only then stop monitoring that series in
+   Sonarr. Sonarr stays for non-anime.
+7. **Rollback:** set `ANIME=0`, stop the anime-tracker services, and re-enable the affected
+   Sonarr series. Imports are additive; the library files are not deleted by a rollback.
+8. **Never run the sandbox scripts against prod:** they are hard-wired to the
+   `anime-sandbox` project, its ports and its storage paths.
+
+## 12. Reference
 
 | Item | Value |
 |---|---|
 | compose file | `infra/sandbox/docker-compose.yml` (project `anime-sandbox`, network `anime-sandbox-net`) |
 | topology | `infra/sandbox/events.json` (10 topics, 2 producers, 2 subscribers) |
-| transmission template | `infra/sandbox/transmission/settings.template.json` → `data/transmission/settings.json` |
-| done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (`:ro`) |
-| hub DB | `infra/sandbox/data/hub/event-hub.db` |
-| env overrides | `infra/sandbox/.env` (created from `.env.example`; `.env` and `data/` are git-ignored) |
-| downloads / library | `/mnt/hdd_storage/anime-tracker-sandbox/{downloads,animes}` |
 | hub image | `ghcr.io/ravileal/event-hub:1.3.1` |
-| api image | `anime-tracker-api:local` (`docker compose build api`, inline recipe in the compose file), container `anime-sandbox-api`, state in `infra/sandbox/data/api` |
-| E2E gate | `scripts/e2e-sandbox.sh` (§4) — `E2E: PASS` / `E2E: FAIL <step>` |
-| web port 8480 | reserved for the Vite dev server; no web service in the stack (single ingress, §2.5) |
+| api image | `anime-tracker-api:local` (inline recipe, `docker compose build api`) |
+| executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |
+| hub DB | `infra/sandbox/data/hub/event-hub.db` |
+| api DB | `infra/sandbox/data/api/anime-tracker.db` |
+| downloads / library | `/mnt/hdd_storage/anime-tracker-sandbox/{downloads,animes}` |
+| E2E gate | `scripts/e2e-sandbox.sh` — `E2E: PASS` / `E2E: FAIL <step>` |
+| gate | `node scripts/gate.sh` — `GATE: PASS` / `GATE: FAIL <step>` |
+| web dev port | 8480 (Vite only; no web service in the stack) |
 
-The transmission hook is a shell script, not a service: it is run once per finished
-torrent by the daemon, logs a single line, and always exits 0.
-
-`shellcheck` is not installed on this box and installing it needs sudo, which this
-project does not use; the hook is validated with `sh -n` (POSIX) and the other scripts
-with `bash -n`.
+`shellcheck` is not installed on this box and installing it needs sudo, which this project
+does not use. The Transmission hook is validated with `sh -n` (POSIX) and the plain bash
+scripts with `bash -n`. The three sh/Node polyglots (`gate.sh`, `probe-indexers.sh`,
+`probe-anilist.sh`) intentionally do not pass `bash -n`: their Node comment block is not shell
+syntax; they are exercised through their real entry points (`node scripts/gate.sh`,
+`bash scripts/probe-indexers.sh`).

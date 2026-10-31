@@ -1,6 +1,7 @@
 # anime-tracker — v1 Implementation Plan
 
-> Status: **in execution (P0–P8)**. Task specs in `docs/tasks/`, contracts in `docs/contracts.md`.
+> Status: **v1 complete (P0–P8 landed, docs final)**. Task specs in `docs/tasks/`, contracts in
+> `docs/contracts.md`, operator docs in `README.md`, `docs/architecture.md` and `docs/runbook.md`.
 > Orchestrator: Hermes (planner, gates, merges). Executors: isolated agents on git worktrees,
 > one branch per task.
 
@@ -12,6 +13,45 @@ into the library with the same naming Sonarr produces today.
 **Non-goals for v1:** replacing Sonarr for non-anime; multi-user/auth; quality upgrades/renaming passes;
 subtitle translation (the `subtitle.status` topic already exists, wiring it is a later phase); qBittorrent
 or other clients; Prowlarr integration.
+
+---
+
+## What landed
+
+v1 is merged on `main` as the P0–P8 task branches; T8.2 is the documentation pass on
+`docs/v1`. The pipeline was proven on the sandbox stack, not inferred from tests alone.
+
+| Phase | Landed |
+|---|---|
+| P0 | pnpm + Nx 22 workspace, eslint/prettier, husky, semantic-release, CI; isolated compose stack (hub 1.3.1 + Transmission + api) with a 10-topic topology, executor wiring and the first runbook. |
+| P1 | SQLite schema and repositories (series, episodes, files, releases, queue rows, transition audit, blocklist); pure queue state machine; api skeleton with typed config, `/health`, `/config` and the single-ingress static bundle. |
+| P2 | AniList client (30 min cache, 700 ms pacing, rate-limit guard, typed errors) and the tracking endpoints (`GET/POST /series`, detail, PATCH, DELETE, episodes) with episode materialisation and `media.added`/`series.removed`/`file.removed`. |
+| P3 | Indexer port + Nyaa/TokyoTosho adapters, RSS reader, release parser, scorer and per-series profile; real-feed probes and a fixture corpus. |
+| P4 | `@ravileal/event-hub` Nest module (publisher, HMAC raw-body verifier, subscriber base), the grab endpoint (202/200, idempotent per active release, `download.queued` + `episode.grabbed`), queue list/detail/retry/cancel and the `download.completed` subscriber. |
+| P5 | media-stack `transmission-add` command in the disposable executor; Transmission done hook and producer route; sandbox topology wires `download.queued` → command and `download.completed` → api webhook. |
+| P6 | Importer core (filename→episode map, flat naming, atomic copy/hardlink, size+sha256 verification) and the real `download.completed` import path with `media.imported` and the infohash blocklist. |
+| P7 | React shell + typed client, AniList add dialog and library grid, series detail with release table, live queue page (3 s polling) and browser evidence under `docs/evidence/`. |
+| P8 | `scripts/e2e-sandbox.sh` (ports, hub, executor, torrent, queue, import, web) and this documentation pass: architecture, runbook, AGENTS commands, README. |
+
+**Measured at T8.2:** `pnpm -s format:check` clean; `node scripts/gate.sh` → `GATE: PASS`;
+`bash scripts/e2e-sandbox.sh` → `E2E: PASS` on a clean and on a warm stack; indexer probe
+`PROBE: PASS` (Nyaa 150 merged, TokyoTosho 73); live AniList search returned id 101573 with 13
+episodes. The sandbox library ended with the expected
+`Yagate Kimi ni Naru - S01E01 - Episode 1.mkv` and the hub with `media.added`,
+`download.queued`, `episode.grabbed`, `download.completed` and `media.imported`.
+
+**Known divergences from the plan/contracts (code wins; documented in README §Divergences):**
+
+- `GET /api/v1/series/:id/releases` is not mounted. The adapters/scorer exist and are tested,
+  but no search/persist route landed, so the web series screen shows its error state and the
+  E2E seeds a release row directly.
+- The `downloading` queue state is defined and accepted by the completion subscriber, but no
+  producer writes it in v1; the exercised edge is `published → importing`.
+- List endpoints have `X-Total-Count` but no `?limit`/`?offset` paging.
+- `ReleaseRepository.deleteExpired()` exists; no scheduled TTL sweep calls it.
+- `scripts/probe-anilist.sh` predates the api's workspace imports and fails at
+  `tsc -p apps/api/tsconfig.json` with TS6059; the api metadata route is the working live probe
+  (runbook §4.2).
 
 ---
 

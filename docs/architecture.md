@@ -1,0 +1,283 @@
+# Architecture — anime-tracker v1
+
+How the merged code is put together, why the boundaries are where they are, and what breaks
+when a component is unavailable. This documents the implementation, not the plan: where the
+two disagree, the code wins and the difference is called out. The HTTP and event contracts
+are frozen in [`contracts.md`](contracts.md).
+
+## Components
+
+| Component | Code | Responsibility |
+|---|---|---|
+| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue polling every 3 s. Served by the api at `/`. |
+| api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, static bundle. |
+| domain | `packages/domain` | Pure entities, queue state machine, `shouldImport`/infohash guards. No IO. |
+| indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
+| event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.3.1`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
+| event hub | `ghcr.io/ravileal/event-hub:1.3.1` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch. |
+| executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` is the only anime-tracker command. |
+| Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
+| SQLite | `infra/sandbox/data/api/anime-tracker.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
+| sandbox | `infra/sandbox` | Isolated compose project, 10-topic topology, host ports 8481/8491/8495. |
+
+## Diagram
+
+Matches plan §2, with the executor and the storage it touches made explicit.
+
+```mermaid
+flowchart TB
+  Web["web (React)<br/>library · series · queue"] -->|"same origin /api/v1"| Api
+  Plex["Plex / Jellyfin"] -.->|"reads"| Library[("library<br/>/animes")]
+
+  subgraph ApiBox["api (NestJS 11)"]
+    Api["metadata · series · queue<br/>importer · static bundle"]
+  end
+
+  Api -->|"GraphQL"| AniList["AniList"]
+  Api -->|"RSS"| Feeds["Nyaa / TokyoTosho"]
+  Api -->|"publish download.queued<br/>episode.grabbed · media.*"| Hub["event-hub 1.3.1"]
+
+  Hub -->|"command delivery"| Executor["hub-executor (disposable)<br/>transmission-add"]
+  Executor -->|"RPC torrent-add"| Transmission["Transmission"]
+  Transmission -.->|"writes"| Downloads[("downloads<br/>/downloads")]
+  Transmission -->|"script-torrent-done<br/>POST /ingest?origem=transmission"| Hub
+  Hub -->|"webhook download.completed<br/>HMAC"| Api
+  Api -->|"import (copy / hardlink)"| Library
+```
+
+The api is also the producer for the Sonarr-shaped topics (`media.added`, `episode.grabbed`,
+`media.imported`, `file.removed`, `series.removed`), so existing subscribers keep working
+without learning a new schema.
+
+## Data flow
+
+### 1. Add a series
+
+1. `GET /api/v1/metadata/search?q=` asks AniList (search, limit 10). The client spaces calls
+   700 ms apart, honours `X-RateLimit-*`, retries one 429 after `Retry-After` (capped at 5 s),
+   and caches successful answers for 30 minutes (LRU, 500 entries, in-memory).
+2. `POST /api/v1/series {anilistId}` fetches the media by id, inserts `series`, and materialises
+   episodes `1..episodesTotal` for season 1. The `(series_id, season, number)` unique index
+   makes this idempotent.
+3. The api publishes `media.added` with key `series:<id>:added`. The write is already durable;
+   a hub outage is logged and does not roll the add back.
+
+### 2. Find releases
+
+The adapters build Nyaa RSS URLs (`?page=rss&c=<categories>&f=0&term=<title>`) and TokyoTosho
+RSS URLs, returning `RawRelease` rows (size, seeders, infohash, guid, raw fields). The parser
+turns titles into resolution/source/codec/audio/group/season/episodes/subs/version and the
+scorer ranks them against a per-series profile (`required`, `preferred`, `rejected`,
+`preferPtbr`, `preferredGroups`, `maxSizeGb`). Rejection beats score; `unsure` is shown, never
+auto-grabbed.
+
+**v1 gap:** the adapters, parser and scorer are implemented and tested, but there is no
+`GET /api/v1/series/:id/releases` route and no scheduler that fills `releases`. The web
+series screen calls the contract path and shows its error state. The E2E seeds one release
+row directly so the rest of the pipeline is real.
+
+### 3. Grab and download
+
+1. `POST /api/v1/queue {releaseId}` loads the release, rejects a blocklisted infohash with
+   `409 release_blocked`, and returns an existing active row for the same release unchanged
+   (200) instead of creating a second one.
+2. A fresh row is inserted as `queued` with a uuid. That uuid is the `download_id` of every
+   later event. The release infohash becomes `magnet:?xt=urn:btih:<hash>`; when the feed has
+   no infohash (TokyoTosho), the feed `guid` becomes `torrent_url` instead.
+3. `download.queued` is published (key = `download_id`). Success records the hub event id and
+   moves the row to `published`; then `episode.grabbed` is published with key
+   `<download_id>:grabbed` and its event id is appended as a `published → published` audit
+   row (there is no "grabbed" state).
+4. The hub delivers `download.queued` to `transmission-add` in the executor. The command reads
+   `EVENT_HUB_EVENT`, calls `torrent-add` with `download-dir=/downloads/anime`, and exits 0
+   when the infohash already exists. A missing magnet/URL is an error exit; the hub records it
+   in `deliveries`.
+5. Transmission downloads into `/downloads/anime/<torrent name>`.
+
+### 4. Import
+
+This is the complete completion path — torrent → hook → hub → api → library:
+
+1. Transmission fires `script-torrent-done` (`/config/on-torrent-done.sh`) with
+   `TR_TORRENT_HASH`, `TR_TORRENT_NAME`, `TR_TORRENT_DIR`.
+2. The hook POSTs `{"event":"torrent-done","hash","name","dir"}` to
+   `http://hub:8095/ingest?origem=transmission`. It always exits 0 and logs one line.
+3. The hub's `transmission` producer routes `torrent-done → download.completed` and maps
+   `hash → info_hash`, `name → name`, `dir → dir`, `download_id → download_id` (empty in v1).
+4. The hub webhook delivers to `POST http://api:8481/api/v1/events/download.completed`,
+   signed with `HUB_SUBSCRIBER_SECRET`. The api verifies the raw body, requires a numeric
+   `X-Event-Hub-Event`, and runs the subscriber.
+5. `QueueService.complete` resolves the row by non-empty `download_id`, else by infohash
+   (case-insensitive, most recent match). An unknown torrent is `200 unknown_download` — never
+   a 4xx, because the hub would retry forever for a torrent that is not ours.
+6. A matching `published|downloading` row moves to `importing`. The importer resolves the
+   download location inside `DOWNLOADS_PATH` (reported `dir`, its `<name>` child, the
+   conventional `downloads/anime/<name>`, then a bounded directory search), lists video files,
+   maps filenames to episodes, copies/hardlinks atomically and verifies size + sha256, then
+   writes `episode_files` and `episodes.has_file=1`.
+7. On success the row becomes `imported` and the api publishes `media.imported` with key
+   `import:<download_id>`. On failure the row becomes `failed` with a machine-readable
+   `last_error`; non-transient codes write a `blocklist` row.
+8. Repeated deliveries are safe: an `imported` row answers `already_imported` without calling
+   the importer; an identical target file is skipped; a different target is a conflict, never
+   an overwrite.
+
+### 5. Read paths
+
+The web bundle is served by the api itself (single ingress). Static files are tried first,
+then `index.html` for GET/HEAD paths whose last segment has no dot; `/api`, `/health` and
+`/config` are reserved and keep their own routing/404. Queue polling is every 3 s while the
+tab is visible. The library and queue pages read the same contract endpoints the api serves.
+
+## Invariants
+
+1. **No direct app ↔ Transmission link.** The api never speaks RPC to Transmission and does
+   not know its address. The only bridge is the `download.queued` → `transmission-add`
+   command subscriber, the mechanism prod already uses for `prioritize-episodes`.
+2. **No script in a service container.** No business logic is baked into or exec'd inside a
+   running service. The app never execs into Transmission; the done hook is a read-only,
+   one-line producer. All decision logic is in the api or in the executor image. A new
+   behaviour means a new subscriber/command, not a patch to a running container.
+3. **Everything through compose and scripts.** The sandbox is one compose project with its own
+   network, ports, DBs and bind mounts. No host daemon, package, cron or sudo. Prod is untouched
+   by default: the media-stack side is opt-in (`ANIME=1`) and renders the old compose
+   byte-identically when off.
+4. **Persistence before publication.** Series adds, queue rows and imports are committed
+   before the hub sees an event. A hub outage never rolls back a user-visible write; it leaves
+   an audit trace (`last_error`, delivery status) and stays retryable.
+5. **Idempotency at every hop.** Hub keys are global; the queue is idempotent per active
+   release; the importer is idempotent by sha256; `transmission-add` is idempotent by infohash.
+6. **Path containment.** A completion `dir` is only trusted inside `DOWNLOADS_PATH`; a delete
+   only unlinks inside `LIBRARY_PATH`. Anything outside is refused/logged, not followed.
+
+## Queue state machine
+
+`packages/domain/src/queue-state.ts` is the single table; the api only chooses which legal
+edge a request uses.
+
+| From | To | Trigger / condition |
+|---|---|---|
+| `queued` | `published` | `download.queued` accepted by the hub; event id recorded |
+| `queued` | `failed` | `POST /queue/:id/cancel` |
+| `published` | `downloading` | **defined but not emitted in v1** — no code writes it |
+| `published` | `importing` | `download.completed` subscriber; the normal v1 edge |
+| `downloading` | `importing` | accepted by the subscriber if a future producer writes `downloading` |
+| `importing` | `imported` | importer succeeded (files placed or already identical) |
+| `importing` | `failed` | importer rejected/threw; `last_error` carries the code |
+| `queued`/`published`/`downloading` | `failed` | cancel; importer failure; explicit failure path |
+| `failed` | `queued` | `POST /queue/:id/retry` (only edge out of `failed`) |
+| `imported` | — | terminal; retry/cancel answer 409 |
+
+Rules encoded around the table:
+
+- `cancel` is legal only from `queued|published|downloading`; `importing` is past the point and
+  answers 409, as do terminal states.
+- `retry` is legal only from `failed`; it bumps `attempts`, clears `last_error`, moves the row
+  to `queued` **before** republishing `download.queued` with the same idempotency key. The hub
+  deduplicates, so a retry does not create a second event row. A second DB-only `queued →
+  queued` transition records the new event id.
+- A hub outage during grab leaves the row `queued` with `lastError='hub_unavailable'`; the
+  request still answers 202 so the user does not create a duplicate grab.
+- A repeated completion for an `imported` row is `200 {ok:true,imported:true,
+  reason:'already_imported'}`; a completion for a non-eligible state is `200 not_eligible`;
+  an unknown torrent is `200 unknown_download`.
+
+## Storage layout
+
+Sandbox host paths (all outside the repo except the two `data` roots):
+
+| What | Host | Container |
+|---|---|---|
+| hub DB + backups | `infra/sandbox/data/hub/` (root-owned, git-ignored) | `/data` |
+| api SQLite | `infra/sandbox/data/api/anime-tracker.db` | `/data/anime-tracker.db` |
+| Transmission config/resume | `infra/sandbox/data/transmission/` | `/config` |
+| downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` | `/downloads` |
+| library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` | `/animes` |
+| topology + hook | `infra/sandbox/{events.json,transmission/on-torrent-done.sh}` | `/data/events.json`, `/config/on-torrent-done.sh` (ro) |
+
+The dev compose at the repository root is a separate project (`anime-tracker-dev`): one api
+service, a named database volume and `./data/{downloads,animes}` binds. It never shares state
+with the sandbox.
+
+Library layout is flat, matching prod: `<LIBRARY_PATH>/<titleRomaji>/<titleRomaji> -
+S{ss}E{ee} - <Episode Title>.<ext>`. There is no `Season 01` directory.
+
+## Event idempotency
+
+The hub deduplicates idempotency keys **globally**, not per topic. That is why
+`episode.grabbed` cannot reuse `download_id`: it would collide with `download.queued` and be
+silently dropped.
+
+| Event | Key | Producer | Consumer |
+|---|---|---|---|
+| `download.queued` | `download_id` | api grab/retry | `transmission-add` (command) |
+| `episode.grabbed` | `<download_id>:grabbed` | api grab | audit/UI consumers |
+| `media.added` | `series:<id>:added` | api add series | Sonarr-shaped subscribers |
+| `media.imported` | `import:<download_id>` | importer | library refreshers |
+| `series.removed` | `series:<id>:removed` | api delete | Sonarr-shaped subscribers |
+| `file.removed` | `file:<fileId>:removed` | api delete with files | Sonarr-shaped subscribers |
+| `download.completed` | producer-defined; not re-published by the app | transmission hook → hub | api webhook |
+
+Subscriber idempotency is separate from hub dedupe, because the hub retries a delivery whose
+HTTP call failed:
+
+- resolve by `download_id`, else infohash; unknown → 200 (do not retry forever);
+- already `imported` → no-op;
+- same source content already at the target → skipped, counted as imported;
+- different content at the target → `target_exists`, never overwrite;
+- permanent failure → blocklist by infohash; a later grab gets `409 release_blocked`.
+
+## When the hub is down
+
+The api treats the hub as best-effort and keeps the local truth in SQLite.
+
+- **Boot / `/health`:** the api still starts and `/health` is always 200, with `"hub":"down"`.
+  The dashboard separates "api is alive" from "hub is reachable"; the container healthcheck
+  asserts only the former.
+- **Grab:** `EventPublisher` retries once on a transport error, then returns
+  `{eventId:null,status:0}` instead of throwing. The queue row stays `queued` with
+  `lastError='hub_unavailable'`; the endpoint answers 202. Once the hub is back, cancel the
+  row (`queued → failed`) and retry it, or re-grab; either path republishes `download.queued`
+  under the same key, so the hub never sees a duplicate. (`retry` itself only accepts a
+  `failed` row, which is why the cancel step is explicit.)
+- **Import:** the files and DB rows are written first. Publishing `media.imported` is
+  best-effort: a failure is logged and lost (there is no local outbox in v1). The import itself
+  still answers 200 and the queue row stays `imported`.
+- **No local event queue:** events published while the hub is down are not buffered. The only
+  durable retry handles are the queue row (`queued` + `lastError`) and the hub's own delivery
+  retries for deliveries it already accepted.
+- **Recovery:** start the hub, then retry the affected queue item (or re-grab). The
+  `transmission-add` executor and the importer are both idempotent, so a repeated delivery is
+  safe.
+
+## Failure modes
+
+| Failure | Observable | Behaviour | Recovery |
+|---|---|---|---|
+| Hub down at boot | `/health` has `"hub":"down"`; api healthy | api keeps serving reads/writes; publishes return `eventId:null` | start hub; retry the queue row |
+| Hub down during import publish | `media.imported` missing; import still succeeded | logged, not retried | re-publish manually or wait for the next import; DB is correct |
+| Hub webhook non-2xx | hub `deliveries` shows attempts/backoff | hub retries (`max_attempts=5`, `backoff_ms=2000`) | fix api, let it retry; delivery is idempotent |
+| Wrong HMAC secret | webhook answers 401 | hub retries then gives up | set the same secret in `HUB_SUBSCRIBER_SECRET` and `events.json` |
+| Transmission RPC down | `transmission-add` delivery fails with exit code | hub records the command output; retries | start Transmission; retry the queue item |
+| Torrent not ours / unknown hash | `200 unknown_download` | deliberately not an error | nothing to do |
+| Download dir missing | `last_error='download_dir_missing'`; not blocklisted | import fails, hub already got 200 | fix the path/torrent, re-send `download.completed` or retry after the file lands |
+| Target exists, different content | `last_error='target_exists'`, blocklist row | never overwrites | inspect/remove the file, then clear the blocklist row intentionally |
+| No video files / sample-only | `last_error='no_video_files'` | blocklisted | inspect the release; do not re-grab blindly |
+| Any other import exception | `last_error` = message, blocklist row | treated as non-transient | fix cause; delete the blocklist row to allow a re-grab |
+| AniList down / 429 | metadata/add returns an error (Nest 500) | client retries one 429, then typed error | retry later; cached answers still serve |
+| Indexer feed drift | probe fails / `IndexerUnavailableError` | adapters reject instead of silently returning fewer rows | fix adapter/fixture; probes catch drift weekly |
+| Disk full / permission denied | import `failed` | exception is non-retryable and gets blocklisted | free space/fix ownership, then clear that infohash from the blocklist |
+| SQLite unavailable | `/health` has `"db":"down"`; routes fail | api stays up, reads/writes error | fix the volume/permissions; restart |
+
+## Trust and secrets
+
+The only inbound authenticated surface is the hub webhook. `HUB_SUBSCRIBER_SECRET` enables
+HMAC-SHA256 verification over the **raw** request body; an empty value disables verification
+and logs one warning at boot. The sandbox uses the literal `sandbox-secret` in both
+`infra/sandbox/.env` and `events.json` because event-hub 1.3.1 does not interpolate
+environment variables into the topology. Prod must use its own secret through `.env` and
+never reuse the sandbox literal.
+
+`GET /config` intentionally exposes only the non-secret subset (`libraryPath`,
+`downloadsPath`, `hubUrl`, `importMode`, `version`, `indexers`). Credentials stay in the
+environment; they are never serialised into a response or a DTO.
