@@ -401,7 +401,8 @@ describe('scoreRelease — episode context (T9.6)', () => {
     expect(pack.reasons).toContain('episode:pack');
     expect(pack.reasons).not.toContain('episode:match');
     expect(pack.score).toBe(without.score - 6);
-    expect(pack.verdict).toBe('accepted');
+    // T9.8 turned the penalty into a verdict rule: a pack is never "the episode".
+    expect(pack.verdict).toBe('rejected');
   });
 
   it('adds both signals to a batch that includes the requested episode', () => {
@@ -473,6 +474,71 @@ describe('scoreRelease — episode context (T9.6)', () => {
       'season:match',
       'title_match:Shingeki no Kyojin',
     ]);
+  });
+});
+
+describe('scoreRelease — episode-context verdicts (T9.8)', () => {
+  const EPISODE_ONE: ReleaseContext = { season: 1, episode: 1 };
+  const SEASON_PACK = '[WF] Shingeki no Kyojin (COMPLETO) S1 [1080p][BD][PT-BR]';
+  const COMPLETE_SERIES = '[Group] Show S1-S4 Complete Series [1080p][PT-BR]';
+  const MOVIE =
+    '[Erai-raws] Shingeki no Kyojin Kanketsu-hen - The Last Attack - Movie [1080p][Multi-Sub]';
+
+  it('rejects a season pack for an episode request without touching the score', () => {
+    const pack = scoreIn(SEASON_PACK, EPISODE_ONE);
+
+    expect(pack.verdict).toBe('rejected');
+    expect(pack.rejectedReason).toBe('episode_pack');
+    expect(pack.reasons[0]).toBe('episode_pack');
+    expect(pack.reasons).toContain('episode:pack');
+    expect(pack.score).toBe(45);
+    expect(pack.score).toBe(score(SEASON_PACK).score - 6 + 3);
+  });
+
+  it('rejects a complete-series batch for an episode request', () => {
+    const batch = scoreIn(COMPLETE_SERIES, { episode: 1 });
+
+    expect(batch.verdict).toBe('rejected');
+    expect(batch.rejectedReason).toBe('episode_pack');
+    expect(batch.reasons[0]).toBe('episode_pack');
+    expect(batch.score).toBe(34);
+    expect(batch.score).toBe(score(COMPLETE_SERIES).score - 6);
+  });
+
+  it('marks a movie with no episode number unsure instead of a candidate', () => {
+    const movie = scoreIn(MOVIE, EPISODE_ONE);
+
+    expect(movie.verdict).toBe('unsure');
+    expect(movie.rejectedReason).toBe('episode_missing');
+    expect(movie.reasons[0]).toBe('episode_missing');
+    expect(movie.score).toBe(25);
+  });
+
+  it('keeps the requested episode accepted', () => {
+    const episode = scoreIn('[Group] Show S01E01 [1080p][PT-BR]', EPISODE_ONE);
+
+    expect(episode.verdict).toBe('accepted');
+    expect(episode.rejectedReason).toBeNull();
+    expect(episode.reasons[0]).toBe('subs:ptbr');
+    expect(episode.reasons).toContain('episode:match');
+  });
+
+  it('leaves a pack accepted when no episode was requested', () => {
+    const pack = score(SEASON_PACK);
+
+    expect(pack.verdict).toBe('accepted');
+    expect(pack.rejectedReason).toBeNull();
+    expect(pack.reasons).not.toContain('episode:pack');
+    expect(pack.score).toBe(48);
+  });
+
+  it('still rejects a different episode with episode_mismatch', () => {
+    const other = scoreIn('[Group] Show S01E05 [1080p][PT-BR]', EPISODE_ONE);
+
+    expect(other.verdict).toBe('rejected');
+    expect(other.rejectedReason).toBe('episode_mismatch');
+    expect(other.reasons[0]).toBe('episode_mismatch');
+    expect(other.reasons).not.toContain('episode_pack');
   });
 });
 

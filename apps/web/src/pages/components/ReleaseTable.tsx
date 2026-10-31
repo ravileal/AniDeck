@@ -9,6 +9,7 @@ import {
   formatBytes,
   groupLabel,
   isGrabbable,
+  rejectedReasonLabel,
   resolutionLabel,
   scoreLabel,
   subsLabel,
@@ -101,7 +102,7 @@ export function ReleaseTable({ releases }: ReleaseTableProps): ReactElement {
           <div style={titleCellStyle}>
             <span style={muted}>{release.title}</span>
             {release.rejectedReason !== null && release.rejectedReason !== '' ? (
-              <span style={reasonStyle}>{release.rejectedReason}</span>
+              <span style={reasonStyle}>{rejectedReasonLabel(release.rejectedReason)}</span>
             ) : null}
           </div>
         );

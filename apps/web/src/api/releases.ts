@@ -65,6 +65,35 @@ export const verdictLabel = (verdict: ReleaseVerdict): string => {
   }
 };
 
+/**
+ * Why the scorer rejected or flagged a row, as the sentence the user needs (T9.8).
+ *
+ * The codes are machine tokens (`episode_pack`, `rejected_term:camrip`, …); printing them verbatim
+ * told the user nothing. PT-BR because it is user-facing, and an unknown code falls back to the raw
+ * string so a code added later is never hidden.
+ */
+export const rejectedReasonLabel = (reason: string): string => {
+  if (reason.startsWith('rejected_term:')) {
+    return `Contém termo descartado: ${reason.slice('rejected_term:'.length)}`;
+  }
+  if (reason.startsWith('missing_required:')) {
+    return `Falta ${reason.slice('missing_required:'.length)}`;
+  }
+
+  switch (reason) {
+    case 'episode_pack':
+      return 'Pacote completo, não é este episódio';
+    case 'episode_missing':
+      return 'Sem número de episódio';
+    case 'episode_mismatch':
+      return 'Episódio diferente';
+    case 'title_mismatch':
+      return 'Título não confere';
+    default:
+      return reason;
+  }
+};
+
 export const verdictTone = (verdict: ReleaseVerdict): 'success' | 'danger' | 'warning' => {
   switch (verdict) {
     case 'accepted':

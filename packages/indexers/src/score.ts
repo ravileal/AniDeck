@@ -33,14 +33,23 @@
  *
  * 1. a `rejected` title substring always wins (`verdict='rejected'`, `rejectedReason` set);
  * 2. a missing `required` substring rejects too (`missing_required:<term>`);
- * 3. a release that names other episodes and is not a pack/batch rejects with
+ * 3. a `isSeasonPack || isBatch` release rejects with `rejectedReason='episode_pack'` when
+ *    `context.episode` is set — a pack is never the single episode the user asked for (T9.8);
+ * 4. a release that names other episodes and is not a pack/batch rejects with
  *    `rejectedReason='episode_mismatch'` when `context.episode` is set;
- * 4. when `profile.aliases` is non-empty and no alias matches the title, the release cannot be this
+ * 5. when `profile.aliases` is non-empty and no alias matches the title, the release cannot be this
  *    series: `verdict='rejected'`, `rejectedReason='title_mismatch'`;
- * 5. with `preferPtbr` on, anything without a PT-BR verdict can only be `unsure`, and every
- *    non-PT-BR release carries the `no_ptbr_signal` reason so the UI can explain the ordering —
- *    it is sorted below, never hidden;
- * 6. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not.
+ * 6. a release with no episode number at all (movie, unnumbered dump) is `unsure` with
+ *    `rejectedReason='episode_missing'` when `context.episode` is set — unsure, not rejected: it
+ *    may still be the right file, it just needs a human (T9.8);
+ * 7. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not. With
+ *    `preferPtbr` on, anything without a PT-BR verdict can only be `unsure`, and every non-PT-BR
+ *    release carries the `no_ptbr_signal` reason so the UI can explain the ordering — it is sorted
+ *    below, never hidden.
+ *
+ * The verdict rules 3 and 6 push their own code as the first entry of `reasons`; they never change
+ * a weight, so every score stays the T9.6 one. Rules 3 and 4/6 are inert without `context.episode`,
+ * which keeps every series-level (or pre-T9.6) caller byte-identical.
  *
  * `reasons` starts with `subs:`, then the context signals (`episode:…` / `season:…`), then the rest.
  *
@@ -183,6 +192,8 @@ export function scoreRelease(
 
   // Context signals sit right after `subs:` so the reason list keeps one stable order.
   let episodeMismatch = false;
+  let episodePack = false;
+  let episodeMissing = false;
   if (context?.episode !== undefined) {
     const requestedEpisode = context.episode;
     const isPack = parsed.isSeasonPack || parsed.isBatch;
@@ -197,6 +208,8 @@ export function scoreRelease(
       reasons.push('episode:pack');
     }
     episodeMismatch = parsed.episodes.length > 0 && !includesEpisode && !isPack;
+    episodePack = isPack;
+    episodeMissing = parsed.episodes.length === 0 && !isPack;
   }
 
   if (context?.season !== undefined) {
@@ -297,6 +310,15 @@ export function scoreRelease(
     };
   }
 
+  if (episodePack) {
+    return {
+      score,
+      verdict: 'rejected',
+      rejectedReason: 'episode_pack',
+      reasons: ['episode_pack', ...reasons],
+    };
+  }
+
   if (episodeMismatch) {
     return {
       score,
@@ -312,6 +334,15 @@ export function scoreRelease(
       verdict: 'rejected',
       rejectedReason: 'title_mismatch',
       reasons: ['title_mismatch', ...reasons],
+    };
+  }
+
+  if (episodeMissing) {
+    return {
+      score,
+      verdict: 'unsure',
+      rejectedReason: 'episode_missing',
+      reasons: ['episode_missing', ...reasons],
     };
   }
 

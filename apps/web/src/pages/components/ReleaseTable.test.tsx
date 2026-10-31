@@ -103,12 +103,38 @@ describe('ReleaseTable', () => {
 
     const rejectedTitle = screen.getByText('Yagate Kimi ni Naru - 01 [CAMRip]');
     expect(rejectedTitle).toBeTruthy();
-    expect(screen.getByText('rejected_term:camrip')).toBeTruthy();
+    expect(screen.getByText('Contém termo descartado: camrip')).toBeTruthy();
     expect(screen.getByText('Rejeitado')).toBeTruthy();
     expect((rejectedTitle as HTMLElement).style.opacity).toBe('0.72');
 
     // Only the accepted row is grabbable; the rejected one stays visible but has no action.
     expect(screen.getAllByRole('button', { name: 'Baixar' })).toHaveLength(1);
+  });
+
+  it('renders the PT-BR sentence for a known rejected reason code', () => {
+    const pack = release({
+      id: 45,
+      title: 'Yagate Kimi ni Naru S01 Complete [1080p][PT-BR]',
+      verdict: 'rejected',
+      rejectedReason: 'episode_pack',
+    });
+
+    renderTable([pack]);
+
+    expect(screen.getByText('Pacote completo, não é este episódio')).toBeTruthy();
+  });
+
+  it('falls back to the raw code for an unknown rejected reason', () => {
+    const unknown = release({
+      id: 46,
+      title: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      verdict: 'unsure',
+      rejectedReason: 'some_future_code',
+    });
+
+    renderTable([unknown]);
+
+    expect(screen.getByText('some_future_code')).toBeTruthy();
   });
 
   it('posts {releaseId} and toasts a link to the queue', async () => {
