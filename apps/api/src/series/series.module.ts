@@ -3,7 +3,7 @@ import { DatabaseModule } from '../db/database.module.js';
 import { DownloadsModule } from '../downloads/downloads.module.js';
 import { MetadataController } from './metadata.controller.js';
 import { SeriesController } from './series.controller.js';
-import { aniListClientProvider } from './series.providers.js';
+import { aniListClientProvider, ANILIST_CLIENT } from './series.providers.js';
 import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
 
@@ -18,6 +18,6 @@ import { SeriesService } from './series.service.js';
   imports: [DatabaseModule, DownloadsModule],
   controllers: [SeriesController, MetadataController],
   providers: [SeriesService, SeriesScoringService, aniListClientProvider],
-  exports: [SeriesService],
+  exports: [SeriesService, ANILIST_CLIENT],
 })
 export class SeriesModule {}

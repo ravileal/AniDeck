@@ -160,6 +160,15 @@ interface TorrentFileDTO {
   bytesCompleted: number;
   wanted: boolean;            // Transmission fileStats[i].wanted
 }
+
+interface AiringScanResultDTO {
+  scanned: number;            // candidates attempted, never more than MAX_SCAN (25)
+  changed: number;            // series whose three airing columns were rewritten
+  unchanged: number;          // series AniList answered exactly what the columns already said
+  skipped: number;            // series left out by the selection rule
+  due: { seriesId: number; episode: number }[];      // aired, monitored, no file — a report only
+  failed: { seriesId: number; reason: string }[];    // metadata_missing | metadata_unavailable
+}
 ```
 
 ## Endpoints
@@ -171,6 +180,18 @@ separate fields, and translations/non-Latin titles are omitted; the database kee
 episode AniList reports as not yet aired; all three are `null` until the series is added after T10.1
 and refreshed by the scan. They are derived facts: no request body accepts them and `PATCH` cannot
 change them.
+
+`POST /api/v1/airing/scan` (T10.2) is the only writer of those three columns after the add. It reads
+`list()` once and keeps a series as a **candidate** only while `airingStatus === 'RELEASING'` **and**
+(`nextEpisodeAt` is `null` or already in the past) — an unknown state is worth one question, a
+finished show is never asked again. Candidates are ordered by `nextEpisodeAt` ascending with `null`
+first, then by `id`, and capped at 25 (`MAX_SCAN`); everything else is counted in `skipped` and costs
+no AniList request. The refresh is sequential (one pacer, one SQLite file): `getById` → `deriveAiring`
+→ write only when one of the three columns differs, so a second run inside AniList's 30 min cache
+answers `changed: 0`. One unreachable entry lands in `failed` (`metadata_missing` for a `null` answer,
+`metadata_unavailable` for a throw) and never aborts the sweep or the HTTP status: the answer is 200
+even when every candidate failed. `due` is the report the run exists for — monitored series, episode
+without a file, already aired — and it never grabs, never publishes an event and never queues.
 
 `EpisodeDTO` lists are complete by construction (T9.10) and cover exactly one season (T9.15):
 `GET /api/v1/series/:id` and `GET /api/v1/series/:id/episodes` return the union of the persisted
@@ -218,6 +239,8 @@ carries the 1-based position of this episode inside the sorted `episodes` array.
 | POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `failed` + `lastError='cancelled_by_user'`; 409 from terminal states |
 | GET | `/api/v1/queue/:id/files` | – | 200 `TorrentFileDTO[]` | live read of Transmission, index ascending; 404 `{error:'not_found'}` unknown queue id; 409 `{error:'info_hash_missing'}` row has no infohash; 409 `{error:'torrent_not_live'}` the client does not have the torrent; 502 `{error:'transmission_unavailable'}` |
 | POST | `/api/v1/queue/:id/files` | `{wanted:number[]}` | 202 `{downloadId:string, files:number[]}` | indices validated against the live file list (ascending, de-duplicated); publishes `download.files-selected` with key `<downloadId>:files:<sorted.join('-')>`; never calls Transmission itself; 400 `wanted must be a non-empty array of file indices`; 404/409 as above; 502 `{error:'hub_unavailable'}` when the publish returns no event id |
+| POST | `/api/v1/airing/scan` | – | 200 `AiringScanResultDTO` | one sweep: selection (`RELEASING`, next episode null or due, capped at 25), sequential AniList refresh, `due` as a report only; 200 even when every candidate failed (`failed` carries the reasons); no query string, no body, never grabs or publishes |
+| POST | `/api/v1/events/airing.scan` | hub payload `{"reason":"schedule"}` (ignored) | 200 `AiringScanResultDTO` | the hub activity `airing-scan` (every 30 min) delivers here; same HMAC contract as `download.completed`; 200 even when individual series failed, because the hub retries any non-2xx forever |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
 | GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent |
 

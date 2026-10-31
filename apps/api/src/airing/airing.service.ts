@@ -1,0 +1,144 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
+import type { Series } from '../db/types.js';
+import type { AnimeMetadata } from '../metadata/index.js';
+import { deriveAiring, isAired } from '../series/series.airing.js';
+import type { AiringState } from '../series/series.airing.js';
+import { ANILIST_CLIENT } from '../series/series.providers.js';
+import type { AniListPort } from '../series/series.providers.js';
+import type { AiringScanDueDto, AiringScanFailureDto, AiringScanResultDto } from './airing.dto.js';
+
+/**
+ * One sweep over the tracked series that are still airing (task T10.2).
+ *
+ * The tracker freezes the airing state AniList answered on the day a series was added, so without
+ * this run a show that aired two episodes overnight keeps advertising the same "next episode"
+ * forever. The scan is the only writer of `airing_status` / `next_episode_number` /
+ * `next_episode_at` after the add, and it owns no clock of its own: `run(now)` is driven by the hub
+ * activity (`airing.scan`, every 30 min) or by the route, whichever fires.
+ *
+ * It refreshes and reports, and never grabs: `due` tells the caller which episodes it owes, the
+ * decision to download stays with the user.
+ */
+
+/** Hard cap per run: one AniList pacer and one SQLite file are shared by the whole process. */
+export const MAX_SCAN = 25;
+
+/** AniList status that can still produce a future episode; every other value is skipped. */
+const RELEASING = 'RELEASING';
+
+/** A series worth asking AniList about: still airing, and either due or with unknown state. */
+const isCandidate = (series: Series, now: Date): boolean => {
+  if (series.airingStatus !== RELEASING) return false;
+  if (series.nextEpisodeAt === null) return true;
+  return new Date(series.nextEpisodeAt).getTime() <= now.getTime();
+};
+
+/**
+ * Cheapest first: unknown state before any known date, then the earliest due episode, then `id` so
+ * two runs over an unchanged database pick the same series.
+ */
+const compareCandidates = (a: Series, b: Series): number => {
+  if (a.nextEpisodeAt === null && b.nextEpisodeAt !== null) return -1;
+  if (a.nextEpisodeAt !== null && b.nextEpisodeAt === null) return 1;
+  if (a.nextEpisodeAt !== null && b.nextEpisodeAt !== null) {
+    const delta = new Date(a.nextEpisodeAt).getTime() - new Date(b.nextEpisodeAt).getTime();
+    if (delta !== 0) return delta;
+  }
+  return a.id - b.id;
+};
+
+/** A candidate that answered metadata, with the airing state derived from that payload. */
+interface RefreshedSeries {
+  series: Series;
+  airing: AiringState;
+}
+
+@Injectable()
+export class AiringScanService {
+  constructor(
+    @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
+    @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
+    @Inject(ANILIST_CLIENT) private readonly aniList: AniListPort,
+  ) {}
+
+  async run(now: Date = new Date()): Promise<AiringScanResultDto> {
+    const all = await this.seriesRepo.list();
+    const candidates = all
+      .filter((series) => isCandidate(series, now))
+      .sort(compareCandidates)
+      .slice(0, MAX_SCAN);
+
+    const failed: AiringScanFailureDto[] = [];
+    const refreshed: RefreshedSeries[] = [];
+    let changed = 0;
+    let unchanged = 0;
+
+    // Sequential on purpose: one AniList pacer and a single SQLite file are behind these calls, and
+    // one bad series must never abort the sweep.
+    for (const series of candidates) {
+      let media: AnimeMetadata | null;
+      try {
+        media = await this.aniList.getById(series.anilistId);
+      } catch {
+        failed.push({ seriesId: series.id, reason: 'metadata_unavailable' });
+        continue;
+      }
+      if (media === null) {
+        failed.push({ seriesId: series.id, reason: 'metadata_missing' });
+        continue;
+      }
+
+      const airing = deriveAiring(media, now);
+      refreshed.push({ series, airing });
+
+      const unchangedColumns =
+        airing.airingStatus === series.airingStatus &&
+        airing.nextEpisodeNumber === series.nextEpisodeNumber &&
+        airing.nextEpisodeAt === series.nextEpisodeAt;
+
+      if (unchangedColumns) {
+        // No write: the three columns still describe what AniList answered.
+        unchanged += 1;
+        continue;
+      }
+
+      // A `null` answer means the series was deleted mid-run; it still counts as a rewrite attempt.
+      await this.seriesRepo.updateAiring(series.id, airing);
+      changed += 1;
+    }
+
+    const due = await this.collectDue(refreshed, now);
+
+    return {
+      scanned: candidates.length,
+      changed,
+      unchanged,
+      skipped: all.length - candidates.length,
+      due,
+      failed,
+    };
+  }
+
+  /**
+   * Episodes the tracker owes: monitored candidate, aired, no file. A candidate whose metadata could
+   * not be read has no freshly derived state to judge against and is left out (it is in `failed`).
+   * Ordered by series id then episode number, so the answer is stable run to run.
+   */
+  private async collectDue(refreshed: RefreshedSeries[], now: Date): Promise<AiringScanDueDto[]> {
+    const due: AiringScanDueDto[] = [];
+
+    for (const { series, airing } of refreshed) {
+      if (!series.monitored) continue;
+      const episodes = await this.episodeRepo.listBySeries(series.id);
+      for (const episode of episodes) {
+        if (episode.hasFile) continue;
+        if (!isAired(episode.number, episode.airDate, airing, now)) continue;
+        due.push({ seriesId: series.id, episode: episode.number });
+      }
+    }
+
+    return due.sort((a, b) => a.seriesId - b.seriesId || a.episode - b.episode);
+  }
+}
