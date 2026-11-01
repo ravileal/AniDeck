@@ -414,6 +414,15 @@ describe('validateScoreProfile — value sets as named sets (T12.1)', () => {
     ]);
   });
 
+  it('reports a seeder band whose maximum is below its minimum', () => {
+    expect(
+      errorsOf({ values: { seederTiers: [{ minSeeders: 50, maxSeeders: 10, weight: 1 }] } }),
+    ).toEqual(['values:seederTiers:50:max_below_min']);
+    expect(
+      errorsOf({ values: { seederTiers: [{ minSeeders: 10, maxSeeders: 49.5, weight: 1 }] } }),
+    ).toEqual(['values:seederTiers:10:max_expected_integer']);
+  });
+
   it('reports a set that does not end with an unknown fallback', () => {
     const sets = [
       {

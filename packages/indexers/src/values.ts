@@ -54,9 +54,17 @@ export interface AttributeSet {
   values: AttributeRule[];
 }
 
+/**
+ * The other rules read **torrent metadata**, not the title: one numeric band over the seeder count
+ * the indexer reported. A band is `minSeeders … maxSeeders` (both inclusive) and the first band that
+ * contains the count wins, exactly like `firstMatchingRule` does for titles — so the ordered list is
+ * behaviour here too. `maxSeeders` absent means "and above" (the shipped `50+` band).
+ */
 export interface SeederTierRule {
-  /** A release with at least this many seeders earns `weight`. */
+  /** Lowest seeder count the band contains. */
   minSeeders: number;
+  /** Highest seeder count the band contains; absent means open-ended. */
+  maxSeeders?: number;
   weight: number;
 }
 
@@ -270,6 +278,34 @@ export function seederWeightKey(minSeeders: number): string {
   return `seeders${minSeeders}`;
 }
 
+/**
+ * `true` when the band contains the count. Both bounds are inclusive and an absent `maxSeeders`
+ * means "and above", so a stored tier written before bands existed (`{minSeeders: 10}`) keeps
+ * meaning "10 or more" and no profile needs a migration.
+ */
+export function seederTierMatches(tier: SeederTierRule, seeders: number): boolean {
+  if (seeders < tier.minSeeders) return false;
+  return tier.maxSeeders === undefined || seeders <= tier.maxSeeders;
+}
+
+/** The first band that contains the count (the list order is the rule), or `null`. */
+export function firstMatchingSeederTier(
+  tiers: readonly SeederTierRule[],
+  seeders: number,
+): SeederTierRule | null {
+  for (const tier of tiers) {
+    if (seederTierMatches(tier, seeders)) return tier;
+  }
+  return null;
+}
+
+/** The band as the screen says it: `50+` for an open band, `10–49` for a closed one. */
+export function seederTierLabel(tier: SeederTierRule): string {
+  return tier.maxSeeders === undefined
+    ? `${tier.minSeeders}+`
+    : `${tier.minSeeders}–${tier.maxSeeders}`;
+}
+
 /** Every value key in set order, followed by the seeder tiers and the fixed signals. */
 export function scoringWeightKeys(values: ScoringValueSets): string[] {
   const keys: string[] = [];
@@ -392,6 +428,17 @@ const DEFAULT_SOURCE_VALUES: AttributeRule[] = [
   },
 ];
 
+/**
+ * The shipped seeder bands, in match order: `50+`, `10–49`, `1–9`. A release with no seeder count
+ * (`0`) matches nothing and earns nothing — same numbers as the pre-band `>= min` list, now stated
+ * as the ranges the screen edits.
+ */
+export const DEFAULT_SEEDER_TIERS: SeederTierRule[] = [
+  { minSeeders: 50, weight: 22 },
+  { minSeeders: 10, maxSeeders: 49, weight: 12 },
+  { minSeeders: 1, maxSeeders: 9, weight: 4 },
+];
+
 export const DEFAULT_VALUE_SETS: ScoringValueSets = createScoringValueSets(
   [
     { id: 'subs', label: 'Legendas', keyPrefix: 'subs', values: DEFAULT_SUBS_VALUES },
@@ -404,11 +451,7 @@ export const DEFAULT_VALUE_SETS: ScoringValueSets = createScoringValueSets(
     { id: 'codec', label: 'Codec', keyPrefix: 'codec', values: DEFAULT_CODEC_VALUES },
     { id: 'source', label: 'Fonte', keyPrefix: 'source', values: DEFAULT_SOURCE_VALUES },
   ],
-  [
-    { minSeeders: 50, weight: 22 },
-    { minSeeders: 10, weight: 12 },
-    { minSeeders: 1, weight: 4 },
-  ],
+  DEFAULT_SEEDER_TIERS,
 );
 
 /** The Nyaa category ids a search may use by default (`1_3` English, `1_2` non-English). */

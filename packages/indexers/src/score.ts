@@ -87,6 +87,7 @@ import {
   DEFAULT_VALUE_SETS,
   attributeSetById,
   attributeWeightKey,
+  firstMatchingSeederTier,
   seederWeightKey,
   type AttributeSet,
   type ScoringValueSets,
@@ -141,17 +142,15 @@ function attributeMap(parsed: ParsedRelease): Readonly<Record<string, string | n
   return legacy;
 }
 
-/** First seeder tier the release reaches, in the set's order. */
+/** Points of the first seeder band that contains the count (bands read torrent metadata). */
 function seederWeight(
   seeders: number | null,
   values: ScoringValueSets,
   weights: ScoringWeights,
 ): number {
   if (seeders === null) return 0;
-  for (const tier of values.seederTiers) {
-    if (seeders >= tier.minSeeders) return weightAt(weights, seederWeightKey(tier.minSeeders));
-  }
-  return 0;
+  const tier = firstMatchingSeederTier(values.seederTiers, seeders);
+  return tier === null ? 0 : weightAt(weights, seederWeightKey(tier.minSeeders));
 }
 
 /** Which way the feed's category label says the release is translated. */

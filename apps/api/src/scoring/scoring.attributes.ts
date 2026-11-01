@@ -4,8 +4,10 @@ import {
   DEFAULT_VALUE_SETS,
   ScoreProfileValidationError,
   attributeWeightKey,
+  firstMatchingSeederTier,
   isLegacyValueSetName,
   mergeScoreProfile,
+  seederTierLabel,
   seederWeightKey,
   validateScoreProfile,
 } from '@ravileal/anime-tracker-indexers';
@@ -14,6 +16,7 @@ import type {
   LegacyValueSetName,
   ScoringValueSets,
   ScoringWeights,
+  SeederTierRule,
   SeriesScoreProfile,
 } from '@ravileal/anime-tracker-indexers';
 import type { Release } from '../db/types.js';
@@ -313,13 +316,9 @@ const categoryLanguage = (category: string | null): string => {
   return 'none';
 };
 
-/** First configured seeder tier the release reaches, else `'0'`. */
-const seederBucket = (seeders: number, tiers: readonly { minSeeders: number }[]): string => {
-  for (const tier of tiers) {
-    if (seeders >= tier.minSeeders) return String(tier.minSeeders);
-  }
-  return '0';
-};
+/** First configured seeder band that contains the count, else `'0'`. */
+const seederBucket = (seeders: number, tiers: readonly SeederTierRule[]): string =>
+  String(firstMatchingSeederTier(tiers, seeders)?.minSeeders ?? 0);
 
 /**
  * Count what the stored releases actually carry, one group per criterion (T12.2).
@@ -379,7 +378,7 @@ export const buildAttributes = (
       const weightKey = seederWeightKey(tier.minSeeders);
       return {
         value: String(tier.minSeeders),
-        label: `${tier.minSeeders}+`,
+        label: seederTierLabel(tier),
         count: seeders.get(String(tier.minSeeders)) ?? 0,
         weight: weightAt(profile.weights, weightKey),
         key: weightKey,

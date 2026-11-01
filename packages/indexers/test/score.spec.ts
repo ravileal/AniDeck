@@ -818,6 +818,22 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
     expect(below.reasons.some((reason) => reason.startsWith('seeders:'))).toBe(false);
   });
 
+  it('prices a closed band only inside its range', () => {
+    const title = '[Group] Show - 01 [1080p][PT-BR]';
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: {
+        seederTiers: [
+          { minSeeders: 40, maxSeeders: 99, weight: 9 },
+          { minSeeders: 2, weight: 1 },
+        ],
+      },
+    });
+
+    expect(scoreRaw(title, { seeders: 80 }, profile).score).toBe(30 + 10 + 9);
+    expect(scoreRaw(title, { seeders: 120 }, profile).score).toBe(30 + 10 + 1);
+    expect(scoreRaw(title, { seeders: 0 }, profile).score).toBe(30 + 10);
+  });
+
   it('uses the first value of the subs set as the PT-BR class for no_ptbr_signal', () => {
     const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
       values: {

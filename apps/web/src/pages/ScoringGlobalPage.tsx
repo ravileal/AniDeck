@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import {
   Alert,
+  Badge,
   Button,
   DataTable,
   EmptyState,
@@ -34,6 +35,7 @@ import {
   resetGlobalScoring,
   saveGlobalScoring,
   scoringErrorLabel,
+  seederTierLabel,
   seederWeightKey,
   valueSetsOf,
 } from '../api/scoring';
@@ -95,6 +97,48 @@ const VERDICT_LABELS: Record<ReleaseVerdict, string> = {
 const SECTION_SUBTITLE =
   'A ordem é a regra: o primeiro valor que casar com o título bruto vale os pontos do seu peso. ' +
   'Bloqueia rejeita o lançamento inteiro, qualquer que seja a pontuação.';
+
+/** The seeders card reads the other source, so it explains its own evaluator. */
+const SEEDER_SUBTITLE =
+  'A ordem é a regra: a primeira faixa que contiver a contagem de seeders vale os pontos do seu peso. ' +
+  'Máximo 0 deixa a faixa aberta (50 ou mais).';
+
+/**
+ * Where a rule reads its data from — the one thing that decides which editor it gets. A `title`
+ * criterion matches **patterns** against the raw release title; the `seeders` bands compare the
+ * **numbers** the torrent carries. The screen names the source on every card and asks for it when a
+ * rule is added, so the editor always matches the data behind it.
+ */
+type RuleSource = 'title' | 'seeders';
+
+const SOURCE_LABELS: Record<RuleSource, string> = {
+  title: 'Título do torrent',
+  seeders: 'Seeders do torrent',
+};
+
+const SOURCE_HINTS: Record<RuleSource, string> = {
+  title:
+    'Lido do nome publicado no indexador: o avaliador é um padrão (texto, curinga ou /regex/).',
+  seeders: 'Lido dos metadados do torrent: o avaliador é uma faixa numérica, com mínimo e máximo.',
+};
+
+/** Column widths shared by a card's rows, so every card reads the same way. */
+const VALUE_COLUMNS = {
+  id: '0 0 104px',
+  label: '1 1 140px',
+  weight: '0 0 92px',
+} as const;
+
+const SEEDER_COLUMNS = { band: '1 1 260px', weight: '0 0 92px' } as const;
+
+/** One hint block above a card's rows naming the columns they fill, in reading order. */
+const RowLegend = ({ lines }: { lines: readonly string[] }): ReactElement => (
+  <div className="ui-form-hint" style={{ padding: '0 20px 6px' }}>
+    {lines.map((line) => (
+      <div key={line}>{line}</div>
+    ))}
+  </div>
+);
 
 /** The reserved subtitle fallback; the only criterion with a mandatory last value (T12.1). */
 const SUBS_SET_ID = 'subs';
@@ -257,44 +301,40 @@ const ValueRow = ({
     <ListRow
       borderBottom
       style={{
-        display: 'grid',
-        gridTemplateColumns: '110px minmax(120px, 1fr) minmax(180px, 1.4fr) 92px auto auto',
+        flexWrap: 'wrap',
         alignItems: 'center',
         gap: 12,
       }}
     >
-      <TextInput
-        aria-label={`Identificador do valor ${index + 1} de ${title}`}
-        placeholder="id"
-        value={rule.id}
-        readOnly={reserved}
-        onChange={(event) => onIdChange(event.target.value)}
-        onBlur={(event) => onIdChange(slugify(event.target.value))}
-      />
-      <TextInput
-        ref={labelInput}
-        aria-label={`Rótulo do valor ${index + 1} de ${title}`}
-        placeholder="Rótulo"
-        value={rule.label ?? ''}
-        onChange={(event) => onLabelChange(event.target.value)}
-      />
-      <TagInput
-        value={rule.patterns}
-        onChange={onPatternsChange}
-        inputAriaLabel={`Padrões do valor ${index + 1} de ${title}`}
-        addLabel={`Adicionar padrão a ${displayName}`}
-        removeLabel={(pattern) => `Remover padrão ${pattern}`}
-        emptyLabel="Nenhum padrão (valor de reserva)"
-        placeholder="Padrão do título"
-      />
-      <NumberStepper
-        ariaLabel={`Peso de ${displayName} em ${title}`}
-        min={-100}
-        max={100}
-        step={1}
-        value={weight}
-        onChange={onWeightChange}
-      />
+      <div style={{ flex: VALUE_COLUMNS.id, minWidth: 0 }}>
+        <TextInput
+          aria-label={`Identificador do valor ${index + 1} de ${title}`}
+          placeholder="id"
+          value={rule.id}
+          readOnly={reserved}
+          onChange={(event) => onIdChange(event.target.value)}
+          onBlur={(event) => onIdChange(slugify(event.target.value))}
+        />
+      </div>
+      <div style={{ flex: VALUE_COLUMNS.label, minWidth: 0 }}>
+        <TextInput
+          ref={labelInput}
+          aria-label={`Rótulo do valor ${index + 1} de ${title}`}
+          placeholder="Rótulo"
+          value={rule.label ?? ''}
+          onChange={(event) => onLabelChange(event.target.value)}
+        />
+      </div>
+      <div style={{ flex: VALUE_COLUMNS.weight }}>
+        <NumberStepper
+          ariaLabel={`Peso de ${displayName} em ${title}`}
+          min={-100}
+          max={100}
+          step={1}
+          value={weight}
+          onChange={onWeightChange}
+        />
+      </div>
       <Switch
         size="sm"
         ariaLabel={`Bloquear lançamentos com ${displayName} em ${title}`}
@@ -312,6 +352,18 @@ const ValueRow = ({
       ) : (
         <span aria-hidden="true" />
       )}
+      {/* The pattern list gets its own line: a `/regex/` chip is the widest content of the row. */}
+      <div style={{ flex: '1 1 100%', minWidth: 0 }}>
+        <TagInput
+          value={rule.patterns}
+          onChange={onPatternsChange}
+          inputAriaLabel={`Padrões do valor ${index + 1} de ${title}`}
+          addLabel={`Adicionar padrão a ${displayName}`}
+          removeLabel={(pattern) => `Remover padrão ${pattern}`}
+          emptyLabel="Nenhum padrão (valor de reserva)"
+          placeholder="Padrão do título"
+        />
+      </div>
     </ListRow>
   );
 };
@@ -319,52 +371,86 @@ const ValueRow = ({
 interface SeederRowProps {
   index: number;
   minSeeders: number;
+  maxSeeders: number | undefined;
   weight: number;
   onMinSeedersChange: (minSeeders: number) => void;
+  onMaxSeedersChange: (maxSeeders: number) => void;
   onWeightChange: (weight: number) => void;
   onRemove: () => void;
 }
 
-/** One seeder tier: the threshold and the points a release reaching it earns. */
+/**
+ * One seeder band: the numeric range the torrent's metadata must fall in and the points it earns.
+ * This is the `seeders` source's editor — no pattern field, because nothing about a seeder count is
+ * written in the title.
+ */
 const SeederRow = ({
   index,
   minSeeders,
+  maxSeeders,
   weight,
   onMinSeedersChange,
+  onMaxSeedersChange,
   onWeightChange,
   onRemove,
 }: SeederRowProps): ReactElement => (
   <ListRow
     borderBottom
     style={{
-      display: 'grid',
-      gridTemplateColumns: 'minmax(160px, 1fr) 92px auto',
-      alignItems: 'center',
+      flexWrap: 'wrap',
+      alignItems: 'flex-end',
       gap: 12,
     }}
   >
-    <NumberField
-      label="Seeders mínimos"
-      ariaLabel={`Seeders mínimos do nível ${index + 1}`}
-      min={1}
-      max={100000}
-      step={1}
-      value={minSeeders}
-      onChange={onMinSeedersChange}
-    />
-    <NumberStepper
-      ariaLabel={`Peso do nível ${minSeeders} seeders`}
-      min={-100}
-      max={100}
-      step={1}
-      value={weight}
-      onChange={onWeightChange}
-    />
+    <div
+      style={{
+        flex: SEEDER_COLUMNS.band,
+        minWidth: 0,
+        display: 'flex',
+        gap: 8,
+        alignItems: 'flex-end',
+        flexWrap: 'wrap',
+      }}
+    >
+      <div style={{ flex: '1 1 120px', minWidth: 0 }}>
+        <NumberField
+          label="Mínimo"
+          ariaLabel={`Seeders mínimos da faixa ${index + 1}`}
+          min={1}
+          max={100000}
+          step={1}
+          value={minSeeders}
+          onChange={onMinSeedersChange}
+        />
+      </div>
+      <div style={{ flex: '1 1 140px', minWidth: 0 }}>
+        <NumberField
+          label="Máximo"
+          ariaLabel={`Seeders máximos da faixa ${index + 1}`}
+          min={0}
+          max={100000}
+          step={1}
+          value={maxSeeders ?? 0}
+          onChange={onMaxSeedersChange}
+        />
+      </div>
+      <Badge tone="neutral">{seederTierLabel({ minSeeders, maxSeeders, weight })}</Badge>
+    </div>
+    <div style={{ flex: SEEDER_COLUMNS.weight }}>
+      <NumberStepper
+        ariaLabel={`Peso da faixa ${seederTierLabel({ minSeeders, maxSeeders, weight })}`}
+        min={-100}
+        max={100}
+        step={1}
+        value={weight}
+        onChange={onWeightChange}
+      />
+    </div>
     <RowActions
       onEdit={() => undefined}
       onDelete={onRemove}
-      editLabel={`Editar nível ${minSeeders} de seeders`}
-      deleteLabel={`Remover nível ${minSeeders} de seeders`}
+      editLabel={`Editar faixa ${seederTierLabel({ minSeeders, maxSeeders, weight })}`}
+      deleteLabel={`Remover faixa ${seederTierLabel({ minSeeders, maxSeeders, weight })}`}
       cancelLabel="Cancelar"
     />
   </ListRow>
@@ -382,9 +468,13 @@ export function ScoringGlobalPage(): ReactElement {
   const [success, setSuccess] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('values');
   const [addingSet, setAddingSet] = useState(false);
+  /** The source the form is creating: it decides the fields and the button, not a later step. */
+  const [newSource, setNewSource] = useState<RuleSource>('title');
   const [newSetLabel, setNewSetLabel] = useState('');
   const [newSetId, setNewSetId] = useState('');
   const [newSetIdTouched, setNewSetIdTouched] = useState(false);
+  const [newTierMin, setNewTierMin] = useState(1);
+  const [newTierMax, setNewTierMax] = useState(0);
 
   const [series, setSeries] = useState<SeriesDTO[]>([]);
   const [seriesError, setSeriesError] = useState<string | null>(null);
@@ -696,9 +786,12 @@ export function ScoringGlobalPage(): ReactElement {
 
   const resetNewSetForm = useCallback((): void => {
     setAddingSet(false);
+    setNewSource('title');
     setNewSetLabel('');
     setNewSetId('');
     setNewSetIdTouched(false);
+    setNewTierMin(1);
+    setNewTierMax(0);
   }, []);
 
   const confirmAddSet = useCallback((): void => {
@@ -718,6 +811,29 @@ export function ScoringGlobalPage(): ReactElement {
     });
     resetNewSetForm();
   }, [newSetId, newSetLabel, resetNewSetForm]);
+
+  /** The seeders source's "add": a new band appended to the same ordered list the scorer reads. */
+  const confirmAddTier = useCallback((): void => {
+    setProfile((current) => {
+      if (current === null) return current;
+      const sets = valueSetsOf(current);
+      return {
+        ...current,
+        values: {
+          ...sets,
+          seederTiers: [
+            ...sets.seederTiers,
+            {
+              minSeeders: newTierMin,
+              ...(newTierMax >= newTierMin ? { maxSeeders: newTierMax } : {}),
+              weight: 0,
+            },
+          ],
+        },
+      };
+    });
+    resetNewSetForm();
+  }, [newTierMax, newTierMin, resetNewSetForm]);
 
   const handleSeederWeight = useCallback(
     (index: number, weight: number): void => {
@@ -762,7 +878,7 @@ export function ScoringGlobalPage(): ReactElement {
             ? tier.weight
             : (current.weights[seederWeightKey(tier.minSeeders)] ?? tier.weight);
         const tiers = sets.seederTiers.map((entry, position) =>
-          position === index ? { minSeeders, weight } : entry,
+          position === index ? { ...entry, minSeeders, weight } : entry,
         );
         return { ...current, values: { ...sets, seederTiers: tiers } };
       });
@@ -770,6 +886,23 @@ export function ScoringGlobalPage(): ReactElement {
     [savedProfile],
   );
 
+  /** `0` clears the ceiling: the band becomes open-ended (`50+`), exactly like a stored row. */
+  const handleSeederMax = useCallback((index: number, maxSeeders: number): void => {
+    setProfile((current) => {
+      if (current === null) return current;
+      const sets = valueSetsOf(current);
+      const tier = sets.seederTiers[index];
+      if (tier === undefined) return current;
+      const tiers = sets.seederTiers.map((entry, position) => {
+        if (position !== index) return entry;
+        const { maxSeeders: _previous, ...rest } = entry;
+        return maxSeeders > 0 ? { ...rest, maxSeeders } : rest;
+      });
+      return { ...current, values: { ...sets, seederTiers: tiers } };
+    });
+  }, []);
+
+  /** The seeders card's own "add": append a band with the first free minimum, open-ended. */
   const addSeederTier = useCallback((): void => {
     setProfile((current) => {
       if (current === null) return current;
@@ -975,83 +1108,160 @@ export function ScoringGlobalPage(): ReactElement {
               }}
             >
               <span className="ui-card-subtitle">
-                Cada critério é uma lista ordenada de valores; o primeiro casamento vale os pontos.
+                Cada regra declara de onde lê o dado: o título do torrent vira padrão de texto, os
+                metadados viram faixa numérica. O primeiro item que casar vale os pontos.
               </span>
               {addingSet ? null : (
                 <Button variant="secondary" size="sm" onClick={() => setAddingSet(true)}>
-                  Adicionar critério
+                  Adicionar regra
                 </Button>
               )}
             </div>
 
             {addingSet ? (
               <Section
-                title="Novo critério"
-                subtitle="O rótulo aparece nas duas telas; o identificador é o prefixo das chaves de peso."
+                title="Nova regra"
+                subtitle="A fonte decide o avaliador: título é padrão de texto, seeders é faixa numérica."
               >
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'minmax(180px, 1fr) minmax(180px, 1fr) auto',
-                    gap: 12,
-                    alignItems: 'end',
-                  }}
-                >
-                  <FormField label="Rótulo do critério" hint="Como o critério aparece na tela.">
-                    <TextInput
-                      value={newSetLabel}
-                      placeholder="Áudio"
-                      onChange={(event) => handleNewSetLabel(event.target.value)}
+                <div style={{ display: 'grid', gap: 12 }}>
+                  <FormField label="Fonte da regra" hint={SOURCE_HINTS[newSource]}>
+                    <Select
+                      ariaLabel="Fonte da regra"
+                      value={newSource}
+                      options={[
+                        { value: 'title', label: SOURCE_LABELS.title },
+                        { value: 'seeders', label: SOURCE_LABELS.seeders },
+                      ]}
+                      onChange={(value) => setNewSource(value as RuleSource)}
                     />
                   </FormField>
-                  <FormField
-                    label="Identificador do critério"
-                    hint="Opcional; preenchido a partir do rótulo."
-                    error={
-                      newSetIdTaken ? 'Já existe um critério com esse identificador.' : undefined
-                    }
-                  >
-                    <TextInput
-                      value={newSetId}
-                      placeholder="audio"
-                      invalid={newSetIdTaken}
-                      onChange={(event) => handleNewSetId(event.target.value)}
-                      onBlur={(event) => setNewSetId(slugify(event.target.value))}
-                    />
-                  </FormField>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Button
-                      size="sm"
-                      onClick={confirmAddSet}
-                      disabled={
-                        slugify(newSetId) === '' || newSetLabel.trim() === '' || newSetIdTaken
-                      }
+
+                  {newSource === 'seeders' ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        alignItems: 'flex-end',
+                      }}
                     >
-                      Criar critério
-                    </Button>
-                    <Button variant="secondary" size="sm" onClick={resetNewSetForm}>
-                      Cancelar
-                    </Button>
-                  </div>
+                      <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+                        <NumberField
+                          label="Seeders mínimos"
+                          ariaLabel="Seeders mínimos da nova faixa"
+                          min={1}
+                          max={100000}
+                          step={1}
+                          value={newTierMin}
+                          onChange={setNewTierMin}
+                        />
+                      </div>
+                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                        <NumberField
+                          label="Seeders máximos (0 = sem limite)"
+                          ariaLabel="Seeders máximos da nova faixa"
+                          min={0}
+                          max={100000}
+                          step={1}
+                          value={newTierMax}
+                          onChange={setNewTierMax}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Button
+                          size="sm"
+                          onClick={confirmAddTier}
+                          disabled={newTierMax > 0 && newTierMax < newTierMin}
+                        >
+                          Criar faixa
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={resetNewSetForm}>
+                          Cancelar
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        alignItems: 'flex-end',
+                      }}
+                    >
+                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                        <FormField
+                          label="Rótulo do critério"
+                          hint="Como o critério aparece na tela."
+                        >
+                          <TextInput
+                            value={newSetLabel}
+                            placeholder="Áudio"
+                            onChange={(event) => handleNewSetLabel(event.target.value)}
+                          />
+                        </FormField>
+                      </div>
+                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                        <FormField
+                          label="Identificador do critério"
+                          hint="Opcional; preenchido a partir do rótulo."
+                          error={
+                            newSetIdTaken
+                              ? 'Já existe um critério com esse identificador.'
+                              : undefined
+                          }
+                        >
+                          <TextInput
+                            value={newSetId}
+                            placeholder="audio"
+                            invalid={newSetIdTaken}
+                            onChange={(event) => handleNewSetId(event.target.value)}
+                            onBlur={(event) => setNewSetId(slugify(event.target.value))}
+                          />
+                        </FormField>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Button
+                          size="sm"
+                          onClick={confirmAddSet}
+                          disabled={
+                            slugify(newSetId) === '' || newSetLabel.trim() === '' || newSetIdTaken
+                          }
+                        >
+                          Criar critério
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={resetNewSetForm}>
+                          Cancelar
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </Section>
             ) : null}
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-                gap: 12,
-                alignItems: 'start',
-              }}
-            >
+            <div style={{ display: 'grid', gap: 12 }}>
               {profile.values.sets.map((set) => (
                 <Section
                   key={set.id}
                   title={set.label}
-                  subtitle={subtitleOf(set)}
+                  subtitle={
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <Badge tone="info">{SOURCE_LABELS.title}</Badge>
+                      <span>{subtitleOf(set)}</span>
+                    </span>
+                  }
                   actions={
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                    >
                       <Button variant="secondary" size="sm" onClick={() => addRule(set.id)}>
                         Adicionar valor
                       </Button>
@@ -1063,6 +1273,7 @@ export function ScoringGlobalPage(): ReactElement {
                     </div>
                   }
                 >
+                  <RowLegend lines={['Id · Rótulo · Peso · Bloqueia', 'Padrões do título']} />
                   <ListCard>
                     {set.values.map((rule, index) => (
                       <ValueRow
@@ -1093,13 +1304,26 @@ export function ScoringGlobalPage(): ReactElement {
 
               <Section
                 title="Seeders"
-                subtitle="Quantos seeders o torrent tinha no momento da busca; o primeiro nível alcançado vale os pontos."
+                subtitle={
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <Badge tone="accent">{SOURCE_LABELS.seeders}</Badge>
+                    <span>{SEEDER_SUBTITLE}</span>
+                  </span>
+                }
                 actions={
                   <Button variant="secondary" size="sm" onClick={addSeederTier}>
-                    Adicionar valor
+                    Adicionar faixa
                   </Button>
                 }
               >
+                <RowLegend lines={['Mínimo · Máximo · Peso']} />
                 <ListCard>
                   {profile.values.seederTiers.map((tier, index) => {
                     const savedTier =
@@ -1117,8 +1341,10 @@ export function ScoringGlobalPage(): ReactElement {
                         key={`seeder:${index}`}
                         index={index}
                         minSeeders={tier.minSeeders}
+                        maxSeeders={tier.maxSeeders}
                         weight={weight}
                         onMinSeedersChange={(minSeeders) => handleSeederMin(index, minSeeders)}
+                        onMaxSeedersChange={(maxSeeders) => handleSeederMax(index, maxSeeders)}
                         onWeightChange={(nextWeight) => handleSeederWeight(index, nextWeight)}
                         onRemove={() => handleSeederRemove(index)}
                       />

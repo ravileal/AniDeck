@@ -314,10 +314,14 @@ a series profile that deep-equals the resolved global reports `source:'global'` 
 
 `SeriesScoreProfile` carries the ordered value sets (`values.subtitles/resolutions/codecs/sources/
 seederTiers`, each with `id`, `label?`, `patterns[]` and `weight`) and the Nyaa `categories` list
-that the release search passes through. `ScoringWeights` is the runtime key list derived from those
+that the release search passes through. A seeder tier is a **numeric band**, not a threshold:
+`{minSeeders, maxSeeders?, weight}` covers `minSeeders..maxSeeders` (both inclusive) and an absent
+`maxSeeders` means "and above", so a row written before bands existed still reads as `10 or more`.
+`ScoringWeights` is the runtime key list derived from those
 sets plus the fixed signals (`packages/indexers/src/profile.ts`); every value is an integer in
 `-100..100`. Validation errors are reported at once: `weights:unknown_key:<key>`,
 `weights:<key>:expected_integer`, `weights:<key>:out_of_range`, `values:<set>:<id>:invalid_pattern`,
+`values:seederTiers:<min>:max_below_min`, `values:seederTiers:<min>:max_out_of_range`,
 `categories:invalid:<value>`, and the fixed-signal/list errors.
 
 ## Hub event payloads

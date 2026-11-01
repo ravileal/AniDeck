@@ -549,7 +549,25 @@ function validateSeederTiers(input: unknown, errors: string[]): SeederTierRule[]
       weight = rawWeight;
     }
 
-    tiers.push({ minSeeders, weight });
+    // A band may be open-ended (`maxSeeders` absent = "and above"); a closed one must contain its
+    // own minimum, so the screen can never save `50–10`.
+    let maxSeeders: number | undefined;
+    const rawMax = record['maxSeeders'];
+    if (rawMax !== undefined && rawMax !== null) {
+      if (typeof rawMax !== 'number' || !isInteger(rawMax)) {
+        push(`values:seederTiers:${minLabel}:max_expected_integer`);
+      } else if (rawMax < 1 || rawMax > MAX_SEEDERS) {
+        push(`values:seederTiers:${minLabel}:max_out_of_range`);
+      } else if (typeof rawMin === 'number' && isInteger(rawMin) && rawMax < rawMin) {
+        push(`values:seederTiers:${minLabel}:max_below_min`);
+      } else {
+        maxSeeders = rawMax;
+      }
+    }
+
+    tiers.push(
+      maxSeeders === undefined ? { minSeeders, weight } : { minSeeders, maxSeeders, weight },
+    );
   }
   return tiers;
 }

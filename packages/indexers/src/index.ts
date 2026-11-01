@@ -71,6 +71,7 @@ export type {
 export {
   ATTRIBUTE_KINDS,
   DEFAULT_SCORING_CATEGORIES,
+  DEFAULT_SEEDER_TIERS,
   DEFAULT_VALUE_SETS,
   attributeSetById,
   attributeWeightKey,
@@ -78,9 +79,12 @@ export {
   createScoringValueSets,
   fallbackValue,
   firstMatchingRule,
+  firstMatchingSeederTier,
   isLegacyValueSetName,
   matchesAttributeRule,
   scoringWeightKeys,
+  seederTierLabel,
+  seederTierMatches,
   seederWeightKey,
   signalWeightKey,
 } from './values.js';

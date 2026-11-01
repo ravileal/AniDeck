@@ -358,11 +358,8 @@ describe('<ScoringGlobalPage /> values', () => {
       ).value,
     ).toBe('WEB');
     expect(
-      (
-        within(sectionCard('Seeders')).getByLabelText(
-          'Peso do nível 10 seeders',
-        ) as HTMLInputElement
-      ).value,
+      (within(sectionCard('Seeders')).getByLabelText('Peso da faixa 10+') as HTMLInputElement)
+        .value,
     ).toBe('6');
   });
 
@@ -419,7 +416,7 @@ describe('<ScoringGlobalPage /> values', () => {
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Adicionar critério' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar regra' }));
     fireEvent.change(screen.getByLabelText('Rótulo do critério'), { target: { value: 'Áudio' } });
 
     const idInput = screen.getByLabelText('Identificador do critério') as HTMLInputElement;
@@ -454,6 +451,44 @@ describe('<ScoringGlobalPage /> values', () => {
       values: [{ id: 'jpn', patterns: [], weight: 0 }],
     });
     expect(await screen.findByText('Regras salvas.')).toBeTruthy();
+  });
+
+  it('asks for the rule source and saves a numeric band when Seeders is chosen', async () => {
+    const { calls } = stubApi();
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar regra' }));
+    // The form opens on the title source: a label and an id, no numeric band fields.
+    expect(screen.getByLabelText('Rótulo do critério')).toBeTruthy();
+    expect(screen.queryByLabelText('Seeders mínimos da nova faixa')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fonte da regra' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Seeders do torrent' }));
+
+    expect(screen.queryByLabelText('Rótulo do critério')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Seeders mínimos da nova faixa'), {
+      target: { value: '100' },
+    });
+    fireEvent.change(screen.getByLabelText('Seeders máximos da nova faixa'), {
+      target: { value: '199' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Criar faixa' }));
+
+    const seeders = sectionCard('Seeders');
+    expect(within(seeders).getByLabelText('Seeders mínimos da faixa 3')).toBeTruthy();
+    expect(within(seeders).getByLabelText('Seeders máximos da faixa 3')).toBeTruthy();
+    expect(within(seeders).getByText('100–199')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
+    const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
+    expect(seriesOf(body)['seederTiers']).toEqual([
+      { minSeeders: 10, weight: 6 },
+      { minSeeders: 1, weight: 2 },
+      { minSeeders: 100, maxSeeders: 199, weight: 0 },
+    ]);
   });
 
   it('removes a whole criterion and saves the shortened list', async () => {

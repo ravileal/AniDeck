@@ -37,9 +37,11 @@ export interface AttributeRule {
   reject?: boolean;
 }
 
-/** One seeder threshold and the points a release reaching it earns. */
+/** One seeder band: the counts it contains and the points a release inside it earns. */
 export interface SeederTierRule {
   minSeeders: number;
+  /** Highest count the band contains; absent means open-ended (`50+`). */
+  maxSeeders?: number;
   weight: number;
 }
 
@@ -330,6 +332,10 @@ export const attributeWeightKey = (set: AttributeSet, valueId: string): string =
 /** `50` → `seeders50`. */
 export const seederWeightKey = (minSeeders: number): string => `seeders${minSeeders}`;
 
+/** The band as the screen says it: `50+` when open-ended, `10–49` when closed. */
+export const seederTierLabel = (tier: SeederTierRule): string =>
+  tier.maxSeeders === undefined ? `${tier.minSeeders}+` : `${tier.minSeeders}–${tier.maxSeeders}`;
+
 const LISTS = ['required', 'preferred', 'rejected', 'aliases', 'preferredGroups'] as const;
 
 const sameList = (left: readonly string[], right: readonly string[]): boolean =>
@@ -458,6 +464,7 @@ const cleanValueSets = (values: ScoringValueSets): ScoringValueSets => ({
   })),
   seederTiers: values.seederTiers.map((tier) => ({
     minSeeders: tier.minSeeders,
+    ...(tier.maxSeeders === undefined ? {} : { maxSeeders: tier.maxSeeders }),
     weight: tier.weight,
   })),
 });
@@ -518,6 +525,15 @@ const valueErrorLabel = (set: string, rest: string): string | null => {
   }
   if (first === 'duplicate_min') {
     return `Já existe um nível de ${parts[1] ?? ''} seeders.`;
+  }
+  if (second === 'max_below_min') {
+    return `O máximo do nível ${first ?? ''} de Seeders precisa ser maior que o mínimo.`;
+  }
+  if (second === 'max_expected_integer') {
+    return `O máximo do nível ${first ?? ''} de Seeders precisa ser um número inteiro.`;
+  }
+  if (second === 'max_out_of_range') {
+    return `O máximo do nível ${first ?? ''} de Seeders está fora do intervalo permitido.`;
   }
   if (second === 'invalid_pattern') {
     return `O padrão \`${parts.slice(2).join(':')}\` de ${first ?? ''} em ${label} é inválido.`;

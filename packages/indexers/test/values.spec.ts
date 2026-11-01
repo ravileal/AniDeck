@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_SCORING_WEIGHTS } from '../src/profile.js';
 import {
+  DEFAULT_SEEDER_TIERS,
   DEFAULT_VALUE_SETS,
   LEGACY_VALUE_SET_IDS,
   attributeSetById,
@@ -9,7 +10,10 @@ import {
   compileValuePattern,
   createScoringValueSets,
   fallbackValue,
+  firstMatchingSeederTier,
   scoringWeightKeys,
+  seederTierLabel,
+  seederTierMatches,
   seederWeightKey,
 } from '../src/values.js';
 import type { AttributeSet } from '../src/values.js';
@@ -140,8 +144,8 @@ describe('DEFAULT_VALUE_SETS', () => {
     ]);
     expect(DEFAULT_VALUE_SETS.seederTiers).toEqual([
       { minSeeders: 50, weight: 22 },
-      { minSeeders: 10, weight: 12 },
-      { minSeeders: 1, weight: 4 },
+      { minSeeders: 10, maxSeeders: 49, weight: 12 },
+      { minSeeders: 1, maxSeeders: 9, weight: 4 },
     ]);
   });
 
@@ -167,6 +171,32 @@ describe('seederWeightKey', () => {
     [250, 'seeders250'],
   ])('%s → %s', (minSeeders, expected) => {
     expect(seederWeightKey(minSeeders)).toBe(expected);
+  });
+});
+
+describe('seeder bands', () => {
+  it('contains both bounds, and an absent maximum means "and above"', () => {
+    expect(seederTierMatches({ minSeeders: 10, maxSeeders: 49, weight: 12 }, 9)).toBe(false);
+    expect(seederTierMatches({ minSeeders: 10, maxSeeders: 49, weight: 12 }, 10)).toBe(true);
+    expect(seederTierMatches({ minSeeders: 10, maxSeeders: 49, weight: 12 }, 49)).toBe(true);
+    expect(seederTierMatches({ minSeeders: 10, maxSeeders: 49, weight: 12 }, 50)).toBe(false);
+    expect(seederTierMatches({ minSeeders: 50, weight: 22 }, 50_000)).toBe(true);
+    expect(seederTierMatches({ minSeeders: 50, weight: 22 }, 49)).toBe(false);
+  });
+
+  it('picks the first band that contains the count, in list order', () => {
+    expect(firstMatchingSeederTier(DEFAULT_SEEDER_TIERS, 200)?.minSeeders).toBe(50);
+    expect(firstMatchingSeederTier(DEFAULT_SEEDER_TIERS, 50)?.minSeeders).toBe(50);
+    expect(firstMatchingSeederTier(DEFAULT_SEEDER_TIERS, 49)?.minSeeders).toBe(10);
+    expect(firstMatchingSeederTier(DEFAULT_SEEDER_TIERS, 9)?.minSeeders).toBe(1);
+    expect(firstMatchingSeederTier(DEFAULT_SEEDER_TIERS, 0)).toBeNull();
+    // A stored pre-band tier (`10 or more`) keeps meaning exactly that.
+    expect(firstMatchingSeederTier([{ minSeeders: 10, weight: 12 }], 4_000)?.minSeeders).toBe(10);
+  });
+
+  it('labels an open band with a plus and a closed one with its range', () => {
+    expect(seederTierLabel({ minSeeders: 50, weight: 22 })).toBe('50+');
+    expect(seederTierLabel({ minSeeders: 10, maxSeeders: 49, weight: 12 })).toBe('10–49');
   });
 });
 
