@@ -17,7 +17,7 @@ import type { ReleaseDto } from '../releases/releases.dto.js';
 /** `true` when this release can produce the single episode `episode`. */
 export const coversEpisode = (release: ReleaseDto, episode: number): boolean => {
   if (release.verdict !== 'accepted') return false;
-  return namesEpisode(release, episode);
+  return providesEpisode(release, episode);
 };
 
 /**
@@ -34,16 +34,14 @@ export const compareReleases = (left: ReleaseDto, right: ReleaseDto): number =>
   right.id - left.id;
 
 /**
- * The best release for ONE episode. Episode-specific releases win; a pack is only considered when
- * it actually names that episode and no episode-specific release exists.
+ * The best release for ONE episode. Episode-specific releases win; a pack is the fallback, either
+ * because it names that episode or because it is a whole-season pack with no numbering (T9.19).
  */
 export const selectBestReleaseForEpisode = (
   releases: readonly ReleaseDto[],
   episode: number,
 ): ReleaseDto | null => {
-  const candidates = releases.filter(
-    (release) => release.verdict === 'accepted' && namesEpisode(release, episode),
-  );
+  const candidates = releases.filter((release) => coversEpisode(release, episode));
   if (candidates.length === 0) return null;
 
   const episodeSpecific = candidates.filter((release) => !isPack(release));
@@ -55,8 +53,21 @@ export const selectBestReleaseForEpisode = (
 const isPack = (release: ReleaseDto): boolean =>
   release.parsed.isSeasonPack === true || release.parsed.isBatch === true;
 
-/** A pack only counts when it names the episode; `parsed` is opaque JSON, so read defensively. */
-const namesEpisode = (release: ReleaseDto, episode: number): boolean => {
+/** Episode numbers the release names; `parsed` is opaque JSON, so read it defensively. */
+const namedEpisodes = (release: ReleaseDto): number[] => {
   const named = release.parsed.episodes;
-  return Array.isArray(named) && named.includes(episode);
+  return Array.isArray(named)
+    ? named.filter((entry): entry is number => typeof entry === 'number')
+    : [];
+};
+
+/**
+ * `true` when the release can produce `episode`: it names it, or it is a pack/batch that names no
+ * episode at all — a whole-season pack covers every episode of its season (T9.19). An unnumbered
+ * release that is not a pack (a movie) still answers `false`.
+ */
+const providesEpisode = (release: ReleaseDto, episode: number): boolean => {
+  const named = namedEpisodes(release);
+  if (named.includes(episode)) return true;
+  return named.length === 0 && isPack(release);
 };

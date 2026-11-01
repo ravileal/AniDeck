@@ -116,6 +116,31 @@ describe('selectBestReleaseForEpisode — packs', () => {
 
     expect(selectBestReleaseForEpisode([batch], 6)).toBe(batch);
   });
+
+  it('covers every episode of a pack that names no episode (T9.19)', () => {
+    const pack = packRelease([]);
+
+    expect(coversEpisode(pack, 9)).toBe(true);
+    expect(selectBestReleaseForEpisode([pack], 9)).toBe(pack);
+  });
+
+  it('still refuses a pack that names other episodes', () => {
+    expect(coversEpisode(packRelease([1, 2]), 9)).toBe(false);
+    expect(selectBestReleaseForEpisode([packRelease([1, 2])], 9)).toBeNull();
+  });
+
+  it('prefers an episode-specific release over an unnumbered pack', () => {
+    const pack = packRelease([], { id: 9, score: 99 });
+    const single = episodeRelease(5, { id: 4, score: 40 });
+
+    expect(selectBestReleaseForEpisode([pack, single], 5)).toBe(single);
+  });
+
+  it('does not let an unnumbered non-pack (a movie) cover an episode', () => {
+    const movie = release({ parsed: parsed({ episodes: [], isSeasonPack: false }) });
+
+    expect(coversEpisode(movie, 5)).toBe(false);
+  });
 });
 
 describe('selectBestReleaseForEpisode — verdicts', () => {

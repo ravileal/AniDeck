@@ -27,7 +27,7 @@
  * | Signal (only with the matching `context` field defined)      | Weight |
  * |--------------------------------------------------------------|--------|
  * | `parsed.episodes` includes `context.episode`                 | +8     |
- * | `parsed.isSeasonPack || parsed.isBatch`                      | -6     |
+ * | `parsed.isSeasonPack || parsed.isBatch`                      | -6     | (ranking only)
  * | `parsed.season === context.season` (both defined)            | +3     |
  * | `parsed.season` defined and different from `context.season`  | -10    |
  *
@@ -37,16 +37,14 @@
  *
  * 1. a `rejected` title substring always wins (`verdict='rejected'`, `rejectedReason` set);
  * 2. a missing `required` substring rejects too (`missing_required:<term>`);
- * 3. a `isSeasonPack || isBatch` release rejects with `rejectedReason='episode_pack'` when
- *    `context.episode` is set — a pack is never the single episode the user asked for (T9.8);
- * 4. a release that names other episodes and is not a pack/batch rejects with
+ * 3. a release that names other episodes and is not a pack/batch rejects with
  *    `rejectedReason='episode_mismatch'` when `context.episode` is set;
- * 5. when `profile.aliases` is non-empty and no alias matches the title, the release cannot be this
+ * 4. when `profile.aliases` is non-empty and no alias matches the title, the release cannot be this
  *    series: `verdict='rejected'`, `rejectedReason='title_mismatch'`;
- * 6. a release with no episode number at all (movie, unnumbered dump) is `unsure` with
+ * 5. a release with no episode number at all (movie, unnumbered dump) is `unsure` with
  *    `rejectedReason='episode_missing'` when `context.episode` is set — unsure, not rejected: it
  *    may still be the right file, it just needs a human (T9.8);
- * 7. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not. This
+ * 6. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not. This
  *    is the only score-driven verdict: the language preference is never a gate (T13.2). A release
  *    with no PT-BR track already pays for it in the `subs` row (-10 for `eng`, +15 for `multi`, 0
  *    for `unknown`), so it stays `accepted` whenever the total is non-negative and the automatic
@@ -54,9 +52,11 @@
  *    `no_ptbr_signal` reason so the UI can explain the ordering — it is sorted below the PT-BR
  *    releases by score, never hidden and never blocked.
  *
- * The verdict rules 3 and 6 push their own code as the first entry of `reasons`; they never change
- * a weight, so every score stays the T9.6 one. Rules 3 and 4/6 are inert without `context.episode`,
- * which keeps every series-level (or pre-T9.6) caller byte-identical.
+ * The verdict rules 3 and 5 push their own code as the first entry of `reasons`; they never change
+ * a weight, so every score stays the T9.6 one. Rules 3/5 are inert without `context.episode`,
+ * which keeps every series-level (or pre-T9.6) caller byte-identical. A pack/batch is never a
+ * verdict: it pays the `-6` and ranks below an episode-specific release, and it stays grabbable
+ * when the score holds (T9.19 retired the `episode_pack` rejection T9.8 introduced).
  *
  * `reasons` starts with `subs:`, then the context signals (`episode:…` / `season:…`), then the rest
  * — and every other criterion of `values.sets` pushes `<setId>:<value>` in set order
@@ -210,7 +210,6 @@ export function scoreRelease(
 
   // Context signals sit right after `subs:` so the reason list keeps one stable order.
   let episodeMismatch = false;
-  let episodePack = false;
   let episodeMissing = false;
   if (context?.episode !== undefined) {
     const requestedEpisode = context.episode;
@@ -221,12 +220,12 @@ export function scoreRelease(
       score += weightAt(weights, 'episodeMatch');
       reasons.push('episode:match');
     }
+    // A pack only loses the ranking weight (T9.19): it stays a candidate, never a verdict.
     if (isPack) {
       score += weightAt(weights, 'episodePack');
       reasons.push('episode:pack');
     }
     episodeMismatch = parsed.episodes.length > 0 && !includesEpisode && !isPack;
-    episodePack = isPack;
     episodeMissing = parsed.episodes.length === 0 && !isPack;
   }
 
@@ -322,15 +321,6 @@ export function scoreRelease(
       verdict: 'rejected',
       rejectedReason: `missing_required:${missingRequired}`,
       reasons: [`missing_required:${missingRequired}`, ...reasons],
-    };
-  }
-
-  if (episodePack) {
-    return {
-      score,
-      verdict: 'rejected',
-      rejectedReason: 'episode_pack',
-      reasons: ['episode_pack', ...reasons],
     };
   }
 

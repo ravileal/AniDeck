@@ -424,8 +424,10 @@ describe('scoreRelease — episode context (T9.6)', () => {
     expect(pack.reasons).toContain('episode:pack');
     expect(pack.reasons).not.toContain('episode:match');
     expect(pack.score).toBe(without.score - 6);
-    // T9.8 turned the penalty into a verdict rule: a pack is never "the episode".
-    expect(pack.verdict).toBe('rejected');
+    // T9.19 retired the verdict rule T9.8 added: the pack keeps the ranking weight and stays
+    // accepted, so the automatic download can take it when no episode-specific row exists.
+    expect(pack.verdict).toBe('accepted');
+    expect(pack.rejectedReason).toBeNull();
   });
 
   it('adds both signals to a batch that includes the requested episode', () => {
@@ -500,30 +502,30 @@ describe('scoreRelease — episode context (T9.6)', () => {
   });
 });
 
-describe('scoreRelease — episode-context verdicts (T9.8)', () => {
+describe('scoreRelease — episode-context verdicts (T9.8, packs unblocked by T9.19)', () => {
   const EPISODE_ONE: ReleaseContext = { season: 1, episode: 1 };
   const SEASON_PACK = '[WF] Shingeki no Kyojin (COMPLETO) S1 [1080p][BD][PT-BR]';
   const COMPLETE_SERIES = '[Group] Show S1-S4 Complete Series [1080p][PT-BR]';
   const MOVIE =
     '[Erai-raws] Shingeki no Kyojin Kanketsu-hen - The Last Attack - Movie [1080p][Multi-Sub]';
 
-  it('rejects a season pack for an episode request without touching the score', () => {
+  it('accepts a season pack for an episode request, charging only the ranking weight', () => {
     const pack = scoreIn(SEASON_PACK, EPISODE_ONE);
 
-    expect(pack.verdict).toBe('rejected');
-    expect(pack.rejectedReason).toBe('episode_pack');
-    expect(pack.reasons[0]).toBe('episode_pack');
+    expect(pack.verdict).toBe('accepted');
+    expect(pack.rejectedReason).toBeNull();
     expect(pack.reasons).toContain('episode:pack');
+    expect(pack.reasons).not.toContain('episode_pack');
     expect(pack.score).toBe(45);
     expect(pack.score).toBe(score(SEASON_PACK).score - 6 + 3);
   });
 
-  it('rejects a complete-series batch for an episode request', () => {
+  it('accepts a complete-series batch for an episode request', () => {
     const batch = scoreIn(COMPLETE_SERIES, { episode: 1 });
 
-    expect(batch.verdict).toBe('rejected');
-    expect(batch.rejectedReason).toBe('episode_pack');
-    expect(batch.reasons[0]).toBe('episode_pack');
+    expect(batch.verdict).toBe('accepted');
+    expect(batch.rejectedReason).toBeNull();
+    expect(batch.reasons).toContain('episode:pack');
     expect(batch.score).toBe(34);
     expect(batch.score).toBe(score(COMPLETE_SERIES).score - 6);
   });

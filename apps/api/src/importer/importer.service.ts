@@ -155,7 +155,7 @@ export class ImporterService implements ImporterPort {
       season: item.season,
       episodeTitles: await this.episodeTitles(series.id, item.season),
       parsedEpisodes: [...item.episodes],
-      isSeasonPack: false,
+      isSeasonPack: isPackOrBatch(release?.parsed),
     });
     if (plan.episodes.length === 0) throw new ImportFailure(IMPORT_ERRORS.noVideoFiles);
 
@@ -371,3 +371,10 @@ const textOf = (parsed: ParsedReleaseData | undefined, key: string): string | nu
   const value = parsed?.[key];
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 };
+
+/**
+ * A grabbed season pack/batch, read from the opaque `parsed` JSON (T9.19). It only feeds the
+ * parsed-episode fallback of the plan, so a garbage value degrades to `false`.
+ */
+const isPackOrBatch = (parsed: ParsedReleaseData | undefined): boolean =>
+  parsed?.['isSeasonPack'] === true || parsed?.['isBatch'] === true;
