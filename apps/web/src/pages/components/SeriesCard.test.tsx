@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import type { ItemGridLayout } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeriesCard } from './SeriesCard';
 import type { SeriesDTO } from '../../api/types';
@@ -32,7 +33,7 @@ const series: SeriesDTO = {
 const renderCard = (
   overrides: Partial<SeriesDTO> = {},
   onToggleMonitored: (series: SeriesDTO, monitored: boolean) => void = vi.fn(),
-  layout?: 'grid' | 'list',
+  layout?: ItemGridLayout,
 ): ReturnType<typeof render> =>
   render(
     <MemoryRouter>
@@ -102,6 +103,18 @@ describe('SeriesCard', () => {
 
     const toggle = screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
     expect(toggle.closest('.ui-item-actions')).not.toBeNull();
+    expect(toggle.closest('a')).toBeNull();
+  });
+
+  it('renders layout="adaptive" with the cover on top and the switch in the footer', () => {
+    const { container } = renderCard({}, vi.fn(), 'adaptive');
+
+    const root = container.querySelector('.ui-item');
+    // The adaptive mosaic reflows the column count; the block keeps the grid card shape.
+    expect(root?.classList.contains('ui-item--top')).toBe(true);
+
+    const toggle = screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(toggle.closest('.ui-item-footer')).not.toBeNull();
     expect(toggle.closest('a')).toBeNull();
   });
 });

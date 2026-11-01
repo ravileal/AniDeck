@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Item, Switch } from '@ravileal/ui';
+import type { ItemGridLayout } from '@ravileal/ui';
 import { Link } from 'react-router-dom';
 import type { SeriesDTO } from '../../api/types';
 import { titleInitials, titleMetaLabel } from '../../api/series';
@@ -21,7 +22,12 @@ import { titleInitials, titleMetaLabel } from '../../api/series';
 export interface SeriesCardProps {
   series: SeriesDTO;
   onToggleMonitored: (series: SeriesDTO, monitored: boolean) => void;
-  layout?: 'grid' | 'list';
+  /**
+   * `list` is the kit's horizontal row (`mediaPosition="start"`); `grid` and `adaptive` are the
+   * cover-on-top card (`mediaPosition="top"`), because the adaptive mosaic only varies the column
+   * count, not the block shape.
+   */
+  layout?: ItemGridLayout;
 }
 
 export function SeriesCard({

@@ -16,23 +16,28 @@ import { SeriesCard } from './components/SeriesCard';
  * `useApi` has no setter and a rollback has to restore the exact row the user changed. Every time a
  * reload resolves, the local copy is replaced by the api's answer.
  *
- * The grid, the layout menu and the skeleton cells come from the kit, in two modes: Grade (the
- * kit's fixed grid) and Lista (the kit's one-column list). `ViewSwitcher` remembers the choice
- * between visits.
+ * The grid, the layout menu and the skeleton cells come from the kit, in three modes: Grade (the
+ * kit's fixed grid), Lista (the kit's one-column list) and Adaptativa (the kit's adaptive mosaic,
+ * which reads the container for the column count). `ViewSwitcher` remembers the choice between
+ * visits.
  */
 
-type LibraryLayout = 'grid' | 'list';
+/**
+ * Adaptive-mosaic bounds: the narrowest column the cards stay readable in, and a ceiling so a very
+ * wide window does not stretch the grid past six columns. The row track stays at the kit's 4px.
+ */
+const ADAPTIVE_MIN_COLUMN_WIDTH = 220;
+const ADAPTIVE_MAX_COLUMNS = 6;
 
 export function LibraryPage(): ReactElement {
   const toast = useToast();
   const { data, error, loading, reload } = useApi((signal) => fetchSeries({ signal }));
   const [series, setSeries] = useState<SeriesDTO[]>([]);
-  const [layout, setLayout] = useState<LibraryLayout>('grid');
+  const [layout, setLayout] = useState<ItemGridLayout>('grid');
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const handleLayoutChange = useCallback((next: ItemGridLayout): void => {
-    // The menu only offers grid and list; anything else falls back to the grid.
-    setLayout(next === 'list' ? 'list' : 'grid');
+    setLayout(next);
   }, []);
 
   useEffect(() => {
@@ -92,9 +97,9 @@ export function LibraryPage(): ReactElement {
           <ViewSwitcher
             value={layout}
             onChange={handleLayoutChange}
-            layouts={['grid', 'list']}
+            layouts={['grid', 'list', 'adaptive']}
             storageKey="anime-tracker:library-layout"
-            labels={{ grid: 'Grade', list: 'Lista' }}
+            labels={{ grid: 'Grade', list: 'Lista', adaptive: 'Adaptativa' }}
             ariaLabel="Formato da biblioteca"
             style={{ marginLeft: 'auto' }}
           />
@@ -123,6 +128,8 @@ export function LibraryPage(): ReactElement {
             layout={layout}
             getKey={(item) => item.id}
             gap={16}
+            minColumnWidth={ADAPTIVE_MIN_COLUMN_WIDTH}
+            maxColumns={ADAPTIVE_MAX_COLUMNS}
             loading
             renderItem={renderSeries}
           />
@@ -134,6 +141,8 @@ export function LibraryPage(): ReactElement {
             layout={layout}
             getKey={(item) => item.id}
             gap={16}
+            minColumnWidth={ADAPTIVE_MIN_COLUMN_WIDTH}
+            maxColumns={ADAPTIVE_MAX_COLUMNS}
             renderItem={renderSeries}
             empty={
               <EmptyState
