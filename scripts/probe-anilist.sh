@@ -34,17 +34,21 @@ function fail(message) {
   process.exit(1);
 }
 
-const build = spawnSync('pnpm', ['-s', 'exec', 'tsc', '-p', 'apps/api/tsconfig.json'], {
-  stdio: 'inherit',
-});
-if (build.status !== 0) fail('build (tsc -p apps/api/tsconfig.json)');
+const build = spawnSync(
+  'pnpm',
+  ['-s', 'exec', 'tsc', '-p', 'apps/api/tsconfig.json', '--rootDir', '../..'],
+  {
+    stdio: 'inherit',
+  },
+);
+if (build.status !== 0) fail('build (tsc -p apps/api/tsconfig.json --rootDir ../..)');
 console.log('build: ok (apps/api/dist up to date)');
 console.log(`endpoint: https://graphql.anilist.co`);
 console.log(`query: ${JSON.stringify(TITLE)}`);
 
 (async () => {
   const mod = await import(
-    pathToFileURL(path.join(repoRoot, 'apps/api/dist/metadata/index.js')).href
+    pathToFileURL(path.join(repoRoot, 'apps/api/dist/apps/api/src/metadata/index.js')).href
   );
   const { AniListClient, AniListError } = mod;
 

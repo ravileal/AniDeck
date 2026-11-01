@@ -87,11 +87,12 @@ Expected tail of the first run:
   hub db        /…/infra/sandbox/data/hub/event-hub.db
 ```
 
-The api image is built by `docker compose build api` (inline recipe in the compose file). The
-api imports the workspace packages, so that recipe compiles
-`packages/{domain,indexers,event-hub}` before the api with the repo root as `rootDir`. Use it
-after changing api code; `docker build -f apps/api/Dockerfile .` still hits the pre-existing
-TS6059 rootDir error. First boot may take a few minutes while that image builds.
+The api image is built by `docker compose build api`, which uses the versioned
+`apps/api/Dockerfile` (context: the repo root). That file is the single recipe: it compiles
+`packages/{domain,indexers,event-hub}` first and then the api from the repo root
+(`--rootDir ../..`), which is the same override the api's `build` target and `api:typecheck`
+carry. `docker build -f apps/api/Dockerfile .` produces the same image, and the media-stack
+service builds from that same file. First boot may take a few minutes while that image builds.
 
 ## 2.1 The import fan-out (translator + Jellyfin)
 
@@ -341,13 +342,10 @@ curl -fsS 'http://127.0.0.1:8481/api/v1/metadata/search?q=Yagate%20Kimi%20ni%20N
 Measured: one result, `anilistId: 101573`, `titleRomaji: "Yagate Kimi ni Naru"`,
 `episodesTotal: 13`. A second identical call is served from the in-process cache.
 
-`scripts/probe-anilist.sh` is **currently broken**: it runs
-`tsc -p apps/api/tsconfig.json` without the `--rootDir` override, and since T6.1 the api
-imports the workspace packages, so tsc exits with TS6059 before the probe starts. That failed
-build can also leave `.js` files next to the package sources; remove them with
-`find packages -path '*/src/*.js' -delete` (and the matching `.js.map` files) before
-committing. The route
-above is the working live check; `pnpm -s test` and the recorded fixtures cover the client
+`scripts/probe-anilist.sh` builds `apps/api` itself with the same `--rootDir ../..` override the
+build target uses and imports the client from `apps/api/dist/apps/api/src/metadata/index.js`, so
+it runs against the current code instead of a stale tree. The route below is the equivalent live
+check when you do not want a build; `pnpm -s test` and the recorded fixtures cover the client
 itself.
 
 ## 5. The completion loop by hand
@@ -523,11 +521,10 @@ docker compose -f infra/sandbox/docker-compose.yml up -d api
 ```
 
 The image compiles the three workspace packages first, then the api from the repo root, then
-`vite build`, and serves the result at `/web`. The local `pnpm -s build` is not a substitute:
-its `api:build` target still runs `tsc -p tsconfig.json` with `rootDir: src` and fails with
-TS6059 once the api imports the workspace packages. Use the compose recipe above (it passes
-the rootDir override) and `pnpm -s exec nx run-many -t build --exclude=api` for the libraries
-and web. Frontend-only iteration uses the Vite dev server instead:
+`vite build`, and serves the result at `/web`. That recipe IS `apps/api/Dockerfile`, the same file
+`docker build -f apps/api/Dockerfile .` and the media-stack service use, and the api's local
+`build` target carries the same `--rootDir ../..` override, so `pnpm -s build` and the image build
+agree. Frontend-only iteration uses the Vite dev server instead:
 `pnpm -s exec nx run web:dev` on 8480, proxying `/api`, `/health` and `/config` to 8481.
 
 ## 10. Troubleshooting

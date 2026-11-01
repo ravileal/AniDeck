@@ -6,12 +6,12 @@
   "tags": ["type:app", "scope:api"],
   "targets": {
     "build": {
-      "command": "tsc -p tsconfig.json",
+      "command": "tsc -p tsconfig.json --rootDir ../..",
       "options": { "cwd": "{projectRoot}" },
       "cache": true
     },
     "serve": {
-      "command": "node dist/main.js",
+      "command": "node dist/apps/api/src/main.js",
       "options": { "cwd": "{projectRoot}" }
     },
     "typecheck": {

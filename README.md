@@ -235,11 +235,6 @@ These are documented, not fixed here (T8.2 changes docs only):
   `published → importing`.
 - **Release TTL is not scheduled.** `deleteExpired()` exists on the repository, but no timer
   or cron calls it.
-- **`pnpm -s build` fails at `api:build`** with TS6059: the api's local `build` target runs
-  `tsc -p tsconfig.json` with `rootDir: src` while the api imports the workspace packages.
-  `typecheck` and the gate use `--rootDir ../..` and pass, and `docker compose build api` uses
-  the same override, so the shipped image builds. Until the target is fixed, build the other
-  projects with `pnpm -s exec nx run-many -t build --exclude=api`.
 
 ## Repository layout
 

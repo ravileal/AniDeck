@@ -4,16 +4,23 @@
 #
 #   docker build -f apps/api/Dockerfile -t anime-tracker-api:local .
 #
-# The context matters: apps/api imports nothing outside its own tree today, but the build needs
-# pnpm-workspace.yaml and the lockfile, and the same context produces the web bundle.
+# The context matters: the api imports the workspace packages
+# (`@ravileal/anime-tracker-{domain,indexers,event-hub}`), so the build needs pnpm-workspace.yaml,
+# the lockfile and those package sources, and the same context produces the web bundle.
 #
 # Single ingress: the api is the only HTTP server. The Vite build of apps/web is baked into this
 # image at /web and served by the api (WEB_DIST=/web) with an SPA fallback — no nginx, no second
 # node process. apps/web/Dockerfile exists to produce the bundle image on its own.
 #
+# This file is the ONLY api build recipe: `infra/sandbox/docker-compose.yml` and the media-stack
+# `docker-compose.anime.yml` both point at it (`dockerfile: apps/api/Dockerfile`), so the image the
+# E2E exercises and the image the prod stack runs come from the same instructions.
+#
 # Stages:
-#   build   installs the workspace, compiles the api (tsc) and the web app (vite), then produces a
-#           pruned production dependency tree with `pnpm deploy`
+#   build   installs the workspace, compiles the three packages, then the api (repo root as
+#           `rootDir`, the same override `api:typecheck` uses — the api's own `build` target in
+#           apps/api/project.json carries it too), then the web bundle, then produces a pruned
+#           production dependency tree with `pnpm deploy`
 #   runtime the same node base with only the pruned deps, the api dist and the web bundle
 
 FROM node:26-slim AS build
@@ -39,8 +46,15 @@ WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile
 
-# `tsc -p tsconfig.json` is the api's own build target (apps/api/project.json).
-RUN pnpm --filter @ravileal/anime-tracker-api exec tsc -p tsconfig.json
+# The api imports the workspace packages, so `tsc -p tsconfig.json` alone rejects their sources
+# with TS6059 (they sit outside apps/api/src). The packages are compiled first, and the api is
+# compiled from the repo root with the same `--rootDir ../..` override the `build` target in
+# apps/api/project.json and `api:typecheck` use. Output lands under `dist/apps/api/src`, which is
+# the path the runtime CMD below mirrors.
+RUN pnpm --filter @ravileal/anime-tracker-domain exec tsc -p tsconfig.json
+RUN pnpm --filter @ravileal/anime-tracker-indexers exec tsc -p tsconfig.json
+RUN pnpm --filter @ravileal/anime-tracker-event-hub exec tsc -p tsconfig.json
+RUN pnpm --filter @ravileal/anime-tracker-api exec tsc -p tsconfig.json --rootDir ../..
 RUN pnpm --filter @ravileal/anime-tracker-web exec vite build
 
 # Self-contained production tree: prod deps only, workspace links replaced by real directories.
@@ -74,4 +88,4 @@ USER node
 EXPOSE 8481
 
 # No curl in the slim image: the container healthcheck (compose) uses node's fetch instead.
-CMD ["node", "apps/api/dist/main.js"]
+CMD ["node", "apps/api/dist/apps/api/src/main.js"]
