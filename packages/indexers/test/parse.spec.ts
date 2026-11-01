@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { detectGroup, detectSubs, parseRelease } from '../src/parse.js';
+import { DEFAULT_VALUE_SETS } from '../src/values.js';
 
 /**
  * Unit coverage for the release parser. Real-world titles live in `fixtures/releases/` and are
@@ -300,6 +301,41 @@ describe('parseRelease — confidence', () => {
     expect(parseRelease('[Group] Show S01E03 [BD 1080p HEVC][Dual Audio][PT-BR]').confidence).toBe(
       1,
     );
+  });
+});
+
+describe('parseRelease — value sets as data (T11.1)', () => {
+  it('reads a custom resolution rule', () => {
+    const values = {
+      ...DEFAULT_VALUE_SETS,
+      resolutions: [
+        { id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 },
+        ...DEFAULT_VALUE_SETS.resolutions,
+      ],
+    };
+
+    expect(parseRelease('[Group] Show - 01 [1440p]', values).resolution).toBe('1440p');
+  });
+
+  it('returns null for a resolution whose rule was removed', () => {
+    const values = {
+      ...DEFAULT_VALUE_SETS,
+      resolutions: DEFAULT_VALUE_SETS.resolutions.filter((rule) => rule.id !== '480p'),
+    };
+
+    expect(parseRelease('[Group] Show - 01 [480p]', values).resolution).toBeNull();
+  });
+
+  it('reads a custom subtitle rule with a glob pattern', () => {
+    const values = {
+      ...DEFAULT_VALUE_SETS,
+      subtitles: [
+        { id: 'dub', label: 'Dub', patterns: ['*[dublado]*'], weight: 4 },
+        ...DEFAULT_VALUE_SETS.subtitles,
+      ],
+    };
+
+    expect(parseRelease('[Group] Show - 01 [Dublado]', values).subs).toBe('dub');
   });
 });
 

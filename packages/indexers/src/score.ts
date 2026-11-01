@@ -57,7 +57,7 @@
  *
  * Pure and deterministic: no clock, no randomness, no IO. `reasons` is a stable, ordered list.
  */
-import type { ParsedRelease, SubtitleVerdict, VideoCodec, VideoResolution } from './parse.js';
+import type { ParsedRelease } from './parse.js';
 import type { RawRelease } from './port.js';
 import {
   DEFAULT_SCORE_PROFILE,
@@ -66,6 +66,14 @@ import {
   type SeriesScoreProfile,
 } from './profile.js';
 import { titleMatchScore } from './title-match.js';
+import {
+  DEFAULT_VALUE_SETS,
+  seederWeightKey,
+  signalWeightKey,
+  type AttributeKind,
+  type AttributeRule,
+  type ScoringValueSets,
+} from './values.js';
 
 export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
 
@@ -83,47 +91,41 @@ export interface ScoredRelease {
   readonly reasons: string[];
 }
 
-const SUBS_WEIGHT_KEYS: Record<SubtitleVerdict, keyof ScoringWeights> = {
-  ptbr: 'subsPtbr',
-  multi: 'subsMulti',
-  unknown: 'subsUnknown',
-  eng: 'subsEng',
-  raw: 'subsRaw',
-};
-
-const RESOLUTION_WEIGHT_KEYS: Record<VideoResolution, keyof ScoringWeights> = {
-  '2160p': 'res2160p',
-  '1080p': 'res1080p',
-  '720p': 'res720p',
-  '480p': 'res480p',
-};
-
-const CODEC_WEIGHT_KEYS: Record<VideoCodec, keyof ScoringWeights> = {
-  av1: 'codecAv1',
-  h265: 'codecH265',
-  h264: 'codecH264',
-};
-
-const SOURCE_WEIGHT_KEYS: Record<'BD' | 'WEB' | 'TV' | 'DVD', keyof ScoringWeights> = {
-  BD: 'sourceBd',
-  WEB: 'sourceWeb',
-  TV: 'sourceTv',
-  DVD: 'sourceDvd',
-};
-
 const GIB = 1024 ** 3;
 
-/** Fixed thresholds; only the points each tier is worth come from the profile (T9.11). */
-const SEEDER_TIERS: readonly (readonly [threshold: number, key: keyof ScoringWeights])[] = [
-  [50, 'seeders50'],
-  [10, 'seeders10'],
-  [1, 'seeders1'],
-];
+/** Read one weight by key; a missing key (legacy profile) is worth `0`, never `NaN`. */
+function weightAt(weights: ScoringWeights, key: string): number {
+  return (weights as Record<string, number | undefined>)[key] ?? 0;
+}
 
-function seederWeight(seeders: number | null, weights: ScoringWeights): number {
+/** The points of one attribute id, or `0` when the id is no longer in the set. */
+function valuePoints(
+  weights: ScoringWeights,
+  values: ScoringValueSets,
+  kind: AttributeKind,
+  id: string,
+): number {
+  const rules: readonly AttributeRule[] =
+    kind === 'subs'
+      ? values.subtitles
+      : kind === 'resolution'
+        ? values.resolutions
+        : kind === 'codec'
+          ? values.codecs
+          : values.sources;
+  if (!rules.some((rule) => rule.id === id)) return 0;
+  return weightAt(weights, signalWeightKey(kind, id));
+}
+
+/** First seeder tier the release reaches, in the set's order. */
+function seederWeight(
+  seeders: number | null,
+  values: ScoringValueSets,
+  weights: ScoringWeights,
+): number {
   if (seeders === null) return 0;
-  for (const [threshold, key] of SEEDER_TIERS) {
-    if (seeders >= threshold) return weights[key];
+  for (const tier of values.seederTiers) {
+    if (seeders >= tier.minSeeders) return weightAt(weights, seederWeightKey(tier.minSeeders));
   }
   return 0;
 }
@@ -176,12 +178,14 @@ export function scoreRelease(
   const title = raw.title;
   const reasons: string[] = [];
   const weights = profile.weights ?? DEFAULT_SCORING_WEIGHTS;
+  const values = profile.values ?? DEFAULT_VALUE_SETS;
+  const ptbrClass = values.subtitles[0]?.id ?? 'ptbr';
   let score = 0;
 
   const rejectedTerm = findMatch(title, profile.rejected);
   const missingRequired = findMissing(title, profile.required);
 
-  score += weights[SUBS_WEIGHT_KEYS[parsed.subs]];
+  score += valuePoints(weights, values, 'subs', parsed.subs);
   reasons.push(`subs:${parsed.subs}`);
 
   // Context signals sit right after `subs:` so the reason list keeps one stable order.
@@ -194,11 +198,11 @@ export function scoreRelease(
     const includesEpisode = parsed.episodes.includes(requestedEpisode);
 
     if (includesEpisode) {
-      score += weights.episodeMatch;
+      score += weightAt(weights, 'episodeMatch');
       reasons.push('episode:match');
     }
     if (isPack) {
-      score += weights.episodePack;
+      score += weightAt(weights, 'episodePack');
       reasons.push('episode:pack');
     }
     episodeMismatch = parsed.episodes.length > 0 && !includesEpisode && !isPack;
@@ -208,10 +212,10 @@ export function scoreRelease(
 
   if (context?.season !== undefined) {
     if (parsed.season !== null && parsed.season === context.season) {
-      score += weights.seasonMatch;
+      score += weightAt(weights, 'seasonMatch');
       reasons.push('season:match');
     } else if (parsed.season !== null && parsed.season !== context.season) {
-      score += weights.seasonMismatch;
+      score += weightAt(weights, 'seasonMismatch');
       reasons.push('season_mismatch');
     }
   }
@@ -221,70 +225,70 @@ export function scoreRelease(
       ? { matchedAlias: null, score: 0 }
       : titleMatchScore(title, profile.aliases);
   if (titleMatch.matchedAlias !== null) {
-    score += Math.round(titleMatch.score * weights.titleMatch);
+    score += Math.round(titleMatch.score * weightAt(weights, 'titleMatch'));
     reasons.push(`title_match:${titleMatch.matchedAlias}`);
   }
 
-  const seeders = seederWeight(raw.seeders, weights);
-  if (seeders > 0) {
+  const seeders = seederWeight(raw.seeders, values, weights);
+  if (seeders !== 0) {
     score += seeders;
     reasons.push(`seeders:${raw.seeders}`);
   }
 
   if (raw.trusted) {
-    score += weights.trusted;
+    score += weightAt(weights, 'trusted');
     reasons.push('trusted');
   }
 
   const language = categoryLanguage(raw.category);
   if (language === 'english' && parsed.subs === 'eng') {
-    score += weights.categoryEnglish;
+    score += weightAt(weights, 'categoryEnglish');
     reasons.push('category:english');
   } else if (language === 'non_english' && parsed.subs === 'ptbr') {
-    score += weights.categoryNonEnglish;
+    score += weightAt(weights, 'categoryNonEnglish');
     reasons.push('category:non_english');
   }
 
   if (parsed.resolution !== null) {
-    score += weights[RESOLUTION_WEIGHT_KEYS[parsed.resolution]];
+    score += valuePoints(weights, values, 'resolution', parsed.resolution);
     reasons.push(`resolution:${parsed.resolution}`);
   }
 
   if (parsed.codec !== null) {
-    score += weights[CODEC_WEIGHT_KEYS[parsed.codec]];
+    score += valuePoints(weights, values, 'codec', parsed.codec);
     reasons.push(`codec:${parsed.codec}`);
   }
 
   if (parsed.source !== null) {
-    score += weights[SOURCE_WEIGHT_KEYS[parsed.source]];
+    score += valuePoints(weights, values, 'source', parsed.source);
     reasons.push(`source:${parsed.source}`);
   }
 
   const preferredGroup = findPreferredGroup(parsed.group, profile.preferredGroups);
   if (preferredGroup !== null) {
-    score += weights.preferredGroup;
+    score += weightAt(weights, 'preferredGroup');
     reasons.push(`preferred_group:${preferredGroup}`);
   }
 
   for (const term of profile.preferred) {
     const trimmed = term.trim();
     if (trimmed !== '' && matches(title, trimmed)) {
-      score += weights.preferredTerm;
+      score += weightAt(weights, 'preferredTerm');
       reasons.push(`preferred_term:${trimmed}`);
     }
   }
 
   if (profile.maxSizeGb !== undefined && raw.size > 0) {
     if (raw.size <= profile.maxSizeGb * GIB) {
-      score += weights.sizeWithinLimit;
+      score += weightAt(weights, 'sizeWithinLimit');
       reasons.push('size_within_limit');
     } else {
-      score += weights.sizeOverLimit;
+      score += weightAt(weights, 'sizeOverLimit');
       reasons.push('size_over_limit');
     }
   }
 
-  if (parsed.subs !== 'ptbr') reasons.push('no_ptbr_signal');
+  if (parsed.subs !== ptbrClass) reasons.push('no_ptbr_signal');
 
   if (rejectedTerm !== null) {
     return {
@@ -340,7 +344,7 @@ export function scoreRelease(
     };
   }
 
-  const lacksPtbr = profile.preferPtbr && parsed.subs !== 'ptbr';
+  const lacksPtbr = profile.preferPtbr && parsed.subs !== ptbrClass;
   const verdict: ReleaseVerdict = lacksPtbr || score < 0 ? 'unsure' : 'accepted';
 
   return { score, verdict, rejectedReason: null, reasons };

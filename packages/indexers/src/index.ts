@@ -1,6 +1,7 @@
 /**
  * Indexers barrel. T3.1 fixed the port (`port.ts`), T3.2 the adapters and the registry, T3.3 the
  * release parser (`parse.ts`), the scoring profile (`profile.ts`) and the scorer (`score.ts`).
+ * T11.1 moved the attribute value sets and their points into data (`values.ts`).
  *
  * `IndexerId` used to live here; it moved to `port.ts` (where the adapter contract lives) and is
  * re-exported so existing imports keep working.
@@ -51,12 +52,25 @@ export type { ScoreProfile, ScoringWeights, SeriesScoreProfile } from './profile
 export {
   DEFAULT_SCORE_PROFILE,
   DEFAULT_SCORING_WEIGHTS,
-  SCORING_WEIGHT_KEYS,
+  FIXED_WEIGHT_KEYS,
   ScoreProfileValidationError,
   mergeScoreProfile,
   mergeScoringWeights,
   validateScoreProfile,
 } from './profile.js';
+
+export type { AttributeKind, AttributeRule, ScoringValueSets, SeederTierRule } from './values.js';
+export {
+  ATTRIBUTE_KINDS,
+  DEFAULT_SCORING_CATEGORIES,
+  DEFAULT_VALUE_SETS,
+  compileValuePattern,
+  firstMatchingRule,
+  matchesAttributeRule,
+  scoringWeightKeys,
+  seederWeightKey,
+  signalWeightKey,
+} from './values.js';
 
 export type { ReleaseContext, ReleaseVerdict, ScoredRelease } from './score.js';
 export { compareScoredReleases, scoreRelease } from './score.js';

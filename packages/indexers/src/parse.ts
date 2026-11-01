@@ -5,15 +5,16 @@
  * module is the only place that interprets a title. Nothing here touches the network, the clock or
  * random state: the same title always yields the same object.
  *
- * The subtitle verdict is a closed rule table, because a wrong PT-BR guess is worse than no guess
- * (user rule, plan §6):
+ * The subtitle verdict, the resolution, the source and the codec are read from the ordered value
+ * sets (`values.ts`, `DEFAULT_VALUE_SETS` by default), because a wrong PT-BR guess is worse than no
+ * guess (user rule, plan §6):
  *
  * | Signal in the title                              | `subs`  |
  * |--------------------------------------------------|---------|
  * | `PT-BR`, `PTBR`, `Português`, `Portuguese`, `Brazilian` | `ptbr`  |
- * | `[Raw]` / standalone `RAW`                        | `raw`   |
  * | `[Erai-raws]` / `-Erai-raws` (ships multi-subs)   | `multi` |
  * | `Multi`, `Multi-Subs`, `MultiSub`, `MultiSubs`    | `multi` |
+ * | `[Raw]` / standalone `RAW`                        | `raw`   |
  * | `Eng Sub(s)`, `English Sub`, `[CR]`, `Crunchyroll`| `eng`   |
  * | anything else                                     | `unknown`|
  *
@@ -21,15 +22,29 @@
  * title also carries one of the PT-BR tokens above. `[CR]`/`Crunchyroll` alone is `eng` by design
  * (F2: CR carries no PT-BR track).
  *
+ * The patterns in the sets are tested against the raw title (brackets intact); only the normalised
+ * `title-match.ts` view drops `[CR]`/`[Raw]`.
+ *
  * Group detection is deliberately conservative: only a leading `[Group]` / `【Group】` token or a
  * trailing `-GROUP` suffix can name a group. A title word is never promoted to a group, and known
  * technical tokens (`[1080p]`, `[BD]`, `[Multi-Subs]`, …) are skipped.
  */
 
-export type VideoResolution = '480p' | '720p' | '1080p' | '2160p';
-export type ReleaseSource = 'BD' | 'WEB' | 'TV' | 'DVD';
-export type VideoCodec = 'h264' | 'h265' | 'av1';
-export type SubtitleVerdict = 'ptbr' | 'multi' | 'eng' | 'raw' | 'unknown';
+import {
+  DEFAULT_VALUE_SETS,
+  firstMatchingRule,
+  type AttributeRule,
+  type ScoringValueSets,
+} from './values.js';
+
+/** @deprecated Attribute ids are data now; kept as a string alias for existing imports. */
+export type VideoResolution = string;
+/** @deprecated Attribute ids are data now; kept as a string alias for existing imports. */
+export type ReleaseSource = string;
+/** @deprecated Attribute ids are data now; kept as a string alias for existing imports. */
+export type VideoCodec = string;
+/** @deprecated Attribute ids are data now; kept as a string alias for existing imports. */
+export type SubtitleVerdict = string;
 export type AudioTrack = 'jpn' | 'eng' | 'ptbr' | 'multi';
 
 /** Everything the scorer and the UI need to know about one title. */
@@ -51,28 +66,6 @@ export interface ParsedRelease {
 }
 
 const EXTENSION_RE = /\.(?:mkv|mp4|m4v|avi|mov|webm|ts|zip|rar|7z|torrent)$/i;
-
-const PTBR_RE = /\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\b/i;
-const ERAI_RE = /\berai-raws\b/i;
-const MULTI_SUBS_RE = /\b(?:multi[- ]?subs?|multisubs?|multi)\b(?!\s*[- ]?\s*[aá]udio)/i;
-const RAW_RE = /\[raw\]|\braw\b/i;
-const ENG_SUB_RE = /\beng(?:lish)?\s*(?:sub(?:s|bed|title[sd]?)?)\b|\bsubbed\b/i;
-const CR_RE = /\b(?:cr|crunchyroll)\b/i;
-const TOONSHUB_RE = /\btoonshub\b/i;
-const DSNP_RE = /\bdsnp\b/i;
-
-const SOURCE_PATTERNS: readonly (readonly [ReleaseSource, RegExp])[] = [
-  ['BD', /\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)\b/i],
-  ['WEB', /\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)\b/i],
-  ['DVD', /\b(?:dvd|dvdrip|dvd5|dvd9)\b/i],
-  ['TV', /\b(?:tv|tvrip|hdtv)\b/i],
-];
-
-const CODEC_PATTERNS: readonly (readonly [VideoCodec, RegExp])[] = [
-  ['av1', /\bav1\b/i],
-  ['h265', /\b(?:h\.?\s?265|hevc\d*|x265)\b/i],
-  ['h264', /\b(?:h\.?\s?264|avc|x264)\b/i],
-];
 
 /** Technical tokens that must never become a group name. */
 const TECHNICAL_TOKEN_RE =
@@ -109,26 +102,8 @@ export function detectGroup(title: string): string | null {
   return token;
 }
 
-function detectResolution(title: string): VideoResolution | null {
-  if (/\b2160[pi]\b|\b4k\b|\buhd\b/i.test(title)) return '2160p';
-  if (/\b1080[pi]\b|\b1920\s*[x×]\s*1080\b|\bfhd\b/i.test(title)) return '1080p';
-  if (/\b720[pi]\b|\b1280\s*[x×]\s*720\b/i.test(title)) return '720p';
-  if (/\b480[pi]\b|\b(?:854|640|720|852)\s*[x×]\s*480\b/i.test(title)) return '480p';
-  return null;
-}
-
-function detectSource(title: string): ReleaseSource | null {
-  for (const [source, pattern] of SOURCE_PATTERNS) {
-    if (pattern.test(title)) return source;
-  }
-  return null;
-}
-
-function detectCodec(title: string): VideoCodec | null {
-  for (const [codec, pattern] of CODEC_PATTERNS) {
-    if (pattern.test(title)) return codec;
-  }
-  return null;
+function detectAttribute(rules: readonly AttributeRule[], title: string): string | null {
+  return firstMatchingRule(rules, title)?.id ?? null;
 }
 
 function detectAudio(title: string, saysPtbr: boolean): AudioTrack[] {
@@ -160,16 +135,12 @@ function detectAudio(title: string, saysPtbr: boolean): AudioTrack[] {
   return order.filter((track) => tracks.has(track));
 }
 
-/** Closed subtitle rule table — see the module docstring. */
-export function detectSubs(title: string): SubtitleVerdict {
-  if (PTBR_RE.test(title)) return 'ptbr';
-  if (RAW_RE.test(title)) return 'raw';
-  if (ERAI_RE.test(title)) return 'multi';
-  if (MULTI_SUBS_RE.test(title)) return 'multi';
-  if (ENG_SUB_RE.test(title) || CR_RE.test(title)) return 'eng';
-  // ToonsHub/DSNP are only PT-BR when the title declared it above; otherwise fall through.
-  if (TOONSHUB_RE.test(title) || DSNP_RE.test(title)) return 'unknown';
-  return 'unknown';
+/** First matching subtitle rule, or `unknown` when the set has no fallback. */
+export function detectSubs(
+  title: string,
+  values: ScoringValueSets = DEFAULT_VALUE_SETS,
+): SubtitleVerdict {
+  return firstMatchingRule(values.subtitles, title)?.id ?? 'unknown';
 }
 
 function detectSeason(title: string): number | null {
@@ -304,20 +275,23 @@ function computeConfidence(parsed: Omit<ParsedRelease, 'confidence'>): number {
 }
 
 /** Parse one release title. Pure, deterministic, no clock/random reads. */
-export function parseRelease(title: string): ParsedRelease {
+export function parseRelease(
+  title: string,
+  values: ScoringValueSets = DEFAULT_VALUE_SETS,
+): ParsedRelease {
   const text = title.replace(/_/g, ' ').replace(/×/g, 'x');
   const { episodes, version: attachedVersion } = detectEpisodes(title);
   const season = detectSeason(text);
-  const subs = detectSubs(text);
-  const saysPtbr = subs === 'ptbr';
+  const subs = detectSubs(text, values);
+  const saysPtbr = subs === values.subtitles[0]?.id;
   const batchMarker = /\b(?:batch|complete|全集|全\d+集)\b/i.test(text);
   const seasonMarker = /\bseason\s*\d+\b|\bS\d{1,2}\b/i.test(text);
   const multiEpisode = episodes.length > 1;
 
   const base: Omit<ParsedRelease, 'confidence'> = {
-    resolution: detectResolution(text),
-    source: detectSource(text),
-    codec: detectCodec(text),
+    resolution: detectAttribute(values.resolutions, text),
+    source: detectAttribute(values.sources, text),
+    codec: detectAttribute(values.codecs, text),
     audio: detectAudio(text, saysPtbr),
     group: detectGroup(title),
     season,

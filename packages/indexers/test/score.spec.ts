@@ -8,6 +8,7 @@ import type { ReleaseContext, ScoredRelease } from '../src/score.js';
 import { compareScoredReleases, scoreRelease } from '../src/score.js';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '../src/profile.js';
 import type { SeriesScoreProfile } from '../src/profile.js';
+import { DEFAULT_VALUE_SETS } from '../src/values.js';
 
 function score(title: string, profile = DEFAULT_SCORE_PROFILE, size = 0): ScoredRelease {
   return scoreRelease(parseRelease(title), makeRawRelease({ title, size }), profile);
@@ -589,6 +590,96 @@ describe('scoreRelease — configurable weights (T9.11)', () => {
     expect(result.reasons).toContain('episode:match');
     expect(result.reasons).toContain('season:match');
     expect(result.score).toBe(40 + 30 + 20 + 10 + 50 + 25);
+  });
+});
+
+describe('scoreRelease — value sets as data (T11.1)', () => {
+  it('changes exactly the edited value weight', () => {
+    const title = '[Group] Show - 01 [1080p][PT-BR]';
+    const base = score(title);
+    const tweaked = score(
+      title,
+      mergeScoreProfile(DEFAULT_SCORE_PROFILE, { weights: { res1080p: 40 } }),
+    );
+
+    expect(tweaked.score).toBe(base.score + 30);
+    expect(tweaked.reasons).toEqual(base.reasons);
+    expect(tweaked.verdict).toBe(base.verdict);
+  });
+
+  it('scores 0 for a value id missing from the active set and does not throw', () => {
+    const title = '[Group] Show - 01 [1080p][PT-BR]';
+    const parsed = parseRelease(title);
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: {
+        resolutions: DEFAULT_VALUE_SETS.resolutions.filter((rule) => rule.id !== '1080p'),
+      },
+    });
+
+    const result = scoreRelease(parsed, makeRawRelease({ title }), profile);
+
+    expect(parsed.resolution).toBe('1080p');
+    expect(result.score).toBe(30);
+    expect(result.reasons).toContain('resolution:1080p');
+  });
+
+  it('reads the seeder points from the configured tier list, first tier wins', () => {
+    const title = '[Group] Show - 01 [1080p][PT-BR]';
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: {
+        seederTiers: [
+          { minSeeders: 100, weight: 12 },
+          { minSeeders: 5, weight: 4 },
+        ],
+      },
+    });
+
+    const high = scoreRaw(title, { seeders: 120 }, profile);
+    const middle = scoreRaw(title, { seeders: 7 }, profile);
+    const below = scoreRaw(title, { seeders: 1 }, profile);
+
+    expect(high.score).toBe(30 + 10 + 12);
+    expect(middle.score).toBe(30 + 10 + 4);
+    expect(below.score).toBe(30 + 10);
+    expect(high.reasons).toContain('seeders:120');
+    expect(middle.reasons).toContain('seeders:7');
+    expect(below.reasons.some((reason) => reason.startsWith('seeders:'))).toBe(false);
+  });
+
+  it('uses the first subtitle rule as the PT-BR class for preferPtbr', () => {
+    const [ptbr, multi, raw, eng, unknown] = DEFAULT_VALUE_SETS.subtitles;
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: { subtitles: [multi!, ptbr!, raw!, eng!, unknown!] },
+    });
+
+    const multiRelease = score('[Group] Show - 01 [1080p][Multi-Subs]', profile);
+    const ptbrRelease = score('[Group] Show - 01 [1080p][PT-BR]', profile);
+
+    expect(multiRelease.verdict).toBe('accepted');
+    expect(multiRelease.reasons).not.toContain('no_ptbr_signal');
+    expect(ptbrRelease.verdict).toBe('unsure');
+    expect(ptbrRelease.reasons).toContain('no_ptbr_signal');
+  });
+
+  it('keeps the default parse and score for a custom value that only adds a rule', () => {
+    const title = '[Group] Show - 01 [1440p][PT-BR]';
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: {
+        resolutions: [
+          { id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 },
+          ...DEFAULT_VALUE_SETS.resolutions,
+        ],
+      },
+    });
+
+    const result = scoreRelease(
+      parseRelease(title, profile.values),
+      makeRawRelease({ title }),
+      profile,
+    );
+
+    expect(result.reasons).toContain('resolution:1440p');
+    expect(result.score).toBe(30 + 40);
   });
 });
 
