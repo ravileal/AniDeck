@@ -4,7 +4,7 @@ import type { ItemGridLayout } from '@ravileal/ui';
 import { Link } from 'react-router-dom';
 import type { SeriesDTO } from '../../api/types';
 import { titleInitials, titleMetaCardLabel } from '../../api/series';
-import { BookmarkIcon } from './galleryIcons';
+import { BookmarkIcon } from './icons';
 
 /**
  * One tracked series in the library (task T7.2).

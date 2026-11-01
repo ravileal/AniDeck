@@ -15,7 +15,7 @@ import type { SeriesDTO } from '../api/types';
 import { toApiError } from '../api/client';
 import { useApi } from '../state/useApi';
 import { AddSeriesDialog } from './components/AddSeriesDialog';
-import { PlusIcon } from './components/galleryIcons';
+import { PlusIcon } from './components/icons';
 import { SeriesCard } from './components/SeriesCard';
 
 /**

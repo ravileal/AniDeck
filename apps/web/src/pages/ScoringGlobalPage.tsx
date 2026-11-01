@@ -12,7 +12,6 @@ import {
   NumberField,
   NumberStepper,
   PageHeader,
-  RowActions,
   Section,
   Select,
   Skeleton,
@@ -49,6 +48,7 @@ import type {
   ScoringProfile,
   ScoringValueSets,
 } from '../api/scoring';
+import { RowIconActions } from './components/RowIconActions';
 
 /**
  * `/scoring` — the one global rules screen (task T11.3, criteria as data in T12.3).
@@ -342,7 +342,7 @@ const ValueRow = ({
         onChange={onBlockedChange}
       />
       {removable ? (
-        <RowActions
+        <RowIconActions
           onEdit={() => labelInput.current?.focus()}
           onDelete={onRemove}
           editLabel={`Editar ${displayName}`}
@@ -446,8 +446,7 @@ const SeederRow = ({
         onChange={onWeightChange}
       />
     </div>
-    <RowActions
-      onEdit={() => undefined}
+    <RowIconActions
       onDelete={onRemove}
       editLabel={`Editar faixa ${seederTierLabel({ minSeeders, maxSeeders, weight })}`}
       deleteLabel={`Remover faixa ${seederTierLabel({ minSeeders, maxSeeders, weight })}`}
