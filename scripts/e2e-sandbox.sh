@@ -615,6 +615,10 @@ JELLYFIN_URL="http://$(url_host "$JELLYFIN_BIND"):$JELLYFIN_PORT"
 JELLYFIN_API_KEY=$(env_get JELLYFIN_API_KEY '')
 [ -n "$JELLYFIN_API_KEY" ] ||
 	fail refresh "JELLYFIN_API_KEY is empty in $ENV_FILE (scripts/sandbox-jellyfin.sh provisions it)"
+# Jellyfin 12 dropped the legacy `X-Emby-Token` header and the `?api_key=` query parameter: the
+# only accepted form is `Authorization: MediaBrowser Token="<key>"`, the same one the executor's
+# `jellyfin-refresh` command sends. With the legacy header every Items query answers 401.
+JELLYFIN_AUTH="Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\""
 
 deadline=$((SECONDS + 60))
 refresh_state=
@@ -650,7 +654,7 @@ IFS='|' read -r _ REFRESH_ATTEMPTS REFRESH_OUTPUT <<<"$refresh_state"
 deadline=$((SECONDS + 120))
 jellyfin_item=
 while [ "$SECONDS" -lt "$deadline" ]; do
-	curl -fsS --max-time 5 -H "X-Emby-Token: $JELLYFIN_API_KEY" \
+	curl -fsS --max-time 5 -H "$JELLYFIN_AUTH" \
 		"$JELLYFIN_URL/Items?Recursive=true&IncludeItemTypes=Episode&Fields=Path&Limit=500" \
 		>"$TMP_DIR/jellyfin-items.json" 2>/dev/null || true
 	jellyfin_item=$(python3 - "$TMP_DIR/jellyfin-items.json" "$FIXTURE_IMPORTED_NAME" <<'PY' 2>/dev/null || true
@@ -671,7 +675,7 @@ PY
 done
 if [ -z "$jellyfin_item" ]; then
 	# A bare timeout would say nothing actionable, so the message carries what Jellyfin does know.
-	jellyfin_known=$(curl -fsS --max-time 5 -H "X-Emby-Token: $JELLYFIN_API_KEY" \
+	jellyfin_known=$(curl -fsS --max-time 5 -H "$JELLYFIN_AUTH" \
 		"$JELLYFIN_URL/Items?Recursive=true&Fields=Path&Limit=500" 2>/dev/null |
 		python3 -c 'import json, sys
 try:
@@ -884,11 +888,22 @@ E02_RELEASE_ID=$(sqlite3 "$API_DB" "SELECT id FROM releases WHERE guid = '$E02_G
 
 # Re-run discipline: a previous run left the E02 queue row imported, so remove it and mark episode 2
 # without a file again; the imported library file is reused by the importer (identical target).
+#
+# The airing step above runs the same scan with auto_download on, so it also queues episode 2 — from
+# whatever stored release covers it. That row is in flight, and the scan counts an episode already in
+# flight as free (rule 2 in airing.grab.ts), so the run below would skip episode 2 and the assertion
+# would wait forever for a queue row the scan is deliberately not creating. Every queue row carrying
+# episode 2 for the fixture series is dropped, not just the one for the release seeded here.
 sqlite3 "$API_DB" <<SQL || fail auto-download "could not reset the E02 fixture state"
 .bail on
 .timeout 5000
-DELETE FROM queue_item_transitions WHERE queue_item_id IN (SELECT id FROM queue_items WHERE release_id = $E02_RELEASE_ID);
-DELETE FROM queue_items WHERE release_id = $E02_RELEASE_ID;
+DELETE FROM queue_item_transitions WHERE queue_item_id IN (
+  SELECT id FROM queue_items
+   WHERE release_id = $E02_RELEASE_ID
+      OR (series_id = $SERIES_ID AND EXISTS (SELECT 1 FROM json_each(queue_items.episodes) WHERE value = 2)));
+DELETE FROM queue_items
+ WHERE release_id = $E02_RELEASE_ID
+    OR (series_id = $SERIES_ID AND EXISTS (SELECT 1 FROM json_each(queue_items.episodes) WHERE value = 2));
 DELETE FROM episode_files WHERE episode_id IN (SELECT id FROM episodes WHERE series_id = $SERIES_ID AND number = 2);
 UPDATE episodes
    SET has_file = 0, air_date = strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours')
