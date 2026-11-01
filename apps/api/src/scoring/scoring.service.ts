@@ -1,5 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type { ScoringValueSets, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
   RELEASE_REPOSITORY,
@@ -18,6 +19,20 @@ import {
 import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto.js';
 import { buildAttributes, resolveProfile, toProfilePatch } from './scoring.attributes.js';
 import { buildPreview } from './scoring.preview.js';
+
+/**
+ * The global row without the four pre-T12.1 alias arrays (T12.2). They are derived from
+ * `values.sets`, so storing them adds nothing — and an alias array the new list no longer carries
+ * would be read back as an empty set (or, being empty, fail validation). One criterion list, stored
+ * exactly as edited.
+ */
+const withoutLegacyAliases = (profile: SeriesScoreProfile): SeriesScoreProfile => ({
+  ...profile,
+  values: {
+    sets: profile.values.sets,
+    seederTiers: profile.values.seederTiers,
+  } as ScoringValueSets,
+});
 
 /** The one profile every series inherits (task T11.2), stored under `scoring.profile`. */
 @Injectable()
@@ -56,7 +71,7 @@ export class ScoringService {
     const patch = toProfilePatch(body, 'invalid_profile');
     const current = await readScoringProfile(this.settings);
     const next = mergeScoreProfile(current ?? DEFAULT_SCORE_PROFILE, patch);
-    await writeScoringProfile(this.settings, next);
+    await writeScoringProfile(this.settings, withoutLegacyAliases(next));
     return this.get();
   }
 

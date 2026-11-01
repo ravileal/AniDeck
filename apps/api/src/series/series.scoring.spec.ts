@@ -12,6 +12,7 @@ import {
   scoreRelease,
 } from '@ravileal/anime-tracker-indexers';
 import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
+import type { AttributeSet } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
@@ -187,6 +188,48 @@ const group = (dto: ScoringDto, key: string) => dto.attributes.find((entry) => e
 
 const countOf = (dto: ScoringDto, key: string, value: string): number =>
   group(dto, key)?.values.find((entry) => entry.value === value)?.count ?? -1;
+
+/** Persist a row whose `parsed` JSON is exactly what the test wants (a pre-T12.1 row, say). */
+const seedParsedRow = async (
+  harness: Harness,
+  title: string,
+  parsed: Record<string, unknown>,
+): Promise<Release> => {
+  const raw = asRaw({ title });
+  const [row] = await harness.db.releases.upsertMany([
+    {
+      seriesId: SERIES_ID,
+      indexer: raw.indexer,
+      title,
+      guid: raw.guid,
+      infoHash: raw.infoHash,
+      size: raw.size,
+      seeders: raw.seeders ?? 0,
+      category: raw.category,
+      parsed,
+      score: 0,
+      verdict: 'accepted',
+      rejectedReason: null,
+      reasons: [],
+      fetchedAt: FETCHED_AT,
+    },
+  ]);
+  if (row === undefined) throw new Error('stored row was not persisted');
+  return row;
+};
+
+/** A criterion the api has never hardcoded: two values, both patterned (so no fallback). */
+const AUDIO_SET: AttributeSet = {
+  id: 'audio',
+  label: 'Áudio',
+  values: [
+    { id: 'jpn', label: 'Japonês', patterns: ['/\\bjpn\\b/i'], weight: 6 },
+    { id: 'eng', label: 'Inglês', patterns: ['/\\beng(?:lish)?\\s*audio\\b/i'], weight: 4 },
+  ],
+};
+
+const DEFAULT_SET_IDS = ['subs', 'resolution', 'codec', 'source'];
+const FIXED_SET_IDS = ['seeders', 'trusted', 'category', 'size', 'group'];
 
 const seedThree = async (harness: Harness): Promise<void> => {
   await seedRelease(harness, {
@@ -562,6 +605,152 @@ describe('T11.2 preview re-parses with the candidate values', () => {
     // Nothing was persisted: the stored parse still has no resolution and the column is untouched.
     const stored = await harness.db.releases.findById(seeded.id);
     expect((stored?.parsed as { resolution: unknown }).resolution).toBeNull();
+    expect(await storedPatch(harness)).toBeNull();
+  });
+});
+
+/** T12.2: the per-series table counts whatever criteria the effective profile carries. */
+describe('T12.2 one group per set (per series)', () => {
+  it('answers a fifth group named Áudio at count 0 before any release carries it', async () => {
+    const harness = await boot();
+    await seedThree(harness);
+
+    const patched = await patchScoring(harness, {
+      values: { sets: [...DEFAULT_SCORE_PROFILE.values.sets, AUDIO_SET] },
+    }).expect(200);
+    const dto = patched.body as ScoringDto;
+
+    expect(dto.profile.values.sets.map((set) => set.id)).toEqual([...DEFAULT_SET_IDS, 'audio']);
+    expect(dto.attributes.map((entry) => entry.key)).toEqual([
+      ...DEFAULT_SET_IDS,
+      'audio',
+      ...FIXED_SET_IDS,
+    ]);
+
+    const audio = group(dto, 'audio');
+    expect(audio).toMatchObject({ key: 'audio', label: 'Áudio' });
+    expect(audio?.values).toEqual([
+      { value: 'jpn', label: 'Japonês', count: 0, weight: 6, key: 'audioJpn' },
+      { value: 'eng', label: 'Inglês', count: 0, weight: 4, key: 'audioEng' },
+    ]);
+    // The four historical groups keep counting beside the new one.
+    expect(countOf(dto, 'subs', 'ptbr')).toBe(1);
+    expect(countOf(dto, 'resolution', '1080p')).toBe(2);
+  });
+
+  it('counts a parsed row that still carries only the four legacy fields', async () => {
+    const harness = await boot();
+    await seedParsedRow(harness, '[Legacy] Yagate Kimi ni Naru - 01', {
+      subs: 'ptbr',
+      resolution: '1080p',
+      codec: 'h264',
+      source: 'WEB',
+      group: 'LegacyGroup',
+      trusted: true,
+    });
+
+    const dto = (await getScoring(harness).expect(200)).body as ScoringDto;
+    expect(dto.releaseCount).toBe(1);
+    expect(countOf(dto, 'subs', 'ptbr')).toBe(1);
+    expect(countOf(dto, 'resolution', '1080p')).toBe(1);
+    expect(countOf(dto, 'codec', 'h264')).toBe(1);
+    expect(countOf(dto, 'source', 'WEB')).toBe(1);
+    expect(countOf(dto, 'trusted', 'true')).toBe(1);
+    expect(countOf(dto, 'group', 'LegacyGroup')).toBe(1);
+  });
+
+  it('counts a parsed row from the attributes map when there is one', async () => {
+    const harness = await boot();
+    await seedParsedRow(harness, '[Map] Yagate Kimi ni Naru - 01', {
+      // The aliases disagree on purpose: the map is the parse, the aliases are the pre-T12.1 copy.
+      subs: 'ptbr',
+      resolution: '1080p',
+      codec: 'h264',
+      source: 'WEB',
+      attributes: { subs: 'eng', resolution: '2160p', codec: 'h265', source: 'BD' },
+    });
+
+    const dto = (await getScoring(harness).expect(200)).body as ScoringDto;
+    expect(countOf(dto, 'subs', 'eng')).toBe(1);
+    expect(countOf(dto, 'subs', 'ptbr')).toBe(0);
+    expect(countOf(dto, 'resolution', '2160p')).toBe(1);
+    expect(countOf(dto, 'resolution', '1080p')).toBe(0);
+    expect(countOf(dto, 'codec', 'h265')).toBe(1);
+    expect(countOf(dto, 'source', 'BD')).toBe(1);
+  });
+
+  it('PATCH naming only one set answers values.sets of length 1 and DELETE restores the global', async () => {
+    const harness = await boot();
+    await patchGlobal(harness, { weights: { subsEng: 25 } }).expect(200);
+
+    const patched = await patchScoring(harness, { values: { sets: [AUDIO_SET] } }).expect(200);
+    const dto = patched.body as ScoringDto;
+    expect(dto.source).toBe('series');
+    expect(dto.profile.values.sets.map((set) => set.id)).toEqual(['audio']);
+    // Only the applied set's values, the seeders and the fixed signals keep a key.
+    expect(dto.attributes.map((entry) => entry.key)).toEqual(['audio', ...FIXED_SET_IDS]);
+
+    const read = (await getScoring(harness).expect(200)).body as ScoringDto;
+    expect(read.source).toBe('series');
+    expect(read.profile.values.sets).toHaveLength(1);
+
+    await deleteSeriesScoring(harness).expect(204);
+    const restored = (await getScoring(harness).expect(200)).body as ScoringDto;
+    expect(restored.source).toBe('global');
+    expect(restored.profile.weights.subsEng).toBe(25);
+    expect(restored.profile.values.sets.map((set) => set.id)).toEqual(DEFAULT_SET_IDS);
+  });
+
+  it('keeps the legacy four-key body: four groups and the other weights', async () => {
+    const harness = await boot();
+    await seedThree(harness);
+
+    const patched = await patchScoring(harness, {
+      values: {
+        resolutions: [{ id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 }],
+      },
+    }).expect(200);
+    const dto = patched.body as ScoringDto;
+
+    expect(dto.profile.values.sets.map((set) => set.id)).toEqual(DEFAULT_SET_IDS);
+    expect(dto.attributes.slice(0, 4).map((entry) => entry.label)).toEqual([
+      'Legendas',
+      'Resolução',
+      'Codec',
+      'Fonte',
+    ]);
+    // The set the body named is replaced whole; the criteria it did not name keep their weights.
+    expect(dto.profile.weights.subsPtbr).toBe(DEFAULT_SCORE_PROFILE.weights.subsPtbr);
+    expect(dto.profile.weights.codecH265).toBe(DEFAULT_SCORE_PROFILE.weights.codecH265);
+    expect(group(dto, 'resolution')?.values.map((value) => [value.value, value.weight])).toEqual([
+      ['1440p', 40],
+    ]);
+  });
+
+  it('answers 400 listing every problem of a bad set and stores nothing', async () => {
+    const harness = await boot();
+
+    const invalid = await patchScoring(harness, {
+      values: {
+        sets: [
+          {
+            id: 'audio',
+            label: 'Áudio',
+            values: [
+              { id: 'jpn', label: 'Japonês', patterns: ['/\\bjpn\\b/i'], weight: 6 },
+              { id: 'eng', label: 'Inglês', patterns: [], weight: 4 },
+              { id: 'jpn', label: 'Duplicado', patterns: ['/\\bjpn\\b/i'], weight: 2 },
+            ],
+          },
+        ],
+      },
+    }).expect(400);
+
+    const body = invalid.body as { error: string; errors: string[] };
+    expect(body.error).toBe('invalid_score_profile');
+    expect(new Set(body.errors)).toEqual(
+      new Set(['values:sets:audio:fallback_must_be_last', 'values:sets:audio:duplicate_value:jpn']),
+    );
     expect(await storedPatch(harness)).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import {
   scoreRelease,
 } from '@ravileal/anime-tracker-indexers';
 import type { RawRelease } from '@ravileal/anime-tracker-indexers';
+import type { AttributeSet } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SCORING_PROFILE_KEY } from '../db/repositories/settings.repository.js';
@@ -44,6 +45,22 @@ const previewScoring = (app: SeriesTestApp, body: unknown) =>
   request(app.app.getHttpServer())
     .post('/api/v1/scoring/preview')
     .send(body as object);
+
+/** A criterion the api has never hardcoded: two values, both patterned (so no fallback). */
+const AUDIO_SET: AttributeSet = {
+  id: 'audio',
+  label: 'Áudio',
+  values: [
+    { id: 'jpn', label: 'Japonês', patterns: ['/\\bjpn\\b/i'], weight: 6 },
+    { id: 'eng', label: 'Inglês', patterns: ['/\\beng(?:lish)?\\s*audio\\b/i'], weight: 4 },
+  ],
+};
+
+const DEFAULT_SET_IDS = ['subs', 'resolution', 'codec', 'source'];
+
+/** The weight map as a plain record: a runtime criterion's key is not in the finite union. */
+const weightsOf = (dto: ScoringDto): Record<string, number> =>
+  dto.profile.weights as unknown as Record<string, number>;
 
 describe('GET /api/v1/scoring', () => {
   it('answers the app defaults with source defaults and zero counts', async () => {
@@ -246,5 +263,193 @@ describe('POST /api/v1/scoring/preview', () => {
       400,
     );
     expect(invalid.body).toEqual({ error: 'invalid_series_id' });
+  });
+});
+
+/** T12.2: the api answers whatever criteria the profile carries, not a four-name map. */
+describe('T12.2 one group per set (global route)', () => {
+  const withAudio = (): AttributeSet[] => [...DEFAULT_SCORE_PROFILE.values.sets, AUDIO_SET];
+
+  it('answers a fifth group named Áudio with both values at count 0', async () => {
+    const app = await boot();
+
+    await patchScoring(app, { values: { sets: withAudio() } }).expect(200);
+    const dto = (await getScoring(app).expect(200)).body as ScoringDto;
+
+    expect(dto.profile.values.sets.map((set) => set.id)).toEqual([...DEFAULT_SET_IDS, 'audio']);
+    expect(dto.attributes.map((group) => group.key)).toEqual([
+      ...DEFAULT_SET_IDS,
+      'audio',
+      'seeders',
+      'trusted',
+      'category',
+      'size',
+      'group',
+    ]);
+
+    const audio = dto.attributes.find((group) => group.key === 'audio');
+    expect(audio).toMatchObject({ key: 'audio', label: 'Áudio' });
+    expect(audio?.values).toEqual([
+      { value: 'jpn', label: 'Japonês', count: 0, weight: 6, key: 'audioJpn' },
+      { value: 'eng', label: 'Inglês', count: 0, weight: 4, key: 'audioEng' },
+    ]);
+  });
+
+  it('stores only the set the body names and keeps the other weights intact', async () => {
+    const app = await boot();
+
+    const patched = await patchScoring(app, { values: { sets: [AUDIO_SET] } }).expect(200);
+    const dto = patched.body as ScoringDto;
+
+    // The patch names one criterion: the stored row carries that set, not a frozen four-set default.
+    const raw = await app.db.settings.get(SCORING_PROFILE_KEY);
+    const stored = JSON.parse(raw ?? '{}') as { values?: { sets?: AttributeSet[] } };
+    expect(stored.values?.sets?.map((set) => set.id)).toEqual(['audio']);
+
+    expect(dto.stored).toBe(true);
+    expect(dto.source).toBe('global');
+    expect(weightsOf(dto)['audioJpn']).toBe(6);
+    expect(weightsOf(dto)['audioEng']).toBe(4);
+    expect(weightsOf(dto)['trusted']).toBe(DEFAULT_SCORE_PROFILE.weights.trusted);
+    expect(weightsOf(dto)['seeders50']).toBe(DEFAULT_SCORE_PROFILE.weights.seeders50);
+
+    const audio = dto.attributes.find((group) => group.key === 'audio');
+    expect(audio).toMatchObject({ key: 'audio', label: 'Áudio' });
+    expect(audio?.values.map((value) => value.key)).toEqual(['audioJpn', 'audioEng']);
+  });
+
+  it('drops the weight keys of a set the profile no longer carries', async () => {
+    const app = await boot();
+    await patchScoring(app, { values: { sets: withAudio() } }).expect(200);
+    expect(weightsOf((await getScoring(app).expect(200)).body as ScoringDto)['audioJpn']).toBe(6);
+
+    await patchScoring(app, {
+      values: { sets: [...DEFAULT_SCORE_PROFILE.values.sets] },
+    }).expect(200);
+
+    const dto = (await getScoring(app).expect(200)).body as ScoringDto;
+    expect(dto.profile.values.sets.map((set) => set.id)).toEqual(DEFAULT_SET_IDS);
+    expect(weightsOf(dto)['audioJpn']).toBeUndefined();
+    expect(dto.attributes.map((group) => group.key)).toEqual([
+      ...DEFAULT_SET_IDS,
+      'seeders',
+      'trusted',
+      'category',
+      'size',
+      'group',
+    ]);
+  });
+
+  it('keeps the legacy four-key body: four groups and the weights of today', async () => {
+    const app = await boot();
+
+    const patched = await patchScoring(app, {
+      values: {
+        subtitles: DEFAULT_SCORE_PROFILE.values.subtitles,
+        resolutions: DEFAULT_SCORE_PROFILE.values.resolutions,
+        codecs: DEFAULT_SCORE_PROFILE.values.codecs,
+        sources: DEFAULT_SCORE_PROFILE.values.sources,
+      },
+    }).expect(200);
+    const dto = patched.body as ScoringDto;
+
+    expect(dto.profile.values.sets.map((set) => set.id)).toEqual(DEFAULT_SET_IDS);
+    expect(dto.profile.weights).toEqual(DEFAULT_SCORE_PROFILE.weights);
+    expect(dto.attributes.slice(0, 4).map((group) => [group.key, group.label])).toEqual([
+      ['subs', 'Legendas'],
+      ['resolution', 'Resolução'],
+      ['codec', 'Codec'],
+      ['source', 'Fonte'],
+    ]);
+  });
+
+  it('answers 400 listing every problem of a bad set and stores nothing', async () => {
+    const app = await boot();
+
+    const invalid = await patchScoring(app, {
+      values: {
+        sets: [
+          {
+            id: 'audio',
+            label: 'Áudio',
+            values: [
+              { id: 'jpn', label: 'Japonês', patterns: ['/\\bjpn\\b/i'], weight: 6 },
+              { id: 'eng', label: 'Inglês', patterns: [], weight: 4 },
+              { id: 'jpn', label: 'Duplicado', patterns: ['/\\bjpn\\b/i'], weight: 2 },
+            ],
+          },
+        ],
+      },
+    }).expect(400);
+
+    const body = invalid.body as { error: string; errors: string[] };
+    expect(body.error).toBe('invalid_profile');
+    expect(new Set(body.errors)).toEqual(
+      new Set(['values:sets:audio:fallback_must_be_last', 'values:sets:audio:duplicate_value:jpn']),
+    );
+
+    const dto = (await getScoring(app).expect(200)).body as ScoringDto;
+    expect(dto.stored).toBe(false);
+    expect(dto.profile.values.sets.map((set) => set.id)).toEqual(DEFAULT_SET_IDS);
+  });
+});
+
+describe('T12.2 preview with a runtime criterion (global route)', () => {
+  it('scores the JPN title with the audio set and names the reason', async () => {
+    const app = await boot();
+    const created = await request(app.app.getHttpServer())
+      .post('/api/v1/series')
+      .send({ anilistId: YAGATE.anilistId })
+      .expect(201);
+    const seriesId = created.body.id as number;
+
+    const title = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][JPN]';
+    const parsed = parseRelease(title);
+    const raw: RawRelease = {
+      indexer: 'nyaa',
+      title,
+      guid: `guid:${title}`,
+      link: `https://example.test/${encodeURIComponent(title)}`,
+      torrentUrl: null,
+      infoHash: null,
+      size: 1_000_000_000,
+      seeders: 10,
+      leechers: 0,
+      category: null,
+      trusted: false,
+      publishedAt: null,
+      raw: {},
+    };
+    const score = scoreRelease(parsed, raw, DEFAULT_SCORE_PROFILE).score;
+    const [row] = await app.db.releases.upsertMany([
+      {
+        seriesId,
+        indexer: 'nyaa',
+        title,
+        guid: raw.guid,
+        infoHash: null,
+        size: raw.size,
+        seeders: raw.seeders ?? 0,
+        category: null,
+        parsed: parsed as unknown as Record<string, unknown>,
+        score,
+        verdict: 'accepted',
+        rejectedReason: null,
+        reasons: ['subs:unknown'],
+        fetchedAt: '2026-10-31T03:00:00.000Z',
+      },
+    ]);
+    if (row === undefined) throw new Error('seed release was not persisted');
+
+    const response = await previewScoring(app, {
+      seriesId,
+      profile: { values: { sets: [...DEFAULT_SCORE_PROFILE.values.sets, AUDIO_SET] } },
+    }).expect(200);
+    const dto = response.body as ScoringPreviewDto;
+
+    expect(dto.changedScore).toBe(1);
+    expect(dto.rows[0]?.id).toBe(row.id);
+    expect(dto.rows[0]?.newScore).toBe(score + 6);
+    expect(dto.rows[0]?.reasons).toContain('audio:jpn');
   });
 });

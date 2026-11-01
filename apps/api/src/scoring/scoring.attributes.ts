@@ -1,15 +1,17 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   DEFAULT_SCORE_PROFILE,
+  DEFAULT_VALUE_SETS,
   ScoreProfileValidationError,
+  attributeWeightKey,
+  isLegacyValueSetName,
   mergeScoreProfile,
   seederWeightKey,
-  signalWeightKey,
   validateScoreProfile,
 } from '@ravileal/anime-tracker-indexers';
 import type {
-  AttributeKind,
-  AttributeRule,
+  AttributeSet,
+  LegacyValueSetName,
   ScoringValueSets,
   ScoringWeights,
   SeriesScoreProfile,
@@ -63,7 +65,63 @@ export function resolveProfile(
 }
 
 const LIST_KEYS = ['required', 'preferred', 'rejected', 'aliases', 'preferredGroups'] as const;
-const VALUE_SET_KEYS = ['subtitles', 'resolutions', 'codecs', 'sources', 'seederTiers'] as const;
+
+/** `true` for a plain object (never an array, never `null`). */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The set id each pre-T12.1 alias name mirrors, read once from the default profile: the package
+ * aliases the **same array**, so the owning set is found by reference. The api therefore never
+ * repeats the four names as a hand-written id map (T12.2).
+ */
+const LEGACY_SET_IDS: ReadonlyMap<LegacyValueSetName, string> = (() => {
+  const ids = new Map<LegacyValueSetName, string>();
+  for (const name of Object.keys(DEFAULT_VALUE_SETS)) {
+    if (!isLegacyValueSetName(name)) continue;
+    const alias = DEFAULT_VALUE_SETS[name];
+    const set = DEFAULT_VALUE_SETS.sets.find((candidate) => candidate.values === alias);
+    if (set !== undefined) ids.set(name, set.id);
+  }
+  return ids;
+})();
+
+/** The set ids whose parsed value also has a pre-T12.1 alias field (`subs`, `resolution`, …). */
+const ALIASED_SET_IDS: ReadonlySet<string> = new Set(LEGACY_SET_IDS.values());
+
+/**
+ * Reduce the `values` slice of a validated body to the pieces the body actually named (T12.2).
+ *
+ * `values.sets` is a list of criteria: every set the body names is copied **whole**, by id, so a
+ * removed set disappears and an added one is appended. A legacy body (`values.subtitles` …) keeps
+ * its own keys: T12.1's validator converted it to the matching set ids, and `mergeValueSets`
+ * replaces those sets by id while keeping the other criteria in place.
+ */
+const toValuesPatch = (rawValues: Record<string, unknown>, validated: SeriesScoreProfile) => {
+  const valuesPatch: Partial<ScoringValueSets> = {};
+  const target = valuesPatch as Record<string, unknown>;
+
+  if (Array.isArray(rawValues['sets'])) {
+    const named: AttributeSet[] = [];
+    for (const entry of rawValues['sets'] as unknown[]) {
+      if (!isRecord(entry)) continue;
+      const id = entry['id'];
+      if (typeof id !== 'string') continue;
+      const set = validated.values.sets.find((candidate) => candidate.id === id);
+      if (set !== undefined) named.push(set);
+    }
+    if (named.length > 0) valuesPatch.sets = named;
+  }
+
+  for (const [name, setId] of LEGACY_SET_IDS) {
+    if (!(name in rawValues)) continue;
+    const set = validated.values.sets.find((candidate) => candidate.id === setId);
+    target[name] = set?.values ?? validated.values[name];
+  }
+
+  if ('seederTiers' in rawValues) valuesPatch.seederTiers = validated.values.seederTiers;
+  return valuesPatch;
+};
 
 /**
  * Validate an untrusted body and reduce it to the keys it actually names, so a PATCH stores a patch
@@ -98,13 +156,8 @@ export const toProfilePatch = (
   if ('categories' in record) patch.categories = validated.categories;
 
   const rawValues = record['values'];
-  if (typeof rawValues === 'object' && rawValues !== null && !Array.isArray(rawValues)) {
-    const valuesPatch: Partial<ScoringValueSets> = {};
-    for (const setName of VALUE_SET_KEYS) {
-      if (setName in rawValues) {
-        (valuesPatch as Record<string, unknown>)[setName] = validated.values[setName];
-      }
-    }
+  if (isRecord(rawValues)) {
+    const valuesPatch = toValuesPatch(rawValues, validated);
     if (Object.keys(valuesPatch).length > 0) patch.values = valuesPatch;
   }
 
@@ -122,9 +175,47 @@ export const toProfilePatch = (
 };
 
 /**
+ * Merge the `values` slice of two patches (T12.2): `sets` merges **by id** — a set the new patch
+ * names replaces the stored one in place and keeps every other set — and a set id not stored yet is
+ * appended. The legacy arrays and `seederTiers` are replaced wholesale when the new patch carries
+ * them, exactly like `mergeScoreProfile`.
+ */
+const mergeValuePatches = (
+  base: Partial<ScoringValueSets> = {},
+  patch: Partial<ScoringValueSets> = {},
+): Partial<ScoringValueSets> => {
+  const values: Partial<ScoringValueSets> = {};
+  const target = values as Record<string, unknown>;
+
+  const legacyNames = new Set<LegacyValueSetName>();
+  for (const source of [base, patch]) {
+    for (const name of Object.keys(source)) {
+      if (isLegacyValueSetName(name)) legacyNames.add(name);
+    }
+  }
+  for (const name of legacyNames) {
+    const next = patch[name] ?? base[name];
+    if (next !== undefined) target[name] = next;
+  }
+
+  if (base.sets !== undefined || patch.sets !== undefined) {
+    const sets = [...(base.sets ?? [])];
+    for (const set of patch.sets ?? []) {
+      const index = sets.findIndex((candidate) => candidate.id === set.id);
+      if (index >= 0) sets[index] = set;
+      else sets.push(set);
+    }
+    if (sets.length > 0) values.sets = sets;
+  }
+
+  const seederTiers = patch.seederTiers ?? base.seederTiers;
+  if (seederTiers !== undefined) values.seederTiers = seederTiers;
+  return values;
+};
+
+/**
  * Overlay a new patch on the patch a series already had: named keys win, `weights` merges key by
- * key and a nested `values` set replaces the set it names. Everything absent keeps inheriting the
- * global profile.
+ * key and `values.sets` merges set by set. Everything absent keeps inheriting the global profile.
  */
 export const mergeProfilePatches = (
   base: ScoringProfilePatch,
@@ -142,7 +233,7 @@ export const mergeProfilePatches = (
   const weights = { ...base.weights, ...patch.weights };
   if (Object.keys(weights).length > 0) combined.weights = weights;
 
-  const values = { ...base.values, ...patch.values };
+  const values = mergeValuePatches(base.values, patch.values);
   if (Object.keys(values).length > 0) combined.values = values;
 
   return combined;
@@ -154,6 +245,7 @@ const weightAt = (weights: ScoringWeights, key: string): number =>
 
 /** Everything the attribute table needs from a persisted `releases.parsed` JSON column. */
 interface ReleaseParsedShape {
+  readonly attributes?: unknown;
   readonly resolution?: unknown;
   readonly codec?: unknown;
   readonly source?: unknown;
@@ -164,18 +256,32 @@ interface ReleaseParsedShape {
 
 const GIB = 1024 ** 3;
 
-const valueGroup = (
-  key: string,
-  label: string,
-  kind: AttributeKind,
-  rules: readonly AttributeRule[],
+/**
+ * The value a stored release carries for one set: the T12.1 map first, then — for the four ids the
+ * parser has always written — the legacy alias field, because a `releases.parsed` row stored before
+ * T12.1 has no `attributes` map at all.
+ */
+const parsedValue = (parsed: ReleaseParsedShape, setId: string): string | undefined => {
+  const map = parsed.attributes;
+  if (isRecord(map)) {
+    const fromMap = map[setId];
+    if (typeof fromMap === 'string') return fromMap;
+  }
+  if (!ALIASED_SET_IDS.has(setId)) return undefined;
+  const alias = (parsed as Record<string, unknown>)[setId];
+  return typeof alias === 'string' ? alias : undefined;
+};
+
+/** One group per stored set, in set order: its own values, their keys and the effective weight. */
+const setGroup = (
+  set: AttributeSet,
   counts: ReadonlyMap<string, number>,
   weights: ScoringWeights,
 ): ScoringAttributeGroup => ({
-  key,
-  label,
-  values: rules.map((rule) => {
-    const weightKey = signalWeightKey(kind, rule.id);
+  key: set.id,
+  label: set.label,
+  values: set.values.map((rule) => {
+    const weightKey = attributeWeightKey(set, rule.id);
     return {
       value: rule.id,
       label: rule.label ?? rule.id,
@@ -216,20 +322,20 @@ const seederBucket = (seeders: number, tiers: readonly { minSeeders: number }[])
 };
 
 /**
- * Count what the stored releases actually carry, one group per scorer signal.
+ * Count what the stored releases actually carry, one group per criterion (T12.2).
  *
- * Every group iterates the **effective value sets** (`profile.values`), so a value nobody's release
- * carries still appears with count `0`, and a value added/renamed on the screen is counted by the
- * id the parser now produces. The release-group list stays dynamic: it names the groups that appear.
+ * The set list comes from the profile, so a criterion nobody's release carries still appears with
+ * count `0`, and a value added/renamed on the screen is counted by the id the parser now produces.
+ * The four pre-T12.1 ids fall back to their alias field, so rows stored before the parser wrote
+ * `attributes` keep counting. The fixed groups (`seeders`, `trusted`, `category`, `size`, `group`)
+ * follow the criteria, exactly as today.
  */
 export const buildAttributes = (
   profile: SeriesScoreProfile,
   releases: readonly Release[],
 ): ScoringAttributeGroup[] => {
-  const subs = new Map<string, number>();
-  const resolution = new Map<string, number>();
-  const codec = new Map<string, number>();
-  const source = new Map<string, number>();
+  const setCounts = new Map<string, Map<string, number>>();
+  for (const set of profile.values.sets) setCounts.set(set.id, new Map<string, number>());
   const seeders = new Map<string, number>();
   const trusted = new Map<string, number>();
   const category = new Map<string, number>();
@@ -242,10 +348,10 @@ export const buildAttributes = (
 
   for (const release of releases) {
     const parsed = release.parsed as ReleaseParsedShape;
-    if (typeof parsed.subs === 'string') bump(subs, parsed.subs);
-    if (typeof parsed.resolution === 'string') bump(resolution, parsed.resolution);
-    if (typeof parsed.codec === 'string') bump(codec, parsed.codec);
-    if (typeof parsed.source === 'string') bump(source, parsed.source);
+    for (const [setId, counts] of setCounts) {
+      const value = parsedValue(parsed, setId);
+      if (value !== undefined) bump(counts, value);
+    }
     bump(seeders, seederBucket(release.seeders, profile.values.seederTiers));
     bump(trusted, parsed.trusted === true ? 'true' : 'false');
     bump(category, categoryLanguage(release.category));
@@ -283,17 +389,9 @@ export const buildAttributes = (
   ];
 
   return [
-    valueGroup('subs', 'Legendas', 'subs', profile.values.subtitles, subs, profile.weights),
-    valueGroup(
-      'resolution',
-      'Resolução',
-      'resolution',
-      profile.values.resolutions,
-      resolution,
-      profile.weights,
+    ...profile.values.sets.map((set) =>
+      setGroup(set, setCounts.get(set.id) ?? new Map<string, number>(), profile.weights),
     ),
-    valueGroup('codec', 'Codec', 'codec', profile.values.codecs, codec, profile.weights),
-    valueGroup('source', 'Fonte', 'source', profile.values.sources, source, profile.weights),
     { key: 'seeders', label: 'Seeders', values: seederValues },
     {
       key: 'trusted',
