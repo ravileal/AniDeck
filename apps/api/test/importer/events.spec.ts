@@ -2,17 +2,21 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { signPayload } from '@ravileal/event-hub';
+import type { AppTopic, PublishOptions, PublishResult } from '@ravileal/anime-tracker-event-hub';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ImporterTestApp } from './helpers.js';
 import { sha256File } from '../../src/importer/files.service.js';
+import { GrabPublisher } from '../queue/grab/helpers.js';
 import {
   createImporterTestApp,
+  expectedEpisodePath,
   expectedTargetPath,
   INFO_HASH,
   RELEASE_TITLE,
   seedImport,
   writeDownload,
+  writeEpisodePack,
 } from './helpers.js';
 
 /**
@@ -125,7 +129,8 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
     ]);
 
     expect(app.publisher.topics()).toEqual(['media.imported']);
-    expect(app.publisher.calls[0]?.options).toEqual({ idempotencyKey: `import:${item.id}` });
+    // One event per file: a single-file import carries episode 1 in its own key (T13.1).
+    expect(app.publisher.calls[0]?.options).toEqual({ idempotencyKey: `import:${item.id}:1` });
     expect(app.publisher.calls[0]?.payload).toEqual({
       event: 'Download',
       title: series.titleRomaji,
@@ -298,5 +303,112 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
     await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
       state: 'downloading',
     });
+  });
+});
+
+/** `media.imported` calls only: the subscriber also publishes queue-state events. */
+const mediaImported = (app: ImporterTestApp) =>
+  app.publisher.calls.filter((call) => call.topic === 'media.imported');
+
+/** Publisher that rejects the first `media.imported` publish and accepts every later one. */
+class RejectsFirstPublisher extends GrabPublisher {
+  private failuresLeft = 1;
+
+  override async publish<T>(
+    topic: AppTopic,
+    payload: T,
+    options: PublishOptions,
+  ): Promise<PublishResult> {
+    if (topic === 'media.imported' && this.failuresLeft > 0) {
+      this.failuresLeft -= 1;
+      throw new Error('hub exploded on the first file');
+    }
+    return super.publish(topic, payload, options);
+  }
+}
+
+describe('media.imported — one event per imported file (T13.1)', () => {
+  it('publishes one media.imported per file of a two-file pack, each with its own path and episode', async () => {
+    const app = await boot();
+    const { series, item } = await seedImport(app.db);
+    // Authored out of episode order on purpose: events must come out in episode order anyway.
+    const pack = await writeEpisodePack(app.downloads, 'Yagate Kimi ni Naru - 01-02', [2, 1]);
+
+    const response = await postCompletion(app, completion(item.id, pack.directory)).expect(200);
+    expect(response.body).toEqual({ ok: true, imported: true });
+
+    const firstPath = expectedTargetPath(app.library, series);
+    const secondPath = expectedEpisodePath(app.library, series, 2);
+    expect(await listFiles(app.library)).toEqual([firstPath, secondPath]);
+
+    expect(mediaImported(app).map((call) => call.payload)).toEqual([
+      {
+        event: 'Download',
+        title: series.titleRomaji,
+        series_id: series.id,
+        season: 1,
+        episodes: [1],
+        path: firstPath,
+        download_id: item.id,
+      },
+      {
+        event: 'Download',
+        title: series.titleRomaji,
+        series_id: series.id,
+        season: 1,
+        episodes: [2],
+        path: secondPath,
+        download_id: item.id,
+      },
+    ]);
+
+    const episodes = await app.db.episodes.listBySeries(series.id, { season: 1 });
+    expect(episodes.map((episode) => [episode.number, episode.hasFile])).toEqual([
+      [1, true],
+      [2, true],
+    ]);
+    expect(episodes.map((episode) => episode.file?.path)).toEqual([firstPath, secondPath]);
+  });
+
+  it('gives every file its own idempotency key so the hub cannot collapse a pack', async () => {
+    const app = await boot();
+    const { item } = await seedImport(app.db);
+    const pack = await writeEpisodePack(app.downloads, 'Yagate Kimi ni Naru - 01-02', [1, 2]);
+
+    await postCompletion(app, completion(item.id, pack.directory)).expect(200);
+
+    const keys = mediaImported(app).map((call) => call.options.idempotencyKey);
+    expect(keys).toEqual([`import:${item.id}:1`, `import:${item.id}:2`]);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('keeps publishing after the hub rejects the first file, and the import still succeeds', async () => {
+    const publisher = new RejectsFirstPublisher();
+    const app = await boot({ publisher });
+    const { series, item } = await seedImport(app.db);
+    const pack = await writeEpisodePack(app.downloads, 'Yagate Kimi ni Naru - 01-02', [1, 2]);
+
+    const response = await postCompletion(app, completion(item.id, pack.directory)).expect(200);
+
+    expect(response.body).toEqual({ ok: true, imported: true });
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'imported',
+      lastError: null,
+    });
+
+    // The DB rows are durable even though the first publish threw.
+    const episodes = await app.db.episodes.listBySeries(series.id, { season: 1 });
+    expect(episodes.map((episode) => [episode.number, episode.hasFile])).toEqual([
+      [1, true],
+      [2, true],
+    ]);
+
+    const delivered = mediaImported(app);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]?.payload).toMatchObject({
+      episodes: [2],
+      path: expectedEpisodePath(app.library, series, 2),
+    });
+    expect(delivered[0]?.options).toEqual({ idempotencyKey: `import:${item.id}:2` });
   });
 });

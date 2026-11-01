@@ -81,6 +81,15 @@ export interface MediaImportedPayload {
   download_id: string;
 }
 
+/**
+ * A library file this import produced, kept together with the episode it belongs to so the
+ * `media.imported` event can name the exact episode instead of guessing from `paths[0]`.
+ */
+export interface ImportedFile {
+  readonly path: string;
+  readonly episodeNumber: number;
+}
+
 /** Where the torrent data lives: a multi-file directory, or one file for a single-file torrent. */
 interface DownloadLocation {
   readonly directory: string;
@@ -157,10 +166,10 @@ export class ImporterService implements ImporterPort {
     const placed = [...placement.placed, ...placement.skipped];
     if (placed.length === 0) throw new ImportFailure(IMPORT_ERRORS.noVideoFiles);
 
-    const importedPaths = await this.persist(item, placed, plan, release);
-    await this.publishImported(series, item, importedPaths);
+    const imported = await this.persist(item, placed, plan, release);
+    await this.publishImported(series, item, imported);
 
-    return { imported: true, files: importedPaths };
+    return { imported: true, files: imported.map((file) => file.path) };
   }
 
   /**
@@ -238,14 +247,15 @@ export class ImporterService implements ImporterPort {
   /**
    * Writes one `episode_files` row and flips `has_file` per placed/skipped episode. An episode the
    * metadata sync never materialised is created on the spot by its number, so an import can never
-   * silently drop a file for lack of a row.
+   * silently drop a file for lack of a row. Returns each file with its episode number so the
+   * publisher can emit one event per file.
    */
   private async persist(
     item: QueueItem,
     placed: readonly PlacedFile[],
     plan: ImportPlan,
     release: Release | null,
-  ): Promise<string[]> {
+  ): Promise<ImportedFile[]> {
     const known = new Map<number, Episode>();
     for (const episode of await this.episodes.listBySeries(item.seriesId, {
       season: item.season,
@@ -255,7 +265,7 @@ export class ImporterService implements ImporterPort {
 
     const quality = textOf(release?.parsed, 'resolution');
     const releaseGroup = textOf(release?.parsed, 'group');
-    const paths: string[] = [];
+    const imported: ImportedFile[] = [];
 
     for (const file of placed) {
       let episode = known.get(file.episodeNumber);
@@ -281,35 +291,49 @@ export class ImporterService implements ImporterPort {
         releaseGroup,
       });
       await this.episodes.setHasFile(episode.id, true);
-      paths.push(file.targetPath);
+      imported.push({ path: file.targetPath, episodeNumber: file.episodeNumber });
     }
 
-    return paths;
+    return imported;
   }
 
-  /** Best-effort publish: the DB is already durable, so a hub outage must not fail the import. */
+  /**
+   * Best-effort publish: the DB is already durable, so a hub outage must not fail the import.
+   *
+   * One `media.imported` per placed file, in episode order, each carrying that file's own `path`
+   * and a single-episode `episodes` array: a subscriber that only reads one `path` (the media-stack
+   * translator) must receive every file of a pack, not just the first. The idempotency key carries
+   * the episode number for the same reason — a shared key would make the hub drop all but one.
+   */
   private async publishImported(
     series: Series,
     item: QueueItem,
-    paths: readonly string[],
+    imported: readonly ImportedFile[],
   ): Promise<void> {
-    const payload: MediaImportedPayload = {
-      event: 'Download',
-      title: series.titleRomaji,
-      series_id: series.id,
-      season: item.season,
-      episodes: [...item.episodes],
-      path: paths[0] ?? '',
-      download_id: item.id,
-    };
+    const ordered = [...imported].sort((left, right) => left.episodeNumber - right.episodeNumber);
 
-    try {
-      await this.publisher.publish('media.imported', payload, {
-        idempotencyKey: `import:${item.id}`,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`could not publish media.imported for ${item.id}: ${message}`);
+    for (const file of ordered) {
+      const payload: MediaImportedPayload = {
+        event: 'Download',
+        title: series.titleRomaji,
+        series_id: series.id,
+        season: item.season,
+        episodes: [file.episodeNumber],
+        path: file.path,
+        download_id: item.id,
+      };
+
+      try {
+        await this.publisher.publish('media.imported', payload, {
+          idempotencyKey: `import:${item.id}:${file.episodeNumber}`,
+        });
+      } catch (error) {
+        // One failed file must not swallow the rest of the pack.
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(
+          `could not publish media.imported for ${item.id} episode ${file.episodeNumber}: ${message}`,
+        );
+      }
     }
   }
 
