@@ -129,6 +129,11 @@ curl -s -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\"" \
 Jellyfin state lives in `infra/sandbox/data/jellyfin`, so `rm -rf infra/sandbox/data` resets it
 together with the hub and the api; the next `sandbox-up.sh` re-provisions from scratch.
 
+One prod-identical noise line: the translator publishes its result on `subtitle.status`, and
+neither stack declares a producer for that topic, so the hub answers `400 producer unknown`. The
+translation itself already happened (the track is in the file); prod logs the same error. Do not
+"fix" it here alone — it would make the sandbox disagree with prod.
+
 ## 3. Verify
 
 ### 3.1 Compose file and one-screen status

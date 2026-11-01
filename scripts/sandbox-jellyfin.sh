@@ -201,6 +201,12 @@ PY
 
 printf '%s\n' "$KEY" | sed 's/^/  /'
 
+# `--status` never writes: the provisioning block above already printed what is missing.
+if [ "$MODE" = "status" ]; then
+	log "status only: nothing written"
+	exit 0
+fi
+
 NEW_KEY=$(printf '%s\n' "$KEY" | sed -n 's/^JELLYFIN_API_KEY=//p')
 [ -n "$NEW_KEY" ] || {
 	log "the API key could not be read from the provisioning output"
