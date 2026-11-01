@@ -23,6 +23,8 @@ export const MAX_ALIAS_QUERIES = 3;
 export interface ReleaseSearchInput {
   /** Aliases in search order (`titleRomaji`, `titleEnglish`, synonyms). */
   readonly aliases: readonly string[];
+  /** Nyaa category ids from the effective profile; an empty list keeps each adapter's default. */
+  readonly categories?: readonly string[];
   readonly season?: number;
   readonly episode?: number;
 }
@@ -61,7 +63,7 @@ const searchIndexer = async (
         title,
         ...(input.season === undefined ? {} : { season: input.season }),
         ...(input.episode === undefined ? {} : { episode: input.episode }),
-        categories: [],
+        categories: input.categories === undefined ? [] : [...input.categories],
       });
       // A genuine empty feed is the signal to try the next alias; a non-empty one ends the search.
       if (releases.length > 0) return { indexer: adapter.id, releases, error: null };
@@ -83,6 +85,7 @@ export const createReleaseSearchPort = (
     search(input: ReleaseSearchInput): Promise<ReleaseSearchOutcome[]> {
       const key = JSON.stringify([
         input.aliases.map((alias) => alias.trim()),
+        input.categories ?? [],
         input.season ?? null,
         input.episode ?? null,
       ]);

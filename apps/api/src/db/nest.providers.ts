@@ -6,6 +6,7 @@ import type {
   QueueRepository,
   ReleaseRepository,
   SeriesRepository,
+  SettingsRepository,
 } from './ports.js';
 
 /**
@@ -22,12 +23,14 @@ export const SERIES_REPOSITORY = 'ANIME_TRACKER_SERIES_REPOSITORY';
 export const EPISODE_REPOSITORY = 'ANIME_TRACKER_EPISODE_REPOSITORY';
 export const RELEASE_REPOSITORY = 'ANIME_TRACKER_RELEASE_REPOSITORY';
 export const QUEUE_REPOSITORY = 'ANIME_TRACKER_QUEUE_REPOSITORY';
+export const SETTINGS_REPOSITORY = 'ANIME_TRACKER_SETTINGS_REPOSITORY';
 
 export const REPOSITORY_TOKENS = [
   SERIES_REPOSITORY,
   EPISODE_REPOSITORY,
   RELEASE_REPOSITORY,
   QUEUE_REPOSITORY,
+  SETTINGS_REPOSITORY,
 ] as const;
 
 export interface DatabaseProviderOptions {
@@ -62,5 +65,10 @@ export const createDatabaseProviders = (options: DatabaseProviderOptions = {}): 
     provide: QUEUE_REPOSITORY,
     inject: [DATABASE_CONTEXT],
     useFactory: (context: DatabaseContext): QueueRepository => context.queue,
+  },
+  {
+    provide: SETTINGS_REPOSITORY,
+    inject: [DATABASE_CONTEXT],
+    useFactory: (context: DatabaseContext): SettingsRepository => context.settings,
   },
 ];

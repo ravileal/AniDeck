@@ -412,3 +412,156 @@ describe('scoring profile merge', () => {
     expect(stored.weights.subsPtbr).toBe(30);
   });
 });
+
+const patchGlobal = (harness: Harness, body: unknown) =>
+  request(harness.app.getHttpServer())
+    .patch('/api/v1/scoring')
+    .send(body as object);
+
+const deleteSeriesScoring = (harness: Harness) =>
+  request(harness.app.getHttpServer()).delete(`/api/v1/series/${SERIES_ID}/scoring`);
+
+const deleteGlobal = (harness: Harness) =>
+  request(harness.app.getHttpServer()).delete('/api/v1/scoring');
+
+/** The column exactly as persisted: inheritance lives or dies by these keys. */
+const storedPatch = async (harness: Harness): Promise<unknown> => {
+  const row = await harness.db
+    .knex('series')
+    .where('id', SERIES_ID)
+    .first<{ score_profile: string | null }>('score_profile');
+  return row?.score_profile == null ? null : JSON.parse(row.score_profile);
+};
+
+describe('T11.2 inheritance: series patch → global → defaults', () => {
+  it('PATCH stores only the patch, so unnamed keys keep the global values', async () => {
+    const harness = await boot();
+    await patchGlobal(harness, {
+      weights: { subsEng: 25 },
+      preferredGroups: ['Global Group'],
+    }).expect(200);
+
+    const patched = await patchScoring(harness, { weights: { subsPtbr: 60 } }).expect(200);
+    const dto = patched.body as ScoringDto;
+
+    expect(dto.source).toBe('series');
+    expect(dto.stored).toBe(true);
+    expect(dto.profile.weights.subsPtbr).toBe(60);
+    expect(dto.profile.weights.subsEng).toBe(25);
+    expect(dto.profile.preferredGroups).toEqual(['Global Group']);
+    expect(await storedPatch(harness)).toEqual({ weights: { subsPtbr: 60 } });
+
+    const read = (await getScoring(harness).expect(200)).body as ScoringDto;
+    expect(read.source).toBe('series');
+    expect(read.profile.weights.subsEng).toBe(25);
+  });
+
+  it('DELETE clears the column and the series follows the global profile again', async () => {
+    const harness = await boot();
+    await patchGlobal(harness, { weights: { subsEng: 25 } }).expect(200);
+    await patchScoring(harness, { weights: { subsPtbr: 60 } }).expect(200);
+
+    await deleteSeriesScoring(harness).expect(204);
+
+    expect(await storedPatch(harness)).toBeNull();
+    const dto = (await getScoring(harness).expect(200)).body as ScoringDto;
+    expect(dto.stored).toBe(false);
+    expect(dto.source).toBe('global');
+    expect(dto.profile.weights.subsPtbr).toBe(DEFAULT_SCORE_PROFILE.weights.subsPtbr);
+    expect(dto.profile.weights.subsEng).toBe(25);
+  });
+
+  it('reports source defaults, global and series as the layers change', async () => {
+    const harness = await boot();
+
+    expect(((await getScoring(harness).expect(200)).body as ScoringDto).source).toBe('defaults');
+
+    await patchGlobal(harness, { weights: { subsEng: 25 } }).expect(200);
+    expect(((await getScoring(harness).expect(200)).body as ScoringDto).source).toBe('global');
+
+    await patchScoring(harness, { weights: { subsPtbr: 60 } }).expect(200);
+    expect(((await getScoring(harness).expect(200)).body as ScoringDto).source).toBe('series');
+
+    await deleteGlobal(harness).expect(204);
+    expect(((await getScoring(harness).expect(200)).body as ScoringDto).source).toBe('series');
+
+    await deleteSeriesScoring(harness).expect(204);
+    expect(((await getScoring(harness).expect(200)).body as ScoringDto).source).toBe('defaults');
+  });
+
+  it('reports a stored profile equal to the global as source global', async () => {
+    const harness = await boot();
+    const global = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { weights: { subsEng: 25 } });
+    await harness.db.settings.put('scoring.profile', JSON.stringify(global));
+    // A row written before T11.2 is a complete profile: it overrides everything, even when equal.
+    await harness.db
+      .knex('series')
+      .where('id', SERIES_ID)
+      .update({ score_profile: JSON.stringify(global) });
+
+    const dto = (await getScoring(harness).expect(200)).body as ScoringDto;
+    expect(dto.stored).toBe(true);
+    expect(dto.source).toBe('global');
+    expect(dto.profile.weights.subsEng).toBe(25);
+  });
+
+  it('answers 404 when deleting the override of an unknown series', async () => {
+    const harness = await boot();
+    const response = await request(harness.app.getHttpServer())
+      .delete('/api/v1/series/999/scoring')
+      .expect(404);
+    expect(response.body).toEqual({ error: 'not_found' });
+  });
+});
+
+describe('T11.2 preview re-parses with the candidate values', () => {
+  it('reflects a changed value weight', async () => {
+    const harness = await boot();
+    const seeded = await seedRelease(harness, {
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      seeders: 10,
+    });
+
+    const baseline = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
+    expect(baseline.rows[0]?.id).toBe(seeded.id);
+
+    const changed = (await previewScoring(harness, { weights: { res1080p: 60 } }).expect(200))
+      .body as ScoringPreviewDto;
+
+    expect(changed.changedScore).toBe(1);
+    expect(changed.rows[0]?.newScore).toBe((baseline.rows[0]?.newScore ?? 0) + 50);
+    expect(changed.rows[0]?.reasons).toContain('resolution:1080p');
+  });
+
+  it('reflects a changed value pattern: a custom 1440p rule is parsed and scored', async () => {
+    const harness = await boot();
+    const seeded = await seedRelease(harness, {
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1440p][PT-BR]',
+      seeders: 10,
+    });
+    // The stored row predates the rule: the default parser sees no resolution at all.
+    expect((seeded.parsed as { resolution: unknown }).resolution).toBeNull();
+
+    const baseline = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
+    expect(baseline.rows[0]?.reasons).not.toContain('resolution:1440p');
+
+    const changed = (
+      await previewScoring(harness, {
+        values: {
+          resolutions: [{ id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 }],
+        },
+      }).expect(200)
+    ).body as ScoringPreviewDto;
+
+    expect(changed.changedScore).toBe(1);
+    const row = changed.rows[0];
+    expect(row?.id).toBe(seeded.id);
+    expect(row?.reasons).toContain('resolution:1440p');
+    expect(row?.newScore).toBe((baseline.rows[0]?.newScore ?? 0) + 40);
+
+    // Nothing was persisted: the stored parse still has no resolution and the column is untouched.
+    const stored = await harness.db.releases.findById(seeded.id);
+    expect((stored?.parsed as { resolution: unknown }).resolution).toBeNull();
+    expect(await storedPatch(harness)).toBeNull();
+  });
+});

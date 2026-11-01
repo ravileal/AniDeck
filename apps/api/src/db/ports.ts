@@ -115,10 +115,21 @@ export interface QueueRepository {
   count(): Promise<number>;
 }
 
+/**
+ * The settings key/value store (task T11.2). Values are opaque TEXT here; the scoring module owns
+ * the JSON contract of the one key it writes (`scoring.profile`).
+ */
+export interface SettingsRepository {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
 /** Everything a Nest module needs to inject (see `nest.providers.ts`). */
 export interface Repositories {
   readonly series: SeriesRepository;
   readonly episodes: EpisodeRepository;
   readonly releases: ReleaseRepository;
   readonly queue: QueueRepository;
+  readonly settings: SettingsRepository;
 }

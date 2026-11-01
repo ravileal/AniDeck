@@ -84,6 +84,13 @@ export class SeriesController {
     });
   }
 
+  /** Back to the global profile (T11.2): clears the series override. */
+  @Delete(':id/scoring')
+  @HttpCode(204)
+  async removeScoring(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    await this.scoring.remove(id);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   async remove(

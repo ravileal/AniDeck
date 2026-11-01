@@ -11,6 +11,7 @@ const PLAN_TABLES = [
   'queue_items',
   'releases',
   'series',
+  'settings',
 ];
 
 /** Columns of one table, in declaration order — proves a migration `down()` really dropped them. */
@@ -51,6 +52,7 @@ describe('migrations', () => {
       '20261031000003_series_auto_download',
       '20261031000004_release_published_at',
       '20261031000005_series_airing',
+      '20261031000006_settings',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -94,7 +96,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(8);
+    expect(result.migrations).toHaveLength(9);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -111,7 +113,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(8);
+    expect(result.migrations).toHaveLength(9);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);

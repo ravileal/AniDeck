@@ -12,8 +12,21 @@ import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createValidationPipe } from '../common/validation.js';
-import { EPISODE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import {
+  DATABASE_CONTEXT,
+  EPISODE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  SERIES_REPOSITORY,
+  SETTINGS_REPOSITORY,
+} from '../db/nest.providers.js';
+import type {
+  EpisodeRepository,
+  ReleaseRepository,
+  SeriesRepository,
+  SettingsRepository,
+} from '../db/ports.js';
+import type { DatabaseContext } from '../db/index.js';
+import { SCORING_PROFILE_KEY } from '../db/repositories/settings.repository.js';
 import type {
   Episode,
   NewRelease,
@@ -332,6 +345,27 @@ class InMemoryReleaseRepository implements ReleaseRepository {
 
 type AdapterAnswer = readonly RawRelease[] | Error;
 
+/** The settings row the pipeline reads; `put` lets one test change the global profile mid-flight. */
+class FakeSettingsRepository implements SettingsRepository {
+  private readonly values = new Map<string, string>();
+
+  constructor(initial: Readonly<Record<string, string>> = {}) {
+    for (const [key, value] of Object.entries(initial)) this.values.set(key, value);
+  }
+
+  async get(key: string): Promise<string | null> {
+    return this.values.get(key) ?? null;
+  }
+
+  async put(key: string, value: string): Promise<void> {
+    this.values.set(key, value);
+  }
+
+  async delete(key: string): Promise<void> {
+    this.values.delete(key);
+  }
+}
+
 class FakeSearchPort implements ReleaseSearchPort {
   readonly calls: ReleaseSearchInput[] = [];
   private readonly answers: Record<string, AdapterAnswer>;
@@ -360,6 +394,7 @@ interface Harness {
   app: NestExpressApplication;
   search: FakeSearchPort;
   releases: InMemoryReleaseRepository;
+  settings: FakeSettingsRepository;
 }
 
 interface BootOptions {
@@ -367,6 +402,7 @@ interface BootOptions {
   search?: Readonly<Record<string, AdapterAnswer>>;
   releases?: readonly Release[];
   episodes?: readonly Episode[];
+  global?: ReturnType<typeof mergeScoreProfile>;
 }
 
 const openApps: NestExpressApplication[] = [];
@@ -380,6 +416,12 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
   const releases = new InMemoryReleaseRepository(options.releases ?? []);
   const series = new FakeSeriesRepository(options.series ?? [seriesRow()]);
   const episodes = new FakeEpisodeRepository(options.episodes ?? []);
+  const settings = new FakeSettingsRepository(
+    options.global === undefined ? {} : { [SCORING_PROFILE_KEY]: JSON.stringify(options.global) },
+  );
+  const database = {
+    readStoredScoreProfile: async (id: number) => (await series.findById(id))?.scoreProfile ?? null,
+  } as unknown as DatabaseContext;
 
   const moduleRef = await Test.createTestingModule({
     controllers: [ReleasesController],
@@ -389,6 +431,8 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
       { provide: SERIES_REPOSITORY, useValue: series },
       { provide: RELEASE_REPOSITORY, useValue: releases },
       { provide: EPISODE_REPOSITORY, useValue: episodes },
+      { provide: SETTINGS_REPOSITORY, useValue: settings },
+      { provide: DATABASE_CONTEXT, useValue: database },
     ],
   }).compile();
 
@@ -397,7 +441,7 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
   await app.init();
   openApps.push(app);
 
-  return { app, search, releases };
+  return { app, search, releases, settings };
 };
 
 const getReleases = (app: NestExpressApplication, query = '', seriesId: number = SERIES_ID) =>
@@ -451,7 +495,9 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
     });
     expect(body[0]?.parsed).toMatchObject({ subs: 'ptbr', episodes: [1], resolution: '1080p' });
     expect(Array.isArray(body[0]?.reasons)).toBe(true);
-    expect(search.calls).toEqual([{ aliases: ['Yagate Kimi ni Naru'], season: 1, episode: 1 }]);
+    expect(search.calls).toEqual([
+      { aliases: ['Yagate Kimi ni Naru'], categories: ['1_3', '1_2'], season: 1, episode: 1 },
+    ]);
   });
 
   it('keeps season packs and batches for a single episode but drops an S01E05 row', async () => {
@@ -649,8 +695,8 @@ describe('GET /api/v1/series/:id/releases — season identity (T9.15)', () => {
     await getReleases(app, '?season=1&episode=1').expect(200);
 
     expect(search.calls).toEqual([
-      { aliases: ['Yagate Kimi ni Naru'], season: 2, episode: 1 },
-      { aliases: ['Yagate Kimi ni Naru'], season: 1, episode: 1 },
+      { aliases: ['Yagate Kimi ni Naru'], categories: ['1_3', '1_2'], season: 2, episode: 1 },
+      { aliases: ['Yagate Kimi ni Naru'], categories: ['1_3', '1_2'], season: 1, episode: 1 },
     ]);
   });
 
@@ -957,5 +1003,78 @@ describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9
 
     expect(response.body).toEqual({ error: 'not_found' });
     expect(search.calls).toHaveLength(0);
+  });
+});
+
+describe('GET /api/v1/series/:id/releases — effective profile (T11.2)', () => {
+  const aliases = ['Yagate Kimi ni Naru'];
+
+  it('scores with the global profile and a later global change reaches the stored rows', async () => {
+    const item = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Eng Sub]',
+      guid: 'nyaa:global-weight',
+      seeders: 30,
+    });
+    const { app, releases, settings } = await boot({ search: { nyaa: [item] } });
+
+    await getReleases(app, '?episode=1').expect(200);
+    const before = releases.rows[0]?.score ?? 0;
+
+    const global = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { weights: { subsEng: 40 } });
+    await settings.put(SCORING_PROFILE_KEY, JSON.stringify(global));
+
+    await getReleases(app, '?episode=1').expect(200);
+    const after = releases.rows[0]?.score ?? 0;
+    const expected = scoreRelease(
+      parseRelease(item.title),
+      item,
+      scoringProfile({ scoreProfile: null }, aliases, global),
+      { episode: 1 },
+    );
+
+    expect(after).not.toBe(before);
+    expect(after).toBe(expected.score);
+    expect(releases.rows).toHaveLength(1);
+  });
+
+  it('passes the profile categories to the search port', async () => {
+    const global = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { categories: ['1_2'] });
+    const { app, search } = await boot({ global, search: { nyaa: [] } });
+
+    await getReleases(app, '?episode=1').expect(200);
+
+    expect(search.calls).toHaveLength(1);
+    expect(search.calls[0]?.categories).toEqual(['1_2']);
+  });
+
+  it('lets a series override win over the global profile', async () => {
+    const global = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { weights: { subsEng: -50 } });
+    const override = { weights: { subsEng: 40 } } as unknown as NonNullable<Series['scoreProfile']>;
+    const item = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Eng Sub]',
+      guid: 'nyaa:series-override',
+      seeders: 30,
+    });
+
+    const { app, releases } = await boot({
+      series: [seriesRow({ scoreProfile: override })],
+      global,
+      search: { nyaa: [item] },
+    });
+
+    await getReleases(app, '?episode=1').expect(200);
+
+    const storedProfile = scoringProfile({ scoreProfile: override }, aliases, global);
+    expect(storedProfile.weights.subsEng).toBe(40);
+    const expected = scoreRelease(parseRelease(item.title), item, storedProfile, { episode: 1 });
+    const globalOnly = scoreRelease(
+      parseRelease(item.title),
+      item,
+      scoringProfile({ scoreProfile: null }, aliases, global),
+      { episode: 1 },
+    );
+
+    expect(releases.rows[0]?.score).toBe(expected.score);
+    expect(expected.score).not.toBe(globalOnly.score);
   });
 });

@@ -19,6 +19,7 @@ import { QueueService } from './queue/queue.service.js';
 import { TRANSMISSION_PORT } from './queue/transmission.port.js';
 import { TransmissionClient } from './queue/transmission.client.js';
 import { ReleasesModule } from './releases/releases.module.js';
+import { ScoringModule } from './scoring/scoring.module.js';
 import { SeriesModule } from './series/series.module.js';
 import { StaticIngressMiddleware } from './static.js';
 
@@ -43,6 +44,7 @@ import { StaticIngressMiddleware } from './static.js';
     ReleasesModule,
     DownloadsModule,
     AiringModule,
+    ScoringModule,
   ],
   controllers: [
     HealthController,

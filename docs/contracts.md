@@ -240,11 +240,16 @@ carries the 1-based position of this episode inside the sorted `episodes` array.
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status` and `pack` are derived as described above |
 | GET | `/api/v1/series/:id/episodes/:season/:number/download` | – | 200 `EpisodeDownloadDTO` | the newest active (`published\|downloading\|importing`) queue row covering `(season, number)`, else the newest in any state so an imported episode still shows its torrent; `pack` is `episodes.length > 1`; `torrent` joins `release_id` and is `null` when that FK was nulled; `transitions` has `{from,to,at}`; `file` is the episode's `EpisodeFileDTO`; 404 `{error:'no_download'}` when no queue row covers it, 404 `{error:'not_found'}` for an unknown series |
-| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
+| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers with the effective profile's `categories` and parses/scores with its `values`, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
 | GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; `season` defaults to the series' season and another season answers an empty episode list; `episodes` lists that season's complete episode list (synthetic rows included) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered`; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
-| GET | `/api/v1/series/:id/scoring` | – | 200 `ScoringDTO` | database only; `profile` is the effective defaults + stored profile and `weights` is always complete; `attributes` counts the stored releases, one group per scorer signal; `stored:false` means the column is `NULL`; 404 `{error:'not_found'}` |
-| PATCH | `/api/v1/series/:id/scoring` | `Partial<SeriesScoreProfile>` (`weights` may be partial) | 200 `ScoringDTO` | validated with `validateScoreProfile`; 400 `{error:'invalid_score_profile',errors:[...]}` and nothing stored; a body that deep-equals the defaults stores `NULL` (the reset) and answers `stored:false` |
-| POST | `/api/v1/series/:id/scoring/preview` | `Partial<SeriesScoreProfile>`; `?season=&episode=` | 200 `ScoringPreviewDTO` | re-scores the stored releases with the candidate and persists nothing; `changedScore`/`changedVerdict` count all rows, `rows` carries at most 20 ordered by the candidate's ranking |
+| GET | `/api/v1/series/:id/scoring` | – | 200 `ScoringDTO` | database only; `profile` is the stored series patch over the one global profile over the app defaults (`source` names the last layer that contributed) and `weights` is always complete; `attributes` counts the stored releases over the effective value sets, one group per scorer signal; `stored:false` means the column is `NULL`; 404 `{error:'not_found'}` |
+| PATCH | `/api/v1/series/:id/scoring` | `Partial<SeriesScoreProfile>` (`weights`/`values` may be partial) | 200 `ScoringDTO` | validated with `validateScoreProfile`; 400 `{error:'invalid_score_profile',errors:[...]}` and nothing stored; **persists only the keys the body names**, merged over what the series already had, so every other key keeps inheriting the global profile; a patch that changes nothing over the global layer stores `NULL` (`stored:false`) |
+| DELETE | `/api/v1/series/:id/scoring` | – | 204 | clears `series.score_profile` so the series follows the global profile again; 404 `{error:'not_found'}` |
+| POST | `/api/v1/series/:id/scoring/preview` | `Partial<SeriesScoreProfile>`; `?season=&episode=` | 200 `ScoringPreviewDTO` | re-parses and re-scores the stored releases with the candidate and persists nothing; `changedScore`/`changedVerdict` count all rows, `rows` carries at most 20 ordered by the candidate's ranking |
+| GET | `/api/v1/scoring` | – | 200 `ScoringDTO` | the one global profile: `seriesId:null`, every attribute count `0`, `source` is `global` when the `settings` row exists and `defaults` otherwise; `stored` says whether that row exists |
+| PATCH | `/api/v1/scoring` | `Partial<SeriesScoreProfile>` (`weights`/`values` may be partial) | 200 `ScoringDTO` | validated, merged over the stored global profile and written complete; 400 `{error:'invalid_profile',errors:[...]}` and nothing stored |
+| DELETE | `/api/v1/scoring` | – | 204 | removes the `scoring.profile` row; every series without an override falls back to `DEFAULT_SCORE_PROFILE` |
+| POST | `/api/v1/scoring/preview` | `{seriesId:number, profile?:Partial<SeriesScoreProfile>}` | 200 `ScoringPreviewDTO` | re-parses and re-scores that series' stored releases with the candidate merged over its effective profile; persists nothing; 400 `{error:'invalid_series_id'}` without a valid series id, 404 `{error:'not_found'}` for an unknown series |
 | POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | idempotent per `releaseId` while in `queued\|published\|downloading` → 200 with the existing row; publishes `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
 | GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
@@ -265,22 +270,26 @@ when `download.completed` arrives — so a row can walk `published → importing
 `Baixando`. `translation` stays `null` in v1 and until the `subtitle.status` wiring lands: nothing
 tracks whether a download was translated, so the UI says so once instead of implying it per row.
 
-## Scoring DTOs (T9.11)
+## Scoring DTOs (T9.11, global profile in T11.2)
 
 ```ts
 interface ScoringDTO {
-  seriesId: number;
-  profile: SeriesScoreProfile;          // defaults + stored; weights always complete
+  seriesId: number | null;              // null on the global routes
+  source: 'series' | 'global' | 'defaults';  // the last layer that contributed
+  profile: SeriesScoreProfile;          // series patch over global over defaults; weights always complete
   defaults: SeriesScoreProfile;         // what "Restaurar padrão" restores
-  stored: boolean;                      // true when series.score_profile is not NULL
-  attributes: ScoringAttributeGroup[];  // counts from the stored releases only
+  stored: boolean;                      // true when the series column / the settings row exists
+  attributes: ScoringAttributeGroup[];  // counts from the stored releases only (global: all 0)
   releaseCount: number;
 }
 interface ScoringAttributeGroup {
-  key: 'subs' | 'resolution' | 'codec' | 'source' | 'seeders'
-     | 'trusted' | 'category' | 'size' | 'group';
+  key: string;                          // subs | resolution | codec | source | seeders
+                                        // | trusted | category | size | group
   label: string;                        // PT-BR
-  values: { value: string; label: string; count: number; weight: number }[];
+  values: {
+    value: string; label: string; count: number; weight: number;
+    key: string | null;                 // the weight this value edits, null for trusted/category/size/group
+  }[];
 }
 interface ScoringPreviewDTO {
   releaseCount: number;
@@ -295,9 +304,21 @@ interface ScoringPreviewDTO {
 }
 ```
 
-`ScoringWeights` is the ordered key list in `packages/indexers/src/profile.ts`; every value is an
-integer in `-100..100`. Validation errors are `weights:unknown_key:<key>`,
-`weights:<key>:expected_integer` and `weights:<key>:out_of_range`, all reported at once.
+**Inheritance (T11.2):** defaults → the one global profile → the series patch. The global profile
+lives in the `settings` table under the key `scoring.profile` (JSON of a validated
+`SeriesScoreProfile`); a row that no longer validates reads as `null` and the defaults still score.
+`GET/PATCH/DELETE /api/v1/scoring` own that row, `PATCH /api/v1/series/:id/scoring` stores only the
+keys the client named, and `DELETE /api/v1/series/:id/scoring` clears the column. A series profile
+written before T11.2 is complete and therefore an override of every key (rows are not rewritten);
+a series profile that deep-equals the resolved global reports `source:'global'` (nothing to reset).
+
+`SeriesScoreProfile` carries the ordered value sets (`values.subtitles/resolutions/codecs/sources/
+seederTiers`, each with `id`, `label?`, `patterns[]` and `weight`) and the Nyaa `categories` list
+that the release search passes through. `ScoringWeights` is the runtime key list derived from those
+sets plus the fixed signals (`packages/indexers/src/profile.ts`); every value is an integer in
+`-100..100`. Validation errors are reported at once: `weights:unknown_key:<key>`,
+`weights:<key>:expected_integer`, `weights:<key>:out_of_range`, `values:<set>:<id>:invalid_pattern`,
+`categories:invalid:<value>`, and the fixed-signal/list errors.
 
 ## Hub event payloads
 

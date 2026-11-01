@@ -1,50 +1,55 @@
 import type {
   ReleaseVerdict,
+  ScoringValueSets,
   ScoringWeights,
   SeriesScoreProfile,
 } from '@ravileal/anime-tracker-indexers';
 
 /**
- * Response and request shapes of the per-series scoring endpoints (task T9.11).
+ * Response and request shapes of the scoring endpoints (task T9.11, one global profile in T11.2).
  *
- * `ScoringDTO` answers two questions in one payload: what the scorer currently values (the complete
- * effective `profile`) and what the stored releases actually carry (`attributes`, with counts), so
- * the rules screen never has to guess a weight or a value.
+ * `ScoringDTO` answers three questions in one payload: which layer the numbers came from
+ * (`source`), what the scorer currently values (the complete effective `profile`) and what the
+ * stored releases actually carry (`attributes`, with counts), so the rules screen never has to
+ * guess a weight or a value.
  */
+
+/** Where the effective profile came from (T11.2 inheritance order). */
+export type ScoringProfileSource = 'series' | 'global' | 'defaults';
 
 export interface ScoringAttributeValue {
   /** Machine value (e.g. `ptbr`, `1080p`, `50`, a release-group name). */
   value: string;
   /** PT-BR label shown in the UI. */
   label: string;
-  /** Releases of this series that carry the value (0 is shown, never hidden). */
+  /** Releases that carry the value (0 is shown, never hidden). */
   count: number;
   /** Effective points this value is worth under the profile. */
   weight: number;
+  /**
+   * The weight key the screen edits (`subsPtbr`, `res1080p`, …), or `null` for a value that is
+   * not a configurable key (`trusted`, `category`, `size`, `group`).
+   */
+  key: string | null;
 }
 
 export interface ScoringAttributeGroup {
-  key:
-    | 'subs'
-    | 'resolution'
-    | 'codec'
-    | 'source'
-    | 'seeders'
-    | 'trusted'
-    | 'category'
-    | 'size'
-    | 'group';
+  /** Attribute signal; a string because the value sets are data now. */
+  key: string;
   label: string;
   values: ScoringAttributeValue[];
 }
 
 export interface ScoringDto {
-  seriesId: number;
-  /** Effective profile: defaults + stored, with `weights` always complete. */
+  /** The series scope, or `null` for the one global profile. */
+  seriesId: number | null;
+  /** The layer the effective numbers came from: a series override, the global row, the defaults. */
+  source: ScoringProfileSource;
+  /** Effective profile: series patch over global over defaults, with `weights` always complete. */
   profile: SeriesScoreProfile;
   /** What "Restaurar padrão" restores. */
   defaults: SeriesScoreProfile;
-  /** `true` when the column holds a profile (a reset stores `NULL` and answers `false`). */
+  /** `true` when a row is stored at this scope (the series column or the global settings row). */
   stored: boolean;
   attributes: ScoringAttributeGroup[];
   /** Stored release rows the counts were computed from. */
@@ -71,7 +76,8 @@ export interface ScoringPreviewDto {
   rows: ScoringPreviewRow[];
 }
 
-/** `PATCH` body: a partial profile, and `weights` may itself be partial. */
-export type ScoringProfilePatch = Partial<Omit<SeriesScoreProfile, 'weights'>> & {
+/** `PATCH` body: a partial profile; `weights` and `values` may themselves be partial. */
+export type ScoringProfilePatch = Partial<Omit<SeriesScoreProfile, 'weights' | 'values'>> & {
   weights?: Partial<ScoringWeights>;
+  values?: Partial<ScoringValueSets>;
 };

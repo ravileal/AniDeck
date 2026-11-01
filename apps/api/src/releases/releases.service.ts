@@ -1,6 +1,5 @@
 import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
-  DEFAULT_SCORE_PROFILE,
   filterTitleAliases,
   mergeScoreProfile,
   parseRelease,
@@ -12,9 +11,23 @@ import type {
   ScoredRelease,
   SeriesScoreProfile,
 } from '@ravileal/anime-tracker-indexers';
-import { RELEASE_REPOSITORY, SERIES_REPOSITORY, EPISODE_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import {
+  DATABASE_CONTEXT,
+  RELEASE_REPOSITORY,
+  SERIES_REPOSITORY,
+  EPISODE_REPOSITORY,
+  SETTINGS_REPOSITORY,
+} from '../db/nest.providers.js';
+import type { DatabaseContext } from '../db/index.js';
+import type {
+  EpisodeRepository,
+  ReleaseRepository,
+  SeriesRepository,
+  SettingsRepository,
+} from '../db/ports.js';
+import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { NewRelease, ParsedReleaseData, Series } from '../db/types.js';
+import { resolveProfile } from '../scoring/scoring.attributes.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
 import { summariseCoverage } from './releases.coverage.js';
 import type { CoverageDto, ReleaseDto } from './releases.dto.js';
@@ -97,15 +110,16 @@ export const scoreWithContext = (
   return scored;
 };
 
-/** One series' scoring preferences plus the derived title aliases. */
+/**
+ * One series' effective scoring preferences (series patch over global over defaults) plus the
+ * derived title aliases, de-duplicated.
+ */
 export const scoringProfile = (
   series: Pick<Series, 'scoreProfile'>,
   aliases: readonly string[],
+  global: SeriesScoreProfile | null = null,
 ): SeriesScoreProfile => {
-  const base =
-    series.scoreProfile === null
-      ? DEFAULT_SCORE_PROFILE
-      : mergeScoreProfile(DEFAULT_SCORE_PROFILE, series.scoreProfile);
+  const base = resolveProfile(series.scoreProfile, global).profile;
   return mergeScoreProfile(base, { aliases: [...base.aliases, ...aliases] });
 };
 
@@ -145,6 +159,8 @@ export class ReleasesService {
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
     @Inject(RELEASES_SEARCH_PORT) private readonly search: ReleaseSearchPort,
     @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
+    @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
+    @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
   ) {}
 
   async list(seriesId: number, options: ListReleasesOptions): Promise<ReleaseDto[]> {
@@ -209,8 +225,15 @@ export class ReleasesService {
   ): Promise<void> {
     if (aliases.length === 0) return;
 
+    const [stored, global] = await Promise.all([
+      this.database.readStoredScoreProfile(series.id),
+      readScoringProfile(this.settings),
+    ]);
+    const profile = scoringProfile({ scoreProfile: stored }, aliases, global);
+
     const outcomes = await this.search.search({
       aliases,
+      categories: profile.categories,
       ...(options.season === undefined ? {} : { season: options.season }),
       ...(options.episode === undefined ? {} : { episode: options.episode }),
     });
@@ -229,12 +252,12 @@ export class ReleasesService {
       });
     }
 
-    const profile = scoringProfile(series, aliases);
     const fetched = dedupeReleases(outcomes.flatMap((outcome) => outcome.releases));
 
     const rows: NewRelease[] = [];
     for (const raw of fetched) {
-      const parsed = parseRelease(raw.title);
+      // The same value sets the scorer reads, so a custom resolution added on the screen parses.
+      const parsed = parseRelease(raw.title, profile.values);
       if (!keepForEpisode(parsed, options.episode)) continue;
       const scored = scoreWithContext(parsed, raw, profile, options);
       rows.push({

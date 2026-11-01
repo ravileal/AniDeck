@@ -7,6 +7,7 @@ import * as seriesSeasonIndex from './20261031000002_series_season_index.js';
 import * as seriesAutoDownload from './20261031000003_series_auto_download.js';
 import * as releasePublishedAt from './20261031000004_release_published_at.js';
 import * as seriesAiring from './20261031000005_series_airing.js';
+import * as settings from './20261031000006_settings.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -36,6 +37,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261031000003_series_auto_download', ...seriesAutoDownload },
   { name: '20261031000004_release_published_at', ...releasePublishedAt },
   { name: '20261031000005_series_airing', ...seriesAiring },
+  { name: '20261031000006_settings', ...settings },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

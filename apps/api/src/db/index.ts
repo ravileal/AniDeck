@@ -1,11 +1,14 @@
 import knexFactory from 'knex';
 import type { Knex } from 'knex';
+import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import { ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
 import { createMigrationSource } from './migrations/index.js';
 import { KnexEpisodeRepository } from './repositories/episode.repository.js';
 import { KnexQueueRepository } from './repositories/queue.repository.js';
 import { KnexReleaseRepository } from './repositories/release.repository.js';
 import { KnexSeriesRepository } from './repositories/series.repository.js';
+import { KnexSettingsRepository } from './repositories/settings.repository.js';
 import type { Repositories } from './ports.js';
 
 /**
@@ -19,10 +22,39 @@ export const MIGRATION_TABLE = 'knex_migrations';
 
 export interface DatabaseContext extends Repositories {
   readonly knex: Knex;
+  /**
+   * The series scoring override exactly as persisted (task T11.2).
+   *
+   * `mapSeries` completes a stored profile over the defaults for display, which is right for a row
+   * written before T11.2 (a complete profile) but wrong for the partial patch this task stores: the
+   * keys the user never named must keep inheriting the global profile. Inheritance therefore reads
+   * the raw column through this method, still validating it (`null` when it no longer validates).
+   */
+  readStoredScoreProfile(seriesId: number): Promise<SeriesScoreProfile | null>;
   /** `GET /health` probe: true when a trivial query succeeds. */
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
+
+/** The raw `series.score_profile` JSON, validated but not completed over the defaults. */
+const readStoredScoreProfile = async (
+  db: Knex,
+  seriesId: number,
+): Promise<SeriesScoreProfile | null> => {
+  const row = await db<{ score_profile: string | null }>('series')
+    .where('id', seriesId)
+    .first('score_profile');
+  const raw = row?.score_profile;
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    validateScoreProfile(value);
+    // A partial patch is answered as-is (cast); `resolveProfile` merges it key by key.
+    return value as SeriesScoreProfile;
+  } catch {
+    return null;
+  }
+};
 
 export interface OpenDatabaseOptions {
   /** Overrides `DB_PATH`; relative paths resolve against the process cwd. */
@@ -87,6 +119,9 @@ export const createDatabaseContext = (db: Knex): DatabaseContext => ({
   episodes: new KnexEpisodeRepository(db),
   releases: new KnexReleaseRepository(db),
   queue: new KnexQueueRepository(db),
+  settings: new KnexSettingsRepository(db),
+  readStoredScoreProfile: async (seriesId: number): Promise<SeriesScoreProfile | null> =>
+    readStoredScoreProfile(db, seriesId),
   async ping(): Promise<boolean> {
     try {
       await db.raw('select 1 as ok');
@@ -120,11 +155,13 @@ export { KnexEpisodeRepository } from './repositories/episode.repository.js';
 export { KnexQueueRepository } from './repositories/queue.repository.js';
 export { KnexReleaseRepository } from './repositories/release.repository.js';
 export { KnexSeriesRepository } from './repositories/series.repository.js';
+export { KnexSettingsRepository } from './repositories/settings.repository.js';
 export type {
   EpisodeRepository,
   QueueRepository,
   ReleaseRepository,
   Repositories,
   SeriesRepository,
+  SettingsRepository,
 } from './ports.js';
 export type * from './types.js';
