@@ -17,8 +17,22 @@
       "subscribers": []
     },
     "media.imported": {
-      "description": "Media imported in Sonarr (Download/Upgrade)",
-      "subscribers": []
+      "description": "A file finished importing into the library (the anime-tracker api publishes it); the consumers keep the library view in sync",
+      "subscribers": [
+        {
+          "name": "translator",
+          "kind": "webhook",
+          "url": "http://translator:8080/events",
+          "max_attempts": 4,
+          "backoff_ms": 5000
+        },
+        {
+          "name": "jellyfin-refresh",
+          "kind": "command",
+          "command": "jellyfin-refresh",
+          "timeout_ms": 120000
+        }
+      ]
     },
     "series.removed": {
       "description": "Series removed from Sonarr (SeriesDelete)",

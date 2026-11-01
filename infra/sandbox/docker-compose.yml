@@ -9,6 +9,8 @@
 #
 #   hub           -> host 127.0.0.1:8495   (real image ghcr.io/ravileal/event-hub:1.4.0)
 #   transmission  -> host 127.0.0.1:8491   (real lscr.io/linuxserver/transmission)
+#   jellyfin      -> host 127.0.0.1:8496   (real lscr.io/linuxserver/jellyfin; reads /animes)
+#   translator    -> no host port          (webhook subscriber of media.imported; en->pt-BR)
 #   api / web     -> host 127.0.0.1:8481 / 8480  (placeholders, built in P1/P7)
 #
 # Defaults are overridable from infra/sandbox/.env (see .env.example).
@@ -35,6 +37,12 @@ services:
       # reach it through this variable (--executor-env TRANSMISSION_URL below). The
       # default resolves to the transmission service on the sandbox network.
       TRANSMISSION_URL: ${TRANSMISSION_URL:-http://transmission:9091/transmission/rpc}
+      # `jellyfin-refresh` (command on media.imported) talks to the Jellyfin that lives in
+      # this same compose project. The API key is provisioned by scripts/sandbox-jellyfin.sh,
+      # which writes JELLYFIN_API_KEY into infra/sandbox/.env and recreates the hub so the
+      # value reaches the disposable executor container.
+      JELLYFIN_URL: ${JELLYFIN_URL:-http://jellyfin:8096}
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
     command:
       - --port
       - '8095'
@@ -65,6 +73,13 @@ services:
       - TRANSMISSION_USER
       - --executor-env
       - TRANSMISSION_PASS
+      # the jellyfin-refresh command reads both from its own environment; the hub only
+      # forwards what is listed here (missing in the hub = the delivery fails with
+      # "JELLYFIN_API_KEY nao definido" after the event was already consumed).
+      - --executor-env
+      - JELLYFIN_URL
+      - --executor-env
+      - JELLYFIN_API_KEY
     ports:
       - '${HUB_BIND:-127.0.0.1}:${HUB_PORT:-8495}:8095'
     volumes:
@@ -117,6 +132,74 @@ services:
       test: ['CMD-SHELL', 'transmission-remote 127.0.0.1:9091 -si >/dev/null 2>&1']
       interval: 15s
       timeout: 10s
+      retries: 5
+      start_period: 10s
+
+  # Jellyfin: the library consumer the anime flow has to keep in sync (the same role the prod
+  # stack gives it). It only READS /animes — the importer writes, this never does. Jellyfin does
+  # not watch the filesystem, so the freshness comes from the `jellyfin-refresh` command that the
+  # hub delivers on `media.imported` (see events.json), exactly like prod.
+  #
+  # Provisioning (admin with password, library "Animes" -> /animes, API key) is automated by
+  # scripts/sandbox-jellyfin.sh and lives in ./data/jellyfin, so `rm -rf infra/sandbox/data` stays
+  # a complete reset. Port 8096 belongs to the PROD Jellyfin: the sandbox publishes 127.0.0.1:8496.
+  jellyfin:
+    image: ${JELLYFIN_IMAGE:-lscr.io/linuxserver/jellyfin:latest}
+    container_name: anime-sandbox-jellyfin
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-America/Sao_Paulo}
+    ports:
+      - '${JELLYFIN_BIND:-127.0.0.1}:${JELLYFIN_PORT:-8496}:8096'
+    volumes:
+      - ./data/jellyfin:/config
+      - ${SANDBOX_LIBRARY:-/mnt/hdd_storage/anime-tracker-sandbox/animes}:/animes
+    networks:
+      - anime_sandbox
+    healthcheck:
+      # /health is public (no API key) and answers 200 once the server finished starting.
+      test: ['CMD-SHELL', 'curl -fsS --max-time 4 http://127.0.0.1:8096/health >/dev/null 2>&1']
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+  # Subtitle translator: webhook subscriber of `media.imported` (prod's shape). It injects a PT-BR
+  # track into the imported file when — and only when — the file has an English subtitle and no
+  # Portuguese one; it prints PULADO and does nothing otherwise.
+  #
+  # The image is built from the media-stack checkout (`bash scripts/sandbox-translator.sh`), the
+  # same cross-repo pattern scripts/sandbox-executor.sh uses for the executor: that Dockerfile
+  # downloads the Argos en->pb model, so it is not duplicated in this repo. No host port: only the
+  # hub talks to it, over the sandbox network.
+  translator:
+    image: ${TRANSLATOR_IMAGE:-translator:latest}
+    container_name: anime-sandbox-translator
+    restart: unless-stopped
+    depends_on:
+      hub:
+        condition: service_healthy
+    environment:
+      TRADUZ_NOME: PT-BR
+      TZ: ${TZ:-America/Sao_Paulo}
+      HUB_URL: http://hub:8095
+    volumes:
+      # the same library mount the api imports into: the translator rewrites the file in place
+      - ${SANDBOX_LIBRARY:-/mnt/hdd_storage/anime-tracker-sandbox/animes}:/animes
+    networks:
+      - anime_sandbox
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python3',
+          '-c',
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4).status==200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
       retries: 5
       start_period: 10s
 

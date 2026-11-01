@@ -24,6 +24,8 @@ built web bundle itself.
 |---|---|---|---|
 | web dev server | `127.0.0.1:8480` | – | Vite dev only; **no service in the stack** |
 | api | `127.0.0.1:8481` | 8481 | `/health`, `/config`, `/api/v1/*`, SPA at `/` |
+| jellyfin | `127.0.0.1:8496` | 8096 | library consumer; 8096 belongs to **prod**, never reuse it |
+| translator | not published | 8080 | webhook subscriber of `media.imported`; en→pt-BR on the imported file |
 | transmission RPC | `127.0.0.1:8491` | 9091 | no credentials → localhost only |
 | hub | `127.0.0.1:8495` | 8095 | `/health`, `/topics`, `/deliveries`, `/ingest`, `/metrics` |
 | transmission peer | not published | 51413/tcp+udp | torrent traffic stays inside compose |
@@ -33,9 +35,10 @@ built web bundle itself.
 | hub DB + backups | `infra/sandbox/data/hub/` (git-ignored, root-owned) |
 | api SQLite | `infra/sandbox/data/api/anime-tracker.db` |
 | transmission config/resume | `infra/sandbox/data/transmission/` |
+| jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
 | downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` → `/downloads` |
 | library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` → `/animes` |
-| topology | `infra/sandbox/events.json` (12 topics, 2 producers, 4 subscribers, 1 activity) |
+| topology | `infra/sandbox/events.json` (12 topics, 2 producers, 6 subscribers, 1 activity) |
 | done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (ro) |
 
 ## 2. Boot
@@ -43,17 +46,21 @@ built web bundle itself.
 ```bash
 pnpm install --frozen-lockfile
 bash scripts/sandbox-executor.sh build
+bash scripts/sandbox-translator.sh build
 bash scripts/sandbox-up.sh
 curl -fsS http://127.0.0.1:8495/health
 curl -fsS http://127.0.0.1:8481/health
+curl -fsS http://127.0.0.1:8496/health
 ```
 
-`pnpm install` is only needed once per checkout. `sandbox-executor.sh build` needs the
-media-stack checkout at `~/projects/media-stack`; without that image the stack still boots,
-but `download.queued` deliveries fail with "image not found". `sandbox-up.sh` creates
-`infra/sandbox/.env` from `.env.example` on first boot, seeds the Transmission settings
-template, creates the host directories, runs `docker compose up -d`, waits up to 90 s for the
-hub and prints the port map.
+`pnpm install` is only needed once per checkout. `sandbox-executor.sh build` and
+`sandbox-translator.sh build` need the media-stack checkout at `~/projects/media-stack`; without
+those images the stack still boots, but `download.queued` deliveries fail with "image not found"
+and the translator container never becomes healthy. `sandbox-up.sh` creates `infra/sandbox/.env`
+from `.env.example` on first boot, seeds the Transmission settings template, creates the host
+directories, builds the translator image when the tag is missing, runs `docker compose up -d`,
+waits up to 90 s for the hub, provisions Jellyfin (`scripts/sandbox-jellyfin.sh`), waits for the
+jellyfin/translator health and prints the port map.
 
 Expected tail of the first run:
 
@@ -64,10 +71,16 @@ Expected tail of the first run:
  Container anime-sandbox-hub Started
  …
 [sandbox-up] hub healthy with 12 topics
+[sandbox-jellyfin] waiting for Jellyfin on http://127.0.0.1:8496
+[sandbox-jellyfin]   wizard ja completado (admin existe)
+[sandbox-jellyfin]   biblioteca 'Animes' ja existe
+[sandbox-jellyfin]   API key 'sandbox-refresh' ja existe
 [sandbox-up] stack is up:
   hub           http://127.0.0.1:8495          (health, /topics, /deliveries)
   transmission  http://127.0.0.1:8491  (RPC, no auth, localhost only)
   api           http://127.0.0.1:8481           (/health, /config, /api/v1/*, and the web bundle at /)
+  jellyfin      http://127.0.0.1:8496          (library "Animes" -> /animes; admin from .env)
+  translator    -                                (container anime-sandbox-translator: en->pt-BR on media.imported)
   web           -                                (single ingress: served by the api; WEB_PORT 8480 is reserved for the Vite dev server)
   downloads     /mnt/hdd_storage/anime-tracker-sandbox/downloads
   library       /mnt/hdd_storage/anime-tracker-sandbox/animes
@@ -79,6 +92,42 @@ api imports the workspace packages, so that recipe compiles
 `packages/{domain,indexers,event-hub}` before the api with the repo root as `rootDir`. Use it
 after changing api code; `docker build -f apps/api/Dockerfile .` still hits the pre-existing
 TS6059 rootDir error. First boot may take a few minutes while that image builds.
+
+## 2.1 The import fan-out (translator + Jellyfin)
+
+The api publishes **`media.imported`** when a file lands in the library. In the sandbox that
+topic has the same two subscribers prod has, so an import is not "done" until both have run:
+
+| Subscriber | Kind | What it proves |
+|---|---|---|
+| `translator` | webhook → `http://translator:8080/events` | the file was queued for an EN→pt-BR pass; it writes a `PT-BR` track **into the file** when the file has an English subtitle and no Portuguese one, and logs `PULADO` otherwise |
+| `jellyfin-refresh` | command → `jellyfin-refresh` in the disposable executor | `POST /Library/Refresh` on the sandbox Jellyfin, so the new episode appears without waiting for the periodic scan |
+
+Prerequisites, all automated by `scripts/sandbox-up.sh` (re-runnable at any time):
+
+```bash
+bash scripts/sandbox-jellyfin.sh            # admin + library "Animes" + API key -> .env
+bash scripts/sandbox-jellyfin.sh --status   # read-only: reports what is missing
+bash scripts/sandbox-translator.sh auto     # build the translator image if the tag is absent
+```
+
+`JELLYFIN_API_KEY` is written into `infra/sandbox/.env` and the hub is recreated, because the hub
+is what forwards the variable to the executor (`--executor-env JELLYFIN_API_KEY`). A delivery
+that finds the key empty fails with `JELLYFIN_API_KEY nao definido` after the event was already
+consumed — if that shows up in `/deliveries`, re-run `sandbox-jellyfin.sh`.
+
+```bash
+# what the hub did with the last import
+curl -s 'http://127.0.0.1:8495/deliveries?limite=5' | python3 -m json.tool
+# the translator log (PULADO = no English track, TRANSLATE = track written)
+docker logs --tail 20 anime-sandbox-translator
+# the library the sandbox Jellyfin serves
+curl -s -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\"" \
+  'http://127.0.0.1:8496/Items?Recursive=true&IncludeItemTypes=Episode&Fields=Path&Limit=5'
+```
+
+Jellyfin state lives in `infra/sandbox/data/jellyfin`, so `rm -rf infra/sandbox/data` resets it
+together with the hub and the api; the next `sandbox-up.sh` re-provisions from scratch.
 
 ## 3. Verify
 
@@ -534,7 +583,7 @@ env), and `ANIME=0` must render a byte-identical compose to the pre-anime state.
 | Item | Value |
 |---|---|
 | compose file | `infra/sandbox/docker-compose.yml` (project `anime-sandbox`, network `anime-sandbox-net`) |
-| topology | `infra/sandbox/events.json` (12 topics, 2 producers, 4 subscribers, 1 activity) |
+| topology | `infra/sandbox/events.json` (12 topics, 2 producers, 6 subscribers, 1 activity) |
 | hub image | `ghcr.io/ravileal/event-hub:1.4.0` |
 | api image | `anime-tracker-api:local` (inline recipe, `docker compose build api`) |
 | executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |

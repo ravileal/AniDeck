@@ -18,6 +18,8 @@ Full operational instructions (boot, verify, reset, troubleshooting) live in
 | hub | `127.0.0.1:8495` | 8095 | `/health`, `/topics`, `/deliveries`, `/ingest?origem=` |
 | transmission | `127.0.0.1:8491` | 9091 | RPC, no credentials → localhost only |
 | api | `127.0.0.1:8481` | 8481 | placeholder, phase P1 |
+| jellyfin | `127.0.0.1:8496` | 8096 | library consumer; `JELLYFIN_PORT`, never 8096 on the host (prod owns it) |
+| translator | not published | 8080 | webhook subscriber of `media.imported`; en→pt-BR inside the imported file |
 | web | `127.0.0.1:8480` | 8480 | placeholder, phase P7 |
 
 Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex),
@@ -29,6 +31,7 @@ Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex)
 |---|---|
 | hub DB + backups | `infra/sandbox/data/hub/` (git-ignored) |
 | transmission config | `infra/sandbox/data/transmission/` (git-ignored) |
+| jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
 | downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` → `/downloads` in the container, `download-dir = /downloads/anime` |
 | library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` → `/animes` |
 
@@ -51,13 +54,19 @@ Producers:
 - `transmission` — plan §5 verbatim: selector `/event`, route `torrent-done →
   download.completed`, fields `event`, `info_hash`, `name`, `dir`, `download_id`.
 
-Subscribers: two. `transmission-add` on `download.queued` — `kind: command`,
+Subscribers: six. `transmission-add` on `download.queued` — `kind: command`,
 `command: /scripts/transmission-add.sh`, `timeout_ms: 120000`. It is delivered by the
 hub's disposable executor container, exactly like prod's `prioritize-episodes`; the
 script itself is built by media-stack T5.1, not here. `anime-tracker-api` on
 `download.completed` — `kind: webhook` to
 `http://api:8481/api/v1/events/download.completed`, with the sandbox-only secret
 `sandbox-secret` (the hub does not interpolate env; prod uses its own secret via `.env`).
+`translator` on `media.imported` — `kind: webhook` to `http://translator:8080/events` (the
+service injects a pt-BR subtitle track into the imported file when it has English and no
+Portuguese). `jellyfin-refresh` on `media.imported` — `kind: command`, the same command prod
+runs, which calls `POST /Library/Refresh` on the sandbox Jellyfin; it needs `JELLYFIN_URL` and
+`JELLYFIN_API_KEY` both in the hub and in the `--executor-env` list, which is exactly how the
+compose passes them.
 
 Deliberate difference from prod: prod's Sonarr-coupled command subscribers
 (`prioritize-episodes`, `progressive-import`, `license-br`) are **not** copied into the
@@ -97,7 +106,9 @@ api publishes download.queued ──▶ hub ──▶ transmission-add (executor
 
 | Script | Does |
 |---|---|
-| `scripts/sandbox-up.sh` | create `.env` from `.env.example`, create host dirs, seed transmission settings, `compose up -d`, wait for `/health`, print ports |
+| `scripts/sandbox-up.sh` | create `.env` from `.env.example`, create host dirs, seed transmission settings, build the translator image when missing, `compose up -d`, wait for `/health`, provision Jellyfin, wait for the two library consumers, print ports |
+| `scripts/sandbox-jellyfin.sh` | provision the sandbox Jellyfin by API: admin (from `.env`), library `Animes` → `/animes`, API key → `JELLYFIN_API_KEY` in `.env`; `--status` is read-only |
+| `scripts/sandbox-translator.sh` | build the translator image from the media-stack checkout (`auto` skips when the tag exists) |
 | `scripts/sandbox-down.sh` | `compose down`, state preserved (no `-v`) |
 | `scripts/sandbox-status.sh` | per-service state + `/health` + topic list + DB file + listening ports; exits 1 when the hub is down |
 

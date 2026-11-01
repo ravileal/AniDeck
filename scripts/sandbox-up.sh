@@ -38,6 +38,7 @@ HUB_PORT=$(env_get HUB_PORT 8495)
 HUB_BIND=$(env_get HUB_BIND 127.0.0.1)
 TRANSMISSION_RPC_PORT=$(env_get TRANSMISSION_RPC_PORT 8491)
 API_PORT=$(env_get API_PORT 8481)
+JELLYFIN_PORT=$(env_get JELLYFIN_PORT 8496)
 WEB_PORT=$(env_get WEB_PORT 8480)
 SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd_storage/anime-tracker-sandbox/downloads)
 SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd_storage/anime-tracker-sandbox/animes)
@@ -46,7 +47,7 @@ SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd_storage/anime-tracker-sandbox
 for dir in "$SANDBOX_DOWNLOADS/anime" "$SANDBOX_DOWNLOADS/complete" "$SANDBOX_DOWNLOADS/incomplete" "$SANDBOX_LIBRARY"; do
 	mkdir -p "$dir"
 done
-mkdir -p "$SANDBOX_DIR/data/hub" "$SANDBOX_DIR/data/transmission" "$SANDBOX_DIR/data/api"
+mkdir -p "$SANDBOX_DIR/data/hub" "$SANDBOX_DIR/data/transmission" "$SANDBOX_DIR/data/api" "$SANDBOX_DIR/data/jellyfin"
 
 # The linuxserver image only copies its defaults when settings.json is absent, so this
 # template must land before the first boot. Later boots keep the live file (transmission
@@ -55,6 +56,13 @@ if [ ! -f "$SANDBOX_DIR/data/transmission/settings.json" ]; then
 	cp "$SANDBOX_DIR/transmission/settings.template.json" "$SANDBOX_DIR/data/transmission/settings.json"
 	log "seeded data/transmission/settings.json from transmission/settings.template.json"
 fi
+
+# --- images the sandbox does not build itself --------------------------------------
+# The translator image comes from the media-stack checkout (Argos model baked in); build it only
+# when the tag is absent so a routine `sandbox-up.sh` stays fast.
+log "ensuring the translator image exists"
+TRANSLATOR_IMAGE=$(env_get TRANSLATOR_IMAGE translator:latest) \
+	bash "$SCRIPT_DIR/sandbox-translator.sh" auto
 
 # --- bring the stack up ------------------------------------------------------------
 log "docker compose up -d"
@@ -75,11 +83,30 @@ done
 TOPICS=$(curl -fsS --max-time 5 "http://${HUB_BIND}:${HUB_PORT}/topics" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
 
 log "hub healthy with ${TOPICS} topics"
+
+# --- Jellyfin: admin, library and API key (the `jellyfin-refresh` command needs the key) -----
+bash "$SCRIPT_DIR/sandbox-jellyfin.sh"
+
+# --- wait for the two library consumers --------------------------------------------
+log "waiting for jellyfin and translator health"
+for service in jellyfin translator; do
+	deadline=$((SECONDS + 180))
+	until [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+		"anime-sandbox-$service" 2>/dev/null)" = "healthy" ]; do
+		if [ "$SECONDS" -ge "$deadline" ]; then
+			"${COMPOSE[@]}" logs --tail 30 "$service" >&2 || true
+			die "$service did not become healthy within 180s"
+		fi
+		sleep 3
+	done
+done
 cat <<EOF
 [sandbox-up] stack is up:
   hub           http://${HUB_BIND}:${HUB_PORT}          (health, /topics, /deliveries)
   transmission  http://${HUB_BIND}:${TRANSMISSION_RPC_PORT}  (RPC, no auth, localhost only)
   api           http://${HUB_BIND}:${API_PORT}           (/health, /config, /api/v1/*, and the web bundle at /)
+  jellyfin      http://${HUB_BIND}:${JELLYFIN_PORT}          (library "Animes" -> /animes; admin from .env)
+  translator    -                                (container anime-sandbox-translator: en->pt-BR on media.imported)
   web           -                                (single ingress: served by the api; WEB_PORT ${WEB_PORT} is reserved for the Vite dev server)
   downloads     ${SANDBOX_DOWNLOADS}
   library       ${SANDBOX_LIBRARY}
