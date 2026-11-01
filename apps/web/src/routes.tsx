@@ -4,6 +4,7 @@ import { EmptyState } from '@ravileal/ui';
 import { AnimePreviewPage } from './pages/AnimePreviewPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { QueuePage } from './pages/QueuePage';
+import { ScoringGlobalPage } from './pages/ScoringGlobalPage';
 import { ScoringPage } from './pages/ScoringPage';
 import { SeriesPage } from './pages/SeriesPage';
 
@@ -36,6 +37,7 @@ export function AppRoutes(): ReactElement {
       <Route path="/" element={<LibraryPage />} />
       <Route path="/series/:id" element={<SeriesPage />} />
       <Route path="/series/:id/scoring" element={<ScoringPage />} />
+      <Route path="/scoring" element={<ScoringGlobalPage />} />
       <Route path="/anilist/:anilistId" element={<AnimePreviewPage />} />
       <Route path="/queue" element={<QueuePage />} />
       <Route path="*" element={<NotFoundPage />} />

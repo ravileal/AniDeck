@@ -78,6 +78,9 @@ export function App(): ReactElement {
                 <NavLink to="/queue" className={navLinkClass}>
                   Fila
                 </NavLink>
+                <NavLink to="/scoring" end className={navLinkClass}>
+                  Regras
+                </NavLink>
               </nav>
             }
           />

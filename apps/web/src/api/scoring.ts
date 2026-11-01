@@ -2,48 +2,92 @@ import { API_BASE, withQuery } from './client';
 import type { RequestOptions } from './client';
 
 /**
- * Per-series scoring rules data access (task T9.11).
+ * Scoring rules data access (tasks T9.11, T11.3).
+ *
+ * Two scopes share one contract: the one global profile every series inherits
+ * (`/api/v1/scoring`) and the per-series editor (`/api/v1/series/:id/scoring`).
  *
  * The shared `client.ts` normalises every failure into an `ApiError` but keeps only a message; the
- * rules screen must show *every* validation error the API returned, so this module keeps the
- * `errors` array of a `400` intact and the page renders one line per entry (translated to PT-BR).
+ * rules screens must show *every* validation error the API returned, so this module keeps the
+ * `errors` array of a `400` intact and the pages render one line per entry (translated to PT-BR).
  */
 
-export interface ScoringWeights {
-  subsPtbr: number;
-  subsMulti: number;
-  subsUnknown: number;
-  subsRaw: number;
-  subsEng: number;
-  res2160p: number;
-  res1080p: number;
-  res720p: number;
-  res480p: number;
-  codecAv1: number;
-  codecH265: number;
-  codecH264: number;
-  sourceBd: number;
-  sourceWeb: number;
-  sourceTv: number;
-  sourceDvd: number;
-  seeders50: number;
-  seeders10: number;
-  seeders1: number;
-  trusted: number;
-  categoryEnglish: number;
-  categoryNonEnglish: number;
-  preferredGroup: number;
-  preferredTerm: number;
-  sizeWithinLimit: number;
-  sizeOverLimit: number;
-  titleMatch: number;
-  episodeMatch: number;
-  episodePack: number;
-  seasonMatch: number;
-  seasonMismatch: number;
+/** One configurable value of a release attribute (T11.1). */
+export interface AttributeRule {
+  /** Stable id used in `ParsedRelease` and in the reason strings (`subs:ptbr`). */
+  id: string;
+  /** PT-BR label for the screen; `id` when omitted. */
+  label?: string;
+  /** Title patterns (substring, glob or `/regex/`); empty means "the fallback value". */
+  patterns: string[];
+  /** Points this value adds (or removes). */
+  weight: number;
 }
 
-export type WeightKey = keyof ScoringWeights;
+/** One seeder threshold and the points a release reaching it earns. */
+export interface SeederTierRule {
+  minSeeders: number;
+  weight: number;
+}
+
+/** The five ordered value sets the scorer reads. */
+export interface ScoringValueSets {
+  subtitles: AttributeRule[];
+  resolutions: AttributeRule[];
+  codecs: AttributeRule[];
+  sources: AttributeRule[];
+  seederTiers: SeederTierRule[];
+}
+
+export type ValueSetName = 'subtitles' | 'resolutions' | 'codecs' | 'sources';
+
+/**
+ * The default weight keys. The scorer reads `ScoringWeights` as an open record (one key per value
+ * of the active sets), so these names are compile-time conveniences for the pre-T11.4 series page,
+ * not a closed list.
+ */
+export type WeightKey =
+  | 'subsPtbr'
+  | 'subsMulti'
+  | 'subsUnknown'
+  | 'subsRaw'
+  | 'subsEng'
+  | 'res2160p'
+  | 'res1080p'
+  | 'res720p'
+  | 'res480p'
+  | 'codecAv1'
+  | 'codecH265'
+  | 'codecH264'
+  | 'sourceBd'
+  | 'sourceWeb'
+  | 'sourceTv'
+  | 'sourceDvd'
+  | 'seeders50'
+  | 'seeders10'
+  | 'seeders1'
+  | 'trusted'
+  | 'categoryEnglish'
+  | 'categoryNonEnglish'
+  | 'preferredGroup'
+  | 'preferredTerm'
+  | 'sizeWithinLimit'
+  | 'sizeOverLimit'
+  | 'titleMatch'
+  | 'episodeMatch'
+  | 'episodePack'
+  | 'seasonMatch'
+  | 'seasonMismatch';
+
+/**
+ * Every point value the scorer can add or remove. The keys are data now (one per value of the
+ * active sets plus the fixed signals), so the API — not a hardcoded map — names them.
+ *
+ * `Record<WeightKey, number>` is the compatibility half: the pre-T11.4 series screen indexes the
+ * record with a `WeightKey` and must not see `number | undefined`. T11.4 removes the last such
+ * caller and this intersection collapses back to `Record<string, number>`.
+ */
+export type ScoringWeights = Record<string, number> & Record<WeightKey, number>;
 
 export interface ScoringProfile {
   required: string[];
@@ -53,11 +97,19 @@ export interface ScoringProfile {
   preferPtbr: boolean;
   preferredGroups: string[];
   maxSizeGb?: number;
+  /**
+   * Required on every API answer (T11.2). Optional in this type for the fixtures and the old
+   * per-series screen that predate the value sets; the global screen always normalises it.
+   */
+  values?: ScoringValueSets;
+  /** Nyaa category ids the search may request; required on every API answer. */
+  categories?: string[];
   weights: ScoringWeights;
 }
 
-export type ScoringProfilePatch = Partial<Omit<ScoringProfile, 'weights'>> & {
+export type ScoringProfilePatch = Partial<Omit<ScoringProfile, 'weights' | 'values'>> & {
   weights?: Partial<ScoringWeights>;
+  values?: Partial<ScoringValueSets>;
 };
 
 export interface ScoringAttributeValue {
@@ -65,6 +117,8 @@ export interface ScoringAttributeValue {
   label: string;
   count: number;
   weight: number;
+  /** The weight key the screenshot edits (`subsPtbr`, `res1080p`, …), `null` for fixed signals. */
+  key?: string | null;
 }
 
 export type ScoringAttributeKey =
@@ -79,13 +133,23 @@ export type ScoringAttributeKey =
   | 'group';
 
 export interface ScoringAttributeGroup {
+  /**
+   * Attribute signal. T11.2 answers a string because the value sets are data; typed as the default
+   * signal union only for the pre-T11.4 series screen. New code reads `values[].key`.
+   */
   key: ScoringAttributeKey;
   label: string;
   values: ScoringAttributeValue[];
 }
 
+/** Where the effective profile came from: a series override, the global row or the defaults. */
+export type ScoringProfileSource = 'series' | 'global' | 'defaults';
+
 export interface ScoringDTO {
-  seriesId: number;
+  /** The series scope, or `null` for the one global profile. */
+  seriesId: number | null;
+  /** Present on every T11.2 answer; optional for pre-T11.2 fixtures. */
+  source?: ScoringProfileSource;
   profile: ScoringProfile;
   defaults: ScoringProfile;
   stored: boolean;
@@ -199,6 +263,39 @@ const send = async <T>(
 const scoringPath = (seriesId: number): string =>
   `/api/v1/series/${encodeURIComponent(String(seriesId))}/scoring`;
 
+const GLOBAL_SCORING_PATH = '/api/v1/scoring';
+
+/** `GET /api/v1/scoring` — the one profile every series inherits (T11.2). */
+export const fetchGlobalScoring = (options: RequestOptions = {}): Promise<ScoringDTO> =>
+  send<ScoringDTO>(GLOBAL_SCORING_PATH, {}, options);
+
+/** `PATCH /api/v1/scoring` — persists only the keys and sets the body names. */
+export const saveGlobalScoring = (
+  patch: ScoringProfilePatch,
+  options: RequestOptions = {},
+): Promise<ScoringDTO> =>
+  send<ScoringDTO>(GLOBAL_SCORING_PATH, { method: 'PATCH', body: JSON.stringify(patch) }, options);
+
+/** `DELETE /api/v1/scoring` — back to the app defaults; answers `204`, so load them after. */
+export const resetGlobalScoring = (options: RequestOptions = {}): Promise<void> =>
+  send<void>(GLOBAL_SCORING_PATH, { method: 'DELETE' }, options);
+
+/**
+ * `POST /api/v1/scoring/preview` — re-scores one series' stored rows with `profile` over its
+ * effective rules. Persists nothing; the series id is part of the body because the global profile
+ * itself has no releases to measure against.
+ */
+export const previewGlobalScoring = (
+  seriesId: number,
+  profile: ScoringProfile,
+  options: RequestOptions = {},
+): Promise<ScoringPreviewDTO> =>
+  send<ScoringPreviewDTO>(
+    `${GLOBAL_SCORING_PATH}/preview`,
+    { method: 'POST', body: JSON.stringify({ seriesId, profile }) },
+    options,
+  );
+
 /** `GET /api/v1/series/:id/scoring` — effective profile, defaults and counted attributes. */
 export const fetchScoring = (seriesId: number, options: RequestOptions = {}): Promise<ScoringDTO> =>
   send<ScoringDTO>(scoringPath(seriesId), {}, options);
@@ -229,10 +326,33 @@ export const previewScoring = (
   );
 
 /**
- * Which weight controls each attribute value. The API names the group and the value, not the key,
- * because that is what a user sees; this table is the one place the screen maps them back.
+ * Which weight key a value of a set edits. The API derives the same key with `signalWeightKey`
+ * (`subs/ptbr → subsPtbr`, `source/BD → sourceBd`); the screen needs it locally for rows the API
+ * has not seen yet (a value the user just added).
  */
-const WEIGHT_KEYS: Readonly<Record<ScoringAttributeKey, Readonly<Record<string, WeightKey>>>> = {
+export const scoringWeightKey = (set: ValueSetName, id: string): string | null => {
+  if (id.trim() === '') return null;
+  const capitalized = id.slice(0, 1).toUpperCase() + id.slice(1).toLowerCase();
+  switch (set) {
+    case 'subtitles':
+      return `subs${capitalized}`;
+    case 'resolutions':
+      return `res${id}`;
+    case 'codecs':
+      return `codec${capitalized}`;
+    case 'sources':
+      return `source${capitalized}`;
+  }
+};
+
+/** `50` → `seeders50`. */
+export const seederWeightKey = (minSeeders: number): string => `seeders${minSeeders}`;
+
+/**
+ * @deprecated Compatibility shim for the pre-T11.4 series screen. The attribute table now carries
+ * `value.key` from the API; new code reads that instead of this hardcoded map.
+ */
+const WEIGHT_KEYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   subs: {
     ptbr: 'subsPtbr',
     multi: 'subsMulti',
@@ -255,10 +375,10 @@ const WEIGHT_KEYS: Readonly<Record<ScoringAttributeKey, Readonly<Record<string, 
   group: {},
 };
 
-/** Weight key behind an attribute value, or `null` when the value is worth a fixed 0. */
-export const weightKeyFor = (group: ScoringAttributeKey, value: string): WeightKey | null => {
+/** @deprecated See {@link WEIGHT_KEYS}; use `attribute.value.key` from the API. */
+export const weightKeyFor = (group: string, value: string): WeightKey | null => {
   if (group === 'group') return 'preferredGroup';
-  return WEIGHT_KEYS[group][value] ?? null;
+  return (WEIGHT_KEYS[group]?.[value] as WeightKey | undefined) ?? null;
 };
 
 const LISTS = ['required', 'preferred', 'rejected', 'aliases', 'preferredGroups'] as const;
@@ -266,9 +386,29 @@ const LISTS = ['required', 'preferred', 'rejected', 'aliases', 'preferredGroups'
 const sameList = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && left.every((entry, index) => entry === right[index]);
 
+const VALUE_SET_NAMES: readonly (keyof ScoringValueSets)[] = [
+  'subtitles',
+  'resolutions',
+  'codecs',
+  'sources',
+  'seederTiers',
+];
+
+/** Deep-enough equality for the five ordered value sets (plain JSON by construction). */
+const sameValueSet = (left: unknown, right: unknown): boolean =>
+  JSON.stringify(left) === JSON.stringify(right);
+
+/** The complete value sets, using empty ones when a pre-T11.2 fixture omits them. */
+export const valueSetsOf = (profile: ScoringProfile): ScoringValueSets =>
+  profile.values ?? { subtitles: [], resolutions: [], codecs: [], sources: [], seederTiers: [] };
+
+/** The configured Nyaa categories, empty when a pre-T11.2 fixture omits them. */
+export const categoriesOf = (profile: ScoringProfile): string[] => profile.categories ?? [];
+
 /**
- * The PATCH body for the screen: only keys whose value differs from the last saved profile, with a
- * `weights` object that itself carries only the changed weights. `{}` means "nothing to save".
+ * The PATCH body for a rules screen: only keys whose value differs from the last saved profile,
+ * with `weights` carrying only the changed numbers and one changed set sent whole. `{}` means
+ * "nothing to save".
  */
 export const profilePatch = (
   saved: ScoringProfile,
@@ -282,8 +422,22 @@ export const profilePatch = (
   if (saved.preferPtbr !== current.preferPtbr) patch.preferPtbr = current.preferPtbr;
   if (saved.maxSizeGb !== current.maxSizeGb) patch.maxSizeGb = current.maxSizeGb;
 
+  if (!sameList(categoriesOf(saved), categoriesOf(current))) {
+    patch.categories = [...categoriesOf(current)];
+  }
+
+  const savedValues = valueSetsOf(saved);
+  const currentValues = valueSetsOf(current);
+  const values: Partial<ScoringValueSets> = {};
+  for (const name of VALUE_SET_NAMES) {
+    if (!sameValueSet(savedValues[name], currentValues[name])) {
+      (values as Record<string, unknown>)[name] = currentValues[name];
+    }
+  }
+  if (Object.keys(values).length > 0) patch.values = values;
+
   const weights: Partial<ScoringWeights> = {};
-  for (const key of Object.keys(current.weights) as WeightKey[]) {
+  for (const key of Object.keys(current.weights)) {
     if (saved.weights[key] !== current.weights[key]) weights[key] = current.weights[key];
   }
   if (Object.keys(weights).length > 0) patch.weights = weights;
@@ -295,20 +449,93 @@ export const profilePatch = (
 export const cleanList = (values: readonly string[]): string[] =>
   values.map((value) => value.trim()).filter((value) => value !== '');
 
-/** A form profile with every list trimmed and de-blanked, ready for PATCH/preview. */
-export const cleanProfile = (profile: ScoringProfile): ScoringProfile => ({
-  ...profile,
-  required: cleanList(profile.required),
-  preferred: cleanList(profile.preferred),
-  rejected: cleanList(profile.rejected),
-  aliases: cleanList(profile.aliases),
-  preferredGroups: cleanList(profile.preferredGroups),
-  weights: { ...profile.weights },
+const cleanRules = (rules: readonly AttributeRule[]): AttributeRule[] =>
+  rules.map((rule) => {
+    const label = rule.label?.trim();
+    return {
+      id: rule.id.trim(),
+      ...(label !== undefined && label !== '' ? { label } : {}),
+      patterns: cleanList(rule.patterns),
+      weight: rule.weight,
+    };
+  });
+
+const cleanValueSets = (values: ScoringValueSets): ScoringValueSets => ({
+  subtitles: cleanRules(values.subtitles),
+  resolutions: cleanRules(values.resolutions),
+  codecs: cleanRules(values.codecs),
+  sources: cleanRules(values.sources),
+  seederTiers: values.seederTiers.map((tier) => ({
+    minSeeders: tier.minSeeders,
+    weight: tier.weight,
+  })),
 });
+
+/** A form profile with every list trimmed and de-blanked, ready for PATCH/preview. */
+export const cleanProfile = (profile: ScoringProfile): ScoringProfile => {
+  const cleaned: ScoringProfile = {
+    ...profile,
+    required: cleanList(profile.required),
+    preferred: cleanList(profile.preferred),
+    rejected: cleanList(profile.rejected),
+    aliases: cleanList(profile.aliases),
+    preferredGroups: cleanList(profile.preferredGroups),
+    weights: { ...profile.weights },
+  };
+  if (profile.values !== undefined) cleaned.values = cleanValueSets(profile.values);
+  if (profile.categories !== undefined) cleaned.categories = cleanList(profile.categories);
+  return cleaned;
+};
 
 const WEIGHT_ERROR = /^weights:([A-Za-z0-9]+):(expected_integer|out_of_range)$/;
 const LIST_ERROR =
   /^(required|preferred|rejected|aliases|preferredGroups):(expected_array|invalid_entry)$/;
+
+const VALUE_SET_LABELS: Readonly<Record<string, string>> = {
+  subtitles: 'Legendas',
+  resolutions: 'Resolução',
+  codecs: 'Codec',
+  sources: 'Fonte',
+  seederTiers: 'Seeders',
+};
+
+const VALUE_SET_ERROR = /^values:(subtitles|resolutions|codecs|sources|seederTiers):(.+)$/;
+
+const valueErrorLabel = (set: string, rest: string): string | null => {
+  const label = VALUE_SET_LABELS[set] ?? set;
+  if (rest === 'expected_array') return `Os valores de ${label} precisam ser uma lista.`;
+  if (rest === 'empty') return `A lista de ${label} precisa ter pelo menos um valor.`;
+  if (rest === 'invalid_rule') return `Há uma entrada inválida em ${label}.`;
+  if (rest === 'unknown_required') {
+    return 'O valor reservado `unknown` precisa ser o último de Legendas.';
+  }
+
+  const parts = rest.split(':');
+  const [first, second] = parts;
+  if (first === 'duplicate_id') {
+    return `Já existe um valor \`${parts[1] ?? ''}\` em ${label}.`;
+  }
+  if (first === 'invalid_id') {
+    return `O identificador \`${parts[1] ?? ''}\` é inválido em ${label}.`;
+  }
+  if (first === 'duplicate_min') {
+    return `Já existe um nível de ${parts[1] ?? ''} seeders.`;
+  }
+  if (second === 'invalid_pattern') {
+    return `O padrão \`${parts.slice(2).join(':')}\` de ${first ?? ''} em ${label} é inválido.`;
+  }
+  if (second === 'expected_integer') {
+    return set === 'seederTiers'
+      ? `O nível ${first ?? ''} de Seeders tem um valor que precisa ser um número inteiro.`
+      : `O peso de ${first ?? ''} em ${label} precisa ser um número inteiro.`;
+  }
+  if (second === 'out_of_range') {
+    return set === 'seederTiers'
+      ? `O nível ${first ?? ''} de Seeders tem um valor fora do intervalo permitido.`
+      : `O peso de ${first ?? ''} em ${label} precisa ficar entre -100 e 100.`;
+  }
+  return null;
+};
 
 /**
  * PT-BR sentence for one API validation code. Unknown codes are returned verbatim, so a rule added
@@ -332,6 +559,21 @@ export const scoringErrorLabel = (error: string): string => {
   if (error === 'maxSizeGb:expected_positive_number') {
     return 'O tamanho máximo precisa ser um número positivo.';
   }
+
+  if (error === 'values:expected_object') return 'Os valores precisam ser um objeto.';
+  const valueMatch = VALUE_SET_ERROR.exec(error);
+  if (valueMatch !== null) {
+    const [, set, rest] = valueMatch;
+    const translated = valueErrorLabel(set ?? '', rest ?? '');
+    if (translated !== null) return translated;
+  }
+
+  if (error === 'categories:expected_array') return 'As categorias precisam ser uma lista.';
+  if (error.startsWith('categories:invalid:')) {
+    return `A categoria \`${error.slice('categories:invalid:'.length)}\` é inválida; use o formato 1_3.`;
+  }
+  if (error === 'categories:too_many') return 'Use no máximo 10 categorias do Nyaa.';
+
   const listMatch = LIST_ERROR.exec(error);
   if (listMatch !== null) {
     const [, key, kind] = listMatch;
