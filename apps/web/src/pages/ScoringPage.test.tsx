@@ -2,12 +2,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScoringPage } from './ScoringPage';
-import type { ScoringDTO, ScoringPreviewDTO, ScoringProfile } from '../api/scoring';
+import type {
+  ScoringDTO,
+  ScoringPreviewDTO,
+  ScoringProfile,
+  ScoringValueSets,
+} from '../api/scoring';
 
 /**
- * T9.11 rules screen, T9.13 setup layout: four numbered tabs over the same behaviour — one weight
- * stepper per attribute value, the changed-key-only PATCH, the defaults body behind "Restaurar
- * padrão", the `N de M` preview line inside the preview tab and every 400 error shown.
+ * T9.11 rules screen, T9.13 setup layout, T11.4 global inheritance: four numbered tabs over the
+ * same behaviour — one weight stepper per attribute value keyed by the API, the changed-key-only
+ * PATCH, "Restaurar padrão" deleting the series override, the source banner, the `N de M` preview
+ * line inside the preview tab and every 400 error shown.
  */
 
 const weights: ScoringProfile['weights'] = {
@@ -44,6 +50,21 @@ const weights: ScoringProfile['weights'] = {
   seasonMismatch: -10,
 };
 
+const values: ScoringValueSets = {
+  subtitles: [
+    { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
+    { id: 'eng', label: 'Inglês', patterns: ['/\\beng\\b/i'], weight: -10 },
+    { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+  ],
+  resolutions: [
+    { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
+    { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
+  ],
+  codecs: [{ id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 }],
+  sources: [{ id: 'WEB', label: 'WEB', patterns: ['/\\bweb\\b/i'], weight: 5 }],
+  seederTiers: [{ minSeeders: 10, weight: 6 }],
+};
+
 const profile: ScoringProfile = {
   required: [],
   preferred: [],
@@ -51,11 +72,14 @@ const profile: ScoringProfile = {
   aliases: [],
   preferPtbr: true,
   preferredGroups: [],
+  values,
+  categories: ['1_3', '1_2'],
   weights: { ...weights },
 };
 
 const dto: ScoringDTO = {
   seriesId: 7,
+  source: 'defaults',
   profile,
   defaults: { ...profile, weights: { ...weights, subsEng: -10 } },
   stored: false,
@@ -65,14 +89,14 @@ const dto: ScoringDTO = {
       key: 'subs',
       label: 'Legendas',
       values: [
-        { value: 'ptbr', label: 'PT-BR', count: 2, weight: 30 },
-        { value: 'eng', label: 'Inglês', count: 0, weight: -10 },
+        { value: 'ptbr', label: 'PT-BR', count: 2, weight: 30, key: 'subsPtbr' },
+        { value: 'eng', label: 'Inglês', count: 0, weight: -10, key: 'subsEng' },
       ],
     },
     {
       key: 'resolution',
       label: 'Resolução',
-      values: [{ value: '1080p', label: '1080p', count: 2, weight: 10 }],
+      values: [{ value: '1080p', label: '1080p', count: 2, weight: 10, key: 'res1080p' }],
     },
   ],
 };
@@ -94,13 +118,15 @@ const preview: ScoringPreviewDTO = {
   ],
 };
 
-const jsonResponse = (status: number, body: unknown): Response =>
-  ({
+const jsonResponse = (status: number, body?: unknown): Response => {
+  const text = body === undefined ? '' : JSON.stringify(body);
+  return {
     ok: status >= 200 && status < 300,
     status,
     headers: new Headers({ 'content-type': 'application/json' }),
-    text: async () => JSON.stringify(body),
-  }) as unknown as Response;
+    text: async () => text,
+  } as unknown as Response;
+};
 
 interface RecordedCall {
   url: string;
@@ -110,8 +136,18 @@ interface RecordedCall {
 
 type PatchAnswer = (body: unknown) => { status: number; body: unknown };
 
-const stubApi = (patchAnswer: PatchAnswer = () => ({ status: 200, body: dto })) => {
+interface StubOptions {
+  /** GET answers consumed in order; the last one repeats when only one is given. */
+  get?: ScoringDTO[];
+  deleteAnswer?: { status: number; body?: unknown };
+}
+
+const stubApi = (
+  patchAnswer: PatchAnswer = () => ({ status: 200, body: dto }),
+  options: StubOptions = {},
+) => {
   const calls: RecordedCall[] = [];
+  const getAnswers = options.get === undefined ? [] : [...options.get];
   const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -120,10 +156,15 @@ const stubApi = (patchAnswer: PatchAnswer = () => ({ status: 200, body: dto })) 
     calls.push({ url, method, body });
 
     if (method === 'GET' && url === '/api/v1/series/7/scoring') {
-      return Promise.resolve(jsonResponse(200, dto));
+      const next = getAnswers.length > 1 ? getAnswers.shift() : getAnswers[0];
+      return Promise.resolve(jsonResponse(200, next ?? dto));
     }
     if (method === 'POST' && url.startsWith('/api/v1/series/7/scoring/preview')) {
       return Promise.resolve(jsonResponse(200, preview));
+    }
+    if (method === 'DELETE' && url === '/api/v1/series/7/scoring') {
+      const answer = options.deleteAnswer ?? { status: 204 };
+      return Promise.resolve(jsonResponse(answer.status, answer.body));
     }
     if (method === 'PATCH' && url === '/api/v1/series/7/scoring') {
       const answer = patchAnswer(body);
@@ -211,15 +252,126 @@ describe('ScoringPage', () => {
     expect(await screen.findByText('Regras salvas')).toBeTruthy();
   });
 
+  // The name predates T11.4: "Restaurar padrão" no longer writes the default numbers, it deletes
+  // the series override so the global rules apply again.
   it('sends the defaults body for Restaurar padrão', async () => {
-    const { calls } = stubApi();
+    const globalDto: ScoringDTO = { ...dto, source: 'global', stored: false };
+    const { calls } = stubApi(undefined, {
+      get: [{ ...dto, source: 'series', stored: true }, globalDto],
+    });
     renderPage();
 
     await screen.findByLabelText('Peso de Legendas para PT-BR');
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão' }));
 
+    await waitFor(() => expect(lastCall(calls, 'DELETE')?.url).toBe('/api/v1/series/7/scoring'));
+    expect(lastCall(calls, 'PATCH')).toBeUndefined();
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'GET').length).toBeGreaterThanOrEqual(2),
+    );
+    expect(await screen.findByText('Usando as regras globais')).toBeTruthy();
+  });
+
+  it('shows the series banner and returns to the global rules with DELETE', async () => {
+    const { calls } = stubApi(undefined, {
+      get: [
+        { ...dto, source: 'series', stored: true },
+        { ...dto, source: 'global', stored: false },
+      ],
+    });
+    renderPage();
+
+    expect(await screen.findByText('Esta série tem regras próprias')).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Editar regras globais' });
+    expect(link.getAttribute('href')).toBe('/scoring');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar às regras globais' }));
+
+    await waitFor(() => expect(lastCall(calls, 'DELETE')?.url).toBe('/api/v1/series/7/scoring'));
+    expect(await screen.findByText('Usando as regras globais')).toBeTruthy();
+  });
+
+  it('shows the global banner without a reset button', async () => {
+    stubApi(undefined, { get: [{ ...dto, source: 'global' }] });
+    renderPage();
+
+    expect(await screen.findByText('Usando as regras globais')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Voltar às regras globais' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Editar regras globais' })).toBeTruthy();
+  });
+
+  it('shows the defaults banner when no global profile is stored', async () => {
+    stubApi(undefined, { get: [{ ...dto, source: 'defaults' }] });
+    renderPage();
+
+    expect(await screen.findByText('Usando as regras padrão')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Voltar às regras globais' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Editar regras globais' })).toBeTruthy();
+  });
+
+  it('links the value sets to the global rules page', async () => {
+    stubApi(undefined, { get: [{ ...dto, source: 'defaults' }] });
+    renderPage();
+
+    await screen.findByLabelText('Peso de Legendas para PT-BR');
+    expect(screen.getByText('Os valores e os padrões são globais')).toBeTruthy();
+    const links = screen
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('href') === '/scoring');
+    // The banner and the attributes note both point at the global rules.
+    expect(links.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('edits a custom value through the key the API names', async () => {
+    const custom: ScoringDTO = {
+      ...dto,
+      source: 'global',
+      profile: { ...profile, weights: { ...weights, res1440p: 40 } },
+      attributes: [
+        {
+          key: 'resolution',
+          label: 'Resolução',
+          values: [{ value: '1440p', label: '1440p', count: 1, weight: 40, key: 'res1440p' }],
+        },
+      ],
+    };
+    const { calls } = stubApi(undefined, { get: [custom] });
+    renderPage();
+
+    const input = await screen.findByLabelText('Peso de Resolução para 1440p');
+    expect(input).toHaveProperty('value', '40');
+
+    fireEvent.change(input, { target: { value: '50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
     await waitFor(() => expect(lastCall(calls, 'PATCH')).toBeDefined());
-    expect(lastCall(calls, 'PATCH')?.body).toEqual(dto.defaults);
+    expect(lastCall(calls, 'PATCH')?.body).toEqual({ weights: { res1440p: 50 } });
+  });
+
+  it('sends only the changed list in a series patch, with no values or categories', async () => {
+    const { calls } = stubApi(undefined, { get: [{ ...dto, source: 'global' }] });
+    renderPage();
+
+    await screen.findByLabelText('Peso de Legendas para PT-BR');
+    clickTab('2. Títulos');
+    fireEvent.change(screen.getByLabelText('Preferidos'), { target: { value: 'SubsPlease' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(lastCall(calls, 'PATCH')).toBeDefined());
+    const body = lastCall(calls, 'PATCH')?.body as Record<string, unknown>;
+    expect(body).toEqual({ preferred: ['SubsPlease'] });
+    expect(body).not.toHaveProperty('values');
+    expect(body).not.toHaveProperty('categories');
+  });
+
+  it('renders a value with count 0 greyed, never hidden', async () => {
+    stubApi();
+    renderPage();
+
+    const zero = await screen.findByText('0 lançamentos');
+    expect(zero.className).toContain('ui-form-hint');
+    expect(zero.getAttribute('data-empty')).toBe('true');
+    expect(screen.getByLabelText('Peso de Legendas para Inglês')).toHaveProperty('value', '-10');
   });
 
   it('renders the four rule groups as numbered tabs in order', async () => {

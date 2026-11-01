@@ -2,10 +2,12 @@ import { API_BASE, withQuery } from './client';
 import type { RequestOptions } from './client';
 
 /**
- * Scoring rules data access (tasks T9.11, T11.3).
+ * Scoring rules data access (tasks T9.11, T11.3, T11.4).
  *
  * Two scopes share one contract: the one global profile every series inherits
- * (`/api/v1/scoring`) and the per-series editor (`/api/v1/series/:id/scoring`).
+ * (`/api/v1/scoring`) and the per-series override (`/api/v1/series/:id/scoring`). A series only
+ * names the keys it changes: `values` and `categories` live in the global profile, so a series
+ * patch is always a diff of lists, the size/language rules and the weights.
  *
  * The shared `client.ts` normalises every failure into an `ApiError` but keeps only a message; the
  * rules screens must show *every* validation error the API returned, so this module keeps the
@@ -42,52 +44,11 @@ export interface ScoringValueSets {
 export type ValueSetName = 'subtitles' | 'resolutions' | 'codecs' | 'sources';
 
 /**
- * The default weight keys. The scorer reads `ScoringWeights` as an open record (one key per value
- * of the active sets), so these names are compile-time conveniences for the pre-T11.4 series page,
- * not a closed list.
+ * Every point value the scorer can add or remove. The keys are data (one per value of the active
+ * sets plus the fixed signals), so the API — not a hardcoded map — names them; a value added on
+ * the global screen is editable on the series screen without a code change.
  */
-export type WeightKey =
-  | 'subsPtbr'
-  | 'subsMulti'
-  | 'subsUnknown'
-  | 'subsRaw'
-  | 'subsEng'
-  | 'res2160p'
-  | 'res1080p'
-  | 'res720p'
-  | 'res480p'
-  | 'codecAv1'
-  | 'codecH265'
-  | 'codecH264'
-  | 'sourceBd'
-  | 'sourceWeb'
-  | 'sourceTv'
-  | 'sourceDvd'
-  | 'seeders50'
-  | 'seeders10'
-  | 'seeders1'
-  | 'trusted'
-  | 'categoryEnglish'
-  | 'categoryNonEnglish'
-  | 'preferredGroup'
-  | 'preferredTerm'
-  | 'sizeWithinLimit'
-  | 'sizeOverLimit'
-  | 'titleMatch'
-  | 'episodeMatch'
-  | 'episodePack'
-  | 'seasonMatch'
-  | 'seasonMismatch';
-
-/**
- * Every point value the scorer can add or remove. The keys are data now (one per value of the
- * active sets plus the fixed signals), so the API — not a hardcoded map — names them.
- *
- * `Record<WeightKey, number>` is the compatibility half: the pre-T11.4 series screen indexes the
- * record with a `WeightKey` and must not see `number | undefined`. T11.4 removes the last such
- * caller and this intersection collapses back to `Record<string, number>`.
- */
-export type ScoringWeights = Record<string, number> & Record<WeightKey, number>;
+export type ScoringWeights = Record<string, number>;
 
 export interface ScoringProfile {
   required: string[];
@@ -117,8 +78,8 @@ export interface ScoringAttributeValue {
   label: string;
   count: number;
   weight: number;
-  /** The weight key the screenshot edits (`subsPtbr`, `res1080p`, …), `null` for fixed signals. */
-  key?: string | null;
+  /** The weight key this row edits (`subsPtbr`, `res1440p`, …), `null` for fixed signals. */
+  key: string | null;
 }
 
 export type ScoringAttributeKey =
@@ -134,8 +95,8 @@ export type ScoringAttributeKey =
 
 export interface ScoringAttributeGroup {
   /**
-   * Attribute signal. T11.2 answers a string because the value sets are data; typed as the default
-   * signal union only for the pre-T11.4 series screen. New code reads `values[].key`.
+   * Attribute signal. T11.2 answers a string because the value sets are data; the default signal
+   * union covers every group the API builds today, and new values live inside a group.
    */
   key: ScoringAttributeKey;
   label: string;
@@ -312,6 +273,13 @@ export const saveScoring = (
     options,
   );
 
+/**
+ * `DELETE /api/v1/series/:id/scoring` — drops the series override so it inherits the global
+ * profile again. Answers `204`; load the series again to render the inherited numbers.
+ */
+export const resetSeriesScoring = (seriesId: number, options: RequestOptions = {}): Promise<void> =>
+  send<void>(scoringPath(seriesId), { method: 'DELETE' }, options);
+
 /** `POST /api/v1/series/:id/scoring/preview` — re-scores stored rows, persists nothing. */
 export const previewScoring = (
   seriesId: number,
@@ -348,39 +316,6 @@ export const scoringWeightKey = (set: ValueSetName, id: string): string | null =
 /** `50` → `seeders50`. */
 export const seederWeightKey = (minSeeders: number): string => `seeders${minSeeders}`;
 
-/**
- * @deprecated Compatibility shim for the pre-T11.4 series screen. The attribute table now carries
- * `value.key` from the API; new code reads that instead of this hardcoded map.
- */
-const WEIGHT_KEYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  subs: {
-    ptbr: 'subsPtbr',
-    multi: 'subsMulti',
-    unknown: 'subsUnknown',
-    raw: 'subsRaw',
-    eng: 'subsEng',
-  },
-  resolution: {
-    '2160p': 'res2160p',
-    '1080p': 'res1080p',
-    '720p': 'res720p',
-    '480p': 'res480p',
-  },
-  codec: { av1: 'codecAv1', h265: 'codecH265', h264: 'codecH264' },
-  source: { BD: 'sourceBd', WEB: 'sourceWeb', TV: 'sourceTv', DVD: 'sourceDvd' },
-  seeders: { '50': 'seeders50', '10': 'seeders10', '1': 'seeders1' },
-  trusted: { true: 'trusted' },
-  category: { english: 'categoryEnglish', non_english: 'categoryNonEnglish' },
-  size: { within: 'sizeWithinLimit', over: 'sizeOverLimit' },
-  group: {},
-};
-
-/** @deprecated See {@link WEIGHT_KEYS}; use `attribute.value.key` from the API. */
-export const weightKeyFor = (group: string, value: string): WeightKey | null => {
-  if (group === 'group') return 'preferredGroup';
-  return (WEIGHT_KEYS[group]?.[value] as WeightKey | undefined) ?? null;
-};
-
 const LISTS = ['required', 'preferred', 'rejected', 'aliases', 'preferredGroups'] as const;
 
 const sameList = (left: readonly string[], right: readonly string[]): boolean =>
@@ -406,9 +341,9 @@ export const valueSetsOf = (profile: ScoringProfile): ScoringValueSets =>
 export const categoriesOf = (profile: ScoringProfile): string[] => profile.categories ?? [];
 
 /**
- * The PATCH body for a rules screen: only keys whose value differs from the last saved profile,
- * with `weights` carrying only the changed numbers and one changed set sent whole. `{}` means
- * "nothing to save".
+ * The PATCH body for the global rules screen: only keys whose value differs from the last saved
+ * profile, with `weights` carrying only the changed numbers and one changed value set sent whole.
+ * `{}` means "nothing to save".
  */
 export const profilePatch = (
   saved: ScoringProfile,
@@ -442,6 +377,21 @@ export const profilePatch = (
   }
   if (Object.keys(weights).length > 0) patch.weights = weights;
 
+  return patch;
+};
+
+/**
+ * The PATCH body for the per-series screen (T11.4): the same diff as {@link profilePatch}, minus
+ * `values` and `categories`. Those two belong to the global profile — the series screen shows them
+ * but never edits them, so a series can never fork a value set by saving an unrelated weight.
+ */
+export const seriesProfilePatch = (
+  saved: ScoringProfile,
+  current: ScoringProfile,
+): ScoringProfilePatch => {
+  const patch = profilePatch(saved, current);
+  delete patch.values;
+  delete patch.categories;
   return patch;
 };
 

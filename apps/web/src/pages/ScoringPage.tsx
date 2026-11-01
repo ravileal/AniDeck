@@ -24,10 +24,10 @@ import {
   cleanProfile,
   fetchScoring,
   previewScoring,
-  profilePatch,
+  resetSeriesScoring,
   saveScoring,
   scoringErrorLabel,
-  weightKeyFor,
+  seriesProfilePatch,
 } from '../api/scoring';
 import type {
   ReleaseVerdict,
@@ -37,18 +37,22 @@ import type {
   ScoringPreviewDTO,
   ScoringPreviewRow,
   ScoringProfile,
-  ScoringProfilePatch,
-  WeightKey,
+  ScoringProfileSource,
 } from '../api/scoring';
 
 /**
- * `/series/:id/scoring` — the scoring rules editor (task T9.11, setup layout in T9.13).
+ * `/series/:id/scoring` — the per-series override of the scoring rules (T9.11, setup layout in
+ * T9.13, global inheritance in T11.4).
  *
  * The screen follows the setup pattern instead of one long scroll: a `PageHeader` that owns
  * save/restore/discard, and four numbered tabs — the attribute weights, the five title lists, the
  * size/language rules and the debounced preview. Each tab body renders one panel at a time; the
  * page draws the `role="tabpanel"` wrapper itself because `Tabs` only renders the tab strip.
- * Nothing here scores a release — the API is the single source of truth.
+ *
+ * A series stores only what it changes. The value sets and Nyaa categories are global and are
+ * shown here read-only; the weight inputs read the key the API names per value
+ * (`attributes[].value.key`), so a value added on `/scoring` is editable here without a code
+ * change. Nothing here scores a release — the API is the single source of truth.
  */
 
 const LIST_FIELDS: readonly {
@@ -128,7 +132,7 @@ interface FormProfile extends ScoringProfile {
 }
 
 const isDirty = (saved: ScoringProfile, current: ScoringProfile): boolean =>
-  Object.keys(profilePatch(cleanProfile(saved), cleanProfile(current))).length > 0;
+  Object.keys(seriesProfilePatch(cleanProfile(saved), cleanProfile(current))).length > 0;
 
 /** Fixed label/score column pair for the preview; the rows come from the API untouched. */
 const PREVIEW_COLUMNS: DataTableColumn<ScoringPreviewRow>[] = [
@@ -152,9 +156,11 @@ const PREVIEW_COLUMNS: DataTableColumn<ScoringPreviewRow>[] = [
 
 /**
  * One attribute group: a `Section` describing what it scores and a `ListCard` with one stepper
- * per stored value. A value the profile cannot express (`weightKeyFor` returns `null`) keeps its
- * reported weight and is pinned there — `min` and `max` collapse onto it, so every stepper gesture
- * clamps back to the same number instead of silently editing a weight the API does not read.
+ * per effective value. The API names the weight key of every configurable value (`key`), so a
+ * resolution added on `/scoring` renders and edits here without a code change. A value that
+ * carries no key (`trusted`, `category`, `size`, `group`) keeps its reported weight and is pinned
+ * there: `min` and `max` collapse onto it, so every stepper gesture clamps back to the same number
+ * instead of silently editing a weight the API does not read.
  */
 const AttributeGroupSection = ({
   group,
@@ -163,13 +169,14 @@ const AttributeGroupSection = ({
 }: {
   group: ScoringAttributeGroup;
   profile: FormProfile;
-  onChange: (key: WeightKey, value: number) => void;
+  onChange: (key: string, value: number) => void;
 }): ReactElement => (
   <Section title={group.label} subtitle={GROUP_SUBTITLES[group.key]}>
     <ListCard>
       {group.values.map((entry, index) => {
-        const key = weightKeyFor(group.key, entry.value);
-        const weight = key === null ? entry.weight : profile.weights[key];
+        const key = entry.key;
+        const stored = key === null ? undefined : profile.weights[key];
+        const weight = stored ?? entry.weight;
         const muted = entry.count === 0;
 
         return (
@@ -181,11 +188,14 @@ const AttributeGroupSection = ({
               gridTemplateColumns: '1fr 132px',
               alignItems: 'center',
               gap: 12,
+              opacity: muted ? 0.55 : 1,
             }}
           >
             <span style={{ display: 'grid', gap: 2 }}>
               <span className="ui-card-title">{entry.label}</span>
-              <span className={muted ? 'ui-form-hint' : undefined}>{countLabel(entry.count)}</span>
+              <span className={muted ? 'ui-form-hint' : undefined} data-empty={muted || undefined}>
+                {countLabel(entry.count)}
+              </span>
             </span>
             <NumberStepper
               ariaLabel={`Peso de ${group.label} para ${entry.label}`}
@@ -202,6 +212,65 @@ const AttributeGroupSection = ({
       })}
     </ListCard>
   </Section>
+);
+
+const SOURCE_TITLES: Record<ScoringProfileSource, string> = {
+  series: 'Esta série tem regras próprias',
+  global: 'Usando as regras globais',
+  defaults: 'Usando as regras padrão',
+};
+
+const SOURCE_DESCRIPTIONS: Record<ScoringProfileSource, string> = {
+  series:
+    'As regras abaixo substituem as globais só nesta série; o que não foi alterado continua vindo do perfil global.',
+  global: 'Esta série segue o perfil global; qualquer alteração aqui cria um perfil próprio.',
+  defaults:
+    'Nenhum perfil global foi salvo: esta série segue os padrões do sistema até alguém editar as regras globais.',
+};
+
+/**
+ * Where the numbers come from, above the tabs. A series override gets the reset button; every
+ * layer links to `/scoring`, because the value sets can only be changed there.
+ */
+const SourceBanner = ({
+  source,
+  onReset,
+  busy,
+}: {
+  source: ScoringProfileSource;
+  onReset: () => void;
+  busy: boolean;
+}): ReactElement => (
+  <Alert
+    tone={source === 'series' ? 'warning' : 'info'}
+    title={SOURCE_TITLES[source]}
+    action={
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        {source === 'series' ? (
+          <Button variant="secondary" size="sm" onClick={onReset} disabled={busy}>
+            Voltar às regras globais
+          </Button>
+        ) : null}
+        <Link className="app-link" to="/scoring">
+          Editar regras globais
+        </Link>
+      </div>
+    }
+  >
+    {SOURCE_DESCRIPTIONS[source]}
+  </Alert>
+);
+
+/** The value sets are global; this tab can only tune their weights for one series. */
+const GlobalValuesNote = (): ReactElement => (
+  <Alert tone="neutral" title="Os valores e os padrões são globais">
+    Esta tela só ajusta quanto cada valor vale nesta série. Adicionar, remover ou mudar um padrão
+    vale para todas as séries e fica nas{' '}
+    <Link className="app-link" to="/scoring">
+      regras globais
+    </Link>
+    .
+  </Alert>
 );
 
 /** The five title lists, one `FormField` each, in the order the API documents them. */
@@ -365,7 +434,8 @@ export function ScoringPage(): ReactElement {
     const controller = new AbortController();
     setPreviewing(true);
     const timer = setTimeout(() => {
-      void previewScoring(seriesId, cleanProfile(profile), {}, { signal: controller.signal })
+      const patch = seriesProfilePatch(cleanProfile(savedProfile), cleanProfile(profile));
+      void previewScoring(seriesId, patch, {}, { signal: controller.signal })
         .then((dto) => {
           if (!controller.signal.aborted) setPreview(dto);
         })
@@ -383,7 +453,7 @@ export function ScoringPage(): ReactElement {
     };
   }, [data, profile, savedProfile, seriesId]);
 
-  const updateWeight = useCallback((key: WeightKey, value: number): void => {
+  const updateWeight = useCallback((key: string, value: number): void => {
     setProfile((current) =>
       current === null ? current : { ...current, weights: { ...current.weights, [key]: value } },
     );
@@ -398,16 +468,13 @@ export function ScoringPage(): ReactElement {
   }, []);
 
   const persist = useCallback(
-    async (candidate: ScoringProfile, explicitPatch?: ScoringProfilePatch): Promise<void> => {
+    async (candidate: ScoringProfile): Promise<void> => {
       setSaving(true);
       setErrors([]);
       setSuccess(null);
       try {
         const clean = cleanProfile(candidate);
-        const patch =
-          explicitPatch === undefined
-            ? profilePatch(cleanProfile(savedProfile ?? clean), clean)
-            : explicitPatch;
+        const patch = seriesProfilePatch(cleanProfile(savedProfile ?? clean), clean);
         const dto = await saveScoring(seriesId, patch);
         setData(dto);
         setProfile(dto.profile);
@@ -428,11 +495,26 @@ export function ScoringPage(): ReactElement {
     void persist(profile);
   }, [persist, profile]);
 
-  const handleRestore = useCallback((): void => {
-    if (data === null) return;
-    setProfile(data.defaults);
-    void persist(data.defaults, cleanProfile(data.defaults));
-  }, [data, persist]);
+  /**
+   * "Restaurar padrão" on this screen means "back to the global rules": the series row is deleted
+   * and the inherited profile is loaded again, instead of PATCHing the default numbers into it.
+   */
+  const handleReset = useCallback((): void => {
+    setSaving(true);
+    setErrors([]);
+    setSuccess(null);
+    void resetSeriesScoring(seriesId)
+      .then(async () => {
+        await load();
+        setSuccess('Regras globais aplicadas.');
+      })
+      .catch((error: unknown) => {
+        setErrors(errorList(error));
+      })
+      .finally(() => {
+        setSaving(false);
+      });
+  }, [load, seriesId]);
 
   const handleDiscard = useCallback((): void => {
     if (savedProfile === null) return;
@@ -490,11 +572,22 @@ export function ScoringPage(): ReactElement {
 
   const dirty = savedProfile !== null && isDirty(savedProfile, profile);
 
+  const sourceText =
+    data.source === 'series'
+      ? 'Perfil próprio salvo para esta série.'
+      : data.source === 'global'
+        ? 'Usando as regras globais.'
+        : data.source === 'defaults'
+          ? 'Usando o padrão do sistema.'
+          : data.stored
+            ? 'Perfil próprio salvo para esta série.'
+            : 'Usando o padrão do sistema.';
+
   const subtitle = [
     data.releaseCount === 1
       ? '1 lançamento armazenado alimenta a prévia.'
       : `${data.releaseCount} lançamentos armazenados alimentam a prévia.`,
-    data.stored ? 'Perfil próprio salvo para esta série.' : 'Usando o padrão do sistema.',
+    sourceText,
     ...(dirty ? ['Há alterações não salvas.'] : []),
   ].join(' ');
 
@@ -510,7 +603,7 @@ export function ScoringPage(): ReactElement {
             <Button onClick={handleSave} disabled={saving}>
               {saving ? 'Salvando…' : 'Salvar'}
             </Button>
-            <Button variant="secondary" onClick={handleRestore} disabled={saving}>
+            <Button variant="secondary" onClick={handleReset} disabled={saving}>
               Restaurar padrão
             </Button>
             <Button variant="secondary" onClick={handleDiscard} disabled={saving || !dirty}>
@@ -536,6 +629,10 @@ export function ScoringPage(): ReactElement {
         </Alert>
       ) : null}
 
+      {data.source !== undefined ? (
+        <SourceBanner source={data.source} onReset={handleReset} busy={saving} />
+      ) : null}
+
       <Tabs
         items={[...TABS]}
         value={tab}
@@ -545,22 +642,25 @@ export function ScoringPage(): ReactElement {
 
       <div role="tabpanel" aria-label={tabLabelOf(tab)} style={{ display: 'grid', gap: 16 }}>
         {tab === 'attributes' ? (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-              gap: 12,
-              alignItems: 'start',
-            }}
-          >
-            {groups.map((group) => (
-              <AttributeGroupSection
-                key={group.key}
-                group={group}
-                profile={profile}
-                onChange={updateWeight}
-              />
-            ))}
+          <div style={{ display: 'grid', gap: 12 }}>
+            <GlobalValuesNote />
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                gap: 12,
+                alignItems: 'start',
+              }}
+            >
+              {groups.map((group) => (
+                <AttributeGroupSection
+                  key={group.key}
+                  group={group}
+                  profile={profile}
+                  onChange={updateWeight}
+                />
+              ))}
+            </div>
           </div>
         ) : null}
 

@@ -9,17 +9,20 @@ import {
   previewScoring,
   profilePatch,
   resetGlobalScoring,
+  resetSeriesScoring,
   saveGlobalScoring,
   saveScoring,
   scoringErrorLabel,
+  seriesProfilePatch,
   valueSetsOf,
 } from './scoring';
 import type { ScoringDTO, ScoringProfile } from './scoring';
 
 /**
- * Scoring web data access (T9.11, T11.3): both route families, the "only changed keys" PATCH body
- * (values set whole, weights key by key), and the fact that a 400 keeps every validation string
- * (translated to PT-BR) instead of collapsing to one message.
+ * Scoring web data access (T9.11, T11.3, T11.4): both route families, the "only changed keys"
+ * PATCH body (values set whole on the global screen, weights key by key, never values/categories
+ * for a series), the DELETE that drops a series override, and the fact that a 400 keeps every
+ * validation string (translated to PT-BR) instead of collapsing to one message.
  */
 
 const profile: ScoringProfile = {
@@ -296,6 +299,80 @@ describe('profilePatch', () => {
       seederTiers: [],
     });
     expect(categoriesOf(legacy)).toEqual([]);
+  });
+});
+
+describe('seriesProfilePatch', () => {
+  it('carries only the weight the user changed', () => {
+    const changed = { ...profile, weights: { ...profile.weights, subsEng: 5 } };
+
+    expect(seriesProfilePatch(profile, changed)).toEqual({ weights: { subsEng: 5 } });
+  });
+
+  it('carries only the list that changed, trimmed', () => {
+    const changed = cleanProfile({ ...profile, preferredGroups: [' SubsPlease ', ''] });
+
+    expect(seriesProfilePatch(profile, changed)).toEqual({ preferredGroups: ['SubsPlease'] });
+  });
+
+  it('never sends values or categories, even when they differ', () => {
+    const sets = valueSetsOf(profile);
+    const changed = cleanProfile({
+      ...profile,
+      values: {
+        ...sets,
+        resolutions: [
+          ...sets.resolutions,
+          { id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 },
+        ],
+      },
+      categories: ['1_3'],
+      weights: { ...profile.weights, res1440p: 40 },
+    });
+
+    const patch = seriesProfilePatch(profile, changed);
+    expect(patch).toEqual({ weights: { res1440p: 40 } });
+    expect(patch).not.toHaveProperty('values');
+    expect(patch).not.toHaveProperty('categories');
+  });
+
+  it('carries preferPtbr and maxSizeGb when they change', () => {
+    const changed = { ...profile, preferPtbr: false, maxSizeGb: 8 };
+
+    expect(seriesProfilePatch(profile, changed)).toEqual({ preferPtbr: false, maxSizeGb: 8 });
+  });
+
+  it('is empty when nothing changed', () => {
+    expect(seriesProfilePatch(profile, cleanProfile(profile))).toEqual({});
+  });
+});
+
+describe('resetSeriesScoring', () => {
+  it('DELETEs the series override and resolves the empty 204 answer', async () => {
+    const fetchMock = stubFetch(204);
+
+    await expect(resetSeriesScoring(7)).resolves.toBeUndefined();
+
+    const call = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(call[0]).toBe('/api/v1/series/7/scoring');
+    expect(call[1].method).toBe('DELETE');
+  });
+
+  it('keeps every error of a failed reset, like save does', async () => {
+    stubFetch(400, {
+      error: 'invalid_score_profile',
+      message: ['weights:trusted:out_of_range'],
+      errors: ['weights:trusted:out_of_range'],
+    });
+
+    const error = await resetSeriesScoring(7).catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(ScoringRequestError);
+    const typed = error as ScoringRequestError;
+    expect(typed.status).toBe(400);
+    expect(typed.errors.map(scoringErrorLabel)).toEqual([
+      'O peso trusted precisa ficar entre -100 e 100.',
+    ]);
   });
 });
 
