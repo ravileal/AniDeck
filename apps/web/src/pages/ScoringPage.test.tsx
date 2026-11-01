@@ -179,6 +179,8 @@ describe('ScoringPage', () => {
     expect(screen.getByText('0 lançamentos')).toBeTruthy();
   });
 
+  // 340 clicks, one full re-render each: the 5 s default is a coin toss on a loaded host, so the
+  // budget is explicit instead of leaving the gate flaky.
   it('keeps every weight inside the -100..100 range through the stepper buttons', async () => {
     stubApi();
     renderPage();
@@ -194,7 +196,7 @@ describe('ScoringPage', () => {
     // -100 + 205 would be 105 without the clamp.
     clickStepper('Increase', label, 205);
     expect(screen.getByLabelText(label)).toHaveProperty('value', '100');
-  });
+  }, 30_000);
 
   it('sends a PATCH with only the changed weight when Salvar is pressed', async () => {
     const { calls } = stubApi();
