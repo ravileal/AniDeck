@@ -163,10 +163,11 @@ describe('LibraryPage', () => {
       await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' }),
     ).toBeTruthy();
 
-    // The kit's ItemGrid is the list; the layout menu rides next to the count heading.
+    // The kit's ItemGrid is the list; the layout menu is the PageHeader's leading action.
     expect(screen.getByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '1 série' })).toBeTruthy();
     const switcher = screen.getByRole('radiogroup', { name: 'Formato da biblioteca' });
-    expect(within(switcher).getAllByRole('radio')).toHaveLength(3);
+    expect(within(switcher).getAllByRole('radio')).toHaveLength(2);
     expect(
       within(switcher).getByRole('radio', { name: 'Grade' }).getAttribute('aria-checked'),
     ).toBe('true');
@@ -293,7 +294,7 @@ describe('LibraryPage', () => {
     );
   });
 
-  it('offers Grade, Lista and Adaptativa and applies the chosen layout to the grid', async () => {
+  it('offers Grade and Lista and applies the chosen layout to the grid', async () => {
     stubApi((url, init) => {
       if (url === '/api/v1/series' && methodOf(init) === 'GET') {
         return jsonResponse({ body: [yagateSeries] });
@@ -304,17 +305,16 @@ describe('LibraryPage', () => {
     const { container } = renderPage();
 
     const switcher = await screen.findByRole('radiogroup', { name: 'Formato da biblioteca' });
-    expect(within(switcher).getAllByRole('radio')).toHaveLength(3);
+    expect(within(switcher).getAllByRole('radio')).toHaveLength(2);
     expect(within(switcher).getByRole('radio', { name: 'Grade' })).toBeTruthy();
     expect(within(switcher).getByRole('radio', { name: 'Lista' })).toBeTruthy();
-    expect(within(switcher).getByRole('radio', { name: 'Adaptativa' })).toBeTruthy();
     expect(container.querySelector('.ui-item-grid--grid')).not.toBeNull();
-
-    fireEvent.click(within(switcher).getByRole('radio', { name: 'Adaptativa' }));
-    expect(container.querySelector('.ui-item-grid--adaptive')).not.toBeNull();
+    // Grade is the gallery: the cover leads the cell in the poster variant.
+    expect(container.querySelector('.ui-item--poster')).not.toBeNull();
 
     fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
     expect(container.querySelector('.ui-item-grid--list')).not.toBeNull();
+    expect(container.querySelector('.ui-item--poster')).toBeNull();
   });
 
   it('keeps the query and previous results when the search api fails', async () => {

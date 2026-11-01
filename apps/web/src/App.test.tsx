@@ -4,9 +4,14 @@ import { App } from './App';
 import type { ConfigDTO } from './api/types';
 
 /**
- * Shell-level behaviour from the T7.1 acceptance: the nav renders, the router serves the shell at
- * `/` and a 404 inside the shell, and an api failure renders an Alert whose Retry actually re-runs
- * the request. `fetch` is stubbed; every other module is the real one.
+ * Shell-level behaviour from the T7.1 acceptance: the header renders the brand and the section
+ * switcher, the router serves the shell at `/` and a 404 inside the shell, and an api failure
+ * renders an Alert whose Retry actually re-runs the request. `fetch` is stubbed; every other module
+ * is the real one.
+ *
+ * The sections are the kit's `SegmentedControl`, so they are annotated as a `radiogroup` with radios
+ * rather than as a `<nav>` full of links — the assertions moved with the markup, the behaviour did
+ * not.
  */
 
 const config: ConfigDTO = {
@@ -38,6 +43,11 @@ const stubFetch = (mock: ReturnType<typeof vi.fn>): ReturnType<typeof vi.fn> => 
   return mock;
 };
 
+const checked = (name: string): string | null =>
+  within(screen.getByRole('radiogroup', { name: 'Seções' }))
+    .getByRole('radio', { name })
+    .getAttribute('aria-checked');
+
 beforeEach(() => {
   window.history.pushState({}, '', '/');
   stubFetch(
@@ -57,17 +67,35 @@ afterEach(() => {
 });
 
 describe('<App /> shell', () => {
-  it('renders the app name and the Library/Queue navigation', async () => {
+  it('renders the brand and the section switcher in the header', async () => {
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: 'anime-tracker' })).toBeTruthy();
-    const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
-    expect(within(nav).getByRole('link', { name: 'Biblioteca' })).toBeTruthy();
-    expect(within(nav).getByRole('link', { name: 'Fila' })).toBeTruthy();
+    expect(screen.getByText('anime-tracker')).toBeTruthy();
+    const sections = screen.getByRole('radiogroup', { name: 'Seções' });
+    expect(within(sections).getAllByRole('radio')).toHaveLength(3);
+    expect(within(sections).getByRole('radio', { name: 'Biblioteca' })).toBeTruthy();
+    expect(within(sections).getByRole('radio', { name: 'Fila' })).toBeTruthy();
+    expect(within(sections).getByRole('radio', { name: 'Regras' })).toBeTruthy();
+    // `/` is the library section, so that is the one marked on arrival.
+    expect(checked('Biblioteca')).toBe('true');
 
-    // the config badge is part of the shell, not of a screen
+    // the config chips are part of the shell, not of a screen
     await waitFor(() => expect(document.body.textContent).toContain('/animes'));
     expect(document.body.textContent).toContain('nyaa');
+  });
+
+  it('switches section through the router when a section is chosen', async () => {
+    render(<App />);
+
+    fireEvent.click(
+      within(screen.getByRole('radiogroup', { name: 'Seções' })).getByRole('radio', {
+        name: 'Fila',
+      }),
+    );
+
+    await waitFor(() => expect(window.location.pathname).toBe('/queue'));
+    await waitFor(() => expect(checked('Fila')).toBe('true'));
+    expect(checked('Biblioteca')).toBe('false');
   });
 
   it('renders the library empty state at /', async () => {
@@ -82,7 +110,8 @@ describe('<App /> shell', () => {
     render(<App />);
 
     expect(await screen.findByText('Página não encontrada')).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Navegação principal' })).toBeTruthy();
+    expect(screen.getByText('anime-tracker')).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Seções' })).toBeTruthy();
   });
 
   it('renders an api failure with a Retry that reloads the data', async () => {

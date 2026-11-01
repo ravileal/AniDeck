@@ -512,24 +512,28 @@ describe('<ScoringGlobalPage /> preview', () => {
 });
 
 describe('global rules navigation', () => {
-  it('marks Regras active on /scoring and inactive on /', async () => {
+  it('marks Regras active on /scoring and Biblioteca on /', async () => {
     stubApi();
     window.history.pushState({}, '', '/scoring');
     render(<App />);
 
-    const nav = await screen.findByRole('navigation', { name: 'Navegação principal' });
-    const active = within(nav).getByRole('link', { name: 'Regras' });
-    expect(active.className).toContain('app-nav-link--active');
+    const sections = await screen.findByRole('radiogroup', { name: 'Seções' });
+    expect(
+      within(sections).getByRole('radio', { name: 'Regras' }).getAttribute('aria-checked'),
+    ).toBe('true');
     expect(await screen.findByRole('heading', { name: 'Regras de pontuação' })).toBeTruthy();
 
     cleanup();
     window.history.pushState({}, '', '/');
     render(<App />);
 
-    expect(await screen.findByText('Nenhuma série na biblioteca')).toBeTruthy();
-    const homeNav = screen.getByRole('navigation', { name: 'Navegação principal' });
-    expect(within(homeNav).getByRole('link', { name: 'Regras' }).className).not.toContain(
-      'app-nav-link--active',
-    );
+    expect(await screen.findByRole('radiogroup', { name: 'Seções' })).toBeTruthy();
+    const homeSections = screen.getByRole('radiogroup', { name: 'Seções' });
+    expect(
+      within(homeSections).getByRole('radio', { name: 'Regras' }).getAttribute('aria-checked'),
+    ).toBe('false');
+    expect(
+      within(homeSections).getByRole('radio', { name: 'Biblioteca' }).getAttribute('aria-checked'),
+    ).toBe('true');
   });
 });

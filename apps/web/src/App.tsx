@@ -1,44 +1,66 @@
 import type { ReactElement } from 'react';
-import { Alert, Badge, Button, PageHeader, Spinner, ToastProvider } from '@ravileal/ui';
-import { BrowserRouter, NavLink } from 'react-router-dom';
+import {
+  Alert,
+  AppHeader,
+  Badge,
+  Button,
+  SegmentedControl,
+  Spinner,
+  ToastProvider,
+} from '@ravileal/ui';
+import { BrowserRouter, Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api/client';
+import type { ConfigDTO } from './api/types';
 import { AppRoutes } from './routes';
 import { useApi } from './state/useApi';
 
 /**
- * Config badge: proves the client wiring against the real `GET /config` contract and gives the
- * shell its first honest error state (Alert + working Retry, not a blank corner). The library path
- * and the enabled indexers are the two facts a self-hoster checks first.
+ * The three top-level sections, in the order they sit in the header. The value is the route, so the
+ * switcher never keeps a second table of "where am I" next to the one the router already owns.
  */
-export function ConfigBadge(): ReactElement {
-  const { data, error, loading, reload } = useApi((signal) => api.config({ signal }));
+const SECTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: '/', label: 'Biblioteca' },
+  { value: '/queue', label: 'Fila' },
+  { value: '/scoring', label: 'Regras' },
+];
 
-  if (loading) {
-    return (
-      <div className="app-config-loading">
-        <Spinner size={16} label="Carregando configuração" />
-      </div>
-    );
-  }
+/**
+ * Section that owns a location. The top-level screens match exactly; `/queue/…` stays under Fila,
+ * and everything else (a series detail, the 404) belongs to the library it was opened from, so the
+ * bar always has exactly one selected section instead of none.
+ */
+function sectionOf(pathname: string): string {
+  if (pathname === '/queue' || pathname.startsWith('/queue/')) return '/queue';
+  if (pathname === '/scoring') return '/scoring';
+  return '/';
+}
 
-  if (error !== null) {
-    return (
-      <Alert
-        tone="danger"
-        title="Não foi possível carregar a configuração"
-        action={
-          <Button variant="secondary" size="sm" onClick={reload}>
-            Tentar novamente
-          </Button>
-        }
-      >
-        {error.message}
-      </Alert>
-    );
-  }
+/** Biblioteca / Fila / Regras, driven by the URL rather than by its own state. */
+export function SectionNav(): ReactElement {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const value = sectionOf(pathname);
 
-  if (data === null) return <></>;
+  return (
+    <SegmentedControl
+      size="sm"
+      ariaLabel="Seções"
+      value={value}
+      items={SECTIONS.map((section) => ({ value: section.value, label: section.label }))}
+      onChange={(next) => {
+        // Clicking the section you are already in is a no-op, not a second history entry.
+        if (next !== value) navigate(next);
+      }}
+    />
+  );
+}
 
+/**
+ * Config chips: prove the client wiring against the real `GET /config` contract and give the shell
+ * its first honest error state (Alert + working Retry, not a blank corner). The library path and the
+ * enabled indexers are the two facts a self-hoster checks first.
+ */
+export function ConfigBadges({ data }: { data: ConfigDTO }): ReactElement {
   return (
     <div className="app-config">
       <Badge tone="neutral" variant="outline">
@@ -54,41 +76,66 @@ export function ConfigBadge(): ReactElement {
   );
 }
 
-const navLinkClass = ({ isActive }: { isActive: boolean }): string =>
-  isActive ? 'app-nav-link app-nav-link--active' : 'app-nav-link';
+/** Placeholder that keeps the meta cluster from collapsing while the first `GET /config` runs. */
+export function ConfigLoading(): ReactElement {
+  return (
+    <div className="app-config-loading">
+      <Spinner size={16} label="Carregando configuração" />
+    </div>
+  );
+}
 
 /**
- * Application shell. `ToastProvider` sits at the root so every screen (and the later grab/import
- * feedback) shares one toast stack; `BrowserRouter` owns the URL and the api serves the SPA fallback
- * in production, so deep links work without a server rewrite.
+ * The shell: one sticky `AppHeader` carrying the brand, the section switcher and the config chips,
+ * then the screen below it.
+ *
+ * The config fetch lives here rather than inside the chips because a failure belongs in the content
+ * column: the meta slot is hidden below 900px, and an error nobody can see is worse than no error.
+ * `ToastProvider` sits above the router so every screen (and the later grab/import feedback) shares
+ * one toast stack; `BrowserRouter` owns the URL and the api serves the SPA fallback in production,
+ * so deep links work without a server rewrite.
  */
+function Shell(): ReactElement {
+  const config = useApi((signal) => api.config({ signal }));
+
+  return (
+    <div className="app-shell">
+      <AppHeader
+        brand={<Link to="/">anime-tracker</Link>}
+        nav={<SectionNav />}
+        meta={
+          config.data !== null ? (
+            <ConfigBadges data={config.data} />
+          ) : config.error === null ? (
+            <ConfigLoading />
+          ) : undefined
+        }
+      />
+      <main className="app-main">
+        {config.error !== null ? (
+          <Alert
+            tone="danger"
+            title="Não foi possível carregar a configuração"
+            action={
+              <Button variant="secondary" size="sm" onClick={config.reload}>
+                Tentar novamente
+              </Button>
+            }
+          >
+            {config.error.message}
+          </Alert>
+        ) : null}
+        <AppRoutes />
+      </main>
+    </div>
+  );
+}
+
 export function App(): ReactElement {
   return (
     <ToastProvider>
       <BrowserRouter>
-        <div className="app-shell">
-          <PageHeader
-            title="anime-tracker"
-            subtitle="Biblioteca, lançamentos e fila de downloads"
-            actions={
-              <nav className="app-nav" aria-label="Navegação principal">
-                <NavLink to="/" end className={navLinkClass}>
-                  Biblioteca
-                </NavLink>
-                <NavLink to="/queue" className={navLinkClass}>
-                  Fila
-                </NavLink>
-                <NavLink to="/scoring" end className={navLinkClass}>
-                  Regras
-                </NavLink>
-              </nav>
-            }
-          />
-          <ConfigBadge />
-          <main className="app-main">
-            <AppRoutes />
-          </main>
-        </div>
+        <Shell />
       </BrowserRouter>
     </ToastProvider>
   );

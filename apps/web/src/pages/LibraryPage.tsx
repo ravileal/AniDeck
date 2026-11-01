@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Alert, Button, EmptyState, ItemGrid, useToast, ViewSwitcher } from '@ravileal/ui';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  ItemGrid,
+  PageHeader,
+  useToast,
+  ViewSwitcher,
+} from '@ravileal/ui';
 import type { ItemGridLayout } from '@ravileal/ui';
 import { fetchSeries, setSeriesMonitored } from '../api/series';
 import type { SeriesDTO } from '../api/types';
@@ -16,18 +24,14 @@ import { SeriesCard } from './components/SeriesCard';
  * `useApi` has no setter and a rollback has to restore the exact row the user changed. Every time a
  * reload resolves, the local copy is replaced by the api's answer.
  *
- * The grid, the layout menu and the skeleton cells come from the kit, in three modes: Grade (the
- * kit's fixed grid), Lista (the kit's one-column list) and Adaptativa (the kit's adaptive mosaic,
- * which reads the container for the column count). `ViewSwitcher` remembers the choice between
- * visits.
+ * The toolbar is a `PageHeader`: the count is the screen's title and its subtitle names what the
+ * screen is, while the layout menu and "Adicionar anime" are its actions. The grid, the skeleton
+ * cells and the layout menu come from the kit in two modes — Grade (the poster grid, cover first)
+ * and Lista (the horizontal rows) — and `ViewSwitcher` remembers the choice between visits.
  */
 
-/**
- * Adaptive-mosaic bounds: the narrowest column the cards stay readable in, and a ceiling so a very
- * wide window does not stretch the grid past six columns. The row track stays at the kit's 4px.
- */
-const ADAPTIVE_MIN_COLUMN_WIDTH = 220;
-const ADAPTIVE_MAX_COLUMNS = 6;
+/** Gap of the gallery grid, equal on both axes so rows and columns breathe the same. */
+const GRID_GAP = 20;
 
 export function LibraryPage(): ReactElement {
   const toast = useToast();
@@ -90,21 +94,23 @@ export function LibraryPage(): ReactElement {
   return (
     <section className="library-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {series.length > 0 ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <h2 style={{ margin: 0, fontSize: 18 }}>
-            {series.length} {series.length === 1 ? 'série' : 'séries'}
-          </h2>
-          <ViewSwitcher
-            value={layout}
-            onChange={handleLayoutChange}
-            layouts={['grid', 'list', 'adaptive']}
-            storageKey="anime-tracker:library-layout"
-            labels={{ grid: 'Grade', list: 'Lista', adaptive: 'Adaptativa' }}
-            ariaLabel="Formato da biblioteca"
-            style={{ marginLeft: 'auto' }}
-          />
-          <Button onClick={() => setDialogOpen(true)}>Adicionar anime</Button>
-        </div>
+        <PageHeader
+          title={`${series.length} ${series.length === 1 ? 'série' : 'séries'}`}
+          subtitle="Biblioteca, lançamentos e fila de downloads"
+          actions={
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <ViewSwitcher
+                value={layout}
+                onChange={handleLayoutChange}
+                layouts={['grid', 'list']}
+                storageKey="anime-tracker:library-layout"
+                labels={{ grid: 'Grade', list: 'Lista' }}
+                ariaLabel="Formato da biblioteca"
+              />
+              <Button onClick={() => setDialogOpen(true)}>Adicionar anime</Button>
+            </div>
+          }
+        />
       ) : null}
 
       {error !== null ? (
@@ -127,9 +133,7 @@ export function LibraryPage(): ReactElement {
             items={series}
             layout={layout}
             getKey={(item) => item.id}
-            gap={16}
-            minColumnWidth={ADAPTIVE_MIN_COLUMN_WIDTH}
-            maxColumns={ADAPTIVE_MAX_COLUMNS}
+            gap={GRID_GAP}
             loading
             renderItem={renderSeries}
           />
@@ -140,9 +144,7 @@ export function LibraryPage(): ReactElement {
             items={series}
             layout={layout}
             getKey={(item) => item.id}
-            gap={16}
-            minColumnWidth={ADAPTIVE_MIN_COLUMN_WIDTH}
-            maxColumns={ADAPTIVE_MAX_COLUMNS}
+            gap={GRID_GAP}
             renderItem={renderSeries}
             empty={
               <EmptyState

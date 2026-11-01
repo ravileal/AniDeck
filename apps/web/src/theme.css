@@ -68,53 +68,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/*
+ * The shell is a full-bleed column: the sticky `AppHeader` owns its own padding and bottom border
+ * and must span the window edge to edge, so the 1120px measure and the padding moved onto the
+ * content column instead of wrapping the whole app.
+ */
 .app-shell {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 24px 24px 48px;
-}
-
-.app-nav {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--ui-border);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
-.app-nav-link {
-  padding: 6px 14px;
-  border-radius: 8px;
-  color: var(--muted);
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.app-nav-link:hover {
-  color: var(--text);
-  background: var(--ui-surface-2);
-}
-
-.app-nav-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.app-nav-link--active {
-  color: var(--bg);
-  background: var(--accent);
-}
-
-.app-nav-link--active:hover {
-  color: var(--bg);
-  background: var(--accent);
+  min-height: 100vh;
 }
 
 .app-config {
@@ -137,6 +99,10 @@ body {
   flex: 1;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px 24px 48px;
 }
 
 .app-link {
