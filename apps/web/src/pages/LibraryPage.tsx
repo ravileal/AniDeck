@@ -15,6 +15,7 @@ import type { SeriesDTO } from '../api/types';
 import { toApiError } from '../api/client';
 import { useApi } from '../state/useApi';
 import { AddSeriesDialog } from './components/AddSeriesDialog';
+import { PlusIcon } from './components/galleryIcons';
 import { SeriesCard } from './components/SeriesCard';
 
 /**
@@ -105,9 +106,12 @@ export function LibraryPage(): ReactElement {
                 layouts={['grid', 'list']}
                 storageKey="anime-tracker:library-layout"
                 labels={{ grid: 'Grade', list: 'Lista' }}
+                size="md"
                 ariaLabel="Formato da biblioteca"
               />
-              <Button onClick={() => setDialogOpen(true)}>Adicionar anime</Button>
+              <Button leadingIcon={<PlusIcon />} onClick={() => setDialogOpen(true)}>
+                Adicionar anime
+              </Button>
             </div>
           }
         />
@@ -150,7 +154,11 @@ export function LibraryPage(): ReactElement {
               <EmptyState
                 title="Nenhuma série na biblioteca"
                 description="Adicione um anime pela busca do AniList para começar a acompanhar episódios."
-                action={<Button onClick={() => setDialogOpen(true)}>Adicionar anime</Button>}
+                action={
+                  <Button leadingIcon={<PlusIcon />} onClick={() => setDialogOpen(true)}>
+                    Adicionar anime
+                  </Button>
+                }
               />
             }
           />

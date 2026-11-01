@@ -82,6 +82,22 @@ export const titleMetaLabel = ({ format, year, episodesTotal }: TitleMeta): stri
 };
 
 /**
+ * The same three facts in the short form a poster card shows under the title: `TV · 2018 · 13 eps`.
+ * Only the gallery uses it; the detail screen and the add dialog keep the spelled-out
+ * `titleMetaLabel`, because there the words have room. The separator stays a plain `·` — the kit
+ * turns it into a real dot on the card's line.
+ */
+export const titleMetaCardLabel = ({ format, year, episodesTotal }: TitleMeta): string => {
+  const mediaFormat = format === null || format.trim() === '' ? 'Formato desconhecido' : format;
+  const releaseYear = year === null ? 'ano desconhecido' : String(year);
+  const episodes =
+    episodesTotal === null
+      ? 'episódios desconhecidos'
+      : `${episodesTotal} ${episodesTotal === 1 ? 'ep' : 'eps'}`;
+  return [mediaFormat, releaseYear, episodes].join(' · ');
+};
+
+/**
  * Cover fallback: the first letter of up to two words (`Yagate Kimi ni Naru` → `YK`). Empty titles
  * become `?` so the placeholder never renders an empty box.
  */

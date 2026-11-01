@@ -43,7 +43,7 @@ export function SectionNav(): ReactElement {
 
   return (
     <SegmentedControl
-      size="sm"
+      size="lg"
       ariaLabel="Seções"
       value={value}
       items={SECTIONS.map((section) => ({ value: section.value, label: section.label }))}

@@ -78,14 +78,19 @@ describe('SeriesCard', () => {
     expect(within(link as HTMLElement).getByText('YK')).toBeTruthy();
   });
 
-  it('keeps the monitor switch outside the anchor and still toggles it', () => {
+  it('puts the monitor control on the cover corner, outside the anchor', () => {
     const onToggleMonitored = vi.fn();
-    renderCard({}, onToggleMonitored);
+    const { container } = renderCard({}, onToggleMonitored);
 
-    const toggle = screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
+    const toggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    // The kit's coverAction slot is a sibling of the lead, so the control never nests in the link
+    // and clicking it cannot navigate.
     expect(toggle.closest('a')).toBeNull();
-    // The footer is the sibling slot the kit reserves for interactive controls.
-    expect(toggle.closest('.ui-item-footer')).not.toBeNull();
+    expect(toggle.closest('.ui-item-cover-action')).not.toBeNull();
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    // The poster shape has no footer switch any more: one field, one control.
+    expect(container.querySelector('.ui-item-footer')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
 
     fireEvent.click(toggle);
     // The card is presentational: the page owns the PATCH, the card only reports the intent.
@@ -93,32 +98,39 @@ describe('SeriesCard', () => {
     expect(toggle.closest('a')).toBeNull();
   });
 
-  it('pins a non-interactive monitored badge to the poster cover', () => {
+  it('reports the monitored state on the cover corner and ships no presentational badge', () => {
     const { container: monitored } = renderCard({ monitored: true });
 
-    const badge = monitored.querySelector('.series-card-badge');
-    expect(badge).not.toBeNull();
-    expect(badge?.tagName).toBe('SPAN');
-    expect(badge?.getAttribute('data-monitored')).toBe('true');
-    // The switch carries the accessible state, so the marker is decoration.
-    expect(badge?.getAttribute('aria-hidden')).toBe('true');
-    // The kit puts the badge inside the title anchor: it must never hold a control.
-    expect(badge?.querySelector('button')).toBeNull();
-    expect(badge?.querySelector('a')).toBeNull();
-    expect(badge?.querySelector('svg')).not.toBeNull();
+    const onToggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(onToggle.getAttribute('aria-pressed')).toBe('true');
+    // The corner glyph is the bookmark the card always drew, filled while monitored.
+    const glyph = onToggle.querySelector('svg');
+    expect(glyph).not.toBeNull();
+    expect(glyph?.getAttribute('fill')).toBe('currentColor');
+    // A second, decorative marker next to the button would read as two states.
+    expect(monitored.querySelector('.series-card-badge')).toBeNull();
 
     cleanup();
 
-    const { container: unmonitored } = renderCard({ monitored: false });
-    const plainBadge = unmonitored.querySelector('.series-card-badge');
-    expect(plainBadge).not.toBeNull();
-    expect(plainBadge?.getAttribute('data-monitored')).toBe('false');
+    renderCard({ monitored: false });
+    const offToggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(offToggle.getAttribute('aria-pressed')).toBe('false');
+    expect(offToggle.querySelector('svg')?.getAttribute('fill')).toBe('none');
 
     cleanup();
 
-    // Only the poster shape has the cover corner to pin the marker to.
+    // The list row has no cover corner to overlay, so it keeps the switch instead.
     const { container: list } = renderCard({}, vi.fn(), 'list');
-    expect(list.querySelector('.series-card-badge')).toBeNull();
+    expect(list.querySelector('.ui-item-cover-action')).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeTruthy();
+  });
+
+  it('spells the episode count short on the card line', () => {
+    const { container } = renderCard();
+
+    const meta = container.querySelector('.ui-item-meta');
+    expect(meta?.textContent).toBe('TV · 2018 · 13 eps');
+    expect(meta?.querySelectorAll('.ui-item-meta-sep')).toHaveLength(2);
   });
 
   it('renders layout="list" as a horizontal row with the switch in the actions slot', () => {
@@ -134,15 +146,16 @@ describe('SeriesCard', () => {
     expect(toggle.closest('a')).toBeNull();
   });
 
-  it('renders layout="adaptive" with the cover on top and the switch in the footer', () => {
+  it('treats any non-list layout as the poster card', () => {
     const { container } = renderCard({}, vi.fn(), 'adaptive');
 
     const root = container.querySelector('.ui-item');
-    // The adaptive mosaic reflows the column count; the block keeps the grid card shape.
+    // Only grid and list are offered by the screen; anything else keeps the poster shape.
     expect(root?.classList.contains('ui-item--top')).toBe(true);
+    expect(root?.classList.contains('ui-item--poster')).toBe(true);
 
-    const toggle = screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
-    expect(toggle.closest('.ui-item-footer')).not.toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(toggle.closest('.ui-item-cover-action')).not.toBeNull();
     expect(toggle.closest('a')).toBeNull();
   });
 });

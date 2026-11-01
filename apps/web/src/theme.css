@@ -115,17 +115,6 @@ body {
   text-decoration: underline;
 }
 
-/*
- * Monitored marker on the poster card. The kit's `badge` slot already pins a chip to the cover's
- * top-right corner and paints its surface, so this only colours it by state. It is presentational
- * and sits inside the title anchor, which is why it is never a control.
- */
-.series-card-badge {
-  display: inline-flex;
-  align-items: center;
-  color: var(--muted);
-}
-
-.series-card-badge[data-monitored='true'] {
-  color: var(--accent);
-}
+/* The monitored marker is a control now (`SeriesCard` passes it through the kit's `coverAction`
+   slot), so its glass surface and its hover come from `@ravileal/ui` — no `ui-` rule is patched
+   here and there is no app class to keep. */

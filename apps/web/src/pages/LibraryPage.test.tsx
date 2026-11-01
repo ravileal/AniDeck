@@ -159,8 +159,10 @@ describe('LibraryPage', () => {
     expect(await screen.findByText('Adicionado')).toBeTruthy();
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
 
+    // The poster card carries its monitored control on the cover corner: an `aria-pressed` button,
+    // not a switch (the switch only survives in the list row).
     expect(
-      await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' }),
+      await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' }),
     ).toBeTruthy();
 
     // The kit's ItemGrid is the list; the layout menu is the PageHeader's leading action.
@@ -255,16 +257,16 @@ describe('LibraryPage', () => {
 
     renderPage();
 
-    const toggle = await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    const toggle = await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.click(toggle);
 
     await waitFor(() =>
       expect(
         screen
-          .getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' })
-          .getAttribute('aria-checked'),
+          .getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })
+          .getAttribute('aria-pressed'),
       ).toBe('false'),
     );
 
@@ -288,8 +290,8 @@ describe('LibraryPage', () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' })
-          .getAttribute('aria-checked'),
+          .getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })
+          .getAttribute('aria-pressed'),
       ).toBe('true'),
     );
   });
@@ -308,9 +310,18 @@ describe('LibraryPage', () => {
     expect(within(switcher).getAllByRole('radio')).toHaveLength(2);
     expect(within(switcher).getByRole('radio', { name: 'Grade' })).toBeTruthy();
     expect(within(switcher).getByRole('radio', { name: 'Lista' })).toBeTruthy();
+    // The segments are icons: the words survive only as the accessible name and the tooltip.
+    expect(screen.queryByText('Grade')).toBeNull();
+    expect(screen.queryByText('Lista')).toBeNull();
     expect(container.querySelector('.ui-item-grid--grid')).not.toBeNull();
     // Grade is the gallery: the cover leads the cell in the poster variant.
     expect(container.querySelector('.ui-item--poster')).not.toBeNull();
+
+    // The card line keeps the three facts and spells the count short ("13 eps"), with the kit
+    // drawing a real dot between the parts instead of the middot glyph alone.
+    const meta = container.querySelector('.ui-item--poster .ui-item-meta');
+    expect(meta?.textContent).toBe('TV · 2018 · 13 eps');
+    expect(meta?.querySelectorAll('.ui-item-meta-sep')).toHaveLength(2);
 
     fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
     expect(container.querySelector('.ui-item-grid--list')).not.toBeNull();

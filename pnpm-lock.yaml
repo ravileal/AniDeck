@@ -136,8 +136,8 @@ importers:
   apps/web:
     dependencies:
       '@ravileal/ui':
-        specifier: 1.4.0
-        version: 1.4.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 1.6.0
+        version: 1.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -855,8 +855,8 @@ packages:
     resolution: {integrity: sha512-gyuSTU/nMoStONNSEXOc7N0tp1/RZovW9U2X40VVcpRGGThTtAzCpCW630uQ9qlEXPCqmcTrFFOkQ+MTLinf6A==}
     engines: {node: '>=18'}
 
-  '@ravileal/ui@1.4.0':
-    resolution: {integrity: sha512-/LeZPrwV8ZH8pVWogTnB/+kbOadema/cs3phe3GnbYWiEAE48pYwEfvrvCRvfHM57HM3I+C5VkOU2ZsuIHaM4A==}
+  '@ravileal/ui@1.6.0':
+    resolution: {integrity: sha512-QXU47ur1x646BuiaGO8rpKJvukucYHHRBn2v/UFGtFqK9ihzOOHekeBYuYFvonNl02fVpcFX8uDyuZp4KWYdWg==}
     engines: {node: '>=20.0.0', pnpm: '>=9.0.0'}
     peerDependencies:
       react: '>=18 <20'
@@ -4511,7 +4511,7 @@ snapshots:
 
   '@ravileal/event-hub@1.4.0': {}
 
-  '@ravileal/ui@1.4.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@ravileal/ui@1.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
