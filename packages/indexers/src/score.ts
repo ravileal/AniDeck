@@ -51,7 +51,10 @@
  * a weight, so every score stays the T9.6 one. Rules 3 and 4/6 are inert without `context.episode`,
  * which keeps every series-level (or pre-T9.6) caller byte-identical.
  *
- * `reasons` starts with `subs:`, then the context signals (`episode:…` / `season:…`), then the rest.
+ * `reasons` starts with `subs:`, then the context signals (`episode:…` / `season:…`), then the rest
+ * — and every other criterion of `values.sets` pushes `<setId>:<value>` in set order
+ * (`resolution:1080p`, `codec:h265`, `source:BD`, `audio:jpn`), exactly where the four historical
+ * fields used to push theirs. A title that matched nothing in a set gets no reason for it.
  *
  * An empty `aliases` list means "no title gate", so every pre-T9.2 profile keeps its verdicts.
  *
@@ -68,10 +71,10 @@ import {
 import { titleMatchScore } from './title-match.js';
 import {
   DEFAULT_VALUE_SETS,
+  attributeSetById,
+  attributeWeightKey,
   seederWeightKey,
-  signalWeightKey,
-  type AttributeKind,
-  type AttributeRule,
+  type AttributeSet,
   type ScoringValueSets,
 } from './values.js';
 
@@ -98,23 +101,30 @@ function weightAt(weights: ScoringWeights, key: string): number {
   return (weights as Record<string, number | undefined>)[key] ?? 0;
 }
 
-/** The points of one attribute id, or `0` when the id is no longer in the set. */
-function valuePoints(
-  weights: ScoringWeights,
-  values: ScoringValueSets,
-  kind: AttributeKind,
-  id: string,
-): number {
-  const rules: readonly AttributeRule[] =
-    kind === 'subs'
-      ? values.subtitles
-      : kind === 'resolution'
-        ? values.resolutions
-        : kind === 'codec'
-          ? values.codecs
-          : values.sources;
-  if (!rules.some((rule) => rule.id === id)) return 0;
-  return weightAt(weights, signalWeightKey(kind, id));
+/** The points of one attribute id, or `0` when the id is no longer in the set (or the set is gone). */
+function valuePoints(weights: ScoringWeights, set: AttributeSet | undefined, id: string): number {
+  if (set === undefined) return 0;
+  if (!set.values.some((rule) => rule.id === id)) return 0;
+  return weightAt(weights, attributeWeightKey(set, id));
+}
+
+/** Pre-T12.1 `releases.parsed` rows carry only these aliases; `attributes` is the new map. */
+const LEGACY_ATTRIBUTE_IDS = ['subs', 'resolution', 'codec', 'source'] as const;
+
+/**
+ * The attribute map of a parsed release. A row stored before T12.1 has no `attributes`, so its four
+ * aliases are lifted into the same shape instead of being skipped.
+ */
+function attributeMap(parsed: ParsedRelease): Readonly<Record<string, string | null>> {
+  const map = parsed.attributes as Readonly<Record<string, string | null>> | undefined;
+  if (map !== undefined && map !== null) return map;
+  const legacyRecord = parsed as unknown as Record<string, unknown>;
+  const legacy: Record<string, string | null> = {};
+  for (const id of LEGACY_ATTRIBUTE_IDS) {
+    const value = legacyRecord[id];
+    legacy[id] = typeof value === 'string' ? value : null;
+  }
+  return legacy;
 }
 
 /** First seeder tier the release reaches, in the set's order. */
@@ -179,14 +189,17 @@ export function scoreRelease(
   const reasons: string[] = [];
   const weights = profile.weights ?? DEFAULT_SCORING_WEIGHTS;
   const values = profile.values ?? DEFAULT_VALUE_SETS;
-  const ptbrClass = values.subtitles[0]?.id ?? 'ptbr';
+  const subsSet = attributeSetById(values, 'subs');
+  const ptbrClass = subsSet?.values[0]?.id ?? 'ptbr';
+  const attributes = attributeMap(parsed);
   let score = 0;
 
   const rejectedTerm = findMatch(title, profile.rejected);
   const missingRequired = findMissing(title, profile.required);
 
-  score += valuePoints(weights, values, 'subs', parsed.subs);
-  reasons.push(`subs:${parsed.subs}`);
+  const subsValue = attributes['subs'] ?? parsed.subs;
+  score += valuePoints(weights, subsSet, subsValue);
+  reasons.push(`subs:${subsValue}`);
 
   // Context signals sit right after `subs:` so the reason list keeps one stable order.
   let episodeMismatch = false;
@@ -249,19 +262,14 @@ export function scoreRelease(
     reasons.push('category:non_english');
   }
 
-  if (parsed.resolution !== null) {
-    score += valuePoints(weights, values, 'resolution', parsed.resolution);
-    reasons.push(`resolution:${parsed.resolution}`);
-  }
-
-  if (parsed.codec !== null) {
-    score += valuePoints(weights, values, 'codec', parsed.codec);
-    reasons.push(`codec:${parsed.codec}`);
-  }
-
-  if (parsed.source !== null) {
-    score += valuePoints(weights, values, 'source', parsed.source);
-    reasons.push(`source:${parsed.source}`);
+  // Every remaining criterion pushes its reason where resolution/codec/source pushed theirs, in
+  // set order; a set with no matched value (and no fallback) contributes nothing.
+  for (const set of values.sets) {
+    if (set.id === 'subs') continue;
+    const value = attributes[set.id];
+    if (value === null || value === undefined) continue;
+    score += valuePoints(weights, set, value);
+    reasons.push(`${set.id}:${value}`);
   }
 
   const preferredGroup = findPreferredGroup(parsed.group, profile.preferredGroups);

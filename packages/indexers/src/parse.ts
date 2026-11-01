@@ -7,7 +7,8 @@
  *
  * The subtitle verdict, the resolution, the source and the codec are read from the ordered value
  * sets (`values.ts`, `DEFAULT_VALUE_SETS` by default), because a wrong PT-BR guess is worse than no
- * guess (user rule, plan §6):
+ * guess (user rule, plan §6). Since T12.1 every set of `values.sets` contributes one entry to
+ * `ParsedRelease.attributes`, in set order; the four historical fields are aliases of that map.
  *
  * | Signal in the title                              | `subs`  |
  * |--------------------------------------------------|---------|
@@ -32,8 +33,8 @@
 
 import {
   DEFAULT_VALUE_SETS,
+  attributeSetById,
   firstMatchingRule,
-  type AttributeRule,
   type ScoringValueSets,
 } from './values.js';
 
@@ -49,8 +50,26 @@ export type AudioTrack = 'jpn' | 'eng' | 'ptbr' | 'multi';
 
 /** Everything the scorer and the UI need to know about one title. */
 export interface ParsedRelease {
+  /**
+   * One entry per set of the value sets the title was parsed with: the id of the first matching
+   * rule, the set's fallback value when nothing matched, or `null` when the set has no fallback.
+   * A criterion added after T12.1 appears **only** here.
+   *
+   * Optional only because a `releases.parsed` row stored before T12.1 does not carry it: the
+   * scorer then lifts the four aliases into the same shape. `parseRelease` always fills it.
+   */
+  readonly attributes?: Readonly<Record<string, string | null>>;
+  /**
+   * @deprecated T12.1 alias of `attributes['resolution']`.
+   *
+   * The four aliases below exist for the `releases.parsed` JSON rows already stored and for
+   * consumers written before T12.1 (`apps/api`, `apps/web`; T12.2/T12.3 migrate them). They mirror
+   * the four default sets by id, so a criterion added later never shows up here.
+   */
   readonly resolution: VideoResolution | null;
+  /** @deprecated T12.1 alias of `attributes['source']`. */
   readonly source: ReleaseSource | null;
+  /** @deprecated T12.1 alias of `attributes['codec']`. */
   readonly codec: VideoCodec | null;
   readonly audio: AudioTrack[];
   readonly group: string | null;
@@ -60,6 +79,7 @@ export interface ParsedRelease {
   readonly isBatch: boolean;
   /** `v2` → `2`; absent version → `1`. */
   readonly version: number;
+  /** @deprecated T12.1 alias of `attributes['subs']`, with `unknown` when the set is absent. */
   readonly subs: SubtitleVerdict;
   /** Deterministic 0..1 heuristic: more parsed fields, higher confidence. */
   readonly confidence: number;
@@ -102,8 +122,17 @@ export function detectGroup(title: string): string | null {
   return token;
 }
 
-function detectAttribute(rules: readonly AttributeRule[], title: string): string | null {
-  return firstMatchingRule(rules, title)?.id ?? null;
+/**
+ * One entry per set: the id of the first rule matching the title. A patternless last value is the
+ * set's fallback (the documented rule in `values.ts`), so it fills the entry when nothing matched;
+ * a set without such a value yields `null`.
+ */
+function detectAttributes(values: ScoringValueSets, title: string): Record<string, string | null> {
+  const attributes: Record<string, string | null> = {};
+  for (const set of values.sets) {
+    attributes[set.id] = firstMatchingRule(set.values, title)?.id ?? null;
+  }
+  return attributes;
 }
 
 function detectAudio(title: string, saysPtbr: boolean): AudioTrack[] {
@@ -135,12 +164,14 @@ function detectAudio(title: string, saysPtbr: boolean): AudioTrack[] {
   return order.filter((track) => tracks.has(track));
 }
 
-/** First matching subtitle rule, or `unknown` when the set has no fallback. */
+/** First matching subtitle rule, or `unknown` when the set has no fallback (or is absent). */
 export function detectSubs(
   title: string,
   values: ScoringValueSets = DEFAULT_VALUE_SETS,
 ): SubtitleVerdict {
-  return firstMatchingRule(values.subtitles, title)?.id ?? 'unknown';
+  const set = attributeSetById(values, 'subs');
+  if (set === undefined) return 'unknown';
+  return firstMatchingRule(set.values, title)?.id ?? 'unknown';
 }
 
 function detectSeason(title: string): number | null {
@@ -282,16 +313,18 @@ export function parseRelease(
   const text = title.replace(/_/g, ' ').replace(/×/g, 'x');
   const { episodes, version: attachedVersion } = detectEpisodes(title);
   const season = detectSeason(text);
-  const subs = detectSubs(text, values);
-  const saysPtbr = subs === values.subtitles[0]?.id;
+  const attributes = detectAttributes(values, text);
+  const subs = attributes['subs'] ?? detectSubs(text, values);
+  const saysPtbr = subs === attributeSetById(values, 'subs')?.values[0]?.id;
   const batchMarker = /\b(?:batch|complete|全集|全\d+集)\b/i.test(text);
   const seasonMarker = /\bseason\s*\d+\b|\bS\d{1,2}\b/i.test(text);
   const multiEpisode = episodes.length > 1;
 
   const base: Omit<ParsedRelease, 'confidence'> = {
-    resolution: detectAttribute(values.resolutions, text),
-    source: detectAttribute(values.sources, text),
-    codec: detectAttribute(values.codecs, text),
+    attributes,
+    resolution: attributes['resolution'] ?? null,
+    source: attributes['source'] ?? null,
+    codec: attributes['codec'] ?? null,
     audio: detectAudio(text, saysPtbr),
     group: detectGroup(title),
     season,

@@ -1,10 +1,11 @@
 /**
- * Scoring value sets as data (T11.1).
+ * Scoring value sets as data (T11.1), a set per criterion (T12.1).
  *
  * The parser used to derive the four release attributes from module regexes and the scorer turned
  * each result into points through static key maps, so a new codec, resolution, subtitle token or
- * seeder threshold needed a code change. This module owns the values instead: one ordered list per
- * attribute kind, each entry carrying its id, its patterns and the points it is worth.
+ * seeder threshold needed a code change. T11.1 made the **values** data; T12.1 makes the **list of
+ * criteria** data too: a criterion is one {@link AttributeSet} in `ScoringValueSets.sets`, so
+ * "áudio", "container" or "grupo" is a form entry instead of a deploy.
  *
  * A pattern is matched against the **raw feed title** — never the normalised title
  * `title-match.ts` builds, which drops bracketed blocks; `[CR]` and `[Raw]` only exist before
@@ -14,17 +15,18 @@
  * - a term containing `*` or `?` → an anchored, case-insensitive glob over the raw title;
  * - anything else → a case-insensitive substring of the raw title.
  *
- * First match wins in every set, so the order is behaviour. An entry with no patterns is the
- * fallback value (the reserved `unknown` subtitle rule is the only default one).
+ * First match wins in every set, so the order is behaviour.
+ *
+ * **The fallback rule, stated once:** a set's fallback is its **last value, when that value has no
+ * patterns**. `firstMatchingRule` returns it only after every patterned value failed, and
+ * `validateScoreProfile` rejects a patternless value that is not last. A set whose last value is
+ * patterned simply has no fallback, so a title that matches nothing yields `null` for that set.
  */
 
 import { InvalidTitlePatternError } from './title-match.js';
 
-export type AttributeKind = 'subs' | 'resolution' | 'codec' | 'source';
-export const ATTRIBUTE_KINDS = ['subs', 'resolution', 'codec', 'source'] as const;
-
 export interface AttributeRule {
-  /** Stable id, used verbatim in `ParsedRelease` and in the reason strings (`subs:ptbr`). */
+  /** Stable id, used verbatim in `ParsedRelease.attributes` and in the reasons (`subs:ptbr`). */
   id: string;
   /** PT-BR label for the screen; `id` when omitted. */
   label?: string;
@@ -34,18 +36,79 @@ export interface AttributeRule {
   weight: number;
 }
 
+export interface AttributeSet {
+  /** Stable set id, used in `ParsedRelease.attributes` and in the reason strings (`audio:jpn`). */
+  id: string;
+  /** PT-BR section title on the rules screens (`Legendas`, `Resolução`, …). */
+  label: string;
+  /** Prefix of every weight key of this set; defaults to `id`. */
+  keyPrefix?: string;
+  /** Ordered values; first match wins; a value with no patterns is the fallback. */
+  values: AttributeRule[];
+}
+
 export interface SeederTierRule {
   /** A release with at least this many seeders earns `weight`. */
   minSeeders: number;
   weight: number;
 }
 
+/**
+ * The criteria the parser detects and the scorer prices.
+ *
+ * `sets` is the source of truth. The four legacy arrays below are a **read-only bridge** kept for
+ * `apps/api` (T12.2 adapts it) and for stored `releases.parsed` rows written before T12.1: they
+ * always mirror `sets` by id (`subs`, `resolution`, `codec`, `source`), and a criterion added later
+ * only appears in `sets`.
+ */
 export interface ScoringValueSets {
-  subtitles: AttributeRule[];
-  resolutions: AttributeRule[];
-  codecs: AttributeRule[];
-  sources: AttributeRule[];
+  /** Ordered criteria; detection and reason order follow this array. */
+  sets: AttributeSet[];
   seederTiers: SeederTierRule[];
+  /** @deprecated T12.1 bridge: `sets` entry with id `subs`. */
+  subtitles: AttributeRule[];
+  /** @deprecated T12.1 bridge: `sets` entry with id `resolution`. */
+  resolutions: AttributeRule[];
+  /** @deprecated T12.1 bridge: `sets` entry with id `codec`. */
+  codecs: AttributeRule[];
+  /** @deprecated T12.1 bridge: `sets` entry with id `source`. */
+  sources: AttributeRule[];
+}
+
+/** The legacy array each of the four pre-T12.1 set ids mirrors. */
+export const LEGACY_VALUE_SET_IDS = {
+  subtitles: 'subs',
+  resolutions: 'resolution',
+  codecs: 'codec',
+  sources: 'source',
+} as const;
+
+export type LegacyValueSetName = keyof typeof LEGACY_VALUE_SET_IDS;
+
+/** `true` when `name` is one of the four legacy array names. */
+export function isLegacyValueSetName(name: string): name is LegacyValueSetName {
+  return Object.prototype.hasOwnProperty.call(LEGACY_VALUE_SET_IDS, name);
+}
+
+/**
+ * Build a complete {@link ScoringValueSets} from named sets, filling the four legacy aliases.
+ *
+ * Every producer inside the package goes through here, so `values.subtitles` can never drift from
+ * `values.sets`. The aliases alias the **same arrays** (no copies).
+ */
+export function createScoringValueSets(
+  sets: AttributeSet[],
+  seederTiers: SeederTierRule[],
+): ScoringValueSets {
+  const valuesOf = (id: string): AttributeRule[] => sets.find((set) => set.id === id)?.values ?? [];
+  return {
+    sets,
+    seederTiers,
+    subtitles: valuesOf(LEGACY_VALUE_SET_IDS.subtitles),
+    resolutions: valuesOf(LEGACY_VALUE_SET_IDS.resolutions),
+    codecs: valuesOf(LEGACY_VALUE_SET_IDS.codecs),
+    sources: valuesOf(LEGACY_VALUE_SET_IDS.sources),
+  };
 }
 
 /**
@@ -154,22 +217,45 @@ function capitalize(value: string): string {
   return value.slice(0, 1).toUpperCase() + value.slice(1).toLowerCase();
 }
 
+/** The set's fallback: its last value when that value has no patterns, else `null`. */
+export function fallbackValue(set: AttributeSet): AttributeRule | null {
+  const last = set.values[set.values.length - 1];
+  if (last === undefined || last.patterns.length > 0) return null;
+  return last;
+}
+
+/** The value of the set with this id, or `undefined` when the set is absent. */
+export function attributeSetById(values: ScoringValueSets, id: string): AttributeSet | undefined {
+  return values.sets.find((set) => set.id === id);
+}
+
 /**
  * The one weight key per value, shared by the scorer, the API DTO and the screen:
  * `subs/ptbr → subsPtbr`, `resolution/1080p → res1080p`, `codec/h265 → codecH265`,
  * `source/BD → sourceBd`, `source/WEB → sourceWeb`, `source/TV → sourceTv`, `source/DVD → sourceDvd`.
+ *
+ * `keyPrefix ?? id` names the criterion, so a custom `audio` set derives `audioJpn`/`audioEng`.
+ */
+export function attributeWeightKey(set: AttributeSet, value: string): string {
+  return `${set.keyPrefix ?? set.id}${capitalize(value)}`;
+}
+
+/** @deprecated T12.1 bridge for `apps/api` (T12.2 replaces it with `attributeWeightKey`). */
+export type AttributeKind = 'subs' | 'resolution' | 'codec' | 'source';
+
+/** @deprecated T12.1 bridge for `apps/api` (T12.2 replaces it with `values.sets`). */
+export const ATTRIBUTE_KINDS = ['subs', 'resolution', 'codec', 'source'] as const;
+
+/**
+ * @deprecated T12.1 bridge for `apps/api` (T12.2 replaces it with `attributeWeightKey`).
+ *
+ * Derives the key through the **default** set of that kind, so it keeps today's prefixes
+ * (`resolution → res`, `source → source`) for the four historical criteria only.
  */
 export function signalWeightKey(kind: AttributeKind, value: string): string {
-  switch (kind) {
-    case 'subs':
-      return `subs${capitalize(value)}`;
-    case 'resolution':
-      return `res${value}`;
-    case 'codec':
-      return `codec${capitalize(value)}`;
-    case 'source':
-      return `source${capitalize(value)}`;
-  }
+  const id = isLegacyValueSetName(kind) ? LEGACY_VALUE_SET_IDS[kind] : kind;
+  const set = attributeSetById(DEFAULT_VALUE_SETS, id);
+  return attributeWeightKey(set ?? { id, label: id, values: [] }, value);
 }
 
 /** `50` → `seeders50`. */
@@ -177,129 +263,143 @@ export function seederWeightKey(minSeeders: number): string {
   return `seeders${minSeeders}`;
 }
 
-/** Every value key in set order, followed by the fixed signals. */
+/** Every value key in set order, followed by the seeder tiers and the fixed signals. */
 export function scoringWeightKeys(values: ScoringValueSets): string[] {
   const keys: string[] = [];
-  for (const rule of values.subtitles) keys.push(signalWeightKey('subs', rule.id));
-  for (const rule of values.resolutions) keys.push(signalWeightKey('resolution', rule.id));
-  for (const rule of values.codecs) keys.push(signalWeightKey('codec', rule.id));
-  for (const rule of values.sources) keys.push(signalWeightKey('source', rule.id));
+  for (const set of values.sets) {
+    for (const rule of set.values) keys.push(attributeWeightKey(set, rule.id));
+  }
   for (const tier of values.seederTiers) keys.push(seederWeightKey(tier.minSeeders));
   keys.push(...FIXED_WEIGHT_KEYS);
   return keys;
 }
 
 /**
- * Today's detection **and** numbers exactly (T11.1 requirement: no score or parse changes on
- * upgrade). Order is behaviour: first match wins.
+ * Today's detection **and** numbers exactly (T11.1/T12.1 requirement: no score or parse changes on
+ * upgrade). Order is behaviour: first match wins, and the sets are in reason order.
  */
-export const DEFAULT_VALUE_SETS: ScoringValueSets = {
-  subtitles: [
+const DEFAULT_SUBS_VALUES: AttributeRule[] = [
+  {
+    id: 'ptbr',
+    label: 'PT-BR',
+    patterns: ['/\\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\\b/i'],
+    weight: 30,
+  },
+  {
+    id: 'multi',
+    label: 'Multi',
+    patterns: [
+      '/\\berai-raws\\b/i',
+      '/\\b(?:multi[- ]?subs?|multisubs?|multi)\\b(?!\\s*[- ]?\\s*[aá]udio)/i',
+    ],
+    weight: 15,
+  },
+  {
+    id: 'raw',
+    label: 'Raw',
+    patterns: ['/\\[raw\\]|\\braw\\b/i'],
+    weight: 0,
+  },
+  {
+    id: 'eng',
+    label: 'Inglês',
+    patterns: [
+      '/\\beng(?:lish)?\\s*(?:sub(?:s|bed|title[sd]?)?)\\b|\\bsubbed\\b/i',
+      '/\\b(?:cr|crunchyroll)\\b/i',
+    ],
+    weight: -10,
+  },
+  {
+    id: 'unknown',
+    label: 'Sem sinal',
+    patterns: [],
+    weight: 0,
+  },
+];
+
+const DEFAULT_RESOLUTION_VALUES: AttributeRule[] = [
+  {
+    id: '2160p',
+    label: '2160p',
+    patterns: ['/\\b2160[pi]\\b|\\b4k\\b|\\buhd\\b/i'],
+    weight: 12,
+  },
+  {
+    id: '1080p',
+    label: '1080p',
+    patterns: ['/\\b1080[pi]\\b|\\b1920\\s*[x×]\\s*1080\\b|\\bfhd\\b/i'],
+    weight: 10,
+  },
+  {
+    id: '720p',
+    label: '720p',
+    patterns: ['/\\b720[pi]\\b|\\b1280\\s*[x×]\\s*720\\b/i'],
+    weight: 5,
+  },
+  {
+    id: '480p',
+    label: '480p',
+    patterns: ['/\\b480[pi]\\b|\\b(?:854|640|720|852)\\s*[x×]\\s*480\\b/i'],
+    weight: -5,
+  },
+];
+
+const DEFAULT_CODEC_VALUES: AttributeRule[] = [
+  { id: 'av1', label: 'AV1', patterns: ['/\\bav1\\b/i'], weight: 6 },
+  {
+    id: 'h265',
+    label: 'H.265',
+    patterns: ['/\\b(?:h\\.?\\s?265|hevc\\d*|x265)\\b/i'],
+    weight: 6,
+  },
+  { id: 'h264', label: 'H.264', patterns: ['/\\b(?:h\\.?\\s?264|avc|x264)\\b/i'], weight: 3 },
+];
+
+const DEFAULT_SOURCE_VALUES: AttributeRule[] = [
+  {
+    id: 'BD',
+    label: 'Blu-ray',
+    patterns: ['/\\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)\\b/i'],
+    weight: 8,
+  },
+  {
+    id: 'WEB',
+    label: 'WEB',
+    patterns: ['/\\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)\\b/i'],
+    weight: 5,
+  },
+  {
+    id: 'DVD',
+    label: 'DVD',
+    patterns: ['/\\b(?:dvd|dvdrip|dvd5|dvd9)\\b/i'],
+    weight: 0,
+  },
+  {
+    id: 'TV',
+    label: 'TV',
+    patterns: ['/\\b(?:tv|tvrip|hdtv)\\b/i'],
+    weight: 2,
+  },
+];
+
+export const DEFAULT_VALUE_SETS: ScoringValueSets = createScoringValueSets(
+  [
+    { id: 'subs', label: 'Legendas', keyPrefix: 'subs', values: DEFAULT_SUBS_VALUES },
     {
-      id: 'ptbr',
-      label: 'PT-BR',
-      patterns: ['/\\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\\b/i'],
-      weight: 30,
+      id: 'resolution',
+      label: 'Resolução',
+      keyPrefix: 'res',
+      values: DEFAULT_RESOLUTION_VALUES,
     },
-    {
-      id: 'multi',
-      label: 'Multi',
-      patterns: [
-        '/\\berai-raws\\b/i',
-        '/\\b(?:multi[- ]?subs?|multisubs?|multi)\\b(?!\\s*[- ]?\\s*[aá]udio)/i',
-      ],
-      weight: 15,
-    },
-    {
-      id: 'raw',
-      label: 'Raw',
-      patterns: ['/\\[raw\\]|\\braw\\b/i'],
-      weight: 0,
-    },
-    {
-      id: 'eng',
-      label: 'Inglês',
-      patterns: [
-        '/\\beng(?:lish)?\\s*(?:sub(?:s|bed|title[sd]?)?)\\b|\\bsubbed\\b/i',
-        '/\\b(?:cr|crunchyroll)\\b/i',
-      ],
-      weight: -10,
-    },
-    {
-      id: 'unknown',
-      label: 'Sem sinal',
-      patterns: [],
-      weight: 0,
-    },
+    { id: 'codec', label: 'Codec', keyPrefix: 'codec', values: DEFAULT_CODEC_VALUES },
+    { id: 'source', label: 'Fonte', keyPrefix: 'source', values: DEFAULT_SOURCE_VALUES },
   ],
-  resolutions: [
-    {
-      id: '2160p',
-      label: '2160p',
-      patterns: ['/\\b2160[pi]\\b|\\b4k\\b|\\buhd\\b/i'],
-      weight: 12,
-    },
-    {
-      id: '1080p',
-      label: '1080p',
-      patterns: ['/\\b1080[pi]\\b|\\b1920\\s*[x×]\\s*1080\\b|\\bfhd\\b/i'],
-      weight: 10,
-    },
-    {
-      id: '720p',
-      label: '720p',
-      patterns: ['/\\b720[pi]\\b|\\b1280\\s*[x×]\\s*720\\b/i'],
-      weight: 5,
-    },
-    {
-      id: '480p',
-      label: '480p',
-      patterns: ['/\\b480[pi]\\b|\\b(?:854|640|720|852)\\s*[x×]\\s*480\\b/i'],
-      weight: -5,
-    },
-  ],
-  codecs: [
-    { id: 'av1', label: 'AV1', patterns: ['/\\bav1\\b/i'], weight: 6 },
-    {
-      id: 'h265',
-      label: 'H.265',
-      patterns: ['/\\b(?:h\\.?\\s?265|hevc\\d*|x265)\\b/i'],
-      weight: 6,
-    },
-    { id: 'h264', label: 'H.264', patterns: ['/\\b(?:h\\.?\\s?264|avc|x264)\\b/i'], weight: 3 },
-  ],
-  sources: [
-    {
-      id: 'BD',
-      label: 'Blu-ray',
-      patterns: ['/\\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)\\b/i'],
-      weight: 8,
-    },
-    {
-      id: 'WEB',
-      label: 'WEB',
-      patterns: ['/\\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)\\b/i'],
-      weight: 5,
-    },
-    {
-      id: 'DVD',
-      label: 'DVD',
-      patterns: ['/\\b(?:dvd|dvdrip|dvd5|dvd9)\\b/i'],
-      weight: 0,
-    },
-    {
-      id: 'TV',
-      label: 'TV',
-      patterns: ['/\\b(?:tv|tvrip|hdtv)\\b/i'],
-      weight: 2,
-    },
-  ],
-  seederTiers: [
+  [
     { minSeeders: 50, weight: 9 },
     { minSeeders: 10, weight: 6 },
     { minSeeders: 1, weight: 2 },
   ],
-};
+);
 
 /** The Nyaa category ids a search may use by default (`1_3` English, `1_2` non-English). */
 export const DEFAULT_SCORING_CATEGORIES: readonly string[] = ['1_3', '1_2'];

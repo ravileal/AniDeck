@@ -59,6 +59,14 @@ describe('release fixture corpus', () => {
     expect(parsed.resolution).toBe(wanted?.resolution);
     expect(parsed.episodes).toEqual(wanted?.episodes);
     expect(parsed.subs).toBe(wanted?.subs);
+    // T12.1: the same four values are now entries of the attribute map, and the aliases mirror it.
+    expect(Object.keys(parsed.attributes)).toEqual(['subs', 'resolution', 'codec', 'source']);
+    expect(parsed.attributes).toMatchObject({
+      subs: parsed.subs,
+      resolution: parsed.resolution,
+      codec: parsed.codec,
+      source: parsed.source,
+    });
     expect(parsed.confidence).toBeGreaterThanOrEqual(0);
     expect(parsed.confidence).toBeLessThanOrEqual(1);
 

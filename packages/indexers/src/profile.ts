@@ -16,20 +16,27 @@
  *
  * T11.1 moved the value lists themselves into `values.ts` (`profile.values`): the four ordered
  * attribute sets plus the seeder tiers are data, and `weights` is one number per key derived from
- * them by `scoringWeightKeys`.
+ * them by `scoringWeightKeys`. T12.1 made the list of criteria data too: `values.sets` holds one
+ * {@link AttributeSet} per criterion, and the pre-T12.1 `{subtitles, resolutions, codecs, sources}`
+ * shape is still accepted (and still stored) through the documented legacy bridge.
  */
 
 import { InvalidTitlePatternError, compileTitlePattern } from './title-match.js';
 import {
-  ATTRIBUTE_KINDS,
   DEFAULT_SCORING_CATEGORIES,
   DEFAULT_VALUE_SETS,
   FIXED_WEIGHT_KEYS,
+  LEGACY_VALUE_SET_IDS,
+  attributeSetById,
+  attributeWeightKey,
   compileValuePattern,
+  createScoringValueSets,
+  isLegacyValueSetName,
   scoringWeightKeys,
   seederWeightKey,
-  signalWeightKey,
   type AttributeRule,
+  type AttributeSet,
+  type LegacyValueSetName,
   type ScoringValueSets,
   type SeederTierRule,
 } from './values.js';
@@ -92,17 +99,10 @@ const DEFAULT_FIXED_WEIGHTS: Record<(typeof FIXED_WEIGHT_KEYS)[number], number> 
 /** Flatten the value sets into their weight keys (value rules first, then the fixed signals). */
 function weightsFromValueSets(values: ScoringValueSets): Record<string, number> {
   const weights: Record<string, number> = {};
-  for (const rule of values.subtitles) {
-    weights[signalWeightKey('subs', rule.id)] = rule.weight;
-  }
-  for (const rule of values.resolutions) {
-    weights[signalWeightKey('resolution', rule.id)] = rule.weight;
-  }
-  for (const rule of values.codecs) {
-    weights[signalWeightKey('codec', rule.id)] = rule.weight;
-  }
-  for (const rule of values.sources) {
-    weights[signalWeightKey('source', rule.id)] = rule.weight;
+  for (const set of values.sets) {
+    for (const rule of set.values) {
+      weights[attributeWeightKey(set, rule.id)] = rule.weight;
+    }
   }
   for (const tier of values.seederTiers) {
     weights[seederWeightKey(tier.minSeeders)] = tier.weight;
@@ -220,19 +220,68 @@ export function mergeScoringWeights(
 }
 
 /**
+ * Replace the values of the set with this id, keeping its position; append the set (with the
+ * default label and prefix of its id) when it is not in the list yet.
+ */
+function replaceAttributeValues(
+  sets: AttributeSet[],
+  id: string,
+  values: AttributeRule[],
+): AttributeSet[] {
+  const index = sets.findIndex((set) => set.id === id);
+  if (index >= 0) {
+    const next = [...sets];
+    next[index] = { ...next[index]!, values };
+    return next;
+  }
+  const template = attributeSetById(DEFAULT_VALUE_SETS, id);
+  return [
+    ...sets,
+    {
+      id,
+      label: template?.label ?? id,
+      ...(template?.keyPrefix === undefined ? {} : { keyPrefix: template.keyPrefix }),
+      values,
+    },
+  ];
+}
+
+/**
+ * Merge the `values` slice of a patch over a base (T12.1).
+ *
+ * `sets` is replaced **wholesale** when the patch carries it — a list edit is a list, exactly like
+ * `categories`. The four legacy arrays are honoured as well, each replacing its set by id: the
+ * pre-T12.2 API stores its value patches in that shape, so a stored row written before T12.1 keeps
+ * validating and editing without a migration.
+ */
+export function mergeValueSets(
+  base: ScoringValueSets = DEFAULT_VALUE_SETS,
+  patch: Partial<ScoringValueSets> = {},
+): ScoringValueSets {
+  let sets = patch.sets === undefined ? [...base.sets] : [...patch.sets];
+  const legacy = patch as Partial<Record<LegacyValueSetName, AttributeRule[] | undefined>>;
+  for (const name of Object.keys(LEGACY_VALUE_SET_IDS) as LegacyValueSetName[]) {
+    const values = legacy[name];
+    if (values === undefined) continue;
+    sets = replaceAttributeValues(sets, LEGACY_VALUE_SET_IDS[name], values);
+  }
+  const seederTiers = patch.seederTiers === undefined ? base.seederTiers : patch.seederTiers;
+  return createScoringValueSets(sets, seederTiers);
+}
+
+/**
  * Merge a patch over a base profile. Scalars are overwritten when present; arrays are replaced
  * (not concatenated) so removing an entry from the UI actually removes it, then normalised.
  *
- * A value set, `seederTiers` or `categories` is replaced **wholesale** when the patch carries it —
- * a list edit is a list, not a merge. `weights` is the exception: it is merged key-by-key so a
- * one-key edit keeps every other point.
+ * `values` (and its `sets`), `seederTiers` and `categories` are replaced **wholesale** when the
+ * patch carries them — a list edit is a list, not a merge. `weights` is the exception: it is
+ * merged key-by-key so a one-key edit keeps every other point.
  */
 export function mergeScoreProfile(
   base: SeriesScoreProfile = DEFAULT_SCORE_PROFILE,
   patch: SeriesScoreProfilePatch = {},
 ): SeriesScoreProfile {
-  const values: ScoringValueSets =
-    patch.values === undefined ? base.values : { ...base.values, ...patch.values };
+  const values = mergeValueSets(base.values, patch.values);
   return {
     required: cleanList(patch.required ?? base.required),
     preferred: cleanList(patch.preferred ?? base.preferred),
@@ -253,57 +302,57 @@ export function mergeScoreProfile(
 
 const LIST_KEYS = ['required', 'preferred', 'rejected', 'aliases', 'preferredGroups'] as const;
 
-const VALUE_SET_KEYS: Record<
-  (typeof ATTRIBUTE_KINDS)[number],
-  'subtitles' | 'resolutions' | 'codecs' | 'sources'
-> = {
-  subs: 'subtitles',
-  resolution: 'resolutions',
-  codec: 'codecs',
-  source: 'sources',
-};
-
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const CATEGORY_RE = /^\d+_\d+$/;
 const MIN_WEIGHT = -100;
 const MAX_WEIGHT = 100;
 const MAX_SEEDERS = 100_000;
 const MAX_CATEGORIES = 10;
+const MAX_SETS = 12;
 
 function isInteger(value: number): boolean {
   return Number.isInteger(value);
 }
 
-function validateAttributeSet(
-  setName: 'subtitles' | 'resolutions' | 'codecs' | 'sources',
+/**
+ * Validate one ordered value list and return its normalised rules.
+ *
+ * `setId` names the set in every code (`values:sets:<id>:…`); the legacy arrays are validated
+ * through this same function with their set id, so a stored pre-T12.1 body reports the same codes
+ * as the new shape.
+ */
+function validateAttributeValues(
+  setId: string,
   input: unknown,
   errors: string[],
 ): AttributeRule[] | undefined {
   if (input === undefined) return undefined;
+  const path = `values:sets:${setId}`;
   if (!Array.isArray(input)) {
-    errors.push(`values:${setName}:expected_array`);
+    errors.push(`${path}:expected_array`);
     return undefined;
   }
   if (input.length === 0) {
-    errors.push(`values:${setName}:empty`);
+    errors.push(`${path}:empty`);
     return [];
   }
 
   const rules: AttributeRule[] = [];
   const seen = new Set<string>();
-  for (const entry of input) {
+  let fallbackReported = false;
+  for (const [position, entry] of input.entries()) {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      errors.push(`values:${setName}:invalid_rule`);
+      errors.push(`${path}:invalid_value`);
       continue;
     }
     const record = entry as Record<string, unknown>;
     const rawId = record['id'];
     if (typeof rawId !== 'string' || !ID_RE.test(rawId)) {
-      errors.push(`values:${setName}:invalid_id:${String(rawId)}`);
+      errors.push(`${path}:invalid_id:${String(rawId)}`);
       continue;
     }
     if (seen.has(rawId)) {
-      errors.push(`values:${setName}:duplicate_id:${rawId}`);
+      errors.push(`${path}:duplicate_value:${rawId}`);
       continue;
     }
     seen.add(rawId);
@@ -312,11 +361,11 @@ function validateAttributeSet(
     const rawPatterns = record['patterns'];
     if (rawPatterns !== undefined) {
       if (!Array.isArray(rawPatterns)) {
-        errors.push(`values:${setName}:${rawId}:invalid_pattern:${String(rawPatterns)}`);
+        errors.push(`${path}:${rawId}:invalid_pattern:${String(rawPatterns)}`);
       } else {
         for (const pattern of rawPatterns) {
           if (typeof pattern !== 'string') {
-            errors.push(`values:${setName}:${rawId}:invalid_pattern:${String(pattern)}`);
+            errors.push(`${path}:${rawId}:invalid_pattern:${String(pattern)}`);
             continue;
           }
           try {
@@ -324,18 +373,24 @@ function validateAttributeSet(
             patterns.push(pattern);
           } catch (error) {
             if (!(error instanceof InvalidTitlePatternError)) throw error;
-            errors.push(`values:${setName}:${rawId}:invalid_pattern:${pattern}`);
+            errors.push(`${path}:${rawId}:invalid_pattern:${pattern}`);
           }
         }
       }
     }
 
+    // At most one patternless value, and only as the last entry: it is the set's fallback.
+    if (patterns.length === 0 && (fallbackReported || position !== input.length - 1)) {
+      if (!fallbackReported) errors.push(`${path}:fallback_must_be_last`);
+      fallbackReported = true;
+    }
+
     const rawWeight = record['weight'];
     let weight = 0;
     if (typeof rawWeight !== 'number' || !isInteger(rawWeight)) {
-      errors.push(`values:${setName}:${rawId}:expected_integer`);
+      errors.push(`${path}:${rawId}:expected_integer`);
     } else if (rawWeight < MIN_WEIGHT || rawWeight > MAX_WEIGHT) {
-      errors.push(`values:${setName}:${rawId}:out_of_range`);
+      errors.push(`${path}:${rawId}:out_of_range`);
     } else {
       weight = rawWeight;
     }
@@ -350,10 +405,85 @@ function validateAttributeSet(
     );
   }
 
-  if (setName === 'subtitles' && rules[rules.length - 1]?.id !== 'unknown') {
-    errors.push('values:subtitles:unknown_required');
+  // The subtitle criterion keeps its `unknown` fallback so `preferPtbr` always has a class.
+  const last = rules[rules.length - 1];
+  if (setId === 'subs' && last !== undefined && last.patterns.length > 0) {
+    errors.push('values:sets:subs:missing_fallback');
   }
   return rules;
+}
+
+/** Validate the `values.sets` array of a profile body. */
+function validateAttributeSets(input: unknown, errors: string[]): AttributeSet[] | undefined {
+  if (input === undefined) return undefined;
+  if (!Array.isArray(input)) {
+    errors.push('values:sets:expected_array');
+    return undefined;
+  }
+  if (input.length === 0) {
+    errors.push('values:sets:empty');
+    return [];
+  }
+  if (input.length > MAX_SETS) errors.push('values:sets:too_many');
+
+  const sets: AttributeSet[] = [];
+  const seenIds = new Set<string>();
+  const seenPrefixes = new Set<string>();
+
+  for (const entry of input) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      errors.push('values:sets:invalid_set');
+      continue;
+    }
+    const record = entry as Record<string, unknown>;
+    const rawId = record['id'];
+    if (typeof rawId !== 'string' || !ID_RE.test(rawId)) {
+      errors.push(`values:sets:${String(rawId)}:invalid_id`);
+      continue;
+    }
+    if (seenIds.has(rawId)) {
+      errors.push(`values:sets:${rawId}:duplicate_id`);
+      continue;
+    }
+    seenIds.add(rawId);
+    const path = `values:sets:${rawId}`;
+
+    const rawLabel = record['label'];
+    let label = rawId;
+    if (typeof rawLabel !== 'string' || rawLabel.trim() === '') {
+      errors.push(`${path}:expected_label`);
+    } else {
+      label = rawLabel.trim();
+    }
+
+    let keyPrefix: string | undefined;
+    const rawPrefix = record['keyPrefix'];
+    if (rawPrefix !== undefined) {
+      if (typeof rawPrefix !== 'string' || !ID_RE.test(rawPrefix)) {
+        errors.push(`${path}:invalid_prefix:${String(rawPrefix)}`);
+      } else {
+        keyPrefix = rawPrefix;
+      }
+    }
+    const effectivePrefix = keyPrefix ?? rawId;
+    if (seenPrefixes.has(effectivePrefix)) {
+      errors.push(`${path}:duplicate_prefix:${effectivePrefix}`);
+    }
+    seenPrefixes.add(effectivePrefix);
+
+    if (record['values'] === undefined) {
+      errors.push(`${path}:empty`);
+      continue;
+    }
+    const values = validateAttributeValues(rawId, record['values'], errors);
+    if (values === undefined) continue;
+    sets.push(
+      keyPrefix === undefined
+        ? { id: rawId, label, values }
+        : { id: rawId, label, keyPrefix, values },
+    );
+  }
+  return sets;
 }
 
 function validateSeederTiers(input: unknown, errors: string[]): SeederTierRule[] | undefined {
@@ -481,6 +611,9 @@ export function validateScoreProfile(input: unknown): SeriesScoreProfile {
     }
   }
 
+  // `values.sets` is the new shape; the four pre-T12.1 arrays are converted to their sets by
+  // `mergeValueSets` with today's prefixes, so the stored global row, the stored series patches and
+  // the api fixtures keep validating with **no data migration**.
   if (record['values'] !== undefined) {
     const rawValues = record['values'];
     if (typeof rawValues !== 'object' || rawValues === null || Array.isArray(rawValues)) {
@@ -488,10 +621,16 @@ export function validateScoreProfile(input: unknown): SeriesScoreProfile {
     } else {
       const valueRecord = rawValues as Record<string, unknown>;
       const valuesPatch: Partial<ScoringValueSets> = {};
-      for (const kind of ATTRIBUTE_KINDS) {
-        const setName = VALUE_SET_KEYS[kind];
-        const rules = validateAttributeSet(setName, valueRecord[setName], errors);
-        if (rules !== undefined) valuesPatch[setName] = rules;
+      const sets = validateAttributeSets(valueRecord['sets'], errors);
+      if (sets !== undefined) valuesPatch.sets = sets;
+      for (const name of Object.keys(LEGACY_VALUE_SET_IDS)) {
+        if (!isLegacyValueSetName(name) || !(name in valueRecord)) continue;
+        const rules = validateAttributeValues(
+          LEGACY_VALUE_SET_IDS[name],
+          valueRecord[name],
+          errors,
+        );
+        if (rules !== undefined) valuesPatch[name] = rules;
       }
       const tiers = validateSeederTiers(valueRecord['seederTiers'], errors);
       if (tiers !== undefined) valuesPatch.seederTiers = tiers;
@@ -507,10 +646,7 @@ export function validateScoreProfile(input: unknown): SeriesScoreProfile {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       errors.push('weights:expected_object');
     } else {
-      const effectiveValues: ScoringValueSets = {
-        ...DEFAULT_VALUE_SETS,
-        ...(patch.values ?? {}),
-      };
+      const effectiveValues = mergeValueSets(DEFAULT_VALUE_SETS, patch.values ?? {});
       const knownKeys = scoringWeightKeys(effectiveValues);
       const weightsPatch: Partial<ScoringWeights> = {};
       const patchRecord = weightsPatch as Record<string, number | undefined>;

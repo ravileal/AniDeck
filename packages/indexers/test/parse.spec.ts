@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { detectGroup, detectSubs, parseRelease } from '../src/parse.js';
-import { DEFAULT_VALUE_SETS } from '../src/values.js';
+import {
+  DEFAULT_VALUE_SETS,
+  createScoringValueSets,
+  type AttributeRule,
+  type AttributeSet,
+  type ScoringValueSets,
+} from '../src/values.js';
 
 /**
  * Unit coverage for the release parser. Real-world titles live in `fixtures/releases/` and are
@@ -305,37 +311,109 @@ describe('parseRelease — confidence', () => {
 });
 
 describe('parseRelease — value sets as data (T11.1)', () => {
-  it('reads a custom resolution rule', () => {
-    const values = {
-      ...DEFAULT_VALUE_SETS,
-      resolutions: [
-        { id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 },
-        ...DEFAULT_VALUE_SETS.resolutions,
-      ],
-    };
+  const withSetValues = (id: string, values: AttributeRule[]): ScoringValueSets =>
+    createScoringValueSets(
+      DEFAULT_VALUE_SETS.sets.map((set) => (set.id === id ? { ...set, values } : set)),
+      DEFAULT_VALUE_SETS.seederTiers,
+    );
 
-    expect(parseRelease('[Group] Show - 01 [1440p]', values).resolution).toBe('1440p');
+  it('reads a custom resolution rule', () => {
+    const values = withSetValues('resolution', [
+      { id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 },
+      ...DEFAULT_VALUE_SETS.resolutions,
+    ]);
+
+    const parsed = parseRelease('[Group] Show - 01 [1440p]', values);
+    expect(parsed.resolution).toBe('1440p');
+    expect(parsed.attributes.resolution).toBe('1440p');
   });
 
   it('returns null for a resolution whose rule was removed', () => {
-    const values = {
-      ...DEFAULT_VALUE_SETS,
-      resolutions: DEFAULT_VALUE_SETS.resolutions.filter((rule) => rule.id !== '480p'),
-    };
+    const values = withSetValues(
+      'resolution',
+      DEFAULT_VALUE_SETS.resolutions.filter((rule) => rule.id !== '480p'),
+    );
 
-    expect(parseRelease('[Group] Show - 01 [480p]', values).resolution).toBeNull();
+    const parsed = parseRelease('[Group] Show - 01 [480p]', values);
+    expect(parsed.resolution).toBeNull();
+    expect(parsed.attributes.resolution).toBeNull();
   });
 
   it('reads a custom subtitle rule with a glob pattern', () => {
-    const values = {
-      ...DEFAULT_VALUE_SETS,
-      subtitles: [
-        { id: 'dub', label: 'Dub', patterns: ['*[dublado]*'], weight: 4 },
-        ...DEFAULT_VALUE_SETS.subtitles,
-      ],
-    };
+    const values = withSetValues('subs', [
+      { id: 'dub', label: 'Dub', patterns: ['*[dublado]*'], weight: 4 },
+      ...DEFAULT_VALUE_SETS.subtitles,
+    ]);
 
-    expect(parseRelease('[Group] Show - 01 [Dublado]', values).subs).toBe('dub');
+    const parsed = parseRelease('[Group] Show - 01 [Dublado]', values);
+    expect(parsed.subs).toBe('dub');
+    expect(parsed.attributes.subs).toBe('dub');
+  });
+});
+
+describe('parseRelease — a criterion is a named set (T12.1)', () => {
+  const audioSet: AttributeSet = {
+    id: 'audio',
+    label: 'Áudio',
+    values: [
+      { id: 'jpn', label: 'Japonês', patterns: ['/jpn|japanese/'], weight: 4 },
+      { id: 'eng', label: 'Inglês', patterns: ['/eng|english/'], weight: 2 },
+    ],
+  };
+
+  const withAudio = (values: AttributeSet[] = [audioSet]): ScoringValueSets =>
+    createScoringValueSets([...DEFAULT_VALUE_SETS.sets, ...values], DEFAULT_VALUE_SETS.seederTiers);
+
+  it('fills one attribute per set, in set order', () => {
+    const parsed = parseRelease('[Group] Show - 01 [1080p][BD][HEVC][PT-BR]');
+
+    expect(Object.keys(parsed.attributes)).toEqual(['subs', 'resolution', 'codec', 'source']);
+    expect(parsed.attributes).toEqual({
+      subs: 'ptbr',
+      resolution: '1080p',
+      codec: 'h265',
+      source: 'BD',
+    });
+  });
+
+  it('detects the id of a criterion added as a fifth set', () => {
+    const values = withAudio();
+
+    expect(parseRelease('[Group] Show - 01 [1080p][JPN]', values).attributes.audio).toBe('jpn');
+    expect(parseRelease('[Group] Show - 01 [1080p][Japanese]', values).attributes.audio).toBe(
+      'jpn',
+    );
+    expect(parseRelease('[Group] Show - 01 [1080p][English]', values).attributes.audio).toBe('eng');
+  });
+
+  it('leaves a set without a fallback at null when nothing matches', () => {
+    const values = withAudio();
+
+    const parsed = parseRelease('[Group] Show - 01 [1080p]', values);
+    expect(parsed.attributes.audio).toBeNull();
+    expect(parsed.attributes.subs).toBe('unknown');
+    // The four aliases keep mirroring the four default sets.
+    expect(parsed.resolution).toBe('1080p');
+  });
+
+  it('uses a patternless last value as the fallback of any set', () => {
+    const values = withAudio([
+      { ...audioSet, values: [...audioSet.values, { id: 'none', patterns: [], weight: 0 }] },
+    ]);
+
+    expect(parseRelease('[Group] Show - 01 [1080p]', values).attributes.audio).toBe('none');
+  });
+
+  it('drops the alias and the attribute of a removed set', () => {
+    const values = createScoringValueSets(
+      DEFAULT_VALUE_SETS.sets.filter((set) => set.id !== 'resolution'),
+      DEFAULT_VALUE_SETS.seederTiers,
+    );
+
+    const parsed = parseRelease('[Group] Show - 01 [1080p]', values);
+    expect(parsed.attributes.resolution).toBeUndefined();
+    expect(parsed.resolution).toBeNull();
+    expect(parsed.subs).toBe('unknown');
   });
 });
 

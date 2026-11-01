@@ -1,7 +1,8 @@
 /**
  * Indexers barrel. T3.1 fixed the port (`port.ts`), T3.2 the adapters and the registry, T3.3 the
  * release parser (`parse.ts`), the scoring profile (`profile.ts`) and the scorer (`score.ts`).
- * T11.1 moved the attribute value sets and their points into data (`values.ts`).
+ * T11.1 moved the attribute value sets and their points into data (`values.ts`); T12.1 made the
+ * criteria themselves named sets, with one entry per set in `ParsedRelease.attributes`.
  *
  * `IndexerId` used to live here; it moved to `port.ts` (where the adapter contract lives) and is
  * re-exported so existing imports keep working.
@@ -59,13 +60,25 @@ export {
   validateScoreProfile,
 } from './profile.js';
 
-export type { AttributeKind, AttributeRule, ScoringValueSets, SeederTierRule } from './values.js';
+export type {
+  AttributeKind,
+  AttributeRule,
+  AttributeSet,
+  LegacyValueSetName,
+  ScoringValueSets,
+  SeederTierRule,
+} from './values.js';
 export {
   ATTRIBUTE_KINDS,
   DEFAULT_SCORING_CATEGORIES,
   DEFAULT_VALUE_SETS,
+  attributeSetById,
+  attributeWeightKey,
   compileValuePattern,
+  createScoringValueSets,
+  fallbackValue,
   firstMatchingRule,
+  isLegacyValueSetName,
   matchesAttributeRule,
   scoringWeightKeys,
   seederWeightKey,

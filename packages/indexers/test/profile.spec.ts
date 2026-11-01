@@ -115,41 +115,74 @@ describe('mergeScoreProfile', () => {
   });
 });
 
-describe('mergeScoreProfile — value sets (T11.1)', () => {
+describe('mergeScoreProfile — value sets as named sets (T12.1)', () => {
   const weightOf = (profile: { weights: unknown }, key: string): number | undefined =>
     (profile.weights as Record<string, number | undefined>)[key];
 
   it('drops the key of a removed value from the defaults merge', () => {
-    const resolutions = DEFAULT_VALUE_SETS.resolutions.filter((rule) => rule.id !== '480p');
-    const merged = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
-      values: { resolutions },
-    });
+    const sets = DEFAULT_VALUE_SETS.sets.map((set) =>
+      set.id === 'resolution'
+        ? { ...set, values: set.values.filter((rule) => rule.id !== '480p') }
+        : set,
+    );
+    const merged = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { values: { sets } });
 
+    expect(merged.values.sets.map((set) => set.id)).toEqual([
+      'subs',
+      'resolution',
+      'codec',
+      'source',
+    ]);
     expect(merged.values.resolutions.map((rule) => rule.id)).toEqual(['2160p', '1080p', '720p']);
     expect(weightOf(merged, 'res480p')).toBeUndefined();
     expect(Object.keys(merged.weights).sort()).toEqual(scoringWeightKeys(merged.values).sort());
   });
 
-  it('replaces a value set wholesale when the patch carries it', () => {
-    const merged = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
-      values: {
-        resolutions: [{ id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 }],
+  it('replaces the sets array wholesale when the patch carries it', () => {
+    const sets = [
+      { id: 'subs', label: 'Legendas', keyPrefix: 'subs', values: DEFAULT_VALUE_SETS.subtitles },
+      {
+        id: 'resolution',
+        label: 'Resolução',
+        keyPrefix: 'res',
+        values: [{ id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 }],
       },
-    });
+    ];
+    const merged = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { values: { sets } });
 
-    expect(merged.values.resolutions).toHaveLength(1);
-    expect(merged.values.resolutions[0]?.id).toBe('1440p');
-    expect(merged.values.codecs).toBe(DEFAULT_VALUE_SETS.codecs);
-    expect(merged.values.subtitles).toBe(DEFAULT_VALUE_SETS.subtitles);
+    expect(merged.values.sets.map((set) => set.id)).toEqual(['subs', 'resolution']);
+    // The aliases follow the array: a criterion the patch dropped is gone everywhere.
+    expect(merged.values.codecs).toEqual([]);
+    expect(merged.values.sources).toEqual([]);
     expect(weightOf(merged, 'res1440p')).toBe(40);
     expect(weightOf(merged, 'res1080p')).toBeUndefined();
+  });
+
+  it('honours a legacy set patch by replacing that set only', () => {
+    const merged = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: { codecs: DEFAULT_VALUE_SETS.codecs.filter((rule) => rule.id !== 'h264') },
+    });
+
+    expect(merged.values.codecs.map((rule) => rule.id)).toEqual(['av1', 'h265']);
+    expect(merged.values.sets.map((set) => set.id)).toEqual([
+      'subs',
+      'resolution',
+      'codec',
+      'source',
+    ]);
+    expect(weightOf(merged, 'codecH264')).toBeUndefined();
+    expect(weightOf(merged, 'codecH265')).toBe(6);
   });
 
   it('keeps a survivor weight while a set is replaced wholesale', () => {
     const base = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { weights: { res1080p: 99 } });
     const merged = mergeScoreProfile(base, {
       values: {
-        resolutions: DEFAULT_VALUE_SETS.resolutions.filter((rule) => rule.id !== '720p'),
+        sets: DEFAULT_VALUE_SETS.sets.map((set) =>
+          set.id === 'resolution'
+            ? { ...set, values: set.values.filter((rule) => rule.id !== '720p') }
+            : set,
+        ),
       },
     });
 
@@ -187,7 +220,7 @@ describe('mergeScoreProfile — value sets (T11.1)', () => {
   });
 });
 
-describe('validateScoreProfile — value sets (T11.1)', () => {
+describe('validateScoreProfile — value sets as named sets (T12.1)', () => {
   const errorsOf = (input: unknown): string[] => {
     try {
       validateScoreProfile(input);
@@ -205,130 +238,189 @@ describe('validateScoreProfile — value sets (T11.1)', () => {
     });
   });
 
-  it('accepts a custom value and seeds its weight from the rule', () => {
+  it('converts a legacy body into the four sets with the historical prefixes', () => {
     const profile = validateScoreProfile({
       values: {
-        resolutions: [{ id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 }],
+        subtitles: DEFAULT_VALUE_SETS.subtitles,
+        resolutions: DEFAULT_VALUE_SETS.resolutions,
+        codecs: DEFAULT_VALUE_SETS.codecs,
+        sources: DEFAULT_VALUE_SETS.sources,
+        seederTiers: DEFAULT_VALUE_SETS.seederTiers,
+      },
+    });
+
+    expect(profile.values.sets.map((set) => [set.id, set.label, set.keyPrefix])).toEqual([
+      ['subs', 'Legendas', 'subs'],
+      ['resolution', 'Resolução', 'res'],
+      ['codec', 'Codec', 'codec'],
+      ['source', 'Fonte', 'source'],
+    ]);
+    expect(scoringWeightKeys(profile.values)).toEqual(scoringWeightKeys(DEFAULT_VALUE_SETS));
+    expect(profile.weights).toEqual(DEFAULT_SCORING_WEIGHTS);
+  });
+
+  it('seeds the weight of a custom value from its rule', () => {
+    const profile = validateScoreProfile({
+      values: {
+        sets: DEFAULT_VALUE_SETS.sets.map((set) =>
+          set.id === 'resolution'
+            ? {
+                ...set,
+                values: [{ id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 }],
+              }
+            : set,
+        ),
       },
       categories: ['1_4'],
     });
 
+    expect(profile.values.sets.map((set) => set.id)).toEqual([
+      'subs',
+      'resolution',
+      'codec',
+      'source',
+    ]);
     expect(profile.values.resolutions.map((rule) => rule.id)).toEqual(['1440p']);
-    expect(profile.values.codecs).toEqual(DEFAULT_VALUE_SETS.codecs);
     expect((profile.weights as Record<string, number>)['res1440p']).toBe(40);
     expect(profile.categories).toEqual(['1_4']);
   });
 
-  it('reports every values, seeder and category problem at once', () => {
-    const categories = Array.from({ length: 10 }, (_, index) => `1_${index}`).concat('nope');
+  it('reports a non-array sets list', () => {
+    expect(errorsOf({ values: { sets: 'nope' } })).toEqual(['values:sets:expected_array']);
+  });
+
+  it('reports an empty sets list', () => {
+    expect(errorsOf({ values: { sets: [] } })).toEqual(['values:sets:empty']);
+  });
+
+  it('reports more than twelve criteria', () => {
+    const sets = Array.from({ length: 13 }, (_, index) => ({
+      id: 's' + index,
+      label: 'S' + index,
+      values: [{ id: 'x', patterns: ['s' + index], weight: 1 }],
+    }));
+
+    expect(errorsOf({ values: { sets } })).toEqual(['values:sets:too_many']);
+  });
+
+  it('reports every set code once, all at once', () => {
     const errors = errorsOf({
       values: {
-        subtitles: [
-          { id: 'ptbr', patterns: [], weight: 30 },
-          { id: 'ptbr', patterns: [], weight: 15 },
+        sets: [
+          'nope',
+          { id: 'bad id', label: 'Bad', values: [{ id: 'x', patterns: ['x'], weight: 1 }] },
+          { id: 'a', label: '', values: [{ id: 'x', patterns: ['a'], weight: 1 }] },
+          { id: 'a', label: 'A', values: [{ id: 'x', patterns: ['a'], weight: 1 }] },
+          {
+            id: 'b',
+            label: 'B',
+            keyPrefix: 'a',
+            values: [{ id: 'x', patterns: ['b'], weight: 1 }],
+          },
+          { id: 'c', label: 'C' },
+          {
+            id: 'e',
+            label: 'E',
+            values: [
+              { id: 'x', patterns: ['e'], weight: 1 },
+              { id: 'x', patterns: ['e2'], weight: 1 },
+            ],
+          },
+          { id: 'f', label: 'F', values: [{ id: 'x', patterns: ['/[/'], weight: 1 }] },
+          { id: 'g', label: 'G', values: [{ id: 'x', patterns: ['g'], weight: 1.5 }] },
+          { id: 'h', label: 'H', values: [{ id: 'x', patterns: ['h'], weight: 200 }] },
+          {
+            id: 'i',
+            label: 'I',
+            values: [
+              { id: 'x', patterns: [], weight: 1 },
+              { id: 'y', patterns: ['y'], weight: 1 },
+            ],
+          },
+          {
+            id: 'subs',
+            label: 'Legendas',
+            keyPrefix: 'subs',
+            values: [{ id: 'ptbr', patterns: ['/pt/'], weight: 30 }],
+          },
         ],
-        resolutions: [],
-        codecs: [
-          { id: 'bad id', patterns: [], weight: 0 },
-          { id: 'h264', patterns: ['/[/'], weight: 0 },
-          { id: 'h265', patterns: [], weight: 1.5 },
-          { id: 'av1', patterns: [], weight: 200 },
-        ],
-        sources: [],
-        seederTiers: [
-          { minSeeders: 50, weight: 9 },
-          { minSeeders: 50, weight: 6 },
-          { minSeeders: 2.5, weight: 1 },
-          { minSeeders: 0, weight: 1 },
-          { minSeeders: 10, weight: 1.5 },
-          { minSeeders: 20, weight: 200 },
-        ],
+        seederTiers: [{ minSeeders: 10, weight: 1.5 }],
       },
-      categories,
-      weights: { nope: 1, codecH264: 1.5, codecH265: 101 },
+      categories: ['nope'],
+      weights: { nope: 1 },
     });
 
-    expect(errors).toEqual(
-      expect.arrayContaining([
-        'values:subtitles:duplicate_id:ptbr',
-        'values:subtitles:unknown_required',
-        'values:resolutions:empty',
-        'values:codecs:invalid_id:bad id',
-        'values:codecs:h264:invalid_pattern:/[/',
-        'values:codecs:h265:expected_integer',
-        'values:codecs:av1:out_of_range',
-        'values:sources:empty',
-        'values:seederTiers:duplicate_min:50',
-        'values:seederTiers:2.5:expected_integer',
-        'values:seederTiers:0:out_of_range',
-        'values:seederTiers:10:expected_integer',
-        'values:seederTiers:20:out_of_range',
-        'categories:invalid:nope',
-        'categories:too_many',
-        'weights:unknown_key:nope',
-        'weights:codecH264:expected_integer',
-        'weights:codecH265:out_of_range',
-      ]),
-    );
-  });
-
-  it('reports an empty set', () => {
-    expect(errorsOf({ values: { codecs: [] } })).toEqual(['values:codecs:empty']);
-  });
-
-  it('reports a duplicate value id', () => {
-    expect(
-      errorsOf({
-        values: {
-          resolutions: [
-            { id: '1080p', patterns: [], weight: 10 },
-            { id: '1080p', patterns: [], weight: 5 },
-            { id: '720p', patterns: [], weight: 5 },
-          ],
-        },
-      }),
-    ).toEqual(['values:resolutions:duplicate_id:1080p']);
-  });
-
-  it('reports an invalid value id', () => {
-    expect(
-      errorsOf({ values: { resolutions: [{ id: '1080 p', patterns: [], weight: 10 }] } }),
-    ).toEqual(['values:resolutions:invalid_id:1080 p']);
-  });
-
-  it('reports an invalid value pattern', () => {
-    expect(
-      errorsOf({
-        values: { resolutions: [{ id: '1080p', patterns: ['/[/'], weight: 10 }] },
-      }),
-    ).toEqual(['values:resolutions:1080p:invalid_pattern:/[/']);
-  });
-
-  it('reports a non-integer and an out-of-range value weight', () => {
-    expect(
-      errorsOf({
-        values: {
-          resolutions: [
-            { id: '1080p', patterns: [], weight: 1.5 },
-            { id: '720p', patterns: [], weight: 101 },
-          ],
-        },
-      }),
-    ).toEqual([
-      'values:resolutions:1080p:expected_integer',
-      'values:resolutions:720p:out_of_range',
+    expect(errors).toEqual([
+      'values:sets:invalid_set',
+      'values:sets:bad id:invalid_id',
+      'values:sets:a:expected_label',
+      'values:sets:a:duplicate_id',
+      'values:sets:b:duplicate_prefix:a',
+      'values:sets:c:empty',
+      'values:sets:e:duplicate_value:x',
+      'values:sets:f:x:invalid_pattern:/[/',
+      'values:sets:g:x:expected_integer',
+      'values:sets:h:x:out_of_range',
+      'values:sets:i:fallback_must_be_last',
+      'values:sets:subs:missing_fallback',
+      'values:seederTiers:10:expected_integer',
+      'categories:invalid:nope',
+      'weights:unknown_key:nope',
     ]);
   });
 
-  it('requires the reserved unknown subtitle rule last', () => {
-    expect(errorsOf({ values: { subtitles: [{ id: 'ptbr', patterns: [], weight: 30 }] } })).toEqual(
-      ['values:subtitles:unknown_required'],
-    );
+  it('reports a set that does not end with an unknown fallback', () => {
+    const sets = [
+      {
+        id: 'subs',
+        label: 'Legendas',
+        keyPrefix: 'subs',
+        values: [{ id: 'ptbr', patterns: ['/pt/'], weight: 30 }],
+      },
+    ];
 
-    const valid = validateScoreProfile({
-      values: { subtitles: DEFAULT_VALUE_SETS.subtitles },
-    });
-    expect(valid.values.subtitles.at(-1)?.id).toBe('unknown');
+    expect(errorsOf({ values: { sets } })).toEqual(['values:sets:subs:missing_fallback']);
+  });
+
+  it('accepts a set that ends with its fallback', () => {
+    const sets = [
+      {
+        id: 'subs',
+        label: 'Legendas',
+        keyPrefix: 'subs',
+        values: [
+          { id: 'ptbr', patterns: ['/pt/'], weight: 30 },
+          { id: 'unknown', patterns: [], weight: 0 },
+        ],
+      },
+    ];
+
+    const profile = validateScoreProfile({ values: { sets } });
+    expect(profile.values.subtitles.map((rule) => rule.id)).toEqual(['ptbr', 'unknown']);
+  });
+
+  it('reports a fallback that is not the last value', () => {
+    const sets = [
+      {
+        id: 'audio',
+        label: 'Áudio',
+        values: [
+          { id: 'none', patterns: [], weight: 0 },
+          { id: 'jpn', patterns: ['/jpn/'], weight: 4 },
+        ],
+      },
+    ];
+
+    expect(errorsOf({ values: { sets } })).toEqual(['values:sets:audio:fallback_must_be_last']);
+  });
+
+  it('rejects a weights key that no active value set derives', () => {
+    expect(
+      errorsOf({
+        values: { sets: DEFAULT_VALUE_SETS.sets },
+        weights: { res1440p: 5 },
+      }),
+    ).toEqual(['weights:unknown_key:res1440p']);
   });
 
   it('reports the seeder tier problems by minSeeders', () => {
@@ -348,22 +440,6 @@ describe('validateScoreProfile — value sets (T11.1)', () => {
       'values:seederTiers:3.5:expected_integer',
       'values:seederTiers:1:out_of_range',
     ]);
-  });
-
-  it('rejects an invalid category and more than ten of them', () => {
-    expect(errorsOf({ categories: ['1_3', 'nope'] })).toEqual(['categories:invalid:nope']);
-
-    const eleven = Array.from({ length: 11 }, (_, index) => `1_${index}`);
-    expect(errorsOf({ categories: eleven })).toEqual(['categories:too_many']);
-  });
-
-  it('rejects a weights key that no active value set derives', () => {
-    expect(
-      errorsOf({
-        values: { codecs: DEFAULT_VALUE_SETS.codecs },
-        weights: { res1440p: 5 },
-      }),
-    ).toEqual(['weights:unknown_key:res1440p']);
   });
 });
 

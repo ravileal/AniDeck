@@ -8,7 +8,12 @@ import type { ReleaseContext, ScoredRelease } from '../src/score.js';
 import { compareScoredReleases, scoreRelease } from '../src/score.js';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '../src/profile.js';
 import type { SeriesScoreProfile } from '../src/profile.js';
-import { DEFAULT_VALUE_SETS } from '../src/values.js';
+import {
+  DEFAULT_VALUE_SETS,
+  createScoringValueSets,
+  type AttributeSet,
+  type ScoringValueSets,
+} from '../src/values.js';
 
 function score(title: string, profile = DEFAULT_SCORE_PROFILE, size = 0): ScoredRelease {
   return scoreRelease(parseRelease(title), makeRawRelease({ title, size }), profile);
@@ -593,7 +598,72 @@ describe('scoreRelease — configurable weights (T9.11)', () => {
   });
 });
 
-describe('scoreRelease — value sets as data (T11.1)', () => {
+describe('scoreRelease — criteria as named sets (T12.1)', () => {
+  const withSets = (sets: AttributeSet[]): ScoringValueSets =>
+    createScoringValueSets(sets, DEFAULT_VALUE_SETS.seederTiers);
+
+  const audioSet = (weight: number): AttributeSet => ({
+    id: 'audio',
+    label: 'Áudio',
+    values: [
+      { id: 'jpn', label: 'Japonês', patterns: ['/jpn|japanese/'], weight },
+      { id: 'eng', label: 'Inglês', patterns: ['/eng|english/'], weight: 0 },
+    ],
+  });
+
+  const withAudio = (weight: number): SeriesScoreProfile =>
+    mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: { sets: withSets([...DEFAULT_VALUE_SETS.sets, audioSet(weight)]).sets },
+    });
+
+  it('changes exactly the edited contribution of a custom set', () => {
+    const title = '[Group] Show - 01 [1080p][PT-BR][JPN]';
+    const base = score(title);
+    const profile = withAudio(7);
+    const result = scoreRelease(
+      parseRelease(title, profile.values),
+      makeRawRelease({ title }),
+      profile,
+    );
+
+    expect(result.score).toBe(base.score + 7);
+    expect(result.reasons).toContain('audio:jpn');
+    expect(result.reasons.filter((reason) => !reason.startsWith('audio:'))).toEqual(base.reasons);
+  });
+
+  it('adds nothing and pushes no reason when a set matches no value', () => {
+    const title = '[Group] Show - 01 [1080p][PT-BR]';
+    const base = score(title);
+    const profile = withAudio(7);
+    const parsed = parseRelease(title, profile.values);
+
+    expect(parsed.attributes.audio).toBeNull();
+
+    const result = scoreRelease(parsed, makeRawRelease({ title }), profile);
+    expect(result.score).toBe(base.score);
+    expect(result.reasons).toEqual(base.reasons);
+    expect(result.reasons.some((reason) => reason.startsWith('audio:'))).toBe(false);
+  });
+
+  it('pushes the reasons of the sets in set order', () => {
+    const title = '[Group] Show - 01 [1080p][BD][HEVC][PT-BR][JPN]';
+    const profile = withAudio(7);
+    const result = scoreRelease(
+      parseRelease(title, profile.values),
+      makeRawRelease({ title }),
+      profile,
+    );
+
+    expect(result.reasons).toEqual([
+      'subs:ptbr',
+      'resolution:1080p',
+      'codec:h265',
+      'source:BD',
+      'audio:jpn',
+    ]);
+    expect(result.score).toBe(30 + 10 + 6 + 8 + 7);
+  });
+
   it('changes exactly the edited value weight', () => {
     const title = '[Group] Show - 01 [1080p][PT-BR]';
     const base = score(title);
@@ -612,7 +682,11 @@ describe('scoreRelease — value sets as data (T11.1)', () => {
     const parsed = parseRelease(title);
     const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
       values: {
-        resolutions: DEFAULT_VALUE_SETS.resolutions.filter((rule) => rule.id !== '1080p'),
+        sets: DEFAULT_VALUE_SETS.sets.map((set) =>
+          set.id === 'resolution'
+            ? { ...set, values: set.values.filter((rule) => rule.id !== '1080p') }
+            : set,
+        ),
       },
     });
 
@@ -646,15 +720,21 @@ describe('scoreRelease — value sets as data (T11.1)', () => {
     expect(below.reasons.some((reason) => reason.startsWith('seeders:'))).toBe(false);
   });
 
-  it('uses the first subtitle rule as the PT-BR class for preferPtbr', () => {
-    const [ptbr, multi, raw, eng, unknown] = DEFAULT_VALUE_SETS.subtitles;
+  it('uses the first value of the subs set as the PT-BR class for preferPtbr', () => {
     const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
-      values: { subtitles: [multi!, ptbr!, raw!, eng!, unknown!] },
+      values: {
+        sets: DEFAULT_VALUE_SETS.sets.map((set) => {
+          if (set.id !== 'subs') return set;
+          const [ptbr, multi, raw, eng, unknown] = set.values;
+          return { ...set, values: [multi!, ptbr!, raw!, eng!, unknown!] };
+        }),
+      },
     });
 
     const multiRelease = score('[Group] Show - 01 [1080p][Multi-Subs]', profile);
     const ptbrRelease = score('[Group] Show - 01 [1080p][PT-BR]', profile);
 
+    expect(profile.values.sets.find((set) => set.id === 'subs')?.values[0]?.id).toBe('multi');
     expect(multiRelease.verdict).toBe('accepted');
     expect(multiRelease.reasons).not.toContain('no_ptbr_signal');
     expect(ptbrRelease.verdict).toBe('unsure');
@@ -665,10 +745,17 @@ describe('scoreRelease — value sets as data (T11.1)', () => {
     const title = '[Group] Show - 01 [1440p][PT-BR]';
     const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
       values: {
-        resolutions: [
-          { id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 },
-          ...DEFAULT_VALUE_SETS.resolutions,
-        ],
+        sets: DEFAULT_VALUE_SETS.sets.map((set) =>
+          set.id === 'resolution'
+            ? {
+                ...set,
+                values: [
+                  { id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 },
+                  ...set.values,
+                ],
+              }
+            : set,
+        ),
       },
     });
 
@@ -680,6 +767,23 @@ describe('scoreRelease — value sets as data (T11.1)', () => {
 
     expect(result.reasons).toContain('resolution:1440p');
     expect(result.score).toBe(30 + 40);
+  });
+
+  it('scores a legacy stored release, which only carries the four aliases', () => {
+    const title = '[Group] Show - 01 [1080p][BD][PT-BR]';
+    const parsed = parseRelease(title);
+    const legacy = { ...parsed } as Record<string, unknown>;
+    delete legacy['attributes'];
+
+    const result = scoreRelease(
+      legacy as unknown as typeof parsed,
+      makeRawRelease({ title }),
+      DEFAULT_SCORE_PROFILE,
+    );
+
+    expect(result).toEqual(score(title));
+    expect(result.reasons).toContain('resolution:1080p');
+    expect(result.reasons).toContain('source:BD');
   });
 });
 

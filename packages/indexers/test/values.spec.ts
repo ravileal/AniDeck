@@ -3,20 +3,31 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCORING_WEIGHTS } from '../src/profile.js';
 import {
   DEFAULT_VALUE_SETS,
+  LEGACY_VALUE_SET_IDS,
+  attributeSetById,
+  attributeWeightKey,
   compileValuePattern,
+  createScoringValueSets,
+  fallbackValue,
   scoringWeightKeys,
   seederWeightKey,
-  signalWeightKey,
 } from '../src/values.js';
+import type { AttributeSet } from '../src/values.js';
 import { InvalidTitlePatternError } from '../src/title-match.js';
 
 /**
- * Unit coverage for the value sets as data (T11.1). The parser and the scorer are exercised in
- * their own specs; this file pins the key derivation table, the pattern dialect and the exact
- * default numbers.
+ * Unit coverage for the value sets as data (T11.1) and for the criteria as named sets (T12.1). The
+ * parser and the scorer are exercised in their own specs; this file pins the set table, the key
+ * derivation, the pattern dialect and the exact default numbers.
  */
 
-describe('signalWeightKey', () => {
+const defaultSet = (id: string): AttributeSet => {
+  const set = attributeSetById(DEFAULT_VALUE_SETS, id);
+  if (set === undefined) throw new Error(`missing default set ${id}`);
+  return set;
+};
+
+describe('attributeWeightKey', () => {
   it.each([
     ['subs', 'ptbr', 'subsPtbr'],
     ['subs', 'multi', 'subsMulti'],
@@ -34,12 +45,109 @@ describe('signalWeightKey', () => {
     ['source', 'WEB', 'sourceWeb'],
     ['source', 'TV', 'sourceTv'],
     ['source', 'DVD', 'sourceDvd'],
-  ] as const)('%s/%s → %s', (kind, value, expected) => {
-    expect(signalWeightKey(kind, value)).toBe(expected);
+  ] as const)('%s/%s → %s', (setId, value, expected) => {
+    expect(attributeWeightKey(defaultSet(setId), value)).toBe(expected);
   });
 
-  it('keeps a resolution id verbatim', () => {
-    expect(signalWeightKey('resolution', '1440p')).toBe('res1440p');
+  it('keeps a numeric id verbatim under the set prefix', () => {
+    expect(attributeWeightKey(defaultSet('resolution'), '1440p')).toBe('res1440p');
+  });
+
+  it('derives the key of a fifth criterion from its id', () => {
+    const audio: AttributeSet = {
+      id: 'audio',
+      label: 'Áudio',
+      values: [
+        { id: 'jpn', label: 'Japonês', patterns: ['/jpn|japanese/'], weight: 4 },
+        { id: 'eng', label: 'Inglês', patterns: ['/eng|english/'], weight: 2 },
+      ],
+    };
+
+    expect(attributeWeightKey(audio, 'jpn')).toBe('audioJpn');
+    expect(attributeWeightKey(audio, 'eng')).toBe('audioEng');
+  });
+
+  it('uses keyPrefix when the set names one', () => {
+    const set: AttributeSet = { id: 'audio', label: 'Áudio', keyPrefix: 'aud', values: [] };
+    expect(attributeWeightKey(set, 'jpn')).toBe('audJpn');
+  });
+});
+
+describe('fallbackValue', () => {
+  it('is the last value of the set when it has no patterns', () => {
+    expect(fallbackValue(defaultSet('subs'))?.id).toBe('unknown');
+  });
+
+  it('is null when the last value is patterned', () => {
+    expect(fallbackValue(defaultSet('resolution'))).toBeNull();
+  });
+
+  it('ignores a patternless value that is not last', () => {
+    const set: AttributeSet = {
+      id: 'audio',
+      label: 'Áudio',
+      values: [
+        { id: 'none', patterns: [], weight: 0 },
+        { id: 'jpn', patterns: ['/jpn/'], weight: 4 },
+      ],
+    };
+    expect(fallbackValue(set)).toBeNull();
+  });
+});
+
+describe('DEFAULT_VALUE_SETS', () => {
+  it('is the four criteria in reason order, with their PT-BR labels and prefixes', () => {
+    expect(DEFAULT_VALUE_SETS.sets.map((set) => set.id)).toEqual([
+      'subs',
+      'resolution',
+      'codec',
+      'source',
+    ]);
+    expect(DEFAULT_VALUE_SETS.sets.map((set) => set.label)).toEqual([
+      'Legendas',
+      'Resolução',
+      'Codec',
+      'Fonte',
+    ]);
+    expect(DEFAULT_VALUE_SETS.sets.map((set) => set.keyPrefix)).toEqual([
+      'subs',
+      'res',
+      'codec',
+      'source',
+    ]);
+  });
+
+  it('keeps today values, patterns and weights in order', () => {
+    expect(DEFAULT_VALUE_SETS.sets.map((set) => set.values.map((rule) => rule.id))).toEqual([
+      ['ptbr', 'multi', 'raw', 'eng', 'unknown'],
+      ['2160p', '1080p', '720p', '480p'],
+      ['av1', 'h265', 'h264'],
+      ['BD', 'WEB', 'DVD', 'TV'],
+    ]);
+    expect(DEFAULT_VALUE_SETS.sets.map((set) => set.values.map((rule) => rule.weight))).toEqual([
+      [30, 15, 0, -10, 0],
+      [12, 10, 5, -5],
+      [6, 6, 3],
+      [8, 5, 0, 2],
+    ]);
+    expect(DEFAULT_VALUE_SETS.seederTiers).toEqual([
+      { minSeeders: 50, weight: 9 },
+      { minSeeders: 10, weight: 6 },
+      { minSeeders: 1, weight: 2 },
+    ]);
+  });
+
+  it('mirrors the four pre-T12.1 arrays from the same set arrays', () => {
+    expect(DEFAULT_VALUE_SETS.subtitles).toBe(defaultSet('subs').values);
+    expect(DEFAULT_VALUE_SETS.resolutions).toBe(defaultSet('resolution').values);
+    expect(DEFAULT_VALUE_SETS.codecs).toBe(defaultSet('codec').values);
+    expect(DEFAULT_VALUE_SETS.sources).toBe(defaultSet('source').values);
+    expect(LEGACY_VALUE_SET_IDS).toEqual({
+      subtitles: 'subs',
+      resolutions: 'resolution',
+      codecs: 'codec',
+      sources: 'source',
+    });
   });
 });
 
@@ -137,5 +245,34 @@ describe('scoringWeightKeys(DEFAULT_VALUE_SETS)', () => {
   it('carries the historical numbers of the table above', () => {
     expect(DEFAULT_SCORING_WEIGHTS).toMatchObject(Object.fromEntries(expected));
     expect(Object.keys(DEFAULT_SCORING_WEIGHTS)).toHaveLength(31);
+  });
+
+  it('appends the keys of a fifth set before the seeder tiers', () => {
+    const audio: AttributeSet = {
+      id: 'audio',
+      label: 'Áudio',
+      values: [
+        { id: 'jpn', patterns: ['/jpn/'], weight: 4 },
+        { id: 'eng', patterns: ['/eng/'], weight: 2 },
+      ],
+    };
+    const values = createScoringValueSets(
+      [...DEFAULT_VALUE_SETS.sets, audio],
+      DEFAULT_VALUE_SETS.seederTiers,
+    );
+
+    const keys = scoringWeightKeys(values);
+    expect(keys.slice(16, 25)).toEqual([
+      'audioJpn',
+      'audioEng',
+      'seeders50',
+      'seeders10',
+      'seeders1',
+      'trusted',
+      'categoryEnglish',
+      'categoryNonEnglish',
+      'preferredGroup',
+    ]);
+    expect(keys).toHaveLength(33);
   });
 });
