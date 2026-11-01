@@ -404,9 +404,11 @@ describe('POST /api/v1/series/:id/scoring/preview', () => {
       seeders: 5,
     });
 
+    // A harsh enough English penalty is what moves these rows across zero now that the PT-BR
+    // preference no longer decides the verdict on its own (T13.2).
     const response = await previewScoring(
       harness,
-      { preferPtbr: false, weights: { subsEng: 30 } },
+      { preferPtbr: false, weights: { subsEng: -100 } },
       '?season=1&episode=1',
     ).expect(200);
     const dto = response.body as ScoringPreviewDto;

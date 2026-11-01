@@ -451,7 +451,7 @@ const getCoverage = (app: NestExpressApplication, query = '', seriesId: number =
   request(app.getHttpServer()).get(`/api/v1/series/${seriesId}/releases/coverage${query}`);
 
 describe('GET /api/v1/series/:id/releases — search → parse → score → persist', () => {
-  it('dedupes two indexers by infohash and returns accepted before unsure', async () => {
+  it('dedupes two indexers by infohash and ranks the PT-BR row first by score', async () => {
     const accepted = rawRelease({
       indexer: 'nyaa',
       title: '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [PT-BR]',
@@ -485,7 +485,10 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
     expect(releases.rows).toHaveLength(2);
     expect(response.headers['x-total-count']).toBe('2');
     expect(body.map((release) => release.title)).toEqual([accepted.title, unsure.title]);
-    expect(body.map((release) => release.verdict)).toEqual(['accepted', 'unsure']);
+    // T13.2: the English row is accepted too, and only loses the ordering on score.
+    expect(body.map((release) => release.verdict)).toEqual(['accepted', 'accepted']);
+    expect(body[0]?.score).toBeGreaterThan(body[1]?.score ?? 0);
+    expect(body[1]?.reasons).toContain('no_ptbr_signal');
     expect(body[0]).toMatchObject({
       seriesId: SERIES_ID,
       indexer: 'nyaa',
@@ -555,7 +558,7 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
     expect(response.headers['x-total-count']).toBe('1');
   });
 
-  it('keeps preferPtbr: an English release is unsure with the no_ptbr_signal reason', async () => {
+  it('keeps preferPtbr as a score signal: an English release is accepted with no_ptbr_signal', async () => {
     const english = rawRelease({
       title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][English Sub]',
       guid: 'nyaa:eng',
@@ -569,7 +572,8 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
     const body = response.body as ReleaseDto[];
 
     expect(body).toHaveLength(1);
-    expect(body[0]).toMatchObject({ verdict: 'unsure', rejectedReason: null });
+    expect(body[0]).toMatchObject({ verdict: 'accepted', rejectedReason: null });
+    expect(body[0]?.reasons).toContain('subs:eng');
     expect(body[0]?.reasons).toContain('no_ptbr_signal');
     expect(body[0]?.parsed).toMatchObject({ subs: 'eng' });
   });

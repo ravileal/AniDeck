@@ -8,6 +8,10 @@ import type { ReleaseDto } from '../releases/releases.dto.js';
  * with itself about which row an episode deserves.
  *
  * Deliberately no clock and no I/O: `releases` is whatever the caller already persisted.
+ *
+ * The verdict is the scorer's alone: the PT-BR preference is a score signal (T13.2), so an
+ * English-only release is `accepted` and selection may take it, just behind a PT-BR one of the
+ * same episode.
  */
 
 /** `true` when this release can produce the single episode `episode`. */

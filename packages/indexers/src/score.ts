@@ -18,6 +18,10 @@
  * | size inside the profile ceiling           | +5 |
  * | size above the profile ceiling            | -20 |
  *
+ * The `subs` row is the only place the language preference costs points: `ptbr` +30, `multi` +15,
+ * `unknown` 0, `eng` -10. That ranking is the whole of `preferPtbr` — it never gates the verdict
+ * (T13.2), so an English-only release is `accepted` and grabbable, just sorted below a PT-BR one.
+ *
  * With a `ReleaseContext` the scorer also honours the season/episode the user asked for (T9.6):
  *
  * | Signal (only with the matching `context` field defined)      | Weight |
@@ -42,10 +46,13 @@
  * 6. a release with no episode number at all (movie, unnumbered dump) is `unsure` with
  *    `rejectedReason='episode_missing'` when `context.episode` is set — unsure, not rejected: it
  *    may still be the right file, it just needs a human (T9.8);
- * 7. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not. With
- *    `preferPtbr` on, anything without a PT-BR verdict can only be `unsure`, and every non-PT-BR
- *    release carries the `no_ptbr_signal` reason so the UI can explain the ordering — it is sorted
- *    below, never hidden.
+ * 7. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not. This
+ *    is the only score-driven verdict: the language preference is never a gate (T13.2). A release
+ *    with no PT-BR track already pays for it in the `subs` row (-10 for `eng`, +15 for `multi`, 0
+ *    for `unknown`), so it stays `accepted` whenever the total is non-negative and the automatic
+ *    selection can grab an English-only series. Every non-PT-BR release still carries the
+ *    `no_ptbr_signal` reason so the UI can explain the ordering — it is sorted below the PT-BR
+ *    releases by score, never hidden and never blocked.
  *
  * The verdict rules 3 and 6 push their own code as the first entry of `reasons`; they never change
  * a weight, so every score stays the T9.6 one. Rules 3 and 4/6 are inert without `context.episode`,
@@ -296,6 +303,8 @@ export function scoreRelease(
     }
   }
 
+  // Language is a ranking signal, never a gate (T13.2): the `subs` row already cost the points, and
+  // this reason only explains the order. `profile.preferPtbr` deliberately changes nothing here.
   if (parsed.subs !== ptbrClass) reasons.push('no_ptbr_signal');
 
   if (rejectedTerm !== null) {
@@ -352,8 +361,7 @@ export function scoreRelease(
     };
   }
 
-  const lacksPtbr = profile.preferPtbr && parsed.subs !== ptbrClass;
-  const verdict: ReleaseVerdict = lacksPtbr || score < 0 ? 'unsure' : 'accepted';
+  const verdict: ReleaseVerdict = score < 0 ? 'unsure' : 'accepted';
 
   return { score, verdict, rejectedReason: null, reasons };
 }
