@@ -22,13 +22,14 @@ describe('DEFAULT_SCORE_PROFILE', () => {
     expect(DEFAULT_SCORE_PROFILE.maxSizeGb).toBeUndefined();
   });
 
-  it('carries every weight, with the historical numbers and the complete key list', () => {
+  it('carries every weight, with the shipped policy numbers and the complete key list', () => {
     const keys = scoringWeightKeys(DEFAULT_VALUE_SETS);
 
     expect(DEFAULT_SCORE_PROFILE.weights).toBe(DEFAULT_SCORING_WEIGHTS);
     expect(DEFAULT_SCORING_WEIGHTS.subsPtbr).toBe(30);
     expect(DEFAULT_SCORING_WEIGHTS.res1080p).toBe(10);
-    expect(DEFAULT_SCORING_WEIGHTS.seeders50).toBe(9);
+    expect(DEFAULT_SCORING_WEIGHTS.subsMulti).toBe(26);
+    expect(DEFAULT_SCORING_WEIGHTS.seeders50).toBe(22);
     expect(DEFAULT_SCORING_WEIGHTS.titleMatch).toBe(10);
     expect(DEFAULT_SCORING_WEIGHTS.episodePack).toBe(-6);
     expect(DEFAULT_SCORING_WEIGHTS.seasonMismatch).toBe(-10);
@@ -98,7 +99,7 @@ describe('mergeScoreProfile', () => {
     expect(merged.weights.res1080p).toBe(99);
     expect(merged.weights.subsPtbr).toBe(DEFAULT_SCORING_WEIGHTS.subsPtbr);
     expect(merged.weights.seasonMismatch).toBe(DEFAULT_SCORING_WEIGHTS.seasonMismatch);
-    expect(DEFAULT_SCORING_WEIGHTS.subsEng).toBe(-10);
+    expect(DEFAULT_SCORING_WEIGHTS.subsEng).toBe(6);
   });
 
   it('merges weights over the base profile weights, not only the defaults', () => {
@@ -283,6 +284,50 @@ describe('validateScoreProfile — value sets as named sets (T12.1)', () => {
     expect(profile.values.resolutions.map((rule) => rule.id)).toEqual(['1440p']);
     expect((profile.weights as Record<string, number>)['res1440p']).toBe(40);
     expect(profile.categories).toEqual(['1_4']);
+  });
+
+  it('keeps the `reject` flag of a value and reports a non-boolean one', () => {
+    const profile = validateScoreProfile({
+      values: {
+        sets: DEFAULT_VALUE_SETS.sets.map((set) =>
+          set.id === 'subs'
+            ? {
+                ...set,
+                values: set.values.map((rule) =>
+                  rule.id === 'raw' ? { ...rule, reject: true } : rule,
+                ),
+              }
+            : set,
+        ),
+      },
+    });
+
+    const raw = profile.values.sets
+      .find((set) => set.id === 'subs')
+      ?.values.find((rule) => rule.id === 'raw');
+    expect(raw?.reject).toBe(true);
+    // Every value that does not carry the flag round-trips without the key at all.
+    const unknown = profile.values.sets
+      .find((set) => set.id === 'subs')
+      ?.values.find((rule) => rule.id === 'unknown');
+    expect(unknown).not.toHaveProperty('reject');
+
+    expect(
+      errorsOf({
+        values: {
+          sets: DEFAULT_VALUE_SETS.sets.map((set) =>
+            set.id === 'subs'
+              ? {
+                  ...set,
+                  values: set.values.map((rule) =>
+                    rule.id === 'raw' ? { ...rule, reject: 'yes' } : rule,
+                  ),
+                }
+              : set,
+          ),
+        },
+      }),
+    ).toEqual(['values:sets:subs:raw:expected_boolean']);
   });
 
   it('reports a non-array sets list', () => {

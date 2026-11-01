@@ -47,7 +47,7 @@ describe('scoreRelease — subtitle weights', () => {
     expect(result.score).toBe(30 + 10 + 5 + 3);
   });
 
-  it('accepts multi-subs at a lower score and flags it, keeping it below PT-BR', () => {
+  it('accepts multi-subs on the top tier, still ranked below PT-BR', () => {
     const multi = score('[Group] Show - 01 [1080p][Multi-Subs]');
     const ptbr = score('[Group] Show - 01 [1080p][PT-BR]');
 
@@ -55,13 +55,13 @@ describe('scoreRelease — subtitle weights', () => {
     expect(multi.rejectedReason).toBeNull();
     expect(multi.reasons).toContain('no_ptbr_signal');
     expect(multi.reasons).toContain('subs:multi');
-    expect(multi.score).toBe(15 + 10);
+    expect(multi.score).toBe(26 + 10);
     expect(multi.score).toBeLessThan(ptbr.score);
   });
 
-  it('scores unknown 0 and eng -10', () => {
+  it('scores an unknown subtitle signal 0 and an English track 6', () => {
     expect(score('[Group] Show - 01 [1080p]').score).toBe(10);
-    expect(score('[Group] Show - 01 [1080p][Eng Sub]').score).toBe(10 - 10);
+    expect(score('[Group] Show - 01 [1080p][Eng Sub]').score).toBe(10 + 6);
   });
 
   it('accepts a CR release (CR alone is eng, F2) with the no_ptbr_signal flag', () => {
@@ -70,8 +70,8 @@ describe('scoreRelease — subtitle weights', () => {
     expect(result.verdict).toBe('accepted');
     expect(result.reasons).toContain('subs:eng');
     expect(result.reasons).toContain('no_ptbr_signal');
-    // 1080p +10, eng -10, and the CR token also implies source WEB +5.
-    expect(result.score).toBe(10 - 10 + 5);
+    // 1080p +10, eng +6, and the CR token also implies source WEB +5.
+    expect(result.score).toBe(10 + 6 + 5);
   });
 
   it('keeps an English-only release accepted and sorted below the PT-BR one (T13.2)', () => {
@@ -81,7 +81,7 @@ describe('scoreRelease — subtitle weights', () => {
     expect(english.verdict).toBe('accepted');
     expect(english.rejectedReason).toBeNull();
     expect(english.reasons).toContain('no_ptbr_signal');
-    expect(english.score).toBe(10 - 10);
+    expect(english.score).toBe(10 + 6);
     expect(english.score).toBeLessThan(ptbr.score);
     expect(compareScoredReleases(english, ptbr)).toBeGreaterThan(0);
     expect(compareScoredReleases(ptbr, english)).toBeLessThan(0);
@@ -235,9 +235,9 @@ describe('scoreRelease — size ceiling', () => {
 describe('scoreRelease — verdicts', () => {
   it('marks a negative score unsure even without preferPtbr', () => {
     const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { preferPtbr: false });
-    const result = score('[Group] Show - 01 [480p][Eng Sub]', profile);
+    const result = score('[Group] Show - 01 [480p]', profile);
 
-    expect(result.score).toBe(-5 - 10);
+    expect(result.score).toBe(-5);
     expect(result.verdict).toBe('unsure');
   });
 
@@ -247,14 +247,94 @@ describe('scoreRelease — verdicts', () => {
   });
 });
 
+describe('scoreRelease — a value flagged `reject` blocks the release (T13.3)', () => {
+  /** The same profile with one value of one set flagged as the release-blocking value. */
+  const withReject = (setId: string, valueId: string): SeriesScoreProfile =>
+    mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: {
+        sets: DEFAULT_VALUE_SETS.sets.map((set) =>
+          set.id === setId
+            ? {
+                ...set,
+                values: set.values.map((rule) =>
+                  rule.id === valueId ? { ...rule, reject: true } : rule,
+                ),
+              }
+            : set,
+        ),
+      },
+    });
+
+  it('rejects a raw release and names the value, whatever the rest of the title is worth', () => {
+    const profile = withReject('subs', 'raw');
+    const result = scoreRaw('[Group] Show - 01 [2160p][BD][AV1][Raw]', { seeders: 999 }, profile);
+
+    expect(result.verdict).toBe('rejected');
+    expect(result.rejectedReason).toBe('blocked_value:subs:raw');
+    expect(result.reasons[0]).toBe('blocked_value:subs:raw');
+    // The gate is not a weight: the positive score is still computed and reported.
+    expect(result.score).toBeGreaterThan(0);
+  });
+
+  it('is the flag that blocks: the same profile without it keeps the release grabbable', () => {
+    const raw = '[Group] Show - 01 [1080p][Raw]';
+    const unblocked = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: {
+        sets: DEFAULT_VALUE_SETS.sets.map((set) =>
+          set.id === 'subs'
+            ? { ...set, values: set.values.map((rule) => ({ ...rule, reject: undefined })) }
+            : set,
+        ),
+      },
+    });
+
+    expect(score(raw, unblocked).verdict).not.toBe('rejected');
+    expect(score(raw).rejectedReason).toBe('blocked_value:subs:raw');
+  });
+
+  it('leaves the `unknown` fallback grabbable: "the title does not say" is not "has no subs"', () => {
+    const profile = withReject('subs', 'raw');
+    const result = score('[Group] Show - 01 [1080p][WEB-DL][x264]', profile);
+
+    expect(result.reasons).toContain('subs:unknown');
+    expect(result.verdict).toBe('accepted');
+    expect(result.rejectedReason).toBeNull();
+  });
+
+  it('blocks through any criterion, not only subtitles', () => {
+    const result = score('[Group] Show - 01 [480p][PT-BR]', withReject('resolution', '480p'));
+
+    expect(result.verdict).toBe('rejected');
+    expect(result.rejectedReason).toBe('blocked_value:resolution:480p');
+  });
+
+  it('blocks a release from a raw feed category, where the title says nothing about subtitles', () => {
+    const title = '[Group] Show - 01 [1080p][x264]';
+    const raw = makeRawRelease({ title, category: 'Anime - Raw' });
+    const result = scoreRelease(parseRelease(title, DEFAULT_VALUE_SETS, raw.category), raw);
+
+    expect(result.reasons).toContain('subs:raw');
+    expect(result.verdict).toBe('rejected');
+    expect(result.rejectedReason).toBe('blocked_value:subs:raw');
+  });
+
+  it('loses to a title rejected by a `rejected` term, which keeps its own reason', () => {
+    const profile = mergeScoreProfile(withReject('subs', 'raw'), { rejected: ['watermark'] });
+    const result = score('[Group] Show - 01 [1080p][Raw][Watermark]', profile);
+
+    expect(result.verdict).toBe('rejected');
+    expect(result.rejectedReason).toBe('rejected_term:watermark');
+  });
+});
+
 describe('scoreRelease — tracker signals', () => {
   it.each([
-    [50, 9],
-    [999, 9],
-    [10, 6],
-    [49, 6],
-    [1, 2],
-    [9, 2],
+    [50, 22],
+    [999, 22],
+    [10, 12],
+    [49, 12],
+    [1, 4],
+    [9, 4],
     [0, 0],
   ])('adds %s seeders as %s', (seeders, weight) => {
     const result = scoreRaw('[Group] Show - 01 [1080p][PT-BR]', { seeders });
@@ -283,7 +363,7 @@ describe('scoreRelease — tracker signals', () => {
       category: 'Anime - English-translated',
     });
 
-    expect(result.score).toBe(10 - 10 + 2);
+    expect(result.score).toBe(10 + 6 + 2);
     expect(result.reasons).toContain('category:english');
   });
 
@@ -536,7 +616,7 @@ describe('scoreRelease — episode-context verdicts (T9.8, packs unblocked by T9
     expect(movie.verdict).toBe('unsure');
     expect(movie.rejectedReason).toBe('episode_missing');
     expect(movie.reasons[0]).toBe('episode_missing');
-    expect(movie.score).toBe(25);
+    expect(movie.score).toBe(36);
   });
 
   it('keeps the requested episode accepted', () => {
@@ -583,10 +663,10 @@ describe('scoreRelease — configurable weights (T9.11)', () => {
     const base = score(title);
     const tweaked = score(
       title,
-      mergeScoreProfile(DEFAULT_SCORE_PROFILE, { weights: { subsEng: 5 } }),
+      mergeScoreProfile(DEFAULT_SCORE_PROFILE, { weights: { subsEng: 16 } }),
     );
 
-    expect(tweaked.score).toBe(base.score + 15);
+    expect(tweaked.score).toBe(base.score + 10);
     expect(tweaked.reasons).toEqual(base.reasons);
     expect(tweaked.verdict).toBe(base.verdict);
   });

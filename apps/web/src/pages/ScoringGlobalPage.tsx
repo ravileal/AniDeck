@@ -93,7 +93,8 @@ const VERDICT_LABELS: Record<ReleaseVerdict, string> = {
  * first value whose patterns match the raw title wins and its weight is the points.
  */
 const SECTION_SUBTITLE =
-  'A ordem é a regra: o primeiro valor que casar com o título bruto vale os pontos do seu peso.';
+  'A ordem é a regra: o primeiro valor que casar com o título bruto vale os pontos do seu peso. ' +
+  'Bloqueia rejeita o lançamento inteiro, qualquer que seja a pontuação.';
 
 /** The reserved subtitle fallback; the only criterion with a mandatory last value (T12.1). */
 const SUBS_SET_ID = 'subs';
@@ -218,6 +219,9 @@ interface ValueRowProps {
   reserved: boolean;
   /** A set with one value keeps it, so the row has no remove action. */
   removable: boolean;
+  /** The value rejects any release it matches, whatever the score (T13.3). */
+  blocked: boolean;
+  onBlockedChange: (blocked: boolean) => void;
   onIdChange: (id: string) => void;
   onLabelChange: (label: string) => void;
   onPatternsChange: (patterns: string[]) => void;
@@ -237,6 +241,8 @@ const ValueRow = ({
   weight,
   reserved,
   removable,
+  blocked,
+  onBlockedChange,
   onIdChange,
   onLabelChange,
   onPatternsChange,
@@ -252,7 +258,7 @@ const ValueRow = ({
       borderBottom
       style={{
         display: 'grid',
-        gridTemplateColumns: '110px minmax(120px, 1fr) minmax(180px, 1.4fr) 92px auto',
+        gridTemplateColumns: '110px minmax(120px, 1fr) minmax(180px, 1.4fr) 92px auto auto',
         alignItems: 'center',
         gap: 12,
       }}
@@ -288,6 +294,12 @@ const ValueRow = ({
         step={1}
         value={weight}
         onChange={onWeightChange}
+      />
+      <Switch
+        size="sm"
+        ariaLabel={`Bloquear lançamentos com ${displayName} em ${title}`}
+        checked={blocked}
+        onChange={onBlockedChange}
       />
       {removable ? (
         <RowActions
@@ -558,6 +570,14 @@ export function ScoringGlobalPage(): ReactElement {
   const handlePatternsChange = useCallback(
     (setId: string, index: number, patterns: string[]): void => {
       updateRule(setId, index, (rule) => ({ ...rule, patterns }));
+    },
+    [updateRule],
+  );
+
+  /** The value-level gate: a blocked value rejects every release that matches it (T13.3). */
+  const handleRuleReject = useCallback(
+    (setId: string, index: number, blocked: boolean): void => {
+      updateRule(setId, index, (rule) => ({ ...rule, reject: blocked ? true : undefined }));
     },
     [updateRule],
   );
@@ -1056,6 +1076,8 @@ export function ScoringGlobalPage(): ReactElement {
                           set.values.length > 1 &&
                           !(set.id === SUBS_SET_ID && rule.id === 'unknown')
                         }
+                        blocked={rule.reject === true}
+                        onBlockedChange={(next) => handleRuleReject(set.id, index, next)}
                         onIdChange={(id) => handleIdChange(set.id, index, id)}
                         onLabelChange={(label) => handleLabelChange(set.id, index, label)}
                         onPatternsChange={(patterns) =>

@@ -56,7 +56,7 @@ export const buildPreview = (
   context: PreviewContext = {},
 ): ScoringPreviewDto => {
   const rescored = releases.map((release) => {
-    const parsed = parseRelease(release.title, candidate.values);
+    const parsed = parseRelease(release.title, candidate.values, release.category);
     const scored = scoreRelease(parsed, rawReleaseFromRow(release), candidate, {
       season: context.season,
       episode: context.episode,

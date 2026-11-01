@@ -562,6 +562,26 @@ describe('<ScoringGlobalPage /> values', () => {
     ]);
   });
 
+  it('blocks a value from the row switch and saves the flag inside the criteria list', async () => {
+    const { calls } = stubApi();
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByLabelText('Bloquear lançamentos com Inglês em Legendas'));
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
+    const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
+    const savedSets = seriesOf(body)['sets'] as AttributeSet[];
+    // Only the toggled value carries `reject`; the rest keeps scoring (T13.3).
+    expect(savedSets.find((set) => set.id === 'subs')?.values.map((rule) => rule.reject)).toEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
+    expect(await screen.findByText('Regras salvas.')).toBeTruthy();
+  });
+
   it('restores the defaults from the answer behind DELETE', async () => {
     const defaultsProfile: ScoringProfile = {
       ...profile,

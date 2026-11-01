@@ -257,7 +257,7 @@ export class ReleasesService {
     const rows: NewRelease[] = [];
     for (const raw of fetched) {
       // The same value sets the scorer reads, so a custom resolution added on the screen parses.
-      const parsed = parseRelease(raw.title, profile.values);
+      const parsed = parseRelease(raw.title, profile.values, raw.category);
       if (!keepForEpisode(parsed, options.episode)) continue;
       const scored = scoreWithContext(parsed, raw, profile, options);
       rows.push({

@@ -34,6 +34,13 @@ export interface AttributeRule {
   patterns: string[];
   /** Points this value adds (or removes). */
   weight: number;
+  /**
+   * When `true`, a release whose title picks this value is **rejected** outright
+   * (`rejectedReason = 'blocked_value:<setId>:<value>'`), whatever its score. It is the one gate a
+   * value carries, and it is data: the shipped global profile flags `subs/raw` with it so a release
+   * that ships no subtitle track is never grabbed (there is nothing to translate).
+   */
+  reject?: boolean;
 }
 
 export interface AttributeSet {
@@ -276,7 +283,8 @@ export function scoringWeightKeys(values: ScoringValueSets): string[] {
 
 /**
  * Today's detection **and** numbers exactly (T11.1/T12.1 requirement: no score or parse changes on
- * upgrade). Order is behaviour: first match wins, and the sets are in reason order.
+ * upgrade — retired by T13.3, which re-priced the subtitle values and the seeder tiers on purpose).
+ * Order is behaviour: first match wins, and the sets are in reason order.
  */
 const DEFAULT_SUBS_VALUES: AttributeRule[] = [
   {
@@ -292,13 +300,15 @@ const DEFAULT_SUBS_VALUES: AttributeRule[] = [
       '/\\berai-raws\\b/i',
       '/\\b(?:multi[- ]?subs?|multisubs?|multi)\\b(?!\\s*[- ]?\\s*[aá]udio)/i',
     ],
-    weight: 15,
+    weight: 26,
   },
   {
     id: 'raw',
     label: 'Raw',
     patterns: ['/\\[raw\\]|\\braw\\b/i'],
     weight: 0,
+    // No subtitle track at all: nothing to translate, so the release is rejected (T13.3).
+    reject: true,
   },
   {
     id: 'eng',
@@ -307,7 +317,7 @@ const DEFAULT_SUBS_VALUES: AttributeRule[] = [
       '/\\beng(?:lish)?\\s*(?:sub(?:s|bed|title[sd]?)?)\\b|\\bsubbed\\b/i',
       '/\\b(?:cr|crunchyroll)\\b/i',
     ],
-    weight: -10,
+    weight: 6,
   },
   {
     id: 'unknown',
@@ -395,9 +405,9 @@ export const DEFAULT_VALUE_SETS: ScoringValueSets = createScoringValueSets(
     { id: 'source', label: 'Fonte', keyPrefix: 'source', values: DEFAULT_SOURCE_VALUES },
   ],
   [
-    { minSeeders: 50, weight: 9 },
-    { minSeeders: 10, weight: 6 },
-    { minSeeders: 1, weight: 2 },
+    { minSeeders: 50, weight: 22 },
+    { minSeeders: 10, weight: 12 },
+    { minSeeders: 1, weight: 4 },
   ],
 );
 

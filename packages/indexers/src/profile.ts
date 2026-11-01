@@ -10,9 +10,13 @@
  * - `aliases` are **title patterns** (literal, glob or `/regex/`) matched against the normalised
  *   release title by `scoreRelease`; an empty list means "no title gate".
  *
- * Defaults are intentionally conservative: nothing is required, no group is favoured, and only
- * obvious junk (cam rips, screeners, watermarked encodes) is rejected. `preferPtbr` is on because
- * PT-BR releases land in Nyaa's non-English category (F2).
+ * Defaults carry the settled collection policy (T13.3), in this order: **subtitles first**
+ * (`ptbr` 30 above `multi` 26 above `eng` 6, `unknown` 0 — a multi-sub track is translatable to
+ * PT-BR, so it sits on the top tier), **seeders second** (22 / 12 / 4, more than any other single
+ * signal), and `subs/raw` flagged `reject` because a release with no subtitle track cannot be
+ * translated at all. Nothing is required by title and no group is favoured; only obvious junk (cam
+ * rips, screeners, watermarked encodes) is rejected by term. `preferPtbr` stays on because PT-BR
+ * releases land in Nyaa's non-English category (F2).
  *
  * T11.1 moved the value lists themselves into `values.ts` (`profile.values`): the four ordered
  * attribute sets plus the seeder tiers are data, and `weights` is one number per key derived from
@@ -398,11 +402,25 @@ function validateAttributeValues(
     const rawLabel = record['label'];
     const label =
       typeof rawLabel === 'string' && rawLabel.trim() !== '' ? rawLabel.trim() : undefined;
-    rules.push(
-      label === undefined
-        ? { id: rawId, patterns, weight }
-        : { id: rawId, label, patterns, weight },
-    );
+
+    // `reject` is the value-level gate: absent (or false) means "scores, never blocks".
+    let reject: boolean | undefined;
+    const rawReject = record['reject'];
+    if (rawReject !== undefined) {
+      if (typeof rawReject !== 'boolean') {
+        errors.push(`${path}:${rawId}:expected_boolean`);
+      } else if (rawReject) {
+        reject = true;
+      }
+    }
+
+    rules.push({
+      id: rawId,
+      ...(label === undefined ? {} : { label }),
+      patterns,
+      weight,
+      ...(reject === undefined ? {} : { reject }),
+    });
   }
 
   // The subtitle criterion keeps its `unknown` fallback so `preferPtbr` always has a class.

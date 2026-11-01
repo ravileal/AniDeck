@@ -305,16 +305,46 @@ function computeConfidence(parsed: Omit<ParsedRelease, 'confidence'>): number {
   return Math.round(Math.min(1, confidence) * 100) / 100;
 }
 
+/** The id of the subtitle set's fallback value (the last, patternless one): `unknown` by default. */
+const subsFallbackId = (values: ScoringValueSets): string => {
+  const set = attributeSetById(values, 'subs');
+  const last = set?.values[set.values.length - 1];
+  return last !== undefined && last.patterns.length === 0 ? last.id : 'unknown';
+};
+
+/**
+ * The subtitle class a **feed category** states, when the title says nothing better.
+ *
+ * Nyaa's `1_4` (and its `Anime - Raw` label) exists for releases that ship no subtitle track at all,
+ * so the category is the release's own statement about subtitles — not an inference from the title.
+ * Only the fallback class is upgraded: a title that says `PT-BR` or `Multi-Subs` keeps saying it.
+ */
+const categorySubs = (
+  category: string | null | undefined,
+  values: ScoringValueSets,
+): string | null => {
+  if (category === null || category === undefined) return null;
+  if (!/\braw\b/i.test(category)) return null;
+  const raw = attributeSetById(values, 'subs')?.values.find((rule) => rule.id === 'raw');
+  return raw?.id ?? null;
+};
+
 /** Parse one release title. Pure, deterministic, no clock/random reads. */
 export function parseRelease(
   title: string,
   values: ScoringValueSets = DEFAULT_VALUE_SETS,
+  category: string | null = null,
 ): ParsedRelease {
   const text = title.replace(/_/g, ' ').replace(/×/g, 'x');
   const { episodes, version: attachedVersion } = detectEpisodes(title);
   const season = detectSeason(text);
   const attributes = detectAttributes(values, text);
-  const subs = attributes['subs'] ?? detectSubs(text, values);
+  const detectedSubs = attributes['subs'] ?? detectSubs(text, values);
+  // A raw feed says "no subtitles" where the title says nothing: let the gate see it (T13.5).
+  const fromCategory = categorySubs(category, values);
+  const subs =
+    fromCategory !== null && detectedSubs === subsFallbackId(values) ? fromCategory : detectedSubs;
+  if (subs !== detectedSubs) attributes['subs'] = subs;
   const saysPtbr = subs === attributeSetById(values, 'subs')?.values[0]?.id;
   const batchMarker = /\b(?:batch|complete|全集|全\d+集)\b/i.test(text);
   const seasonMarker = /\bseason\s*\d+\b|\bS\d{1,2}\b/i.test(text);

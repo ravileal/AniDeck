@@ -29,6 +29,12 @@ export interface AttributeRule {
   patterns: string[];
   /** Points this value adds (or removes). */
   weight: number;
+  /**
+   * When `true`, a release whose title picks this value is rejected whatever its score: the shipped
+   * profile flags `subs/raw` with it, because a release with no subtitle track has nothing to
+   * translate (T13.3).
+   */
+  reject?: boolean;
 }
 
 /** One seeder threshold and the points a release reaching it earns. */
@@ -439,6 +445,7 @@ const cleanRules = (rules: readonly AttributeRule[]): AttributeRule[] =>
       ...(label !== undefined && label !== '' ? { label } : {}),
       patterns: cleanList(rule.patterns),
       weight: rule.weight,
+      ...(rule.reject === true ? { reject: true } : {}),
     };
   });
 

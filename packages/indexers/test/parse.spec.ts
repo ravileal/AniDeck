@@ -437,3 +437,29 @@ describe('parseRelease — determinism', () => {
     });
   });
 });
+
+describe('parseRelease — the feed category names a raw upload (T13.5)', () => {
+  it('upgrades the subtitle fallback to raw when the category says Raw', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p][x264]',
+      DEFAULT_VALUE_SETS,
+      'Anime - Raw',
+    );
+
+    expect(parsed.subs).toBe('raw');
+    expect(parsed.attributes?.['subs']).toBe('raw');
+  });
+
+  it('keeps whatever the title already says', () => {
+    expect(
+      parseRelease('[Group] Show - 01 [1080p][Multi-Subs]', DEFAULT_VALUE_SETS, 'Anime - Raw').subs,
+    ).toBe('multi');
+    expect(
+      parseRelease(
+        '[Group] Show - 01 [1080p][x264]',
+        DEFAULT_VALUE_SETS,
+        'Anime - English-translated',
+      ).subs,
+    ).toBe('unknown');
+  });
+});

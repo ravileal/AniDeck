@@ -5,11 +5,11 @@
  *
  * | Signal                                    | Weight |
  * |-------------------------------------------|--------|
- * | subs `ptbr` / `multi` / `unknown` / `eng` | +30 / +15 / 0 / -10 |
+ * | subs `ptbr` / `multi` / `eng` / `unknown` | +30 / +26 / +6 / 0 |
  * | resolution 2160p / 1080p / 720p / 480p    | +12 / +10 / +5 / -5 |
  * | codec av1 / h265 / h264                   | +6 / +6 / +3 |
  * | source BD / WEB / TV / DVD                | +8 / +5 / +2 / 0 |
- * | seeders `>= 50` / `>= 10` / `>= 1`        | +9 / +6 / +2 |
+ * | seeders `>= 50` / `>= 10` / `>= 1`        | +22 / +12 / +4 |
  * | trusted release (`raw.trusted`)           | +5 |
  * | category English-translated + subs `eng`  | +2 |
  * | category Non-English + subs `ptbr`        | +3 |
@@ -18,9 +18,16 @@
  * | size inside the profile ceiling           | +5 |
  * | size above the profile ceiling            | -20 |
  *
- * The `subs` row is the only place the language preference costs points: `ptbr` +30, `multi` +15,
- * `unknown` 0, `eng` -10. That ranking is the whole of `preferPtbr` — it never gates the verdict
+ * The `subs` row is the only place the language preference costs points: `ptbr` +30, `multi` +26,
+ * `eng` +6, `unknown` 0. That ranking is the whole of `preferPtbr` — it never gates the verdict
  * (T13.2), so an English-only release is `accepted` and grabbable, just sorted below a PT-BR one.
+ *
+ * The one gate over subtitles is a **value flagged `reject`** (T13.3): the shipped global profile
+ * marks `subs/raw` that way, so a release that says it ships no subtitle track is `rejected` with
+ * `rejectedReason='blocked_value:subs:raw'` — nothing downstream could translate it. Every other
+ * subtitle class (`ptbr`, `multi`, `eng`, the `unknown` fallback) stays merely scored, so an
+ * English-only release is still grabbed and translated afterwards. The gate reads the matched value,
+ * never the total, so seeders and resolution cannot out-vote it; it changes no weight.
  *
  * With a `ReleaseContext` the scorer also honours the season/episode the user asked for (T9.6):
  *
@@ -167,6 +174,27 @@ function findMatch(title: string, terms: readonly string[]): string | null {
   return null;
 }
 
+/**
+ * The first criterion whose **matched value** is flagged `reject` (`subs:raw`), or `null`.
+ *
+ * This is the one gate a value carries: it is read from the matched value, never from the score, so
+ * no seeder or resolution bonus can out-vote it. A release with no subtitle track is rejected
+ * because there is nothing to translate afterwards (T13.3); every other value still only scores.
+ */
+function blockedAttribute(
+  values: ScoringValueSets,
+  attributes: Readonly<Record<string, string | null>>,
+  subsValue: string,
+): string | null {
+  for (const set of values.sets) {
+    const value = set.id === 'subs' ? subsValue : (attributes[set.id] ?? null);
+    if (value === null || value === undefined) continue;
+    const rule = set.values.find((candidate) => candidate.id === value);
+    if (rule?.reject === true) return `${set.id}:${value}`;
+  }
+  return null;
+}
+
 function findMissing(title: string, terms: readonly string[]): string | null {
   for (const term of terms) {
     const trimmed = term.trim();
@@ -207,6 +235,9 @@ export function scoreRelease(
   const subsValue = attributes['subs'] ?? parsed.subs;
   score += valuePoints(weights, subsSet, subsValue);
   reasons.push(`subs:${subsValue}`);
+
+  // A value flagged `reject` blocks the release whatever its score (data-driven, T13.3).
+  const blockedValue = blockedAttribute(values, attributes, subsValue);
 
   // Context signals sit right after `subs:` so the reason list keeps one stable order.
   let episodeMismatch = false;
@@ -321,6 +352,15 @@ export function scoreRelease(
       verdict: 'rejected',
       rejectedReason: `missing_required:${missingRequired}`,
       reasons: [`missing_required:${missingRequired}`, ...reasons],
+    };
+  }
+
+  if (blockedValue !== null) {
+    return {
+      score,
+      verdict: 'rejected',
+      rejectedReason: `blocked_value:${blockedValue}`,
+      reasons: [`blocked_value:${blockedValue}`, ...reasons],
     };
   }
 

@@ -388,7 +388,8 @@ describe('PATCH /api/v1/series/:id/scoring', () => {
 
     expect(body).toHaveLength(1);
     expect(body[0]?.id).toBe(seeded.id);
-    expect(body[0]?.score).toBe(seeded.score + 40);
+    // The patch raises `subsEng` from the shipped 6 to 30: a +24 delta on the stored row.
+    expect(body[0]?.score).toBe(seeded.score + 24);
   });
 });
 
@@ -428,7 +429,7 @@ describe('POST /api/v1/series/:id/scoring/preview', () => {
     expect(storedSecond?.score).toBe(second.score);
     const scoring = (await getScoring(harness).expect(200)).body as ScoringDto;
     expect(scoring.stored).toBe(false);
-    expect(scoring.profile.weights.subsEng).toBe(-10);
+    expect(scoring.profile.weights.subsEng).toBe(6);
   });
 
   it('rejects an invalid candidate with 400 and changes nothing', async () => {

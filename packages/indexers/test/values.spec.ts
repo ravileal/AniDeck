@@ -117,7 +117,7 @@ describe('DEFAULT_VALUE_SETS', () => {
     ]);
   });
 
-  it('keeps today values, patterns and weights in order', () => {
+  it('keeps the shipped policy values, patterns and weights in order', () => {
     expect(DEFAULT_VALUE_SETS.sets.map((set) => set.values.map((rule) => rule.id))).toEqual([
       ['ptbr', 'multi', 'raw', 'eng', 'unknown'],
       ['2160p', '1080p', '720p', '480p'],
@@ -125,15 +125,23 @@ describe('DEFAULT_VALUE_SETS', () => {
       ['BD', 'WEB', 'DVD', 'TV'],
     ]);
     expect(DEFAULT_VALUE_SETS.sets.map((set) => set.values.map((rule) => rule.weight))).toEqual([
-      [30, 15, 0, -10, 0],
+      [30, 26, 0, 6, 0],
       [12, 10, 5, -5],
       [6, 6, 3],
       [8, 5, 0, 2],
     ]);
+    // `raw` is the only blocked value: no subtitle track, nothing to translate (T13.3).
+    expect(defaultSet('subs').values.map((rule) => rule.reject ?? false)).toEqual([
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
     expect(DEFAULT_VALUE_SETS.seederTiers).toEqual([
-      { minSeeders: 50, weight: 9 },
-      { minSeeders: 10, weight: 6 },
-      { minSeeders: 1, weight: 2 },
+      { minSeeders: 50, weight: 22 },
+      { minSeeders: 10, weight: 12 },
+      { minSeeders: 1, weight: 4 },
     ]);
   });
 
@@ -206,9 +214,9 @@ describe('compileValuePattern', () => {
 describe('scoringWeightKeys(DEFAULT_VALUE_SETS)', () => {
   const expected: readonly (readonly [string, number])[] = [
     ['subsPtbr', 30],
-    ['subsMulti', 15],
+    ['subsMulti', 26],
     ['subsRaw', 0],
-    ['subsEng', -10],
+    ['subsEng', 6],
     ['subsUnknown', 0],
     ['res2160p', 12],
     ['res1080p', 10],
@@ -221,9 +229,9 @@ describe('scoringWeightKeys(DEFAULT_VALUE_SETS)', () => {
     ['sourceWeb', 5],
     ['sourceDvd', 0],
     ['sourceTv', 2],
-    ['seeders50', 9],
-    ['seeders10', 6],
-    ['seeders1', 2],
+    ['seeders50', 22],
+    ['seeders10', 12],
+    ['seeders1', 4],
     ['trusted', 5],
     ['categoryEnglish', 2],
     ['categoryNonEnglish', 3],
