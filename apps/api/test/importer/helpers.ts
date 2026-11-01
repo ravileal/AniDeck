@@ -171,6 +171,19 @@ export const seedImport = async (
 export const expectedTargetPath = (library: string, series: Series): string =>
   path.join(library, series.titleRomaji, `${series.titleRomaji} - S01E01 - ${EPISODE_TITLE}.mkv`);
 
+/** Expected flat library path for any episode; a seeded episode title wins over the fallback. */
+export const expectedEpisodePath = (
+  library: string,
+  series: Series,
+  episodeNumber: number,
+  title = `Episode ${episodeNumber}`,
+): string =>
+  path.join(
+    library,
+    series.titleRomaji,
+    `${series.titleRomaji} - S01E${String(episodeNumber).padStart(2, '0')} - ${title}.mkv`,
+  );
+
 /** Writes the torrent directory with one episode file and returns both paths. */
 export const writeDownload = async (
   downloads: string,
@@ -182,4 +195,26 @@ export const writeDownload = async (
   const file = path.join(directory, `${RELEASE_TITLE}.mkv`);
   await writeFile(file, content);
   return { directory, file };
+};
+
+/**
+ * Writes a multi-episode pack: one numbered file per episode, named the way an indexer names a
+ * season pack. The numbers are written in the order given, so a caller can author the files out of
+ * episode order and still expect events in episode order.
+ */
+export const writeEpisodePack = async (
+  downloads: string,
+  dirName: string,
+  episodeNumbers: readonly number[],
+): Promise<{ directory: string; files: Record<number, string> }> => {
+  const directory = path.join(downloads, 'anime', dirName);
+  await mkdir(directory, { recursive: true });
+  const files: Record<number, string> = {};
+  for (const episodeNumber of episodeNumbers) {
+    const label = String(episodeNumber).padStart(2, '0');
+    const file = path.join(directory, `${SERIES_TITLE} - ${label} [1080p].mkv`);
+    await writeFile(file, `payload for episode ${label}`);
+    files[episodeNumber] = file;
+  }
+  return { directory, files };
 };
