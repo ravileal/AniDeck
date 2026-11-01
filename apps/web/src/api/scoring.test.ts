@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ScoringRequestError,
+  attributeWeightKey,
   categoriesOf,
   cleanProfile,
   fetchGlobalScoring,
@@ -13,17 +14,36 @@ import {
   saveGlobalScoring,
   saveScoring,
   scoringErrorLabel,
+  seederWeightKey,
   seriesProfilePatch,
   valueSetsOf,
 } from './scoring';
-import type { ScoringDTO, ScoringProfile } from './scoring';
+import type { AttributeSet, LegacyValueSets, ScoringDTO, ScoringProfile } from './scoring';
 
 /**
- * Scoring web data access (T9.11, T11.3, T11.4): both route families, the "only changed keys"
- * PATCH body (values set whole on the global screen, weights key by key, never values/categories
- * for a series), the DELETE that drops a series override, and the fact that a 400 keeps every
+ * Scoring web data access (T9.11, T11.3, T11.4, T12.3): both route families, the "only changed
+ * keys" PATCH body (the criteria list sent whole, weights key by key, never values/categories for
+ * a series), the legacy-payload normaliser the screen renders through, the weight key the api
+ * derives per value, the DELETE that drops a series override, and the fact that a 400 keeps every
  * validation string (translated to PT-BR) instead of collapsing to one message.
  */
+
+const legacyValues: LegacyValueSets = {
+  subtitles: [
+    { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
+    { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+  ],
+  resolutions: [
+    { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
+    { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
+  ],
+  codecs: [
+    { id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 },
+    { id: 'h264', label: 'H.264', patterns: ['/\\bh264\\b/i'], weight: 3 },
+  ],
+  sources: [{ id: 'WEB', label: 'WEB', patterns: ['/\\bweb\\b/i'], weight: 5 }],
+  seederTiers: [{ minSeeders: 10, weight: 6 }],
+};
 
 const profile: ScoringProfile = {
   required: [],
@@ -32,22 +52,7 @@ const profile: ScoringProfile = {
   aliases: [],
   preferPtbr: true,
   preferredGroups: [],
-  values: {
-    subtitles: [
-      { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
-      { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
-    ],
-    resolutions: [
-      { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
-      { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
-    ],
-    codecs: [
-      { id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 },
-      { id: 'h264', label: 'H.264', patterns: ['/\\bh264\\b/i'], weight: 3 },
-    ],
-    sources: [{ id: 'WEB', label: 'WEB', patterns: ['/\\bweb\\b/i'], weight: 5 }],
-    seederTiers: [{ minSeeders: 10, weight: 6 }],
-  },
+  values: legacyValues,
   categories: ['1_3', '1_2'],
   weights: {
     subsPtbr: 30,
@@ -82,6 +87,35 @@ const profile: ScoringProfile = {
     seasonMatch: 3,
     seasonMismatch: -10,
   },
+};
+
+/** The same criteria in the post-T12.1 shape the api answers today. */
+const sets: AttributeSet[] = [
+  {
+    id: 'subs',
+    label: 'Legendas',
+    keyPrefix: 'subs',
+    values: legacyValues.subtitles ?? [],
+  },
+  {
+    id: 'resolution',
+    label: 'Resolução',
+    keyPrefix: 'res',
+    values: legacyValues.resolutions ?? [],
+  },
+  { id: 'codec', label: 'Codec', keyPrefix: 'codec', values: legacyValues.codecs ?? [] },
+  { id: 'source', label: 'Fonte', keyPrefix: 'source', values: legacyValues.sources ?? [] },
+];
+
+const setsProfile: ScoringProfile = {
+  ...profile,
+  values: { sets, seederTiers: legacyValues.seederTiers ?? [] },
+};
+
+const setOf = (id: string): AttributeSet => {
+  const set = valueSetsOf(profile).sets.find((entry) => entry.id === id);
+  if (set === undefined) throw new Error(`missing set ${id}`);
+  return set;
 };
 
 const dto: ScoringDTO = {
@@ -163,7 +197,7 @@ describe('scoring api', () => {
     const typed = error as ScoringRequestError;
     expect(typed.status).toBe(400);
     expect(typed.errors).toEqual(['weights:trusted:out_of_range', 'weights:unknown_key:nope']);
-    expect(typed.errors.map(scoringErrorLabel)).toEqual([
+    expect(typed.errors.map((entry) => scoringErrorLabel(entry))).toEqual([
       'O peso trusted precisa ficar entre -100 e 100.',
       'Peso desconhecido: nope.',
     ]);
@@ -182,7 +216,7 @@ describe('global scoring api', () => {
 
   it('PATCHes the global profile with the patch alone', async () => {
     const fetchMock = stubFetch(200, dto);
-    const patch = { values: { resolutions: [{ id: '1440p', patterns: [], weight: 40 }] } };
+    const patch = { values: { sets: [{ id: 'audio', label: 'Áudio', values: [] }] } };
 
     await saveGlobalScoring(patch);
 
@@ -218,6 +252,52 @@ describe('global scoring api', () => {
   });
 });
 
+describe('valueSetsOf', () => {
+  it('normalises the legacy four arrays into the ordered sets', () => {
+    expect(valueSetsOf(profile)).toEqual({
+      sets,
+      seederTiers: [{ minSeeders: 10, weight: 6 }],
+    });
+  });
+
+  it('passes a sets payload through unchanged', () => {
+    const normalised = valueSetsOf(setsProfile);
+
+    expect(normalised.sets).toBe(sets);
+    expect(normalised.seederTiers).toEqual([{ minSeeders: 10, weight: 6 }]);
+  });
+
+  it('reads a missing values payload as no criteria', () => {
+    const legacy: ScoringProfile = { ...profile, values: undefined, categories: undefined };
+
+    expect(valueSetsOf(legacy)).toEqual({ sets: [], seederTiers: [] });
+    expect(categoriesOf(legacy)).toEqual([]);
+  });
+});
+
+describe('attributeWeightKey', () => {
+  it('matches the key the api derives for every historical criterion', () => {
+    expect(attributeWeightKey(setOf('subs'), 'ptbr')).toBe('subsPtbr');
+    expect(attributeWeightKey(setOf('resolution'), '1080p')).toBe('res1080p');
+    expect(attributeWeightKey(setOf('codec'), 'h265')).toBe('codecH265');
+    expect(attributeWeightKey(setOf('source'), 'BD')).toBe('sourceBd');
+  });
+
+  it('derives the prefix of a criterion added at runtime', () => {
+    const audio: AttributeSet = { id: 'audio', label: 'Áudio', values: [] };
+
+    expect(attributeWeightKey(audio, 'jpn')).toBe('audioJpn');
+    expect(attributeWeightKey({ ...audio, keyPrefix: 'aud' }, 'jpn')).toBe('audJpn');
+    // Same derivation as the api: only the first character is upper-cased, so a hyphenated id
+    // keeps its hyphen (`audioJpn-dub`) instead of being camel-cased into a key nobody reads.
+    expect(attributeWeightKey(audio, 'jpn-dub')).toBe('audioJpn-dub');
+  });
+
+  it('keeps the seeder key derivation', () => {
+    expect(seederWeightKey(50)).toBe('seeders50');
+  });
+});
+
 describe('profilePatch', () => {
   it('carries only the weight the user changed', () => {
     const changed = { ...profile, weights: { ...profile.weights, trusted: 9 } };
@@ -231,41 +311,61 @@ describe('profilePatch', () => {
     expect(profilePatch(profile, changed)).toEqual({ preferredGroups: ['SubsPlease'] });
   });
 
-  it('sends one changed value set whole and nothing else', () => {
+  it('sends the whole criteria list when one criterion changed', () => {
+    const before = valueSetsOf(profile);
+    const after = before.sets.map((set) =>
+      set.id === 'resolution'
+        ? {
+            ...set,
+            values: [...set.values, { id: '1440p', label: '1440p', patterns: [], weight: 40 }],
+          }
+        : set,
+    );
     const changed = cleanProfile({
       ...profile,
-      values: {
-        ...valueSetsOf(profile),
-        resolutions: [
-          ...valueSetsOf(profile).resolutions,
-          { id: '1440p', label: '1440p', patterns: [], weight: 40 },
-        ],
-      },
+      values: { sets: after, seederTiers: before.seederTiers },
     });
 
-    expect(profilePatch(profile, changed)).toEqual({
-      values: {
-        resolutions: [
-          { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
-          { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
-          { id: '1440p', label: '1440p', patterns: [], weight: 40 },
-        ],
-      },
-    });
+    expect(profilePatch(profile, changed)).toEqual({ values: { sets: after } });
   });
 
   it('sends the shortened list when a value is removed', () => {
+    const before = valueSetsOf(profile);
+    const after = before.sets.map((set) =>
+      set.id === 'codec'
+        ? { ...set, values: set.values.filter((rule) => rule.id !== 'h264') }
+        : set,
+    );
     const changed = cleanProfile({
       ...profile,
-      values: {
-        ...valueSetsOf(profile),
-        codecs: valueSetsOf(profile).codecs.filter((rule) => rule.id !== 'h264'),
-      },
+      values: { sets: after, seederTiers: before.seederTiers },
     });
 
-    expect(profilePatch(profile, changed)).toEqual({
-      values: { codecs: [{ id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 }] },
+    expect(profilePatch(profile, changed)).toEqual({ values: { sets: after } });
+    expect(after.find((set) => set.id === 'codec')?.values).toEqual([
+      { id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 },
+    ]);
+  });
+
+  it('sends the whole list when a criterion is added or removed', () => {
+    const before = valueSetsOf(profile);
+    const added = [
+      ...before.sets,
+      { id: 'audio', label: 'Áudio', values: [{ id: 'jpn', patterns: [], weight: 6 }] },
+    ];
+    const withAudio = cleanProfile({
+      ...profile,
+      values: { sets: added, seederTiers: before.seederTiers },
     });
+
+    expect(profilePatch(profile, withAudio)).toEqual({ values: { sets: added } });
+
+    const withoutSubs = before.sets.filter((set) => set.id !== 'subs');
+    const removed = cleanProfile({
+      ...profile,
+      values: { sets: withoutSubs, seederTiers: before.seederTiers },
+    });
+    expect(profilePatch(profile, removed)).toEqual({ values: { sets: withoutSubs } });
   });
 
   it('carries categories only when they changed', () => {
@@ -276,29 +376,13 @@ describe('profilePatch', () => {
 
   it('is empty when nothing changed', () => {
     expect(profilePatch(profile, cleanProfile(profile))).toEqual({});
+    expect(profilePatch(setsProfile, cleanProfile(setsProfile))).toEqual({});
   });
 
   it('carries preferPtbr and maxSizeGb when they change', () => {
     const changed = { ...profile, preferPtbr: false, maxSizeGb: 8 };
 
     expect(profilePatch(profile, changed)).toEqual({ preferPtbr: false, maxSizeGb: 8 });
-  });
-
-  it('reads missing value sets and categories as empty', () => {
-    const legacy: ScoringProfile = {
-      ...profile,
-      values: undefined,
-      categories: undefined,
-    };
-
-    expect(valueSetsOf(legacy)).toEqual({
-      subtitles: [],
-      resolutions: [],
-      codecs: [],
-      sources: [],
-      seederTiers: [],
-    });
-    expect(categoriesOf(legacy)).toEqual([]);
   });
 });
 
@@ -316,22 +400,26 @@ describe('seriesProfilePatch', () => {
   });
 
   it('never sends values or categories, even when they differ', () => {
-    const sets = valueSetsOf(profile);
+    const before = valueSetsOf(profile);
     const changed = cleanProfile({
       ...profile,
       values: {
-        ...sets,
-        resolutions: [
-          ...sets.resolutions,
-          { id: '1440p', label: '1440p', patterns: ['/\\b1440p\\b/i'], weight: 40 },
+        sets: [
+          ...before.sets,
+          {
+            id: 'audio',
+            label: 'Áudio',
+            values: [{ id: 'jpn', label: 'Japonês', patterns: ['/\\bjpn\\b/i'], weight: 6 }],
+          },
         ],
+        seederTiers: before.seederTiers,
       },
       categories: ['1_3'],
-      weights: { ...profile.weights, res1440p: 40 },
+      weights: { ...profile.weights, audioJpn: 6 },
     });
 
     const patch = seriesProfilePatch(profile, changed);
-    expect(patch).toEqual({ weights: { res1440p: 40 } });
+    expect(patch).toEqual({ weights: { audioJpn: 6 } });
     expect(patch).not.toHaveProperty('values');
     expect(patch).not.toHaveProperty('categories');
   });
@@ -370,7 +458,7 @@ describe('resetSeriesScoring', () => {
     expect(error).toBeInstanceOf(ScoringRequestError);
     const typed = error as ScoringRequestError;
     expect(typed.status).toBe(400);
-    expect(typed.errors.map(scoringErrorLabel)).toEqual([
+    expect(typed.errors.map((entry) => scoringErrorLabel(entry))).toEqual([
       'O peso trusted precisa ficar entre -100 e 100.',
     ]);
   });
@@ -387,7 +475,7 @@ describe('scoringErrorLabel', () => {
     expect(scoringErrorLabel('something:new')).toBe('something:new');
   });
 
-  it('translates the value-set codes with the PT-BR set names', () => {
+  it('translates the legacy value-set codes with the PT-BR set names', () => {
     expect(scoringErrorLabel('values:subtitles:duplicate_id:ptbr')).toBe(
       'Já existe um valor `ptbr` em Legendas.',
     );
@@ -400,6 +488,42 @@ describe('scoringErrorLabel', () => {
     expect(scoringErrorLabel('values:expected_object')).toContain('objeto');
     expect(scoringErrorLabel('values:seederTiers:duplicate_min:50')).toContain('50 seeders');
     expect(scoringErrorLabel('values:seederTiers:20:expected_integer')).toContain('inteiro');
+  });
+
+  it('translates the criterion codes, naming the criterion on screen', () => {
+    const labels = { audio: 'Áudio' };
+
+    expect(scoringErrorLabel('values:sets:expected_array')).toContain('lista');
+    expect(scoringErrorLabel('values:sets:empty')).toContain('pelo menos um critério');
+    expect(scoringErrorLabel('values:sets:too_many')).toContain('12 critérios');
+    expect(scoringErrorLabel('values:sets:invalid_set')).toContain('inválido');
+    expect(scoringErrorLabel('values:sets:audio:duplicate_id', labels)).toContain(
+      'Já existe um critério `audio`',
+    );
+    expect(scoringErrorLabel('values:sets:audio:expected_label', labels)).toBe(
+      'O critério Áudio precisa de um rótulo.',
+    );
+    expect(scoringErrorLabel('values:sets:audio:empty', labels)).toContain(
+      'O critério Áudio precisa de pelo menos um valor',
+    );
+    expect(scoringErrorLabel('values:sets:audio:duplicate_value:jpn', labels)).toBe(
+      'O critério Áudio já tem o valor jpn.',
+    );
+    expect(scoringErrorLabel('values:sets:audio:jpn:expected_integer', labels)).toContain(
+      'inteiro',
+    );
+    expect(scoringErrorLabel('values:sets:audio:jpn:out_of_range', labels)).toContain(
+      'entre -100 e 100',
+    );
+    expect(scoringErrorLabel('values:sets:audio:jpn:invalid_pattern:/[/', labels)).toContain(
+      'inválido',
+    );
+    expect(scoringErrorLabel('values:sets:subs:missing_fallback')).toContain('`unknown`');
+    expect(scoringErrorLabel('values:sets:subs:fallback_must_be_last')).toContain('reserva');
+    // An unknown tail is shown verbatim instead of being swallowed.
+    expect(scoringErrorLabel('values:sets:audio:jpn:new_code', labels)).toBe(
+      'values:sets:audio:jpn:new_code',
+    );
   });
 
   it('translates the category codes', () => {

@@ -2,12 +2,17 @@ import { API_BASE, withQuery } from './client';
 import type { RequestOptions } from './client';
 
 /**
- * Scoring rules data access (tasks T9.11, T11.3, T11.4).
+ * Scoring rules data access (tasks T9.11, T11.3, T11.4, T12.3).
  *
  * Two scopes share one contract: the one global profile every series inherits
  * (`/api/v1/scoring`) and the per-series override (`/api/v1/series/:id/scoring`). A series only
  * names the keys it changes: `values` and `categories` live in the global profile, so a series
  * patch is always a diff of lists, the size/language rules and the weights.
+ *
+ * T12.3: a criterion (`AttributeSet`) is data too. `values.sets` is the ordered list the api
+ * validates and answers, so the screen adds and removes a whole criterion instead of only editing
+ * the four historical ones. The pre-T12.1 `{subtitles, resolutions, codecs, sources}` payload is
+ * still accepted by {@link valueSetsOf} so a stale cached answer keeps rendering.
  *
  * The shared `client.ts` normalises every failure into an `ApiError` but keeps only a message; the
  * rules screens must show *every* validation error the API returned, so this module keeps the
@@ -32,16 +37,38 @@ export interface SeederTierRule {
   weight: number;
 }
 
-/** The five ordered value sets the scorer reads. */
+/** One criterion: an ordered list of values plus the prefix its weight keys share (T12.3). */
+export interface AttributeSet {
+  /** Stable set id, used in `ParsedRelease.attributes` and in the reasons (`audio:jpn`). */
+  id: string;
+  /** PT-BR section title on the rules screens (`Legendas`, `Resolução`, …). */
+  label: string;
+  /** Prefix of every weight key of this set; defaults to `id`. */
+  keyPrefix?: string;
+  /** Ordered values; the first match wins and a value with no patterns is the fallback. */
+  values: AttributeRule[];
+}
+
+/** The ordered criteria and the seeder tiers the scorer reads (T12.1). */
 export interface ScoringValueSets {
-  subtitles: AttributeRule[];
-  resolutions: AttributeRule[];
-  codecs: AttributeRule[];
-  sources: AttributeRule[];
+  sets: AttributeSet[];
   seederTiers: SeederTierRule[];
 }
 
-export type ValueSetName = 'subtitles' | 'resolutions' | 'codecs' | 'sources';
+/**
+ * The pre-T12.1 shape: four named arrays. The api still mirrors them next to `sets`, and a stale
+ * cached payload carries only these, so the screen normalises both through {@link valueSetsOf}.
+ */
+export interface LegacyValueSets {
+  subtitles?: AttributeRule[];
+  resolutions?: AttributeRule[];
+  codecs?: AttributeRule[];
+  sources?: AttributeRule[];
+  seederTiers?: SeederTierRule[];
+}
+
+/** What a stored profile may carry: the `sets` list and/or the four historical arrays. */
+export type StoredValueSets = Partial<ScoringValueSets> & LegacyValueSets;
 
 /**
  * Every point value the scorer can add or remove. The keys are data (one per value of the active
@@ -62,7 +89,7 @@ export interface ScoringProfile {
    * Required on every API answer (T11.2). Optional in this type for the fixtures and the old
    * per-series screen that predate the value sets; the global screen always normalises it.
    */
-  values?: ScoringValueSets;
+  values?: StoredValueSets;
   /** Nyaa category ids the search may request; required on every API answer. */
   categories?: string[];
   weights: ScoringWeights;
@@ -78,27 +105,16 @@ export interface ScoringAttributeValue {
   label: string;
   count: number;
   weight: number;
-  /** The weight key this row edits (`subsPtbr`, `res1440p`, …), `null` for fixed signals. */
+  /** The weight key this row edits (`subsPtbr`, `res1440p`, `audioJpn`, …), `null` for fixed signals. */
   key: string | null;
 }
 
-export type ScoringAttributeKey =
-  | 'subs'
-  | 'resolution'
-  | 'codec'
-  | 'source'
-  | 'seeders'
-  | 'trusted'
-  | 'category'
-  | 'size'
-  | 'group';
-
 export interface ScoringAttributeGroup {
   /**
-   * Attribute signal. T11.2 answers a string because the value sets are data; the default signal
-   * union covers every group the API builds today, and new values live inside a group.
+   * Attribute signal. A string, not a union: the criteria are data (T12.1), so a criterion added
+   * on `/scoring` gets a group the API names without a web change.
    */
-  key: ScoringAttributeKey;
+  key: string;
   label: string;
   values: ScoringAttributeValue[];
 }
@@ -294,23 +310,15 @@ export const previewScoring = (
   );
 
 /**
- * Which weight key a value of a set edits. The API derives the same key with `signalWeightKey`
- * (`subs/ptbr → subsPtbr`, `source/BD → sourceBd`); the screen needs it locally for rows the API
- * has not seen yet (a value the user just added).
+ * Which weight key a value of a set edits. The API derives the same key with `attributeWeightKey`
+ * (`subs/ptbr → subsPtbr`, `resolution/1080p → res1080p`, `source/BD → sourceBd`,
+ * `audio/jpn → audioJpn`); the screen needs it locally for rows the API has not seen yet (a value
+ * the user just added). `keyPrefix ?? id` names the criterion, exactly like the api.
  */
-export const scoringWeightKey = (set: ValueSetName, id: string): string | null => {
-  if (id.trim() === '') return null;
-  const capitalized = id.slice(0, 1).toUpperCase() + id.slice(1).toLowerCase();
-  switch (set) {
-    case 'subtitles':
-      return `subs${capitalized}`;
-    case 'resolutions':
-      return `res${id}`;
-    case 'codecs':
-      return `codec${capitalized}`;
-    case 'sources':
-      return `source${capitalized}`;
-  }
+export const attributeWeightKey = (set: AttributeSet, valueId: string): string => {
+  const id = valueId.trim();
+  const capitalized = id === '' ? '' : id.slice(0, 1).toUpperCase() + id.slice(1).toLowerCase();
+  return `${set.keyPrefix ?? set.id}${capitalized}`;
 };
 
 /** `50` → `seeders50`. */
@@ -321,29 +329,54 @@ const LISTS = ['required', 'preferred', 'rejected', 'aliases', 'preferredGroups'
 const sameList = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && left.every((entry, index) => entry === right[index]);
 
-const VALUE_SET_NAMES: readonly (keyof ScoringValueSets)[] = [
-  'subtitles',
-  'resolutions',
-  'codecs',
-  'sources',
-  'seederTiers',
+const LIST_ERROR =
+  /^(required|preferred|rejected|aliases|preferredGroups):(expected_array|invalid_entry)$/;
+
+/** The four pre-T12.1 arrays, with the id, PT-BR label and key prefix the api gives their set. */
+export const LEGACY_SETS: readonly {
+  name: 'subtitles' | 'resolutions' | 'codecs' | 'sources';
+  id: string;
+  label: string;
+  keyPrefix: string;
+}[] = [
+  { name: 'subtitles', id: 'subs', label: 'Legendas', keyPrefix: 'subs' },
+  { name: 'resolutions', id: 'resolution', label: 'Resolução', keyPrefix: 'res' },
+  { name: 'codecs', id: 'codec', label: 'Codec', keyPrefix: 'codec' },
+  { name: 'sources', id: 'source', label: 'Fonte', keyPrefix: 'source' },
 ];
 
-/** Deep-enough equality for the five ordered value sets (plain JSON by construction). */
+/** Deep-enough equality for the ordered value sets (plain JSON by construction). */
 const sameValueSet = (left: unknown, right: unknown): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
 
-/** The complete value sets, using empty ones when a pre-T11.2 fixture omits them. */
-export const valueSetsOf = (profile: ScoringProfile): ScoringValueSets =>
-  profile.values ?? { subtitles: [], resolutions: [], codecs: [], sources: [], seederTiers: [] };
+/**
+ * The ordered criteria, normalising the pre-T12.1 payload into the four sets with the historical
+ * labels and prefixes. A payload that already carries `sets` (any api answer since T12.1) passes
+ * through untouched, so a stale cached legacy answer and a fresh one render the same screen.
+ */
+export const valueSetsOf = (profile: ScoringProfile): ScoringValueSets => {
+  const stored = profile.values;
+  if (stored === undefined) return { sets: [], seederTiers: [] };
+  const seederTiers = stored.seederTiers ?? [];
+  if (Array.isArray(stored.sets)) return { sets: stored.sets, seederTiers };
+  return {
+    sets: LEGACY_SETS.map(({ name, id, label, keyPrefix }) => ({
+      id,
+      label,
+      keyPrefix,
+      values: stored[name] ?? [],
+    })),
+    seederTiers,
+  };
+};
 
 /** The configured Nyaa categories, empty when a pre-T11.2 fixture omits them. */
 export const categoriesOf = (profile: ScoringProfile): string[] => profile.categories ?? [];
 
 /**
  * The PATCH body for the global rules screen: only keys whose value differs from the last saved
- * profile, with `weights` carrying only the changed numbers and one changed value set sent whole.
- * `{}` means "nothing to save".
+ * profile, with `weights` carrying only the changed numbers and the criteria list sent whole when
+ * it changed (the api replaces every set the body names). `{}` means "nothing to save".
  */
 export const profilePatch = (
   saved: ScoringProfile,
@@ -364,10 +397,9 @@ export const profilePatch = (
   const savedValues = valueSetsOf(saved);
   const currentValues = valueSetsOf(current);
   const values: Partial<ScoringValueSets> = {};
-  for (const name of VALUE_SET_NAMES) {
-    if (!sameValueSet(savedValues[name], currentValues[name])) {
-      (values as Record<string, unknown>)[name] = currentValues[name];
-    }
+  if (!sameValueSet(savedValues.sets, currentValues.sets)) values.sets = currentValues.sets;
+  if (!sameValueSet(savedValues.seederTiers, currentValues.seederTiers)) {
+    values.seederTiers = currentValues.seederTiers;
   }
   if (Object.keys(values).length > 0) patch.values = values;
 
@@ -411,10 +443,12 @@ const cleanRules = (rules: readonly AttributeRule[]): AttributeRule[] =>
   });
 
 const cleanValueSets = (values: ScoringValueSets): ScoringValueSets => ({
-  subtitles: cleanRules(values.subtitles),
-  resolutions: cleanRules(values.resolutions),
-  codecs: cleanRules(values.codecs),
-  sources: cleanRules(values.sources),
+  sets: values.sets.map((set) => ({
+    id: set.id.trim(),
+    label: set.label.trim(),
+    ...(set.keyPrefix === undefined ? {} : { keyPrefix: set.keyPrefix.trim() }),
+    values: cleanRules(set.values),
+  })),
   seederTiers: values.seederTiers.map((tier) => ({
     minSeeders: tier.minSeeders,
     weight: tier.weight,
@@ -432,24 +466,31 @@ export const cleanProfile = (profile: ScoringProfile): ScoringProfile => {
     preferredGroups: cleanList(profile.preferredGroups),
     weights: { ...profile.weights },
   };
-  if (profile.values !== undefined) cleaned.values = cleanValueSets(profile.values);
+  if (profile.values !== undefined) cleaned.values = cleanValueSets(valueSetsOf(profile));
   if (profile.categories !== undefined) cleaned.categories = cleanList(profile.categories);
   return cleaned;
 };
 
 const WEIGHT_ERROR = /^weights:([A-Za-z0-9]+):(expected_integer|out_of_range)$/;
-const LIST_ERROR =
-  /^(required|preferred|rejected|aliases|preferredGroups):(expected_array|invalid_entry)$/;
 
+/** PT-BR labels for the criterion ids the api and the page use (set ids and legacy aliases). */
 const VALUE_SET_LABELS: Readonly<Record<string, string>> = {
   subtitles: 'Legendas',
+  subs: 'Legendas',
   resolutions: 'Resolução',
+  resolution: 'Resolução',
   codecs: 'Codec',
+  codec: 'Codec',
   sources: 'Fonte',
+  source: 'Fonte',
   seederTiers: 'Seeders',
 };
 
 const VALUE_SET_ERROR = /^values:(subtitles|resolutions|codecs|sources|seederTiers):(.+)$/;
+
+/** The label of a criterion: the screen's current set label first, then the historical names. */
+const criterionLabel = (id: string, labels: Readonly<Record<string, string>>): string =>
+  labels[id] ?? VALUE_SET_LABELS[id] ?? id;
 
 const valueErrorLabel = (set: string, rest: string): string | null => {
   const label = VALUE_SET_LABELS[set] ?? set;
@@ -487,11 +528,76 @@ const valueErrorLabel = (set: string, rest: string): string | null => {
   return null;
 };
 
+const SETS_PREFIX = 'values:sets:';
+
+/**
+ * PT-BR sentence for one T12.3 criterion code (`values:sets:audio:duplicate_value:jpn`, …).
+ *
+ * The codes are hierarchical: a bare code names the list, a code with one id names the criterion,
+ * and a code with a second id names one of its values. `labels` carries the labels the screen is
+ * showing, so a criterion the user just added is named the way it appears on the page.
+ */
+const criteriaErrorLabel = (
+  rest: string,
+  labels: Readonly<Record<string, string>>,
+): string | null => {
+  const [first, second, ...more] = rest.split(':');
+
+  if (first === 'expected_array') return 'Os critérios precisam ser uma lista.';
+  if (first === 'empty') return 'A lista de critérios precisa ter pelo menos um critério.';
+  if (first === 'too_many') return 'Use no máximo 12 critérios.';
+  if (first === 'invalid_set') return 'Há um critério inválido na lista.';
+  if (first === undefined) return null;
+
+  const label = criterionLabel(first, labels);
+
+  if (second === undefined) return null;
+  if (second === 'invalid_id') {
+    return more.length === 0
+      ? `O identificador do critério \`${first}\` é inválido.`
+      : `O identificador \`${more[0] ?? ''}\` é inválido em ${label}.`;
+  }
+  if (second === 'duplicate_id') return `Já existe um critério \`${first}\`.`;
+  if (second === 'expected_label') return `O critério ${label} precisa de um rótulo.`;
+  if (second === 'invalid_prefix') {
+    return `O prefixo \`${more[0] ?? ''}\` do critério ${label} é inválido.`;
+  }
+  if (second === 'duplicate_prefix') {
+    return `O prefixo \`${more[0] ?? ''}\` já está em uso por outro critério.`;
+  }
+  if (second === 'empty') return `O critério ${label} precisa de pelo menos um valor.`;
+  if (second === 'expected_array') return `Os valores de ${label} precisam ser uma lista.`;
+  if (second === 'invalid_value') return `Há um valor inválido em ${label}.`;
+  if (second === 'fallback_must_be_last') {
+    return `O valor de reserva de ${label} só pode ser o último da lista.`;
+  }
+  if (second === 'missing_fallback') {
+    return `O critério ${label} precisa do valor reservado \`unknown\` no fim.`;
+  }
+  if (second === 'duplicate_value') {
+    return `O critério ${label} já tem o valor ${more[0] ?? ''}.`;
+  }
+  if (more[0] === 'invalid_pattern') {
+    return `O padrão \`${more.slice(1).join(':')}\` de ${second} em ${label} é inválido.`;
+  }
+  if (more[0] === 'expected_integer') {
+    return `O peso de ${second} em ${label} precisa ser um número inteiro.`;
+  }
+  if (more[0] === 'out_of_range') {
+    return `O peso de ${second} em ${label} precisa ficar entre -100 e 100.`;
+  }
+  return null;
+};
+
 /**
  * PT-BR sentence for one API validation code. Unknown codes are returned verbatim, so a rule added
- * after this screen was written is still shown instead of being swallowed.
+ * after this screen was written is still shown instead of being swallowed. `labels` maps criterion
+ * ids to the labels on screen, so a new criterion is named the way the user wrote it.
  */
-export const scoringErrorLabel = (error: string): string => {
+export const scoringErrorLabel = (
+  error: string,
+  labels: Readonly<Record<string, string>> = {},
+): string => {
   const weightMatch = WEIGHT_ERROR.exec(error);
   if (weightMatch !== null) {
     const [, key, kind] = weightMatch;
@@ -511,6 +617,10 @@ export const scoringErrorLabel = (error: string): string => {
   }
 
   if (error === 'values:expected_object') return 'Os valores precisam ser um objeto.';
+  if (error.startsWith(SETS_PREFIX)) {
+    const translated = criteriaErrorLabel(error.slice(SETS_PREFIX.length), labels);
+    if (translated !== null) return translated;
+  }
   const valueMatch = VALUE_SET_ERROR.exec(error);
   if (valueMatch !== null) {
     const [, set, rest] = valueMatch;

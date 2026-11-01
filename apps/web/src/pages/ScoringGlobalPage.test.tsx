@@ -2,19 +2,22 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { ScoringGlobalPage } from './ScoringGlobalPage';
-import { cleanProfile } from '../api/scoring';
+import { cleanProfile, valueSetsOf } from '../api/scoring';
 import type {
+  AttributeSet,
   ScoringDTO,
   ScoringPreviewDTO,
   ScoringProfile,
   ScoringProfilePatch,
   ScoringValueSets,
+  StoredValueSets,
 } from '../api/scoring';
 import type { ConfigDTO, SeriesDTO } from '../api/types';
 
 /**
- * T11.3 global rules screen: one editable row per value of every set, add/remove that changes
- * exactly the set it touched, the defaults behind "Restaurar padrão", every PT-BR validation
+ * T11.3 global rules screen, T12.3 criteria as data: one section per criterion of the payload,
+ * one editable row per value (id, label, patterns, weight), add/remove of a whole criterion, the
+ * reserved subtitle fallback, the defaults behind "Restaurar padrão", every PT-BR validation
  * error, and the debounced preview against one library series.
  */
 
@@ -52,21 +55,45 @@ const weights: ScoringProfile['weights'] = {
   seasonMismatch: -10,
 };
 
+const sets: AttributeSet[] = [
+  {
+    id: 'subs',
+    label: 'Legendas',
+    keyPrefix: 'subs',
+    values: [
+      { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
+      { id: 'eng', label: 'Inglês', patterns: ['/\\beng\\b/i'], weight: -10 },
+      { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+    ],
+  },
+  {
+    id: 'resolution',
+    label: 'Resolução',
+    keyPrefix: 'res',
+    values: [
+      { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
+      { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
+    ],
+  },
+  {
+    id: 'codec',
+    label: 'Codec',
+    keyPrefix: 'codec',
+    values: [
+      { id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 },
+      { id: 'h264', label: 'H.264', patterns: ['/\\bh264\\b/i'], weight: 3 },
+    ],
+  },
+  {
+    id: 'source',
+    label: 'Fonte',
+    keyPrefix: 'source',
+    values: [{ id: 'WEB', label: 'WEB', patterns: ['/\\bweb\\b/i'], weight: 5 }],
+  },
+];
+
 const values: ScoringValueSets = {
-  subtitles: [
-    { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
-    { id: 'eng', label: 'Inglês', patterns: ['/\\beng\\b/i'], weight: -10 },
-    { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
-  ],
-  resolutions: [
-    { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
-    { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
-  ],
-  codecs: [
-    { id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 },
-    { id: 'h264', label: 'H.264', patterns: ['/\\bh264\\b/i'], weight: 3 },
-  ],
-  sources: [{ id: 'WEB', label: 'WEB', patterns: ['/\\bweb\\b/i'], weight: 5 }],
+  sets,
   seederTiers: [
     { minSeeders: 10, weight: 6 },
     { minSeeders: 1, weight: 2 },
@@ -85,6 +112,22 @@ const profile: ScoringProfile = {
   weights: { ...weights },
 };
 
+/** A payload that carries a fifth criterion the four historical names cannot express. */
+const audioSet: AttributeSet = {
+  id: 'audio',
+  label: 'Áudio',
+  values: [
+    { id: 'jpn', label: 'Japonês', patterns: ['/\\bjpn\\b/i'], weight: 6 },
+    { id: 'eng', label: 'Inglês', patterns: ['/\\beng\\b/i'], weight: 4 },
+  ],
+};
+
+const audioProfile: ScoringProfile = {
+  ...profile,
+  values: { sets: [...sets, audioSet], seederTiers: values.seederTiers },
+  weights: { ...weights, audioJpn: 6, audioEng: 4 },
+};
+
 const dto: ScoringDTO = {
   seriesId: null,
   source: 'defaults',
@@ -93,6 +136,12 @@ const dto: ScoringDTO = {
   stored: false,
   attributes: [],
   releaseCount: 0,
+};
+
+const audioDto: ScoringDTO = {
+  ...dto,
+  profile: audioProfile,
+  defaults: audioProfile,
 };
 
 const preview: ScoringPreviewDTO = {
@@ -149,12 +198,16 @@ const config: ConfigDTO = {
   indexers: ['nyaa'],
 };
 
-const emptyValueSets: ScoringValueSets = {
-  subtitles: [],
-  resolutions: [],
-  codecs: [],
-  sources: [],
-  seederTiers: [],
+/** What the api stores for a patch: a named `sets` list replaces the whole list it answers. */
+const mergeValues = (
+  base: StoredValueSets | undefined,
+  patch: Partial<ScoringValueSets>,
+): ScoringValueSets => {
+  const current = valueSetsOf({ ...profile, values: base });
+  return {
+    sets: patch.sets ?? current.sets,
+    seederTiers: patch.seederTiers ?? current.seederTiers,
+  };
 };
 
 const mergeDto = (base: ScoringDTO, patch: ScoringProfilePatch): ScoringDTO => {
@@ -163,7 +216,7 @@ const mergeDto = (base: ScoringDTO, patch: ScoringProfilePatch): ScoringDTO => {
     values:
       patch.values === undefined
         ? base.profile.values
-        : { ...(base.profile.values ?? emptyValueSets), ...patch.values },
+        : mergeValues(base.profile.values, patch.values),
     categories: patch.categories ?? base.profile.categories,
     weights: { ...base.profile.weights, ...patch.weights } as ScoringProfile['weights'],
   };
@@ -196,11 +249,13 @@ interface RecordedCall {
 interface StubOptions {
   patchAnswer?: (body: ScoringProfilePatch) => { status: number; body?: unknown };
   defaultsDto?: ScoringDTO;
+  /** The payload the first GET answers; `dto` when omitted. */
+  initialDto?: ScoringDTO;
 }
 
 const stubApi = (options: StubOptions = {}) => {
   const calls: RecordedCall[] = [];
-  let current = dto;
+  let current = options.initialDto ?? dto;
   let restored = false;
   const defaultsDto = options.defaultsDto ?? dto;
   const patchAnswer: (body: ScoringProfilePatch) => { status: number; body?: unknown } =
@@ -252,6 +307,9 @@ const sectionCard = (title: string): HTMLElement => {
   return card as HTMLElement;
 };
 
+const seriesOf = (body: Record<string, unknown>): Record<string, unknown> =>
+  body['values'] as Record<string, unknown>;
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -259,7 +317,7 @@ afterEach(() => {
 });
 
 describe('<ScoringGlobalPage /> values', () => {
-  it('renders one row per value of every set with its weight and patterns', async () => {
+  it('renders one row per value of every criterion with its weight and patterns', async () => {
     stubApi();
     render(<ScoringGlobalPage />);
 
@@ -286,11 +344,11 @@ describe('<ScoringGlobalPage /> values', () => {
       (within(resolucao).getByLabelText('Peso de 1080p em Resolução') as HTMLInputElement).value,
     ).toBe('10');
 
-    const codecs = sectionCard('Codec');
+    const codecCard = sectionCard('Codec');
     expect(
-      (within(codecs).getByLabelText('Rótulo do valor 1 de Codec') as HTMLInputElement).value,
+      (within(codecCard).getByLabelText('Rótulo do valor 1 de Codec') as HTMLInputElement).value,
     ).toBe('H.265');
-    expect(within(codecs).getByText('/\\bh265\\b/i')).toBeTruthy();
+    expect(within(codecCard).getByText('/\\bh265\\b/i')).toBeTruthy();
 
     expect(
       (
@@ -306,16 +364,119 @@ describe('<ScoringGlobalPage /> values', () => {
         ) as HTMLInputElement
       ).value,
     ).toBe('6');
+  });
 
-    // the reserved subtitle fallback exists but cannot be removed
+  it('renders every section the payload names, including a fifth criterion', async () => {
+    stubApi({ initialDto: audioDto });
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    const audio = sectionCard('Áudio');
+    expect(
+      (within(audio).getByLabelText('Rótulo do valor 1 de Áudio') as HTMLInputElement).value,
+    ).toBe('Japonês');
+    expect(
+      (within(audio).getByLabelText('Rótulo do valor 2 de Áudio') as HTMLInputElement).value,
+    ).toBe('Inglês');
+    expect(
+      (within(audio).getByLabelText('Peso de Japonês em Áudio') as HTMLInputElement).value,
+    ).toBe('6');
+    expect(
+      (within(audio).getByLabelText('Peso de Inglês em Áudio') as HTMLInputElement).value,
+    ).toBe('4');
+    expect(within(audio).getByText('/\\bjpn\\b/i')).toBeTruthy();
+
+    for (const title of ['Legendas', 'Resolução', 'Codec', 'Fonte', 'Áudio']) {
+      expect(sectionCard(title)).toBeTruthy();
+    }
+  });
+
+  it('keeps the reserved fallback of Legendas and removes every other value', async () => {
+    stubApi();
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    const legenda = sectionCard('Legendas');
     expect(
       (within(legenda).getByLabelText('Rótulo do valor 3 de Legendas') as HTMLInputElement).value,
     ).toBe('Sem sinal');
+    const fallbackId = within(legenda).getByLabelText(
+      'Identificador do valor 3 de Legendas',
+    ) as HTMLInputElement;
+    expect(fallbackId.readOnly).toBe(true);
     expect(within(legenda).queryByRole('button', { name: 'Remover Sem sinal' })).toBeNull();
-    expect(within(resolucao).getByRole('button', { name: 'Remover 1080p' })).toBeTruthy();
+    expect(within(legenda).getByRole('button', { name: 'Remover PT-BR' })).toBeTruthy();
+    expect(within(legenda).getByRole('button', { name: 'Remover Inglês' })).toBeTruthy();
+    expect(
+      within(sectionCard('Resolução')).getByRole('button', { name: 'Remover 1080p' }),
+    ).toBeTruthy();
+    // The section itself cannot be removed either.
+    expect(within(legenda).queryByRole('button', { name: 'Remover critério' })).toBeNull();
   });
 
-  it('adds a resolution value and saves only that set', async () => {
+  it('adds a criterion named Áudio and saves the whole criteria list', async () => {
+    const { calls } = stubApi();
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar critério' }));
+    fireEvent.change(screen.getByLabelText('Rótulo do critério'), { target: { value: 'Áudio' } });
+
+    const idInput = screen.getByLabelText('Identificador do critério') as HTMLInputElement;
+    expect(idInput.value).toBe('audio');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Criar critério' }));
+
+    const audio = sectionCard('Áudio');
+    const firstValueId = within(audio).getByLabelText(
+      'Identificador do valor 1 de Áudio',
+    ) as HTMLInputElement;
+    expect(firstValueId.value).toBe('novo');
+    expect(firstValueId.readOnly).toBe(false);
+    fireEvent.change(firstValueId, { target: { value: 'jpn' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
+    const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
+    const savedSets = seriesOf(body)['sets'] as AttributeSet[];
+
+    expect(savedSets.map((set) => set.id)).toEqual([
+      'subs',
+      'resolution',
+      'codec',
+      'source',
+      'audio',
+    ]);
+    expect(savedSets[4]).toEqual({
+      id: 'audio',
+      label: 'Áudio',
+      values: [{ id: 'jpn', patterns: [], weight: 0 }],
+    });
+    expect(await screen.findByText('Regras salvas.')).toBeTruthy();
+  });
+
+  it('removes a whole criterion and saves the shortened list', async () => {
+    const { calls } = stubApi({ initialDto: audioDto });
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    const audio = sectionCard('Áudio');
+    fireEvent.click(within(audio).getByRole('button', { name: 'Remover critério' }));
+
+    expect(screen.queryByText('Áudio', { selector: '.ui-card-title' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
+    const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
+    const savedSets = seriesOf(body)['sets'] as AttributeSet[];
+
+    expect(savedSets.map((set) => set.id)).toEqual(['subs', 'resolution', 'codec', 'source']);
+    expect(body).not.toHaveProperty('weights');
+  });
+
+  it('adds a resolution value and saves only the criteria list', async () => {
     const { calls } = stubApi();
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
@@ -337,11 +498,14 @@ describe('<ScoringGlobalPage /> values', () => {
     expect(Object.keys(body)).toEqual(['values']);
     expect(body).toEqual({
       values: {
-        resolutions: [
-          { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
-          { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
-          { id: '1440p', label: '1440p', patterns: [], weight: 40 },
-        ],
+        sets: sets.map((set) =>
+          set.id === 'resolution'
+            ? {
+                ...set,
+                values: [...set.values, { id: '1440p', label: '1440p', patterns: [], weight: 40 }],
+              }
+            : set,
+        ),
       },
     });
     expect(await screen.findByText('Regras salvas.')).toBeTruthy();
@@ -355,20 +519,47 @@ describe('<ScoringGlobalPage /> values', () => {
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
-    const codecs = sectionCard('Codec');
-    fireEvent.click(within(codecs).getByRole('button', { name: 'Remover H.264' }));
-    fireEvent.click(within(codecs).getByRole('button', { name: 'Remover H.264' }));
+    const codecCard = sectionCard('Codec');
+    fireEvent.click(within(codecCard).getByRole('button', { name: 'Remover H.264' }));
+    fireEvent.click(within(codecCard).getByRole('button', { name: 'Remover H.264' }));
 
-    expect(within(codecs).queryByLabelText('Peso de H.264 em Codec')).toBeNull();
+    expect(within(codecCard).queryByLabelText('Peso de H.264 em Codec')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
     await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
     const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
     expect(body).toEqual({
-      values: { codecs: [{ id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 }] },
+      values: {
+        sets: sets.map((set) =>
+          set.id === 'codec'
+            ? { ...set, values: set.values.filter((rule) => rule.id !== 'h264') }
+            : set,
+        ),
+      },
     });
 
     await waitFor(() => expect(screen.queryByText('H.264')).toBeNull());
+  });
+
+  it('renames a value id in place and sends the new weight key', async () => {
+    const { calls } = stubApi({ initialDto: audioDto });
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.change(screen.getByLabelText('Identificador do valor 1 de Áudio'), {
+      target: { value: 'jpn-dub' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
+    const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
+
+    expect(body['weights']).toEqual({ 'audioJpn-dub': 6 });
+    const savedSets = seriesOf(body)['sets'] as AttributeSet[];
+    expect(savedSets.find((set) => set.id === 'audio')?.values.map((rule) => rule.id)).toEqual([
+      'jpn-dub',
+      'eng',
+    ]);
   });
 
   it('restores the defaults from the answer behind DELETE', async () => {
@@ -376,11 +567,18 @@ describe('<ScoringGlobalPage /> values', () => {
       ...profile,
       values: {
         ...values,
-        subtitles: [
-          { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
-          { id: 'eng', label: 'Inglês', patterns: ['/\\beng\\b/i'], weight: -8 },
-          { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
-        ],
+        sets: sets.map((set) =>
+          set.id === 'subs'
+            ? {
+                ...set,
+                values: [
+                  { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
+                  { id: 'eng', label: 'Inglês', patterns: ['/\\beng\\b/i'], weight: -8 },
+                  { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+                ],
+              }
+            : set,
+        ),
       },
       weights: { ...weights, subsEng: -8 },
     };
@@ -411,14 +609,16 @@ describe('<ScoringGlobalPage /> values', () => {
         body: {
           error: 'invalid_profile',
           message: [
-            'values:resolutions:duplicate_id:1440p',
+            'values:sets:resolution:duplicate_value:1440p',
             'categories:invalid:13',
-            'values:subtitles:unknown_required',
+            'values:sets:subs:unknown:expected_integer',
+            'values:sets:audio:duplicate_value:jpn',
           ],
           errors: [
-            'values:resolutions:duplicate_id:1440p',
+            'values:sets:resolution:duplicate_value:1440p',
             'categories:invalid:13',
-            'values:subtitles:unknown_required',
+            'values:sets:subs:unknown:expected_integer',
+            'values:sets:audio:duplicate_value:jpn',
           ],
         },
       }),
@@ -432,11 +632,12 @@ describe('<ScoringGlobalPage /> values', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Já existe um valor `1440p` em Resolução.');
+    expect(alert.textContent).toContain('O critério Resolução já tem o valor 1440p.');
     expect(alert.textContent).toContain('A categoria `13` é inválida; use o formato 1_3.');
     expect(alert.textContent).toContain(
-      'O valor reservado `unknown` precisa ser o último de Legendas.',
+      'O peso de unknown em Legendas precisa ser um número inteiro.',
     );
+    expect(alert.textContent).toContain('O critério audio já tem o valor jpn.');
   });
 });
 

@@ -51,17 +51,39 @@ const weights: ScoringProfile['weights'] = {
 };
 
 const values: ScoringValueSets = {
-  subtitles: [
-    { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
-    { id: 'eng', label: 'Inglês', patterns: ['/\\beng\\b/i'], weight: -10 },
-    { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+  sets: [
+    {
+      id: 'subs',
+      label: 'Legendas',
+      keyPrefix: 'subs',
+      values: [
+        { id: 'ptbr', label: 'PT-BR', patterns: ['/\\bptbr\\b/i'], weight: 30 },
+        { id: 'eng', label: 'Inglês', patterns: ['/\\beng\\b/i'], weight: -10 },
+        { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+      ],
+    },
+    {
+      id: 'resolution',
+      label: 'Resolução',
+      keyPrefix: 'res',
+      values: [
+        { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
+        { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
+      ],
+    },
+    {
+      id: 'codec',
+      label: 'Codec',
+      keyPrefix: 'codec',
+      values: [{ id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 }],
+    },
+    {
+      id: 'source',
+      label: 'Fonte',
+      keyPrefix: 'source',
+      values: [{ id: 'WEB', label: 'WEB', patterns: ['/\\bweb\\b/i'], weight: 5 }],
+    },
   ],
-  resolutions: [
-    { id: '1080p', label: '1080p', patterns: ['/\\b1080p\\b/i'], weight: 10 },
-    { id: '720p', label: '720p', patterns: ['/\\b720p\\b/i'], weight: 5 },
-  ],
-  codecs: [{ id: 'h265', label: 'H.265', patterns: ['/\\bh265\\b/i'], weight: 6 }],
-  sources: [{ id: 'WEB', label: 'WEB', patterns: ['/\\bweb\\b/i'], weight: 5 }],
   seederTiers: [{ minSeeders: 10, weight: 6 }],
 };
 
@@ -346,6 +368,35 @@ describe('ScoringPage', () => {
 
     await waitFor(() => expect(lastCall(calls, 'PATCH')).toBeDefined());
     expect(lastCall(calls, 'PATCH')?.body).toEqual({ weights: { res1440p: 50 } });
+  });
+
+  it('renders a criterion the api sends without a code change', async () => {
+    const withAudio: ScoringDTO = {
+      ...dto,
+      source: 'global',
+      profile: { ...profile, weights: { ...weights, audioJpn: 6 } },
+      attributes: [
+        ...dto.attributes,
+        {
+          key: 'audio',
+          label: 'Áudio',
+          values: [{ value: 'jpn', label: 'Japonês', count: 1, weight: 6, key: 'audioJpn' }],
+        },
+      ],
+    };
+    const { calls } = stubApi(undefined, { get: [withAudio] });
+    renderPage();
+
+    const input = await screen.findByLabelText('Peso de Áudio para Japonês');
+    expect(input).toHaveProperty('value', '6');
+    expect(screen.getByText('Áudio', { selector: '.ui-card-title' })).toBeTruthy();
+    expect(screen.getByText('1 lançamento')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: '9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(lastCall(calls, 'PATCH')).toBeDefined());
+    expect(lastCall(calls, 'PATCH')?.body).toEqual({ weights: { audioJpn: 9 } });
   });
 
   it('sends only the changed list in a series patch, with no values or categories', async () => {

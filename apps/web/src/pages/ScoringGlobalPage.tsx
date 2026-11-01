@@ -25,6 +25,7 @@ import type { SeriesDTO } from '../api/types';
 import { fetchSeries } from '../api/series';
 import {
   ScoringRequestError,
+  attributeWeightKey,
   categoriesOf,
   cleanProfile,
   fetchGlobalScoring,
@@ -33,29 +34,28 @@ import {
   resetGlobalScoring,
   saveGlobalScoring,
   scoringErrorLabel,
-  scoringWeightKey,
   seederWeightKey,
   valueSetsOf,
 } from '../api/scoring';
 import type {
   AttributeRule,
+  AttributeSet,
   ReleaseVerdict,
   ScoringDTO,
   ScoringPreviewDTO,
   ScoringPreviewRow,
   ScoringProfile,
   ScoringValueSets,
-  ValueSetName,
 } from '../api/scoring';
 
 /**
- * `/scoring` — the one global rules screen (task T11.3).
+ * `/scoring` — the one global rules screen (task T11.3, criteria as data in T12.3).
  *
- * The screen is the value-set editor the per-series page could not be: every subtitle token,
- * resolution, codec, source, seeder tier, Nyaa category and title term is addable and removable,
- * and one profile feeds every series that has no override. The header owns save/reset/discard so
- * they work from any of the four numbered tabs; nothing here scores a release — the API is the
- * single source of truth.
+ * The screen is the value-set editor the per-series page could not be: every criterion is a
+ * section built from `profile.values.sets`, and each value is addable, renameable and removable;
+ * one profile feeds every series that has no override. The header owns save/reset/discard so they
+ * work from any of the four numbered tabs; nothing here scores a release — the API is the single
+ * source of truth.
  */
 
 interface FormProfile extends ScoringProfile {
@@ -88,29 +88,21 @@ const VERDICT_LABELS: Record<ReleaseVerdict, string> = {
   unsure: 'Em dúvida',
 };
 
-const VALUE_SECTIONS: readonly { name: ValueSetName; title: string; subtitle: string }[] = [
-  {
-    name: 'subtitles',
-    title: 'Legendas',
-    subtitle:
-      'O que o título do lançamento revela sobre as legendas; a ordem decide o primeiro casamento.',
-  },
-  {
-    name: 'resolutions',
-    title: 'Resolução',
-    subtitle: 'A resolução do vídeo, do 2160p ao 480p; a primeira que casar vale os pontos.',
-  },
-  {
-    name: 'codecs',
-    title: 'Codec',
-    subtitle: 'O codec de vídeo do arquivo (AV1, H.265, H.264) e quanto cada um soma.',
-  },
-  {
-    name: 'sources',
-    title: 'Fonte',
-    subtitle: 'De onde o lançamento veio: Blu-ray, WEB, TV ou DVD.',
-  },
-] as const;
+/**
+ * The one sentence every criterion section carries (T12.3 asks for no per-criterion copy): the
+ * first value whose patterns match the raw title wins and its weight is the points.
+ */
+const SECTION_SUBTITLE =
+  'A ordem é a regra: o primeiro valor que casar com o título bruto vale os pontos do seu peso.';
+
+/** The reserved subtitle fallback; the only criterion with a mandatory last value (T12.1). */
+const SUBS_SET_ID = 'subs';
+
+const FALLBACK_NOTE =
+  'O último valor, sem padrões, é o valor de reserva: não pode ser removido nem renomeado.';
+
+const subtitleOf = (set: AttributeSet): string =>
+  set.id === SUBS_SET_ID ? `${SECTION_SUBTITLE} ${FALLBACK_NOTE}` : SECTION_SUBTITLE;
 
 const TITLE_FIELDS: readonly {
   key: 'required' | 'preferred' | 'rejected' | 'aliases';
@@ -147,9 +139,20 @@ const TITLE_FIELDS: readonly {
   },
 ] as const;
 
-const errorList = (error: unknown): string[] => {
-  if (error instanceof ScoringRequestError) return error.errors.map(scoringErrorLabel);
+const errorList = (error: unknown, labels: Readonly<Record<string, string>> = {}): string[] => {
+  if (error instanceof ScoringRequestError) {
+    return error.errors.map((entry) => scoringErrorLabel(entry, labels));
+  }
   return [error instanceof Error ? error.message : 'Não foi possível concluir a ação.'];
+};
+
+/** Criterion id → the label on screen, so a validation error names the new criterion correctly. */
+const criteriaLabelsOf = (profile: ScoringProfile | null): Record<string, string> => {
+  const labels: Record<string, string> = {};
+  if (profile !== null) {
+    for (const set of valueSetsOf(profile).sets) labels[set.id] = set.label;
+  }
+  return labels;
 };
 
 const isDirty = (saved: ScoringProfile, current: ScoringProfile): boolean =>
@@ -175,13 +178,17 @@ const nextSeederMin = (tiers: readonly { minSeeders: number }[]): number => {
 const weightOfRule = (
   profile: FormProfile,
   saved: ScoringProfile | null,
-  set: ValueSetName,
+  set: AttributeSet,
   rule: AttributeRule,
 ): number => {
-  const key = scoringWeightKey(set, rule.id);
+  const key = attributeWeightKey(set, rule.id);
   const savedRule =
-    saved === null ? undefined : valueSetsOf(saved)[set].find((r) => r.id === rule.id);
-  if (key === null || savedRule === undefined) return rule.weight;
+    saved === null
+      ? undefined
+      : valueSetsOf(saved)
+          .sets.find((entry) => entry.id === set.id)
+          ?.values.find((entry) => entry.id === rule.id);
+  if (savedRule === undefined && profile.weights[key] === undefined) return rule.weight;
   return profile.weights[key] ?? rule.weight;
 };
 
@@ -207,20 +214,30 @@ interface ValueRowProps {
   rule: AttributeRule;
   index: number;
   weight: number;
+  /** Reserved fallback: the id cannot be edited (T12.1 `unknown`). */
+  reserved: boolean;
+  /** A set with one value keeps it, so the row has no remove action. */
   removable: boolean;
+  onIdChange: (id: string) => void;
   onLabelChange: (label: string) => void;
   onPatternsChange: (patterns: string[]) => void;
   onWeightChange: (weight: number) => void;
   onRemove: () => void;
 }
 
-/** One value rule: label, title patterns, points and the remove action (except for `unknown`). */
+/**
+ * One value rule: id, label, title patterns, points and the remove action. The id is editable in
+ * place because it names the weight key (`audio/jpn → audioJpn`); the reserved fallback keeps its
+ * id, since the api needs `unknown` last.
+ */
 const ValueRow = ({
   title,
   rule,
   index,
   weight,
+  reserved,
   removable,
+  onIdChange,
   onLabelChange,
   onPatternsChange,
   onWeightChange,
@@ -235,11 +252,19 @@ const ValueRow = ({
       borderBottom
       style={{
         display: 'grid',
-        gridTemplateColumns: 'minmax(140px, 1fr) minmax(200px, 1.6fr) 92px auto',
+        gridTemplateColumns: '110px minmax(120px, 1fr) minmax(180px, 1.4fr) 92px auto',
         alignItems: 'center',
         gap: 12,
       }}
     >
+      <TextInput
+        aria-label={`Identificador do valor ${index + 1} de ${title}`}
+        placeholder="id"
+        value={rule.id}
+        readOnly={reserved}
+        onChange={(event) => onIdChange(event.target.value)}
+        onBlur={(event) => onIdChange(slugify(event.target.value))}
+      />
       <TextInput
         ref={labelInput}
         aria-label={`Rótulo do valor ${index + 1} de ${title}`}
@@ -344,6 +369,10 @@ export function ScoringGlobalPage(): ReactElement {
   const [errorTitle, setErrorTitle] = useState('Não foi possível salvar as regras');
   const [success, setSuccess] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('values');
+  const [addingSet, setAddingSet] = useState(false);
+  const [newSetLabel, setNewSetLabel] = useState('');
+  const [newSetId, setNewSetId] = useState('');
+  const [newSetIdTouched, setNewSetIdTouched] = useState(false);
 
   const [series, setSeries] = useState<SeriesDTO[]>([]);
   const [seriesError, setSeriesError] = useState<string | null>(null);
@@ -426,98 +455,249 @@ export function ScoringGlobalPage(): ReactElement {
     };
   }, [profile, selectedSeriesId]);
 
-  const updateRule = useCallback(
-    (set: ValueSetName, index: number, update: (rule: AttributeRule) => AttributeRule): void => {
+  /** Replace one criterion (found by its stable id) through an updater; `null` means "no change". */
+  const updateSet = useCallback(
+    (setId: string, update: (set: AttributeSet) => AttributeSet | null): void => {
       setProfile((current) => {
         if (current === null) return current;
         const sets = valueSetsOf(current);
-        const rules = sets[set];
-        const rule = rules[index];
-        if (rule === undefined) return current;
-        const nextRules = rules.map((entry, position) =>
-          position === index ? update(rule) : entry,
-        );
-        return { ...current, values: { ...sets, [set]: nextRules } };
+        const set = sets.sets.find((entry) => entry.id === setId);
+        if (set === undefined) return current;
+        const next = update(set);
+        if (next === null) return current;
+        return {
+          ...current,
+          values: {
+            ...sets,
+            sets: sets.sets.map((entry) => (entry.id === setId ? next : entry)),
+          },
+        };
       });
     },
     [],
   );
 
+  const updateRule = useCallback(
+    (setId: string, index: number, update: (rule: AttributeRule) => AttributeRule): void => {
+      updateSet(setId, (set) => {
+        const rule = set.values[index];
+        if (rule === undefined) return null;
+        return {
+          ...set,
+          values: set.values.map((entry, position) => (position === index ? update(rule) : entry)),
+        };
+      });
+    },
+    [updateSet],
+  );
+
+  /** Ids the last save already knows: an existing value keeps its id when its label changes. */
+  const savedIdsOf = useCallback(
+    (setId: string): Set<string> => {
+      if (savedProfile === null) return new Set();
+      const set = valueSetsOf(savedProfile).sets.find((entry) => entry.id === setId);
+      return new Set((set?.values ?? []).map((rule) => rule.id));
+    },
+    [savedProfile],
+  );
+
   const handleLabelChange = useCallback(
-    (set: ValueSetName, index: number, label: string): void => {
-      const savedIds = new Set(
-        (savedProfile === null ? [] : valueSetsOf(savedProfile)[set]).map((rule) => rule.id),
-      );
-      updateRule(set, index, (rule) => {
+    (setId: string, index: number, label: string): void => {
+      const savedIds = savedIdsOf(setId);
+      updateRule(setId, index, (rule) => {
         const next: AttributeRule = { ...rule, label };
         if (!savedIds.has(rule.id)) next.id = slugify(label);
         return next;
       });
     },
-    [savedProfile, updateRule],
+    [savedIdsOf, updateRule],
   );
 
+  /**
+   * The value id names the weight key, so renaming it in place moves the weight with it: from
+   * `audioJpn` to `audioJpnDub`, instead of leaving a number under a key nobody reads.
+   */
+  const handleIdChange = useCallback((setId: string, index: number, raw: string): void => {
+    const nextId = slugify(raw);
+    setProfile((current) => {
+      if (current === null) return current;
+      const sets = valueSetsOf(current);
+      const set = sets.sets.find((entry) => entry.id === setId);
+      const rule = set?.values[index];
+      if (set === undefined || rule === undefined || rule.id === nextId) return current;
+
+      const weights = { ...current.weights };
+      const oldKey = attributeWeightKey(set, rule.id);
+      const nextKey = attributeWeightKey(set, nextId);
+      const carried = weights[oldKey];
+      if (oldKey !== nextKey && carried !== undefined) {
+        weights[nextKey] = carried;
+        delete weights[oldKey];
+      }
+
+      return {
+        ...current,
+        weights,
+        values: {
+          ...sets,
+          sets: sets.sets.map((entry) =>
+            entry.id === setId
+              ? {
+                  ...entry,
+                  values: entry.values.map((value, position) =>
+                    position === index ? { ...value, id: nextId } : value,
+                  ),
+                }
+              : entry,
+          ),
+        },
+      };
+    });
+  }, []);
+
   const handlePatternsChange = useCallback(
-    (set: ValueSetName, index: number, patterns: string[]): void => {
-      updateRule(set, index, (rule) => ({ ...rule, patterns }));
+    (setId: string, index: number, patterns: string[]): void => {
+      updateRule(setId, index, (rule) => ({ ...rule, patterns }));
     },
     [updateRule],
   );
 
   const handleRuleWeight = useCallback(
-    (set: ValueSetName, index: number, weight: number): void => {
+    (setId: string, index: number, weight: number): void => {
       setProfile((current) => {
         if (current === null) return current;
         const sets = valueSetsOf(current);
-        const rule = sets[set][index];
-        if (rule === undefined) return current;
-        const key = scoringWeightKey(set, rule.id);
-        const isSaved =
-          savedProfile !== null && valueSetsOf(savedProfile)[set].some((r) => r.id === rule.id);
+        const set = sets.sets.find((entry) => entry.id === setId);
+        const rule = set?.values[index];
+        if (set === undefined || rule === undefined) return current;
+        const key = attributeWeightKey(set, rule.id);
+        const isSaved = savedIdsOf(setId).has(rule.id);
+        const usesKey = key !== '' && (isSaved || current.weights[key] !== undefined);
 
-        if (isSaved && key !== null) {
+        if (usesKey) {
           return { ...current, weights: { ...current.weights, [key]: weight } };
         }
-        const nextRules = sets[set].map((entry, position) =>
-          position === index ? { ...rule, weight } : entry,
-        );
-        return { ...current, values: { ...sets, [set]: nextRules } };
+        return {
+          ...current,
+          values: {
+            ...sets,
+            sets: sets.sets.map((entry) =>
+              entry.id === setId
+                ? {
+                    ...entry,
+                    values: entry.values.map((value, position) =>
+                      position === index ? { ...rule, weight } : value,
+                    ),
+                  }
+                : entry,
+            ),
+          },
+        };
       });
     },
-    [savedProfile],
+    [savedIdsOf],
   );
 
-  const handleRuleRemove = useCallback((set: ValueSetName, index: number): void => {
+  const handleRuleRemove = useCallback((setId: string, index: number): void => {
     setProfile((current) => {
       if (current === null) return current;
       const sets = valueSetsOf(current);
-      const rule = sets[set][index];
-      if (rule === undefined) return current;
-      const key = scoringWeightKey(set, rule.id);
+      const set = sets.sets.find((entry) => entry.id === setId);
+      const rule = set?.values[index];
+      if (set === undefined || rule === undefined) return current;
       const weights = { ...current.weights };
-      if (key !== null) delete weights[key];
+      delete weights[attributeWeightKey(set, rule.id)];
       return {
         ...current,
-        values: { ...sets, [set]: sets[set].filter((_, position) => position !== index) },
+        values: {
+          ...sets,
+          sets: sets.sets.map((entry) =>
+            entry.id === setId
+              ? { ...entry, values: entry.values.filter((_, position) => position !== index) }
+              : entry,
+          ),
+        },
         weights,
       };
     });
   }, []);
 
-  const addRule = useCallback((set: ValueSetName): void => {
+  /** A new value keeps a set's fallback last, so validation is never hit from the screen. */
+  const addRule = useCallback((setId: string): void => {
     setProfile((current) => {
       if (current === null) return current;
       const sets = valueSetsOf(current);
-      const rules = sets[set];
-      const added: AttributeRule = { id: '', patterns: [], weight: 0 };
-      const last = rules[rules.length - 1];
-      const nextRules =
-        set === 'subtitles' && last !== undefined && last.id === 'unknown'
-          ? [...rules.slice(0, -1), added, last]
-          : [...rules, added];
-      return { ...current, values: { ...sets, [set]: nextRules } };
+      const set = sets.sets.find((entry) => entry.id === setId);
+      if (set === undefined) return current;
+      const added: AttributeRule = { id: 'novo', patterns: [], weight: 0 };
+      const last = set.values[set.values.length - 1];
+      const values =
+        last !== undefined && last.patterns.length === 0
+          ? [...set.values.slice(0, -1), added, last]
+          : [...set.values, added];
+      return {
+        ...current,
+        values: {
+          ...sets,
+          sets: sets.sets.map((entry) => (entry.id === setId ? { ...entry, values } : entry)),
+        },
+      };
     });
   }, []);
+
+  const handleSetRemove = useCallback((setId: string): void => {
+    setProfile((current) => {
+      if (current === null) return current;
+      const sets = valueSetsOf(current);
+      const set = sets.sets.find((entry) => entry.id === setId);
+      if (set === undefined) return current;
+      const weights = { ...current.weights };
+      for (const rule of set.values) delete weights[attributeWeightKey(set, rule.id)];
+      return {
+        ...current,
+        values: { ...sets, sets: sets.sets.filter((entry) => entry.id !== setId) },
+        weights,
+      };
+    });
+  }, []);
+
+  const handleNewSetLabel = useCallback(
+    (label: string): void => {
+      setNewSetLabel(label);
+      if (!newSetIdTouched) setNewSetId(slugify(label));
+    },
+    [newSetIdTouched],
+  );
+
+  const handleNewSetId = useCallback((id: string): void => {
+    setNewSetIdTouched(true);
+    setNewSetId(id);
+  }, []);
+
+  const resetNewSetForm = useCallback((): void => {
+    setAddingSet(false);
+    setNewSetLabel('');
+    setNewSetId('');
+    setNewSetIdTouched(false);
+  }, []);
+
+  const confirmAddSet = useCallback((): void => {
+    const id = slugify(newSetId);
+    const label = newSetLabel.trim();
+    if (id === '' || label === '') return;
+    setProfile((current) => {
+      if (current === null) return current;
+      const sets = valueSetsOf(current);
+      if (sets.sets.some((entry) => entry.id === id)) return current;
+      const added: AttributeSet = {
+        id,
+        label,
+        values: [{ id: 'novo', patterns: [], weight: 0 }],
+      };
+      return { ...current, values: { ...sets, sets: [...sets.sets, added] } };
+    });
+    resetNewSetForm();
+  }, [newSetId, newSetLabel, resetNewSetForm]);
 
   const handleSeederWeight = useCallback(
     (index: number, weight: number): void => {
@@ -606,7 +786,7 @@ export function ScoringGlobalPage(): ReactElement {
     });
   }, []);
 
-  const updateProfile = useCallback((patch: Partial<ScoringProfile>): void => {
+  const updateProfile = useCallback((patch: Partial<Omit<ScoringProfile, 'values'>>): void => {
     setProfile((current) => (current === null ? current : { ...current, ...patch }));
   }, []);
 
@@ -630,7 +810,7 @@ export function ScoringGlobalPage(): ReactElement {
       })
       .catch((error: unknown) => {
         setErrorTitle('Não foi possível salvar as regras');
-        setErrors(errorList(error));
+        setErrors(errorList(error, criteriaLabelsOf(profile)));
       })
       .finally(() => setSaving(false));
   }, [applyDto, profile, savedProfile]);
@@ -710,6 +890,8 @@ export function ScoringGlobalPage(): ReactElement {
   }
 
   const dirty = savedProfile !== null && isDirty(savedProfile, profile);
+  const newSetIdTaken =
+    slugify(newSetId) !== '' && profile.values.sets.some((set) => set.id === slugify(newSetId));
   const subtitle = [
     data.stored
       ? 'Perfil global salvo; as séries sem regras próprias seguem esta lista.'
@@ -762,84 +944,167 @@ export function ScoringGlobalPage(): ReactElement {
 
       <div role="tabpanel" aria-label={tabLabelOf(tab)} style={{ display: 'grid', gap: 16 }}>
         {tab === 'values' ? (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-              gap: 12,
-              alignItems: 'start',
-            }}
-          >
-            {VALUE_SECTIONS.map((section) => {
-              const rules = profile.values[section.name];
-              return (
-                <Section
-                  key={section.name}
-                  title={section.title}
-                  subtitle={section.subtitle}
-                  actions={
-                    <Button variant="secondary" size="sm" onClick={() => addRule(section.name)}>
-                      Adicionar valor
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <span className="ui-card-subtitle">
+                Cada critério é uma lista ordenada de valores; o primeiro casamento vale os pontos.
+              </span>
+              {addingSet ? null : (
+                <Button variant="secondary" size="sm" onClick={() => setAddingSet(true)}>
+                  Adicionar critério
+                </Button>
+              )}
+            </div>
+
+            {addingSet ? (
+              <Section
+                title="Novo critério"
+                subtitle="O rótulo aparece nas duas telas; o identificador é o prefixo das chaves de peso."
+              >
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'minmax(180px, 1fr) minmax(180px, 1fr) auto',
+                    gap: 12,
+                    alignItems: 'end',
+                  }}
+                >
+                  <FormField label="Rótulo do critério" hint="Como o critério aparece na tela.">
+                    <TextInput
+                      value={newSetLabel}
+                      placeholder="Áudio"
+                      onChange={(event) => handleNewSetLabel(event.target.value)}
+                    />
+                  </FormField>
+                  <FormField
+                    label="Identificador do critério"
+                    hint="Opcional; preenchido a partir do rótulo."
+                    error={
+                      newSetIdTaken ? 'Já existe um critério com esse identificador.' : undefined
+                    }
+                  >
+                    <TextInput
+                      value={newSetId}
+                      placeholder="audio"
+                      invalid={newSetIdTaken}
+                      onChange={(event) => handleNewSetId(event.target.value)}
+                      onBlur={(event) => setNewSetId(slugify(event.target.value))}
+                    />
+                  </FormField>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Button
+                      size="sm"
+                      onClick={confirmAddSet}
+                      disabled={
+                        slugify(newSetId) === '' || newSetLabel.trim() === '' || newSetIdTaken
+                      }
+                    >
+                      Criar critério
                     </Button>
+                    <Button variant="secondary" size="sm" onClick={resetNewSetForm}>
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+              </Section>
+            ) : null}
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                gap: 12,
+                alignItems: 'start',
+              }}
+            >
+              {profile.values.sets.map((set) => (
+                <Section
+                  key={set.id}
+                  title={set.label}
+                  subtitle={subtitleOf(set)}
+                  actions={
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Button variant="secondary" size="sm" onClick={() => addRule(set.id)}>
+                        Adicionar valor
+                      </Button>
+                      {set.id === SUBS_SET_ID ? null : (
+                        <Button variant="danger" size="sm" onClick={() => handleSetRemove(set.id)}>
+                          Remover critério
+                        </Button>
+                      )}
+                    </div>
                   }
                 >
                   <ListCard>
-                    {rules.map((rule, index) => (
+                    {set.values.map((rule, index) => (
                       <ValueRow
-                        key={`${section.name}:${index}`}
-                        title={section.title}
+                        key={`${set.id}:${index}`}
+                        title={set.label}
                         rule={rule}
                         index={index}
-                        weight={weightOfRule(profile, savedProfile, section.name, rule)}
-                        removable={!(section.name === 'subtitles' && rule.id === 'unknown')}
-                        onLabelChange={(label) => handleLabelChange(section.name, index, label)}
-                        onPatternsChange={(patterns) =>
-                          handlePatternsChange(section.name, index, patterns)
+                        weight={weightOfRule(profile, savedProfile, set, rule)}
+                        reserved={set.id === SUBS_SET_ID && rule.id === 'unknown'}
+                        removable={
+                          set.values.length > 1 &&
+                          !(set.id === SUBS_SET_ID && rule.id === 'unknown')
                         }
-                        onWeightChange={(weight) => handleRuleWeight(section.name, index, weight)}
-                        onRemove={() => handleRuleRemove(section.name, index)}
+                        onIdChange={(id) => handleIdChange(set.id, index, id)}
+                        onLabelChange={(label) => handleLabelChange(set.id, index, label)}
+                        onPatternsChange={(patterns) =>
+                          handlePatternsChange(set.id, index, patterns)
+                        }
+                        onWeightChange={(weight) => handleRuleWeight(set.id, index, weight)}
+                        onRemove={() => handleRuleRemove(set.id, index)}
                       />
                     ))}
                   </ListCard>
                 </Section>
-              );
-            })}
+              ))}
 
-            <Section
-              title="Seeders"
-              subtitle="Quantos seeders o torrent tinha no momento da busca; o primeiro nível alcançado vale os pontos."
-              actions={
-                <Button variant="secondary" size="sm" onClick={addSeederTier}>
-                  Adicionar valor
-                </Button>
-              }
-            >
-              <ListCard>
-                {profile.values.seederTiers.map((tier, index) => {
-                  const savedTier =
-                    savedProfile === null
-                      ? undefined
-                      : valueSetsOf(savedProfile).seederTiers.find(
-                          (entry) => entry.minSeeders === tier.minSeeders,
-                        );
-                  const weight =
-                    savedTier === undefined
-                      ? tier.weight
-                      : (profile.weights[seederWeightKey(tier.minSeeders)] ?? tier.weight);
-                  return (
-                    <SeederRow
-                      key={`seeder:${index}`}
-                      index={index}
-                      minSeeders={tier.minSeeders}
-                      weight={weight}
-                      onMinSeedersChange={(minSeeders) => handleSeederMin(index, minSeeders)}
-                      onWeightChange={(nextWeight) => handleSeederWeight(index, nextWeight)}
-                      onRemove={() => handleSeederRemove(index)}
-                    />
-                  );
-                })}
-              </ListCard>
-            </Section>
+              <Section
+                title="Seeders"
+                subtitle="Quantos seeders o torrent tinha no momento da busca; o primeiro nível alcançado vale os pontos."
+                actions={
+                  <Button variant="secondary" size="sm" onClick={addSeederTier}>
+                    Adicionar valor
+                  </Button>
+                }
+              >
+                <ListCard>
+                  {profile.values.seederTiers.map((tier, index) => {
+                    const savedTier =
+                      savedProfile === null
+                        ? undefined
+                        : valueSetsOf(savedProfile).seederTiers.find(
+                            (entry) => entry.minSeeders === tier.minSeeders,
+                          );
+                    const weight =
+                      savedTier === undefined
+                        ? tier.weight
+                        : (profile.weights[seederWeightKey(tier.minSeeders)] ?? tier.weight);
+                    return (
+                      <SeederRow
+                        key={`seeder:${index}`}
+                        index={index}
+                        minSeeders={tier.minSeeders}
+                        weight={weight}
+                        onMinSeedersChange={(minSeeders) => handleSeederMin(index, minSeeders)}
+                        onWeightChange={(nextWeight) => handleSeederWeight(index, nextWeight)}
+                        onRemove={() => handleSeederRemove(index)}
+                      />
+                    );
+                  })}
+                </ListCard>
+              </Section>
+            </div>
           </div>
         ) : null}
 

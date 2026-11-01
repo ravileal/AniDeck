@@ -32,7 +32,6 @@ import {
 import type {
   ReleaseVerdict,
   ScoringAttributeGroup,
-  ScoringAttributeKey,
   ScoringDTO,
   ScoringPreviewDTO,
   ScoringPreviewRow,
@@ -95,8 +94,12 @@ const VERDICT_LABELS: Record<ReleaseVerdict, string> = {
   unsure: 'Em dúvida',
 };
 
-/** What each attribute group actually scores — the tab shows the weights, this says why. */
-const GROUP_SUBTITLES: Record<ScoringAttributeKey, string> = {
+/**
+ * What each fixed attribute group actually scores — the tab shows the weights, this says why.
+ * The keys are data (a criterion added on `/scoring` is not listed here), so {@link groupSubtitle}
+ * falls back to one generic sentence instead of hiding the new block.
+ */
+const GROUP_SUBTITLES: Readonly<Record<string, string>> = {
   subs: 'O que as legendas do lançamento trazem: PT-BR soma, inglês pode perder pontos.',
   resolution: 'A resolução do vídeo, do 2160p ao 480p.',
   codec: 'O codec de vídeo do arquivo (AV1, H.265 ou H.264).',
@@ -107,6 +110,11 @@ const GROUP_SUBTITLES: Record<ScoringAttributeKey, string> = {
   size: 'Bônus por caber no limite de tamanho e a perda por ultrapassá-lo.',
   group: 'Bônus por lançamento do grupo preferido.',
 };
+
+const GENERIC_GROUP_SUBTITLE =
+  'O que o título bruto revela sobre este critério; o primeiro valor que casar vale os pontos.';
+
+const groupSubtitle = (key: string): string => GROUP_SUBTITLES[key] ?? GENERIC_GROUP_SUBTITLE;
 
 const TABS = [
   { id: 'attributes', label: '1. Atributos' },
@@ -123,7 +131,9 @@ const countLabel = (count: number): string =>
   count === 1 ? '1 lançamento' : `${count} lançamentos`;
 
 const errorList = (error: unknown): string[] => {
-  if (error instanceof ScoringRequestError) return error.errors.map(scoringErrorLabel);
+  if (error instanceof ScoringRequestError) {
+    return error.errors.map((entry) => scoringErrorLabel(entry));
+  }
   return [error instanceof Error ? error.message : 'Não foi possível concluir a ação.'];
 };
 
@@ -171,7 +181,7 @@ const AttributeGroupSection = ({
   profile: FormProfile;
   onChange: (key: string, value: number) => void;
 }): ReactElement => (
-  <Section title={group.label} subtitle={GROUP_SUBTITLES[group.key]}>
+  <Section title={group.label} subtitle={groupSubtitle(group.key)}>
     <ListCard>
       {group.values.map((entry, index) => {
         const key = entry.key;
