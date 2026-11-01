@@ -32,10 +32,15 @@ const series: SeriesDTO = {
 const renderCard = (
   overrides: Partial<SeriesDTO> = {},
   onToggleMonitored: (series: SeriesDTO, monitored: boolean) => void = vi.fn(),
+  layout?: 'grid' | 'list',
 ): ReturnType<typeof render> =>
   render(
     <MemoryRouter>
-      <SeriesCard series={{ ...series, ...overrides }} onToggleMonitored={onToggleMonitored} />
+      <SeriesCard
+        series={{ ...series, ...overrides }}
+        onToggleMonitored={onToggleMonitored}
+        layout={layout}
+      />
     </MemoryRouter>,
   );
 
@@ -84,6 +89,19 @@ describe('SeriesCard', () => {
     fireEvent.click(toggle);
     // The card is presentational: the page owns the PATCH, the card only reports the intent.
     expect(onToggleMonitored).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), false);
+    expect(toggle.closest('a')).toBeNull();
+  });
+
+  it('renders layout="list" as a horizontal row with the switch in the actions slot', () => {
+    const { container } = renderCard({}, vi.fn(), 'list');
+
+    const root = container.querySelector('.ui-item');
+    expect(root?.classList.contains('ui-item--start')).toBe(true);
+    // A list row has no bordered footer band.
+    expect(root?.querySelector('.ui-item-footer')).toBeNull();
+
+    const toggle = screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(toggle.closest('.ui-item-actions')).not.toBeNull();
     expect(toggle.closest('a')).toBeNull();
   });
 });

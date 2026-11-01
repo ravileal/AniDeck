@@ -166,12 +166,15 @@ describe('LibraryPage', () => {
     // The kit's ItemGrid is the list; the layout menu rides next to the count heading.
     expect(screen.getByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
     const switcher = screen.getByRole('radiogroup', { name: 'Formato da biblioteca' });
+    expect(within(switcher).getAllByRole('radio')).toHaveLength(2);
     expect(
-      within(switcher).getByRole('radio', { name: 'Adaptável' }).getAttribute('aria-checked'),
+      within(switcher).getByRole('radio', { name: 'Grade' }).getAttribute('aria-checked'),
     ).toBe('true');
 
     fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
     await waitFor(() => expect(document.querySelector('.ui-item-grid--list')).not.toBeNull());
+    // In list mode the card becomes the kit's horizontal row.
+    expect(document.querySelectorAll('.ui-item--start').length).toBeGreaterThan(0);
 
     const post = fetchMock.mock.calls.find(
       ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
