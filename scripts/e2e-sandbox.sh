@@ -7,7 +7,12 @@
 #
 #   api series+release -> POST /api/v1/queue -> hub download.queued ->
 #   transmission-add -> Transmission -> torrent-done hook -> hub
-#   download.completed -> api importer -> library file -> media.imported -> web
+#   download.completed -> api importer -> library file -> media.imported ->
+#   jellyfin-refresh (Jellyfin indexes the file) + translator (PT-BR track injected) -> web
+#
+# The fixture is a real 2 s MKV (testsrc video, silent audio, one embedded English subtitle
+# track). Without a video stream Jellyfin cannot index the file and without an English track the
+# translator skips it, so 64 KiB of zeros would keep this run green with both subscribers gone.
 #
 # Read-mostly by design: it boots the stack and only touches the sandbox
 # fixture (torrent, download file, queue rows). `--reset` wipes the sandbox
@@ -82,6 +87,22 @@ env_get() {
 # A bind address is only useful for URLs when it is a concrete local address.
 url_host() { [ "$1" = "0.0.0.0" ] && printf '127.0.0.1' || printf '%s' "$1"; }
 
+# Prints the Portuguese subtitle tag of a file when it has one, and fails when it does not.
+# The set is the translator's own (the prod translator tags the injected track `por`), so a plain
+# `pt*` test would miss the very track this E2E exists to prove.
+pt_subtitle_lang() {
+	ffprobe -v error -select_streams s -show_entries stream_tags=language -of default=nw=1:nk=1 "$1" 2>/dev/null |
+		tr '[:upper:]' '[:lower:]' |
+		grep -xE 'pt|pt-br|pt_br|ptbr|por|pob|pb' | head -n 1
+}
+
+# sha256 of every video and audio packet, one line per stream. Subtitle tracks are excluded on
+# purpose: the translator appends one to the library copy in place, which changes the bytes of the
+# file without touching a single frame of picture or sound.
+stream_layout_hash() {
+	ffmpeg -v error -i "$1" -map 0:v -map 0:a -c copy -f streamhash -hash sha256 - 2>/dev/null | sort
+}
+
 HUB_PORT=$(env_get HUB_PORT 8495)
 HUB_BIND=$(env_get HUB_BIND 127.0.0.1)
 TRANSMISSION_RPC_PORT=$(env_get TRANSMISSION_RPC_PORT 8491)
@@ -99,7 +120,10 @@ ANILIST_ID=101573 # Yagate Kimi ni Naru (real AniList id, verified against graph
 FIXTURE_NAME='[E2E] Yagate Kimi ni Naru - S01E01 (1080p) [E2E0001].mkv'
 RELEASE_GUID='e2e:t8.1:fixture'
 RELEASE_TITLE="$FIXTURE_NAME"
-RELEASE_SIZE=65536
+# The fixture is a real MKV now, so its byte size is whatever the builder in step 4 produces; the
+# release row and the E02 zero fixture both carry that measured value. The cap keeps a runaway
+# ffmpeg from turning a 2 s fixture into something the torrent step has to chew on.
+FIXTURE_MAX_BYTES=409600
 TRACKER_URL="http://127.0.0.1:$TRANSMISSION_RPC_PORT/announce"
 FIXTURE_HOST_FILE="$SANDBOX_DOWNLOADS/anime/$FIXTURE_NAME"
 FIXTURE_CONTAINER_FILE="/downloads/anime/$FIXTURE_NAME"
@@ -111,11 +135,16 @@ API_DB="$SANDBOX_DIR/data/api/anime-tracker.db"
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/anime-tracker-e2e.XXXXXX")
 cleanup_tmp() { rm -rf "$TMP_DIR"; }
 trap cleanup_tmp EXIT
+# Log window for the translator: its container log survives across runs and the imported filename
+# is identical every time, so a line from a previous run must never be able to prove this one.
+RUN_STARTED_AT=$(date -Is)
 
 command -v docker >/dev/null || fail bootstrap "docker is not installed"
 command -v curl >/dev/null || fail bootstrap "curl is not installed"
 command -v python3 >/dev/null || fail bootstrap "python3 is not installed"
 command -v sqlite3 >/dev/null || fail bootstrap "sqlite3 is not installed"
+command -v ffmpeg >/dev/null || fail bootstrap "ffmpeg is not installed (the fixture is a real MKV)"
+command -v ffprobe >/dev/null || fail bootstrap "ffprobe is not installed (fixture and subtitle proofs use it)"
 
 compose_service_id() { "${COMPOSE[@]}" ps -q "$1" 2>/dev/null | head -n 1; }
 
@@ -221,11 +250,68 @@ printf '%s\n' "$commands" | grep 'transmission-add' >/dev/null ||
 	fail executor "$EXECUTOR_IMAGE does not list transmission-add"
 ok "executor ($EXECUTOR_IMAGE lists transmission-add)"
 
-# --- 4. local fixture torrent -------------------------------------------------------
+# --- 4. local fixture (a real, tiny MKV) --------------------------------------------
+# Two seconds of testsrc, one silent audio track and one embedded English subtitle track. The
+# subtitle is the input the translator needs (an English track or it skips the file) and the video
+# stream is what Jellyfin indexes; `-fflags +bitexact -flags +bitexact` plus a single encoder thread
+# keep the bytes identical on every run, so the torrent infohash stays stable and this stays an
+# idempotency proof rather than a new torrent each time.
+fixture_subtitles() {
+	cat >"$1" <<'EOF'
+1
+00:00:00,000 --> 00:00:00,500
+Good morning.
+
+2
+00:00:00,500 --> 00:00:01,000
+Did you sleep well?
+
+3
+00:00:01,000 --> 00:00:01,500
+The train leaves at seven.
+
+4
+00:00:01,500 --> 00:00:02,000
+See you after school.
+EOF
+}
+
+# The file is reusable only when it is the real thing: a video stream and an English subtitle
+# track. A leftover 64 KiB zero file (or a truncated build) fails both probes and is rebuilt.
+fixture_is_usable() {
+	[ -f "$1" ] || return 1
+	ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of default=nw=1 "$1" 2>/dev/null |
+		grep -qx 'codec_type=video' || return 1
+	ffprobe -v error -select_streams s -show_entries stream_tags=language -of default=nw=1:nk=1 "$1" 2>/dev/null |
+		grep -qx 'eng'
+}
+
+build_fixture() {
+	fixture_subtitles "$TMP_DIR/fixture-en.srt"
+	ffmpeg -hide_banner -loglevel error -y \
+		-f lavfi -i 'testsrc=size=320x240:rate=10:duration=2' \
+		-f lavfi -i 'anullsrc=channel_layout=mono:sample_rate=48000' \
+		-i "$TMP_DIR/fixture-en.srt" \
+		-map 0:v:0 -map 1:a:0 -map 2:s:0 -t 2 \
+		-c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -threads 1 \
+		-c:a aac -b:a 32k -ac 1 -ar 48000 \
+		-c:s srt \
+		-metadata:s:v:0 language=und -metadata:s:a:0 language=und \
+		-metadata:s:s:0 language=eng -metadata:s:s:0 title='English' \
+		-map_metadata -1 -fflags +bitexact -flags +bitexact \
+		-f matroska \
+		"$1"
+}
+
 mkdir -p "$SANDBOX_DOWNLOADS/anime"
-if [ ! -f "$FIXTURE_HOST_FILE" ] || [ "$(stat -c %s "$FIXTURE_HOST_FILE" 2>/dev/null || printf 0)" != "$RELEASE_SIZE" ]; then
-	head -c "$RELEASE_SIZE" /dev/zero >"$FIXTURE_HOST_FILE"
+if ! fixture_is_usable "$FIXTURE_HOST_FILE"; then
+	build_fixture "$FIXTURE_HOST_FILE.part" || fail fixture "ffmpeg could not build the MKV fixture"
+	mv -f "$FIXTURE_HOST_FILE.part" "$FIXTURE_HOST_FILE"
 fi
+FIXTURE_BYTES=$(stat -c %s "$FIXTURE_HOST_FILE")
+[ "$FIXTURE_BYTES" -lt "$FIXTURE_MAX_BYTES" ] ||
+	fail fixture "the MKV fixture is $FIXTURE_BYTES bytes (cap $FIXTURE_MAX_BYTES)"
+RELEASE_SIZE=$FIXTURE_BYTES
 
 docker exec "$TRANSMISSION_CONTAINER" transmission-create \
 	-o "$TORRENT_CONTAINER_FILE" -t "$TRACKER_URL" "$FIXTURE_CONTAINER_FILE" >/dev/null ||
@@ -234,7 +320,7 @@ INFO_HASH=$(docker exec "$TRANSMISSION_CONTAINER" transmission-show "$TORRENT_CO
 	sed -n 's/^ *Hash v1: *//p' | tr -d '\r')
 INFO_HASH=${INFO_HASH%%$'\n'*}
 [[ "$INFO_HASH" =~ ^[0-9a-fA-F]{40}$ ]] || fail fixture "could not read the torrent infohash"
-ok "fixture (64 KiB torrent $INFO_HASH, tracker $TRACKER_URL)"
+ok "fixture (real MKV $FIXTURE_BYTES bytes: video+audio+eng subtitle, torrent $INFO_HASH, tracker $TRACKER_URL)"
 
 # Any torrent from a previous run is removed (data kept) so this run produces a real
 # incomplete -> complete transition and a fresh torrent-done event.
@@ -282,6 +368,38 @@ SQL
 RELEASE_ID=$(sqlite3 "$API_DB" "SELECT id FROM releases WHERE guid = '$RELEASE_GUID';")
 [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || fail seed "the seeded release row has no id"
 ok "seed (series $SERIES_ID \"$ROMAJI\", release $RELEASE_ID guid $RELEASE_GUID)"
+
+# The import target is resolved here, before the grab, because of the state the translator leaves
+# behind: it muxes the PT-BR track into the library file in place, so on a second run the pristine
+# download would face a `target_exists` conflict at that same target (the importer never overwrites
+# a file that differs). Dropping only that mutated copy lets this run import it again; a pristine
+# copy is left alone, because an identical target is skipped by design.
+curl -fsS "$API_URL/config" >"$TMP_DIR/config.json" || fail import "GET /config failed"
+CONTAINER_LIBRARY=$(json_get libraryPath <"$TMP_DIR/config.json")
+curl -fsS "$API_URL/api/v1/series/$SERIES_ID/episodes?season=1" >"$TMP_DIR/episodes.json" ||
+	fail import "GET /api/v1/series/$SERIES_ID/episodes failed"
+EXPECTED_REL=$(python3 - "$SERIES_ID" "$ROMAJI" "$TMP_DIR/episodes.json" <<'PY'
+import json, re, sys
+series_id, romaji, episodes_file = sys.argv[1:4]
+episodes = json.load(open(episodes_file))
+episode = next((row for row in episodes if int(row.get("number", 0)) == 1), None)
+if episode is None:
+    sys.exit(1)
+clean = lambda value: re.sub(r'[/\\:*?"<>|]', '-', re.sub(r'\s+', ' ', value or '')).strip()
+title = clean(episode.get("title") or '') or "Episode 1"
+series = clean(romaji)
+print(f"{series}/{series} - S01E01 - {title}.mkv")
+PY
+) || fail import "episode 1 is missing from the series"
+EXPECTED_PATH="$SANDBOX_LIBRARY/$EXPECTED_REL"
+CONTAINER_PATH="${CONTAINER_LIBRARY%/}/$EXPECTED_REL"
+FIXTURE_IMPORTED_NAME=$(basename "$EXPECTED_PATH")
+PREVIOUS_PT_LANG=$(pt_subtitle_lang "$EXPECTED_PATH" || true)
+if [ -n "$PREVIOUS_PT_LANG" ]; then
+	rm -f "$EXPECTED_PATH"
+	printf '[e2e] removed the previous run copy of %s (it already carried a %s track)\n' \
+		"$FIXTURE_IMPORTED_NAME" "$PREVIOUS_PT_LANG"
+fi
 
 # --- 6. queue -> download.queued -> transmission-add -------------------------------
 # A previous interrupted run can leave an active row for this release; cancelling it keeps
@@ -439,31 +557,26 @@ done
 [ "$delivered" = yes ] ||
 	fail import "the api webhook delivery for download.completed event $COMPLETED_EVENT_ID is not 200/delivered"
 
-curl -fsS "$API_URL/api/v1/series/$SERIES_ID/episodes?season=1" >"$TMP_DIR/episodes.json" ||
-	fail import "GET /api/v1/series/$SERIES_ID/episodes failed"
-curl -fsS "$API_URL/config" >"$TMP_DIR/config.json" || fail import "GET /config failed"
-CONTAINER_LIBRARY=$(json_get libraryPath <"$TMP_DIR/config.json")
-EXPECTED_REL=$(python3 - "$SERIES_ID" "$ROMAJI" "$TMP_DIR/episodes.json" <<'PY'
-import json, re, sys
-series_id, romaji, episodes_file = sys.argv[1:4]
-episodes = json.load(open(episodes_file))
-episode = next((row for row in episodes if int(row.get("number", 0)) == 1), None)
-if episode is None:
-    sys.exit(1)
-clean = lambda value: re.sub(r'[/\\:*?"<>|]', '-', re.sub(r'\s+', ' ', value or '')).strip()
-title = clean(episode.get("title") or '') or "Episode 1"
-series = clean(romaji)
-print(f"{series}/{series} - S01E01 - {title}.mkv")
-PY
-) || fail import "episode 1 is missing from the series"
-EXPECTED_PATH="$SANDBOX_LIBRARY/$EXPECTED_REL"
-CONTAINER_PATH="${CONTAINER_LIBRARY%/}/$EXPECTED_REL"
 [ -f "$EXPECTED_PATH" ] || fail import "the imported file does not exist at $EXPECTED_PATH"
 
+# The pristine download and the library copy must be the same media. Byte equality is the plainest
+# statement of that, but the translator muxes into the library file in place, so on a fast stack the
+# bytes can already differ by the time this runs; the fallback is then the video and audio packet
+# hashes plus proof that the extra track is the translated subtitle.
 SOURCE_SHA=$(sha256sum "$FIXTURE_HOST_FILE" | cut -d' ' -f1)
 TARGET_SHA=$(sha256sum "$EXPECTED_PATH" | cut -d' ' -f1)
-[ "$SOURCE_SHA" = "$TARGET_SHA" ] ||
-	fail import "sha256 mismatch (source $SOURCE_SHA, imported $TARGET_SHA)"
+if [ "$SOURCE_SHA" = "$TARGET_SHA" ]; then
+	IMPORT_PROOF="sha256 ${SOURCE_SHA:0:12}…"
+else
+	TRANSLATED_LANG=$(pt_subtitle_lang "$EXPECTED_PATH" || true)
+	[ -n "$TRANSLATED_LANG" ] ||
+		fail import "sha256 mismatch (source $SOURCE_SHA, imported $TARGET_SHA) and the imported file carries no PT track"
+	SOURCE_STREAMS=$(stream_layout_hash "$FIXTURE_HOST_FILE")
+	TARGET_STREAMS=$(stream_layout_hash "$EXPECTED_PATH")
+	[ "$SOURCE_STREAMS" = "$TARGET_STREAMS" ] ||
+		fail import "video/audio packet hashes differ (source: $(printf '%s' "$SOURCE_STREAMS" | tr '\n' ' '), imported: $(printf '%s' "$TARGET_STREAMS" | tr '\n' ' '))"
+	IMPORT_PROOF="identical video+audio packets (the translator had already added a $TRANSLATED_LANG track)"
+fi
 
 row_count=$(sqlite3 "$API_DB" "SELECT count(*) FROM episode_files WHERE path = '$CONTAINER_PATH';")
 [ "$row_count" = 1 ] ||
@@ -489,9 +602,153 @@ PY
 )
 [ -n "$imported_event" ] ||
 	fail import "the hub has no media.imported event for download $QUEUE_ID"
-ok "import (queue $QUEUE_ID imported, $EXPECTED_PATH sha256 ${SOURCE_SHA:0:12}…, media.imported event $imported_event accepted)"
+ok "import (queue $QUEUE_ID imported, $EXPECTED_PATH $IMPORT_PROOF, media.imported event $imported_event accepted)"
 
-# --- 9. web -------------------------------------------------------------------------
+# --- 9. jellyfin refresh (T13.4) ----------------------------------------------------
+# media.imported is the trigger: the hub runs the `jellyfin-refresh` command, which POSTs
+# /Library/Refresh. The delivery proves the command ran; querying the item proves it ran against a
+# Jellyfin that can see this file, which is exactly what a missing subscriber breaks. The URL comes
+# from JELLYFIN_PORT and the key from the .env provisioning wrote — 8096 belongs to prod Jellyfin.
+JELLYFIN_PORT=$(env_get JELLYFIN_PORT 8496)
+JELLYFIN_BIND=$(env_get JELLYFIN_BIND 127.0.0.1)
+JELLYFIN_URL="http://$(url_host "$JELLYFIN_BIND"):$JELLYFIN_PORT"
+JELLYFIN_API_KEY=$(env_get JELLYFIN_API_KEY '')
+[ -n "$JELLYFIN_API_KEY" ] ||
+	fail refresh "JELLYFIN_API_KEY is empty in $ENV_FILE (scripts/sandbox-jellyfin.sh provisions it)"
+
+deadline=$((SECONDS + 60))
+refresh_state=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	curl -fsS "$HUB_URL/deliveries?topic=media.imported&limite=20" >"$TMP_DIR/imported-deliveries.json" 2>/dev/null || true
+	refresh_state=$(python3 - "$TMP_DIR/imported-deliveries.json" "$imported_event" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1]))
+except Exception:
+    rows = []
+for row in rows:
+    if row.get("event_id") != int(sys.argv[2]) or "jellyfin" not in str(row.get("subscriber") or ""):
+        continue
+    status = row.get("status")
+    error = str(row.get("last_error") or "")
+    exit_code = row.get("exit_code")
+    output = " ".join(str(row.get("output") or "").split())[:160]
+    if status == "delivered" and error == "" and exit_code in (None, 0, "0", ""):
+        print("ready|%s|%s" % (row.get("attempts"), output))
+    else:
+        print("%s|%s|%s|%s" % (status, row.get("attempts"), exit_code, error[:160]))
+    break
+PY
+)
+	[ "${refresh_state%%|*}" = ready ] && break
+	sleep 2
+done
+[ "${refresh_state%%|*}" = ready ] ||
+	fail refresh "media.imported event $imported_event has no delivered jellyfin-refresh command after 60s (last state: ${refresh_state:-no delivery row})"
+IFS='|' read -r _ REFRESH_ATTEMPTS REFRESH_OUTPUT <<<"$refresh_state"
+
+deadline=$((SECONDS + 120))
+jellyfin_item=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	curl -fsS --max-time 5 -H "X-Emby-Token: $JELLYFIN_API_KEY" \
+		"$JELLYFIN_URL/Items?Recursive=true&IncludeItemTypes=Episode&Fields=Path&Limit=500" \
+		>"$TMP_DIR/jellyfin-items.json" 2>/dev/null || true
+	jellyfin_item=$(python3 - "$TMP_DIR/jellyfin-items.json" "$FIXTURE_IMPORTED_NAME" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    items = json.load(open(sys.argv[1])).get("Items") or []
+except Exception:
+    items = []
+for item in items:
+    path = item.get("Path") or ""
+    if path.endswith("/" + sys.argv[2]):
+        print("%s|%s" % (item.get("Id"), path))
+        break
+PY
+)
+	[ -n "$jellyfin_item" ] && break
+	sleep 3
+done
+if [ -z "$jellyfin_item" ]; then
+	# A bare timeout would say nothing actionable, so the message carries what Jellyfin does know.
+	jellyfin_known=$(curl -fsS --max-time 5 -H "X-Emby-Token: $JELLYFIN_API_KEY" \
+		"$JELLYFIN_URL/Items?Recursive=true&Fields=Path&Limit=500" 2>/dev/null |
+		python3 -c 'import json, sys
+try:
+    items = json.load(sys.stdin).get("Items") or []
+except Exception:
+    print("unreachable (the Items query did not answer)")
+    raise SystemExit(0)
+print(", ".join("%s:%s" % (item.get("Type") or "?", item.get("Path") or "?") for item in items[:6]) or "no items at all")' 2>/dev/null |
+		tr '\n' ' ' || true)
+	fail refresh "Jellyfin at $JELLYFIN_URL lists no Episode whose path ends in $FIXTURE_IMPORTED_NAME after 120s (it knows: ${jellyfin_known:-nothing — is the service reachable?})"
+fi
+IFS='|' read -r JELLYFIN_ITEM_ID JELLYFIN_ITEM_PATH <<<"$jellyfin_item"
+ok "refresh (media.imported event $imported_event -> jellyfin-refresh delivered in ${REFRESH_ATTEMPTS:-1} attempt(s)${REFRESH_OUTPUT:+, command said '$REFRESH_OUTPUT'}; Jellyfin item $JELLYFIN_ITEM_ID at $JELLYFIN_ITEM_PATH)"
+
+# --- 10. subtitle translation (T13.4) ------------------------------------------------
+# The translator subscribes to the same event and injects the PT-BR track into the library file in
+# place, so the durable proof is the file: ffprobe on the host path reports the track. The log line
+# matters as much as the track — a subtitle could be a leftover — and the window starts before this
+# run touched the queue, so an OK line from an earlier run cannot prove this one.
+deadline=$((SECONDS + 60))
+translate_state=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	curl -fsS "$HUB_URL/deliveries?topic=media.imported&limite=20" >"$TMP_DIR/imported-deliveries.json" 2>/dev/null || true
+	translate_state=$(python3 - "$TMP_DIR/imported-deliveries.json" "$imported_event" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1]))
+except Exception:
+    rows = []
+for row in rows:
+    if row.get("event_id") != int(sys.argv[2]) or "translator" not in str(row.get("subscriber") or ""):
+        continue
+    print("%s|%s|%s" % (row.get("status"), row.get("attempts"), str(row.get("last_error") or "")[:160]))
+    break
+PY
+)
+	[ "${translate_state%%|*}" = delivered ] && break
+	sleep 2
+done
+[ "${translate_state%%|*}" = delivered ] ||
+	fail translate "media.imported event $imported_event did not reach the translator subscriber within 60s (last state: ${translate_state:-no delivery row})"
+IFS='|' read -r _ TRANSLATE_ATTEMPTS _ <<<"$translate_state"
+
+# Argos needs ~16 s for a real episode; this fixture has four lines, and the 120 s bound also covers
+# the first-run model load.
+deadline=$((SECONDS + 120))
+pt_lang=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	pt_lang=$(pt_subtitle_lang "$EXPECTED_PATH" || true)
+	[ -n "$pt_lang" ] && break
+	sleep 3
+done
+if [ -z "$pt_lang" ]; then
+	translator_tail=$(docker logs --since "$RUN_STARTED_AT" --tail 5 anime-sandbox-translator 2>&1 |
+		tr '\n' '|' || true)
+	fail translate "$EXPECTED_PATH has no PT subtitle track after 120s (subtitle tracks: $(ffprobe -v error -select_streams s -show_entries stream_tags=language -of default=nw=1:nk=1 "$EXPECTED_PATH" 2>/dev/null | tr '\n' ' ')); translator log tail: ${translator_tail:-unavailable}"
+fi
+
+translator_logs=$(docker logs --since "$RUN_STARTED_AT" anime-sandbox-translator 2>&1) ||
+	fail translate "docker logs anime-sandbox-translator failed (is the translator service running?)"
+printf '%s\n' "$translator_logs" >"$TMP_DIR/translator.log"
+TRANSLATE_LINE=$(python3 - "$TMP_DIR/translator.log" "$FIXTURE_IMPORTED_NAME" <<'PY'
+import re, sys
+name = sys.argv[2]
+lines = [line for line in open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
+         if name in line]
+ok_lines = [line for line in lines if re.search(r"(^|\s)OK(\s|$)", line)]
+if not ok_lines:
+    print("no OK line for %s (lines mentioning it: %s)" % (name, " | ".join(lines[-2:]) or "none"),
+          file=sys.stderr)
+    sys.exit(1)
+print(ok_lines[-1].strip())
+PY
+) || fail translate "the translator never reported OK for $FIXTURE_IMPORTED_NAME in this run's log window"
+ok "translate (media.imported event $imported_event -> translator delivered in ${TRANSLATE_ATTEMPTS:-1} attempt(s); $EXPECTED_PATH has a '$pt_lang' subtitle track; translator said: $TRANSLATE_LINE)"
+
+# --- 11. web ------------------------------------------------------------------------
 WEB_HTML="$TMP_DIR/index.html"
 curl -fsS "$API_URL/" >"$WEB_HTML" || fail web "GET / did not answer 200"
 grep -q 'id="root"' "$WEB_HTML" || fail web "GET / is not the app shell"
@@ -501,7 +758,7 @@ grep -qF "$ROMAJI" "$TMP_DIR/series-web.json" ||
 	fail web "the library page payload does not contain the series row \"$ROMAJI\""
 ok "web (GET / 200 with the app shell, /library 200, library payload contains \"$ROMAJI\")"
 
-# --- 10. scheduled airing scan -------------------------------------------------------
+# --- 12. scheduled airing scan -------------------------------------------------------
 # The clock lives in the hub: the `airing-scan` activity publishes `airing.scan` on an interval
 # and the api consumes it as an ordinary webhook subscriber. Running the activity by hand proves
 # both halves of the wiring without waiting 30 minutes.
@@ -580,7 +837,7 @@ AIRING_HTTP=$(sqlite3 "file:$HUB_DB?mode=ro" \
 AIRING_FRAGMENT=${AIRING_OUTPUT:-http ${AIRING_HTTP:-0}}
 ok "airing (activity airing-scan every 30 min, run event $AIRING_EVENT_ID 202, delivery $AIRING_DELIVERY_ID anime-tracker-airing delivered in $AIRING_ATTEMPTS attempt(s), api $AIRING_FRAGMENT)"
 
-# --- 11. scheduled auto-download (T10.5) ---------------------------------------------
+# --- 13. scheduled auto-download (T10.5) ---------------------------------------------
 # The activity does not only refresh: a due episode of a monitored series with auto_download on is
 # queued by the scan itself, through the same GrabService as the button. The fixture is local end to
 # end: a second torrent over a file already on disk, an accepted release row seeded by SQL, and the
@@ -592,6 +849,8 @@ E02_HOST_FILE="$SANDBOX_DOWNLOADS/anime/$FIXTURE_E02_NAME"
 E02_CONTAINER_FILE="/downloads/anime/$FIXTURE_E02_NAME"
 E02_TORRENT_CONTAINER_FILE=/tmp/anime-tracker-t105-fixture-e02.torrent
 
+# Zeros on purpose (T13.4): this step asserts queue mechanics, not media, and a real MKV would only
+# make it slower. Nothing indexes or translates it, so it must stay a file with no streams at all.
 if [ ! -f "$E02_HOST_FILE" ] || [ "$(stat -c %s "$E02_HOST_FILE" 2>/dev/null || printf 0)" != "$RELEASE_SIZE" ]; then
 	head -c "$RELEASE_SIZE" /dev/zero >"$E02_HOST_FILE"
 fi
@@ -829,7 +1088,7 @@ if [ "$MODE" = clean ]; then
 	docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091 -t "$INFO_HASH_E02" -r >/dev/null 2>&1 || true
 	docker exec "$TRANSMISSION_CONTAINER" rm -f "$TORRENT_CONTAINER_FILE" >/dev/null 2>&1 || true
 	docker exec "$TRANSMISSION_CONTAINER" rm -f "$E02_TORRENT_CONTAINER_FILE" >/dev/null 2>&1 || true
-	rm -f "$FIXTURE_HOST_FILE" "$E02_HOST_FILE"
+	rm -f "$FIXTURE_HOST_FILE" "$FIXTURE_HOST_FILE.part" "$E02_HOST_FILE"
 	printf '[e2e] cleaned the fixture torrents and their download files (library kept)\n'
 else
 	printf '[e2e] --keep: fixture torrents and download files left in place\n'
