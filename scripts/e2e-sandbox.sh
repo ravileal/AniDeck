@@ -87,13 +87,41 @@ env_get() {
 # A bind address is only useful for URLs when it is a concrete local address.
 url_host() { [ "$1" = "0.0.0.0" ] && printf '127.0.0.1' || printf '%s' "$1"; }
 
-# Prints the Portuguese subtitle tag of a file when it has one, and fails when it does not.
-# The set is the translator's own (the prod translator tags the injected track `por`), so a plain
-# `pt*` test would miss the very track this E2E exists to prove.
-pt_subtitle_lang() {
-	ffprobe -v error -select_streams s -show_entries stream_tags=language -of default=nw=1:nk=1 "$1" 2>/dev/null |
-		tr '[:upper:]' '[:lower:]' |
-		grep -xE 'pt|pt-br|pt_br|ptbr|por|pob|pb' | head -n 1
+# Prints "<stream index>|<language>|<title>" of the first Portuguese subtitle track and fails when
+# the file has none. The translator tags its track language `por` with the title `PT-BR` (measured
+# against the sandbox translator), so a `pt*` prefix test alone would reject every correct file:
+# either signal is accepted, the English track never is.
+pt_track() {
+	# JSON, not csv: `por` + `PT-BR` on one line is ambiguous (the title reads like a language code),
+	# and the per-stream object keeps the two tags apart.
+	ffprobe -v error -select_streams s -show_entries stream=index:stream_tags=language,title -of json "$1" 2>/dev/null |
+		python3 -c '
+import json, sys
+
+PT = {"pt", "pt-br", "pt_br", "ptbr", "por", "pob", "pb"}
+
+try:
+    streams = json.load(sys.stdin).get("streams") or []
+except ValueError:
+    streams = []
+
+for stream in streams:
+    tags = stream.get("tags") or {}
+    language = str(tags.get("language") or "").strip().lower()
+    title = str(tags.get("title") or "").strip()
+    flat = title.lower().replace("-", "").replace("_", "").replace(" ", "")
+    if language == "eng" or title.lower() == "english":
+        continue
+    if language not in PT and "ptbr" not in flat:
+        continue
+    print("%s|%s|%s" % (stream.get("index"), language or "-", title or "-"))
+    break
+'
+}
+
+# The text of one subtitle stream (by absolute stream index) as plain SRT on stdout.
+subtitle_text() {
+	ffmpeg -v error -i "$1" -map "0:$2" -f srt - 2>/dev/null
 }
 
 # sha256 of every video and audio packet, one line per stream. Subtitle tracks are excluded on
@@ -257,22 +285,25 @@ ok "executor ($EXECUTOR_IMAGE lists transmission-add)"
 # keep the bytes identical on every run, so the torrent infohash stays stable and this stays an
 # idempotency proof rather than a new torrent each time.
 fixture_subtitles() {
+	# The wording is deliberate: each line contains something a Portuguese translation has to keep
+	# (`onde`, `você`, `não`, `para`), which is what makes "the track exists but is still English"
+	# detectable without comparing against a second copy of the text.
 	cat >"$1" <<'EOF'
 1
 00:00:00,000 --> 00:00:00,500
-Good morning.
+Where are you going now?
 
 2
 00:00:00,500 --> 00:00:01,000
-Did you sleep well?
+I am not ready yet.
 
 3
 00:00:01,000 --> 00:00:01,500
-The train leaves at seven.
+This letter is for you.
 
 4
 00:00:01,500 --> 00:00:02,000
-See you after school.
+Are you coming with me?
 EOF
 }
 
@@ -394,11 +425,11 @@ PY
 EXPECTED_PATH="$SANDBOX_LIBRARY/$EXPECTED_REL"
 CONTAINER_PATH="${CONTAINER_LIBRARY%/}/$EXPECTED_REL"
 FIXTURE_IMPORTED_NAME=$(basename "$EXPECTED_PATH")
-PREVIOUS_PT_LANG=$(pt_subtitle_lang "$EXPECTED_PATH" || true)
-if [ -n "$PREVIOUS_PT_LANG" ]; then
+PREVIOUS_PT_TRACK=$(pt_track "$EXPECTED_PATH" || true)
+if [ -n "$PREVIOUS_PT_TRACK" ]; then
 	rm -f "$EXPECTED_PATH"
-	printf '[e2e] removed the previous run copy of %s (it already carried a %s track)\n' \
-		"$FIXTURE_IMPORTED_NAME" "$PREVIOUS_PT_LANG"
+	printf '[e2e] removed the previous run copy of %s (it already carried the translated track %s)\n' \
+		"$FIXTURE_IMPORTED_NAME" "$PREVIOUS_PT_TRACK"
 fi
 
 # --- 6. queue -> download.queued -> transmission-add -------------------------------
@@ -568,14 +599,14 @@ TARGET_SHA=$(sha256sum "$EXPECTED_PATH" | cut -d' ' -f1)
 if [ "$SOURCE_SHA" = "$TARGET_SHA" ]; then
 	IMPORT_PROOF="sha256 ${SOURCE_SHA:0:12}…"
 else
-	TRANSLATED_LANG=$(pt_subtitle_lang "$EXPECTED_PATH" || true)
-	[ -n "$TRANSLATED_LANG" ] ||
+	TRANSLATED_TRACK=$(pt_track "$EXPECTED_PATH" || true)
+	[ -n "$TRANSLATED_TRACK" ] ||
 		fail import "sha256 mismatch (source $SOURCE_SHA, imported $TARGET_SHA) and the imported file carries no PT track"
-	SOURCE_STREAMS=$(stream_layout_hash "$FIXTURE_HOST_FILE")
-	TARGET_STREAMS=$(stream_layout_hash "$EXPECTED_PATH")
-	[ "$SOURCE_STREAMS" = "$TARGET_STREAMS" ] ||
+	SOURCE_STREAMS=$(stream_layout_hash "$FIXTURE_HOST_FILE" || true)
+	TARGET_STREAMS=$(stream_layout_hash "$EXPECTED_PATH" || true)
+	{ [ -n "$SOURCE_STREAMS" ] && [ "$SOURCE_STREAMS" = "$TARGET_STREAMS" ]; } ||
 		fail import "video/audio packet hashes differ (source: $(printf '%s' "$SOURCE_STREAMS" | tr '\n' ' '), imported: $(printf '%s' "$TARGET_STREAMS" | tr '\n' ' '))"
-	IMPORT_PROOF="identical video+audio packets (the translator had already added a $TRANSLATED_LANG track)"
+	IMPORT_PROOF="identical video+audio packets (the translator had already added the $TRANSLATED_TRACK track)"
 fi
 
 row_count=$(sqlite3 "$API_DB" "SELECT count(*) FROM episode_files WHERE path = '$CONTAINER_PATH';")
@@ -722,17 +753,31 @@ IFS='|' read -r _ TRANSLATE_ATTEMPTS _ <<<"$translate_state"
 # Argos needs ~16 s for a real episode; this fixture has four lines, and the 120 s bound also covers
 # the first-run model load.
 deadline=$((SECONDS + 120))
-pt_lang=
+pt_track_line=
 while [ "$SECONDS" -lt "$deadline" ]; do
-	pt_lang=$(pt_subtitle_lang "$EXPECTED_PATH" || true)
-	[ -n "$pt_lang" ] && break
+	pt_track_line=$(pt_track "$EXPECTED_PATH" || true)
+	[ -n "$pt_track_line" ] && break
 	sleep 3
 done
-if [ -z "$pt_lang" ]; then
+if [ -z "$pt_track_line" ]; then
 	translator_tail=$(docker logs --since "$RUN_STARTED_AT" --tail 5 anime-sandbox-translator 2>&1 |
 		tr '\n' '|' || true)
-	fail translate "$EXPECTED_PATH has no PT subtitle track after 120s (subtitle tracks: $(ffprobe -v error -select_streams s -show_entries stream_tags=language -of default=nw=1:nk=1 "$EXPECTED_PATH" 2>/dev/null | tr '\n' ' ')); translator log tail: ${translator_tail:-unavailable}"
+	fail translate "$EXPECTED_PATH has no Portuguese subtitle track after 120s (subtitle tracks: $(ffprobe -v error -select_streams s -show_entries stream=index:stream_tags=language,title -of csv=p=0 "$EXPECTED_PATH" 2>/dev/null | tr '\n' ' ')); translator log tail: ${translator_tail:-unavailable}"
 fi
+IFS='|' read -r PT_INDEX PT_LANG PT_TITLE <<<"$pt_track_line"
+
+# A track that exists is not the same thing as a track that was translated: the wording has to read as
+# Portuguese. Every fixture line leaves a word only a PT translation produces, so an English copy that
+# was merely relabelled `por` cannot pass. (`case` instead of `grep -q` on purpose: a reader that
+# exits on the first match makes the writer die of SIGPIPE, and `pipefail` would call that a failure.)
+PT_TEXT=$(subtitle_text "$EXPECTED_PATH" "$PT_INDEX" || true)
+case "$(printf '%s' "$PT_TEXT" | tr '[:upper:]' '[:lower:]')" in
+*não* | *nao* | *você* | *voce* | *está* | *esta* | *onde* | *para*) ;;
+*)
+	fail translate "the '$PT_TITLE' track (s:$PT_INDEX, language '$PT_LANG') in $EXPECTED_PATH carries no Portuguese wording (text: $(printf '%s' "$PT_TEXT" | tr '\n' ' ' | cut -c1-200))"
+	;;
+esac
+PT_SAMPLE=$(awk 'NF && $0 !~ /^[0-9]+$/ && $0 !~ /-->/ && $0 !~ /^[0-9]{2}:/ {print; exit}' <<<"$PT_TEXT")
 
 translator_logs=$(docker logs --since "$RUN_STARTED_AT" anime-sandbox-translator 2>&1) ||
 	fail translate "docker logs anime-sandbox-translator failed (is the translator service running?)"
@@ -750,7 +795,7 @@ if not ok_lines:
 print(ok_lines[-1].strip())
 PY
 ) || fail translate "the translator never reported OK for $FIXTURE_IMPORTED_NAME in this run's log window"
-ok "translate (media.imported event $imported_event -> translator delivered in ${TRANSLATE_ATTEMPTS:-1} attempt(s); $EXPECTED_PATH has a '$pt_lang' subtitle track; translator said: $TRANSLATE_LINE)"
+ok "translate (media.imported event $imported_event -> translator delivered in ${TRANSLATE_ATTEMPTS:-1} attempt(s); $EXPECTED_PATH subtitle s:$PT_INDEX language '$PT_LANG' title '$PT_TITLE' reads in Portuguese ('$PT_SAMPLE'); translator said: $TRANSLATE_LINE)"
 
 # --- 11. web ------------------------------------------------------------------------
 WEB_HTML="$TMP_DIR/index.html"
