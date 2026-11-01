@@ -429,6 +429,29 @@ Twenty tasks, one branch each, merged on `main` with a cache-less gate and a liv
 | T9.19 | `feat/release-download-buttons` | grabbing a release for an episode that already has a file replaced it silently: the `Baixar` button now opens a `Substituir arquivo` confirmation in that case, and a `Baixar melhor lançamento` button takes the first accepted row (the api's own accepted → score → seeders order, never re-sorted) through the same grab path | worktree gate api 378/1 (the branch predates T9.18), web 91 (12); on `main` api 406/1 + web 100 (13); served bundle `index-BrXjyC_g.js` carries `Baixar melhor lançamento` and `Substituir arquivo`; `E2E: PASS` at 02:40 |
 | T9.20 | `feat/pack-file-selection` (+ `feat/pack-file-selection` in media-stack) | the pack behind a queue row was a black box: `GET/POST /api/v1/queue/:id/files` read the torrent's files from Transmission and publish `download.files-selected`, the new `transmission-select-files` executor command applies the selection with `files-wanted`/`files-unwanted`/`priority-normal` (same 409 handshake and 60 s cap as `transmission-add`), and the queue row gained an `Arquivos` modal with one switch per file | worktree gate api 402/1 (47 files), web 94; on `main` the merge gate went red on `typecheck` because T9.18's `AppConfig` fixture predated `transmissionUrl` — fixed in `78db2e4`, then api 430 passed \| 1 skipped (50 files) + web 109 (13); live: 3-file pack `GET …/files` → 3 rows, `POST {wanted:[0]}` → 202, hub delivery 35 `exit_code:0` `selected: 1 of 3 files`, `torrent-get fileStats` shows ep1 `wanted:true`, ep2/ep3 `wanted:false`; `hub-executor:local` lists `transmission-select-files`; bundle carries `Aplicar seleção`; `E2E: PASS` |
 
-Open item: `@ravileal/ui` 0.1.1 is built and committed but **not published** — `npm whoami` answers
-401 on this box, so `semantic-release` cannot run. The web app carries its own `border-box` reset, so
-the UI is correct today; the package release and the pinned-version bump stay pending.
+### Open item closed: the kit is published and adopted
+
+The binding that blocked the phase-9 tail is gone: `@ravileal/ui` 1.0.2 is on npm (it is `latest`
+in the registry and carries the tags `release-1.0.0`, `release-1.0.1` and `release-1.0.2`), and the
+web app pins it instead of 0.5.0.
+
+Adopting it cost less than the release itself. 1.0.0 was breaking — `MediaCard` and its types stopped
+being exported, so a card is `Item` with `mediaPosition="top"`, the cover in `media`, the controls in
+`footer` and `renderLink` for the anchor. `SeriesCard` now paints that shape: the cover and the romaji
+title share one anchor, the meta line sits under them inside the same link, and the monitored switch
+lives in the footer as a sibling of the anchor, so a click on the switch never navigates. The two
+fixes the same pin brings are the ones the library was missing: a cover above the text takes the
+poster scale for its initials, and the footer sticks to the bottom edge of a card stretched by its
+grid cell.
+
+Evidence, measured on `main`: gate `PASS` — 1047 tests passed and 1 skipped across the five projects
+(api 495/496 over 54 files, web 111 over 15, and 86, 40, 315 elsewhere). The row in
+`docs/evidence/kit-item-row.png` is the layout claim itself: five cards, one of them wrapping its
+title to three lines, and all five `Monitorado` footers on the same bottom line.
+
+One test budget moved with the adoption. The stepper clamp test walks the pt-BR weight from 30 to
+-100 and back to 100 through the buttons — 340 clicks, one full re-render each. Alone that takes
+3.5 s of vitest's 5 s default; inside the gate, with five test projects competing for a host that was
+also transcoding a Plex stream, it took 9.9 s and timed out three runs in a row while every assertion
+was sound. It now carries an explicit 30 s budget, so the gate answers for the code and not for the
+host's load.
