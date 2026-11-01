@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ParsedRelease } from '@ravileal/anime-tracker-indexers';
+import { parseRelease, scoreRelease } from '@ravileal/anime-tracker-indexers';
+import type { ParsedRelease, RawRelease } from '@ravileal/anime-tracker-indexers';
 import type { ReleaseDto } from '../releases/releases.dto.js';
 import { compareReleases, coversEpisode, selectBestReleaseForEpisode } from './series.selection.js';
 
@@ -174,5 +175,54 @@ describe('selectBestReleaseForEpisode — tiebreaks', () => {
     const row = episodeRelease(1);
 
     expect(compareReleases(row, { ...row })).toBe(0);
+  });
+});
+
+describe('T13.2 — the PT-BR preference is a score signal, not a gate', () => {
+  /** A row shaped exactly as the API persists it: the real scorer, the real parser. */
+  const scored = (title: string, id: number): ReleaseDto => {
+    const raw: RawRelease = {
+      indexer: 'nyaa',
+      title,
+      guid: `guid-${id}`,
+      link: `https://nyaa.si/download/${id}.torrent`,
+      torrentUrl: null,
+      infoHash: null,
+      size: 0,
+      seeders: 30,
+      leechers: null,
+      category: null,
+      trusted: false,
+      publishedAt: null,
+      raw: {},
+    };
+    const parsedTitle = parseRelease(title);
+    const result = scoreRelease(parsedTitle, raw);
+
+    return release({
+      id,
+      title,
+      seeders: 30,
+      parsed: parsedTitle,
+      score: result.score,
+      verdict: result.verdict,
+      rejectedReason: result.rejectedReason,
+      reasons: result.reasons,
+    });
+  };
+
+  it('grabs the English release while the PT-BR release of the same episode still wins', () => {
+    const english = scored('[SubsPlease] Yagate Kimi ni Naru - 03 [1080p][English Sub]', 1);
+    const ptbr = scored('[SubsPlease] Yagate Kimi ni Naru - 03 [1080p][PT-BR]', 2);
+
+    expect(english.verdict).toBe('accepted');
+    expect(english.reasons).toContain('no_ptbr_signal');
+    expect(coversEpisode(english, 3)).toBe(true);
+    expect(selectBestReleaseForEpisode([english], 3)).toBe(english);
+
+    expect(ptbr.verdict).toBe('accepted');
+    expect(english.score).toBeLessThan(ptbr.score);
+    expect(selectBestReleaseForEpisode([english, ptbr], 3)).toBe(ptbr);
+    expect([english, ptbr].sort(compareReleases)[0]).toBe(ptbr);
   });
 });

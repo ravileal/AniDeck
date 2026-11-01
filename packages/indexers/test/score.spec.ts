@@ -47,11 +47,12 @@ describe('scoreRelease — subtitle weights', () => {
     expect(result.score).toBe(30 + 10 + 5 + 3);
   });
 
-  it('scores multi-subs +15 but flags it and keeps it below PT-BR', () => {
+  it('accepts multi-subs at a lower score and flags it, keeping it below PT-BR', () => {
     const multi = score('[Group] Show - 01 [1080p][Multi-Subs]');
     const ptbr = score('[Group] Show - 01 [1080p][PT-BR]');
 
-    expect(multi.verdict).toBe('unsure');
+    expect(multi.verdict).toBe('accepted');
+    expect(multi.rejectedReason).toBeNull();
     expect(multi.reasons).toContain('no_ptbr_signal');
     expect(multi.reasons).toContain('subs:multi');
     expect(multi.score).toBe(15 + 10);
@@ -63,12 +64,27 @@ describe('scoreRelease — subtitle weights', () => {
     expect(score('[Group] Show - 01 [1080p][Eng Sub]').score).toBe(10 - 10);
   });
 
-  it('keeps a CR release out of accepted (CR alone is eng, F2)', () => {
+  it('accepts a CR release (CR alone is eng, F2) with the no_ptbr_signal flag', () => {
     const result = score('[Group] Show - 01 [1080p][CR]');
 
-    expect(result.verdict).toBe('unsure');
+    expect(result.verdict).toBe('accepted');
     expect(result.reasons).toContain('subs:eng');
     expect(result.reasons).toContain('no_ptbr_signal');
+    // 1080p +10, eng -10, and the CR token also implies source WEB +5.
+    expect(result.score).toBe(10 - 10 + 5);
+  });
+
+  it('keeps an English-only release accepted and sorted below the PT-BR one (T13.2)', () => {
+    const english = score('[Group] Show - 01 [1080p][English Sub]');
+    const ptbr = score('[Group] Show - 01 [1080p][PT-BR]');
+
+    expect(english.verdict).toBe('accepted');
+    expect(english.rejectedReason).toBeNull();
+    expect(english.reasons).toContain('no_ptbr_signal');
+    expect(english.score).toBe(10 - 10);
+    expect(english.score).toBeLessThan(ptbr.score);
+    expect(compareScoredReleases(english, ptbr)).toBeGreaterThan(0);
+    expect(compareScoredReleases(ptbr, english)).toBeLessThan(0);
   });
 
   it('accepts a non-PT-BR release once preferPtbr is off', () => {
@@ -720,7 +736,7 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
     expect(below.reasons.some((reason) => reason.startsWith('seeders:'))).toBe(false);
   });
 
-  it('uses the first value of the subs set as the PT-BR class for preferPtbr', () => {
+  it('uses the first value of the subs set as the PT-BR class for no_ptbr_signal', () => {
     const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
       values: {
         sets: DEFAULT_VALUE_SETS.sets.map((set) => {
@@ -737,8 +753,9 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
     expect(profile.values.sets.find((set) => set.id === 'subs')?.values[0]?.id).toBe('multi');
     expect(multiRelease.verdict).toBe('accepted');
     expect(multiRelease.reasons).not.toContain('no_ptbr_signal');
-    expect(ptbrRelease.verdict).toBe('unsure');
+    expect(ptbrRelease.verdict).toBe('accepted');
     expect(ptbrRelease.reasons).toContain('no_ptbr_signal');
+    expect(ptbrRelease.score).toBeGreaterThan(multiRelease.score);
   });
 
   it('keeps the default parse and score for a custom value that only adds a rule', () => {
