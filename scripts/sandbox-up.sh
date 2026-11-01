@@ -36,8 +36,10 @@ env_get() {
 
 HUB_PORT=$(env_get HUB_PORT 8495)
 HUB_BIND=$(env_get HUB_BIND 127.0.0.1)
+TRANSMISSION_BIND=$(env_get TRANSMISSION_BIND 127.0.0.1)
 TRANSMISSION_RPC_PORT=$(env_get TRANSMISSION_RPC_PORT 8491)
 API_PORT=$(env_get API_PORT 8481)
+JELLYFIN_BIND=$(env_get JELLYFIN_BIND 127.0.0.1)
 JELLYFIN_PORT=$(env_get JELLYFIN_PORT 8496)
 WEB_PORT=$(env_get WEB_PORT 8480)
 SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd_storage/anime-tracker-sandbox/downloads)
@@ -103,9 +105,9 @@ done
 cat <<EOF
 [sandbox-up] stack is up:
   hub           http://${HUB_BIND}:${HUB_PORT}          (health, /topics, /deliveries)
-  transmission  http://${HUB_BIND}:${TRANSMISSION_RPC_PORT}  (RPC, no auth, localhost only)
+  transmission  http://${TRANSMISSION_BIND}:${TRANSMISSION_RPC_PORT}  (RPC, no auth)
   api           http://${HUB_BIND}:${API_PORT}           (/health, /config, /api/v1/*, and the web bundle at /)
-  jellyfin      http://${HUB_BIND}:${JELLYFIN_PORT}          (library "Animes" -> /animes; admin from .env)
+  jellyfin      http://${JELLYFIN_BIND}:${JELLYFIN_PORT}          (library "Animes" -> /animes; admin from .env)
   translator    -                                (container anime-sandbox-translator: en->pt-BR on media.imported)
   web           -                                (single ingress: served by the api; WEB_PORT ${WEB_PORT} is reserved for the Vite dev server)
   downloads     ${SANDBOX_DOWNLOADS}
