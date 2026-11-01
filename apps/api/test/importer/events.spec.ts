@@ -15,6 +15,7 @@ import {
   INFO_HASH,
   RELEASE_TITLE,
   seedImport,
+  SERIES_TITLE,
   writeDownload,
   writeEpisodePack,
 } from './helpers.js';
@@ -380,6 +381,42 @@ describe('media.imported — one event per imported file (T13.1)', () => {
     const keys = mediaImported(app).map((call) => call.options.idempotencyKey);
     expect(keys).toEqual([`import:${item.id}:1`, `import:${item.id}:2`]);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('maps the unnumbered file of a season pack onto the parsed episodes (T9.19)', async () => {
+    const app = await boot();
+    const { series, item } = await seedImport(app.db, {
+      episodes: [1, 2],
+      releaseOverrides: {
+        title: `${SERIES_TITLE} Batch 01-02`,
+        parsed: {
+          resolution: '1080p',
+          season: 1,
+          episodes: [1, 2],
+          isSeasonPack: true,
+          group: 'SubsPlease',
+        },
+      },
+    });
+    const directory = path.join(app.downloads, 'anime', `${SERIES_TITLE} Batch 01-02`);
+    await mkdir(directory, { recursive: true });
+    // One file names its episode, the other does not: only a pack may place the second one.
+    await writeFile(path.join(directory, `${SERIES_TITLE} - 01 [1080p].mkv`), 'episode one');
+    await writeFile(path.join(directory, `${SERIES_TITLE} [Bonus].mkv`), 'episode two');
+
+    const response = await postCompletion(app, completion(item.id, directory)).expect(200);
+    expect(response.body).toEqual({ ok: true, imported: true });
+
+    expect(await listFiles(app.library)).toEqual([
+      expectedTargetPath(app.library, series),
+      expectedEpisodePath(app.library, series, 2),
+    ]);
+    const episodes = await app.db.episodes.listBySeries(series.id, { season: 1 });
+    expect(episodes.map((episode) => [episode.number, episode.hasFile])).toEqual([
+      [1, true],
+      // The plan only creates the file row; the queue row keeps its own episode list.
+      [2, true],
+    ]);
   });
 
   it('keeps publishing after the hub rejects the first file, and the import still succeeds', async () => {

@@ -111,7 +111,12 @@ let seriesCounter = 0;
 /** One series (with episode 1 titled), one accepted release and a queue item already in flight. */
 export const seedImport = async (
   db: DatabaseContext,
-  options: { state?: QueueState; releaseOverrides?: Partial<NewRelease> } = {},
+  options: {
+    state?: QueueState;
+    releaseOverrides?: Partial<NewRelease>;
+    /** Episode numbers the queue row carries; defaults to `[1]`. */
+    episodes?: readonly number[];
+  } = {},
 ): Promise<SeededImport> => {
   seriesCounter += 1;
   const series = await db.series.create({
@@ -147,7 +152,7 @@ export const seedImport = async (
     seriesId: series.id,
     releaseId: release.id,
     season: 1,
-    episodes: [1],
+    episodes: [...(options.episodes ?? [1])],
     magnet: `magnet:?xt=urn:btih:${INFO_HASH}`,
     torrentUrl: null,
     infoHash: INFO_HASH,
