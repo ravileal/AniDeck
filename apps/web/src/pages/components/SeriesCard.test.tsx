@@ -93,6 +93,34 @@ describe('SeriesCard', () => {
     expect(toggle.closest('a')).toBeNull();
   });
 
+  it('pins a non-interactive monitored badge to the poster cover', () => {
+    const { container: monitored } = renderCard({ monitored: true });
+
+    const badge = monitored.querySelector('.series-card-badge');
+    expect(badge).not.toBeNull();
+    expect(badge?.tagName).toBe('SPAN');
+    expect(badge?.getAttribute('data-monitored')).toBe('true');
+    // The switch carries the accessible state, so the marker is decoration.
+    expect(badge?.getAttribute('aria-hidden')).toBe('true');
+    // The kit puts the badge inside the title anchor: it must never hold a control.
+    expect(badge?.querySelector('button')).toBeNull();
+    expect(badge?.querySelector('a')).toBeNull();
+    expect(badge?.querySelector('svg')).not.toBeNull();
+
+    cleanup();
+
+    const { container: unmonitored } = renderCard({ monitored: false });
+    const plainBadge = unmonitored.querySelector('.series-card-badge');
+    expect(plainBadge).not.toBeNull();
+    expect(plainBadge?.getAttribute('data-monitored')).toBe('false');
+
+    cleanup();
+
+    // Only the poster shape has the cover corner to pin the marker to.
+    const { container: list } = renderCard({}, vi.fn(), 'list');
+    expect(list.querySelector('.series-card-badge')).toBeNull();
+  });
+
   it('renders layout="list" as a horizontal row with the switch in the actions slot', () => {
     const { container } = renderCard({}, vi.fn(), 'list');
 

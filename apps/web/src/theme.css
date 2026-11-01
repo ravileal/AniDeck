@@ -70,7 +70,7 @@ body {
 
 /*
  * The shell is a full-bleed column: the sticky `AppHeader` owns its own padding and bottom border
- * and must span the window edge to edge, so the 1120px measure and the padding moved onto the
+ * and must span the window edge to edge, so the 1600px measure and the padding moved onto the
  * content column instead of wrapping the whole app.
  */
 .app-shell {
@@ -100,7 +100,7 @@ body {
   flex-direction: column;
   gap: 16px;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1600px;
   margin: 0 auto;
   padding: 24px 24px 48px;
 }
@@ -113,4 +113,19 @@ body {
 
 .app-link:hover {
   text-decoration: underline;
+}
+
+/*
+ * Monitored marker on the poster card. The kit's `badge` slot already pins a chip to the cover's
+ * top-right corner and paints its surface, so this only colours it by state. It is presentational
+ * and sits inside the title anchor, which is why it is never a control.
+ */
+.series-card-badge {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.series-card-badge[data-monitored='true'] {
+  color: var(--accent);
 }
