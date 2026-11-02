@@ -2,7 +2,6 @@ import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } fr
 import {
   filterTitleAliases,
   mergeScoreProfile,
-  needsDescription,
   parseRelease,
   scoreWithContext,
 } from '@ravileal/anime-tracker-indexers';
@@ -25,12 +24,22 @@ import type {
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { NewRelease, ParsedReleaseData, Series } from '../db/types.js';
 import { resolveProfile } from '../scoring/scoring.attributes.js';
+import {
+  describeWalk,
+  levelOneRow,
+  rankSecondLevel,
+  walkSecondLevel,
+} from '../scoring/second-level.js';
+import type { SecondLevelEvidence } from '../scoring/second-level.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
 import { summariseCoverage } from './releases.coverage.js';
 import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { toReleaseDto } from './releases.mapper.js';
-import type { DescriptionCandidate } from './release-descriptions.service.js';
-import { ReleaseDescriptionsService } from './release-descriptions.service.js';
+import {
+  DESCRIPTION_FETCH_LIMIT,
+  ReleaseDescriptionsService,
+  canReadDescription,
+} from './release-descriptions.service.js';
 import { RELEASES_SEARCH_PORT } from './releases.providers.js';
 import type { ReleaseSearchPort } from './releases.providers.js';
 
@@ -303,36 +312,71 @@ export class ReleasesService {
 
     const fetched = dedupeReleases(outcomes.flatMap((outcome) => outcome.releases));
 
-    // Two passes (T14.1): the title is free, the release page is one request. Parse every title
-    // first, then read pages only for the releases the title could not settle.
+    // Two levels (T14.1/T17.2): the title is free, the release page is one request. Level 1 parses
+    // and scores every title; level 2 is the shared walk (`second-level.ts`) — the page of the row
+    // that could still change the answer is read, its evidence is priced into that row only, and the
+    // list is re-ranked until a page changes nothing. Same walk, same evidence rule, same comparator
+    // as the rules preview, so the stored numbers are the numbers the screen shows.
+    const evidence: SecondLevelEvidence = {
+      values: profile.values,
+      profile,
+      ...(options.season === undefined ? {} : { season: options.season }),
+      ...(options.episode === undefined ? {} : { episode: options.episode }),
+    };
+    const describedStats = { fetched: 0, cached: 0, failed: 0, elapsedMs: 0 };
+
     const parsedRows = fetched.map((raw) => ({
       raw,
       parsed: parseRelease(raw.title, profile.values, raw.category),
     }));
 
-    const candidates: DescriptionCandidate[] = [];
-    for (const entry of parsedRows) {
-      if (!keepForEpisode(entry.parsed, options.episode)) continue;
-      if (!needsDescription(entry.parsed, profile.values)) continue;
-      candidates.push({ url: entry.raw.guid, indexer: entry.raw.indexer });
-    }
-    const described = candidates.length === 0 ? null : await this.descriptions.describe(candidates);
-    if (described !== null) {
-      const { fetched: pages, cached, failed, skipped, elapsedMs } = described.stats;
-      this.logger.log(
-        `descriptions: ${pages} fetched, ${cached} cached, ${failed} failed, ${skipped} skipped in ${elapsedMs} ms`,
-      );
-    }
+    const levelOne = parsedRows
+      .filter((entry) => keepForEpisode(entry.parsed, options.episode))
+      .map((entry) =>
+        levelOneRow({
+          // A row that is not stored yet has no id: its guid is its identity inside this walk.
+          key: entry.raw.guid,
+          id: 0,
+          fetchedAt: entry.raw.publishedAt?.toISOString() ?? '',
+          candidate: entry.raw,
+          raw: entry.raw,
+          evidence,
+        }),
+      )
+      // A gated row can never reach `accepted` — its page is not worth a request.
+      .filter((row) => row.scored.verdict !== 'rejected');
+
+    const walk = await walkSecondLevel({
+      candidates: levelOne,
+      rank: rankSecondLevel,
+      readPage: async (row) => {
+        const candidate = { url: row.raw.guid, indexer: row.raw.indexer };
+        if (!canReadDescription(candidate)) return null;
+        const batch = await this.descriptions.describe([candidate], { maxFetches: 1 });
+        describedStats.fetched += batch.stats.fetched;
+        describedStats.cached += batch.stats.cached;
+        describedStats.failed += batch.stats.failed;
+        describedStats.elapsedMs += batch.stats.elapsedMs;
+        return batch.descriptions.get(row.raw.guid) ?? null;
+      },
+      budget: DESCRIPTION_FETCH_LIMIT,
+      evidence,
+    });
+
+    this.logger.log(
+      `descriptions: ${describedStats.fetched} fetched, ${describedStats.cached} cached, ${describedStats.failed} failed, ${describedStats.elapsedMs} ms — ${describeWalk(walk)}`,
+    );
+
+    const priced = new Map(walk.rows.map((row) => [row.raw.guid, row]));
 
     const rows: NewRelease[] = [];
     for (const entry of parsedRows) {
       const { raw } = entry;
-      const page = described?.descriptions.get(raw.guid) ?? null;
+      const after = priced.get(raw.guid);
       // The same value sets the scorer reads, so a custom resolution added on the screen parses.
-      const parsed =
-        page === null ? entry.parsed : parseRelease(raw.title, profile.values, raw.category, page);
+      const parsed = after?.parsed ?? entry.parsed;
       if (!keepForEpisode(parsed, options.episode)) continue;
-      const scored = scoreWithContext(parsed, raw, profile, options);
+      const scored = after?.scored ?? scoreWithContext(parsed, raw, profile, options);
       rows.push({
         seriesId: series.id,
         indexer: raw.indexer,

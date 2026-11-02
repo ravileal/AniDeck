@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
@@ -28,7 +28,7 @@ import {
 } from '../scoring/scoring.attributes.js';
 import {
   buildPreview,
-  previewDescriptionCandidates,
+  readPreviewPages,
   resolvePreviewEpisode,
 } from '../scoring/scoring.preview.js';
 import { PREVIEW_DESCRIPTION_FETCHES } from '../scoring/scoring.service.js';
@@ -46,6 +46,8 @@ import type { ScoringDto, ScoringPreviewDto, ScoringProfilePatch } from './serie
  */
 @Injectable()
 export class SeriesScoringService {
+  private readonly logger = new Logger(SeriesScoringService.name);
+
   constructor(
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
@@ -140,28 +142,30 @@ export class SeriesScoringService {
       episodes: this.episodeRepo,
     });
 
-    // One page batch, for the same two reasons the global preview reads pages: the criteria the
-    // title cannot settle, and the pack file that belongs to `episode`.
-    const candidates = previewDescriptionCandidates(releases, candidate.values, episode);
-    const described =
-      candidates.length === 0
-        ? null
-        : await this.descriptions.describe(candidates, {
-            maxFetches: PREVIEW_DESCRIPTION_FETCHES,
-          });
+    // Level 2 (T17.2): the same walk the global preview and the refresh call — evidence first, the
+    // pack file as decoration afterwards. One ranking, one page rule, three call sites.
+    const reading = await readPreviewPages({
+      releases,
+      candidate,
+      context: { season, episode },
+      service: this.descriptions,
+      budget: PREVIEW_DESCRIPTION_FETCHES,
+    });
+    this.logger.log(`preview series ${seriesId}: ${reading.logLine}`);
 
     const preview = buildPreview(
       releases,
       candidate,
       { season, episode },
-      described?.descriptions ?? new Map(),
+      reading.pages,
+      reading.decoration,
     );
     return {
       ...preview,
-      descriptionFetches: described?.stats.fetched ?? 0,
-      descriptionCacheHits: described?.stats.cached ?? 0,
-      descriptionFailures: described?.stats.failed ?? 0,
-      descriptionElapsedMs: described?.stats.elapsedMs ?? 0,
+      descriptionFetches: reading.stats.fetched,
+      descriptionCacheHits: reading.stats.cached,
+      descriptionFailures: reading.stats.failed,
+      descriptionElapsedMs: reading.stats.elapsedMs,
     };
   }
 

@@ -562,8 +562,70 @@ describe('T14.1 preview with a description criterion', () => {
     expect(dto.descriptionFailures).toBe(0);
     expect(dto.describedRows).toBe(1);
     expect(dto.rows[0]?.reasons).toContain('subsDesc:ptbr');
-    // The page is what makes the row PT-BR: 12 points over the title-only parse of the same row.
-    expect(dto.rows[0]?.score).toBe(score + 12);
+    // The page is what makes the row PT-BR twice over (T17.2, requirement 2): the criterion the user
+    // wrote is worth 12, and the class the title left on `unknown` is settled by the page at the full
+    // ptbr weight (30) instead of paying 0 for "the title says nothing".
+    expect(dto.rows[0]?.score).toBe(score + 12 + 30);
+  });
+
+  it('reads the page for a description criterion the subtitle class cannot ask for (T17.2)', async () => {
+    // The user's paid-for rule: a `hardsub` criterion must buy the page even when the title already
+    // says PT-BR, so the subtitle class has nothing to gain and `needsDescription` is false. On the
+    // pre-T17.2 code this preview reads nothing and the criterion stays null; the rule scores 0.
+    const pageUrl = 'https://nyaa.si/view/5150';
+    const app = await boot({ descriptions: { [pageUrl]: 'Hardsub, legendas embutidas no vídeo' } });
+    const created = await request(app.app.getHttpServer())
+      .post('/api/v1/series')
+      .send({ anilistId: YAGATE.anilistId })
+      .expect(201);
+    const seriesId = created.body.id as number;
+
+    const title = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+    const [row] = await app.db.releases.upsertMany([
+      {
+        seriesId,
+        indexer: 'nyaa',
+        title,
+        guid: pageUrl,
+        infoHash: null,
+        size: 1_000_000_000,
+        seeders: 10,
+        category: null,
+        parsed: parseRelease(title) as unknown as Record<string, unknown>,
+        score: 0,
+        verdict: 'accepted',
+        rejectedReason: null,
+        reasons: [],
+        fetchedAt: '2026-10-31T03:00:00.000Z',
+      },
+    ]);
+    if (row === undefined) throw new Error('seed release was not persisted');
+
+    const baseline = (await previewScoring(app, { seriesId }).expect(200))
+      .body as ScoringPreviewDto;
+    expect(baseline.rows[0]?.reasons).not.toContain('hardsub:hard');
+
+    const hardsub: AttributeSet = {
+      id: 'hardsub',
+      label: 'Hardsub',
+      keyPrefix: 'hardsub',
+      source: 'description',
+      values: [
+        { id: 'hard', label: 'Embutida', patterns: [], tokens: ['hardsub'], weight: 9 },
+        { id: 'none', label: 'Sem sinal', patterns: [], weight: 0 },
+      ],
+    };
+
+    const dto = (
+      await previewScoring(app, {
+        seriesId,
+        profile: { values: { sets: [...DEFAULT_SCORE_PROFILE.values.sets, hardsub] } },
+      }).expect(200)
+    ).body as ScoringPreviewDto;
+
+    expect(dto.descriptionFetches).toBe(1);
+    expect(dto.rows[0]?.reasons).toContain('hardsub:hard');
+    expect(dto.rows[0]?.score).toBe((baseline.rows[0]?.score ?? 0) + 9);
   });
 });
 

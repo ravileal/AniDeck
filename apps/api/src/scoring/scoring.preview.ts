@@ -1,4 +1,3 @@
-import { needsDescription, parseRelease, scoreWithContext } from '@ravileal/anime-tracker-indexers';
 import type {
   IndexerId,
   ParsedRelease,
@@ -6,12 +5,14 @@ import type {
   ReleaseDescription,
   ScoredRelease,
   SeriesScoreProfile,
-  ScoringValueSets,
 } from '@ravileal/anime-tracker-indexers';
 import type { EpisodeRepository } from '../db/ports.js';
 import type { Release, Series } from '../db/types.js';
+import type {
+  DescriptionBatch,
+  DescriptionCandidate,
+} from '../releases/release-descriptions.service.js';
 import { canReadDescription } from '../releases/release-descriptions.service.js';
-import type { DescriptionCandidate } from '../releases/release-descriptions.service.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
 import { isEpisodicFormat } from '../series/series.format.js';
 import type { ScoringPreviewDto, ScoringPreviewRow } from '../series/series.scoring.dto.js';
@@ -19,21 +20,39 @@ import {
   compareReleases,
   firstEpisodeWithoutFile,
   isPackRelease,
+  providesEpisode,
   rankReleasesForEpisode,
 } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
+import {
+  applyPageEvidence,
+  describeWalk,
+  levelOneRow,
+  rankSecondLevel,
+  selectableOfRow,
+  walkSecondLevel,
+} from './second-level.js';
+import type { SecondLevelEvidence, SecondLevelRow, SecondLevelStop } from './second-level.js';
 
 /**
- * The 20-row rules preview shared by both routes (tasks T11.2, T14.2, T15.2).
+ * The 20-row rules preview shared by both preview routes (tasks T11.2, T14.2, T15.2, T17.2).
  *
  * The stored `releases.parsed` JSON is not trusted as the parse: a profile edit can change the
  * value patterns, so every row is re-parsed with the candidate's `values` before it is scored. That
  * is exactly what the next `refresh=true` would persist, so the preview and the feed agree. Nothing
  * here writes, and the candidate is never stored.
  *
- * `descriptions` carries the release pages the caller already read (T14.1). The preview never
- * fetches on its own: the scoring service resolves the pages first, because a preview must stay a
- * pure function of its arguments like the scorer.
+ * Two maps, two roles, never one map (T17.2, requirement 3):
+ *
+ * - `pages` is **evidence**: a page the second-level walk read because it could change the answer.
+ *   It reaches `parseRelease`, and from there the score and the order.
+ * - `decoration` is a page read only so a pack row can name the file it would fetch
+ *   (`packFileForEpisode`). It never reaches `parseRelease`, so a file name can never move a
+ *   subtitle class or a verdict.
+ *
+ * The preview never fetches on its own: `readPreviewPages` resolves both maps through the injected
+ * `ReleaseDescriptionsService`, because a preview must stay a pure function of its arguments like the
+ * scorer.
  */
 
 /** Cap on the rows the screen shows; `approvedCount` still counts the whole approved pool. */
@@ -76,6 +95,19 @@ export const rawReleaseFromRow = (release: Release): RawRelease => {
   };
 };
 
+/** The profile and the season/episode every page of this preview is priced with. */
+export const evidenceOf = (
+  candidate: SeriesScoreProfile,
+  context: PreviewContext,
+): SecondLevelEvidence => ({
+  values: candidate.values,
+  profile: candidate,
+  ...(context.season === undefined ? {} : { season: context.season }),
+  ...(context.episode === undefined || context.episode === null
+    ? {}
+    : { episode: context.episode }),
+});
+
 /**
  * The facts the one selection rule reads, built from a re-parsed row: `series.selection.ts` is the
  * grab's comparator, so the preview hands it the same shape the download does.
@@ -90,25 +122,40 @@ const selectableOf = (release: Release, parsed: ParsedRelease): SelectableReleas
 });
 
 /**
- * Re-parse and re-score every stored row with `candidate`. One pass per preview: the ranking and
- * the counters read the same numbers, so a rule cannot look different in two blocks.
+ * Level 1 of every stored row: the title-only parse and the score it earns, which is what the row
+ * is ranked by before a single page is read. Free — no request, no clock.
  */
-const rescore = (
+export const previewLevelOne = (
   releases: readonly Release[],
   candidate: SeriesScoreProfile,
   context: PreviewContext,
-  descriptions: ReadonlyMap<string, ReleaseDescription>,
+): SecondLevelRow<Release>[] => {
+  const evidence = evidenceOf(candidate, context);
+  return releases.map((release) =>
+    levelOneRow({
+      key: String(release.id),
+      id: release.id,
+      fetchedAt: release.fetchedAt,
+      candidate: release,
+      raw: rawReleaseFromRow(release),
+      evidence,
+    }),
+  );
+};
+
+/**
+ * Level 2 of `releases` with the pages the walk already read: the rows that were examined are
+ * re-priced with their page, every other row keeps the title-only price it was ranked with.
+ */
+const rescore = (
+  levelOne: readonly SecondLevelRow<Release>[],
+  evidence: SecondLevelEvidence,
+  pages: ReadonlyMap<string, ReleaseDescription>,
 ): RescoredRow[] =>
-  releases.map((release) => {
-    const page = descriptions.get(release.guid) ?? null;
-    const parsed = parseRelease(release.title, candidate.values, release.category, page);
-    const scored = scoreWithContext(parsed, rawReleaseFromRow(release), candidate, {
-      season: context.season,
-      // `null` must not reach the scorer: it only checks `undefined`, and a null episode would
-      // penalise every row as a mismatch instead of scoring without episode context (a film).
-      episode: context.episode ?? undefined,
-    });
-    return { release, parsed, scored };
+  levelOne.map((row) => {
+    const page = pages.get(row.raw.guid);
+    const priced = page === undefined ? row : applyPageEvidence(row, page, evidence);
+    return { release: row.candidate, parsed: priced.parsed, scored: priced.scored };
   });
 
 /** The release page the row opens; the stored `guid` and nothing else (never invented). */
@@ -161,7 +208,8 @@ const toRow = (
   selectable: SelectableRelease,
   episode: number | null,
   season: number | undefined,
-  descriptions: ReadonlyMap<string, ReleaseDescription>,
+  pages: ReadonlyMap<string, ReleaseDescription>,
+  decoration: ReadonlyMap<string, ReleaseDescription>,
 ): ScoringPreviewRow => {
   const isPack = isPackRelease(selectable);
   return {
@@ -171,9 +219,15 @@ const toRow = (
     seeders: entry.release.seeders,
     url: releaseUrl(entry.release),
     isPack,
+    // The file is decoration, never evidence. An evidence page is reused here because it is the
+    // very same page — asking twice for bytes already in hand would be the cost T17.2 removes.
     file:
       isPack && episode !== null
-        ? packFileForEpisode(descriptions.get(entry.release.guid), episode, season)
+        ? packFileForEpisode(
+            decoration.get(entry.release.guid) ?? pages.get(entry.release.guid),
+            episode,
+            season,
+          )
         : null,
     reasons: entry.scored.reasons,
   };
@@ -191,16 +245,18 @@ const toRow = (
  * (T16.0 removed the pack rule), and it still names the file it would fetch. Do not restore a
  * context-free table or a second ranking beside this one.
  *
- * `episode: null` (a film) ranks by score/seeders through the same `compareReleases`, which is what
- * the movie grab does.
+ * `pages` is the evidence the walk read; `decoration` only names files. `episode: null` (a film)
+ * ranks by score/seeders through the same `compareReleases`, which is what the movie grab does.
  */
 export const buildPreview = (
   releases: readonly Release[],
   candidate: SeriesScoreProfile,
   context: PreviewContext = {},
-  descriptions: ReadonlyMap<string, ReleaseDescription> = new Map(),
+  pages: ReadonlyMap<string, ReleaseDescription> = new Map(),
+  decoration: ReadonlyMap<string, ReleaseDescription> = new Map(),
 ): ScoringPreviewDto => {
-  const rescored = rescore(releases, candidate, context, descriptions);
+  const evidence = evidenceOf(candidate, context);
+  const rescored = rescore(previewLevelOne(releases, candidate, context), evidence, pages);
   const episode = context.episode ?? null;
 
   const approved = rescored.filter((entry) => entry.scored.verdict === 'accepted');
@@ -220,7 +276,7 @@ export const buildPreview = (
   for (const entry of ranked.slice(0, MAX_PREVIEW_ROWS)) {
     const row = byId.get(entry.id);
     if (row === undefined) continue;
-    rows.push(toRow(row, entry, episode, context.season, descriptions));
+    rows.push(toRow(row, entry, episode, context.season, pages, decoration));
   }
 
   return {
@@ -228,7 +284,7 @@ export const buildPreview = (
     approvedCount: ranked.length,
     episode,
     rows,
-    describedRows: releases.filter((release) => descriptions.has(release.guid)).length,
+    describedRows: releases.filter((release) => pages.has(release.guid)).length,
     // The page budget is measured by the caller that owns the fetcher (ScoringService); a preview
     // built from pages it already had reports zero network work.
     descriptionFetches: 0,
@@ -238,38 +294,123 @@ export const buildPreview = (
   };
 };
 
+/** What one preview spent on pages, and how the walk ended (T17.2, requirement 5). */
+export interface PreviewPageStats {
+  fetched: number;
+  cached: number;
+  failed: number;
+  elapsedMs: number;
+}
+
+export interface PreviewPageReading {
+  /** Evidence pages, keyed by the release `guid`; the only map that may reach `parseRelease`. */
+  readonly pages: ReadonlyMap<string, ReleaseDescription>;
+  /** Decoration pages, keyed by the release `guid`; never reaches `parseRelease`. */
+  readonly decoration: ReadonlyMap<string, ReleaseDescription>;
+  readonly stats: PreviewPageStats;
+  readonly walk: { pageReads: number; walked: readonly string[]; stoppedBy: SecondLevelStop };
+  /** One line for the log: pages read and how the walk stopped (requirement 5). */
+  readonly logLine: string;
+}
+
+/** The slice of `ReleaseDescriptionsService` this module needs; injected, so tests read no page. */
+export interface PageReader {
+  describe(
+    candidates: readonly DescriptionCandidate[],
+    options?: { maxFetches?: number },
+  ): Promise<DescriptionBatch>;
+}
+
+export interface PreviewPageInput {
+  readonly releases: readonly Release[];
+  readonly candidate: SeriesScoreProfile;
+  readonly context: PreviewContext;
+  readonly service: PageReader;
+  /** Hard ceiling on reads for this preview (`PREVIEW_DESCRIPTION_FETCHES`). */
+  readonly budget: number;
+}
+
 /**
- * The pages this preview may need, in one batch: the rows whose criteria the title cannot settle
- * (T14.1) first, then the pack rows (their page names the file for `episode`, T15.2).
+ * Resolve the pages one preview may need, evidence first and decoration after (T17.2).
  *
- * Order matters: the batch is capped by the caller's budget, and a subtitle read changes a verdict
- * while a pack file only decorates a row — the undecided rows go first. A page already in
- * `release_descriptions` costs no request, so a warm series asks for nothing.
+ * 1. **The walk** (`walkSecondLevel`) buys the page of the row that can still change the answer,
+ *    re-ranks, and stops as soon as a page changed nothing — so a preview typically reads one or two
+ *    pages instead of one per undecided row.
+ * 2. **The decoration** is resolved afterwards, only for the pack rows that are actually on screen
+ *    and whose page the walk did not already read, with what is left of the same budget. Those pages
+ *    are handed to `packFileForEpisode` and to nothing else.
+ *
+ * A failed page is neutral in both halves: the row keeps the title-only parse.
  */
-export const previewDescriptionCandidates = (
-  releases: readonly Release[],
-  values: ScoringValueSets,
-  episode: number | null,
-): DescriptionCandidate[] => {
-  const undecided: DescriptionCandidate[] = [];
-  const packs: DescriptionCandidate[] = [];
+export const readPreviewPages = async (input: PreviewPageInput): Promise<PreviewPageReading> => {
+  const evidence = evidenceOf(input.candidate, input.context);
+  const episode = input.context.episode ?? null;
+  const levelOne = previewLevelOne(input.releases, input.candidate, input.context);
 
-  for (const release of releases) {
-    const candidate: DescriptionCandidate = {
-      url: release.guid,
-      indexer: release.indexer as DescriptionCandidate['indexer'],
-    };
-    if (!canReadDescription(candidate)) continue;
+  // The pool the download could take: not rejected (a gate never reads a page) and covering the
+  // episode. `unsure` rows are candidates — their page is exactly what may promote them.
+  const candidates = levelOne.filter(
+    (row) =>
+      row.scored.verdict !== 'rejected' &&
+      (episode === null || providesEpisode(selectableOfRow(row), episode)),
+  );
 
-    const parsed = parseRelease(release.title, values, release.category);
-    if (needsDescription(parsed, values)) {
-      undecided.push(candidate);
-      continue;
+  const stats: PreviewPageStats = { fetched: 0, cached: 0, failed: 0, elapsedMs: 0 };
+  const addStats = (batch: DescriptionBatch): void => {
+    stats.fetched += batch.stats.fetched;
+    stats.cached += batch.stats.cached;
+    stats.failed += batch.stats.failed;
+    stats.elapsedMs += batch.stats.elapsedMs;
+  };
+
+  const walk = await walkSecondLevel({
+    candidates,
+    rank: rankSecondLevel,
+    // One candidate per call: the walk owns the order, the service owns the cache and the request.
+    readPage: async (row) => {
+      const candidate = { url: row.raw.guid, indexer: row.raw.indexer };
+      if (!canReadDescription(candidate)) return null;
+      const batch = await input.service.describe([candidate], { maxFetches: 1 });
+      addStats(batch);
+      return batch.descriptions.get(row.raw.guid) ?? null;
+    },
+    budget: input.budget,
+    evidence,
+  });
+
+  const remaining = Math.max(0, Math.trunc(input.budget) - walk.pageReads);
+  const byGuid = new Map(input.releases.map((release) => [release.guid, release]));
+  const wanted: DescriptionCandidate[] = [];
+  if (remaining > 0 && episode !== null) {
+    // The rows on screen, built from the evidence alone: a file name never moves a row, so the
+    // order (and therefore which rows are on screen) is already final here.
+    const screen = buildPreview(input.releases, input.candidate, input.context, walk.pages);
+    for (const row of screen.rows) {
+      if (!row.isPack || row.url === null) continue;
+      if (walk.pages.has(row.url)) continue;
+      const release = byGuid.get(row.url);
+      if (release === undefined) continue;
+      wanted.push({
+        url: release.guid,
+        indexer: release.indexer as DescriptionCandidate['indexer'],
+      });
     }
-    if (episode !== null && isPackRelease(selectableOf(release, parsed))) packs.push(candidate);
   }
 
-  return [...undecided, ...packs];
+  const decoration = new Map<string, ReleaseDescription>();
+  if (wanted.length > 0) {
+    const batch = await input.service.describe(wanted, { maxFetches: remaining });
+    addStats(batch);
+    for (const [url, page] of batch.descriptions) decoration.set(url, page);
+  }
+
+  return {
+    pages: walk.pages,
+    decoration,
+    stats,
+    walk,
+    logLine: `descriptions: ${stats.fetched} fetched, ${stats.cached} cached, ${stats.failed} failed, ${describeWalk(walk)}`,
+  };
 };
 
 /** What resolving the previewed episode needs: the series, the stored rows and the episode rows. */

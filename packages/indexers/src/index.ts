@@ -55,12 +55,14 @@ export type {
 } from './parse.js';
 export {
   descriptionSearchText,
+  descriptionSubtitleVerdict,
   detectGroup,
   detectSubs,
   hasDescriptionCriteria,
   needsDescription,
   parseRelease,
 } from './parse.js';
+export type { DescriptionSubtitleVerdict } from './parse.js';
 
 export type { ReleaseDescription } from './description.js';
 export {
@@ -127,6 +129,7 @@ export {
 
 export type { ReleaseContext, ReleaseVerdict, ScoredRelease } from './score.js';
 export { compareScoredReleases, isForeignSeason, scoreRelease, scoreWithContext } from './score.js';
+export { halveWeightFor, weightFor } from './score.js';
 
 export {
   InvalidTitlePatternError,

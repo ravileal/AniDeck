@@ -46,7 +46,8 @@ import type {
   ReleaseSearchPort,
 } from './releases.providers.js';
 import { ReleaseDescriptionsService } from './release-descriptions.service.js';
-import { ReleasesService, scoringProfile } from './releases.service.js';
+import { ReleasesService, scoringProfile, searchAliases } from './releases.service.js';
+import { buildPreview } from '../scoring/scoring.preview.js';
 
 /**
  * `GET /api/v1/series/:id/releases` (task T9.1) against the real controller and service, with the
@@ -813,7 +814,7 @@ describe('GET /api/v1/series/:id/releases — stored scoring profile (T9.11)', (
     expect(releases.rows[0]?.score).toBe(expected.score);
   });
 
-  it('reads the page only for the undocumented rows and persists what it said (T14.1)', async () => {
+  it('reads the page of the rows the walk reaches and persists what it said (T14.1/T17.2)', async () => {
     // One criterion that needs the release page: the level-2 pass of the two-level rules.
     const subsDesc: AttributeSet = {
       id: 'subsDesc',
@@ -829,15 +830,17 @@ describe('GET /api/v1/series/:id/releases — stored scoring profile (T9.11)', (
     const stored = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
       values: { sets: [...DEFAULT_VALUE_SETS.sets, subsDesc] },
     });
+    const undecidedUrl = 'https://nyaa.si/view/8101';
+    const decidedUrl = 'https://nyaa.si/view/8102';
     const undecided = rawRelease({
       title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][H.264]',
-      guid: 'nyaa:page-undecided',
+      guid: undecidedUrl,
       infoHash: '8888888888888888888888888888888888888888',
       seeders: 30,
     });
     const decided = rawRelease({
       title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
-      guid: 'nyaa:page-decided',
+      guid: decidedUrl,
       infoHash: '9999999999999999999999999999999999999999',
       seeders: 30,
     });
@@ -845,19 +848,21 @@ describe('GET /api/v1/series/:id/releases — stored scoring profile (T9.11)', (
     const { app, releases, descriptions } = await boot({
       series: [seriesRow({ scoreProfile: stored })],
       search: { nyaa: [undecided, decided] },
-      pages: { 'nyaa:page-undecided': 'Legendas: PT-BR, Softsub' },
+      pages: { [undecidedUrl]: 'Legendas: PT-BR, Softsub' },
     });
 
     await getReleases(app, '?episode=1').expect(200);
 
-    // The title that already said PT-BR is not re-read: one request, for the undecided row only.
-    expect(descriptions.asked).toEqual(['nyaa:page-undecided']);
+    // The walk reads the leader first — its title says PT-BR, but a description criterion can still
+    // price it — then the row that could overtake it. Nothing here is a "undecided titles only"
+    // filter any more: the criterion, not the subtitle class, decides which pages are worth reading.
+    expect(descriptions.asked).toEqual([decidedUrl, undecidedUrl]);
 
-    const described = releases.rows.find((row) => row.guid === 'nyaa:page-undecided')!;
+    const described = releases.rows.find((row) => row.guid === undecidedUrl)!;
     expect(described.reasons).toContain('subsDesc:ptbr');
     expect((described.parsed as { described?: boolean }).described).toBe(true);
 
-    const untouched = releases.rows.find((row) => row.guid === 'nyaa:page-decided')!;
+    const untouched = releases.rows.find((row) => row.guid === decidedUrl)!;
     expect(untouched.reasons.some((reason) => reason.startsWith('subsDesc:'))).toBe(false);
   });
 
@@ -1258,5 +1263,57 @@ describe('ReleasesService.ensureStored — fill an empty series once (T14.3)', (
       status: 404,
     });
     expect(search.calls).toHaveLength(0);
+  });
+});
+
+/**
+ * T17.2, requirement 4: one walk, two paths. The refresh persists the post-walk numbers and the
+ * preview re-derives them from the stored rows and the same pages — if the two disagree for a stored
+ * row, the preview is not a mirror of the download and the task is not done.
+ */
+describe('GET /api/v1/series/:id/releases — the refresh and the preview walk together (T17.2)', () => {
+  const MULTI = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Multi-Sub]';
+  const PTBR = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+  const MULTI_URL = 'https://nyaa.si/view/7001';
+  const PTBR_URL = 'https://nyaa.si/view/7002';
+  const NO_PTBR = 'Subtitles: French, Spanish';
+
+  const rowsOf = () => [
+    rawRelease({ title: MULTI, guid: MULTI_URL, seeders: 10, infoHash: '1'.repeat(40) }),
+    rawRelease({ title: PTBR, guid: PTBR_URL, seeders: 0, infoHash: '2'.repeat(40) }),
+  ];
+
+  it('persists the halved multi row and the preview answers the same number and order', async () => {
+    const { app, releases, descriptions } = await boot({
+      search: { nyaa: rowsOf() },
+      pages: { [MULTI_URL]: NO_PTBR },
+    });
+
+    await getReleases(app, '?episode=1').expect(200);
+
+    // The walk read the leader (multi, 65) and bought nothing else: its page showed no PT-BR, its
+    // price halved to 52, and the PT-BR row (57) is now the leader with its title-only parse.
+    expect(descriptions.asked).toEqual([MULTI_URL]);
+    const stored = releases.rows;
+    const multiRow = stored.find((row) => row.guid === MULTI_URL)!;
+    const ptbrRow = stored.find((row) => row.guid === PTBR_URL)!;
+    expect(multiRow.score).toBe(52);
+    expect(multiRow.reasons).toContain('page_no_ptbr:multi_half');
+    expect(ptbrRow.score).toBe(57);
+    expect(multiRow.score).toBeLessThan(ptbrRow.score);
+
+    // The same stored rows + the same pages through the preview give the same order and numbers.
+    const profile = scoringProfile({ scoreProfile: null }, searchAliases(seriesRow()));
+    const pages = new Map(
+      descriptions.asked.map((url) => [url, { url, text: NO_PTBR, files: [] }]),
+    );
+    const preview = buildPreview(stored, profile, { season: 1, episode: 1 }, pages);
+    const top = [...stored]
+      .filter((row) => row.verdict === 'accepted')
+      .sort((left, right) => right.score - left.score || right.seeders - left.seeders)[0]!;
+
+    expect(preview.rows[0]?.id).toBe(top.id);
+    expect(preview.rows[0]?.score).toBe(top.score);
+    expect(preview.rows.slice(0, 2).map((row) => row.id)).toEqual([ptbrRow.id, multiRow.id]);
   });
 });

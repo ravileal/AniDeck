@@ -124,7 +124,7 @@ export interface CachedDescription {
   readonly indexer: string;
   readonly text: string;
   readonly files: string[];
-  /** ISO-8601 instant the page was read (kept for diagnostics, never for expiry). */
+  /** ISO-8601 instant the page was last read; the clock of the 1-day TTL (T17.2). */
   readonly fetchedAt: string;
 }
 
