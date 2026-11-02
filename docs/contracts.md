@@ -313,13 +313,16 @@ interface ScoringPreviewDTO {
 ```
 
 **One ranking (T15.2):** the preview is the download's own decision, not a second opinion about it.
-Rows are re-scored with `season`/`episode` in context and ordered by `rankReleasesForEpisode` — the
-comparator `POST /series/:id/download-all`, the add-time download and the airing scan call — so
-`rows[0]` **is** the release the grab takes for that episode (`rows[0].id` equals
-`selectBestReleaseForEpisode(approvedRows, episode).id`). Only `verdict === 'accepted'` rows reach the
-payload: an episode-specific approved release always outranks a pack, and a pack only appears when no
-episode-specific release covers the episode — the fallback is visible in the table order, which is why
-there is no separate per-episode block. `episode` is the body/query `episode` when named, else the
+Rows are re-scored with `season`/`episode` in context and ordered by `rankTryOrderForEpisode` — the
+same pools and comparator `rankReleasesForEpisode` (and so `POST /series/:id/download-all`, the
+add-time download and the airing scan) read — so `rows[0]` **is** the release the grab takes for that
+episode (`rows[0].id` equals `selectBestReleaseForEpisode(approvedRows, episode).id`). Only
+`verdict === 'accepted'` rows reach the payload: an episode-specific approved release always outranks
+a pack, and the packs follow it in the same order as the fallback the grab would fall through to if
+the episode release failed — the fallback is visible in the table order, which is why there is no
+separate per-episode block. `approvedCount` counts every approved row that can serve the episode (the
+source of `rows`, before the 20 cap); a row naming another episode is no candidate for this one and
+stays out of both numbers. `episode` is the body/query `episode` when named, else the
 lowest episode without a file on the complete episode list the download walks (falling back to 1 when
 the season is complete); a film (`MOVIE`), a music video and an unclassified format answer `null` and
 the table is ordered by score/seeders, which is what the movie grab does. Every row is openable:

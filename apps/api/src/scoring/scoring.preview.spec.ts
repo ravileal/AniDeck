@@ -126,10 +126,11 @@ describe('buildPreview: the ranking is the download ranking', () => {
     expect(dto.rows[0]?.id).toBe(1);
     expect(dto.rows[0]?.isPack).toBe(false);
     expect(dto.rows[0]?.id).toBe(selectBestReleaseForEpisode(approvedRows(rows, 1), 1)?.id);
-    // The pack is not in the table at all: while an episode-specific release is approved, the grab
-    // never ranks the pack, so the preview does not show it either (the fallback case is below).
-    expect(dto.rows.map((row) => row.id)).toEqual([1]);
-    expect(dto.rows.every((row) => row.isPack === false)).toBe(true);
+    // The pack is the fallback the grab would only reach if the episode release failed: it shows up
+    // after it, never before.
+    expect(dto.rows.map((row) => row.id)).toEqual([1, 2]);
+    expect(dto.rows[0]?.isPack).toBe(false);
+    expect(dto.rows[1]?.isPack).toBe(true);
   });
 
   it('keeps the episode release ahead of a pack that scores higher', () => {
@@ -140,7 +141,7 @@ describe('buildPreview: the ranking is the download ranking', () => {
 
     // The pack is worth more points and still loses: the ranking is the episode, not the number.
     expect(packScore).toBeGreaterThan(dto.rows[0]?.score ?? 0);
-    expect(dto.rows.map((row) => row.id)).toEqual([1]);
+    expect(dto.rows.map((row) => row.id)).toEqual([1, 2]);
     expect(dto.rows[0]?.isPack).toBe(false);
   });
 

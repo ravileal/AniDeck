@@ -60,6 +60,21 @@ export const compareReleases = (left: SelectableRelease, right: SelectableReleas
   right.id - left.id;
 
 /**
+ * The two pools the rule reads for one episode: episode-specific releases first, packs as the
+ * fallback (T9.19). One place, so the grab's pool and the screen's try-order cannot drift.
+ */
+const poolsForEpisode = (
+  releases: readonly SelectableRelease[],
+  episode: number,
+): { episodeSpecific: SelectableRelease[]; packs: SelectableRelease[] } => {
+  const candidates = releases.filter((release) => coversEpisode(release, episode));
+  return {
+    episodeSpecific: candidates.filter((release) => !isPackRelease(release)),
+    packs: candidates.filter((release) => isPackRelease(release)),
+  };
+};
+
+/**
  * Every release that could serve ONE episode, in the order the grab would try them: an
  * episode-specific release always outranks a pack, and inside each pool the comparator above
  * decides. A season pack is the fallback (T9.19) — it never displaces an episode-specific match.
@@ -68,12 +83,24 @@ export const rankReleasesForEpisode = (
   releases: readonly SelectableRelease[],
   episode: number,
 ): SelectableRelease[] => {
-  const candidates = releases.filter((release) => coversEpisode(release, episode));
-  if (candidates.length === 0) return [];
-
-  const episodeSpecific = candidates.filter((release) => !isPackRelease(release));
-  const pool = episodeSpecific.length > 0 ? episodeSpecific : candidates;
+  const { episodeSpecific, packs } = poolsForEpisode(releases, episode);
+  const pool = episodeSpecific.length > 0 ? episodeSpecific : packs;
   return [...pool].sort(compareReleases);
+};
+
+/**
+ * The same order, unpicked: the pool the grab would use **and**, after it, the pack fallback it
+ * would fall through to. `rankReleasesForEpisode` answers "what will be grabbed"; a screen asks
+ * "what else could be" — same rule, same comparator, one list (T15.2).
+ */
+export const rankTryOrderForEpisode = (
+  releases: readonly SelectableRelease[],
+  episode: number,
+): SelectableRelease[] => {
+  const { episodeSpecific, packs } = poolsForEpisode(releases, episode);
+  const first = episodeSpecific.length > 0 ? episodeSpecific : packs;
+  const rest = episodeSpecific.length > 0 ? packs : [];
+  return [...first].sort(compareReleases).concat([...rest].sort(compareReleases));
 };
 
 /** The best release for ONE episode, or `null` when nothing approved covers it. */

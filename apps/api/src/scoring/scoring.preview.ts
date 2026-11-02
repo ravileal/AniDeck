@@ -19,7 +19,7 @@ import {
   compareReleases,
   firstEpisodeWithoutFile,
   isPackRelease,
-  rankReleasesForEpisode,
+  rankTryOrderForEpisode,
 } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
 
@@ -212,7 +212,7 @@ export const buildPreview = (
   const ranked =
     episode === null
       ? [...selectable].sort(compareReleases)
-      : rankReleasesForEpisode(selectable, episode);
+      : rankTryOrderForEpisode(selectable, episode);
 
   const byId = new Map(rescored.map((entry) => [entry.release.id, entry]));
   const rows: ScoringPreviewRow[] = [];

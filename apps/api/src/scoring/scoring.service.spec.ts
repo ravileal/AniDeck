@@ -671,15 +671,17 @@ describe('T15.2 the preview is the download decision', () => {
 
   it('opens on the release the automatic download would grab for the next episode without a file', async () => {
     const app = await boot();
-    const { seriesId, ep1 } = await seedThree(app);
+    const { seriesId, ep1, pack } = await seedThree(app);
 
     const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
 
     expect(dto.episode).toBe(1);
     expect(dto.rows[0]).toMatchObject({ id: ep1, isPack: false, score: expect.any(Number) });
-    // Episode 2 names another number and the pack is the fallback, so neither is in the table.
-    expect(dto.rows.map((row) => row.id)).toEqual([ep1]);
-    expect(dto.approvedCount).toBe(1);
+    // The pack cannot produce episode 1 without the grab falling back to it, so it follows the
+    // episode-specific release the download takes — the screen shows the fallback, the grab does
+    // not reach it. Episode 2's row names another number: it is no candidate for this episode.
+    expect(dto.rows.map((row) => row.id)).toEqual([ep1, pack]);
+    expect(dto.approvedCount).toBe(2);
     expect(dto.releaseCount).toBe(3);
   });
 
