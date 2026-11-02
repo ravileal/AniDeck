@@ -4,12 +4,13 @@ import type { IndexerAdapter, RawRelease, TitleQuery } from '@ravileal/anime-tra
 import { MAX_ALIAS_QUERIES, createReleaseSearchPort } from './releases.providers.js';
 
 /**
- * Unit coverage for the real search port (task T9.1 step 4): alias retries per indexer, adapter
- * failures reported instead of thrown, and the single-flight dedupe of identical concurrent
- * searches. No network: every adapter here is a recording stub.
+ * Unit coverage for the real search port (task T9.1 step 4, alias merge in T17.1): every alias is
+ * asked per indexer, the answers become one de-duplicated list, adapter failures are reported
+ * instead of thrown, and identical concurrent searches share one flight. No network: every adapter
+ * here is a recording stub.
  */
 
-const rawRelease = (title: string): RawRelease => ({
+const rawRelease = (title: string, overrides: Partial<RawRelease> = {}): RawRelease => ({
   indexer: 'nyaa',
   title,
   guid: `guid:${title}`,
@@ -23,6 +24,7 @@ const rawRelease = (title: string): RawRelease => ({
   trusted: false,
   publishedAt: null,
   raw: {},
+  ...overrides,
 });
 
 const adapter = (search: (query: TitleQuery) => Promise<RawRelease[]>): IndexerAdapter => ({
@@ -32,7 +34,30 @@ const adapter = (search: (query: TitleQuery) => Promise<RawRelease[]>): IndexerA
 });
 
 describe('createReleaseSearchPort', () => {
-  it('retries with the next alias when a feed answers empty and stops at the first hit', async () => {
+  it('asks every alias and merges the answers in alias order', async () => {
+    const queries: string[] = [];
+    const port = createReleaseSearchPort([
+      adapter(async (query) => {
+        queries.push(query.title);
+        return query.title === 'Romaji'
+          ? [rawRelease('Romaji - 01')]
+          : [rawRelease('English - 01')];
+      }),
+    ]);
+
+    const outcomes = await port.search({ aliases: ['Romaji', 'English'], episode: 1 });
+
+    expect(queries).toEqual(['Romaji', 'English']);
+    expect(outcomes).toEqual([
+      {
+        indexer: 'nyaa',
+        releases: [rawRelease('Romaji - 01'), rawRelease('English - 01')],
+        error: null,
+      },
+    ]);
+  });
+
+  it('still answers with the next alias when a feed answers empty', async () => {
     const queries: string[] = [];
     const port = createReleaseSearchPort([
       adapter(async (query) => {
@@ -41,16 +66,80 @@ describe('createReleaseSearchPort', () => {
       }),
     ]);
 
-    const outcomes = await port.search({ aliases: ['First', 'Second Alias', 'Third'], episode: 1 });
+    const outcomes = await port.search({ aliases: ['First', 'Second Alias'], episode: 1 });
 
     expect(queries).toEqual(['First', 'Second Alias']);
     expect(outcomes).toEqual([
-      {
-        indexer: 'nyaa',
-        releases: [rawRelease('Second Alias - 01')],
-        error: null,
-      },
+      { indexer: 'nyaa', releases: [rawRelease('Second Alias - 01')], error: null },
     ]);
+  });
+
+  it('keeps one row when the same release appears under two aliases by infoHash', async () => {
+    const port = createReleaseSearchPort([
+      adapter(async (query) =>
+        query.title === 'Romaji'
+          ? [rawRelease('Romaji - 01', { guid: 'guid:romaji', infoHash: 'ABCDEF0123' })]
+          : [rawRelease('English - 01', { guid: 'guid:english', infoHash: 'abcdef0123' })],
+      ),
+    ]);
+
+    const [outcome] = await port.search({ aliases: ['Romaji', 'English'] });
+
+    expect(outcome?.releases).toEqual([
+      rawRelease('Romaji - 01', { guid: 'guid:romaji', infoHash: 'ABCDEF0123' }),
+    ]);
+  });
+
+  it('keeps one row when the same release appears under two aliases by guid', async () => {
+    const port = createReleaseSearchPort([
+      adapter(async (query) =>
+        query.title === 'Romaji'
+          ? [rawRelease('Romaji - 01', { guid: 'guid:shared' })]
+          : [rawRelease('English - 01', { guid: 'guid:shared', infoHash: 'feed-only-once' })],
+      ),
+    ]);
+
+    const [outcome] = await port.search({ aliases: ['Romaji', 'English'] });
+
+    expect(outcome?.releases).toEqual([rawRelease('Romaji - 01', { guid: 'guid:shared' })]);
+  });
+
+  it('keeps the surviving aliases when one alias fails', async () => {
+    const outage = new IndexerUnavailableError('nyaa timed out', { indexer: 'nyaa' });
+    const port = createReleaseSearchPort([
+      adapter(async (query) => {
+        if (query.title === 'Romaji') throw outage;
+        return [rawRelease('English - 01')];
+      }),
+    ]);
+
+    const outcomes = await port.search({ aliases: ['Romaji', 'English'] });
+
+    expect(outcomes).toEqual([
+      { indexer: 'nyaa', releases: [rawRelease('English - 01')], error: null },
+    ]);
+  });
+
+  it('reports the first error when every alias fails', async () => {
+    const first = new IndexerUnavailableError('first alias died', { indexer: 'nyaa' });
+    const second = new IndexerUnavailableError('second alias died', { indexer: 'nyaa' });
+    const port = createReleaseSearchPort([
+      adapter(async (query) => {
+        throw query.title === 'Romaji' ? first : second;
+      }),
+    ]);
+
+    const outcomes = await port.search({ aliases: ['Romaji', 'English'] });
+
+    expect(outcomes).toEqual([{ indexer: 'nyaa', releases: [], error: first }]);
+  });
+
+  it('answers no rows and no error when every alias answers empty', async () => {
+    const port = createReleaseSearchPort([adapter(async () => [])]);
+
+    const outcomes = await port.search({ aliases: ['Romaji', 'English'] });
+
+    expect(outcomes).toEqual([{ indexer: 'nyaa', releases: [], error: null }]);
   });
 
   it('never issues more than MAX_ALIAS_QUERIES searches per indexer', async () => {
@@ -67,6 +156,25 @@ describe('createReleaseSearchPort', () => {
     expect(queries).toHaveLength(MAX_ALIAS_QUERIES);
     expect(queries).toEqual(['A', 'B', 'C']);
     expect(outcomes).toEqual([{ indexer: 'nyaa', releases: [], error: null }]);
+  });
+
+  it('stops at MAX_ALIAS_QUERIES aliases when the extra ones would answer too', async () => {
+    const queries: string[] = [];
+    const port = createReleaseSearchPort([
+      adapter(async (query) => {
+        queries.push(query.title);
+        return [rawRelease(`${query.title} - 01`)];
+      }),
+    ]);
+
+    const [outcome] = await port.search({ aliases: ['A', 'B', 'C', 'D'] });
+
+    expect(queries).toEqual(['A', 'B', 'C']);
+    expect(outcome?.releases).toEqual([
+      rawRelease('A - 01'),
+      rawRelease('B - 01'),
+      rawRelease('C - 01'),
+    ]);
   });
 
   it('turns a throwing adapter into an error outcome without losing the other indexer', async () => {

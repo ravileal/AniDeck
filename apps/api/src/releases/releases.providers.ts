@@ -17,7 +17,10 @@ import { CONFIGURED_INDEXERS } from '../config/config.controller.js';
 /** DI token for the release search port (never inject an adapter class: vitest cannot emit types). */
 export const RELEASES_SEARCH_PORT = Symbol('ANIME_TRACKER_RELEASES_SEARCH_PORT');
 
-/** Plan §6: one title per indexer, then at most two alias retries when the feed comes back empty. */
+/**
+ * Plan §6 / T17.1: up to three titles per indexer per search — every one of them is asked and the
+ * answers are merged, because an alias that answers does not mean the other aliases are silent.
+ */
 export const MAX_ALIAS_QUERIES = 3;
 
 export interface ReleaseSearchInput {
@@ -46,6 +49,31 @@ export interface ReleaseSearchPort {
 const toError = (error: unknown): Error =>
   error instanceof Error ? error : new Error(String(error));
 
+/**
+ * Identity of one release inside an indexer's merged answer. The infoHash (case-insensitive) is the
+ * strong key when the feed exposes one; the guid is always kept, because two aliases can name the
+ * same torrent through a re-published feed entry (same guid, no/other hash) or the other way round.
+ */
+const releaseKeys = (release: RawRelease): string[] => {
+  const keys = [`guid:${release.guid}`];
+  const infoHash = release.infoHash?.trim().toLowerCase();
+  if (infoHash !== undefined && infoHash !== '') keys.push(`hash:${infoHash}`);
+  return keys;
+};
+
+/** Merge alias answers into one list, keeping the first occurrence and the discovery order. */
+const mergeReleases = (collected: readonly RawRelease[]): RawRelease[] => {
+  const seen = new Set<string>();
+  const merged: RawRelease[] = [];
+  for (const release of collected) {
+    const keys = releaseKeys(release);
+    if (keys.some((key) => seen.has(key))) continue;
+    for (const key of keys) seen.add(key);
+    merged.push(release);
+  }
+  return merged;
+};
+
 const searchIndexer = async (
   adapter: IndexerAdapter,
   input: ReleaseSearchInput,
@@ -57,6 +85,10 @@ const searchIndexer = async (
 
   if (titles.length === 0) return { indexer: adapter.id, releases: [], error: null };
 
+  const collected: RawRelease[] = [];
+  let firstError: Error | null = null;
+
+  // Every alias is asked, in order: one alias naming the show is not proof the others are silent.
   for (const title of titles) {
     try {
       const releases = await adapter.search({
@@ -65,14 +97,16 @@ const searchIndexer = async (
         ...(input.episode === undefined ? {} : { episode: input.episode }),
         categories: input.categories === undefined ? [] : [...input.categories],
       });
-      // A genuine empty feed is the signal to try the next alias; a non-empty one ends the search.
-      if (releases.length > 0) return { indexer: adapter.id, releases, error: null };
+      collected.push(...releases);
     } catch (error) {
-      return { indexer: adapter.id, releases: [], error: toError(error) };
+      // One dead alias is not a dead indexer: keep asking and report the error only if all fail.
+      firstError ??= toError(error);
     }
   }
 
-  return { indexer: adapter.id, releases: [], error: null };
+  const releases = mergeReleases(collected);
+  if (releases.length > 0) return { indexer: adapter.id, releases, error: null };
+  return { indexer: adapter.id, releases: [], error: firstError };
 };
 
 /** Build the port over the configured adapters (every implemented indexer by default). */
