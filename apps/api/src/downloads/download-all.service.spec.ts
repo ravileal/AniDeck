@@ -21,9 +21,10 @@ import { DownloadAllService } from './download-all.service.js';
  * T9.18 — the bulk download and the automatic download on add.
  *
  * The service is a pure orchestration over the repository ports, so both are exercised with fakes:
- * the exact decision order of `run` (monitored → hasFile → in flight → selection → grab) and the
- * `void` + `vi.waitFor` contract of `SeriesService.create` (the add answers 201 immediately and the
- * queue fills in the background).
+ * the exact decision order of `run` (monitored → hasFile → in flight → selection → grab), the
+ * single claim of a multi-episode pack (one grab carries every missing episode it covers, in
+ * ascending order, and a blocked pack is asked once), and the `void` + `vi.waitFor` contract of
+ * `SeriesService.create` (the add answers 201 immediately and the queue fills in the background).
  */
 
 const parsed = (overrides: Partial<ParsedRelease> = {}): ParsedRelease => ({
@@ -65,6 +66,17 @@ const releaseDto = (
   fetchedAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });
+
+const packRelease = (
+  id: number,
+  episodes: number[],
+  overrides: Partial<ReleaseDto> = {},
+): ReleaseDto =>
+  releaseDto(id, episodes[0] ?? 1, {
+    title: 'Yagate Kimi ni Naru S01 [BD 1080p]',
+    parsed: parsed({ episodes, isSeasonPack: true }),
+    ...overrides,
+  });
 
 const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   id: 7,
@@ -295,6 +307,87 @@ describe('DownloadAllService.run', () => {
     expect(result.failed).toEqual([
       { episode: 1, reason: 'no_release' },
       { episode: 3, reason: 'no_release' },
+    ]);
+  });
+
+  it('claims a season pack once and covers every missing episode it carries, in order', async () => {
+    const fake = createService({
+      series: seriesRow({ episodesTotal: 4 }),
+      episodes: [episodeRow(1), episodeRow(2), episodeRow(3), episodeRow(4)],
+      releases: [packRelease(90, [1, 2, 3, 4])],
+    });
+
+    const result = await fake.service.run(7);
+
+    // One torrent, one claim: the pack is never offered again for episodes 2, 3 and 4.
+    expect(fake.grab).toHaveBeenCalledTimes(1);
+    expect(fake.grab.mock.calls[0]?.[0]).toEqual({ releaseId: 90, episodes: [1, 2, 3, 4] });
+    expect(result).toEqual({
+      seriesId: 7,
+      queued: 4,
+      skipped: 0,
+      episodes: [1, 2, 3, 4],
+      failed: [],
+    });
+  });
+
+  it('claims a pack only for the episodes it carries, then resumes with the next release', async () => {
+    const fake = createService({
+      series: seriesRow({ episodesTotal: 6 }),
+      episodes: [1, 2, 3, 4, 5, 6].map((number) => episodeRow(number)),
+      releases: [packRelease(90, [1, 2, 3]), releaseDto(15, 5)],
+    });
+
+    const result = await fake.service.run(7);
+
+    expect(fake.grab.mock.calls.map(([input]) => input)).toEqual([
+      { releaseId: 90, episodes: [1, 2, 3] },
+      { releaseId: 15 },
+    ]);
+    expect(result).toEqual({
+      seriesId: 7,
+      queued: 4,
+      skipped: 0,
+      episodes: [1, 2, 3, 5],
+      failed: [
+        { episode: 4, reason: 'no_release' },
+        { episode: 6, reason: 'no_release' },
+      ],
+    });
+  });
+
+  it('covers the whole season from a pack that names no episode', async () => {
+    const fake = createService({
+      series: seriesRow({ episodesTotal: 3 }),
+      episodes: [episodeRow(1), episodeRow(2), episodeRow(3)],
+      releases: [packRelease(91, [])],
+    });
+
+    const result = await fake.service.run(7);
+
+    expect(fake.grab).toHaveBeenCalledTimes(1);
+    expect(fake.grab.mock.calls[0]?.[0]).toEqual({ releaseId: 91, episodes: [1, 2, 3] });
+    expect(result.queued).toBe(3);
+    expect(result.episodes).toEqual([1, 2, 3]);
+  });
+
+  it('asks a blocked pack once and reports every episode it carries as blocked', async () => {
+    const fake = createService({
+      series: seriesRow({ episodesTotal: 4 }),
+      episodes: [episodeRow(1), episodeRow(2), episodeRow(3), episodeRow(4)],
+      releases: [packRelease(92, [1, 2, 3, 4])],
+    });
+    fake.grab.mockRejectedValue(new ConflictException({ error: 'release_blocked' }));
+
+    const result = await fake.service.run(7);
+
+    expect(fake.grab).toHaveBeenCalledTimes(1);
+    expect(result.queued).toBe(0);
+    expect(result.failed).toEqual([
+      { episode: 1, reason: 'release_blocked' },
+      { episode: 2, reason: 'release_blocked' },
+      { episode: 3, reason: 'release_blocked' },
+      { episode: 4, reason: 'release_blocked' },
     ]);
   });
 });

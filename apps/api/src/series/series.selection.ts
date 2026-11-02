@@ -89,8 +89,15 @@ export const isPackRelease = (release: SelectableRelease): boolean => {
   return parsed.isSeasonPack === true || parsed.isBatch === true;
 };
 
-/** Episode numbers the release names; `parsed` is opaque JSON, so read it defensively. */
-const namedEpisodes = (release: SelectableRelease): number[] => {
+/**
+ * Episode numbers the release names, in the order the title lists them; `parsed` is opaque JSON,
+ * so read it defensively. An empty list means "unnumbered": a pack that names nothing covers the
+ * whole season, and a single-episode release that names nothing covers nothing.
+ *
+ * Exported because the bulk download records the episode list of a pack claim on the queue row,
+ * and it must be the list the release itself carries, not a second reading of `parsed`.
+ */
+export const episodesNamedBy = (release: SelectableRelease): number[] => {
   const named = asParsed(release.parsed).episodes;
   return Array.isArray(named)
     ? named.filter((entry): entry is number => typeof entry === 'number')
@@ -107,7 +114,7 @@ const namedEpisodes = (release: SelectableRelease): number[] => {
  * must be allowed to read it (T17.2).
  */
 export const providesEpisode = (release: SelectableRelease, episode: number): boolean => {
-  const named = namedEpisodes(release);
+  const named = episodesNamedBy(release);
   if (named.includes(episode)) return true;
   return named.length === 0 && isPackRelease(release);
 };

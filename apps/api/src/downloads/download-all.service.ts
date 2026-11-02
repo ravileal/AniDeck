@@ -15,7 +15,13 @@ import { ACTIVE_QUEUE_STATES } from '../db/types.js';
 import { GrabService } from '../queue/grab.service.js';
 import { ReleasesService } from '../releases/releases.service.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
-import { selectBestReleaseForEpisode } from '../series/series.selection.js';
+import {
+  coversEpisode,
+  episodesNamedBy,
+  isPackRelease,
+  selectBestReleaseForEpisode,
+} from '../series/series.selection.js';
+import type { SelectableRelease } from '../series/series.selection.js';
 
 /** One episode the call could not queue, with the stable reason the web toast counts. */
 export interface DownloadAllFailureDto {
@@ -56,6 +62,14 @@ export interface DownloadAllResultDto {
  *    order and is counted exactly once;
  * 6. the grabs run sequentially: SQLite is the bottleneck and the queue ids must not interleave.
  *
+ * A multi-episode release is claimed **once** and covers every missing episode it carries, in
+ * ascending order: the pack that serves episode 2 is the same torrent for episodes 3 and 4, so a
+ * second `grab({releaseId})` would either queue the same torrent again or answer `release_blocked`
+ * while those episodes stayed unfilled. The claim carries the full coverage (the release's own
+ * numbers plus the episodes this call still needed) and the episodes it covers are never visited
+ * again; a claim that throws is remembered by `releaseId`, so a blocked pack is not re-offered for
+ * every episode it carries.
+ *
  * Episodes are never grabbed via `Promise.all`; a single slow indexer refresh is amortised by step
  * 2 instead.
  */
@@ -88,42 +102,70 @@ export class DownloadAllService {
 
     const inFlight = await this.inFlightEpisodes(seriesId);
 
-    const queuedEpisodes: number[] = [];
-    const failed: DownloadAllFailureDto[] = [];
-    let skipped = 0;
+    const ordered = [...episodes].sort((left, right) => left.number - right.number);
+    const missing = series.monitored
+      ? ordered.filter((episode) => !episode.hasFile && !inFlight.has(episode.number))
+      : [];
 
-    for (const episode of [...episodes].sort((left, right) => left.number - right.number)) {
-      if (!series.monitored || episode.hasFile || inFlight.has(episode.number)) {
-        skipped += 1;
-        continue;
-      }
+    /** Episode numbers this call already put in the queue, one or many per grab. */
+    const queued = new Set<number>();
+    /** `episode → reason` for the episodes a grab could not cover; last reason wins. */
+    const failed = new Map<number, string>();
+    /** `releaseId → reason` for the releases already tried and refused, so a pack is asked once. */
+    const attempted = new Map<number, string>();
+
+    for (const episode of missing) {
+      // A pack claimed for an earlier episode already carries this one.
+      if (queued.has(episode.number)) continue;
 
       const release = selectBestReleaseForEpisode(releases, episode.number);
       if (release === null) {
-        failed.push({ episode: episode.number, reason: 'no_release' });
+        recordFailure(failed, [episode.number], 'no_release');
+        continue;
+      }
+
+      const pack = isPackRelease(release);
+      const coverage = pack
+        ? [episode.number, ...episodesCarriedAfter(release, missing, queued, episode.number)]
+        : [episode.number];
+
+      const refusal = attempted.get(release.id);
+      if (refusal !== undefined) {
+        recordFailure(failed, coverage, refusal);
         continue;
       }
 
       try {
-        await this.grabs.grab({ releaseId: release.id });
-        queuedEpisodes.push(episode.number);
+        await this.grabs.grab(
+          pack
+            ? { releaseId: release.id, episodes: claimEpisodes(release, coverage) }
+            : { releaseId: release.id },
+        );
+        for (const number of coverage) {
+          queued.add(number);
+          failed.delete(number);
+        }
       } catch (error) {
         const reason = error instanceof ConflictException ? 'release_blocked' : 'grab_failed';
         if (reason === 'grab_failed') {
           this.logger.warn(
-            `could not grab episode ${episode.number} of series ${seriesId} from release ${release.id}: ${describe(error)}`,
+            `could not grab episodes ${coverage.join(',')} of series ${seriesId} from release ${release.id}: ${describe(error)}`,
           );
         }
-        failed.push({ episode: episode.number, reason });
+        attempted.set(release.id, reason);
+        recordFailure(failed, coverage, reason);
       }
     }
 
+    const queuedEpisodes = [...queued].sort((left, right) => left - right);
     return {
       seriesId,
       queued: queuedEpisodes.length,
-      skipped,
+      skipped: ordered.length - missing.length,
       episodes: queuedEpisodes,
-      failed,
+      failed: [...failed.entries()]
+        .sort(([left], [right]) => left - right)
+        .map(([episode, reason]) => ({ episode, reason })),
     };
   }
 
@@ -140,6 +182,46 @@ export class DownloadAllService {
     return episodes;
   }
 }
+
+/**
+ * The missing episodes that come after `first` and that this pack carries without an earlier grab
+ * already covering them, ascending because `missing` is.
+ */
+const episodesCarriedAfter = (
+  release: SelectableRelease,
+  missing: readonly { number: number }[],
+  queued: ReadonlySet<number>,
+  first: number,
+): number[] =>
+  missing
+    .filter(
+      (episode) =>
+        episode.number > first &&
+        !queued.has(episode.number) &&
+        coversEpisode(release, episode.number),
+    )
+    .map((episode) => episode.number);
+
+/**
+ * Episode list a pack claim records on the queue row: the numbers the release itself names plus the
+ * ones this call needed, deduplicated and ascending like every other episode list the api stores.
+ *
+ * The release's own numbers are kept because the queue row must describe the torrent the importer
+ * will see — its parsed-episode fallback aligns files and numbers by position, so a subset would
+ * break that alignment. `needed` only adds anything for an unnumbered pack, which would otherwise
+ * store an empty list and leave the row unable to say what it covers.
+ */
+const claimEpisodes = (release: SelectableRelease, needed: readonly number[]): number[] =>
+  [...new Set([...episodesNamedBy(release), ...needed])].sort((left, right) => left - right);
+
+/** Records the reason for each episode a grab did not cover. Last write wins. */
+const recordFailure = (
+  failed: Map<number, string>,
+  episodes: readonly number[],
+  reason: string,
+): void => {
+  for (const episode of episodes) failed.set(episode, reason);
+};
 
 const describe = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);

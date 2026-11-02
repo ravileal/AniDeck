@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { parseRelease, scoreRelease } from '@ravileal/anime-tracker-indexers';
 import type { ParsedRelease, RawRelease } from '@ravileal/anime-tracker-indexers';
 import type { ReleaseDto } from '../releases/releases.dto.js';
-import { compareReleases, coversEpisode, selectBestReleaseForEpisode } from './series.selection.js';
+import {
+  compareReleases,
+  coversEpisode,
+  episodesNamedBy,
+  selectBestReleaseForEpisode,
+} from './series.selection.js';
 
 /**
  * T9.18 — the single selection rule shared by the automatic add and the bulk download.
@@ -260,5 +265,17 @@ describe('T13.2 — the PT-BR preference is a score signal, not a gate', () => {
     expect(english.score).toBeLessThan(ptbr.score);
     expect(selectBestReleaseForEpisode([english, ptbr], 3)).toBe(ptbr);
     expect([english, ptbr].sort(compareReleases)[0]).toBe(ptbr);
+  });
+});
+
+describe('episodesNamedBy', () => {
+  it('returns the numbers the title parsed, in the order it lists them', () => {
+    expect(episodesNamedBy(packRelease([3, 1, 2]))).toEqual([3, 1, 2]);
+    expect(episodesNamedBy(packRelease([]))).toEqual([]);
+  });
+
+  it('answers an empty list for a garbage column instead of throwing', () => {
+    const broken = release({ parsed: null as unknown as ParsedRelease });
+    expect(episodesNamedBy(broken)).toEqual([]);
   });
 });
