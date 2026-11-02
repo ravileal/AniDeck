@@ -383,6 +383,10 @@ export class SeriesService {
       season: series.seasonIndex,
       airDates,
       downloads,
+      // T10.1 state, so a season whose count AniList does not know keeps the episodes it is about
+      // to have on the list instead of stopping at the last release (T9.10 rule 4).
+      airingStatus: series.airingStatus,
+      nextEpisodeNumber: series.nextEpisodeNumber,
     });
   }
 

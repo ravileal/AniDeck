@@ -197,7 +197,11 @@ answers `changed: 0`. One unreachable entry lands in `failed` (`metadata_missing
 even when every candidate failed. `due` is the report the run exists for — monitored series, episode
 without a file, already aired — and the same run acts on it (T10.5): a monitored series with
 `auto_download` on queues its due episodes through `GrabService`, the single writer of a queue row and
-of `download.queued`, exactly like the button. The policy is `AiringGrabService`: at most 5 episodes
+of `download.queued`, exactly like the button. A season whose count AniList does not know has no
+persisted row at all, so `due` is read from the same complete episode list the detail screen shows
+(T9.10) for those series and from the persisted rows for a season with a usable count; either way an
+episode is only due once `isAired` says its air date is at or before `now`, so a future episode is
+never queued. The policy is `AiringGrabService`: at most 5 episodes
 per run across all series, ordered `seriesId` then `episode` ascending; `queued|published|downloading`
 episodes cost nothing; one stored release read per series plus one refresh only when a target episode
 has no accepted stored release covering it; a series that queued nothing rests 6 h (`AUTO_RETRY_MS`,
@@ -210,7 +214,12 @@ sweep still never publishes a `media.*` event of its own.
 `GET /api/v1/series/:id` and `GET /api/v1/series/:id/episodes` return the union of the persisted
 `episodes` rows of `SeriesDTO.season` and the episode numbers the persisted releases of that season
 name, expecting `1..N` with `N` the max of `episodesTotal`, the highest persisted number and the
-highest number a same-season release names. Rows and releases of another `parsed.season` are
+highest number a same-season release names. That horizon grows while the series still airs: when
+`episodesTotal` is unknown (`null` or zero) and `airingStatus` is `RELEASING`, the list is extended to
+the last episode the AniList airing schedule names and to the series' `nextEpisodeNumber`, so a weekly
+show carries the episode it is about to have as a row before it airs — with its `airDate`, and only
+grabbable once that date has passed. A usable `episodesTotal` stays authoritative and a series that
+stopped releasing gets no such row. Rows and releases of another `parsed.season` are
 ignored; a release with no usable season belongs to the series' season. A number with no row is a
 **synthetic** row: `id: null`,
 `synthetic: true`, `title`/`file` null, `hasFile: false`, `monitored` copied from the
@@ -252,7 +261,7 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status` and `pack` are derived as described above |
 | GET | `/api/v1/series/:id/episodes/:season/:number/download` | – | 200 `EpisodeDownloadDTO` | the newest active (`published\|downloading\|importing`) queue row covering `(season, number)`, else the newest in any state so an imported episode still shows its torrent; `pack` is `episodes.length > 1`; `torrent` joins `release_id` and is `null` when that FK was nulled; `transitions` has `{from,to,at}`; `file` is the episode's `EpisodeFileDTO`; 404 `{error:'no_download'}` when no queue row covers it, 404 `{error:'not_found'}` for an unknown series |
 | GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers with the effective profile's `categories` and parses/scores with its `values`, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
-| GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; `season` defaults to the series' season and another season answers an empty episode list; `episodes` lists that season's complete episode list (synthetic rows included) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered`; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
+| GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; `season` defaults to the series' season and another season answers an empty episode list; `episodes` lists that season's complete episode list (synthetic rows included; a still-releasing season whose count AniList does not know may list fewer rows here than the detail screen, because this endpoint never asks AniList for the airing schedule) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered`; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
 | GET | `/api/v1/series/:id/scoring` | – | 200 `ScoringDTO` | database only; `profile` is the stored series patch over the one global profile over the app defaults (`source` names the last layer that contributed) and `weights` is always complete; `attributes` counts the stored releases over the effective value sets, one group per scorer signal; `stored:false` means the column is `NULL`; 404 `{error:'not_found'}` |
 | PATCH | `/api/v1/series/:id/scoring` | `Partial<SeriesScoreProfile>` (`weights`/`values` may be partial) | 200 `ScoringDTO` | validated with `validateScoreProfile`; 400 `{error:'invalid_score_profile',errors:[...]}` and nothing stored; **persists only the keys the body names**, merged over what the series already had, so every other key keeps inheriting the global profile; a patch that changes nothing over the global layer stores `NULL` (`stored:false`) |
 | DELETE | `/api/v1/series/:id/scoring` | – | 204 | clears `series.score_profile` so the series follows the global profile again; 404 `{error:'not_found'}` |

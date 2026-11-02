@@ -1,9 +1,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
-import type { Series } from '../db/types.js';
+import type { Episode, Series } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
+import type { AiringState } from '../series/series.airing.js';
 import { deriveAiring, isAired } from '../series/series.airing.js';
+import { buildEpisodeList, hasKnownTotal } from '../series/series.episodes.js';
 import { ANILIST_CLIENT } from '../series/series.providers.js';
 import type { AniListPort } from '../series/series.providers.js';
 import type { AiringScanDueDto, AiringScanFailureDto, AiringScanResultDto } from './airing.dto.js';
@@ -29,6 +31,9 @@ export const MAX_SCAN = 25;
 
 /** AniList status that can still produce a future episode; every other value is skipped. */
 const RELEASING = 'RELEASING';
+
+/** The two facts a due decision reads, whichever way the episode list was built. */
+type OwedEpisode = Pick<Episode, 'number' | 'airDate' | 'hasFile'>;
 
 /** A series worth asking AniList about: still airing, and either due or with unknown state. */
 const isCandidate = (series: Series, now: Date): boolean => {
@@ -71,6 +76,9 @@ export class AiringScanService {
 
     const failed: AiringScanFailureDto[] = [];
     const refreshed: RefreshedSeries[] = [];
+    // The schedule the payload carried, kept for the due list: it is the only source of the episodes
+    // a season without a known count never materialised. Read once, never fetched again.
+    const schedules = new Map<number, Record<number, string>>();
     let changed = 0;
     let unchanged = 0;
 
@@ -91,6 +99,7 @@ export class AiringScanService {
 
       const airing = deriveAiring(media, now);
       refreshed.push({ series, airing });
+      schedules.set(series.id, media.airDates ?? {});
 
       const unchangedColumns =
         airing.airingStatus === series.airingStatus &&
@@ -108,7 +117,7 @@ export class AiringScanService {
       changed += 1;
     }
 
-    const due = await this.collectDue(refreshed, now);
+    const due = await this.collectDue(refreshed, schedules, now);
 
     // The download policy must never turn a good refresh into a non-2xx: the hub retries any non-2xx
     // forever, so a bug in `autoGrab` is logged and the answer keeps the refresh report with an empty
@@ -139,21 +148,54 @@ export class AiringScanService {
    * Episodes the tracker owes: monitored candidate, aired, no file. A candidate whose metadata could
    * not be read has no freshly derived state to judge against and is left out (it is in `failed`).
    * Ordered by series id then episode number, so the answer is stable run to run.
+   *
+   * The rows are not the whole list: a season whose count AniList does not know materialised no row
+   * at all, and only the complete list (T9.10) can name the episode that aired last night.
    */
-  private async collectDue(refreshed: RefreshedSeries[], now: Date): Promise<AiringScanDueDto[]> {
+  private async collectDue(
+    refreshed: RefreshedSeries[],
+    airDates: ReadonlyMap<number, Record<number, string>>,
+    now: Date,
+  ): Promise<AiringScanDueDto[]> {
     const due: AiringScanDueDto[] = [];
 
     for (const { series, airing } of refreshed) {
       if (!series.monitored) continue;
-      const episodes = await this.episodeRepo.listBySeries(series.id);
+      const episodes = await this.owedEpisodes(series, airing, airDates.get(series.id) ?? {});
       for (const episode of episodes) {
         if (episode.hasFile) continue;
+        // The only gate to being owed. An episode whose known air date is still ahead is never due,
+        // so the rows that exist to be seen are never rows that can be queued early.
         if (!isAired(episode.number, episode.airDate, airing, now)) continue;
         due.push({ seriesId: series.id, episode: episode.number });
       }
     }
 
     return due.sort((a, b) => a.seriesId - b.seriesId || a.episode - b.episode);
+  }
+
+  /**
+   * What a sweep may owe for one series. A season with a usable AniList count materialises every
+   * episode it expects at add time, so its persisted rows are the list and nothing is invented. A
+   * season whose count is unknown has no rows until a release names one, so the same complete list
+   * the detail screen shows is used — that is what makes the next episode grabbable once it airs.
+   */
+  private async owedEpisodes(
+    series: Series,
+    airing: AiringState,
+    airDates: Record<number, string>,
+  ): Promise<readonly OwedEpisode[]> {
+    const rows = await this.episodeRepo.listBySeries(series.id);
+    if (hasKnownTotal(series.episodesTotal)) return rows;
+
+    return buildEpisodeList(rows, [], series.episodesTotal, {
+      seriesId: series.id,
+      monitored: series.monitored,
+      season: series.seasonIndex,
+      airDates,
+      airingStatus: airing.airingStatus,
+      nextEpisodeNumber: airing.nextEpisodeNumber,
+    });
   }
 }
 
