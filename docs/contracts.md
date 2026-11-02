@@ -245,11 +245,11 @@ carries the 1-based position of this episode inside the sorted `episodes` array.
 | GET | `/api/v1/series/:id/scoring` | – | 200 `ScoringDTO` | database only; `profile` is the stored series patch over the one global profile over the app defaults (`source` names the last layer that contributed) and `weights` is always complete; `attributes` counts the stored releases over the effective value sets, one group per scorer signal; `stored:false` means the column is `NULL`; 404 `{error:'not_found'}` |
 | PATCH | `/api/v1/series/:id/scoring` | `Partial<SeriesScoreProfile>` (`weights`/`values` may be partial) | 200 `ScoringDTO` | validated with `validateScoreProfile`; 400 `{error:'invalid_score_profile',errors:[...]}` and nothing stored; **persists only the keys the body names**, merged over what the series already had, so every other key keeps inheriting the global profile; a patch that changes nothing over the global layer stores `NULL` (`stored:false`) |
 | DELETE | `/api/v1/series/:id/scoring` | – | 204 | clears `series.score_profile` so the series follows the global profile again; 404 `{error:'not_found'}` |
-| POST | `/api/v1/series/:id/scoring/preview` | `Partial<SeriesScoreProfile>`; `?season=&episode=` | 200 `ScoringPreviewDTO` | re-parses and re-scores the stored releases with the candidate and persists nothing; `changedScore`/`changedVerdict` count all rows, `rows` carries at most 20 ordered by the candidate's ranking |
+| POST | `/api/v1/series/:id/scoring/preview` | `Partial<SeriesScoreProfile>`; `?season=&episode=` | 200 `ScoringPreviewDTO` | re-parses and re-scores the stored releases with the candidate and persists nothing; `changedScore`/`changedVerdict` count all rows, `rows` carries at most 20 ordered by the candidate's ranking; `episodePreview` names the release automatic download would grab for `?episode=` (default: the next episode without a file) and is `null` for a format with no episodes |
 | GET | `/api/v1/scoring` | – | 200 `ScoringDTO` | the one global profile: `seriesId:null`, every attribute count `0`, `source` is `global` when the `settings` row exists and `defaults` otherwise; `stored` says whether that row exists |
 | PATCH | `/api/v1/scoring` | `Partial<SeriesScoreProfile>` (`weights`/`values` may be partial) | 200 `ScoringDTO` | validated, merged over the stored global profile and written complete; 400 `{error:'invalid_profile',errors:[...]}` and nothing stored |
 | DELETE | `/api/v1/scoring` | – | 204 | removes the `scoring.profile` row; every series without an override falls back to `DEFAULT_SCORE_PROFILE` |
-| POST | `/api/v1/scoring/preview` | `{seriesId:number, profile?:Partial<SeriesScoreProfile>}` | 200 `ScoringPreviewDTO` | re-parses and re-scores that series' stored releases with the candidate merged over its effective profile; persists nothing; 400 `{error:'invalid_series_id'}` without a valid series id, 404 `{error:'not_found'}` for an unknown series |
+| POST | `/api/v1/scoring/preview` | `{seriesId:number, profile?:Partial<SeriesScoreProfile>, episode?:number}` | 200 `ScoringPreviewDTO` | re-parses and re-scores that series' stored releases with the candidate merged over its effective profile; persists nothing; `episodePreview` names the release automatic download would grab for `episode` (default: the next episode without a file), `null` for a format with no episodes; 400 `{error:'invalid_series_id'}` without a valid series id, 400 `{error:'invalid_episode'}` for an episode that is not a positive integer, 404 `{error:'not_found'}` for an unknown series |
 | POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | idempotent per `releaseId` while in `queued\|published\|downloading` → 200 with the existing row; publishes `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
 | GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
@@ -301,8 +301,32 @@ interface ScoringPreviewDTO {
     oldVerdict: ReleaseVerdict; newVerdict: ReleaseVerdict;
     reasons: string[];
   }[];                                  // at most 20, new ranking
+  episodePreview: EpisodePreviewDTO | null;   // null for a format with no episodes (a film)
+}
+interface EpisodePreviewDTO {
+  episode: number;                      // resolved by the api when the request named none
+  selectedId: number | null;            // null = no approved release covers the episode
+  selectedTitle: string | null;
+  selectedScore: number | null;
+  selectedIsPack: boolean;              // the winner is a pack: no episode-specific release was approved
+  candidates: {
+    id: number; title: string; score: number; verdict: ReleaseVerdict;
+    seeders: number; reasons: string[]; isPack: boolean; selected: boolean;
+  }[];                                  // at most 10, in the grab's own order
+  candidateCount: number;
 }
 ```
+
+**The per-episode block (T14.2):** the automatic download works one episode at a time, so the
+preview also answers its question: `episodePreview` re-scores the stored rows with
+`season`/`episode` in context and ranks them with `rankReleasesForEpisode`, the very comparator the
+grab calls. An episode-specific approved release always outranks a pack, and a pack only enters the
+pool when no episode-specific release covers the episode — which is why `candidateCount` can be 1
+while a season pack of the same series exists. `selectedIsPack` says the winner is that fallback. The
+episode is the body/query `episode` when named, else the lowest episode without a file on the
+complete episode list the download walks. A film (`MOVIE`), a music video and an unclassified format
+answer `null`: there is no episode to choose. Nothing here writes, and the selection rule lives in
+`apps/api/src/series/series.selection.ts` — one implementation for the grab and the preview.
 
 **Inheritance (T11.2):** defaults → the one global profile → the series patch. The global profile
 lives in the `settings` table under the key `scoring.profile` (JSON of a validated

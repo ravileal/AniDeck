@@ -250,6 +250,22 @@ describe('global scoring api', () => {
     expect(call[1].method).toBe('POST');
     expect(JSON.parse(String(call[1].body))).toEqual({ seriesId: 7, profile });
   });
+
+  it('names the episode to simulate only when one was chosen (T14.2)', async () => {
+    const fetchMock = stubFetch(200, {
+      releaseCount: 2,
+      changedScore: 0,
+      changedVerdict: 0,
+      rows: [],
+    });
+
+    await previewGlobalScoring(7, profile, { episode: 4 });
+
+    const call = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(call[1].body))).toEqual({ seriesId: 7, profile, episode: 4 });
+    // The episode is body data, never a query string or a request option.
+    expect(call[1]).not.toHaveProperty('episode');
+  });
 });
 
 describe('valueSetsOf', () => {

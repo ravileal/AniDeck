@@ -22,7 +22,7 @@ import {
 } from '@ravileal/ui';
 import type { DataTableColumn } from '@ravileal/ui';
 import type { SeriesDTO } from '../api/types';
-import { fetchSeries } from '../api/series';
+import { fetchSeries, isEpisodicFormat } from '../api/series';
 import {
   DESCRIPTION_TOKENS,
   ScoringRequestError,
@@ -51,6 +51,7 @@ import type {
   ScoringValueSets,
 } from '../api/scoring';
 import { CollapsibleSection } from './components/CollapsibleSection';
+import { EpisodePreviewCard } from './components/EpisodePreviewCard';
 import { RowIconActions } from './components/RowIconActions';
 
 /**
@@ -549,6 +550,8 @@ export function ScoringGlobalPage(): ReactElement {
   const [series, setSeries] = useState<SeriesDTO[]>([]);
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [selectedSeriesId, setSelectedSeriesId] = useState<number | null>(null);
+  /** The episode the automatic-download preview measures; `null` = next episode without a file. */
+  const [previewEpisode, setPreviewEpisode] = useState<number | null>(null);
   const [preview, setPreview] = useState<ScoringPreviewDTO | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewErrors, setPreviewErrors] = useState<string[]>([]);
@@ -609,6 +612,7 @@ export function ScoringGlobalPage(): ReactElement {
     const timer = setTimeout(() => {
       void previewGlobalScoring(selectedSeriesId, cleanProfile(profile), {
         signal: controller.signal,
+        ...(previewEpisode === null ? {} : { episode: previewEpisode }),
       })
         .then((dto) => {
           if (!controller.signal.aborted) setPreview(dto);
@@ -625,7 +629,7 @@ export function ScoringGlobalPage(): ReactElement {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [profile, selectedSeriesId]);
+  }, [profile, selectedSeriesId, previewEpisode]);
 
   const toggleSet = useCallback((setId: string): void => {
     setOpenSets((current) =>
@@ -1055,6 +1059,12 @@ export function ScoringGlobalPage(): ReactElement {
       })),
     [series],
   );
+
+  /** `true` when the chosen entry is a series, i.e. when an episode can be simulated (T14.2). */
+  const selectedIsEpisodic = useMemo(() => {
+    const row = series.find((entry) => entry.id === selectedSeriesId);
+    return row !== undefined && isEpisodicFormat(row.format);
+  }, [series, selectedSeriesId]);
 
   if (loading) {
     return (
@@ -1495,19 +1505,44 @@ export function ScoringGlobalPage(): ReactElement {
             subtitle="O que muda nos lançamentos armazenados com as regras acima."
           >
             <div style={{ display: 'grid', gap: 16 }}>
-              <div style={{ maxWidth: 420 }}>
-                <FormField
-                  label="Série"
-                  hint="A prévia re-pontua os lançamentos reais desta série; nada é gravado."
-                >
-                  <Select
-                    ariaLabel="Série para a prévia"
-                    value={selectedSeriesId}
-                    options={seriesOptions}
-                    placeholder="Escolha uma série"
-                    onChange={(value) => setSelectedSeriesId(Number(value))}
-                  />
-                </FormField>
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 320px', maxWidth: 420, minWidth: 0 }}>
+                  <FormField
+                    label="Série"
+                    hint="A prévia re-pontua os lançamentos reais desta série; nada é gravado."
+                  >
+                    <Select
+                      ariaLabel="Série para a prévia"
+                      value={selectedSeriesId}
+                      options={seriesOptions}
+                      placeholder="Escolha uma série"
+                      onChange={(value) => {
+                        setSelectedSeriesId(Number(value));
+                        // Another entry means another next-missing episode (T14.2).
+                        setPreviewEpisode(null);
+                      }}
+                    />
+                  </FormField>
+                </div>
+                {selectedIsEpisodic ? (
+                  <div style={{ flex: '0 1 220px', maxWidth: 220, minWidth: 0 }}>
+                    <FormField
+                      label="Episódio"
+                      hint="O episódio que o download automático tentaria; o padrão é o próximo sem arquivo."
+                    >
+                      <NumberField
+                        label="Episódio"
+                        labelHidden
+                        ariaLabel="Episódio da prévia do download"
+                        min={1}
+                        max={9999}
+                        step={1}
+                        value={previewEpisode ?? preview?.episodePreview?.episode ?? 1}
+                        onChange={(value) => setPreviewEpisode(value)}
+                      />
+                    </FormField>
+                  </div>
+                ) : null}
               </div>
 
               {seriesError !== null ? (
@@ -1553,6 +1588,9 @@ export function ScoringGlobalPage(): ReactElement {
                       </span>
                     ) : null}
                   </div>
+                  {preview.episodePreview !== undefined && preview.episodePreview !== null ? (
+                    <EpisodePreviewCard preview={preview.episodePreview} />
+                  ) : null}
                   <DataTable
                     ariaLabel="Prévia da pontuação global"
                     columns={PREVIEW_COLUMNS}

@@ -162,6 +162,8 @@ interface StubOptions {
   /** GET answers consumed in order; the last one repeats when only one is given. */
   get?: ScoringDTO[];
   deleteAnswer?: { status: number; body?: unknown };
+  /** The payload the preview answers; the shared fixture when omitted. */
+  previewDto?: ScoringPreviewDTO;
 }
 
 const stubApi = (
@@ -182,7 +184,7 @@ const stubApi = (
       return Promise.resolve(jsonResponse(200, next ?? dto));
     }
     if (method === 'POST' && url.startsWith('/api/v1/series/7/scoring/preview')) {
-      return Promise.resolve(jsonResponse(200, preview));
+      return Promise.resolve(jsonResponse(200, options.previewDto ?? preview));
     }
     if (method === 'DELETE' && url === '/api/v1/series/7/scoring') {
       const answer = options.deleteAnswer ?? { status: 204 };
@@ -499,6 +501,43 @@ describe('ScoringPage', () => {
 
     clickTab('4. Prévia');
     expect(await screen.findByText('1 de 2 scores mudam, 1 vereditos mudam')).toBeTruthy();
+  });
+
+  it('shows what the automatic download would grab for the next episode (T14.2)', async () => {
+    stubApi(undefined, {
+      previewDto: {
+        ...preview,
+        episodePreview: {
+          episode: 2,
+          selectedId: 9,
+          selectedTitle: '[SubsPlease] Yagate Kimi ni Naru - 02 [1080p][PT-BR]',
+          selectedScore: 52,
+          selectedIsPack: true,
+          candidates: [
+            {
+              id: 9,
+              title: '[SubsPlease] Yagate Kimi ni Naru - 02 [1080p][PT-BR]',
+              score: 52,
+              verdict: 'accepted',
+              seeders: 10,
+              reasons: ['episode:pack'],
+              isPack: true,
+              selected: true,
+            },
+          ],
+          candidateCount: 1,
+        },
+      },
+    });
+    renderPage();
+
+    const eng = await screen.findByLabelText('Peso de Legendas para Inglês');
+    fireEvent.change(eng, { target: { value: '5' } });
+
+    clickTab('4. Prévia');
+    expect(await screen.findByText('Download automático — episódio 2')).toBeTruthy();
+    expect(screen.getByText('pack da temporada')).toBeTruthy();
+    expect(screen.getByText('— 52 pontos')).toBeTruthy();
   });
 
   it('only mounts the preview table on the 4. Prévia tab', async () => {

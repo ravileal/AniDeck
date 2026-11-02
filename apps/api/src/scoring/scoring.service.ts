@@ -8,12 +8,18 @@ import {
 import type { ScoringValueSets, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
+  EPISODE_REPOSITORY,
   RELEASE_REPOSITORY,
   SERIES_REPOSITORY,
   SETTINGS_REPOSITORY,
 } from '../db/nest.providers.js';
 import type { DatabaseContext } from '../db/index.js';
-import type { ReleaseRepository, SeriesRepository, SettingsRepository } from '../db/ports.js';
+import type {
+  EpisodeRepository,
+  ReleaseRepository,
+  SeriesRepository,
+  SettingsRepository,
+} from '../db/ports.js';
 import {
   clearScoringProfile,
   parseScoringProfile,
@@ -28,6 +34,7 @@ import {
 } from '../releases/release-descriptions.service.js';
 import type { DescriptionCandidate } from '../releases/release-descriptions.service.js';
 import { buildAttributes, resolveProfile, toProfilePatch } from './scoring.attributes.js';
+import { resolveEpisodePreview } from './scoring.episode-preview.js';
 import { buildPreview } from './scoring.preview.js';
 
 /** Pages a single preview may read: a preview must answer fast, so it gets half a refresh budget. */
@@ -54,6 +61,7 @@ export class ScoringService {
     @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
+    @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
     @Inject(ReleaseDescriptionsService)
     private readonly descriptions: ReleaseDescriptionsService,
@@ -99,6 +107,10 @@ export class ScoringService {
    * Re-scores one series' stored releases with `profile` merged over that series' effective
    * profile (series override over global over defaults). Persists nothing and needs a real series:
    * a preview is always measured against stored rows.
+   *
+   * T14.2 adds the decision the automatic download takes: for an episode-carrying format the answer
+   * also names the release the grab would choose for one episode — the `episode` in the body, or
+   * the next one without a file when the body names none.
    */
   async preview(body: unknown): Promise<ScoringPreviewDto> {
     const record =
@@ -107,6 +119,7 @@ export class ScoringService {
     if (typeof seriesId !== 'number' || !Number.isInteger(seriesId) || seriesId < 1) {
       throw new BadRequestException({ error: 'invalid_series_id' });
     }
+    const requestedEpisode = requestedEpisodeOf(record['episode']);
 
     const series = await this.seriesRepo.findById(seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
@@ -140,9 +153,19 @@ export class ScoringService {
             maxFetches: PREVIEW_DESCRIPTION_FETCHES,
           });
 
-    const preview = buildPreview(releases, candidate, {}, described?.descriptions ?? new Map());
+    const descriptions = described?.descriptions ?? new Map();
+    const preview = buildPreview(releases, candidate, {}, descriptions);
+    const episodePreview = await resolveEpisodePreview({
+      series,
+      candidate,
+      requestedEpisode,
+      releases,
+      descriptions,
+      episodes: this.episodeRepo,
+    });
     return {
       ...preview,
+      episodePreview,
       descriptionFetches: described?.stats.fetched ?? 0,
       descriptionCacheHits: described?.stats.cached ?? 0,
       descriptionFailures: described?.stats.failed ?? 0,
@@ -150,3 +173,16 @@ export class ScoringService {
     };
   }
 }
+
+/**
+ * The optional `episode` of a preview body: `undefined` when absent, a positive integer otherwise,
+ * `400 invalid_episode` for anything else. No upper bound: asking about episode 900 of a 12-episode
+ * show is a legitimate (empty) answer, not a bad request.
+ */
+const requestedEpisodeOf = (value: unknown): number | undefined => {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new BadRequestException({ error: 'invalid_episode' });
+  }
+  return value;
+};

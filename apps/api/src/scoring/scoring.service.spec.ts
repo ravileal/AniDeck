@@ -10,7 +10,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SCORING_PROFILE_KEY } from '../db/repositories/settings.repository.js';
 import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto.js';
-import { createSeriesTestApp, YAGATE } from '../../test/series/helpers.js';
+import { createSeriesTestApp, AniListStub, YAGATE } from '../../test/series/helpers.js';
 import type { SeriesTestApp, SeriesTestOptions } from '../../test/series/helpers.js';
 
 /**
@@ -525,5 +525,184 @@ describe('T14.1 preview with a description criterion', () => {
     expect(dto.describedRows).toBe(1);
     expect(dto.rows[0]?.reasons).toContain('subsDesc:ptbr');
     expect(dto.rows[0]?.newScore).toBe(score + 12);
+  });
+});
+
+describe('T14.2 per-episode preview', () => {
+  /** One stored release, with the score the default profile gives its title. */
+  const seedEpisode = async (
+    app: SeriesTestApp,
+    seriesId: number,
+    title: string,
+    guid: string,
+  ): Promise<number> => {
+    const parsed = parseRelease(title);
+    const raw: RawRelease = {
+      indexer: 'nyaa',
+      title,
+      guid,
+      link: `https://nyaa.si/download/${encodeURIComponent(guid)}.torrent`,
+      torrentUrl: null,
+      infoHash: null,
+      size: 1_000_000_000,
+      seeders: 10,
+      leechers: 0,
+      category: null,
+      trusted: false,
+      publishedAt: null,
+      raw: {},
+    };
+    const score = scoreRelease(parsed, raw, DEFAULT_SCORE_PROFILE).score;
+    const [row] = await app.db.releases.upsertMany([
+      {
+        seriesId,
+        indexer: 'nyaa',
+        title,
+        guid,
+        infoHash: null,
+        size: raw.size,
+        seeders: raw.seeders ?? 0,
+        category: null,
+        parsed: parsed as unknown as Record<string, unknown>,
+        score,
+        verdict: 'accepted',
+        rejectedReason: null,
+        reasons: [],
+        fetchedAt: '2026-10-31T03:00:00.000Z',
+      },
+    ]);
+    if (row === undefined) throw new Error('seed release was not persisted');
+    return row.id;
+  };
+
+  const createSeries = async (
+    app: SeriesTestApp,
+    anilistId = YAGATE.anilistId,
+  ): Promise<number> => {
+    const created = await request(app.app.getHttpServer())
+      .post('/api/v1/series')
+      .send({ anilistId })
+      .expect(201);
+    return created.body.id as number;
+  };
+
+  /** The fixture's series is a 13-episode TV entry whose episode rows start without files. */
+  const seedThree = async (
+    app: SeriesTestApp,
+  ): Promise<{ seriesId: number; ep1: number; ep2: number; pack: number }> => {
+    const seriesId = await createSeries(app);
+    const ep1 = await seedEpisode(
+      app,
+      seriesId,
+      '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      'https://nyaa.si/view/1',
+    );
+    const ep2 = await seedEpisode(
+      app,
+      seriesId,
+      '[SubsPlease] Yagate Kimi ni Naru - 02 [1080p][PT-BR]',
+      'https://nyaa.si/view/2',
+    );
+    const pack = await seedEpisode(
+      app,
+      seriesId,
+      '[Erai-raws] Yagate Kimi ni Naru (01-13) [1080p][PT-BR]',
+      'https://nyaa.si/view/3',
+    );
+    return { seriesId, ep1, ep2, pack };
+  };
+
+  it('names the release the automatic download would grab for the next episode without a file', async () => {
+    const app = await boot();
+    const { seriesId, ep1 } = await seedThree(app);
+
+    const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
+    const episode = dto.episodePreview;
+
+    expect(episode).toMatchObject({ episode: 1, selectedId: ep1, selectedIsPack: false });
+    // A pack is only the fallback: with an episode-specific release approved, the grab never
+    // even ranks the pack, so the answer carries just the one row it would consider.
+    expect(episode?.candidateCount).toBe(1);
+    expect(episode?.candidates[0]).toMatchObject({ id: ep1, selected: true, isPack: false });
+    // The 20-row table is untouched: the block is additive.
+    expect(dto.releaseCount).toBe(3);
+  });
+
+  it('measures the requested episode and falls back to a pack when nothing names it', async () => {
+    const app = await boot();
+    const { seriesId, ep2, pack } = await seedThree(app);
+
+    const requested = (await previewScoring(app, { seriesId, episode: 2 }).expect(200))
+      .body as ScoringPreviewDto;
+    expect(requested.episodePreview).toMatchObject({ episode: 2, selectedId: ep2 });
+
+    const packed = (await previewScoring(app, { seriesId, episode: 3 }).expect(200))
+      .body as ScoringPreviewDto;
+    expect(packed.episodePreview).toMatchObject({
+      episode: 3,
+      selectedId: pack,
+      selectedIsPack: true,
+    });
+  });
+
+  it('reports an empty decision when no approved release covers the episode', async () => {
+    const app = await boot();
+    const { seriesId } = await seedThree(app);
+
+    // Episode 20 is outside the 13-episode season, so not even the 01-13 pack covers it.
+    const dto = (await previewScoring(app, { seriesId, episode: 20 }).expect(200))
+      .body as ScoringPreviewDto;
+
+    expect(dto.episodePreview).toMatchObject({
+      episode: 20,
+      selectedId: null,
+      selectedTitle: null,
+      candidateCount: 0,
+      candidates: [],
+    });
+  });
+
+  it('lets the candidate rules change the winner', async () => {
+    const app = await boot();
+    const { seriesId, pack } = await seedThree(app);
+
+    // The rejected term kills the SubsPlease episode release, leaving the pack as the only match.
+    const dto = (
+      await previewScoring(app, { seriesId, profile: { rejected: ['SubsPlease'] } }).expect(200)
+    ).body as ScoringPreviewDto;
+
+    expect(dto.episodePreview).toMatchObject({
+      episode: 1,
+      selectedId: pack,
+      selectedIsPack: true,
+    });
+  });
+
+  it('answers 400 invalid_episode for a malformed episode', async () => {
+    const app = await boot();
+    const { seriesId } = await seedThree(app);
+
+    const zero = await previewScoring(app, { seriesId, episode: 0 }).expect(400);
+    expect(zero.body).toEqual({ error: 'invalid_episode' });
+
+    const fractional = await previewScoring(app, { seriesId, episode: 1.5 }).expect(400);
+    expect(fractional.body).toEqual({ error: 'invalid_episode' });
+  });
+
+  it('omits the block for a film, which has no episode to choose', async () => {
+    const movie = { ...YAGATE, anilistId: 990_002, format: 'MOVIE', episodesTotal: 1 };
+    const app = await boot({ anilist: new AniListStub([movie]) });
+    const seriesId = await createSeries(app, movie.anilistId);
+    await seedEpisode(
+      app,
+      seriesId,
+      '[SubsPlease] Yagate Kimi ni Naru the Movie [1080p][PT-BR]',
+      'https://nyaa.si/view/9',
+    );
+
+    const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
+
+    expect(dto.episodePreview).toBeNull();
+    expect(dto.releaseCount).toBe(1);
   });
 });

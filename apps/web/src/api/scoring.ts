@@ -175,6 +175,36 @@ export interface ScoringPreviewRow {
   reasons: string[];
 }
 
+/** One release the per-episode preview considered (T14.2). */
+export interface EpisodePreviewCandidate {
+  id: number;
+  title: string;
+  score: number;
+  verdict: ReleaseVerdict;
+  seeders: number;
+  reasons: string[];
+  /** A season pack/batch: the fallback, not an episode-specific match. */
+  isPack: boolean;
+  /** The row the automatic download would grab. */
+  selected: boolean;
+}
+
+/**
+ * What the automatic download would grab for one episode under the rules being edited (T14.2).
+ *
+ * `null` on the answer — and this block absent on pre-T14.2 answers — for a format with no
+ * episodes (a film). `selectedId: null` means no approved release covers the episode.
+ */
+export interface EpisodePreviewDTO {
+  episode: number;
+  selectedId: number | null;
+  selectedTitle: string | null;
+  selectedScore: number | null;
+  selectedIsPack: boolean;
+  candidates: EpisodePreviewCandidate[];
+  candidateCount: number;
+}
+
 export interface ScoringPreviewDTO {
   releaseCount: number;
   changedScore: number;
@@ -190,6 +220,8 @@ export interface ScoringPreviewDTO {
   descriptionFailures?: number;
   /** Wall time of the page batch. */
   descriptionElapsedMs?: number;
+  /** The per-episode decision, or `null` for a format with no episodes. */
+  episodePreview?: EpisodePreviewDTO | null;
 }
 
 /** A failed scoring call; `errors` keeps every validation string the API sent. */
@@ -296,6 +328,12 @@ export const saveGlobalScoring = (
 export const resetGlobalScoring = (options: RequestOptions = {}): Promise<void> =>
   send<void>(GLOBAL_SCORING_PATH, { method: 'DELETE' }, options);
 
+/** A preview call: the request options plus the episode to simulate (T14.2). */
+export interface PreviewRequestOptions extends RequestOptions {
+  /** Episode the automatic download should be simulated on; absent = the next without a file. */
+  episode?: number;
+}
+
 /**
  * `POST /api/v1/scoring/preview` — re-scores one series' stored rows with `profile` over its
  * effective rules. Persists nothing; the series id is part of the body because the global profile
@@ -304,13 +342,22 @@ export const resetGlobalScoring = (options: RequestOptions = {}): Promise<void> 
 export const previewGlobalScoring = (
   seriesId: number,
   profile: ScoringProfile,
-  options: RequestOptions = {},
-): Promise<ScoringPreviewDTO> =>
-  send<ScoringPreviewDTO>(
+  options: PreviewRequestOptions = {},
+): Promise<ScoringPreviewDTO> => {
+  const { episode, ...request } = options;
+  return send<ScoringPreviewDTO>(
     `${GLOBAL_SCORING_PATH}/preview`,
-    { method: 'POST', body: JSON.stringify({ seriesId, profile }) },
-    options,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        seriesId,
+        profile,
+        ...(episode === undefined ? {} : { episode }),
+      }),
+    },
+    request,
   );
+};
 
 /** `GET /api/v1/series/:id/scoring` — effective profile, defaults and counted attributes. */
 export const fetchScoring = (seriesId: number, options: RequestOptions = {}): Promise<ScoringDTO> =>

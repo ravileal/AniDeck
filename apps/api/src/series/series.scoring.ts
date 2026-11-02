@@ -3,12 +3,18 @@ import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracke
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
+  EPISODE_REPOSITORY,
   RELEASE_REPOSITORY,
   SERIES_REPOSITORY,
   SETTINGS_REPOSITORY,
 } from '../db/nest.providers.js';
 import type { DatabaseContext } from '../db/index.js';
-import type { ReleaseRepository, SeriesRepository, SettingsRepository } from '../db/ports.js';
+import type {
+  EpisodeRepository,
+  ReleaseRepository,
+  SeriesRepository,
+  SettingsRepository,
+} from '../db/ports.js';
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { Release, Series } from '../db/types.js';
 import {
@@ -19,6 +25,7 @@ import {
   toProfilePatch,
 } from '../scoring/scoring.attributes.js';
 import { buildPreview } from '../scoring/scoring.preview.js';
+import { resolveEpisodePreview } from '../scoring/scoring.episode-preview.js';
 import type { ScoringDto, ScoringPreviewDto, ScoringProfilePatch } from './series.scoring.dto.js';
 
 /**
@@ -37,6 +44,7 @@ export class SeriesScoringService {
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
     @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
+    @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
   ) {}
 
@@ -85,13 +93,16 @@ export class SeriesScoringService {
    * Re-scores the series' stored releases with a candidate profile and persists nothing. The
    * candidate is merged over the effective profile and every row is re-parsed with the candidate's
    * value sets, so a changed pattern changes the preview exactly as a refresh would.
+   *
+   * T14.2 adds the same per-episode block the global preview answers: the release the automatic
+   * download would grab for one episode, `?episode=` or the next one without a file.
    */
   async preview(
     seriesId: number,
     body: unknown,
     options: { season?: number; episode?: number } = {},
   ): Promise<ScoringPreviewDto> {
-    await this.findSeriesOrThrow(seriesId);
+    const series = await this.findSeriesOrThrow(seriesId);
     const patch = toProfilePatch(body);
     const [stored, global, releases] = await Promise.all([
       this.database.readStoredScoreProfile(seriesId),
@@ -100,7 +111,16 @@ export class SeriesScoringService {
     ]);
 
     const candidate = mergeScoreProfile(resolveProfile(stored, global).profile, patch);
-    return buildPreview(releases, candidate, options);
+    const preview = buildPreview(releases, candidate, options);
+    const episodePreview = await resolveEpisodePreview({
+      series,
+      candidate,
+      requestedEpisode: options.episode,
+      releases,
+      descriptions: new Map(),
+      episodes: this.episodeRepo,
+    });
+    return { ...preview, episodePreview };
   }
 
   private toDto(

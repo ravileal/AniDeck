@@ -66,6 +66,25 @@ export interface TitleMeta {
   episodesTotal: number | null;
 }
 
+/** Formats whose releases are episodes of a season (T14.2; mirrors the api's `EPISODIC_FORMATS`). */
+export const EPISODIC_FORMATS: ReadonlySet<string> = new Set([
+  'TV',
+  'TV_SHORT',
+  'ONA',
+  'OVA',
+  'SPECIAL',
+]);
+
+/**
+ * `true` when the entry is an episode-carrying series, so the rules preview can simulate the
+ * automatic download of one episode. A film (`MOVIE`), a music video and an unclassified entry
+ * answer `false`: there is no episode to choose.
+ */
+export const isEpisodicFormat = (format: string | null | undefined): boolean => {
+  if (typeof format !== 'string') return false;
+  return EPISODIC_FORMATS.has(format.trim().toUpperCase());
+};
+
 /**
  * `format · year · episodes`, e.g. `TV · 2018 · 13 episódios`. Missing values are spelled out
  * instead of printed as `null`: the card and the search row are the only place the user sees

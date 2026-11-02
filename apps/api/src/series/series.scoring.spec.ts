@@ -757,3 +757,30 @@ describe('T12.2 one group per set (per series)', () => {
     expect(await storedPatch(harness)).toBeNull();
   });
 });
+
+describe('T14.2 per-episode preview (per series)', () => {
+  it('names the release the automatic download would grab for the next episode and for a named one', async () => {
+    const harness = await boot();
+    const first = await seedRelease(harness, {
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      seeders: 10,
+    });
+    const second = await seedRelease(harness, {
+      title: '[SubsPlease] Yagate Kimi ni Naru - 02 [1080p][PT-BR]',
+      seeders: 50,
+    });
+
+    // The series was created by the harness with 13 episode rows and no files: episode 1 is next.
+    const dto = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
+    expect(dto.episodePreview).toMatchObject({
+      episode: 1,
+      selectedId: first.id,
+      selectedIsPack: false,
+      candidateCount: 1,
+    });
+
+    const requested = (await previewScoring(harness, {}, '?episode=2').expect(200))
+      .body as ScoringPreviewDto;
+    expect(requested.episodePreview).toMatchObject({ episode: 2, selectedId: second.id });
+  });
+});

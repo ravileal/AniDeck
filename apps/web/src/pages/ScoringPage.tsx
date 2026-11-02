@@ -38,6 +38,7 @@ import type {
   ScoringProfile,
   ScoringProfileSource,
 } from '../api/scoring';
+import { EpisodePreviewCard } from './components/EpisodePreviewCard';
 
 /**
  * `/series/:id/scoring` — the per-series override of the scoring rules (T9.11, setup layout in
@@ -373,6 +374,9 @@ const PreviewPanel = ({
             vereditos mudam
           </strong>
         </div>
+        {preview.episodePreview !== undefined && preview.episodePreview !== null ? (
+          <EpisodePreviewCard preview={preview.episodePreview} />
+        ) : null}
         <DataTable
           ariaLabel="Prévia da pontuação"
           columns={PREVIEW_COLUMNS}

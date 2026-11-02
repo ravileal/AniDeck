@@ -66,6 +66,42 @@ export interface ScoringPreviewRow {
   reasons: string[];
 }
 
+/** One release the per-episode preview considered for the episode (T14.2). */
+export interface EpisodePreviewCandidate {
+  id: number;
+  title: string;
+  /** The candidate profile's score, with the episode in context. */
+  score: number;
+  verdict: ReleaseVerdict;
+  seeders: number;
+  reasons: string[];
+  /** The release is a season pack/batch, i.e. the fallback rather than an episode-specific match. */
+  isPack: boolean;
+  /** `true` for the one row the automatic download would grab. */
+  selected: boolean;
+}
+
+/**
+ * What the automatic download would do for one episode under the candidate rules (task T14.2).
+ *
+ * Only episode-carrying formats get this block (`TV`, `TV_SHORT`, `ONA`, `OVA`, `SPECIAL`): a film
+ * has no episode to choose. `selectedId: null` with `candidateCount: 0` is the honest answer that
+ * no approved release covers the episode — the `no_release` the download reports.
+ */
+export interface EpisodePreviewDto {
+  /** The episode measured; the api resolves it (next episode without a file) when unnamed. */
+  episode: number;
+  selectedId: number | null;
+  selectedTitle: string | null;
+  selectedScore: number | null;
+  /** The winner is a pack/batch, so no episode-specific release was approved for this episode. */
+  selectedIsPack: boolean;
+  /** At most 10 approved releases the grab would rank for the episode, in its own order. */
+  candidates: EpisodePreviewCandidate[];
+  /** Every release in that pool (the list above is capped). */
+  candidateCount: number;
+}
+
 export interface ScoringPreviewDto {
   releaseCount: number;
   /** Rows whose score differs between the stored profile and the candidate. */
@@ -84,6 +120,11 @@ export interface ScoringPreviewDto {
   descriptionFailures: number;
   /** Wall time of the page batch, so the screen can show what the level-2 pass costs. */
   descriptionElapsedMs: number;
+  /**
+   * What the automatic download would grab for one episode under the candidate rules (T14.2).
+   * `null` for a format that carries no episodes (a film), absent on answers from before T14.2.
+   */
+  episodePreview?: EpisodePreviewDto | null;
 }
 
 /** `PATCH` body: a partial profile; `weights` and `values` may themselves be partial. */

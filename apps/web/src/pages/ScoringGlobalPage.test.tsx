@@ -814,6 +814,59 @@ describe('<ScoringGlobalPage /> preview', () => {
     ).toBeTruthy();
   });
 
+  it('shows the release the automatic download would grab and previews another episode (T14.2)', async () => {
+    const withEpisode: ScoringPreviewDTO = {
+      ...preview,
+      episodePreview: {
+        episode: 1,
+        selectedId: 1,
+        selectedTitle: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+        selectedScore: 45,
+        selectedIsPack: false,
+        candidates: [
+          {
+            id: 1,
+            title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+            score: 45,
+            verdict: 'accepted',
+            seeders: 10,
+            reasons: ['subs:ptbr'],
+            isPack: false,
+            selected: true,
+          },
+        ],
+        candidateCount: 1,
+      },
+    };
+    const { calls } = stubApi({ previewDto: withEpisode });
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+
+    expect(await screen.findByText('Download automático — episódio 1')).toBeTruthy();
+    expect(screen.getByText('— 45 pontos')).toBeTruthy();
+    // The first call names no episode: the api resolves the next one without a file.
+    const firstBody = callsTo(calls, 'POST', '/api/v1/scoring/preview')[0]?.body as {
+      episode?: number;
+    };
+    expect(firstBody.episode).toBeUndefined();
+
+    fireEvent.change(screen.getByLabelText('Episódio da prévia do download'), {
+      target: { value: '4' },
+    });
+
+    await waitFor(
+      () => {
+        const bodies = callsTo(calls, 'POST', '/api/v1/scoring/preview');
+        expect((bodies.at(-1)?.body as { episode?: number }).episode).toBe(4);
+      },
+      { timeout: 2000 },
+    );
+  });
+
   it('explains that a preview needs a series and never calls the api without one', async () => {
     const { calls } = stubApi();
     render(<ScoringGlobalPage />);
