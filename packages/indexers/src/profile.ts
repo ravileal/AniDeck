@@ -99,7 +99,6 @@ const DEFAULT_FIXED_WEIGHTS: Record<(typeof FIXED_WEIGHT_KEYS)[number], number> 
   sizeOverLimit: -20,
   titleMatch: 10,
   episodeMatch: 8,
-  episodePack: -6,
   seasonMatch: 3,
   seasonMismatch: -10,
 };

@@ -39,7 +39,6 @@
  * | Signal (only with the matching `context` field defined)      | Weight |
  * |--------------------------------------------------------------|--------|
  * | `parsed.episodes` includes `context.episode`                 | +8     |
- * | `parsed.isSeasonPack || parsed.isBatch`                      | -6     | (ranking only)
  * | `parsed.season === context.season` (both defined)            | +3     |
  * | `parsed.season` defined and different from `context.season`  | -10    |
  *
@@ -75,9 +74,11 @@
  *
  * The verdict rules 3 and 5 push their own code as the first entry of `reasons`; they never change
  * a weight, so every score stays the T9.6 one. Rules 3/5 are inert without `context.episode`,
- * which keeps every series-level (or pre-T9.6) caller byte-identical. A pack/batch is never a
- * verdict: it pays the `-6` and ranks below an episode-specific release, and it stays grabbable
- * when the score holds (T9.19 retired the `episode_pack` rejection T9.8 introduced).
+ * which keeps every series-level (or pre-T9.6) caller byte-identical. A pack/batch is a candidate
+ * like any other: it is priced by the same table and never demoted by a separate rule, so a
+ * multi-sub pack with a better price outranks a single-episode release in English. T9.19 retired
+ * the `episode_pack` rejection T9.8 introduced; the `-6` ranking penalty that replaced it is gone
+ * too, because a pack that covers the episode is exactly as good a source for it.
  *
  * `reasons` starts with `subs:`, then the context signals (`episode:…` / `season:…`), then the rest
  * — and every other criterion of `values.sets` pushes `<setId>:<value>` in set order
@@ -239,11 +240,6 @@ export function scoreRelease(
     if (includesEpisode) {
       score += weightAt(weights, 'episodeMatch');
       reasons.push('episode:match');
-    }
-    // A pack only loses the ranking weight (T9.19): it stays a candidate, never a verdict.
-    if (isPack) {
-      score += weightAt(weights, 'episodePack');
-      reasons.push('episode:pack');
     }
     episodeMismatch = parsed.episodes.length > 0 && !includesEpisode && !isPack;
     episodeMissing = parsed.episodes.length === 0 && !isPack;

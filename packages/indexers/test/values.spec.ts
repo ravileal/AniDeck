@@ -275,18 +275,17 @@ describe('scoringWeightKeys(DEFAULT_VALUE_SETS)', () => {
     ['sizeOverLimit', -20],
     ['titleMatch', 10],
     ['episodeMatch', 8],
-    ['episodePack', -6],
     ['seasonMatch', 3],
     ['seasonMismatch', -10],
   ];
 
-  it('is the historical 31 keys, in set order, followed by the fixed signals', () => {
+  it('is the historical 30 keys, in set order, followed by the fixed signals', () => {
     expect(scoringWeightKeys(DEFAULT_VALUE_SETS)).toEqual(expected.map(([key]) => key));
   });
 
   it('carries the historical numbers of the table above', () => {
     expect(DEFAULT_SCORING_WEIGHTS).toMatchObject(Object.fromEntries(expected));
-    expect(Object.keys(DEFAULT_SCORING_WEIGHTS)).toHaveLength(31);
+    expect(Object.keys(DEFAULT_SCORING_WEIGHTS)).toHaveLength(30);
   });
 
   it('appends the keys of a fifth set before the seeder tiers', () => {
@@ -315,6 +314,6 @@ describe('scoringWeightKeys(DEFAULT_VALUE_SETS)', () => {
       'categoryNonEnglish',
       'preferredGroup',
     ]);
-    expect(keys).toHaveLength(33);
+    expect(keys).toHaveLength(32);
   });
 });

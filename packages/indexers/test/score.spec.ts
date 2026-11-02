@@ -491,37 +491,35 @@ describe('scoreRelease — episode context (T9.6)', () => {
     expect(compareScoredReleases(episode, movie)).toBeLessThan(0);
   });
 
-  it('penalises a season pack by 6 and reports episode:pack', () => {
+  it('prices a season pack exactly like the same release without episode context (T16.0)', () => {
     const title = '[Group] Show S01 Complete [1080p][PT-BR]';
     const without = score(title);
     const pack = scoreIn(title, { episode: 1 });
 
-    expect(pack.reasons).toContain('episode:pack');
+    // The pack rule is gone: being a pack costs nothing, so the row keeps the plain score.
+    expect(pack.reasons).not.toContain('episode:pack');
     expect(pack.reasons).not.toContain('episode:match');
-    expect(pack.score).toBe(without.score - 6);
-    // T9.19 retired the verdict rule T9.8 added: the pack keeps the ranking weight and stays
-    // accepted, so the automatic download can take it when no episode-specific row exists.
+    expect(pack.score).toBe(without.score);
     expect(pack.verdict).toBe('accepted');
     expect(pack.rejectedReason).toBeNull();
   });
 
-  it('adds both signals to a batch that includes the requested episode', () => {
+  it('prices a batch that names the requested episode by the match alone', () => {
     const batch = scoreIn('[Group] Show Batch 01-13 [1080p][PT-BR]', { episode: 1 });
 
     expect(batch.reasons).toContain('episode:match');
-    expect(batch.reasons).toContain('episode:pack');
-    expect(batch.score).toBe(30 + 10 + 8 - 6);
+    expect(batch.reasons).not.toContain('episode:pack');
+    expect(batch.score).toBe(30 + 10 + 8);
   });
 
   it('keeps a season-1 pack above a season-2 pack', () => {
     const seasonOne = scoreIn('[Group] Show S01 Complete [1080p][PT-BR]', EPISODE_ONE);
     const seasonTwo = scoreIn('[Group] Show S02 Complete [1080p][PT-BR]', EPISODE_ONE);
 
-    expect(seasonOne.reasons).toContain('episode:pack');
     expect(seasonOne.reasons).toContain('season:match');
     expect(seasonTwo.reasons).toContain('season_mismatch');
-    expect(seasonOne.score).toBe(30 + 10 - 6 + 3);
-    expect(seasonTwo.score).toBe(30 + 10 - 6 - 10);
+    expect(seasonOne.score).toBe(30 + 10 + 3);
+    expect(seasonTwo.score).toBe(30 + 10 - 10);
     expect(compareScoredReleases(seasonOne, seasonTwo)).toBeLessThan(0);
   });
 
@@ -584,25 +582,25 @@ describe('scoreRelease — episode-context verdicts (T9.8, packs unblocked by T9
   const MOVIE =
     '[Erai-raws] Shingeki no Kyojin Kanketsu-hen - The Last Attack - Movie [1080p][Multi-Sub]';
 
-  it('accepts a season pack for an episode request, charging only the ranking weight', () => {
+  it('accepts a season pack for an episode request at its full price (T16.0)', () => {
     const pack = scoreIn(SEASON_PACK, EPISODE_ONE);
 
     expect(pack.verdict).toBe('accepted');
     expect(pack.rejectedReason).toBeNull();
-    expect(pack.reasons).toContain('episode:pack');
+    expect(pack.reasons).not.toContain('episode:pack');
     expect(pack.reasons).not.toContain('episode_pack');
-    expect(pack.score).toBe(45);
-    expect(pack.score).toBe(score(SEASON_PACK).score - 6 + 3);
+    expect(pack.score).toBe(51);
+    // Only the season in context moves the number: a pack is not charged for covering episodes.
+    expect(pack.score).toBe(score(SEASON_PACK).score + 3);
   });
 
-  it('accepts a complete-series batch for an episode request', () => {
+  it('accepts a complete-series batch for an episode request at its full price', () => {
     const batch = scoreIn(COMPLETE_SERIES, { episode: 1 });
 
     expect(batch.verdict).toBe('accepted');
     expect(batch.rejectedReason).toBeNull();
-    expect(batch.reasons).toContain('episode:pack');
-    expect(batch.score).toBe(34);
-    expect(batch.score).toBe(score(COMPLETE_SERIES).score - 6);
+    expect(batch.reasons).not.toContain('episode:pack');
+    expect(batch.score).toBe(score(COMPLETE_SERIES).score);
   });
 
   it('marks a movie with no episode number unsure instead of a candidate', () => {

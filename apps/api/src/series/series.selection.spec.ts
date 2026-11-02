@@ -7,8 +7,9 @@ import { compareReleases, coversEpisode, selectBestReleaseForEpisode } from './s
 /**
  * T9.18 — the single selection rule shared by the automatic add and the bulk download.
  *
- * Every rule of the spec is asserted one by one: accepted only, episode-specific over pack, pack
- * only when it names the episode, and the four-level tiebreak (score, seeders, fetchedAt, id).
+ * Every rule of the spec is asserted one by one: accepted only, one pool where a pack competes on
+ * points with an episode-specific release (T16.0 removed the pack rule), pack only when it names
+ * the episode, and the four-level tiebreak (score, seeders, fetchedAt, id).
  * No clock, no database: a release is whatever the caller persisted.
  */
 
@@ -94,9 +95,18 @@ describe('selectBestReleaseForEpisode — packs', () => {
     expect(selectBestReleaseForEpisode([episodeRelease(1)], 2)).toBeNull();
   });
 
-  it('ignores the pack when an approved episode-specific release exists', () => {
+  it('takes the pack when it scores higher than an approved episode release (T16.0)', () => {
     const pack = packRelease([1, 2], { id: 9, score: 99 });
     const single = episodeRelease(2, { id: 4, score: 40 });
+
+    // No pack rule: the points decide, which is how a PT-BR pack outranks an English episode.
+    expect(selectBestReleaseForEpisode([pack, single], 2)).toBe(pack);
+    expect(selectBestReleaseForEpisode([single, pack], 2)).toBe(pack);
+  });
+
+  it('takes the episode release when it scores higher than the pack', () => {
+    const pack = packRelease([1, 2], { id: 9, score: 40 });
+    const single = episodeRelease(2, { id: 4, score: 99 });
 
     expect(selectBestReleaseForEpisode([pack, single], 2)).toBe(single);
   });
@@ -129,11 +139,12 @@ describe('selectBestReleaseForEpisode — packs', () => {
     expect(selectBestReleaseForEpisode([packRelease([1, 2])], 9)).toBeNull();
   });
 
-  it('prefers an episode-specific release over an unnumbered pack', () => {
+  it('ranks an unnumbered pack by points beside an episode release', () => {
     const pack = packRelease([], { id: 9, score: 99 });
     const single = episodeRelease(5, { id: 4, score: 40 });
 
-    expect(selectBestReleaseForEpisode([pack, single], 5)).toBe(single);
+    expect(selectBestReleaseForEpisode([pack, single], 5)).toBe(pack);
+    expect(selectBestReleaseForEpisode([{ ...pack, score: 20 }, single], 5)).toBe(single);
   });
 
   it('does not let an unnumbered non-pack (a movie) cover an episode', () => {

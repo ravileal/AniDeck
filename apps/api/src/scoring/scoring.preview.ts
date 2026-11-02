@@ -19,7 +19,7 @@ import {
   compareReleases,
   firstEpisodeWithoutFile,
   isPackRelease,
-  rankTryOrderForEpisode,
+  rankReleasesForEpisode,
 } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
 
@@ -186,9 +186,10 @@ const toRow = (
  * This deliberately supersedes T14.2 requirements 2 and 5: the 20-row table is no longer the
  * context-free list with a separate per-episode block bolted on. There is **one** order here — the
  * comparator `download-all`, the add-time download and the airing scan call
- * (`rankReleasesForEpisode`) — so `rows[0]` *is* the release the grab takes for `episode`, and the
- * pack fallback is visible in the table instead of being explained by a second block. Do not
- * restore a context-free table or a second ranking beside this one.
+ * (`rankReleasesForEpisode`) — so `rows[0]` *is* the release the grab takes for `episode`. A pack
+ * is a candidate like any other in that order: it is not pushed behind the episode-specific rows
+ * (T16.0 removed the pack rule), and it still names the file it would fetch. Do not restore a
+ * context-free table or a second ranking beside this one.
  *
  * `episode: null` (a film) ranks by score/seeders through the same `compareReleases`, which is what
  * the movie grab does.
@@ -212,7 +213,7 @@ export const buildPreview = (
   const ranked =
     episode === null
       ? [...selectable].sort(compareReleases)
-      : rankTryOrderForEpisode(selectable, episode);
+      : rankReleasesForEpisode(selectable, episode);
 
   const byId = new Map(rescored.map((entry) => [entry.release.id, entry]));
   const rows: ScoringPreviewRow[] = [];

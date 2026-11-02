@@ -676,11 +676,11 @@ describe('T15.2 the preview is the download decision', () => {
     const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
 
     expect(dto.episode).toBe(1);
-    expect(dto.rows[0]).toMatchObject({ id: ep1, isPack: false, score: expect.any(Number) });
-    // The pack cannot produce episode 1 without the grab falling back to it, so it follows the
-    // episode-specific release the download takes — the screen shows the fallback, the grab does
-    // not reach it. Episode 2's row names another number: it is no candidate for this episode.
-    expect(dto.rows.map((row) => row.id)).toEqual([ep1, pack]);
+    // One pool, one comparator (T16.0): the episode release and the 01-13 pack carry the same
+    // PT-BR price, so the tiebreak (seeders, then the newest row) decides and the pack — stored
+    // last — leads. The table is the grab's own order either way.
+    expect(dto.rows[0]).toMatchObject({ id: pack, isPack: true, score: expect.any(Number) });
+    expect(dto.rows.map((row) => row.id)).toEqual([pack, ep1]);
     expect(dto.approvedCount).toBe(2);
     expect(dto.releaseCount).toBe(3);
   });
@@ -692,7 +692,9 @@ describe('T15.2 the preview is the download decision', () => {
     const requested = (await previewScoring(app, { seriesId, episode: 2 }).expect(200))
       .body as ScoringPreviewDto;
     expect(requested.episode).toBe(2);
-    expect(requested.rows[0]?.id).toBe(ep2);
+    // Same tie as above, with episode 2's own row in the pack's place: the pack is a candidate for
+    // every episode it names, and nothing demotes it (T16.0).
+    expect(requested.rows.map((row) => row.id)).toEqual([pack, ep2]);
 
     const packed = (await previewScoring(app, { seriesId, episode: 3 }).expect(200))
       .body as ScoringPreviewDto;

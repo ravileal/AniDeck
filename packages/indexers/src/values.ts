@@ -268,7 +268,6 @@ export const FIXED_WEIGHT_KEYS = [
   'sizeOverLimit',
   'titleMatch',
   'episodeMatch',
-  'episodePack',
   'seasonMatch',
   'seasonMismatch',
 ] as const;

@@ -31,9 +31,8 @@ describe('DEFAULT_SCORE_PROFILE', () => {
     expect(DEFAULT_SCORING_WEIGHTS.subsMulti).toBe(26);
     expect(DEFAULT_SCORING_WEIGHTS.seeders50).toBe(22);
     expect(DEFAULT_SCORING_WEIGHTS.titleMatch).toBe(10);
-    expect(DEFAULT_SCORING_WEIGHTS.episodePack).toBe(-6);
     expect(DEFAULT_SCORING_WEIGHTS.seasonMismatch).toBe(-10);
-    expect(keys).toHaveLength(31);
+    expect(keys).toHaveLength(30);
     expect([...keys].sort()).toEqual(Object.keys(DEFAULT_SCORING_WEIGHTS).sort());
   });
 

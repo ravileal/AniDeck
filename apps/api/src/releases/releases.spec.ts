@@ -567,9 +567,11 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
 
     expect(releases.rows).toHaveLength(2);
     expect(releases.rows.map((release) => release.title)).not.toContain(otherEpisode.title);
-    // T9.6: the batch names episode 1 (+8) and both rows are packs (-6), so the batch wins.
+    // T9.6: the batch names episode 1 (+8) and no longer pays a pack penalty (T16.0), so the batch
+    // wins on the match alone; the unnumbered season pack carries no episode reason at all.
     expect(body.map((release) => release.title)).toEqual([batch.title, seasonPack.title]);
-    expect(releases.rows.every((release) => release.reasons.includes('episode:pack'))).toBe(true);
+    expect(releases.rows.some((release) => release.reasons.includes('episode:match'))).toBe(true);
+    expect(releases.rows.every((release) => !release.reasons.includes('episode:pack'))).toBe(true);
     expect(response.headers['x-total-count']).toBe('2');
   });
 

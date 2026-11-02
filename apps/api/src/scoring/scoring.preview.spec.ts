@@ -117,32 +117,30 @@ const blockedProfile: SeriesScoreProfile = mergeScoreProfile(PROFILE, {
 });
 
 describe('buildPreview: the ranking is the download ranking', () => {
-  it('puts the episode release first and agrees with selectBestReleaseForEpisode', () => {
+  it('puts the better-priced row first and agrees with selectBestReleaseForEpisode', () => {
     const rows = [release(1, EP1, { seeders: 2 }), release(2, PACK, { seeders: 400 })];
 
     const dto = buildPreview(rows, PROFILE, { season: SEASON, episode: 1 });
 
     expect(dto.episode).toBe(1);
-    expect(dto.rows[0]?.id).toBe(1);
-    expect(dto.rows[0]?.isPack).toBe(false);
+    // The pack carries the same PT-BR price plus a full seeder tier, so it is the row the grab takes
+    // even though it covers thirteen episodes (no pack rule, T16.0).
+    expect(dto.rows[0]?.id).toBe(2);
+    expect(dto.rows[0]?.isPack).toBe(true);
     expect(dto.rows[0]?.id).toBe(selectBestReleaseForEpisode(approvedRows(rows, 1), 1)?.id);
-    // The pack is the fallback the grab would only reach if the episode release failed: it shows up
-    // after it, never before.
-    expect(dto.rows.map((row) => row.id)).toEqual([1, 2]);
-    expect(dto.rows[0]?.isPack).toBe(false);
-    expect(dto.rows[1]?.isPack).toBe(true);
+    expect(dto.rows.map((row) => row.id)).toEqual([2, 1]);
   });
 
-  it('keeps the episode release ahead of a pack that scores higher', () => {
+  it('lets the pack take the first row when it prices higher (T16.0)', () => {
     const rows = [release(1, EP1, { seeders: 2 }), release(2, PACK, { seeders: 900 })];
     const packScore = approvedRows([rows[1]!], 1)[0]?.score ?? 0;
 
     const dto = buildPreview(rows, PROFILE, { season: SEASON, episode: 1 });
 
-    // The pack is worth more points and still loses: the ranking is the episode, not the number.
-    expect(packScore).toBeGreaterThan(dto.rows[0]?.score ?? 0);
-    expect(dto.rows.map((row) => row.id)).toEqual([1, 2]);
-    expect(dto.rows[0]?.isPack).toBe(false);
+    expect(packScore).toBeGreaterThan(approvedRows([rows[0]!], 1)[0]?.score ?? 0);
+    expect(dto.rows[0]?.score).toBe(packScore);
+    expect(dto.rows.map((row) => row.id)).toEqual([2, 1]);
+    expect(dto.rows[0]?.isPack).toBe(true);
   });
 
   it('takes the pack only when nothing episode-specific is approved for the episode', () => {

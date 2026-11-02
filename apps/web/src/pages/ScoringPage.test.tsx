@@ -45,7 +45,6 @@ const weights: ScoringProfile['weights'] = {
   sizeOverLimit: -20,
   titleMatch: 10,
   episodeMatch: 8,
-  episodePack: -6,
   seasonMatch: 3,
   seasonMismatch: -10,
 };
@@ -146,7 +145,7 @@ const preview: ScoringPreviewDTO = {
       url: null,
       isPack: true,
       file: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR].mkv',
-      reasons: ['subs:ptbr', 'episode:pack'],
+      reasons: ['subs:ptbr', 'episode:match'],
     },
   ],
   describedRows: 0,

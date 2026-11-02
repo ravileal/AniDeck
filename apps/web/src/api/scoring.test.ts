@@ -83,7 +83,6 @@ const profile: ScoringProfile = {
     sizeOverLimit: -20,
     titleMatch: 10,
     episodeMatch: 8,
-    episodePack: -6,
     seasonMatch: 3,
     seasonMismatch: -10,
   },
