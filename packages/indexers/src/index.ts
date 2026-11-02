@@ -34,7 +34,13 @@ export {
   toIntOrNull,
 } from './xml.js';
 
-export { NYAA_BASE_URL, NYAA_DEFAULT_CATEGORIES, NyaaIndexer, buildNyaaSearchUrl } from './nyaa.js';
+export {
+  NYAA_BASE_URL,
+  NYAA_DEFAULT_CATEGORIES,
+  NyaaIndexer,
+  buildNyaaSearchUrl,
+  buildNyaaSeasonSearchTerm,
+} from './nyaa.js';
 export { TOKYOTOSHO_BASE_URL, TokyoToshoIndexer, buildTokyoToshoSearchUrl } from './tokyotosho.js';
 export type { ImplementedIndexerId, ResearchOnlyIndexer } from './registry.js';
 export { IMPLEMENTED_IDS, RESEARCH_ONLY, getIndexers } from './registry.js';
