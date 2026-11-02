@@ -17,6 +17,7 @@ import type {
 } from '../db/ports.js';
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { Release, Series } from '../db/types.js';
+import { ReleaseDescriptionsService } from '../releases/release-descriptions.service.js';
 import { ReleasesService, scoringProfile, searchAliases } from '../releases/releases.service.js';
 import {
   buildAttributes,
@@ -25,8 +26,12 @@ import {
   resolveProfile,
   toProfilePatch,
 } from '../scoring/scoring.attributes.js';
-import { buildPreview } from '../scoring/scoring.preview.js';
-import { resolveEpisodePreview } from '../scoring/scoring.episode-preview.js';
+import {
+  buildPreview,
+  previewDescriptionCandidates,
+  resolvePreviewEpisode,
+} from '../scoring/scoring.preview.js';
+import { PREVIEW_DESCRIPTION_FETCHES } from '../scoring/scoring.service.js';
 import type { ScoringDto, ScoringPreviewDto, ScoringProfilePatch } from './series.scoring.dto.js';
 
 /**
@@ -48,6 +53,8 @@ export class SeriesScoringService {
     @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
     @Inject(ReleasesService) private readonly releaseSearch: ReleasesService,
+    @Inject(ReleaseDescriptionsService)
+    private readonly descriptions: ReleaseDescriptionsService,
   ) {}
 
   async get(seriesId: number): Promise<ScoringDto> {
@@ -96,8 +103,8 @@ export class SeriesScoringService {
    * candidate is merged over the effective profile and every row is re-parsed with the candidate's
    * value sets, so a changed pattern changes the preview exactly as a refresh would.
    *
-   * T14.2 adds the same per-episode block the global preview answers: the release the automatic
-   * download would grab for one episode, `?episode=` or the next one without a file.
+   * T15.2: the answer is the download's own ranking for one episode (`?episode=`, or the next one
+   * without a file), so `rows[0]` is the release the grab takes; the old per-episode block is gone.
    */
   async preview(
     seriesId: number,
@@ -122,21 +129,40 @@ export class SeriesScoringService {
       scoringProfile({ scoreProfile: stored }, searchAliases(series), global),
       patch,
     );
-    // The table re-scores exactly what the feed would persist: the series' own season unless the
-    // caller asks about another one, so a foreign cour can never look approved here (T9.15).
-    const preview = buildPreview(releases, candidate, {
-      ...options,
-      season: options.season ?? series.seasonIndex,
-    });
-    const episodePreview = await resolveEpisodePreview({
+
+    // T15.2: the season the feed scores with (one tracked series owns one season, T9.15) and the
+    // episode the download would work on — both are the scoring context of every row below.
+    const season = options.season ?? series.seasonIndex;
+    const episode = await resolvePreviewEpisode({
       series,
-      candidate,
       requestedEpisode: options.episode,
       releases,
-      descriptions: new Map(),
       episodes: this.episodeRepo,
     });
-    return { ...preview, episodePreview };
+
+    // One page batch, for the same two reasons the global preview reads pages: the criteria the
+    // title cannot settle, and the pack file that belongs to `episode`.
+    const candidates = previewDescriptionCandidates(releases, candidate.values, episode);
+    const described =
+      candidates.length === 0
+        ? null
+        : await this.descriptions.describe(candidates, {
+            maxFetches: PREVIEW_DESCRIPTION_FETCHES,
+          });
+
+    const preview = buildPreview(
+      releases,
+      candidate,
+      { season, episode },
+      described?.descriptions ?? new Map(),
+    );
+    return {
+      ...preview,
+      descriptionFetches: described?.stats.fetched ?? 0,
+      descriptionCacheHits: described?.stats.cached ?? 0,
+      descriptionFailures: described?.stats.failed ?? 0,
+      descriptionElapsedMs: described?.stats.elapsedMs ?? 0,
+    };
   }
 
   private toDto(
