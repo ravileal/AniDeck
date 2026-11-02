@@ -17,7 +17,7 @@ import type {
 } from '../db/ports.js';
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { Release, Series } from '../db/types.js';
-import { ReleasesService } from '../releases/releases.service.js';
+import { ReleasesService, scoringProfile, searchAliases } from '../releases/releases.service.js';
 import {
   buildAttributes,
   mergeProfilePatches,
@@ -116,8 +116,18 @@ export class SeriesScoringService {
       this.releaseRepo.listBySeries(seriesId),
     ]);
 
-    const candidate = mergeScoreProfile(resolveProfile(stored, global).profile, patch);
-    const preview = buildPreview(releases, candidate, options);
+    // T9.11 + T14.2: the candidate is the profile the feed scores with — the derived title aliases
+    // included — so a row the feed rejected for its title cannot look approved here.
+    const candidate = mergeScoreProfile(
+      scoringProfile({ scoreProfile: stored }, searchAliases(series), global),
+      patch,
+    );
+    // The table re-scores exactly what the feed would persist: the series' own season unless the
+    // caller asks about another one, so a foreign cour can never look approved here (T9.15).
+    const preview = buildPreview(releases, candidate, {
+      ...options,
+      season: options.season ?? series.seasonIndex,
+    });
     const episodePreview = await resolveEpisodePreview({
       series,
       candidate,

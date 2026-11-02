@@ -9,6 +9,7 @@ import type { AttributeSet } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SCORING_PROFILE_KEY } from '../db/repositories/settings.repository.js';
+import { scoringProfile, searchAliases } from '../releases/releases.service.js';
 import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto.js';
 import { createSeriesTestApp, AniListStub, YAGATE } from '../../test/series/helpers.js';
 import type { SeriesTestApp, SeriesTestOptions } from '../../test/series/helpers.js';
@@ -18,6 +19,22 @@ import type { SeriesTestApp, SeriesTestOptions } from '../../test/series/helpers
  * reported as such, a PATCH stores the one row, an invalid body writes nothing, DELETE restores the
  * defaults and a stored row that no longer validates reads as defaults instead of crashing.
  */
+
+/**
+ * The profile the feed scores this fixture's series with: the defaults plus the title aliases
+ * derived from the AniList entry. The previews start from the same base, so a seeded row's stored
+ * score has to be computed with it — otherwise the alias `title_match` points look like a rule
+ * change the candidate did not make.
+ */
+const YAGATE_FEED_PROFILE = scoringProfile(
+  { scoreProfile: null },
+  searchAliases({
+    titleRomaji: YAGATE.titleRomaji,
+    titleEnglish: YAGATE.titleEnglish,
+    synonyms: YAGATE.synonyms,
+  }),
+  DEFAULT_SCORE_PROFILE,
+);
 
 const openApps: SeriesTestApp[] = [];
 
@@ -204,7 +221,7 @@ describe('POST /api/v1/scoring/preview', () => {
       raw: {},
     };
     // The stored row carries the real default score, so the candidate's delta is measurable.
-    const score = scoreRelease(parsed, raw, DEFAULT_SCORE_PROFILE).score;
+    const score = scoreRelease(parsed, raw, YAGATE_FEED_PROFILE).score;
     const [row] = await app.db.releases.upsertMany([
       {
         seriesId,
@@ -420,7 +437,7 @@ describe('T12.2 preview with a runtime criterion (global route)', () => {
       publishedAt: null,
       raw: {},
     };
-    const score = scoreRelease(parsed, raw, DEFAULT_SCORE_PROFILE).score;
+    const score = scoreRelease(parsed, raw, YAGATE_FEED_PROFILE).score;
     const [row] = await app.db.releases.upsertMany([
       {
         seriesId,
@@ -482,7 +499,7 @@ describe('T14.1 preview with a description criterion', () => {
       publishedAt: null,
       raw: {},
     };
-    const score = scoreRelease(parsed, raw, DEFAULT_SCORE_PROFILE).score;
+    const score = scoreRelease(parsed, raw, YAGATE_FEED_PROFILE).score;
     const [row] = await app.db.releases.upsertMany([
       {
         seriesId,
@@ -552,7 +569,7 @@ describe('T14.2 per-episode preview', () => {
       publishedAt: null,
       raw: {},
     };
-    const score = scoreRelease(parsed, raw, DEFAULT_SCORE_PROFILE).score;
+    const score = scoreRelease(parsed, raw, YAGATE_FEED_PROFILE).score;
     const [row] = await app.db.releases.upsertMany([
       {
         seriesId,

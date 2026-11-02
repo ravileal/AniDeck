@@ -1,7 +1,7 @@
 import {
   compareScoredReleases,
   parseRelease,
-  scoreRelease,
+  scoreWithContext,
 } from '@ravileal/anime-tracker-indexers';
 import type {
   IndexerId,
@@ -91,7 +91,7 @@ const rescore = (
   releases.map((release) => {
     const page = descriptions.get(release.guid) ?? null;
     const parsed = parseRelease(release.title, candidate.values, release.category, page);
-    const scored = scoreRelease(parsed, rawReleaseFromRow(release), candidate, {
+    const scored = scoreWithContext(parsed, rawReleaseFromRow(release), candidate, {
       season: context.season,
       episode: context.episode,
     });

@@ -120,7 +120,7 @@ export {
 } from './values.js';
 
 export type { ReleaseContext, ReleaseVerdict, ScoredRelease } from './score.js';
-export { compareScoredReleases, scoreRelease } from './score.js';
+export { compareScoredReleases, isForeignSeason, scoreRelease, scoreWithContext } from './score.js';
 
 export {
   InvalidTitlePatternError,

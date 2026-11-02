@@ -45,6 +45,11 @@
  *
  * Without a context every number and verdict is the pre-T9.6 one.
  *
+ * The `-10` is ranking only. One tracked series is **one season** (T9.15), so a caller that knows
+ * the season must call {@link scoreWithContext}, not `scoreRelease`: that wrapper is where a
+ * release naming another cour is rejected outright. The feed and the rules preview both go through
+ * it, so the screen can never predict a grab the refresh would refuse.
+ *
  * Rules, in this order:
  *
  * 1. a `rejected` title substring always wins (`verdict='rejected'`, `rejectedReason` set);
@@ -63,6 +68,10 @@
  *    and the automatic selection can grab an English-only series. Every non-PT-BR release still
  *    carries the `no_ptbr_signal` reason so the UI can explain the ordering — it is sorted below the
  *    PT-BR releases by score, never hidden and never blocked.
+ *
+ * `scoreWithContext` adds rule 7 on top of the list above: a release naming a positive season other
+ * than `context.season` is `rejected` with `rejectedReason='season_mismatch'`, whatever its score
+ * (T9.15). It is a wrapper, not a weight, so `scoreRelease` on its own stays additive.
  *
  * The verdict rules 3 and 5 push their own code as the first entry of `reasons`; they never change
  * a weight, so every score stays the T9.6 one. Rules 3/5 are inert without `context.episode`,
@@ -365,6 +374,50 @@ export function scoreRelease(
   const verdict: ReleaseVerdict = score > 0 ? 'accepted' : 'unsure';
 
   return { score, verdict, rejectedReason: null, reasons };
+}
+
+/**
+ * A release belongs to another season when it names a positive integer season different from the
+ * context. A missing/garbage season (movies, season-less batches) is untouched by this rule (T9.15).
+ */
+export function isForeignSeason(
+  releaseSeason: number | null,
+  contextSeason: number | undefined,
+): boolean {
+  return (
+    contextSeason !== undefined &&
+    releaseSeason !== null &&
+    Number.isInteger(releaseSeason) &&
+    releaseSeason > 0 &&
+    releaseSeason !== contextSeason
+  );
+}
+
+/**
+ * Score one parsed release with the season/episode the caller asked for (T9.6), then apply the
+ * season gate (T9.15).
+ *
+ * This is the **only** scoring entry point for a caller that knows the series' season: the feed
+ * refresh that persists rows and the rules preview that re-scores them both call it, so a row can
+ * never be `accepted` on one screen and `rejected` in the database. `scoreRelease` alone is for
+ * callers with no season at all.
+ */
+export function scoreWithContext(
+  parsed: ParsedRelease,
+  raw: RawRelease,
+  profile: SeriesScoreProfile,
+  context: Pick<ReleaseContext, 'season' | 'episode'>,
+): ScoredRelease {
+  const scored = scoreRelease(parsed, raw, profile, {
+    season: context.season,
+    episode: context.episode,
+  });
+
+  if (isForeignSeason(parsed.season, context.season)) {
+    return { ...scored, verdict: 'rejected', rejectedReason: 'season_mismatch' };
+  }
+
+  return scored;
 }
 
 /** Sort helper for the releases endpoint: accepted → unsure → rejected, score desc. */

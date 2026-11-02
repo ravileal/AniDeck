@@ -4,14 +4,10 @@ import {
   mergeScoreProfile,
   needsDescription,
   parseRelease,
-  scoreRelease,
+  scoreWithContext,
 } from '@ravileal/anime-tracker-indexers';
 import type { RawRelease } from '@ravileal/anime-tracker-indexers';
-import type {
-  ParsedRelease,
-  ScoredRelease,
-  SeriesScoreProfile,
-} from '@ravileal/anime-tracker-indexers';
+import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
   RELEASE_REPOSITORY,
@@ -56,8 +52,15 @@ const MAX_SEARCH_ALIASES = 4;
  */
 export const ENSURE_SEARCH_COOL_DOWN_MS = 60_000;
 
-/** The aliases one series searches with, de-duplicated and capped. */
-const searchAliases = (series: Series): string[] =>
+/**
+ * The aliases one series searches **and** scores with, de-duplicated and capped.
+ *
+ * The scoring previews build their candidate profile from the same list: a row the feed rejected
+ * as `title_mismatch` must not come back `accepted` on the rules screen.
+ */
+export const searchAliases = (
+  series: Pick<Series, 'titleRomaji' | 'titleEnglish' | 'synonyms'>,
+): string[] =>
   filterTitleAliases(series.titleRomaji, series.titleEnglish, series.synonyms).slice(
     0,
     MAX_SEARCH_ALIASES,
@@ -88,43 +91,6 @@ export const keepForEpisode = (
   if (episodes.length === 0) return true;
   if (episodes.includes(episode)) return true;
   return parsed.isSeasonPack === true || parsed.isBatch === true;
-};
-
-/**
- * A release belongs to another season when it names a positive integer season different from the
- * context. A missing/garbage season (movies, season-less batches) is untouched by this rule (T9.15).
- */
-export const isForeignSeason = (
-  releaseSeason: number | null,
-  contextSeason: number | undefined,
-): boolean =>
-  contextSeason !== undefined &&
-  releaseSeason !== null &&
-  Number.isInteger(releaseSeason) &&
-  releaseSeason > 0 &&
-  releaseSeason !== contextSeason;
-
-/**
- * Score one feed row with the season/episode the request asked for (T9.6). A release of another
- * season is rejected outright (T9.15) instead of just losing the `season_mismatch` points: the
- * series owns one season, so a different cour is never a candidate for it.
- */
-export const scoreWithContext = (
-  parsed: ParsedRelease,
-  raw: RawRelease,
-  profile: SeriesScoreProfile,
-  options: Pick<ListReleasesOptions, 'season' | 'episode'>,
-): ScoredRelease => {
-  const scored = scoreRelease(parsed, raw, profile, {
-    season: options.season,
-    episode: options.episode,
-  });
-
-  if (isForeignSeason(parsed.season, options.season)) {
-    return { ...scored, verdict: 'rejected', rejectedReason: 'season_mismatch' };
-  }
-
-  return scored;
 };
 
 /**

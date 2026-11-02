@@ -8,6 +8,7 @@ import {
   mergeScoreProfile,
   parseRelease,
   scoreRelease,
+  scoreWithContext,
 } from '@ravileal/anime-tracker-indexers';
 import type { AttributeSet, IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
@@ -45,7 +46,7 @@ import type {
   ReleaseSearchPort,
 } from './releases.providers.js';
 import { ReleaseDescriptionsService } from './release-descriptions.service.js';
-import { ReleasesService, scoreWithContext, scoringProfile } from './releases.service.js';
+import { ReleasesService, scoringProfile } from './releases.service.js';
 
 /**
  * `GET /api/v1/series/:id/releases` (task T9.1) against the real controller and service, with the

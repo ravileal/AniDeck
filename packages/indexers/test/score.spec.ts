@@ -5,7 +5,12 @@ import { makeRawRelease } from './helpers.js';
 import { parseRelease } from '../src/parse.js';
 import type { RawRelease } from '../src/port.js';
 import type { ReleaseContext, ScoredRelease } from '../src/score.js';
-import { compareScoredReleases, scoreRelease } from '../src/score.js';
+import {
+  compareScoredReleases,
+  isForeignSeason,
+  scoreRelease,
+  scoreWithContext,
+} from '../src/score.js';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '../src/profile.js';
 import type { SeriesScoreProfile } from '../src/profile.js';
 import {
@@ -889,6 +894,59 @@ describe('scoreRelease — criteria as named sets (T12.1)', () => {
     expect(result).toEqual(score(title));
     expect(result.reasons).toContain('resolution:1080p');
     expect(result.reasons).toContain('source:BD');
+  });
+});
+
+describe('scoreWithContext — one tracked series is one season (T9.15)', () => {
+  const SEASON_ONE: ReleaseContext = { season: 1, episode: 3 };
+
+  const withContext = (title: string, context: ReleaseContext): ScoredRelease =>
+    scoreWithContext(
+      parseRelease(title),
+      makeRawRelease({ title }),
+      DEFAULT_SCORE_PROFILE,
+      context,
+    );
+
+  it('rejects a release of another season outright, keeping the additive score and reasons', () => {
+    const title =
+      '[Erai-raws] Sousou no Frieren 2nd Season - 03 [1080p CR WEBRip HEVC AAC][MultiSub]';
+    const additive = scoreIn(title, SEASON_ONE);
+    const gated = withContext(title, SEASON_ONE);
+
+    // The scorer alone only pays `season_mismatch`; a full 73-point release stays accepted.
+    expect(additive.verdict).toBe('accepted');
+    expect(additive.reasons).toContain('season_mismatch');
+    // The wrapper keeps every number and adds nothing but the verdict.
+    expect(gated.score).toBe(additive.score);
+    expect(gated.reasons).toEqual(additive.reasons);
+    expect(gated.verdict).toBe('rejected');
+    expect(gated.rejectedReason).toBe('season_mismatch');
+  });
+
+  it('leaves the same season, an unnumbered season and a season-less release untouched', () => {
+    for (const title of [
+      '[Group] Show - 03 [1080p][PT-BR]',
+      '[Group] Show S01E03 [1080p][PT-BR]',
+      '[Group] Show Movie [1080p][PT-BR]',
+    ]) {
+      expect(withContext(title, SEASON_ONE)).toEqual(scoreIn(title, SEASON_ONE));
+    }
+  });
+
+  it('gates nothing when the caller does not know the season', () => {
+    const gated = withContext('[Group] Show S02E03 [1080p][PT-BR]', { episode: 3 });
+
+    expect(gated.verdict).toBe('accepted');
+    expect(gated.rejectedReason).toBeNull();
+  });
+
+  it('isForeignSeason answers only for a positive season that differs from the context', () => {
+    expect(isForeignSeason(2, 1)).toBe(true);
+    expect(isForeignSeason(1, 1)).toBe(false);
+    expect(isForeignSeason(null, 1)).toBe(false);
+    expect(isForeignSeason(2, undefined)).toBe(false);
+    expect(isForeignSeason(0, 1)).toBe(false);
   });
 });
 

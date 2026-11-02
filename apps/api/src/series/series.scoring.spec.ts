@@ -9,7 +9,7 @@ import {
   DEFAULT_SCORE_PROFILE,
   mergeScoreProfile,
   parseRelease,
-  scoreRelease,
+  scoreWithContext,
 } from '@ravileal/anime-tracker-indexers';
 import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import type { AttributeSet } from '@ravileal/anime-tracker-indexers';
@@ -151,7 +151,7 @@ const seedRelease = async (harness: Harness, options: SeedOptions): Promise<Rele
   const parsed = parseRelease(raw.title);
   // The production refresh scores with the derived title aliases and the requested context; mirror
   // that baseline so a weight-only PATCH changes exactly that weight's contribution.
-  const scored = scoreRelease(parsed, raw, FALLBACK_ALIASES, { season: 1, episode: 1 });
+  const scored = scoreWithContext(parsed, raw, FALLBACK_ALIASES, { season: 1, episode: 1 });
   const [row] = await harness.db.releases.upsertMany([
     {
       seriesId: SERIES_ID,
@@ -785,6 +785,34 @@ describe('T14.2 per-episode preview (per series)', () => {
     const requested = (await previewScoring(harness, {}, '?episode=2').expect(200))
       .body as ScoringPreviewDto;
     expect(requested.episodePreview).toMatchObject({ episode: 2, selectedId: second.id });
+  });
+
+  it('never offers a release of another season: the preview refuses what the feed refused (T9.15)', async () => {
+    const harness = await boot();
+    const ownSeason = await seedRelease(harness, {
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      seeders: 10,
+    });
+    // The Frieren case: a well-seeded, well-scored cour of the sequel, matched by the same title.
+    const foreign = await seedRelease(harness, {
+      title: '[Erai-raws] Yagate Kimi ni Naru 2nd Season - 01 [1080p CR WEBRip HEVC AAC][MultiSub]',
+      seeders: 400,
+    });
+
+    const dto = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
+
+    // Persisted rejected by the feed gate; the preview re-scores with the same values and context.
+    expect(foreign.verdict).toBe('rejected');
+    const row = dto.rows.find((entry) => entry.id === foreign.id);
+    expect(row?.newVerdict).toBe('rejected');
+    expect(row?.reasons).toContain('season_mismatch');
+    // One approved candidate, and it is the series' own season.
+    expect(dto.episodePreview).toMatchObject({
+      episode: 1,
+      selectedId: ownSeason.id,
+      candidateCount: 1,
+    });
+    expect(dto.episodePreview?.candidates.map((entry) => entry.id)).toEqual([ownSeason.id]);
   });
 });
 

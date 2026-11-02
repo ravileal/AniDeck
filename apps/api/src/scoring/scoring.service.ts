@@ -33,7 +33,7 @@ import {
   ReleaseDescriptionsService,
 } from '../releases/release-descriptions.service.js';
 import type { DescriptionCandidate } from '../releases/release-descriptions.service.js';
-import { ReleasesService } from '../releases/releases.service.js';
+import { ReleasesService, scoringProfile, searchAliases } from '../releases/releases.service.js';
 import { buildAttributes, resolveProfile, toProfilePatch } from './scoring.attributes.js';
 import { resolveEpisodePreview } from './scoring.episode-preview.js';
 import { buildPreview } from './scoring.preview.js';
@@ -138,7 +138,11 @@ export class ScoringService {
       this.releaseRepo.listBySeries(seriesId),
     ]);
 
-    const candidate = mergeScoreProfile(resolveProfile(stored, global).profile, patch);
+    // Same base profile the feed scores with, derived title aliases included (T9.11/T14.2).
+    const candidate = mergeScoreProfile(
+      scoringProfile({ scoreProfile: stored }, searchAliases(series), global),
+      patch,
+    );
 
     // Level 2 (T14.1): read the pages the candidate's criteria need, capped and cache-first, then
     // score with them. Rows without a page keep the title-only parse, exactly like the feed does.
@@ -160,7 +164,8 @@ export class ScoringService {
           });
 
     const descriptions = described?.descriptions ?? new Map();
-    const preview = buildPreview(releases, candidate, {}, descriptions);
+    // Same context the feed scores with: one tracked series owns one season (T9.15).
+    const preview = buildPreview(releases, candidate, { season: series.seasonIndex }, descriptions);
     const episodePreview = await resolveEpisodePreview({
       series,
       candidate,
