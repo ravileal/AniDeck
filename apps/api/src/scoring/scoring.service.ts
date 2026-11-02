@@ -33,6 +33,7 @@ import {
   ReleaseDescriptionsService,
 } from '../releases/release-descriptions.service.js';
 import type { DescriptionCandidate } from '../releases/release-descriptions.service.js';
+import { ReleasesService } from '../releases/releases.service.js';
 import { buildAttributes, resolveProfile, toProfilePatch } from './scoring.attributes.js';
 import { resolveEpisodePreview } from './scoring.episode-preview.js';
 import { buildPreview } from './scoring.preview.js';
@@ -65,6 +66,7 @@ export class ScoringService {
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
     @Inject(ReleaseDescriptionsService)
     private readonly descriptions: ReleaseDescriptionsService,
+    @Inject(ReleasesService) private readonly releaseSearch: ReleasesService,
   ) {}
 
   /**
@@ -123,6 +125,10 @@ export class ScoringService {
 
     const series = await this.seriesRepo.findById(seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
+
+    // T14.3: a series whose queue was never filled has nothing to re-score, so the preview asks the
+    // indexers once before it answers. Any stored row keeps the preview a pure read.
+    await this.releaseSearch.ensureStored(seriesId, { season: series.seasonIndex });
 
     const patch =
       record['profile'] === undefined ? {} : toProfilePatch(record['profile'], 'invalid_profile');

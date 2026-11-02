@@ -46,10 +46,12 @@ const SERIES_ID = 1;
 class FakeSearchPort implements ReleaseSearchPort {
   readonly calls: ReleaseSearchInput[] = [];
   releases: RawRelease[] = [];
+  /** When set, the adapter answers this error instead of a feed, like an indexer outage. */
+  failure: Error | null = null;
 
   async search(input: ReleaseSearchInput): Promise<ReleaseSearchOutcome[]> {
     this.calls.push(input);
-    return [{ indexer: 'nyaa' as IndexerId, releases: [...this.releases], error: null }];
+    return [{ indexer: 'nyaa' as IndexerId, releases: [...this.releases], error: this.failure }];
   }
 }
 
@@ -63,7 +65,8 @@ interface Harness {
 const openApps: Harness[] = [];
 let libraryPath = '';
 
-const boot = async (): Promise<Harness> => {
+/** `autoDownload: false` keeps the add-time bulk download out of the search-call counts. */
+const boot = async (options: { autoDownload?: boolean } = {}): Promise<Harness> => {
   libraryPath = mkdtempSync(join(tmpdir(), 'anime-tracker-scoring-'));
   const dbPath = ':memory:';
   process.env.DB_PATH = dbPath;
@@ -92,7 +95,7 @@ const boot = async (): Promise<Harness> => {
 
   await request(app.getHttpServer())
     .post('/api/v1/series')
-    .send({ anilistId: YAGATE.anilistId })
+    .send({ anilistId: YAGATE.anilistId, autoDownload: options.autoDownload ?? true })
     .expect(201);
 
   const harness: Harness = {
@@ -782,5 +785,47 @@ describe('T14.2 per-episode preview (per series)', () => {
     const requested = (await previewScoring(harness, {}, '?episode=2').expect(200))
       .body as ScoringPreviewDto;
     expect(requested.episodePreview).toMatchObject({ episode: 2, selectedId: second.id });
+  });
+});
+
+describe('T14.3 a preview fills an empty series before it answers', () => {
+  it('searches the indexers when the series has no stored row and previews what they returned', async () => {
+    const harness = await boot({ autoDownload: false });
+    harness.search.releases = [
+      asRaw({ title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]', seeders: 30 }),
+    ];
+
+    const dto = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
+
+    // One search, with the series' own season as context — the same pipeline `?refresh=true` runs.
+    expect(harness.search.calls).toHaveLength(1);
+    expect(harness.search.calls[0]).toMatchObject({ season: 1 });
+    expect(dto.releaseCount).toBe(1);
+    expect(dto.episodePreview).toMatchObject({ episode: 1, candidateCount: 1 });
+    expect(dto.episodePreview?.selectedTitle).toBe(
+      '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+    );
+  });
+
+  it('never searches when the series already has a stored row', async () => {
+    const harness = await boot({ autoDownload: false });
+    await seedRelease(harness, {
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      seeders: 10,
+    });
+
+    await previewScoring(harness, {}).expect(200);
+
+    expect(harness.search.calls).toHaveLength(0);
+  });
+
+  it('keeps the honest empty answer when the indexers are down', async () => {
+    const harness = await boot({ autoDownload: false });
+    harness.search.failure = new Error('nyaa down');
+
+    const dto = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
+
+    expect(dto.releaseCount).toBe(0);
+    expect(dto.episodePreview).toMatchObject({ selectedId: null, candidateCount: 0 });
   });
 });

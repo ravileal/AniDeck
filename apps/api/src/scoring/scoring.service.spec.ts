@@ -706,3 +706,82 @@ describe('T14.2 per-episode preview', () => {
     expect(dto.releaseCount).toBe(1);
   });
 });
+
+/**
+ * T14.3: the global preview previews one series, and a series whose queue was never filled has no
+ * row to re-score. One search — the same pipeline `?refresh=true` runs, with the series' season as
+ * context — and the answer is about a feed somebody read instead of about an empty table.
+ */
+describe('T14.3 a preview fills an empty series first (global route)', () => {
+  const TITLE = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+  const feedRow = (): RawRelease => ({
+    indexer: 'nyaa',
+    title: TITLE,
+    guid: 'https://nyaa.si/view/1',
+    link: 'https://nyaa.si/view/1',
+    torrentUrl: null,
+    infoHash: null,
+    size: 1_000_000_000,
+    seeders: 30,
+    leechers: 0,
+    category: 'Anime - Non-English-translated',
+    trusted: false,
+    publishedAt: null,
+    raw: {},
+  });
+
+  const createSeries = async (app: SeriesTestApp): Promise<number> => {
+    // `autoDownload: false` keeps the add-time bulk download out of the search-call count.
+    const created = await request(app.app.getHttpServer())
+      .post('/api/v1/series')
+      .send({ anilistId: YAGATE.anilistId, autoDownload: false })
+      .expect(201);
+    return created.body.id as number;
+  };
+
+  it('searches the indexers and answers with the rows they returned', async () => {
+    const app = await boot();
+    app.releaseSearch.releases = [feedRow()];
+    const seriesId = await createSeries(app);
+
+    const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
+
+    expect(app.releaseSearch.calls).toHaveLength(1);
+    expect(app.releaseSearch.calls[0]).toMatchObject({ season: 1 });
+    expect(dto.releaseCount).toBe(1);
+    expect(dto.rows[0]).toMatchObject({ title: TITLE });
+    expect(dto.episodePreview).toMatchObject({
+      episode: 1,
+      candidateCount: 1,
+      selectedTitle: TITLE,
+    });
+  });
+
+  it('never searches when the series already has a stored row', async () => {
+    const app = await boot();
+    const seriesId = await createSeries(app);
+    await app.db.releases.upsertMany([
+      {
+        seriesId,
+        indexer: 'nyaa',
+        title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+        guid: 'https://nyaa.si/view/2',
+        infoHash: null,
+        size: 1_000_000_000,
+        seeders: 10,
+        category: null,
+        parsed: parseRelease(TITLE) as unknown as Record<string, unknown>,
+        score: 50,
+        verdict: 'accepted',
+        rejectedReason: null,
+        reasons: ['subs:ptbr'],
+        fetchedAt: '2026-10-31T03:00:00.000Z',
+      },
+    ]);
+
+    const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
+
+    expect(app.releaseSearch.calls).toHaveLength(0);
+    expect(dto.releaseCount).toBe(1);
+  });
+});

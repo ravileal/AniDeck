@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import type {
   AppTopic,
   EventPublisherPort,
@@ -21,6 +22,12 @@ import type { DatabaseContext } from '../../src/db/index.js';
 import { parseMediaResponse, parseSearchResponse } from '../../src/metadata/index.js';
 import type { AnimeMetadata } from '../../src/metadata/index.js';
 import { RELEASE_DESCRIPTION_FETCHER } from '../../src/releases/release-descriptions.service.js';
+import { RELEASES_SEARCH_PORT } from '../../src/releases/releases.providers.js';
+import type {
+  ReleaseSearchInput,
+  ReleaseSearchOutcome,
+  ReleaseSearchPort,
+} from '../../src/releases/releases.providers.js';
 import { ANILIST_CLIENT } from '../../src/series/series.providers.js';
 import type { AniListPort } from '../../src/series/series.providers.js';
 import { fixtureJson } from '../metadata/helpers.js';
@@ -99,12 +106,27 @@ export class RecordingPublisher implements EventPublisherPort {
   }
 }
 
+/**
+ * Release search behind `ReleaseSearchPort` for the specs (T14.3): records every call and answers
+ * the feed the test seeded, so a preview that searches an empty series never reaches the network.
+ */
+export class ReleaseSearchStub implements ReleaseSearchPort {
+  readonly calls: ReleaseSearchInput[] = [];
+  releases: RawRelease[] = [];
+
+  async search(input: ReleaseSearchInput): Promise<ReleaseSearchOutcome[]> {
+    this.calls.push(input);
+    return [{ indexer: 'nyaa' as IndexerId, releases: [...this.releases], error: null }];
+  }
+}
+
 export interface SeriesTestApp {
   app: NestExpressApplication;
   config: AppConfig;
   db: DatabaseContext;
   anilist: AniListStub;
   publisher: RecordingPublisher;
+  releaseSearch: ReleaseSearchStub;
   libraryPath: string;
   close(): Promise<void>;
 }
@@ -113,6 +135,11 @@ export interface SeriesTestOptions {
   anilist?: AniListStub;
   publisher?: RecordingPublisher;
   libraryPath?: string;
+  /**
+   * The release search behind `ReleaseSearchPort` (T14.3). Absent means a stub that answers the
+   * empty feed it was given, so no spec ever reaches an indexer.
+   */
+  releaseSearch?: ReleaseSearchStub;
   /**
    * URL → page text for the release-page reader (T14.1). Absent means *any* page read is a test
    * error, so a stray fetch fails loudly instead of reaching the network.
@@ -138,6 +165,7 @@ export const createSeriesTestApp = async (
 
   const anilist = options.anilist ?? new AniListStub();
   const publisher = options.publisher ?? new RecordingPublisher();
+  const releaseSearch = options.releaseSearch ?? new ReleaseSearchStub();
   const pages = options.descriptions ?? {};
   const reader = async (url: string) => {
     const text = pages[url];
@@ -154,6 +182,8 @@ export const createSeriesTestApp = async (
     .useValue(publisher)
     .overrideProvider(RELEASE_DESCRIPTION_FETCHER)
     .useValue(reader)
+    .overrideProvider(RELEASES_SEARCH_PORT)
+    .useValue(releaseSearch)
     .compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>();
@@ -166,6 +196,7 @@ export const createSeriesTestApp = async (
     db: app.get<DatabaseContext>(DATABASE_CONTEXT),
     anilist,
     publisher,
+    releaseSearch,
     libraryPath,
     async close(): Promise<void> {
       await app.close();

@@ -50,6 +50,20 @@ export interface ListReleasesOptions {
 const MAX_SEARCH_ALIASES = 4;
 
 /**
+ * How long a series that came back empty stays quiet (task T14.3). The scoring screens re-preview on
+ * every profile edit, so without a cool-down a weekly show with no release yet would cost one
+ * indexer search per keystroke.
+ */
+export const ENSURE_SEARCH_COOL_DOWN_MS = 60_000;
+
+/** The aliases one series searches with, de-duplicated and capped. */
+const searchAliases = (series: Series): string[] =>
+  filterTitleAliases(series.titleRomaji, series.titleEnglish, series.synonyms).slice(
+    0,
+    MAX_SEARCH_ALIASES,
+  );
+
+/**
  * The parts of `parsed` the episode filter needs. The repository stores the parser output opaquely,
  * so the filter reads the three keys defensively instead of trusting the JSON column.
  */
@@ -157,6 +171,12 @@ export const dedupeReleases = (releases: readonly RawRelease[]): RawRelease[] =>
 export class ReleasesService {
   private readonly logger = new Logger(ReleasesService.name);
 
+  /** Searches `ensureStored` already started, keyed by series, so a burst shares one indexer call. */
+  private readonly ensureInFlight = new Map<number, Promise<boolean>>();
+
+  /** When `ensureStored` last searched a series, so an empty feed is not re-queried per keystroke. */
+  private readonly ensureAttemptedAt = new Map<number, number>();
+
   constructor(
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
@@ -172,11 +192,7 @@ export class ReleasesService {
     const series = await this.seriesRepo.findById(seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
-    const aliases = filterTitleAliases(
-      series.titleRomaji,
-      series.titleEnglish,
-      series.synonyms,
-    ).slice(0, MAX_SEARCH_ALIASES);
+    const aliases = searchAliases(series);
 
     // One tracked item is one season (T9.15): the series' season is the default search context, an
     // explicit query value still wins for previews/inspection.
@@ -192,6 +208,68 @@ export class ReleasesService {
     return releases
       .filter((release) => keepForEpisode(release.parsed, options.episode))
       .map(toReleaseDto);
+  }
+
+  /**
+   * Fills an empty series from the indexers before a preview answers (task T14.3).
+   *
+   * The two scoring previews read stored rows by design — a preview re-scores, it never searches —
+   * which made a series whose queue was never filled answer "no approved release covers this
+   * episode" about a feed nobody had read. A series with zero stored rows has no stored rows to
+   * re-score, so it searches once with the same pipeline `?refresh=true` runs (aliases, categories,
+   * season context, description pass, upsert) and the preview then reads what that wrote.
+   *
+   * Three guards keep a screen from turning into a crawler: any stored row means no search at all,
+   * a call already in flight is shared, and a series that answered empty stays quiet for
+   * {@link ENSURE_SEARCH_COOL_DOWN_MS}. An indexer outage is a logged warning and `false`, never a
+   * `502`: the preview still owes the screen its honest empty answer.
+   *
+   * No `episode` is forwarded on purpose — the rows are persisted for the whole season, not just
+   * the episode the screen happens to be showing.
+   */
+  async ensureStored(seriesId: number, options: { season?: number } = {}): Promise<boolean> {
+    const series = await this.seriesRepo.findById(seriesId);
+    if (series === null) throw new NotFoundException({ error: 'not_found' });
+
+    const stored = await this.releaseRepo.listBySeries(seriesId);
+    if (stored.length > 0) return false;
+
+    const pending = this.ensureInFlight.get(seriesId);
+    if (pending !== undefined) return pending;
+
+    const attemptedAt = this.ensureAttemptedAt.get(seriesId);
+    if (attemptedAt !== undefined && Date.now() - attemptedAt < ENSURE_SEARCH_COOL_DOWN_MS) {
+      return false;
+    }
+
+    const run = this.searchEmptySeries(series, options).finally(() => {
+      this.ensureInFlight.delete(seriesId);
+      this.ensureAttemptedAt.set(seriesId, Date.now());
+    });
+    this.ensureInFlight.set(seriesId, run);
+    return run;
+  }
+
+  /** The search behind {@link ensureStored}: `true` when the indexers were asked. */
+  private async searchEmptySeries(series: Series, options: { season?: number }): Promise<boolean> {
+    const aliases = searchAliases(series);
+    if (aliases.length === 0) return false;
+
+    try {
+      await this.refresh(series, aliases, {
+        refresh: true,
+        ...(options.season === undefined ? {} : { season: options.season }),
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof BadGatewayException) {
+        this.logger.warn(
+          `search for series ${series.id} failed, the preview answers from empty rows: ${error.message}`,
+        );
+        return false;
+      }
+      throw error;
+    }
   }
 
   /**

@@ -17,6 +17,7 @@ import type {
 } from '../db/ports.js';
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { Release, Series } from '../db/types.js';
+import { ReleasesService } from '../releases/releases.service.js';
 import {
   buildAttributes,
   mergeProfilePatches,
@@ -46,6 +47,7 @@ export class SeriesScoringService {
     @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
     @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
+    @Inject(ReleasesService) private readonly releaseSearch: ReleasesService,
   ) {}
 
   async get(seriesId: number): Promise<ScoringDto> {
@@ -103,6 +105,10 @@ export class SeriesScoringService {
     options: { season?: number; episode?: number } = {},
   ): Promise<ScoringPreviewDto> {
     const series = await this.findSeriesOrThrow(seriesId);
+    // T14.3: the per-series preview searches once when the series has no stored row yet, exactly
+    // like the global preview, so both screens answer about a feed somebody read.
+    await this.releaseSearch.ensureStored(seriesId, { season: series.seasonIndex });
+
     const patch = toProfilePatch(body);
     const [stored, global, releases] = await Promise.all([
       this.database.readStoredScoreProfile(seriesId),

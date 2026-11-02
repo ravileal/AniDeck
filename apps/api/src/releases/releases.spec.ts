@@ -1167,3 +1167,93 @@ describe('GET /api/v1/series/:id/releases — effective profile (T11.2)', () => 
     expect(expected.score).not.toBe(globalOnly.score);
   });
 });
+
+/**
+ * T14.3: the scoring previews read stored rows, so a series whose queue was never filled answers
+ * `ensureStored` — one search through the exact pipeline `?refresh=true` runs, then the preview's
+ * read sees what it wrote. The guards are the test's subject: rows mean no call, a burst shares one
+ * call, an empty feed is not re-queried per keystroke and an indexer outage is never a `502`.
+ */
+describe('ReleasesService.ensureStored — fill an empty series once (T14.3)', () => {
+  const searched = rawRelease({
+    title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+    guid: 'nyaa:ensure-1',
+    seeders: 20,
+    category: 'Anime - Non-English-translated',
+  });
+
+  it('searches the indexers once and persists the rows when the series has none', async () => {
+    const { app, search, releases } = await boot({ search: { nyaa: [searched] } });
+
+    const asked = await app.get(ReleasesService).ensureStored(SERIES_ID, { season: 1 });
+
+    expect(asked).toBe(true);
+    expect(search.calls).toHaveLength(1);
+    // The season travels, the episode does not: the rows are stored for the whole season.
+    expect(search.calls[0]).toMatchObject({ season: 1 });
+    expect(search.calls[0]).not.toHaveProperty('episode');
+    expect(releases.rows.map((row) => row.guid)).toEqual(['nyaa:ensure-1']);
+  });
+
+  it('never calls the search port when the series already has a stored row', async () => {
+    const { app, search } = await boot({
+      releases: [releaseRow()],
+      search: { nyaa: [searched] },
+    });
+
+    const asked = await app.get(ReleasesService).ensureStored(SERIES_ID, { season: 1 });
+
+    expect(asked).toBe(false);
+    expect(search.calls).toHaveLength(0);
+  });
+
+  it('shares one call between concurrent previews', async () => {
+    const { app, search } = await boot({ search: { nyaa: [searched] } });
+    const service = app.get(ReleasesService);
+
+    const answers = await Promise.all([
+      service.ensureStored(SERIES_ID, { season: 1 }),
+      service.ensureStored(SERIES_ID, { season: 1 }),
+      service.ensureStored(SERIES_ID, { season: 1 }),
+    ]);
+
+    expect(answers).toEqual([true, true, true]);
+    expect(search.calls).toHaveLength(1);
+  });
+
+  it('stays quiet for the cool-down after an empty feed', async () => {
+    const { app, search } = await boot({ search: { nyaa: [] } });
+    const service = app.get(ReleasesService);
+
+    const first = await service.ensureStored(SERIES_ID, { season: 1 });
+    const second = await service.ensureStored(SERIES_ID, { season: 1 });
+
+    expect(first).toBe(true);
+    expect(second).toBe(false);
+    expect(search.calls).toHaveLength(1);
+  });
+
+  it('answers false instead of 502 when every indexer is down', async () => {
+    const { app, search, releases } = await boot({
+      search: {
+        nyaa: new IndexerUnavailableError('nyaa down', { indexer: 'nyaa' }),
+        tokyotosho: new IndexerUnavailableError('tokyotosho down', { indexer: 'tokyotosho' }),
+      },
+    });
+
+    const asked = await app.get(ReleasesService).ensureStored(SERIES_ID, { season: 1 });
+
+    expect(asked).toBe(false);
+    expect(search.calls).toHaveLength(1);
+    expect(releases.rows).toHaveLength(0);
+  });
+
+  it('answers 404 for an unknown series without searching', async () => {
+    const { app, search } = await boot({ series: [] });
+
+    await expect(app.get(ReleasesService).ensureStored(SERIES_ID)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(search.calls).toHaveLength(0);
+  });
+});
