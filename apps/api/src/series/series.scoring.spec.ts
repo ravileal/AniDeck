@@ -417,13 +417,19 @@ describe('POST /api/v1/series/:id/scoring/preview', () => {
     ).expect(200);
     const dto = response.body as ScoringPreviewDto;
 
+    // Every row is re-scored, but a release the candidate no longer approves leaves the table: the
+    // preview shows what the download would grab, not everything it refused.
     expect(dto.releaseCount).toBe(2);
-    expect(dto.changedScore).toBe(2);
-    expect(dto.changedVerdict).toBe(2);
-    expect(dto.rows).toHaveLength(2);
-    expect(dto.rows.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
-    expect(dto.rows[0]?.newScore).toBeGreaterThanOrEqual(dto.rows[1]?.newScore ?? 0);
-    expect(dto.rows.every((row) => row.oldScore !== row.newScore)).toBe(true);
+    expect(dto.episode).toBe(1);
+    expect(dto.approvedCount).toBe(0);
+    expect(dto.rows).toEqual([]);
+
+    // The shipped weights approve both, ordered by the one score each row carries.
+    const shipped = (await previewScoring(harness, {}, '?season=1&episode=1').expect(200))
+      .body as ScoringPreviewDto;
+    expect(shipped.approvedCount).toBe(2);
+    expect(shipped.rows.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
+    expect(shipped.rows[0]?.score).toBeGreaterThanOrEqual(shipped.rows[1]?.score ?? 0);
 
     // Nothing persisted: rows keep their old score/verdict and the stored profile is unchanged.
     const storedFirst = await harness.db.releases.findById(first.id);
@@ -577,8 +583,7 @@ describe('T11.2 preview re-parses with the candidate values', () => {
     const changed = (await previewScoring(harness, { weights: { res1080p: 60 } }).expect(200))
       .body as ScoringPreviewDto;
 
-    expect(changed.changedScore).toBe(1);
-    expect(changed.rows[0]?.newScore).toBe((baseline.rows[0]?.newScore ?? 0) + 50);
+    expect(changed.rows[0]?.score).toBe((baseline.rows[0]?.score ?? 0) + 50);
     expect(changed.rows[0]?.reasons).toContain('resolution:1080p');
   });
 
@@ -602,11 +607,10 @@ describe('T11.2 preview re-parses with the candidate values', () => {
       }).expect(200)
     ).body as ScoringPreviewDto;
 
-    expect(changed.changedScore).toBe(1);
     const row = changed.rows[0];
     expect(row?.id).toBe(seeded.id);
     expect(row?.reasons).toContain('resolution:1440p');
-    expect(row?.newScore).toBe((baseline.rows[0]?.newScore ?? 0) + 40);
+    expect(row?.score).toBe((baseline.rows[0]?.score ?? 0) + 40);
 
     // Nothing was persisted: the stored parse still has no resolution and the column is untouched.
     const stored = await harness.db.releases.findById(seeded.id);
@@ -761,8 +765,8 @@ describe('T12.2 one group per set (per series)', () => {
   });
 });
 
-describe('T14.2 per-episode preview (per series)', () => {
-  it('names the release the automatic download would grab for the next episode and for a named one', async () => {
+describe('T15.2 the preview is the download decision (per series)', () => {
+  it('opens on the release the automatic download would grab for the next episode and for a named one', async () => {
     const harness = await boot();
     const first = await seedRelease(harness, {
       title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
@@ -775,16 +779,16 @@ describe('T14.2 per-episode preview (per series)', () => {
 
     // The series was created by the harness with 13 episode rows and no files: episode 1 is next.
     const dto = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
-    expect(dto.episodePreview).toMatchObject({
-      episode: 1,
-      selectedId: first.id,
-      selectedIsPack: false,
-      candidateCount: 1,
-    });
+    expect(dto.episode).toBe(1);
+    expect(dto.rows[0]).toMatchObject({ id: first.id, isPack: false, score: expect.any(Number) });
+    // Episode 2 names another number, so it is not part of this episode's decision.
+    expect(dto.rows.map((row) => row.id)).toEqual([first.id]);
+    expect(dto.approvedCount).toBe(1);
 
     const requested = (await previewScoring(harness, {}, '?episode=2').expect(200))
       .body as ScoringPreviewDto;
-    expect(requested.episodePreview).toMatchObject({ episode: 2, selectedId: second.id });
+    expect(requested.episode).toBe(2);
+    expect(requested.rows[0]?.id).toBe(second.id);
   });
 
   it('never offers a release of another season: the preview refuses what the feed refused (T9.15)', async () => {
@@ -801,18 +805,14 @@ describe('T14.2 per-episode preview (per series)', () => {
 
     const dto = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
 
-    // Persisted rejected by the feed gate; the preview re-scores with the same values and context.
+    // Persisted rejected by the feed gate; the preview re-scores with the same values and context
+    // and a rejected row never reaches the table.
     expect(foreign.verdict).toBe('rejected');
-    const row = dto.rows.find((entry) => entry.id === foreign.id);
-    expect(row?.newVerdict).toBe('rejected');
-    expect(row?.reasons).toContain('season_mismatch');
+    expect(dto.rows.find((entry) => entry.id === foreign.id)).toBeUndefined();
     // One approved candidate, and it is the series' own season.
-    expect(dto.episodePreview).toMatchObject({
-      episode: 1,
-      selectedId: ownSeason.id,
-      candidateCount: 1,
-    });
-    expect(dto.episodePreview?.candidates.map((entry) => entry.id)).toEqual([ownSeason.id]);
+    expect(dto.episode).toBe(1);
+    expect(dto.rows.map((row) => row.id)).toEqual([ownSeason.id]);
+    expect(dto.approvedCount).toBe(1);
   });
 });
 
@@ -829,10 +829,9 @@ describe('T14.3 a preview fills an empty series before it answers', () => {
     expect(harness.search.calls).toHaveLength(1);
     expect(harness.search.calls[0]).toMatchObject({ season: 1 });
     expect(dto.releaseCount).toBe(1);
-    expect(dto.episodePreview).toMatchObject({ episode: 1, candidateCount: 1 });
-    expect(dto.episodePreview?.selectedTitle).toBe(
-      '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
-    );
+    expect(dto.episode).toBe(1);
+    expect(dto.rows).toHaveLength(1);
+    expect(dto.rows[0]?.title).toBe('[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]');
   });
 
   it('never searches when the series already has a stored row', async () => {
@@ -854,6 +853,7 @@ describe('T14.3 a preview fills an empty series before it answers', () => {
     const dto = (await previewScoring(harness, {}).expect(200)).body as ScoringPreviewDto;
 
     expect(dto.releaseCount).toBe(0);
-    expect(dto.episodePreview).toMatchObject({ selectedId: null, candidateCount: 0 });
+    expect(dto.approvedCount).toBe(0);
+    expect(dto.rows).toEqual([]);
   });
 });
