@@ -226,6 +226,17 @@ whose `episodes` contains the number → `downloading`; `monitored === false` �
 `waiting`. `pack` is non-null only when that covering download names more than one episode, and
 carries the 1-based position of this episode inside the sorted `episodes` array.
 
+The releases search (T17.1) asks every alias of the series, in order — romaji, english, then the
+synonyms, blanks trimmed and the list capped at three (`MAX_ALIAS_QUERIES`) — and merges one
+indexer's answers into a single list that keeps that alias order, so a release naming only the
+english title is not hidden by a romaji feed that already answered. A release seen twice is kept
+once: two items are the same release when they share an infoHash (compared case-insensitively) or a
+guid, and the first occurrence keeps its place. One alias failing is not an indexer failing — the
+remaining aliases are still asked, the outcome carries the first error only when nothing at all was
+found, and an all-empty answer stays `error: null`, so the 502 rule is unchanged. The cost is up to
+three requests per enabled indexer instead of one; the single-flight map keyed by aliases,
+categories, season and episode remains the only coalescing, and no extra cache is layered on top.
+
 | Method | Path | Body / query | Success | Notes |
 |---|---|---|---|---|
 | GET | `/health` | – | 200 `{status:'ok',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; hub/db failures are reported, not fatal |
