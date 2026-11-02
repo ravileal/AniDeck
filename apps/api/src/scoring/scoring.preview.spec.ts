@@ -330,7 +330,7 @@ describe('buildPreview: the live shape of the sandbox series', () => {
     release(499, MINI, { seeders: 10 }),
   ];
 
-  it('does not open on the mini-anime spinoff: the season pack is the download decision', () => {
+  it('does not open on the mini-anime spinoff: the top row is an approved season pack', () => {
     const dto = buildPreview(
       rows(),
       FREIREN,
@@ -348,14 +348,24 @@ describe('buildPreview: the live shape of the sandbox series', () => {
 
     expect(dto.episode).toBe(1);
     expect(dto.rows.map((row) => row.id)).not.toContain(499);
-    expect(dto.rows[0]?.id).toBe(260);
+    // Measured on the merged tree: the remux (326) is the only row that claims subtitle
+    // languages (`subs:multi`), so it is the release the grab takes — the honest answer for this
+    // four-row fixture. The PT-BR packs T15.1 made reachable are not in it; the live call proves
+    // those (see the spec's measured acceptance).
+    expect(dto.rows.map((row) => row.id)).toEqual([326, 260, 335]);
     expect(dto.rows[0]).toMatchObject({
+      isPack: true,
+      file: null,
+      reasons: expect.arrayContaining(['subs:multi']),
+    });
+    // The KAF pack names the file the grab would fetch for episode 1, straight from its page.
+    expect(dto.rows[1]).toMatchObject({
+      id: 260,
       isPack: true,
       file: '[KAF] Sousou no Frieren - S01E01.mkv',
       url: KAF_URL,
     });
-    // The batch is the second approved release the grab would try.
-    expect(dto.rows[1]).toMatchObject({ id: 335, isPack: true, file: null });
     expect(dto.rows[0]?.score).toBeGreaterThan(dto.rows[1]?.score ?? 0);
+    expect(dto.rows[1]?.score).toBeGreaterThan(dto.rows[2]?.score ?? 0);
   });
 });

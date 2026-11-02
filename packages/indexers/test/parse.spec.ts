@@ -315,6 +315,23 @@ describe('parseRelease — subtitle verdict table', () => {
   it('does not read Multi Audio as multi-subs', () => {
     expect(detectSubs('[Group] Show - 01 [1080p][Multi Audio]')).toBe('unknown');
   });
+
+  it('does not read a dub list as subtitle evidence (T15.1)', () => {
+    const autism =
+      '[AUTISM] Sousou no Frieren - S01v2 (BD Remux 1080p AVC FLAC/TrueHD/AAC 2.0/5.1) [Dual-Audio, Multi-Audio, Multi-Sub] (English, 汉语, Filipino, Français, Deutsch, हिंदी, Bahasa Indonesia, Italiano, 한국어, Português, Русский, Español, ภาษาไทย, Tiếng Việt Dubs)';
+
+    // `Português` sits in the list of **dubs**: it is an audio track, not a subtitle claim. The
+    // release does carry multi-sub tracks, which is all the title can honestly say.
+    expect(parseRelease(autism, DEFAULT_VALUE_SETS, 'Anime - Non-English-translated').subs).toBe(
+      'multi',
+    );
+    // A dub list with nothing else to say leaves the class where the title left it.
+    expect(parseRelease('[Group] Show - 01 [1080p] (English, Português Dubs)').subs).toBe(
+      'unknown',
+    );
+    // The same word outside a dub list still settles PT-BR.
+    expect(parseRelease('[Group] Show - 01 [1080p] (Português)').subs).toBe('ptbr');
+  });
 });
 
 describe('parseRelease — confidence', () => {

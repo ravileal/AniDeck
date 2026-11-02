@@ -153,6 +153,19 @@ export function descriptionSearchText(description: ReleaseDescription | null): s
 }
 
 /**
+ * A parenthetical list of **dub** tracks: `(English, 汉语, … Tiếng Việt Dubs)`. It names the audio
+ * tracks a release carries, so it is not evidence about subtitles — reading `Português` out of it
+ * would price a Portuguese *dub* as a Portuguese *subtitle* (the AUTISM remux of T15.1's
+ * measurement).
+ */
+const DUB_LIST_RE = /[（(][^()（）]*\b(?:dubs?|doblajes?|dublagem)\s*[)）]/gi;
+
+/** The title with its dub lists removed, for the subtitle class only. */
+export function stripDubLists(title: string): string {
+  return title.replace(DUB_LIST_RE, ' ');
+}
+
+/**
  * One entry per set: the id of the value the criterion carries.
  *
  * A `title` criterion reads the raw feed title; a `description` criterion reads the page text and
@@ -172,7 +185,9 @@ function detectAttributes(
         descriptionText === null ? null : (matchAttributeSet(set, descriptionText)?.id ?? null);
       continue;
     }
-    attributes[set.id] = firstMatchingRule(set.values, title)?.id ?? null;
+    // The subtitle class ignores dub lists; every other set reads the title as it is.
+    const text = set.id === 'subs' ? stripDubLists(title) : title;
+    attributes[set.id] = firstMatchingRule(set.values, text)?.id ?? null;
   }
   return attributes;
 }
@@ -552,7 +567,7 @@ export function parseRelease(
   const season = detectSeason(text);
   const descriptionText = descriptionSearchText(description);
   const attributes = detectAttributes(values, text, descriptionText);
-  const detectedSubs = attributes['subs'] ?? detectSubs(text, values);
+  const detectedSubs = attributes['subs'] ?? detectSubs(stripDubLists(text), values);
   // A raw feed says "no subtitles" where the title says nothing: let the gate see it (T13.5).
   const fromCategory = categorySubs(category, values);
   const titleSubs =

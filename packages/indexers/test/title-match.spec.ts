@@ -214,6 +214,26 @@ describe('titleMatchScore — extra words after the alias (T15.1)', () => {
     expect(match.matchedAlias).not.toBeNull();
   });
 
+  it('reads a film marker as the format, not as another show', () => {
+    const movie = ['Yagate Kimi ni Naru'];
+
+    // `the Movie` names the format of the same entry: a MOVIE series is released exactly like this.
+    expect(
+      titleMatchScore('[SubsPlease] Yagate Kimi ni Naru the Movie [1080p][PT-BR]', movie).score,
+    ).toBeGreaterThan(0);
+    expect(
+      titleMatchScore('[Group] Yagate Kimi ni Naru Movie [BD 1080p]', movie).score,
+    ).toBeGreaterThan(0);
+    expect(
+      titleMatchScore('[Group] Yagate Kimi ni Naru Gekijouban [BD 1080p]', movie).score,
+    ).toBeGreaterThan(0);
+    // The marker is not a licence for any word after the alias.
+    expect(titleMatchScore('[Piyoko] Yagate Kimi ni Naru the Spinoff - 01', movie)).toEqual({
+      matchedAlias: null,
+      score: 0,
+    });
+  });
+
   it('keeps a title that lists several names separated by a pipe', () => {
     expect(
       titleMatchScore(

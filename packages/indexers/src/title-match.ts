@@ -286,7 +286,18 @@ const FILLER_WORDS: ReadonlySet<string> = new Set([
   'uncensored',
   'repack',
   'proper',
+  // Film markers: a movie entry is released as `<alias> the Movie`, and the marker names the
+  // format, not another show. A TV alias carrying one still fails the episode criterion.
+  'movie',
+  'film',
+  'gekijouban',
 ]);
+
+/** A leading article that only introduces a film marker (`the Movie`, `the Film`). */
+const ARTICLE_TOKEN = 'the';
+
+/** The markers that turn the rest of the title into a film, not another show. */
+const FRAMES_AS_FILM = new Set(['movie', 'film', 'gekijouban']);
 
 /** Shapes that are filler without being words: `01`, `S01`, `S02E10`, `S01v2`, `1080p`, `10bit`. */
 const FILLER_SHAPES: readonly RegExp[] = [
@@ -343,6 +354,17 @@ function remainderQualifiesAlias(tokens: readonly string[], aliases: readonly st
     const token = tokens[index]!;
     if (isFillerToken(token)) {
       index += 1;
+      continue;
+    }
+
+    // `the Movie`: the article carries no meaning of its own, so it is read only as the front of a
+    // film marker.
+    if (
+      token === ARTICLE_TOKEN &&
+      index + 1 < tokens.length &&
+      FRAMES_AS_FILM.has(tokens[index + 1]!)
+    ) {
+      index += 2;
       continue;
     }
 
