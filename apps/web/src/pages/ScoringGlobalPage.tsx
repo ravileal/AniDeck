@@ -43,7 +43,6 @@ import type {
   AttributeRule,
   AttributeSet,
   AttributeSource,
-  ReleaseVerdict,
   ScoringDTO,
   ScoringPreviewDTO,
   ScoringPreviewRow,
@@ -51,7 +50,6 @@ import type {
   ScoringValueSets,
 } from '../api/scoring';
 import { CollapsibleSection } from './components/CollapsibleSection';
-import { EpisodePreviewCard } from './components/EpisodePreviewCard';
 import { RowIconActions } from './components/RowIconActions';
 
 /**
@@ -87,12 +85,6 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id'];
 
 const tabLabelOf = (id: TabId): string => TABS.find((item) => item.id === id)?.label ?? id;
-
-const VERDICT_LABELS: Record<ReleaseVerdict, string> = {
-  accepted: 'Aprovado',
-  rejected: 'Rejeitado',
-  unsure: 'Em dúvida',
-};
 
 /**
  * The one sentence every criterion section carries (T12.3 asks for no per-criterion copy): the
@@ -268,16 +260,33 @@ const weightOfRule = (
 /** The count the collapsed header of a criterion shows: `1 regra`, `5 regras`. */
 const ruleCountLabel = (count: number): string => `${count} ${count === 1 ? 'regra' : 'regras'}`;
 
-/** Fixed label/score columns of the preview; the rows come from the API untouched. */
+/**
+ * The preview table: one line per approved release, in download order — row 0 is what the
+ * automatic download would take. `Título` links to the torrent page in a new tab when the indexer
+ * gave one, and a pack row names the file it would fetch right under the title.
+ */
 const PREVIEW_COLUMNS: DataTableColumn<ScoringPreviewRow>[] = [
-  { key: 'title', header: 'Título', render: (row) => row.title },
-  { key: 'before', header: 'Antes', render: (row) => row.oldScore, align: 'right' },
-  { key: 'after', header: 'Depois', render: (row) => row.newScore, align: 'right' },
   {
-    key: 'verdict',
-    header: 'Veredito',
-    render: (row) => `${VERDICT_LABELS[row.oldVerdict]} → ${VERDICT_LABELS[row.newVerdict]}`,
+    key: 'title',
+    header: 'Título',
+    render: (row) => (
+      <div style={{ display: 'grid', gap: 2 }}>
+        {row.url === null ? (
+          <span>{row.title}</span>
+        ) : (
+          <a className="app-link" href={row.url} target="_blank" rel="noopener noreferrer">
+            {row.title}
+          </a>
+        )}
+        {row.isPack && row.file !== null ? (
+          <span className="ui-form-hint" style={{ overflowWrap: 'anywhere' }}>
+            {row.file}
+          </span>
+        ) : null}
+      </div>
+    ),
   },
+  { key: 'score', header: 'Pontos', render: (row) => row.score, align: 'right' },
   {
     key: 'reasons',
     header: 'Motivos',
@@ -1060,11 +1069,15 @@ export function ScoringGlobalPage(): ReactElement {
     [series],
   );
 
-  /** `true` when the chosen entry is a series, i.e. when an episode can be simulated (T14.2). */
-  const selectedIsEpisodic = useMemo(() => {
+  /**
+   * `true` when the ranking has an episode to rank: the entry is episodic (T14.2) and the payload
+   * did not answer `episode: null` (a film), which is exactly when the selector is meaningless.
+   */
+  const showEpisodeSelector = useMemo(() => {
     const row = series.find((entry) => entry.id === selectedSeriesId);
-    return row !== undefined && isEpisodicFormat(row.format);
-  }, [series, selectedSeriesId]);
+    if (row === undefined || !isEpisodicFormat(row.format)) return false;
+    return preview === null || preview.episode !== null;
+  }, [series, selectedSeriesId, preview]);
 
   if (loading) {
     return (
@@ -1502,7 +1515,7 @@ export function ScoringGlobalPage(): ReactElement {
         {tab === 'preview' ? (
           <Section
             title="Prévia"
-            subtitle="O que muda nos lançamentos armazenados com as regras acima."
+            subtitle="O que as regras acima baixariam. Download automático pega a primeira linha desta lista."
           >
             <div style={{ display: 'grid', gap: 16 }}>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -1524,7 +1537,7 @@ export function ScoringGlobalPage(): ReactElement {
                     />
                   </FormField>
                 </div>
-                {selectedIsEpisodic ? (
+                {showEpisodeSelector ? (
                   <div style={{ flex: '0 1 220px', maxWidth: 220, minWidth: 0 }}>
                     <FormField
                       label="Episódio"
@@ -1537,7 +1550,7 @@ export function ScoringGlobalPage(): ReactElement {
                         min={1}
                         max={9999}
                         step={1}
-                        value={previewEpisode ?? preview?.episodePreview?.episode ?? 1}
+                        value={previewEpisode ?? preview?.episode ?? 1}
                         onChange={(value) => setPreviewEpisode(value)}
                       />
                     </FormField>
@@ -1564,40 +1577,25 @@ export function ScoringGlobalPage(): ReactElement {
               {selectedSeriesId === null ? (
                 <EmptyState
                   title="Escolha uma série para a prévia"
-                  description="A prévia precisa de uma série da biblioteca com lançamentos armazenados para comparar."
+                  description="A prévia precisa de uma série da biblioteca com lançamentos armazenados para pontuar."
                 />
               ) : preview !== null && preview.releaseCount === 0 ? (
                 <EmptyState
                   title="Sem lançamentos armazenados"
-                  description="Esta série ainda não tem lançamentos salvos para comparar; a prévia não inventa linhas."
+                  description="Esta série ainda não tem lançamentos salvos para pontuar; a prévia não inventa linhas."
+                />
+              ) : preview !== null && preview.approvedCount === 0 ? (
+                <EmptyState
+                  title="Nenhum lançamento aprovado"
+                  description="Com estas regras nada seria baixado para este episódio: o download automático responderia `no_release`."
                 />
               ) : preview !== null ? (
-                <div style={{ display: 'grid', gap: 10 }}>
-                  <div style={{ display: 'grid', gap: 4 }}>
-                    <strong>
-                      {preview.changedScore} de {preview.releaseCount} scores mudam,{' '}
-                      {preview.changedVerdict} vereditos mudam
-                    </strong>
-                    {preview.describedRows !== undefined && preview.describedRows > 0 ? (
-                      <span className="ui-form-hint">
-                        {preview.describedRows} lançamento(s) lidos na página do torrent:{' '}
-                        {preview.descriptionFetches ?? 0} baixada(s),{' '}
-                        {preview.descriptionCacheHits ?? 0} do cache,{' '}
-                        {preview.descriptionFailures ?? 0} falha(s),{' '}
-                        {((preview.descriptionElapsedMs ?? 0) / 1000).toFixed(1)}s.
-                      </span>
-                    ) : null}
-                  </div>
-                  {preview.episodePreview !== undefined && preview.episodePreview !== null ? (
-                    <EpisodePreviewCard preview={preview.episodePreview} />
-                  ) : null}
-                  <DataTable
-                    ariaLabel="Prévia da pontuação global"
-                    columns={PREVIEW_COLUMNS}
-                    rows={preview.rows}
-                    rowKey={(row) => String(row.id)}
-                  />
-                </div>
+                <DataTable
+                  ariaLabel="Prévia da pontuação global"
+                  columns={PREVIEW_COLUMNS}
+                  rows={preview.rows}
+                  rowKey={(row) => String(row.id)}
+                />
               ) : (
                 <div className="ui-card-subtitle" role="status">
                   {previewing ? 'Calculando a prévia…' : 'Selecione uma série para começar.'}

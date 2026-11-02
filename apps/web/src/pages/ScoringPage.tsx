@@ -30,7 +30,6 @@ import {
   seriesProfilePatch,
 } from '../api/scoring';
 import type {
-  ReleaseVerdict,
   ScoringAttributeGroup,
   ScoringDTO,
   ScoringPreviewDTO,
@@ -38,7 +37,6 @@ import type {
   ScoringProfile,
   ScoringProfileSource,
 } from '../api/scoring';
-import { EpisodePreviewCard } from './components/EpisodePreviewCard';
 
 /**
  * `/series/:id/scoring` — the per-series override of the scoring rules (T9.11, setup layout in
@@ -88,12 +86,6 @@ const LIST_FIELDS: readonly {
     explanation: 'Nome exato do grupo de lançamento (token inteiro) que ganha o bônus de grupo.',
   },
 ];
-
-const VERDICT_LABELS: Record<ReleaseVerdict, string> = {
-  accepted: 'Aprovado',
-  rejected: 'Rejeitado',
-  unsure: 'Em dúvida',
-};
 
 /**
  * What each fixed attribute group actually scores — the tab shows the weights, this says why.
@@ -145,19 +137,33 @@ interface FormProfile extends ScoringProfile {
 const isDirty = (saved: ScoringProfile, current: ScoringProfile): boolean =>
   Object.keys(seriesProfilePatch(cleanProfile(saved), cleanProfile(current))).length > 0;
 
-/** Fixed label/score column pair for the preview; the rows come from the API untouched. */
+/**
+ * The preview table: one line per approved release, in download order — row 0 is what the
+ * automatic download would take. `Título` links to the torrent page in a new tab when the indexer
+ * gave one, and a pack row names the file it would fetch right under the title.
+ */
 const PREVIEW_COLUMNS: DataTableColumn<ScoringPreviewRow>[] = [
-  { key: 'title', header: 'Lançamento', render: (row) => row.title },
   {
-    key: 'score',
-    header: 'Pontos',
-    render: (row) => `${row.oldScore} → ${row.newScore}`,
+    key: 'title',
+    header: 'Título',
+    render: (row) => (
+      <div style={{ display: 'grid', gap: 2 }}>
+        {row.url === null ? (
+          <span>{row.title}</span>
+        ) : (
+          <a className="app-link" href={row.url} target="_blank" rel="noopener noreferrer">
+            {row.title}
+          </a>
+        )}
+        {row.isPack && row.file !== null ? (
+          <span className="ui-form-hint" style={{ overflowWrap: 'anywhere' }}>
+            {row.file}
+          </span>
+        ) : null}
+      </div>
+    ),
   },
-  {
-    key: 'verdict',
-    header: 'Veredito',
-    render: (row) => `${VERDICT_LABELS[row.oldVerdict]} → ${VERDICT_LABELS[row.newVerdict]}`,
-  },
+  { key: 'score', header: 'Pontos', render: (row) => row.score, align: 'right' },
   {
     key: 'reasons',
     header: 'Motivos',
@@ -350,7 +356,7 @@ const LimitsPanel = ({
   </Section>
 );
 
-/** What the pending edit would do to the stored rows; filled by the debounced preview. */
+/** What the pending edit would download for the episode; filled by the debounced preview. */
 const PreviewPanel = ({
   releaseCount,
   preview,
@@ -360,30 +366,27 @@ const PreviewPanel = ({
   preview: ScoringPreviewDTO | null;
   previewing: boolean;
 }): ReactElement => (
-  <Section title="Prévia" subtitle="O que muda nos lançamentos armazenados com as regras acima.">
+  <Section
+    title="Prévia"
+    subtitle="O que as regras acima baixariam. Download automático pega a primeira linha desta lista."
+  >
     {releaseCount === 0 ? (
       <EmptyState
         title="Sem lançamentos armazenados"
-        description="Atualize a lista de lançamentos desta série primeiro; a prévia precisa de linhas reais para comparar."
+        description="Atualize a lista de lançamentos desta série primeiro; a prévia precisa de linhas reais para pontuar."
+      />
+    ) : preview !== null && preview.approvedCount === 0 ? (
+      <EmptyState
+        title="Nenhum lançamento aprovado"
+        description="Com estas regras nada seria baixado para este episódio: o download automático responderia `no_release`."
       />
     ) : preview !== null ? (
-      <div style={{ display: 'grid', gap: 10 }}>
-        <div>
-          <strong>
-            {preview.changedScore} de {preview.releaseCount} scores mudam, {preview.changedVerdict}{' '}
-            vereditos mudam
-          </strong>
-        </div>
-        {preview.episodePreview !== undefined && preview.episodePreview !== null ? (
-          <EpisodePreviewCard preview={preview.episodePreview} />
-        ) : null}
-        <DataTable
-          ariaLabel="Prévia da pontuação"
-          columns={PREVIEW_COLUMNS}
-          rows={preview.rows}
-          rowKey={(row) => String(row.id)}
-        />
-      </div>
+      <DataTable
+        ariaLabel="Prévia da pontuação"
+        columns={PREVIEW_COLUMNS}
+        rows={preview.rows}
+        rowKey={(row) => String(row.id)}
+      />
     ) : (
       <div className="ui-card-subtitle">
         {previewing ? 'Calculando a prévia…' : 'Edite uma regra para ver a prévia.'}

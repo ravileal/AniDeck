@@ -148,29 +148,36 @@ const audioDto: ScoringDTO = {
 };
 
 const preview: ScoringPreviewDTO = {
-  releaseCount: 2,
-  changedScore: 1,
-  changedVerdict: 1,
+  releaseCount: 4,
+  approvedCount: 2,
+  episode: 1,
   rows: [
     {
       id: 1,
       title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
-      oldScore: 40,
-      newScore: 45,
-      oldVerdict: 'unsure',
-      newVerdict: 'accepted',
+      score: 45,
+      seeders: 12,
+      url: 'https://nyaa.si/view/2104695',
+      isPack: false,
+      file: null,
       reasons: ['subs:ptbr', 'resolution:1080p', 'title_match:Yagate Kimi ni Naru'],
     },
     {
       id: 2,
-      title: '[Erai-raws] Yagate Kimi ni Naru - 01 [720p]',
-      oldScore: 30,
-      newScore: 30,
-      oldVerdict: 'rejected',
-      newVerdict: 'rejected',
-      reasons: ['subs:unknown', 'resolution:720p'],
+      title: '[LoliHouse] Yagate Kimi ni Naru (Batch) [1080p][PT-BR]',
+      score: 38,
+      seeders: 9,
+      url: null,
+      isPack: true,
+      file: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR].mkv',
+      reasons: ['subs:ptbr', 'episode:pack'],
     },
   ],
+  describedRows: 0,
+  descriptionFetches: 0,
+  descriptionCacheHits: 0,
+  descriptionFailures: 0,
+  descriptionElapsedMs: 0,
 };
 
 const seriesRow: SeriesDTO = {
@@ -766,7 +773,7 @@ describe('<ScoringGlobalPage /> values', () => {
 });
 
 describe('<ScoringGlobalPage /> preview', () => {
-  it('posts the selected series and profile, then renders the delta', async () => {
+  it('posts the selected series and profile, then renders the ranked list (T15.3)', async () => {
     const { calls } = stubApi();
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
@@ -785,21 +792,63 @@ describe('<ScoringGlobalPage /> preview', () => {
     expect(body.seriesId).toBe(7);
     expect(body.profile).toEqual(cleanProfile(profile));
 
-    expect(await screen.findByText('1 de 2 scores mudam, 1 vereditos mudam')).toBeTruthy();
-    expect(screen.getByText('[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]')).toBeTruthy();
-    expect(screen.getByText('Em dúvida → Aprovado')).toBeTruthy();
+    const table = await screen.findByLabelText('Prévia da pontuação global');
+    expect(
+      screen.getByText(/Download automático pega a primeira linha desta lista\./),
+    ).toBeTruthy();
+    // One score per row: no `Antes`/`Depois` pair, no verdict, no `→`.
+    expect(within(table).queryByRole('columnheader', { name: 'Antes' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Depois' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Veredito' })).toBeNull();
+    expect(within(table).getByRole('columnheader', { name: 'Pontos' })).toBeTruthy();
+    expect(within(table).getByText('45')).toBeTruthy();
+    expect(within(table).getByText('38')).toBeTruthy();
+    expect(table.textContent).not.toContain('→');
   });
 
-  it('reports the release pages the preview read for a description criterion (T14.1)', async () => {
-    const withPages: ScoringPreviewDTO = {
+  it('opens the release page in a new tab and names the file a pack would fetch (T15.3)', async () => {
+    stubApi();
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+
+    const link = await screen.findByRole('link', {
+      name: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+    });
+    expect(link.getAttribute('href')).toBe('https://nyaa.si/view/2104695');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+
+    // No url: the title is text, never an invented link.
+    const batch = screen.getByText('[LoliHouse] Yagate Kimi ni Naru (Batch) [1080p][PT-BR]');
+    expect(batch.closest('a')).toBeNull();
+
+    const file = screen.getByText('Yagate Kimi ni Naru - 01 [1080p][PT-BR].mkv');
+    expect(file.className).toContain('ui-form-hint');
+    expect(batch.parentElement?.contains(file)).toBe(true);
+    expect(screen.getAllByText(/\.mkv$/)).toHaveLength(1);
+
+    // Nothing about the diff or the page reads it took to score.
+    expect(screen.queryByText(/scores mudam/)).toBeNull();
+    expect(screen.queryByText(/lidos na página do torrent/)).toBeNull();
+    expect(screen.queryByText(/Download automático —/)).toBeNull();
+  });
+
+  it('never describes the delta, even when the payload still carries the counters (T15.3)', async () => {
+    const withCounters = {
       ...preview,
+      changedScore: 1,
+      changedVerdict: 1,
       describedRows: 2,
       descriptionFetches: 1,
       descriptionCacheHits: 1,
       descriptionFailures: 0,
       descriptionElapsedMs: 1200,
-    };
-    stubApi({ previewDto: withPages });
+    } as ScoringPreviewDTO;
+    stubApi({ previewDto: withCounters });
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
@@ -807,38 +856,14 @@ describe('<ScoringGlobalPage /> preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
     fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
 
-    expect(
-      await screen.findByText(
-        '2 lançamento(s) lidos na página do torrent: 1 baixada(s), 1 do cache, 0 falha(s), 1.2s.',
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByLabelText('Prévia da pontuação global')).toBeTruthy();
+    expect(screen.queryByText(/scores mudam/)).toBeNull();
+    expect(screen.queryByText(/vereditos mudam/)).toBeNull();
+    expect(screen.queryByText(/lidos na página do torrent/)).toBeNull();
   });
 
-  it('shows the release the automatic download would grab and previews another episode (T14.2)', async () => {
-    const withEpisode: ScoringPreviewDTO = {
-      ...preview,
-      episodePreview: {
-        episode: 1,
-        selectedId: 1,
-        selectedTitle: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
-        selectedScore: 45,
-        selectedIsPack: false,
-        candidates: [
-          {
-            id: 1,
-            title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
-            score: 45,
-            verdict: 'accepted',
-            seeders: 10,
-            reasons: ['subs:ptbr'],
-            isPack: false,
-            selected: true,
-          },
-        ],
-        candidateCount: 1,
-      },
-    };
-    const { calls } = stubApi({ previewDto: withEpisode });
+  it('sends the chosen episode and hides the selector when the answer has no episode (T15.3)', async () => {
+    const { calls } = stubApi();
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
@@ -846,17 +871,17 @@ describe('<ScoringGlobalPage /> preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
     fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
 
-    expect(await screen.findByText('Download automático — episódio 1')).toBeTruthy();
-    expect(screen.getByText('— 45 pontos')).toBeTruthy();
+    await screen.findByLabelText('Prévia da pontuação global');
     // The first call names no episode: the api resolves the next one without a file.
     const firstBody = callsTo(calls, 'POST', '/api/v1/scoring/preview')[0]?.body as {
       episode?: number;
     };
     expect(firstBody.episode).toBeUndefined();
 
-    fireEvent.change(screen.getByLabelText('Episódio da prévia do download'), {
-      target: { value: '4' },
-    });
+    const selector = screen.getByLabelText('Episódio da prévia do download');
+    expect(selector).toHaveProperty('value', '1');
+
+    fireEvent.change(selector, { target: { value: '4' } });
 
     await waitFor(
       () => {
@@ -865,6 +890,20 @@ describe('<ScoringGlobalPage /> preview', () => {
       },
       { timeout: 2000 },
     );
+  });
+
+  it('hides the episode selector when the payload answers a film (T15.3)', async () => {
+    stubApi({ previewDto: { ...preview, episode: null } });
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+
+    // A film has no episode: the ranking is still a list, without an episode to simulate.
+    expect(await screen.findByLabelText('Prévia da pontuação global')).toBeTruthy();
+    expect(screen.queryByLabelText('Episódio da prévia do download')).toBeNull();
   });
 
   it('explains that a preview needs a series and never calls the api without one', async () => {
@@ -882,9 +921,14 @@ describe('<ScoringGlobalPage /> preview', () => {
   it('says a series has no stored releases instead of inventing rows', async () => {
     const empty: ScoringPreviewDTO = {
       releaseCount: 0,
-      changedScore: 0,
-      changedVerdict: 0,
+      approvedCount: 0,
+      episode: null,
       rows: [],
+      describedRows: 0,
+      descriptionFetches: 0,
+      descriptionCacheHits: 0,
+      descriptionFailures: 0,
+      descriptionElapsedMs: 0,
     };
     const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -909,6 +953,21 @@ describe('<ScoringGlobalPage /> preview', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
 
     expect(await screen.findByText('Sem lançamentos armazenados')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('says nothing was approved instead of rendering an empty table (T15.3)', async () => {
+    stubApi({
+      previewDto: { ...preview, releaseCount: 4, approvedCount: 0, rows: [] },
+    });
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+
+    expect(await screen.findByText('Nenhum lançamento aprovado')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
   });
 });

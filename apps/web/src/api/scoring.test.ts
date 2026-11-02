@@ -170,9 +170,14 @@ describe('scoring api', () => {
   it('previews a series with the optional season/episode query', async () => {
     const fetchMock = stubFetch(200, {
       releaseCount: 0,
-      changedScore: 0,
-      changedVerdict: 0,
+      approvedCount: 0,
+      episode: 3,
       rows: [],
+      describedRows: 0,
+      descriptionFetches: 0,
+      descriptionCacheHits: 0,
+      descriptionFailures: 0,
+      descriptionElapsedMs: 0,
     });
 
     await previewScoring(7, { preferPtbr: false }, { season: 1, episode: 3 });
@@ -238,9 +243,25 @@ describe('global scoring api', () => {
   it('previews a global profile against one series', async () => {
     const fetchMock = stubFetch(200, {
       releaseCount: 2,
-      changedScore: 1,
-      changedVerdict: 0,
-      rows: [],
+      approvedCount: 1,
+      episode: 1,
+      rows: [
+        {
+          id: 9,
+          title: '[SubsPlease] Yagate Kimi ni Naru (Batch) [1080p][PT-BR]',
+          score: 45,
+          seeders: 12,
+          url: 'https://nyaa.si/view/2104695',
+          isPack: true,
+          file: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR].mkv',
+          reasons: ['subs:ptbr'],
+        },
+      ],
+      describedRows: 0,
+      descriptionFetches: 0,
+      descriptionCacheHits: 0,
+      descriptionFailures: 0,
+      descriptionElapsedMs: 0,
     });
 
     await previewGlobalScoring(7, profile);
@@ -254,9 +275,25 @@ describe('global scoring api', () => {
   it('names the episode to simulate only when one was chosen (T14.2)', async () => {
     const fetchMock = stubFetch(200, {
       releaseCount: 2,
-      changedScore: 0,
-      changedVerdict: 0,
-      rows: [],
+      approvedCount: 1,
+      episode: 4,
+      rows: [
+        {
+          id: 9,
+          title: '[SubsPlease] Yagate Kimi ni Naru (Batch) [1080p][PT-BR]',
+          score: 45,
+          seeders: 12,
+          url: 'https://nyaa.si/view/2104695',
+          isPack: true,
+          file: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR].mkv',
+          reasons: ['subs:ptbr'],
+        },
+      ],
+      describedRows: 0,
+      descriptionFetches: 0,
+      descriptionCacheHits: 0,
+      descriptionFailures: 0,
+      descriptionElapsedMs: 0,
     });
 
     await previewGlobalScoring(7, profile, { episode: 4 });

@@ -165,63 +165,51 @@ export interface ScoringDTO {
 
 export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
 
+/**
+ * One line of the rules preview (T15.2): a release the rules approve, in download order — row 0 is
+ * what the automatic download would grab. There is one score per row and no verdict, because the
+ * list is already the answer: whatever appears here would be downloaded.
+ */
 export interface ScoringPreviewRow {
   id: number;
   title: string;
-  oldScore: number;
-  newScore: number;
-  oldVerdict: ReleaseVerdict;
-  newVerdict: ReleaseVerdict;
-  reasons: string[];
-}
-
-/** One release the per-episode preview considered (T14.2). */
-export interface EpisodePreviewCandidate {
-  id: number;
-  title: string;
   score: number;
-  verdict: ReleaseVerdict;
   seeders: number;
-  reasons: string[];
-  /** A season pack/batch: the fallback, not an episode-specific match. */
+  /** The release page (`https://nyaa.si/view/2104695`); `null` when the indexer carries no link. */
+  url: string | null;
+  /** A season pack/batch that covers the previewed episode. */
   isPack: boolean;
-  /** The row the automatic download would grab. */
-  selected: boolean;
+  /** Pack only: the file inside the torrent for the previewed episode; `null` otherwise. */
+  file: string | null;
+  reasons: string[];
 }
 
 /**
- * What the automatic download would grab for one episode under the rules being edited (T14.2).
+ * What the rules would download for one episode (T15.2/T15.3).
  *
- * `null` on the answer — and this block absent on pre-T14.2 answers — for a format with no
- * episodes (a film). `selectedId: null` means no approved release covers the episode.
+ * `rows` carries approved releases only, already in download order, so the screen never ranks a
+ * second time and never shows a before/after: the table *is* the decision. `episode: null` means
+ * the format has no episodes (a film); `approvedCount: 0` is an answer too — the download would
+ * report `no_release` — and the screen renders an empty state instead of an empty table.
  */
-export interface EpisodePreviewDTO {
-  episode: number;
-  selectedId: number | null;
-  selectedTitle: string | null;
-  selectedScore: number | null;
-  selectedIsPack: boolean;
-  candidates: EpisodePreviewCandidate[];
-  candidateCount: number;
-}
-
 export interface ScoringPreviewDTO {
+  /** Releases the series has stored. */
   releaseCount: number;
-  changedScore: number;
-  changedVerdict: number;
+  /** Releases the rules approve; `0` means the automatic download has nothing to take. */
+  approvedCount: number;
+  /** The episode the ranking was made for, or `null` for a film. */
+  episode: number | null;
   rows: ScoringPreviewRow[];
-  /** Rows the candidate scored with the release page in hand (T14.1); absent on older answers. */
-  describedRows?: number;
+  /** Rows the candidate scored with the release page in hand (T14.1). */
+  describedRows: number;
   /** Pages the preview read from the network. */
-  descriptionFetches?: number;
+  descriptionFetches: number;
   /** Pages answered by the cache instead of the network. */
-  descriptionCacheHits?: number;
+  descriptionCacheHits: number;
   /** Pages that could not be read; those rows scored on the title alone. */
-  descriptionFailures?: number;
+  descriptionFailures: number;
   /** Wall time of the page batch. */
-  descriptionElapsedMs?: number;
-  /** The per-episode decision, or `null` for a format with no episodes. */
-  episodePreview?: EpisodePreviewDTO | null;
+  descriptionElapsedMs: number;
 }
 
 /** A failed scoring call; `errors` keeps every validation string the API sent. */
