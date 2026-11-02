@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScoringPage } from './ScoringPage';
@@ -124,20 +124,36 @@ const dto: ScoringDTO = {
 };
 
 const preview: ScoringPreviewDTO = {
-  releaseCount: 2,
-  changedScore: 1,
-  changedVerdict: 1,
+  releaseCount: 3,
+  approvedCount: 2,
+  episode: 1,
   rows: [
     {
       id: 1,
       title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
-      oldScore: 40,
-      newScore: 45,
-      oldVerdict: 'unsure',
-      newVerdict: 'accepted',
+      score: 45,
+      seeders: 12,
+      url: 'https://nyaa.si/view/2104695',
+      isPack: false,
+      file: null,
       reasons: ['subs:ptbr', 'resolution:1080p', 'title_match:Yagate Kimi ni Naru', 'extra'],
     },
+    {
+      id: 2,
+      title: '[LoliHouse] Yagate Kimi ni Naru (Batch) [1080p][PT-BR]',
+      score: 41,
+      seeders: 8,
+      url: null,
+      isPack: true,
+      file: 'Yagate Kimi ni Naru - 01 [1080p][PT-BR].mkv',
+      reasons: ['subs:ptbr', 'episode:pack'],
+    },
   ],
+  describedRows: 0,
+  descriptionFetches: 0,
+  descriptionCacheHits: 0,
+  descriptionFailures: 0,
+  descriptionElapsedMs: 0,
 };
 
 const jsonResponse = (status: number, body?: unknown): Response => {
@@ -492,7 +508,7 @@ describe('ScoringPage', () => {
     expect(ptbr.getAttribute('aria-checked')).toBe('true');
   });
 
-  it('renders the N de M preview line after an edit', async () => {
+  it('renders one score per row, with no before/after and no verdict (T15.3)', async () => {
     stubApi();
     renderPage();
 
@@ -500,44 +516,62 @@ describe('ScoringPage', () => {
     fireEvent.change(eng, { target: { value: '5' } });
 
     clickTab('4. Prévia');
-    expect(await screen.findByText('1 de 2 scores mudam, 1 vereditos mudam')).toBeTruthy();
+
+    const table = await screen.findByLabelText('Prévia da pontuação');
+    expect(within(table).getByRole('columnheader', { name: 'Pontos' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: 'Título' })).toBeTruthy();
+    expect(within(table).queryByRole('columnheader', { name: 'Veredito' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Antes' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Depois' })).toBeNull();
+
+    // One number per row: the `x → y` pair and the verdict arrow are gone.
+    expect(within(table).getByText('45')).toBeTruthy();
+    expect(within(table).getByText('41')).toBeTruthy();
+    expect(table.textContent).not.toContain('→');
+
+    // Nothing about the diff, and no download card.
+    expect(screen.queryByText(/scores mudam/)).toBeNull();
+    expect(screen.queryByText(/Download automático —/)).toBeNull();
   });
 
-  it('shows what the automatic download would grab for the next episode (T14.2)', async () => {
-    stubApi(undefined, {
-      previewDto: {
-        ...preview,
-        episodePreview: {
-          episode: 2,
-          selectedId: 9,
-          selectedTitle: '[SubsPlease] Yagate Kimi ni Naru - 02 [1080p][PT-BR]',
-          selectedScore: 52,
-          selectedIsPack: true,
-          candidates: [
-            {
-              id: 9,
-              title: '[SubsPlease] Yagate Kimi ni Naru - 02 [1080p][PT-BR]',
-              score: 52,
-              verdict: 'accepted',
-              seeders: 10,
-              reasons: ['episode:pack'],
-              isPack: true,
-              selected: true,
-            },
-          ],
-          candidateCount: 1,
-        },
-      },
-    });
+  it('opens the torrent page in a new tab and names the file a pack would fetch (T15.3)', async () => {
+    stubApi();
     renderPage();
 
     const eng = await screen.findByLabelText('Peso de Legendas para Inglês');
     fireEvent.change(eng, { target: { value: '5' } });
 
     clickTab('4. Prévia');
-    expect(await screen.findByText('Download automático — episódio 2')).toBeTruthy();
-    expect(screen.getByText('pack da temporada')).toBeTruthy();
-    expect(screen.getByText('— 52 pontos')).toBeTruthy();
+
+    const link = await screen.findByRole('link', {
+      name: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+    });
+    expect(link.getAttribute('href')).toBe('https://nyaa.si/view/2104695');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+
+    // Without a url the title is plain text: no invented link.
+    const batch = screen.getByText('[LoliHouse] Yagate Kimi ni Naru (Batch) [1080p][PT-BR]');
+    expect(batch.closest('a')).toBeNull();
+
+    // The pack row names the file the download would fetch, right under the title.
+    const file = screen.getByText('Yagate Kimi ni Naru - 01 [1080p][PT-BR].mkv');
+    expect(file.className).toContain('ui-form-hint');
+    expect(batch.parentElement?.contains(file)).toBe(true);
+    // A row that is not a pack carries no file line.
+    expect(screen.getAllByText(/\.mkv$/)).toHaveLength(1);
+  });
+
+  it('says nothing was approved instead of rendering an empty table (T15.3)', async () => {
+    stubApi(undefined, { previewDto: { ...preview, approvedCount: 0, rows: [] } });
+    renderPage();
+
+    const eng = await screen.findByLabelText('Peso de Legendas para Inglês');
+    fireEvent.change(eng, { target: { value: '5' } });
+
+    clickTab('4. Prévia');
+    expect(await screen.findByText('Nenhum lançamento aprovado')).toBeTruthy();
+    expect(screen.queryByLabelText('Prévia da pontuação')).toBeNull();
   });
 
   it('only mounts the preview table on the 4. Prévia tab', async () => {
@@ -553,8 +587,6 @@ describe('ScoringPage', () => {
     const table = await screen.findByLabelText('Prévia da pontuação');
     expect(table).toBeTruthy();
     expect(screen.getByText('[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]')).toBeTruthy();
-    expect(screen.getByText('40 → 45')).toBeTruthy();
-    expect(screen.getByText('Em dúvida → Aprovado')).toBeTruthy();
     // Reasons are capped at three.
     expect(
       screen.getByText('subs:ptbr · resolution:1080p · title_match:Yagate Kimi ni Naru'),
