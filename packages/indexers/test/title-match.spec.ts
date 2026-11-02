@@ -187,6 +187,43 @@ describe('titleMatchScore', () => {
   });
 });
 
+describe('titleMatchScore — extra words after the alias (T15.1)', () => {
+  const aliases = ['Sousou no Frieren', "Frieren: Beyond Journey's End"];
+
+  it('rejects a spinoff that appends its own title after the alias', () => {
+    expect(
+      titleMatchScore(
+        '[Piyoko] Sousou no Frieren - Marumaru no Mahou (Mini Anime) - 01 [WEB 1080p YT VP9 AAC 2.0]',
+        aliases,
+      ),
+    ).toEqual({ matchedAlias: null, score: 0 });
+  });
+
+  it.each([
+    'Sousou.No.Frieren.S01.MULTi.1080p.BluRay.x265-KAF',
+    '[SubsPlease] Sousou no Frieren (01-28) (1080p) [V2] [Batch]',
+    '[AUTISM] Sousou no Frieren - S01v2 (BD Remux 1080p AVC FLAC/TrueHD/AAC 2.0/5.1) [Dual-Audio, Multi-Audio, Multi-Sub] (English, 汉语, Filipino, Français, Deutsch, हिंदी, Bahasa Indonesia, Italiano, 한국어, Português, Русский, Español, ภาษาไทย, Tiếng Việt Dubs)',
+    '[Xspitfire911] Sousou No Frieren S01 + S02 BDRIP 1080p X265 10bit VOSTFR',
+    '[WF] Sousou no Frieren (S01) [BD 1080p x265 OPUS][DUAL][PT-BR JAP] (Frieren: Beyond Journey\u2019s End)',
+    '[WF] Sousou no Frieren (Frieren: Beyond Journey\u2019s End) S01 [1080p WEB CR x264 AAC][DUAL] [JAP PT-BR]',
+    "[Judas] Sousou no Frieren (Frieren: Beyond Journey's End) - S02E10 [1080p][HEVC x265 10bit][Multi-Subs] (Weekly)",
+    "Frieren: Beyond Journey's End (Sousou no Frieren) - S01 (YT WEB-DL 720p VP9 Opus) (Muse/Telesuccess Filipino English dub)",
+  ])('keeps the measured reference row %s', (title) => {
+    const match = titleMatchScore(title, aliases);
+    expect(match.score).toBeGreaterThan(0);
+    expect(match.matchedAlias).not.toBeNull();
+  });
+
+  it('keeps a title that lists several names separated by a pipe', () => {
+    expect(
+      titleMatchScore(
+        "[Arg0] Frieren: Beyond Journey's End (2023) - S01E01 v3 (WEB 1080p HEVC x265 E-AC-3) [Dual-Audio] | Sousou no Frieren | Frieren at the Funeral",
+        aliases,
+      ).score,
+    ).toBeGreaterThan(0);
+  });
+});
+
 describe('filterTitleAliases', () => {
   const synonyms = [
     'SnK',
