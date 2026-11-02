@@ -15,10 +15,13 @@ import type {
 import type { ConfigDTO, SeriesDTO } from '../api/types';
 
 /**
- * T11.3 global rules screen, T12.3 criteria as data: one section per criterion of the payload,
- * one editable row per value (id, label, patterns, weight), add/remove of a whole criterion, the
- * reserved subtitle fallback, the defaults behind "Restaurar padrão", every PT-BR validation
- * error, and the debounced preview against one library series.
+ * T11.3 global rules screen, T12.3 criteria as data: one collapsible section per criterion of the
+ * payload (T13.8), one editable row per value (name, patterns, weight), add/remove of a whole
+ * criterion, the reserved subtitle fallback, the defaults behind "Restaurar padrão", every PT-BR
+ * validation error, and the debounced preview against one library series.
+ *
+ * `sectionCard` opens the group it returns: a criterion starts closed, so every assertion about a
+ * row has to click the header first — exactly what the reader does.
  */
 
 const weights: ScoringProfile['weights'] = {
@@ -251,6 +254,8 @@ interface StubOptions {
   defaultsDto?: ScoringDTO;
   /** The payload the first GET answers; `dto` when omitted. */
   initialDto?: ScoringDTO;
+  /** The payload the preview answers; `preview` when omitted. */
+  previewDto?: ScoringPreviewDTO;
 }
 
 const stubApi = (options: StubOptions = {}) => {
@@ -288,7 +293,7 @@ const stubApi = (options: StubOptions = {}) => {
       return Promise.resolve(jsonResponse(answer.status, answer.body));
     }
     if (method === 'POST' && url === '/api/v1/scoring/preview') {
-      return Promise.resolve(jsonResponse(200, preview));
+      return Promise.resolve(jsonResponse(200, options.previewDto ?? preview));
     }
     return Promise.resolve(jsonResponse(404, { error: 'not_found' }));
   });
@@ -304,6 +309,12 @@ const sectionCard = (title: string): HTMLElement => {
   const node = screen.getByText(title, { selector: '.ui-card-title' });
   const card = node.closest('.ui-card');
   if (card === null) throw new Error(`section ${title} has no card`);
+  // Escaped: a criterion label may carry parentheses ("Legendas (descrição)").
+  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const toggle = within(card as HTMLElement).getByRole('button', {
+    name: new RegExp(`^${escaped}`),
+  });
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
   return card as HTMLElement;
 };
 
@@ -397,10 +408,10 @@ describe('<ScoringGlobalPage /> values', () => {
     expect(
       (within(legenda).getByLabelText('Rótulo do valor 3 de Legendas') as HTMLInputElement).value,
     ).toBe('Sem sinal');
-    const fallbackId = within(legenda).getByLabelText(
-      'Identificador do valor 3 de Legendas',
-    ) as HTMLInputElement;
-    expect(fallbackId.readOnly).toBe(true);
+    // A row asks for one name and one number: no id field, no block switch (T13.8).
+    expect(within(legenda).queryByLabelText(/^Identificador do valor/)).toBeNull();
+    expect(within(legenda).queryByLabelText(/^Bloquear lançamentos/)).toBeNull();
+    expect(within(legenda).queryByRole('switch')).toBeNull();
     expect(within(legenda).queryByRole('button', { name: 'Remover Sem sinal' })).toBeNull();
     expect(within(legenda).getByRole('button', { name: 'Remover PT-BR' })).toBeTruthy();
     expect(within(legenda).getByRole('button', { name: 'Remover Inglês' })).toBeTruthy();
@@ -419,18 +430,18 @@ describe('<ScoringGlobalPage /> values', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar regra' }));
     fireEvent.change(screen.getByLabelText('Rótulo do critério'), { target: { value: 'Áudio' } });
 
-    const idInput = screen.getByLabelText('Identificador do critério') as HTMLInputElement;
-    expect(idInput.value).toBe('audio');
+    // The form asks for one name: the id that names the weight keys is derived from it (T13.8).
+    expect(screen.queryByLabelText('Identificador do critério')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Criar critério' }));
 
     const audio = sectionCard('Áudio');
-    const firstValueId = within(audio).getByLabelText(
-      'Identificador do valor 1 de Áudio',
+    const firstValueLabel = within(audio).getByLabelText(
+      'Rótulo do valor 1 de Áudio',
     ) as HTMLInputElement;
-    expect(firstValueId.value).toBe('novo');
-    expect(firstValueId.readOnly).toBe(false);
-    fireEvent.change(firstValueId, { target: { value: 'jpn' } });
+    expect(firstValueLabel.value).toBe('');
+    // The id is derived from the name: the reader only types `Japonês`.
+    fireEvent.change(firstValueLabel, { target: { value: 'Japonês' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
@@ -448,7 +459,7 @@ describe('<ScoringGlobalPage /> values', () => {
     expect(savedSets[4]).toEqual({
       id: 'audio',
       label: 'Áudio',
-      values: [{ id: 'jpn', patterns: [], weight: 0 }],
+      values: [{ id: 'japones', label: 'Japonês', patterns: [], weight: 0 }],
     });
     expect(await screen.findByText('Regras salvas.')).toBeTruthy();
   });
@@ -489,6 +500,60 @@ describe('<ScoringGlobalPage /> values', () => {
       { minSeeders: 1, weight: 2 },
       { minSeeders: 100, maxSeeders: 199, weight: 0 },
     ]);
+  });
+
+  it('creates a description criterion with built-in marks and saves them (T14.1)', async () => {
+    const { calls } = stubApi();
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar regra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fonte da regra' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Descrição do torrent' }));
+    fireEvent.change(screen.getByLabelText('Rótulo do critério'), {
+      target: { value: 'Legendas (descrição)' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Criar critério' }));
+
+    const card = sectionCard('Legendas (descrição)');
+    // The card names its source, and the row edits marks instead of patterns.
+    expect(within(card).getByText('Descrição do torrent')).toBeTruthy();
+    expect(within(card).queryByLabelText('Padrões do valor 1 de Legendas (descrição)')).toBeNull();
+    const marks = within(card).getByRole('group', {
+      name: 'Marcas do valor PT-BR em Legendas (descrição)',
+    });
+    expect(within(marks).getByRole('button', { name: 'PT-BR' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+
+    // Turning a mark off leaves the value matcherless; turning another one on marks it again.
+    fireEvent.click(within(marks).getByRole('button', { name: 'Multi' }));
+    expect(within(marks).getByRole('button', { name: 'Multi' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
+    const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
+    const savedSets = seriesOf(body)['sets'] as AttributeSet[];
+    const saved = savedSets[savedSets.length - 1]!;
+
+    expect(saved).toMatchObject({ id: 'legendas-descricao', source: 'description' });
+    expect(saved.values[0]).toEqual({
+      id: 'ptbr',
+      label: 'PT-BR',
+      patterns: [],
+      tokens: ['ptbr', 'multi'],
+      weight: 12,
+    });
+    expect(saved.values[saved.values.length - 1]).toEqual({
+      id: 'unknown',
+      label: 'Sem sinal',
+      patterns: [],
+      weight: 0,
+    });
+    expect(await screen.findByText('Regras salvas.')).toBeTruthy();
   });
 
   it('removes a whole criterion and saves the shortened list', async () => {
@@ -576,45 +641,49 @@ describe('<ScoringGlobalPage /> values', () => {
     await waitFor(() => expect(screen.queryByText('H.264')).toBeNull());
   });
 
-  it('renames a value id in place and sends the new weight key', async () => {
+  it('renames a value without moving its weight key', async () => {
     const { calls } = stubApi({ initialDto: audioDto });
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
-    fireEvent.change(screen.getByLabelText('Identificador do valor 1 de Áudio'), {
-      target: { value: 'jpn-dub' },
+    const audio = sectionCard('Áudio');
+    fireEvent.change(within(audio).getByLabelText('Rótulo do valor 1 de Áudio'), {
+      target: { value: 'Japonês (dub)' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
     await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
     const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
 
-    expect(body['weights']).toEqual({ 'audioJpn-dub': 6 });
+    // A saved value keeps its id, so the number stays under `audioJpn` (T13.8: only the name is
+    // editable, the id names the key and must not drift with a typo).
+    expect(body).not.toHaveProperty('weights');
     const savedSets = seriesOf(body)['sets'] as AttributeSet[];
-    expect(savedSets.find((set) => set.id === 'audio')?.values.map((rule) => rule.id)).toEqual([
-      'jpn-dub',
-      'eng',
-    ]);
+    expect(savedSets.find((set) => set.id === 'audio')?.values[0]).toEqual({
+      id: 'jpn',
+      label: 'Japonês (dub)',
+      patterns: ['/\\bjpn\\b/i'],
+      weight: 6,
+    });
   });
 
-  it('blocks a value from the row switch and saves the flag inside the criteria list', async () => {
+  it('saves a very negative weight as the way to never download a value', async () => {
     const { calls } = stubApi();
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
-    fireEvent.click(screen.getByLabelText('Bloquear lançamentos com Inglês em Legendas'));
+    fireEvent.change(screen.getByLabelText('Peso de Inglês em Legendas'), {
+      target: { value: '-100' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
     await waitFor(() => expect(callsTo(calls, 'PATCH', '/api/v1/scoring')).toHaveLength(1));
     const body = callsTo(calls, 'PATCH', '/api/v1/scoring')[0]?.body as Record<string, unknown>;
-    const savedSets = seriesOf(body)['sets'] as AttributeSet[];
-    // Only the toggled value carries `reject`; the rest keeps scoring (T13.3).
-    expect(savedSets.find((set) => set.id === 'subs')?.values.map((rule) => rule.reject)).toEqual([
-      undefined,
-      true,
-      undefined,
-    ]);
-    expect(await screen.findByText('Regras salvas.')).toBeTruthy();
+
+    expect(body['weights']).toEqual({ subsEng: -100 });
+    // Nothing else travels: the criteria list is untouched and no value carries a flag.
+    expect(Object.keys(body)).toEqual(['weights']);
+    expect(JSON.stringify(body)).not.toContain('reject');
   });
 
   it('restores the defaults from the answer behind DELETE', async () => {
@@ -719,6 +788,30 @@ describe('<ScoringGlobalPage /> preview', () => {
     expect(await screen.findByText('1 de 2 scores mudam, 1 vereditos mudam')).toBeTruthy();
     expect(screen.getByText('[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]')).toBeTruthy();
     expect(screen.getByText('Em dúvida → Aprovado')).toBeTruthy();
+  });
+
+  it('reports the release pages the preview read for a description criterion (T14.1)', async () => {
+    const withPages: ScoringPreviewDTO = {
+      ...preview,
+      describedRows: 2,
+      descriptionFetches: 1,
+      descriptionCacheHits: 1,
+      descriptionFailures: 0,
+      descriptionElapsedMs: 1200,
+    };
+    stubApi({ previewDto: withPages });
+    render(<ScoringGlobalPage />);
+    await screen.findByRole('heading', { name: 'Regras de pontuação' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+
+    expect(
+      await screen.findByText(
+        '2 lançamento(s) lidos na página do torrent: 1 baixada(s), 1 do cache, 0 falha(s), 1.2s.',
+      ),
+    ).toBeTruthy();
   });
 
   it('explains that a preview needs a series and never calls the api without one', async () => {

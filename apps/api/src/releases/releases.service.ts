@@ -2,6 +2,7 @@ import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } fr
 import {
   filterTitleAliases,
   mergeScoreProfile,
+  needsDescription,
   parseRelease,
   scoreRelease,
 } from '@ravileal/anime-tracker-indexers';
@@ -32,6 +33,8 @@ import { buildEpisodeList } from '../series/series.episodes.js';
 import { summariseCoverage } from './releases.coverage.js';
 import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { toReleaseDto } from './releases.mapper.js';
+import type { DescriptionCandidate } from './release-descriptions.service.js';
+import { ReleaseDescriptionsService } from './release-descriptions.service.js';
 import { RELEASES_SEARCH_PORT } from './releases.providers.js';
 import type { ReleaseSearchPort } from './releases.providers.js';
 
@@ -161,6 +164,8 @@ export class ReleasesService {
     @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
     @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
+    @Inject(ReleaseDescriptionsService)
+    private readonly descriptions: ReleaseDescriptionsService,
   ) {}
 
   async list(seriesId: number, options: ListReleasesOptions): Promise<ReleaseDto[]> {
@@ -254,10 +259,34 @@ export class ReleasesService {
 
     const fetched = dedupeReleases(outcomes.flatMap((outcome) => outcome.releases));
 
+    // Two passes (T14.1): the title is free, the release page is one request. Parse every title
+    // first, then read pages only for the releases the title could not settle.
+    const parsedRows = fetched.map((raw) => ({
+      raw,
+      parsed: parseRelease(raw.title, profile.values, raw.category),
+    }));
+
+    const candidates: DescriptionCandidate[] = [];
+    for (const entry of parsedRows) {
+      if (!keepForEpisode(entry.parsed, options.episode)) continue;
+      if (!needsDescription(entry.parsed, profile.values)) continue;
+      candidates.push({ url: entry.raw.guid, indexer: entry.raw.indexer });
+    }
+    const described = candidates.length === 0 ? null : await this.descriptions.describe(candidates);
+    if (described !== null) {
+      const { fetched: pages, cached, failed, skipped, elapsedMs } = described.stats;
+      this.logger.log(
+        `descriptions: ${pages} fetched, ${cached} cached, ${failed} failed, ${skipped} skipped in ${elapsedMs} ms`,
+      );
+    }
+
     const rows: NewRelease[] = [];
-    for (const raw of fetched) {
+    for (const entry of parsedRows) {
+      const { raw } = entry;
+      const page = described?.descriptions.get(raw.guid) ?? null;
       // The same value sets the scorer reads, so a custom resolution added on the screen parses.
-      const parsed = parseRelease(raw.title, profile.values, raw.category);
+      const parsed =
+        page === null ? entry.parsed : parseRelease(raw.title, profile.values, raw.category, page);
       if (!keepForEpisode(parsed, options.episode)) continue;
       const scored = scoreWithContext(parsed, raw, profile, options);
       rows.push({

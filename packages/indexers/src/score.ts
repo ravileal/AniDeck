@@ -5,7 +5,7 @@
  *
  * | Signal                                    | Weight |
  * |-------------------------------------------|--------|
- * | subs `ptbr` / `multi` / `eng` / `unknown` | +30 / +26 / +6 / 0 |
+ * | subs `ptbr` / `multi` / `raw` / `eng` / `unknown` | +30 / +26 / -100 / +6 / 0 |
  * | resolution 2160p / 1080p / 720p / 480p    | +12 / +10 / +5 / -5 |
  * | codec av1 / h265 / h264                   | +6 / +6 / +3 |
  * | source BD / WEB / TV / DVD                | +8 / +5 / +2 / 0 |
@@ -19,15 +19,20 @@
  * | size above the profile ceiling            | -20 |
  *
  * The `subs` row is the only place the language preference costs points: `ptbr` +30, `multi` +26,
- * `eng` +6, `unknown` 0. That ranking is the whole of `preferPtbr` — it never gates the verdict
- * (T13.2), so an English-only release is `accepted` and grabbable, just sorted below a PT-BR one.
+ * `raw` -100, `eng` +6, `unknown` 0. That ranking is the whole of `preferPtbr` — it never gates the
+ * verdict (T13.2), so an English-only release is `accepted` and grabbable, just sorted below a
+ * PT-BR one.
  *
- * The one gate over subtitles is a **value flagged `reject`** (T13.3): the shipped global profile
- * marks `subs/raw` that way, so a release that says it ships no subtitle track is `rejected` with
- * `rejectedReason='blocked_value:subs:raw'` — nothing downstream could translate it. Every other
- * subtitle class (`ptbr`, `multi`, `eng`, the `unknown` fallback) stays merely scored, so an
- * English-only release is still grabbed and translated afterwards. The gate reads the matched value,
- * never the total, so seeders and resolution cannot out-vote it; it changes no weight.
+ * There is **one** gate and it is the total (T13.8): a release is `accepted` only when its score is
+ * **above zero**, and only `accepted` releases are downloaded. A value nobody wants is therefore a
+ * very negative weight instead of a flag — `subs/raw` ships at -100, which beats the four criteria's
+ * best case (+30 subtitles +22 seeders +12 resolution +6 codec +8 source = **+78**), so with the
+ * shipped profile a release with no subtitle track stays `unsure`. It does **not** beat the fixed
+ * signals (trusted +5, category +3, preferred group +20, preferred term +8, size +5, title match
+ * +10, episode +8, season +3 = **+62** on top): a profile that switches all of them on can lift a
+ * `raw` release to at most +40 and accept it. The floor of the weight scale is -100, so the number
+ * cannot go lower without widening the scale (recorded in T13.8). Nothing reads a value for a
+ * verdict, so a wrongly priced row is visible in the number the screen already shows.
  *
  * With a `ReleaseContext` the scorer also honours the season/episode the user asked for (T9.6):
  *
@@ -51,13 +56,13 @@
  * 5. a release with no episode number at all (movie, unnumbered dump) is `unsure` with
  *    `rejectedReason='episode_missing'` when `context.episode` is set — unsure, not rejected: it
  *    may still be the right file, it just needs a human (T9.8);
- * 6. otherwise `accepted` when the additive score is non-negative, `unsure` when it is not. This
- *    is the only score-driven verdict: the language preference is never a gate (T13.2). A release
- *    with no PT-BR track already pays for it in the `subs` row (-10 for `eng`, +15 for `multi`, 0
- *    for `unknown`), so it stays `accepted` whenever the total is non-negative and the automatic
- *    selection can grab an English-only series. Every non-PT-BR release still carries the
- *    `no_ptbr_signal` reason so the UI can explain the ordering — it is sorted below the PT-BR
- *    releases by score, never hidden and never blocked.
+ * 6. otherwise `accepted` when the additive score is **above zero**, `unsure` when it is zero or
+ *    negative (T13.8). This is the only score-driven verdict: the language preference is never a
+ *    gate (T13.2). A release with no PT-BR track already pays for it in the `subs` row (+6 for
+ *    `eng`, +26 for `multi`, 0 for `unknown`), so it stays `accepted` whenever the total is positive
+ *    and the automatic selection can grab an English-only series. Every non-PT-BR release still
+ *    carries the `no_ptbr_signal` reason so the UI can explain the ordering — it is sorted below the
+ *    PT-BR releases by score, never hidden and never blocked.
  *
  * The verdict rules 3 and 5 push their own code as the first entry of `reasons`; they never change
  * a weight, so every score stays the T9.6 one. Rules 3/5 are inert without `context.episode`,
@@ -173,27 +178,6 @@ function findMatch(title: string, terms: readonly string[]): string | null {
   return null;
 }
 
-/**
- * The first criterion whose **matched value** is flagged `reject` (`subs:raw`), or `null`.
- *
- * This is the one gate a value carries: it is read from the matched value, never from the score, so
- * no seeder or resolution bonus can out-vote it. A release with no subtitle track is rejected
- * because there is nothing to translate afterwards (T13.3); every other value still only scores.
- */
-function blockedAttribute(
-  values: ScoringValueSets,
-  attributes: Readonly<Record<string, string | null>>,
-  subsValue: string,
-): string | null {
-  for (const set of values.sets) {
-    const value = set.id === 'subs' ? subsValue : (attributes[set.id] ?? null);
-    if (value === null || value === undefined) continue;
-    const rule = set.values.find((candidate) => candidate.id === value);
-    if (rule?.reject === true) return `${set.id}:${value}`;
-  }
-  return null;
-}
-
 function findMissing(title: string, terms: readonly string[]): string | null {
   for (const term of terms) {
     const trimmed = term.trim();
@@ -234,9 +218,6 @@ export function scoreRelease(
   const subsValue = attributes['subs'] ?? parsed.subs;
   score += valuePoints(weights, subsSet, subsValue);
   reasons.push(`subs:${subsValue}`);
-
-  // A value flagged `reject` blocks the release whatever its score (data-driven, T13.3).
-  const blockedValue = blockedAttribute(values, attributes, subsValue);
 
   // Context signals sit right after `subs:` so the reason list keeps one stable order.
   let episodeMismatch = false;
@@ -354,15 +335,6 @@ export function scoreRelease(
     };
   }
 
-  if (blockedValue !== null) {
-    return {
-      score,
-      verdict: 'rejected',
-      rejectedReason: `blocked_value:${blockedValue}`,
-      reasons: [`blocked_value:${blockedValue}`, ...reasons],
-    };
-  }
-
   if (episodeMismatch) {
     return {
       score,
@@ -390,7 +362,7 @@ export function scoreRelease(
     };
   }
 
-  const verdict: ReleaseVerdict = score < 0 ? 'unsure' : 'accepted';
+  const verdict: ReleaseVerdict = score > 0 ? 'accepted' : 'unsure';
 
   return { score, verdict, rejectedReason: null, reasons };
 }

@@ -129,19 +129,14 @@ describe('DEFAULT_VALUE_SETS', () => {
       ['BD', 'WEB', 'DVD', 'TV'],
     ]);
     expect(DEFAULT_VALUE_SETS.sets.map((set) => set.values.map((rule) => rule.weight))).toEqual([
-      [30, 26, 0, 6, 0],
+      [30, 26, -100, 6, 0],
       [12, 10, 5, -5],
       [6, 6, 3],
       [8, 5, 0, 2],
     ]);
-    // `raw` is the only blocked value: no subtitle track, nothing to translate (T13.3).
-    expect(defaultSet('subs').values.map((rule) => rule.reject ?? false)).toEqual([
-      false,
-      false,
-      true,
-      false,
-      false,
-    ]);
+    // `raw` is the only negative value: no subtitle track, nothing to translate, priced out of
+    // every bonus by the total instead of carrying a flag of its own (T13.8).
+    expect(defaultSet('subs').values[2]?.weight).toBe(-100);
     expect(DEFAULT_VALUE_SETS.seederTiers).toEqual([
       { minSeeders: 50, weight: 22 },
       { minSeeders: 10, maxSeeders: 49, weight: 12 },
@@ -245,7 +240,7 @@ describe('scoringWeightKeys(DEFAULT_VALUE_SETS)', () => {
   const expected: readonly (readonly [string, number])[] = [
     ['subsPtbr', 30],
     ['subsMulti', 26],
-    ['subsRaw', 0],
+    ['subsRaw', -100],
     ['subsEng', 6],
     ['subsUnknown', 0],
     ['res2160p', 12],

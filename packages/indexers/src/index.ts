@@ -47,7 +47,26 @@ export type {
   VideoCodec,
   VideoResolution,
 } from './parse.js';
-export { detectGroup, detectSubs, parseRelease } from './parse.js';
+export {
+  descriptionSearchText,
+  detectGroup,
+  detectSubs,
+  hasDescriptionCriteria,
+  needsDescription,
+  parseRelease,
+} from './parse.js';
+
+export type { ReleaseDescription } from './description.js';
+export {
+  DESCRIPTION_INDEXERS,
+  MAX_DESCRIPTION_CHARS,
+  extractFileNames,
+  fetchReleaseDescription,
+  htmlToText,
+  innerBlock,
+  parseDescriptionPage,
+  supportsDescription,
+} from './description.js';
 
 export type { ScoreProfile, ScoringWeights, SeriesScoreProfile } from './profile.js';
 export {
@@ -64,23 +83,34 @@ export type {
   AttributeKind,
   AttributeRule,
   AttributeSet,
+  AttributeSource,
+  DescriptionToken,
+  DescriptionTokenDefinition,
   LegacyValueSetName,
   ScoringValueSets,
   SeederTierRule,
 } from './values.js';
 export {
   ATTRIBUTE_KINDS,
+  ATTRIBUTE_SOURCES,
   DEFAULT_SCORING_CATEGORIES,
   DEFAULT_SEEDER_TIERS,
   DEFAULT_VALUE_SETS,
+  DESCRIPTION_TOKEN_DEFINITIONS,
+  DESCRIPTION_TOKENS,
   attributeSetById,
+  attributeSource,
   attributeWeightKey,
   compileValuePattern,
   createScoringValueSets,
+  descriptionTokenMatches,
   fallbackValue,
   firstMatchingRule,
   firstMatchingSeederTier,
+  isDescriptionToken,
+  isFallbackRule,
   isLegacyValueSetName,
+  matchAttributeSet,
   matchesAttributeRule,
   scoringWeightKeys,
   seederTierLabel,

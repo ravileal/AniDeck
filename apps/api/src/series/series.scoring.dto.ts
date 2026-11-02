@@ -74,6 +74,16 @@ export interface ScoringPreviewDto {
   changedVerdict: number;
   /** At most 20 rows, ordered by the candidate's ranking. */
   rows: ScoringPreviewRow[];
+  /** Rows the candidate scored with the release page in hand (T14.1). */
+  describedRows: number;
+  /** Pages read from the network for this preview (0 when no criterion needs them). */
+  descriptionFetches: number;
+  /** Pages answered by the cache instead of the network. */
+  descriptionCacheHits: number;
+  /** Pages that could not be read; those rows score on the title alone. */
+  descriptionFailures: number;
+  /** Wall time of the page batch, so the screen can show what the level-2 pass costs. */
+  descriptionElapsedMs: number;
 }
 
 /** `PATCH` body: a partial profile; `weights` and `values` may themselves be partial. */

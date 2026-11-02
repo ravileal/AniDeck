@@ -116,6 +116,37 @@ export interface QueueRepository {
 }
 
 /**
+ * A release page as the cache keeps it (task T14.1). Immutable content per URL: a torrent's
+ * description and file list never change, so a row is reused until LRU evicts it.
+ */
+export interface CachedDescription {
+  readonly url: string;
+  readonly indexer: string;
+  readonly text: string;
+  readonly files: string[];
+  /** ISO-8601 instant the page was read (kept for diagnostics, never for expiry). */
+  readonly fetchedAt: string;
+}
+
+/**
+ * Cache of release pages (task T14.1). `get`/`put` store the normalised description; `touch` records
+ * a cache hit for the LRU clock, and `prune` keeps the table bounded.
+ */
+export interface DescriptionCacheRepository {
+  get(url: string): Promise<CachedDescription | null>;
+  put(entry: {
+    url: string;
+    indexer: string;
+    text: string;
+    files: readonly string[];
+  }): Promise<void>;
+  touch(url: string): Promise<void>;
+  /** Deletes everything but the `maxRows` most recently used rows; returns how many went. */
+  prune(maxRows: number): Promise<number>;
+  count(): Promise<number>;
+}
+
+/**
  * The settings key/value store (task T11.2). Values are opaque TEXT here; the scoring module owns
  * the JSON contract of the one key it writes (`scoring.profile`).
  */
@@ -132,4 +163,5 @@ export interface Repositories {
   readonly releases: ReleaseRepository;
   readonly queue: QueueRepository;
   readonly settings: SettingsRepository;
+  readonly descriptions: DescriptionCacheRepository;
 }

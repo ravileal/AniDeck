@@ -3,7 +3,12 @@ import {
   parseRelease,
   scoreRelease,
 } from '@ravileal/anime-tracker-indexers';
-import type { IndexerId, RawRelease, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type {
+  IndexerId,
+  RawRelease,
+  ReleaseDescription,
+  SeriesScoreProfile,
+} from '@ravileal/anime-tracker-indexers';
 import type { Release } from '../db/types.js';
 import type { ScoringPreviewDto, ScoringPreviewRow } from '../series/series.scoring.dto.js';
 
@@ -14,6 +19,10 @@ import type { ScoringPreviewDto, ScoringPreviewRow } from '../series/series.scor
  * value patterns, so every row is re-parsed with the candidate's `values` before it is scored. That
  * is exactly what the next `refresh=true` would persist, so the preview and the feed agree. Nothing
  * here writes, and the candidate is never stored.
+ *
+ * `descriptions` carries the release pages the caller already read (T14.1). The preview never
+ * fetches on its own: the scoring service resolves the pages first, because a preview must stay a
+ * pure function of its arguments like the scorer.
  */
 
 /** Cap on the rows the screen shows; the counters still cover every stored row. */
@@ -54,9 +63,11 @@ export const buildPreview = (
   releases: readonly Release[],
   candidate: SeriesScoreProfile,
   context: PreviewContext = {},
+  descriptions: ReadonlyMap<string, ReleaseDescription> = new Map(),
 ): ScoringPreviewDto => {
   const rescored = releases.map((release) => {
-    const parsed = parseRelease(release.title, candidate.values, release.category);
+    const page = descriptions.get(release.guid) ?? null;
+    const parsed = parseRelease(release.title, candidate.values, release.category, page);
     const scored = scoreRelease(parsed, rawReleaseFromRow(release), candidate, {
       season: context.season,
       episode: context.episode,
@@ -89,5 +100,12 @@ export const buildPreview = (
     changedScore,
     changedVerdict,
     rows,
+    describedRows: releases.filter((release) => descriptions.has(release.guid)).length,
+    // The page budget is measured by the caller that owns the fetcher (ScoringService); a preview
+    // built from pages it already had reports zero network work.
+    descriptionFetches: 0,
+    descriptionCacheHits: 0,
+    descriptionFailures: 0,
+    descriptionElapsedMs: 0,
   };
 };

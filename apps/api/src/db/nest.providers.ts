@@ -2,6 +2,7 @@ import type { Provider } from '@nestjs/common';
 import { openDatabase } from './index.js';
 import type { DatabaseContext } from './index.js';
 import type {
+  DescriptionCacheRepository,
   EpisodeRepository,
   QueueRepository,
   ReleaseRepository,
@@ -24,6 +25,7 @@ export const EPISODE_REPOSITORY = 'ANIME_TRACKER_EPISODE_REPOSITORY';
 export const RELEASE_REPOSITORY = 'ANIME_TRACKER_RELEASE_REPOSITORY';
 export const QUEUE_REPOSITORY = 'ANIME_TRACKER_QUEUE_REPOSITORY';
 export const SETTINGS_REPOSITORY = 'ANIME_TRACKER_SETTINGS_REPOSITORY';
+export const DESCRIPTION_REPOSITORY = 'ANIME_TRACKER_DESCRIPTION_REPOSITORY';
 
 export const REPOSITORY_TOKENS = [
   SERIES_REPOSITORY,
@@ -31,6 +33,7 @@ export const REPOSITORY_TOKENS = [
   RELEASE_REPOSITORY,
   QUEUE_REPOSITORY,
   SETTINGS_REPOSITORY,
+  DESCRIPTION_REPOSITORY,
 ] as const;
 
 export interface DatabaseProviderOptions {
@@ -70,5 +73,10 @@ export const createDatabaseProviders = (options: DatabaseProviderOptions = {}): 
     provide: SETTINGS_REPOSITORY,
     inject: [DATABASE_CONTEXT],
     useFactory: (context: DatabaseContext): SettingsRepository => context.settings,
+  },
+  {
+    provide: DESCRIPTION_REPOSITORY,
+    inject: [DATABASE_CONTEXT],
+    useFactory: (context: DatabaseContext): DescriptionCacheRepository => context.descriptions,
   },
 ];

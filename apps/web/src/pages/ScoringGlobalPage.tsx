@@ -24,6 +24,7 @@ import type { DataTableColumn } from '@ravileal/ui';
 import type { SeriesDTO } from '../api/types';
 import { fetchSeries } from '../api/series';
 import {
+  DESCRIPTION_TOKENS,
   ScoringRequestError,
   attributeWeightKey,
   categoriesOf,
@@ -41,6 +42,7 @@ import {
 import type {
   AttributeRule,
   AttributeSet,
+  AttributeSource,
   ReleaseVerdict,
   ScoringDTO,
   ScoringPreviewDTO,
@@ -48,6 +50,7 @@ import type {
   ScoringProfile,
   ScoringValueSets,
 } from '../api/scoring';
+import { CollapsibleSection } from './components/CollapsibleSection';
 import { RowIconActions } from './components/RowIconActions';
 
 /**
@@ -92,11 +95,13 @@ const VERDICT_LABELS: Record<ReleaseVerdict, string> = {
 
 /**
  * The one sentence every criterion section carries (T12.3 asks for no per-criterion copy): the
- * first value whose patterns match the raw title wins and its weight is the points.
+ * first value whose patterns match the raw title wins and its weight is the points. Nothing blocks
+ * a value on its own — the total above zero is what makes a release downloadable (T13.8).
  */
 const SECTION_SUBTITLE =
   'A ordem é a regra: o primeiro valor que casar com o título bruto vale os pontos do seu peso. ' +
-  'Bloqueia rejeita o lançamento inteiro, qualquer que seja a pontuação.';
+  'Só é baixado o lançamento com pontuação acima de zero: para nunca querer um valor, dê a ele um ' +
+  'peso bem negativo.';
 
 /** The seeders card reads the other source, so it explains its own evaluator. */
 const SEEDER_SUBTITLE =
@@ -109,23 +114,38 @@ const SEEDER_SUBTITLE =
  * **numbers** the torrent carries. The screen names the source on every card and asks for it when a
  * rule is added, so the editor always matches the data behind it.
  */
-type RuleSource = 'title' | 'seeders';
+type RuleSource = 'title' | 'description' | 'seeders';
 
 const SOURCE_LABELS: Record<RuleSource, string> = {
   title: 'Título do torrent',
+  description: 'Descrição do torrent',
   seeders: 'Seeders do torrent',
 };
 
 const SOURCE_HINTS: Record<RuleSource, string> = {
   title:
     'Lido do nome publicado no indexador: o avaliador é um padrão (texto, curinga ou /regex/).',
+  description:
+    'Lido da página do torrent, só para o lançamento que o título não decidiu: o avaliador é uma marca embutida (idioma, hardsub/softsub), nunca um padrão do usuário.',
   seeders: 'Lido dos metadados do torrent: o avaliador é uma faixa numérica, com mínimo e máximo.',
 };
 
+/**
+ * The values a new description criterion starts with (T14.1), ready to score: the languages the
+ * page states, priced like the title criterion, and `raw` at -100 because a page that says "sem
+ * legenda" settles what the title could not.
+ */
+const DESCRIPTION_PRESET: readonly AttributeRule[] = [
+  { id: 'ptbr', label: 'PT-BR', patterns: [], tokens: ['ptbr'], weight: 12 },
+  { id: 'multi', label: 'Multi', patterns: [], tokens: ['multi'], weight: 10 },
+  { id: 'raw', label: 'Raw', patterns: [], tokens: ['raw'], weight: -100 },
+  { id: 'eng', label: 'Inglês', patterns: [], tokens: ['eng'], weight: 4 },
+  { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+];
+
 /** Column widths shared by a card's rows, so every card reads the same way. */
 const VALUE_COLUMNS = {
-  id: '0 0 104px',
-  label: '1 1 140px',
+  label: '1 1 180px',
   weight: '0 0 92px',
 } as const;
 
@@ -146,8 +166,15 @@ const SUBS_SET_ID = 'subs';
 const FALLBACK_NOTE =
   'O último valor, sem padrões, é o valor de reserva: não pode ser removido nem renomeado.';
 
-const subtitleOf = (set: AttributeSet): string =>
-  set.id === SUBS_SET_ID ? `${SECTION_SUBTITLE} ${FALLBACK_NOTE}` : SECTION_SUBTITLE;
+/** Description criteria say where they read and what a mark is; title ones keep the one sentence. */
+const DESCRIPTION_SUBTITLE =
+  'Lido da página do torrent, só quando o título não decide: um valor casa por marca embutida ' +
+  '(PT-BR, Multi, Raw, Hardsub, Softsub), uma requisição por lançamento sem sinal no título.';
+
+const subtitleOf = (set: AttributeSet): string => {
+  const base = set.source === 'description' ? DESCRIPTION_SUBTITLE : SECTION_SUBTITLE;
+  return set.id === SUBS_SET_ID || set.source === 'description' ? `${base} ${FALLBACK_NOTE}` : base;
+};
 
 const TITLE_FIELDS: readonly {
   key: 'required' | 'preferred' | 'rejected' | 'aliases';
@@ -237,6 +264,9 @@ const weightOfRule = (
   return profile.weights[key] ?? rule.weight;
 };
 
+/** The count the collapsed header of a criterion shows: `1 regra`, `5 regras`. */
+const ruleCountLabel = (count: number): string => `${count} ${count === 1 ? 'regra' : 'regras'}`;
+
 /** Fixed label/score columns of the preview; the rows come from the API untouched. */
 const PREVIEW_COLUMNS: DataTableColumn<ScoringPreviewRow>[] = [
   { key: 'title', header: 'Título', render: (row) => row.title },
@@ -259,37 +289,80 @@ interface ValueRowProps {
   rule: AttributeRule;
   index: number;
   weight: number;
-  /** Reserved fallback: the id cannot be edited (T12.1 `unknown`). */
-  reserved: boolean;
+  /** Where the criterion reads: `title` edits patterns, `description` edits built-in marks. */
+  source: AttributeSource;
   /** A set with one value keeps it, so the row has no remove action. */
   removable: boolean;
-  /** The value rejects any release it matches, whatever the score (T13.3). */
-  blocked: boolean;
-  onBlockedChange: (blocked: boolean) => void;
-  onIdChange: (id: string) => void;
   onLabelChange: (label: string) => void;
   onPatternsChange: (patterns: string[]) => void;
+  onTokensChange: (tokens: string[]) => void;
   onWeightChange: (weight: number) => void;
   onRemove: () => void;
 }
 
 /**
- * One value rule: id, label, title patterns, points and the remove action. The id is editable in
- * place because it names the weight key (`audio/jpn → audioJpn`); the reserved fallback keeps its
- * id, since the api needs `unknown` last.
+ * The marks a description value looks for, as toggles over the closed catalogue.
+ *
+ * There is no text field on purpose (T14.1): the api owns the six regexes, so the reader picks a
+ * language and cannot write a rule nobody can review. No mark at all is the set's fallback value.
+ */
+const TokenPicker = ({
+  tokens,
+  name,
+  title,
+  onChange,
+}: {
+  tokens: readonly string[];
+  name: string;
+  title: string;
+  onChange: (tokens: string[]) => void;
+}): ReactElement => (
+  <div
+    role="group"
+    aria-label={`Marcas do valor ${name} em ${title}`}
+    style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}
+  >
+    {DESCRIPTION_TOKENS.map((token) => {
+      const active = tokens.includes(token.id);
+      return (
+        <Button
+          key={token.id}
+          size="sm"
+          variant={active ? 'primary' : 'secondary'}
+          aria-pressed={active}
+          onClick={() =>
+            onChange(active ? tokens.filter((entry) => entry !== token.id) : [...tokens, token.id])
+          }
+        >
+          {token.label}
+        </Button>
+      );
+    })}
+    {tokens.length === 0 ? (
+      <span className="ui-form-hint">Sem marca: valor de reserva.</span>
+    ) : null}
+  </div>
+);
+
+/**
+ * One value rule: the name the reader gives it, the points it is worth, its title patterns and the
+ * remove action.
+ *
+ * The row used to ask for an `id` beside the label and to carry a `Bloqueia` switch (T13.7). Both
+ * are gone (T13.8): the id only names the weight key and is derived from the name (`PT-BR → ptbr`),
+ * and "never download this" is a very negative weight, because the total above zero is the gate.
+ * One editable name and one number is the whole row.
  */
 const ValueRow = ({
   title,
   rule,
   index,
   weight,
-  reserved,
+  source,
   removable,
-  blocked,
-  onBlockedChange,
-  onIdChange,
   onLabelChange,
   onPatternsChange,
+  onTokensChange,
   onWeightChange,
   onRemove,
 }: ValueRowProps): ReactElement => {
@@ -306,16 +379,6 @@ const ValueRow = ({
         gap: 12,
       }}
     >
-      <div style={{ flex: VALUE_COLUMNS.id, minWidth: 0 }}>
-        <TextInput
-          aria-label={`Identificador do valor ${index + 1} de ${title}`}
-          placeholder="id"
-          value={rule.id}
-          readOnly={reserved}
-          onChange={(event) => onIdChange(event.target.value)}
-          onBlur={(event) => onIdChange(slugify(event.target.value))}
-        />
-      </div>
       <div style={{ flex: VALUE_COLUMNS.label, minWidth: 0 }}>
         <TextInput
           ref={labelInput}
@@ -335,12 +398,6 @@ const ValueRow = ({
           onChange={onWeightChange}
         />
       </div>
-      <Switch
-        size="sm"
-        ariaLabel={`Bloquear lançamentos com ${displayName} em ${title}`}
-        checked={blocked}
-        onChange={onBlockedChange}
-      />
       {removable ? (
         <RowIconActions
           onEdit={() => labelInput.current?.focus()}
@@ -352,17 +409,26 @@ const ValueRow = ({
       ) : (
         <span aria-hidden="true" />
       )}
-      {/* The pattern list gets its own line: a `/regex/` chip is the widest content of the row. */}
+      {/* The matcher gets its own line: a `/regex/` chip or six marks are the widest content. */}
       <div style={{ flex: '1 1 100%', minWidth: 0 }}>
-        <TagInput
-          value={rule.patterns}
-          onChange={onPatternsChange}
-          inputAriaLabel={`Padrões do valor ${index + 1} de ${title}`}
-          addLabel={`Adicionar padrão a ${displayName}`}
-          removeLabel={(pattern) => `Remover padrão ${pattern}`}
-          emptyLabel="Nenhum padrão (valor de reserva)"
-          placeholder="Padrão do título"
-        />
+        {source === 'description' ? (
+          <TokenPicker
+            tokens={rule.tokens ?? []}
+            name={displayName}
+            title={title}
+            onChange={onTokensChange}
+          />
+        ) : (
+          <TagInput
+            value={rule.patterns}
+            onChange={onPatternsChange}
+            inputAriaLabel={`Padrões do valor ${index + 1} de ${title}`}
+            addLabel={`Adicionar padrão a ${displayName}`}
+            removeLabel={(pattern) => `Remover padrão ${pattern}`}
+            emptyLabel="Nenhum padrão (valor de reserva)"
+            placeholder="Padrão do título"
+          />
+        )}
       </div>
     </ListRow>
   );
@@ -466,12 +532,17 @@ export function ScoringGlobalPage(): ReactElement {
   const [errorTitle, setErrorTitle] = useState('Não foi possível salvar as regras');
   const [success, setSuccess] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('values');
+  /**
+   * Which criteria are open. The header line is the category and its rules live underneath it
+   * (T13.8): a closed line keeps the tab a list of five criteria instead of five stacked editors.
+   */
+  const [openSets, setOpenSets] = useState<string[]>([SUBS_SET_ID]);
+  const [seedersOpen, setSeedersOpen] = useState(false);
   const [addingSet, setAddingSet] = useState(false);
   /** The source the form is creating: it decides the fields and the button, not a later step. */
   const [newSource, setNewSource] = useState<RuleSource>('title');
   const [newSetLabel, setNewSetLabel] = useState('');
   const [newSetId, setNewSetId] = useState('');
-  const [newSetIdTouched, setNewSetIdTouched] = useState(false);
   const [newTierMin, setNewTierMin] = useState(1);
   const [newTierMax, setNewTierMax] = useState(0);
 
@@ -556,6 +627,17 @@ export function ScoringGlobalPage(): ReactElement {
     };
   }, [profile, selectedSeriesId]);
 
+  const toggleSet = useCallback((setId: string): void => {
+    setOpenSets((current) =>
+      current.includes(setId) ? current.filter((entry) => entry !== setId) : [...current, setId],
+    );
+  }, []);
+
+  /** Open without toggling: a button that adds a rule must leave the rules visible. */
+  const openSet = useCallback((setId: string): void => {
+    setOpenSets((current) => (current.includes(setId) ? current : [...current, setId]));
+  }, []);
+
   /** Replace one criterion (found by its stable id) through an updater; `null` means "no change". */
   const updateSet = useCallback(
     (setId: string, update: (set: AttributeSet) => AttributeSet | null): void => {
@@ -614,48 +696,6 @@ export function ScoringGlobalPage(): ReactElement {
     [savedIdsOf, updateRule],
   );
 
-  /**
-   * The value id names the weight key, so renaming it in place moves the weight with it: from
-   * `audioJpn` to `audioJpnDub`, instead of leaving a number under a key nobody reads.
-   */
-  const handleIdChange = useCallback((setId: string, index: number, raw: string): void => {
-    const nextId = slugify(raw);
-    setProfile((current) => {
-      if (current === null) return current;
-      const sets = valueSetsOf(current);
-      const set = sets.sets.find((entry) => entry.id === setId);
-      const rule = set?.values[index];
-      if (set === undefined || rule === undefined || rule.id === nextId) return current;
-
-      const weights = { ...current.weights };
-      const oldKey = attributeWeightKey(set, rule.id);
-      const nextKey = attributeWeightKey(set, nextId);
-      const carried = weights[oldKey];
-      if (oldKey !== nextKey && carried !== undefined) {
-        weights[nextKey] = carried;
-        delete weights[oldKey];
-      }
-
-      return {
-        ...current,
-        weights,
-        values: {
-          ...sets,
-          sets: sets.sets.map((entry) =>
-            entry.id === setId
-              ? {
-                  ...entry,
-                  values: entry.values.map((value, position) =>
-                    position === index ? { ...value, id: nextId } : value,
-                  ),
-                }
-              : entry,
-          ),
-        },
-      };
-    });
-  }, []);
-
   const handlePatternsChange = useCallback(
     (setId: string, index: number, patterns: string[]): void => {
       updateRule(setId, index, (rule) => ({ ...rule, patterns }));
@@ -663,10 +703,12 @@ export function ScoringGlobalPage(): ReactElement {
     [updateRule],
   );
 
-  /** The value-level gate: a blocked value rejects every release that matches it (T13.3). */
-  const handleRuleReject = useCallback(
-    (setId: string, index: number, blocked: boolean): void => {
-      updateRule(setId, index, (rule) => ({ ...rule, reject: blocked ? true : undefined }));
+  const handleTokensChange = useCallback(
+    (setId: string, index: number, tokens: string[]): void => {
+      updateRule(setId, index, (rule) => {
+        const { tokens: _previous, ...rest } = rule;
+        return tokens.length === 0 ? { ...rest, patterns: [] } : { ...rest, tokens };
+      });
     },
     [updateRule],
   );
@@ -738,12 +780,18 @@ export function ScoringGlobalPage(): ReactElement {
       const sets = valueSetsOf(current);
       const set = sets.sets.find((entry) => entry.id === setId);
       if (set === undefined) return current;
-      const added: AttributeRule = { id: 'novo', patterns: [], weight: 0 };
+      // A new row must carry a matcher: `ptbr` is only a starting mark the reader changes, while
+      // the last value of the set stays the matcherless fallback.
+      const added: AttributeRule =
+        set.source === 'description'
+          ? { id: 'novo', patterns: [], tokens: ['ptbr'], weight: 0 }
+          : { id: 'novo', patterns: [], weight: 0 };
       const last = set.values[set.values.length - 1];
-      const values =
-        last !== undefined && last.patterns.length === 0
-          ? [...set.values.slice(0, -1), added, last]
-          : [...set.values, added];
+      const isFallback =
+        last !== undefined && (last.tokens ?? []).length === 0 && last.patterns.length === 0;
+      const values = isFallback
+        ? [...set.values.slice(0, -1), added, last]
+        : [...set.values, added];
       return {
         ...current,
         values: {
@@ -770,17 +818,10 @@ export function ScoringGlobalPage(): ReactElement {
     });
   }, []);
 
-  const handleNewSetLabel = useCallback(
-    (label: string): void => {
-      setNewSetLabel(label);
-      if (!newSetIdTouched) setNewSetId(slugify(label));
-    },
-    [newSetIdTouched],
-  );
-
-  const handleNewSetId = useCallback((id: string): void => {
-    setNewSetIdTouched(true);
-    setNewSetId(id);
+  /** One field: the id names the weight keys, so the screen derives it instead of asking (T13.8). */
+  const handleNewSetLabel = useCallback((label: string): void => {
+    setNewSetLabel(label);
+    setNewSetId(slugify(label));
   }, []);
 
   const resetNewSetForm = useCallback((): void => {
@@ -788,7 +829,6 @@ export function ScoringGlobalPage(): ReactElement {
     setNewSource('title');
     setNewSetLabel('');
     setNewSetId('');
-    setNewSetIdTouched(false);
     setNewTierMin(1);
     setNewTierMax(0);
   }, []);
@@ -801,15 +841,20 @@ export function ScoringGlobalPage(): ReactElement {
       if (current === null) return current;
       const sets = valueSetsOf(current);
       if (sets.sets.some((entry) => entry.id === id)) return current;
-      const added: AttributeSet = {
-        id,
-        label,
-        values: [{ id: 'novo', patterns: [], weight: 0 }],
-      };
+      const added: AttributeSet =
+        newSource === 'description'
+          ? {
+              id,
+              label,
+              source: 'description',
+              values: DESCRIPTION_PRESET.map((rule) => ({ ...rule })),
+            }
+          : { id, label, values: [{ id: 'novo', patterns: [], weight: 0 }] };
       return { ...current, values: { ...sets, sets: [...sets.sets, added] } };
     });
+    setOpenSets((current) => (current.includes(id) ? current : [...current, id]));
     resetNewSetForm();
-  }, [newSetId, newSetLabel, resetNewSetForm]);
+  }, [newSetId, newSetLabel, newSource, resetNewSetForm]);
 
   /** The seeders source's "add": a new band appended to the same ordered list the scorer reads. */
   const confirmAddTier = useCallback((): void => {
@@ -1107,7 +1152,8 @@ export function ScoringGlobalPage(): ReactElement {
               }}
             >
               <span className="ui-card-subtitle">
-                Cada regra declara de onde lê o dado: o título do torrent vira padrão de texto, os
+                Cada regra declara de onde lê o dado: o título do torrent vira padrão de texto, a
+                descrição do torrent vira marca embutida (lida só quando o título não decide) e os
                 metadados viram faixa numérica. O primeiro item que casar vale os pontos.
               </span>
               {addingSet ? null : (
@@ -1120,7 +1166,7 @@ export function ScoringGlobalPage(): ReactElement {
             {addingSet ? (
               <Section
                 title="Nova regra"
-                subtitle="A fonte decide o avaliador: título é padrão de texto, seeders é faixa numérica."
+                subtitle="A fonte decide o avaliador: título é padrão de texto, descrição é marca embutida, seeders é faixa numérica."
               >
                 <div style={{ display: 'grid', gap: 12 }}>
                   <FormField label="Fonte da regra" hint={SOURCE_HINTS[newSource]}>
@@ -1129,6 +1175,7 @@ export function ScoringGlobalPage(): ReactElement {
                       value={newSource}
                       options={[
                         { value: 'title', label: SOURCE_LABELS.title },
+                        { value: 'description', label: SOURCE_LABELS.description },
                         { value: 'seeders', label: SOURCE_LABELS.seeders },
                       ]}
                       onChange={(value) => setNewSource(value as RuleSource)}
@@ -1188,22 +1235,10 @@ export function ScoringGlobalPage(): ReactElement {
                         alignItems: 'flex-end',
                       }}
                     >
-                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                      <div style={{ flex: '1 1 320px', minWidth: 0 }}>
                         <FormField
                           label="Rótulo do critério"
-                          hint="Como o critério aparece na tela."
-                        >
-                          <TextInput
-                            value={newSetLabel}
-                            placeholder="Áudio"
-                            onChange={(event) => handleNewSetLabel(event.target.value)}
-                          />
-                        </FormField>
-                      </div>
-                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                        <FormField
-                          label="Identificador do critério"
-                          hint="Opcional; preenchido a partir do rótulo."
+                          hint="Como o critério aparece na tela; o identificador sai daqui."
                           error={
                             newSetIdTaken
                               ? 'Já existe um critério com esse identificador.'
@@ -1211,11 +1246,10 @@ export function ScoringGlobalPage(): ReactElement {
                           }
                         >
                           <TextInput
-                            value={newSetId}
-                            placeholder="audio"
+                            value={newSetLabel}
+                            placeholder="Áudio"
                             invalid={newSetIdTaken}
-                            onChange={(event) => handleNewSetId(event.target.value)}
-                            onBlur={(event) => setNewSetId(slugify(event.target.value))}
+                            onChange={(event) => handleNewSetLabel(event.target.value)}
                           />
                         </FormField>
                       </div>
@@ -1241,10 +1275,12 @@ export function ScoringGlobalPage(): ReactElement {
 
             <div style={{ display: 'grid', gap: 12 }}>
               {profile.values.sets.map((set) => (
-                <Section
+                <CollapsibleSection
                   key={set.id}
                   title={set.label}
-                  subtitle={
+                  open={openSets.includes(set.id)}
+                  onToggle={() => toggleSet(set.id)}
+                  meta={
                     <span
                       style={{
                         display: 'inline-flex',
@@ -1253,15 +1289,25 @@ export function ScoringGlobalPage(): ReactElement {
                         flexWrap: 'wrap',
                       }}
                     >
-                      <Badge tone="info">{SOURCE_LABELS.title}</Badge>
-                      <span>{subtitleOf(set)}</span>
+                      <Badge tone={set.source === 'description' ? 'accent' : 'info'}>
+                        {SOURCE_LABELS[set.source ?? 'title']}
+                      </Badge>
+                      <Badge tone="neutral">{ruleCountLabel(set.values.length)}</Badge>
                     </span>
                   }
+                  subtitle={subtitleOf(set)}
                   actions={
                     <div
                       style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
                     >
-                      <Button variant="secondary" size="sm" onClick={() => addRule(set.id)}>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          openSet(set.id);
+                          addRule(set.id);
+                        }}
+                      >
                         Adicionar valor
                       </Button>
                       {set.id === SUBS_SET_ID ? null : (
@@ -1272,7 +1318,13 @@ export function ScoringGlobalPage(): ReactElement {
                     </div>
                   }
                 >
-                  <RowLegend lines={['Id · Rótulo · Peso · Bloqueia', 'Padrões do título']} />
+                  <RowLegend
+                    lines={
+                      set.source === 'description'
+                        ? ['Rótulo · Peso', 'Marcas da descrição']
+                        : ['Rótulo · Peso', 'Padrões do título']
+                    }
+                  />
                   <ListCard>
                     {set.values.map((rule, index) => (
                       <ValueRow
@@ -1281,29 +1333,29 @@ export function ScoringGlobalPage(): ReactElement {
                         rule={rule}
                         index={index}
                         weight={weightOfRule(profile, savedProfile, set, rule)}
-                        reserved={set.id === SUBS_SET_ID && rule.id === 'unknown'}
+                        source={set.source ?? 'title'}
                         removable={
                           set.values.length > 1 &&
                           !(set.id === SUBS_SET_ID && rule.id === 'unknown')
                         }
-                        blocked={rule.reject === true}
-                        onBlockedChange={(next) => handleRuleReject(set.id, index, next)}
-                        onIdChange={(id) => handleIdChange(set.id, index, id)}
                         onLabelChange={(label) => handleLabelChange(set.id, index, label)}
                         onPatternsChange={(patterns) =>
                           handlePatternsChange(set.id, index, patterns)
                         }
+                        onTokensChange={(tokens) => handleTokensChange(set.id, index, tokens)}
                         onWeightChange={(weight) => handleRuleWeight(set.id, index, weight)}
                         onRemove={() => handleRuleRemove(set.id, index)}
                       />
                     ))}
                   </ListCard>
-                </Section>
+                </CollapsibleSection>
               ))}
 
-              <Section
+              <CollapsibleSection
                 title="Seeders"
-                subtitle={
+                open={seedersOpen}
+                onToggle={() => setSeedersOpen((current) => !current)}
+                meta={
                   <span
                     style={{
                       display: 'inline-flex',
@@ -1313,9 +1365,12 @@ export function ScoringGlobalPage(): ReactElement {
                     }}
                   >
                     <Badge tone="accent">{SOURCE_LABELS.seeders}</Badge>
-                    <span>{SEEDER_SUBTITLE}</span>
+                    <Badge tone="neutral">
+                      {ruleCountLabel(profile.values.seederTiers.length)}
+                    </Badge>
                   </span>
                 }
+                subtitle={SEEDER_SUBTITLE}
                 actions={
                   <Button variant="secondary" size="sm" onClick={addSeederTier}>
                     Adicionar faixa
@@ -1350,7 +1405,7 @@ export function ScoringGlobalPage(): ReactElement {
                     );
                   })}
                 </ListCard>
-              </Section>
+              </CollapsibleSection>
             </div>
           </div>
         ) : null}
@@ -1483,11 +1538,20 @@ export function ScoringGlobalPage(): ReactElement {
                 />
               ) : preview !== null ? (
                 <div style={{ display: 'grid', gap: 10 }}>
-                  <div>
+                  <div style={{ display: 'grid', gap: 4 }}>
                     <strong>
                       {preview.changedScore} de {preview.releaseCount} scores mudam,{' '}
                       {preview.changedVerdict} vereditos mudam
                     </strong>
+                    {preview.describedRows !== undefined && preview.describedRows > 0 ? (
+                      <span className="ui-form-hint">
+                        {preview.describedRows} lançamento(s) lidos na página do torrent:{' '}
+                        {preview.descriptionFetches ?? 0} baixada(s),{' '}
+                        {preview.descriptionCacheHits ?? 0} do cache,{' '}
+                        {preview.descriptionFailures ?? 0} falha(s),{' '}
+                        {((preview.descriptionElapsedMs ?? 0) / 1000).toFixed(1)}s.
+                      </span>
+                    ) : null}
                   </div>
                   <DataTable
                     ariaLabel="Prévia da pontuação global"

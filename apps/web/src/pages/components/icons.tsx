@@ -89,3 +89,24 @@ export function CloseIcon(): ReactElement {
     </svg>
   );
 }
+
+/**
+ * The accordion chevron: points right while the group is closed and turns down when it opens, so
+ * the icon states the same thing `aria-expanded` does.
+ */
+export function ChevronIcon({ open = false }: { open?: boolean }): ReactElement {
+  return (
+    <svg
+      {...GLYPH_PROPS}
+      width="12"
+      height="12"
+      style={{
+        flex: '0 0 auto',
+        transform: open ? 'rotate(90deg)' : 'none',
+        transition: 'transform 0.15s ease',
+      }}
+    >
+      <path d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}

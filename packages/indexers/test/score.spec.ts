@@ -247,79 +247,69 @@ describe('scoreRelease — verdicts', () => {
   });
 });
 
-describe('scoreRelease — a value flagged `reject` blocks the release (T13.3)', () => {
-  /** The same profile with one value of one set flagged as the release-blocking value. */
-  const withReject = (setId: string, valueId: string): SeriesScoreProfile =>
+describe('scoreRelease — the total above zero is the only gate (T13.8)', () => {
+  /** The shipped subs set with `raw` re-priced, so the number — not a flag — decides. */
+  const withRawWeight = (weight: number): SeriesScoreProfile =>
     mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
       values: {
         sets: DEFAULT_VALUE_SETS.sets.map((set) =>
-          set.id === setId
+          set.id === 'subs'
             ? {
                 ...set,
-                values: set.values.map((rule) =>
-                  rule.id === valueId ? { ...rule, reject: true } : rule,
-                ),
+                values: set.values.map((rule) => (rule.id === 'raw' ? { ...rule, weight } : rule)),
               }
             : set,
         ),
       },
+      // The saved profile carries the number in `weights`; the screen writes it there.
+      weights: { subsRaw: weight },
     });
 
-  it('rejects a raw release and names the value, whatever the rest of the title is worth', () => {
-    const profile = withReject('subs', 'raw');
-    const result = scoreRaw('[Group] Show - 01 [2160p][BD][AV1][Raw]', { seeders: 999 }, profile);
+  it('keeps a raw release under zero and unsure, whatever the rest of the title is worth', () => {
+    const result = scoreRaw('[Group] Show - 01 [2160p][BD][AV1][Raw]', { seeders: 999 });
 
-    expect(result.verdict).toBe('rejected');
-    expect(result.rejectedReason).toBe('blocked_value:subs:raw');
-    expect(result.reasons[0]).toBe('blocked_value:subs:raw');
-    // The gate is not a weight: the positive score is still computed and reported.
-    expect(result.score).toBeGreaterThan(0);
+    // -100 for `raw` against the best case of the other criteria: the bonuses do not reach it.
+    expect(result.reasons).toContain('subs:raw');
+    expect(result.score).toBeLessThan(0);
+    expect(result.verdict).toBe('unsure');
+    expect(result.rejectedReason).toBeNull();
   });
 
-  it('is the flag that blocks: the same profile without it keeps the release grabbable', () => {
-    const raw = '[Group] Show - 01 [1080p][Raw]';
-    const unblocked = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
-      values: {
-        sets: DEFAULT_VALUE_SETS.sets.map((set) =>
-          set.id === 'subs'
-            ? { ...set, values: set.values.map((rule) => ({ ...rule, reject: undefined })) }
-            : set,
-        ),
-      },
-    });
+  it('is the number that keeps it out: the same row at 0 leaves the release accepted', () => {
+    const result = score('[Group] Show - 01 [1080p][Raw]', withRawWeight(0));
 
-    expect(score(raw, unblocked).verdict).not.toBe('rejected');
-    expect(score(raw).rejectedReason).toBe('blocked_value:subs:raw');
+    expect(result.verdict).toBe('accepted');
+    expect(result.score).toBe(10);
+  });
+
+  it('treats a release worth exactly zero as not downloadable', () => {
+    const result = score('[Group] Show - 01');
+
+    expect(result.score).toBe(0);
+    expect(result.verdict).toBe('unsure');
+    expect(result.rejectedReason).toBeNull();
   });
 
   it('leaves the `unknown` fallback grabbable: "the title does not say" is not "has no subs"', () => {
-    const profile = withReject('subs', 'raw');
-    const result = score('[Group] Show - 01 [1080p][WEB-DL][x264]', profile);
+    const result = score('[Group] Show - 01 [1080p][WEB-DL][x264]');
 
     expect(result.reasons).toContain('subs:unknown');
     expect(result.verdict).toBe('accepted');
     expect(result.rejectedReason).toBeNull();
   });
 
-  it('blocks through any criterion, not only subtitles', () => {
-    const result = score('[Group] Show - 01 [480p][PT-BR]', withReject('resolution', '480p'));
-
-    expect(result.verdict).toBe('rejected');
-    expect(result.rejectedReason).toBe('blocked_value:resolution:480p');
-  });
-
-  it('blocks a release from a raw feed category, where the title says nothing about subtitles', () => {
+  it('reads a raw feed category through the same subs row, where the title says nothing', () => {
     const title = '[Group] Show - 01 [1080p][x264]';
     const raw = makeRawRelease({ title, category: 'Anime - Raw' });
     const result = scoreRelease(parseRelease(title, DEFAULT_VALUE_SETS, raw.category), raw);
 
     expect(result.reasons).toContain('subs:raw');
-    expect(result.verdict).toBe('rejected');
-    expect(result.rejectedReason).toBe('blocked_value:subs:raw');
+    expect(result.verdict).toBe('unsure');
+    expect(result.rejectedReason).toBeNull();
   });
 
   it('loses to a title rejected by a `rejected` term, which keeps its own reason', () => {
-    const profile = mergeScoreProfile(withReject('subs', 'raw'), { rejected: ['watermark'] });
+    const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { rejected: ['watermark'] });
     const result = score('[Group] Show - 01 [1080p][Raw][Watermark]', profile);
 
     expect(result.verdict).toBe('rejected');

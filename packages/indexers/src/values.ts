@@ -32,16 +32,21 @@ export interface AttributeRule {
   label?: string;
   /** Title patterns (see the dialect above). Empty means "the fallback value". */
   patterns: string[];
+  /**
+   * Built-in tokens a **description** criterion looks for (T14.1). Only meaningful on a set whose
+   * `source` is `description`, and never free text: the reader picks from
+   * {@link DESCRIPTION_TOKEN_DEFINITIONS}, because a hand-written regex over a Chinese release note
+   * is a rule nobody can review.
+   */
+  tokens?: readonly DescriptionToken[];
   /** Points this value adds (or removes). */
   weight: number;
-  /**
-   * When `true`, a release whose title picks this value is **rejected** outright
-   * (`rejectedReason = 'blocked_value:<setId>:<value>'`), whatever its score. It is the one gate a
-   * value carries, and it is data: the shipped global profile flags `subs/raw` with it so a release
-   * that ships no subtitle track is never grabbed (there is nothing to translate).
-   */
-  reject?: boolean;
 }
+
+/** Where a criterion reads its value from (T14.1): the feed title or the torrent's page. */
+export type AttributeSource = 'title' | 'description';
+
+export const ATTRIBUTE_SOURCES: readonly AttributeSource[] = ['title', 'description'];
 
 export interface AttributeSet {
   /** Stable set id, used in `ParsedRelease.attributes` and in the reason strings (`audio:jpn`). */
@@ -50,8 +55,131 @@ export interface AttributeSet {
   label: string;
   /** Prefix of every weight key of this set; defaults to `id`. */
   keyPrefix?: string;
-  /** Ordered values; first match wins; a value with no patterns is the fallback. */
+  /**
+   * Where the criterion reads from; absent means `title` (T14.1).
+   *
+   * A **title** criterion is free: every search reads it out of the feed item the indexer already
+   * returned. A **description** criterion needs the torrent's own page, so it is only consulted
+   * when the cheap title pass left the subtitle class undecided — one extra request per undecided
+   * release, never one per row.
+   */
+  source?: AttributeSource;
+  /** Ordered values; first match wins; a value with no patterns/tokens is the fallback. */
   values: AttributeRule[];
+}
+
+/**
+ * The closed vocabulary a description criterion matches (T14.1).
+ *
+ * Descriptions are written by humans in PT-BR, English and Chinese, so the tokens are the handful
+ * of facts a release page actually states — which languages are in the subtitle tracks, whether the
+ * track is burned in, and whether there is any track at all. Every token is a built-in regex; the
+ * screen only offers its label, so no user regex ever runs against release notes.
+ */
+export const DESCRIPTION_TOKEN_DEFINITIONS = [
+  {
+    id: 'ptbr',
+    label: 'PT-BR',
+    source:
+      'pt[\\s_-]?br|portugu[eê]s|portuguese|brazilian|dublado|legendas?\\s*(?:em|:)?\\s*pt\\b',
+  },
+  {
+    id: 'eng',
+    label: 'Inglês',
+    source: 'english|ingl[eê]s|\\beng\\b|legendas?\\s*(?:em|:)?\\s*english',
+  },
+  {
+    id: 'multi',
+    label: 'Multi',
+    source: 'multi[\\s-]?subs?|multi[\\s-]?subtitle[sd]?|multisubs?|multi[\\s-]?legendas?',
+  },
+  {
+    id: 'raw',
+    label: 'Raw (sem legenda)',
+    source: '\\braw\\b|sem legendas?|no subs?(?:titles?)?|unsubbed',
+  },
+  {
+    id: 'hardsub',
+    label: 'Hardsub (embutida)',
+    source:
+      'hardsub|hard[\\s-]?sub(?:bed)?|legendas?\\s+(?:fixa|embutida|queimada)|内嵌|內嵌|硬字幕',
+  },
+  {
+    id: 'softsub',
+    label: 'Softsub (solta)',
+    source:
+      'softsub|soft[\\s-]?sub(?:bed)?|legendas?\\s+(?:solta|externa|avulsa|separada)|外挂|外掛|软字幕',
+  },
+] as const;
+
+/** One built-in description token, as the screen lists it. */
+export type DescriptionTokenDefinition = (typeof DESCRIPTION_TOKEN_DEFINITIONS)[number];
+/** Id of a built-in description token (`ptbr`, `hardsub`, …). */
+export type DescriptionToken = DescriptionTokenDefinition['id'];
+
+/** Every token id, in catalog order. */
+export const DESCRIPTION_TOKENS: readonly DescriptionToken[] = DESCRIPTION_TOKEN_DEFINITIONS.map(
+  (definition) => definition.id,
+);
+
+const descriptionTokenCache = new Map<string, RegExp>();
+
+function compiledDescriptionToken(token: string): RegExp | null {
+  const cached = descriptionTokenCache.get(token);
+  if (cached !== undefined) return cached;
+  const definition = DESCRIPTION_TOKEN_DEFINITIONS.find((candidate) => candidate.id === token);
+  if (definition === undefined) return null;
+  const compiled = new RegExp(definition.source, 'i');
+  descriptionTokenCache.set(token, compiled);
+  return compiled;
+}
+
+/** `true` when the id is one of the built-in description tokens. */
+export function isDescriptionToken(value: unknown): value is DescriptionToken {
+  return typeof value === 'string' && DESCRIPTION_TOKENS.includes(value as DescriptionToken);
+}
+
+/** `true` when the normalised description text states this token. */
+export function descriptionTokenMatches(token: DescriptionToken, text: string): boolean {
+  const compiled = compiledDescriptionToken(token);
+  return compiled !== null && compiled.test(text);
+}
+
+/** The set's source, with the historical `title` default made explicit. */
+export function attributeSource(set: AttributeSet): AttributeSource {
+  return set.source ?? 'title';
+}
+
+/** `true` when the value is the set's fallback: no patterns and no tokens. */
+export function isFallbackRule(rule: AttributeRule): boolean {
+  return rule.patterns.length === 0 && (rule.tokens === undefined || rule.tokens.length === 0);
+}
+
+/** `true` when the rule (title patterns, or description tokens) matches `text`. */
+export function matchesAttributeRule(rule: AttributeRule, text: string): boolean {
+  if (rule.tokens !== undefined && rule.tokens.length > 0) {
+    for (const token of rule.tokens) {
+      if (descriptionTokenMatches(token, text)) return true;
+    }
+  }
+  if (rule.patterns.length === 0) return rule.tokens === undefined || rule.tokens.length === 0;
+  for (const pattern of rule.patterns) {
+    if (compiledPattern(pattern)(text)) return true;
+  }
+  return false;
+}
+
+/**
+ * The value a criterion carries for `text` — the title of a `title` criterion, the normalised
+ * description of a `description` one. First match wins; the fallback fills the answer only when
+ * nothing matched, which is what makes a description criterion say "not stated" instead of lying.
+ */
+export function matchAttributeSet(set: AttributeSet, text: string): AttributeRule | null {
+  for (const rule of set.values) {
+    if (isFallbackRule(rule)) continue;
+    if (matchesAttributeRule(rule, text)) return rule;
+  }
+  return fallbackValue(set);
 }
 
 /**
@@ -207,14 +335,6 @@ function compiledPattern(term: string): (title: string) => boolean {
 }
 
 /** `true` when any of the rule's patterns matches the raw title (an empty list is the fallback). */
-export function matchesAttributeRule(rule: AttributeRule, title: string): boolean {
-  if (rule.patterns.length === 0) return true;
-  for (const pattern of rule.patterns) {
-    if (compiledPattern(pattern)(title)) return true;
-  }
-  return false;
-}
-
 /** First rule matching the title, or `null` when nothing does. */
 export function firstMatchingRule(
   rules: readonly AttributeRule[],
@@ -232,10 +352,10 @@ function capitalize(value: string): string {
   return value.slice(0, 1).toUpperCase() + value.slice(1).toLowerCase();
 }
 
-/** The set's fallback: its last value when that value has no patterns, else `null`. */
+/** The set's fallback: its last value when that value has no patterns and no tokens, else `null`. */
 export function fallbackValue(set: AttributeSet): AttributeRule | null {
   const last = set.values[set.values.length - 1];
-  if (last === undefined || last.patterns.length > 0) return null;
+  if (last === undefined || !isFallbackRule(last)) return null;
   return last;
 }
 
@@ -342,9 +462,12 @@ const DEFAULT_SUBS_VALUES: AttributeRule[] = [
     id: 'raw',
     label: 'Raw',
     patterns: ['/\\[raw\\]|\\braw\\b/i'],
-    weight: 0,
-    // No subtitle track at all: nothing to translate, so the release is rejected (T13.3).
-    reject: true,
+    weight: -100,
+    // No subtitle track at all: nothing to translate, so the shipped profile prices it out of reach
+    // of the four criteria's best case (+78) and of the fixed signals the defaults switch on
+    // (trusted +5, category +3, episode +8, season +3): -100 + 97 stays under zero, so the release is
+    // `unsure` and never downloaded. A profile that also turns on a preferred group/term or a size
+    // ceiling can reach +40 with `raw` and accept it (T13.8 records the bound).
   },
   {
     id: 'eng',

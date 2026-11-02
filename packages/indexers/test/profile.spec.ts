@@ -286,7 +286,8 @@ describe('validateScoreProfile — value sets as named sets (T12.1)', () => {
     expect(profile.categories).toEqual(['1_4']);
   });
 
-  it('keeps the `reject` flag of a value and reports a non-boolean one', () => {
+  it('drops the retired `reject` flag an old body still carries (T13.8)', () => {
+    // A profile stored before T13.8: `raw` at 0 with the flag, which used to be the whole gate.
     const profile = validateScoreProfile({
       values: {
         sets: DEFAULT_VALUE_SETS.sets.map((set) =>
@@ -294,40 +295,37 @@ describe('validateScoreProfile — value sets as named sets (T12.1)', () => {
             ? {
                 ...set,
                 values: set.values.map((rule) =>
-                  rule.id === 'raw' ? { ...rule, reject: true } : rule,
+                  rule.id === 'raw' ? { ...rule, weight: 0, reject: true } : rule,
                 ),
               }
             : set,
         ),
       },
+      weights: { ...DEFAULT_SCORING_WEIGHTS, subsRaw: 0 },
     });
 
     const raw = profile.values.sets
       .find((set) => set.id === 'subs')
       ?.values.find((rule) => rule.id === 'raw');
-    expect(raw?.reject).toBe(true);
-    // Every value that does not carry the flag round-trips without the key at all.
-    const unknown = profile.values.sets
-      .find((set) => set.id === 'subs')
-      ?.values.find((rule) => rule.id === 'unknown');
-    expect(unknown).not.toHaveProperty('reject');
-
-    expect(
-      errorsOf({
-        values: {
-          sets: DEFAULT_VALUE_SETS.sets.map((set) =>
-            set.id === 'subs'
-              ? {
-                  ...set,
-                  values: set.values.map((rule) =>
-                    rule.id === 'raw' ? { ...rule, reject: 'yes' } : rule,
-                  ),
-                }
-              : set,
-          ),
-        },
-      }),
-    ).toEqual(['values:sets:subs:raw:expected_boolean']);
+    // The flag is gone and the value it named is now priced out of reach: behaviour is preserved.
+    expect(raw).not.toHaveProperty('reject');
+    expect(profile.weights['subsRaw']).toBe(-100);
+    // A junk value in the retired field is not even an error: nothing reads it.
+    const tolerant = validateScoreProfile({
+      values: {
+        sets: [
+          {
+            id: 'subs',
+            label: 'Legendas',
+            values: [
+              { id: 'raw', patterns: ['raw'], weight: -100, reject: 'yes' },
+              { id: 'unknown', patterns: [], weight: 0 },
+            ],
+          },
+        ],
+      },
+    });
+    expect(tolerant.values.sets[0]?.values[0]).not.toHaveProperty('reject');
   });
 
   it('reports a non-array sets list', () => {

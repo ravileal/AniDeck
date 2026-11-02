@@ -34,9 +34,12 @@
 import {
   DEFAULT_VALUE_SETS,
   attributeSetById,
+  attributeSource,
   firstMatchingRule,
+  matchAttributeSet,
   type ScoringValueSets,
 } from './values.js';
+import type { ReleaseDescription } from './description.js';
 
 /** @deprecated Attribute ids are data now; kept as a string alias for existing imports. */
 export type VideoResolution = string;
@@ -81,6 +84,11 @@ export interface ParsedRelease {
   readonly version: number;
   /** @deprecated T12.1 alias of `attributes['subs']`, with `unknown` when the set is absent. */
   readonly subs: SubtitleVerdict;
+  /**
+   * `true` when the parse was handed the release page (T14.1), so a `description` criterion could
+   * be read at all. Absent on rows stored before T14.1 and on every title-only parse.
+   */
+  readonly described?: boolean;
   /** Deterministic 0..1 heuristic: more parsed fields, higher confidence. */
   readonly confidence: number;
 }
@@ -123,16 +131,62 @@ export function detectGroup(title: string): string | null {
 }
 
 /**
- * One entry per set: the id of the first rule matching the title. A patternless last value is the
- * set's fallback (the documented rule in `values.ts`), so it fills the entry when nothing matched;
- * a set without such a value yields `null`.
+ * The text a description criterion is matched against: the page's description plus the names of the
+ * files it lists, because `[Group] Show - 01.ptbr.ass` states the language as plainly as the prose.
  */
-function detectAttributes(values: ScoringValueSets, title: string): Record<string, string | null> {
+export function descriptionSearchText(description: ReleaseDescription | null): string | null {
+  if (description === null) return null;
+  const parts = [description.text, ...description.files];
+  return parts.join('\n').trim();
+}
+
+/**
+ * One entry per set: the id of the value the criterion carries.
+ *
+ * A `title` criterion reads the raw feed title; a `description` criterion reads the page text and
+ * stays `null` when no page was read — an unread description must never look like a description that
+ * said "nothing", or the fallback would silently price every release. A patternless (and tokenless)
+ * last value is the set's fallback, so it fills the entry when nothing matched.
+ */
+function detectAttributes(
+  values: ScoringValueSets,
+  title: string,
+  descriptionText: string | null,
+): Record<string, string | null> {
   const attributes: Record<string, string | null> = {};
   for (const set of values.sets) {
+    if (attributeSource(set) === 'description') {
+      attributes[set.id] =
+        descriptionText === null ? null : (matchAttributeSet(set, descriptionText)?.id ?? null);
+      continue;
+    }
     attributes[set.id] = firstMatchingRule(set.values, title)?.id ?? null;
   }
   return attributes;
+}
+
+/** `true` when the profile has at least one criterion that needs the release page (T14.1). */
+export function hasDescriptionCriteria(values: ScoringValueSets): boolean {
+  return values.sets.some((set) => attributeSource(set) === 'description');
+}
+
+/**
+ * `true` when this release is worth one extra request: the cheap title pass left the subtitle class
+ * at its fallback ("the title never says"), and the profile has a description criterion to settle it.
+ *
+ * A title that already says `ptbr`/`multi`/`raw` is not re-read: the description could only confirm
+ * what the feed already stated, at one request per row.
+ */
+export function needsDescription(
+  parsed: ParsedRelease,
+  values: ScoringValueSets = DEFAULT_VALUE_SETS,
+): boolean {
+  if (!hasDescriptionCriteria(values)) return false;
+  const set = attributeSetById(values, 'subs');
+  if (set === undefined) return false;
+  const fallback = set.values[set.values.length - 1];
+  if (fallback === undefined || fallback.patterns.length > 0) return false;
+  return (parsed.attributes?.['subs'] ?? parsed.subs) === fallback.id;
 }
 
 function detectAudio(title: string, saysPtbr: boolean): AudioTrack[] {
@@ -329,16 +383,23 @@ const categorySubs = (
   return raw?.id ?? null;
 };
 
-/** Parse one release title. Pure, deterministic, no clock/random reads. */
+/**
+ * Parse one release title — and, when the caller read the release page, its description too.
+ *
+ * Pure and deterministic: the description is an argument, never a fetch. Without it a description
+ * criterion stays `null` (unread), so a title-only parse scores exactly as it did before T14.1.
+ */
 export function parseRelease(
   title: string,
   values: ScoringValueSets = DEFAULT_VALUE_SETS,
   category: string | null = null,
+  description: ReleaseDescription | null = null,
 ): ParsedRelease {
   const text = title.replace(/_/g, ' ').replace(/×/g, 'x');
   const { episodes, version: attachedVersion } = detectEpisodes(title);
   const season = detectSeason(text);
-  const attributes = detectAttributes(values, text);
+  const descriptionText = descriptionSearchText(description);
+  const attributes = detectAttributes(values, text, descriptionText);
   const detectedSubs = attributes['subs'] ?? detectSubs(text, values);
   // A raw feed says "no subtitles" where the title says nothing: let the gate see it (T13.5).
   const fromCategory = categorySubs(category, values);
@@ -363,6 +424,7 @@ export function parseRelease(
     isBatch: batchMarker || multiEpisode,
     version: attachedVersion ?? detectVersion(text),
     subs,
+    described: descriptionText !== null,
   };
 
   return { ...base, confidence: computeConfidence(base) };

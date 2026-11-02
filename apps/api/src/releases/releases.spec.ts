@@ -3,12 +3,13 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   DEFAULT_SCORE_PROFILE,
+  DEFAULT_VALUE_SETS,
   IndexerUnavailableError,
   mergeScoreProfile,
   parseRelease,
   scoreRelease,
 } from '@ravileal/anime-tracker-indexers';
-import type { IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
+import type { AttributeSet, IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createValidationPipe } from '../common/validation.js';
@@ -43,6 +44,7 @@ import type {
   ReleaseSearchOutcome,
   ReleaseSearchPort,
 } from './releases.providers.js';
+import { ReleaseDescriptionsService } from './release-descriptions.service.js';
 import { ReleasesService, scoreWithContext, scoringProfile } from './releases.service.js';
 
 /**
@@ -395,6 +397,7 @@ interface Harness {
   search: FakeSearchPort;
   releases: InMemoryReleaseRepository;
   settings: FakeSettingsRepository;
+  descriptions: FakeDescriptionsService;
 }
 
 interface BootOptions {
@@ -403,6 +406,38 @@ interface BootOptions {
   releases?: readonly Release[];
   episodes?: readonly Episode[];
   global?: ReturnType<typeof mergeScoreProfile>;
+  /** URL → page text the fake reader answers with (T14.1); an absent URL is a failed read. */
+  pages?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The enrichment service, with the network replaced by a URL → text table. It records the URLs it
+ * was asked for, which is how the specs prove that only the undecided releases cost a request.
+ */
+class FakeDescriptionsService {
+  readonly asked: string[] = [];
+
+  constructor(private readonly pages: Readonly<Record<string, string>> = {}) {}
+
+  async describe(candidates: readonly { url: string; indexer: string }[]) {
+    const descriptions = new Map<string, { url: string; text: string; files: string[] }>();
+    for (const candidate of candidates) {
+      this.asked.push(candidate.url);
+      const text = this.pages[candidate.url];
+      if (text === undefined) continue;
+      descriptions.set(candidate.url, { url: candidate.url, text, files: [] });
+    }
+    return {
+      descriptions,
+      stats: {
+        fetched: descriptions.size,
+        cached: 0,
+        failed: candidates.length - descriptions.size,
+        skipped: 0,
+        elapsedMs: 0,
+      },
+    };
+  }
 }
 
 const openApps: NestExpressApplication[] = [];
@@ -422,6 +457,7 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
   const database = {
     readStoredScoreProfile: async (id: number) => (await series.findById(id))?.scoreProfile ?? null,
   } as unknown as DatabaseContext;
+  const descriptions = new FakeDescriptionsService(options.pages);
 
   const moduleRef = await Test.createTestingModule({
     controllers: [ReleasesController],
@@ -433,6 +469,7 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
       { provide: EPISODE_REPOSITORY, useValue: episodes },
       { provide: SETTINGS_REPOSITORY, useValue: settings },
       { provide: DATABASE_CONTEXT, useValue: database },
+      { provide: ReleaseDescriptionsService, useValue: descriptions },
     ],
   }).compile();
 
@@ -441,7 +478,7 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
   await app.init();
   openApps.push(app);
 
-  return { app, search, releases, settings };
+  return { app, search, releases, settings, descriptions };
 };
 
 const getReleases = (app: NestExpressApplication, query = '', seriesId: number = SERIES_ID) =>
@@ -771,6 +808,54 @@ describe('GET /api/v1/series/:id/releases — stored scoring profile (T9.11)', (
       reasons: expected.reasons,
     });
     expect(releases.rows[0]?.score).toBe(expected.score);
+  });
+
+  it('reads the page only for the undocumented rows and persists what it said (T14.1)', async () => {
+    // One criterion that needs the release page: the level-2 pass of the two-level rules.
+    const subsDesc: AttributeSet = {
+      id: 'subsDesc',
+      label: 'Legendas (descrição)',
+      keyPrefix: 'subsdesc',
+      source: 'description',
+      values: [
+        { id: 'ptbr', label: 'PT-BR', patterns: [], tokens: ['ptbr'], weight: 12 },
+        { id: 'raw', label: 'Raw', patterns: [], tokens: ['raw'], weight: -100 },
+        { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+      ],
+    };
+    const stored = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      values: { sets: [...DEFAULT_VALUE_SETS.sets, subsDesc] },
+    });
+    const undecided = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][H.264]',
+      guid: 'nyaa:page-undecided',
+      infoHash: '8888888888888888888888888888888888888888',
+      seeders: 30,
+    });
+    const decided = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      guid: 'nyaa:page-decided',
+      infoHash: '9999999999999999999999999999999999999999',
+      seeders: 30,
+    });
+
+    const { app, releases, descriptions } = await boot({
+      series: [seriesRow({ scoreProfile: stored })],
+      search: { nyaa: [undecided, decided] },
+      pages: { 'nyaa:page-undecided': 'Legendas: PT-BR, Softsub' },
+    });
+
+    await getReleases(app, '?episode=1').expect(200);
+
+    // The title that already said PT-BR is not re-read: one request, for the undecided row only.
+    expect(descriptions.asked).toEqual(['nyaa:page-undecided']);
+
+    const described = releases.rows.find((row) => row.guid === 'nyaa:page-undecided')!;
+    expect(described.reasons).toContain('subsDesc:ptbr');
+    expect((described.parsed as { described?: boolean }).described).toBe(true);
+
+    const untouched = releases.rows.find((row) => row.guid === 'nyaa:page-decided')!;
+    expect(untouched.reasons.some((reason) => reason.startsWith('subsDesc:'))).toBe(false);
   });
 
   it('builds the pre-T9.11 aliases-only profile when nothing is stored', () => {

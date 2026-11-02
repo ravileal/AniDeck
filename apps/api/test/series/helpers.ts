@@ -20,6 +20,7 @@ import { DATABASE_CONTEXT } from '../../src/db/nest.providers.js';
 import type { DatabaseContext } from '../../src/db/index.js';
 import { parseMediaResponse, parseSearchResponse } from '../../src/metadata/index.js';
 import type { AnimeMetadata } from '../../src/metadata/index.js';
+import { RELEASE_DESCRIPTION_FETCHER } from '../../src/releases/release-descriptions.service.js';
 import { ANILIST_CLIENT } from '../../src/series/series.providers.js';
 import type { AniListPort } from '../../src/series/series.providers.js';
 import { fixtureJson } from '../metadata/helpers.js';
@@ -112,6 +113,11 @@ export interface SeriesTestOptions {
   anilist?: AniListStub;
   publisher?: RecordingPublisher;
   libraryPath?: string;
+  /**
+   * URL → page text for the release-page reader (T14.1). Absent means *any* page read is a test
+   * error, so a stray fetch fails loudly instead of reaching the network.
+   */
+  descriptions?: Readonly<Record<string, string>>;
 }
 
 export const createSeriesTestApp = async (
@@ -132,6 +138,12 @@ export const createSeriesTestApp = async (
 
   const anilist = options.anilist ?? new AniListStub();
   const publisher = options.publisher ?? new RecordingPublisher();
+  const pages = options.descriptions ?? {};
+  const reader = async (url: string) => {
+    const text = pages[url];
+    if (text === undefined) throw new Error(`test tried to read ${url}`);
+    return { url, text, files: [] };
+  };
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)
@@ -140,6 +152,8 @@ export const createSeriesTestApp = async (
     .useValue(anilist)
     .overrideProvider(EVENT_PUBLISHER)
     .useValue(publisher)
+    .overrideProvider(RELEASE_DESCRIPTION_FETCHER)
+    .useValue(reader)
     .compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>();

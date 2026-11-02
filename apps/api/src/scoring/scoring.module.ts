@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
+import { ReleaseDescriptionsModule } from '../releases/release-descriptions.module.js';
 import { ScoringController } from './scoring.controller.js';
 import { ScoringService } from './scoring.service.js';
 
@@ -11,7 +12,7 @@ import { ScoringService } from './scoring.service.js';
  * variant here — the series routes stay in `SeriesModule`.
  */
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, ReleaseDescriptionsModule],
   controllers: [ScoringController],
   providers: [ScoringService],
   exports: [ScoringService],

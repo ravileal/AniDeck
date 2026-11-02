@@ -27,15 +27,31 @@ export interface AttributeRule {
   label?: string;
   /** Title patterns (substring, glob or `/regex/`); empty means "the fallback value". */
   patterns: string[];
+  /**
+   * Built-in tokens a **description** criterion looks for (T14.1). Never free text: the screen only
+   * offers {@link DESCRIPTION_TOKENS}, because nobody should be writing regex against release notes.
+   */
+  tokens?: string[];
   /** Points this value adds (or removes). */
   weight: number;
-  /**
-   * When `true`, a release whose title picks this value is rejected whatever its score: the shipped
-   * profile flags `subs/raw` with it, because a release with no subtitle track has nothing to
-   * translate (T13.3).
-   */
-  reject?: boolean;
 }
+
+/** Where a criterion reads its value from (T14.1): the feed title or the torrent's own page. */
+export type AttributeSource = 'title' | 'description';
+
+/**
+ * The closed vocabulary of a description criterion, as the screen offers it. The api owns the
+ * regexes; this list only names them, so an unknown token is a validation error and never a rule
+ * the page invented.
+ */
+export const DESCRIPTION_TOKENS: readonly { id: string; label: string }[] = [
+  { id: 'ptbr', label: 'PT-BR' },
+  { id: 'eng', label: 'Inglês' },
+  { id: 'multi', label: 'Multi' },
+  { id: 'raw', label: 'Raw (sem legenda)' },
+  { id: 'hardsub', label: 'Hardsub (embutida)' },
+  { id: 'softsub', label: 'Softsub (solta)' },
+];
 
 /** One seeder band: the counts it contains and the points a release inside it earns. */
 export interface SeederTierRule {
@@ -53,7 +69,12 @@ export interface AttributeSet {
   label: string;
   /** Prefix of every weight key of this set; defaults to `id`. */
   keyPrefix?: string;
-  /** Ordered values; the first match wins and a value with no patterns is the fallback. */
+  /** Where the criterion reads from; absent means `title` (T14.1). */
+  source?: AttributeSource;
+  /**
+   * Ordered values; the first match wins and a value with no patterns (and no tokens) is the
+   * fallback. A `description` criterion's matcher is its `tokens`, a `title` one's is `patterns`.
+   */
   values: AttributeRule[];
 }
 
@@ -159,6 +180,16 @@ export interface ScoringPreviewDTO {
   changedScore: number;
   changedVerdict: number;
   rows: ScoringPreviewRow[];
+  /** Rows the candidate scored with the release page in hand (T14.1); absent on older answers. */
+  describedRows?: number;
+  /** Pages the preview read from the network. */
+  descriptionFetches?: number;
+  /** Pages answered by the cache instead of the network. */
+  descriptionCacheHits?: number;
+  /** Pages that could not be read; those rows scored on the title alone. */
+  descriptionFailures?: number;
+  /** Wall time of the page batch. */
+  descriptionElapsedMs?: number;
 }
 
 /** A failed scoring call; `errors` keeps every validation string the API sent. */
@@ -446,12 +477,15 @@ export const cleanList = (values: readonly string[]): string[] =>
 const cleanRules = (rules: readonly AttributeRule[]): AttributeRule[] =>
   rules.map((rule) => {
     const label = rule.label?.trim();
+    const tokens = [...new Set(rule.tokens ?? [])].filter((token) => token.trim() !== '');
     return {
       id: rule.id.trim(),
       ...(label !== undefined && label !== '' ? { label } : {}),
       patterns: cleanList(rule.patterns),
+      // An empty list is the fallback value, not "no tokens": sending `[]` would make the api read
+      // the value as matcherless, which is exactly the fallback the last row already is.
+      ...(tokens.length === 0 ? {} : { tokens }),
       weight: rule.weight,
-      ...(rule.reject === true ? { reject: true } : {}),
     };
   });
 
@@ -460,6 +494,7 @@ const cleanValueSets = (values: ScoringValueSets): ScoringValueSets => ({
     id: set.id.trim(),
     label: set.label.trim(),
     ...(set.keyPrefix === undefined ? {} : { keyPrefix: set.keyPrefix.trim() }),
+    ...(set.source === undefined || set.source === 'title' ? {} : { source: set.source }),
     values: cleanRules(set.values),
   })),
   seederTiers: values.seederTiers.map((tier) => ({
@@ -588,6 +623,9 @@ const criteriaErrorLabel = (
   if (second === 'duplicate_prefix') {
     return `O prefixo \`${more[0] ?? ''}\` já está em uso por outro critério.`;
   }
+  if (second === 'invalid_source') {
+    return `A fonte \`${more[0] ?? ''}\` do critério ${label} é inválida: use título ou descrição.`;
+  }
   if (second === 'empty') return `O critério ${label} precisa de pelo menos um valor.`;
   if (second === 'expected_array') return `Os valores de ${label} precisam ser uma lista.`;
   if (second === 'invalid_value') return `Há um valor inválido em ${label}.`;
@@ -608,6 +646,24 @@ const criteriaErrorLabel = (
   }
   if (more[0] === 'out_of_range') {
     return `O peso de ${second} em ${label} precisa ficar entre -100 e 100.`;
+  }
+  if (more[0] === 'invalid_tokens') {
+    return `As marcas de ${second} em ${label} precisam ser uma lista.`;
+  }
+  if (more[0] === 'unknown_token') {
+    return `A marca \`${more[1] ?? ''}\` de ${second} em ${label} não existe.`;
+  }
+  if (more[0] === 'duplicate_token') {
+    return `A marca \`${more[1] ?? ''}\` está repetida em ${second} (${label}).`;
+  }
+  if (more[0] === 'unexpected_patterns') {
+    return `Um critério de descrição não usa padrões: em ${second} (${label}) escolha marcas.`;
+  }
+  if (more[0] === 'unexpected_tokens') {
+    return `Um critério de título não usa marcas: em ${second} (${label}) escreva um padrão.`;
+  }
+  if (more[0] === 'expected_tokens') {
+    return `Só o último valor de ${label} pode ficar sem marca; ${second} precisa de pelo menos uma.`;
   }
   return null;
 };

@@ -13,8 +13,9 @@
  * Defaults carry the settled collection policy (T13.3), in this order: **subtitles first**
  * (`ptbr` 30 above `multi` 26 above `eng` 6, `unknown` 0 — a multi-sub track is translatable to
  * PT-BR, so it sits on the top tier), **seeders second** (22 / 12 / 4, more than any other single
- * signal), and `subs/raw` flagged `reject` because a release with no subtitle track cannot be
- * translated at all. Nothing is required by title and no group is favoured; only obvious junk (cam
+ * signal), and `subs/raw` at **-100** because a release with no subtitle track cannot be translated
+ * at all: it is priced out of every bonus instead of carrying its own flag (T13.8). Nothing is
+ * required by title and no group is favoured; only obvious junk (cam
  * rips, screeners, watermarked encodes) is rejected by term. `preferPtbr` stays on because PT-BR
  * releases land in Nyaa's non-English category (F2).
  *
@@ -35,11 +36,14 @@ import {
   attributeWeightKey,
   compileValuePattern,
   createScoringValueSets,
+  isDescriptionToken,
   isLegacyValueSetName,
   scoringWeightKeys,
   seederWeightKey,
   type AttributeRule,
   type AttributeSet,
+  type AttributeSource,
+  type DescriptionToken,
   type LegacyValueSetName,
   type ScoringValueSets,
   type SeederTierRule,
@@ -329,6 +333,7 @@ function validateAttributeValues(
   setId: string,
   input: unknown,
   errors: string[],
+  source: AttributeSource = 'title',
 ): AttributeRule[] | undefined {
   if (input === undefined) return undefined;
   const path = `values:sets:${setId}`;
@@ -383,8 +388,48 @@ function validateAttributeValues(
       }
     }
 
+    // `tokens` is the description criterion's vocabulary (T14.1): a closed list of built-in names,
+    // never a user regex, because a release page is free prose in three languages.
+    const tokens: DescriptionToken[] = [];
+    const rawTokens = record['tokens'];
+    if (rawTokens !== undefined) {
+      if (!Array.isArray(rawTokens)) {
+        errors.push(`${path}:${rawId}:invalid_tokens`);
+      } else {
+        for (const token of rawTokens) {
+          if (!isDescriptionToken(token)) {
+            errors.push(`${path}:${rawId}:unknown_token:${String(token)}`);
+            continue;
+          }
+          if (tokens.includes(token)) {
+            errors.push(`${path}:${rawId}:duplicate_token:${token}`);
+            continue;
+          }
+          tokens.push(token);
+        }
+      }
+    }
+
+    if (source === 'description' && patterns.length > 0) {
+      // The screen must not mix the two dialects: a description criterion reads tokens only.
+      errors.push(`${path}:${rawId}:unexpected_patterns`);
+      patterns.length = 0;
+    }
+    if (source === 'title' && tokens.length > 0) {
+      errors.push(`${path}:${rawId}:unexpected_tokens`);
+      tokens.length = 0;
+    }
+    if (source === 'description' && patterns.length === 0 && tokens.length === 0) {
+      // Only the last value may state nothing: it is the "description did not say it" fallback.
+      if (position !== input.length - 1) errors.push(`${path}:${rawId}:expected_tokens`);
+    }
+
     // At most one patternless value, and only as the last entry: it is the set's fallback.
-    if (patterns.length === 0 && (fallbackReported || position !== input.length - 1)) {
+    if (
+      patterns.length === 0 &&
+      tokens.length === 0 &&
+      (fallbackReported || position !== input.length - 1)
+    ) {
       if (!fallbackReported) errors.push(`${path}:fallback_must_be_last`);
       fallbackReported = true;
     }
@@ -403,23 +448,14 @@ function validateAttributeValues(
     const label =
       typeof rawLabel === 'string' && rawLabel.trim() !== '' ? rawLabel.trim() : undefined;
 
-    // `reject` is the value-level gate: absent (or false) means "scores, never blocks".
-    let reject: boolean | undefined;
-    const rawReject = record['reject'];
-    if (rawReject !== undefined) {
-      if (typeof rawReject !== 'boolean') {
-        errors.push(`${path}:${rawId}:expected_boolean`);
-      } else if (rawReject) {
-        reject = true;
-      }
-    }
-
+    // A value scores; it never blocks. An old client that still sends `reject` stores nothing for
+    // it, so a profile written before T13.8 keeps its numbers and loses only the flag.
     rules.push({
       id: rawId,
       ...(label === undefined ? {} : { label }),
       patterns,
+      ...(tokens.length === 0 ? {} : { tokens }),
       weight,
-      ...(reject === undefined ? {} : { reject }),
     });
   }
 
@@ -489,17 +525,31 @@ function validateAttributeSets(input: unknown, errors: string[]): AttributeSet[]
     }
     seenPrefixes.add(effectivePrefix);
 
+    // `source` decides the dialect the values are validated in (T14.1): `title` patterns or
+    // `description` tokens. Absent keeps every stored profile on `title`.
+    let source: AttributeSource = 'title';
+    const rawSource = record['source'];
+    if (rawSource !== undefined) {
+      if (rawSource !== 'title' && rawSource !== 'description') {
+        errors.push(`${path}:invalid_source:${String(rawSource)}`);
+      } else {
+        source = rawSource;
+      }
+    }
+
     if (record['values'] === undefined) {
       errors.push(`${path}:empty`);
       continue;
     }
-    const values = validateAttributeValues(rawId, record['values'], errors);
+    const values = validateAttributeValues(rawId, record['values'], errors, source);
     if (values === undefined) continue;
-    sets.push(
-      keyPrefix === undefined
-        ? { id: rawId, label, values }
-        : { id: rawId, label, keyPrefix, values },
-    );
+    sets.push({
+      id: rawId,
+      label,
+      ...(keyPrefix === undefined ? {} : { keyPrefix }),
+      ...(source === 'title' ? {} : { source }),
+      values,
+    });
   }
   return sets;
 }
@@ -588,6 +638,47 @@ function validateCategories(input: unknown, errors: string[]): string[] | undefi
   }
   if (input.length > MAX_CATEGORIES) errors.push('categories:too_many');
   return cleanList(categories);
+}
+
+/**
+ * Retire the `reject` flag a stored profile still carries (T13.8).
+ *
+ * The flag used to gate a release on its own; the gate is now the total above zero, and the number
+ * that says "never take this" is {@link MIN_WEIGHT}. A profile written before the change therefore
+ * keeps its behaviour: exactly the values it flagged are re-priced to -100 and the flag itself is
+ * already dropped by the parser. Idempotent — a second pass finds no flag — and it reads the raw
+ * body because the parsed rules no longer have the field. The legacy arrays (`values.subtitles` …)
+ * cannot carry it: they predate the flag.
+ */
+function retireRejectFlags(
+  source: Record<string, unknown>,
+  values: ScoringValueSets,
+  weights: ScoringWeights,
+): ScoringWeights {
+  const rawValues = source['values'];
+  if (typeof rawValues !== 'object' || rawValues === null || Array.isArray(rawValues))
+    return weights;
+  const rawSets = (rawValues as Record<string, unknown>)['sets'];
+  if (!Array.isArray(rawSets)) return weights;
+
+  let next = weights;
+  for (const entry of rawSets) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
+    const rawSet = entry as Record<string, unknown>;
+    const setId = rawSet['id'];
+    const rawRules = rawSet['values'];
+    if (typeof setId !== 'string' || !Array.isArray(rawRules)) continue;
+    const set = values.sets.find((candidate) => candidate.id === setId);
+    if (set === undefined) continue;
+    for (const rawRule of rawRules) {
+      if (typeof rawRule !== 'object' || rawRule === null || Array.isArray(rawRule)) continue;
+      const rule = rawRule as Record<string, unknown>;
+      const id = rule['id'];
+      if (rule['reject'] !== true || typeof id !== 'string') continue;
+      next = { ...next, [attributeWeightKey(set, id)]: MIN_WEIGHT };
+    }
+  }
+  return next;
 }
 
 /**
@@ -706,5 +797,6 @@ export function validateScoreProfile(input: unknown): SeriesScoreProfile {
   }
 
   if (errors.length > 0) throw new ScoreProfileValidationError(errors);
-  return mergeScoreProfile(DEFAULT_SCORE_PROFILE, patch);
+  const profile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, patch);
+  return { ...profile, weights: retireRejectFlags(record, profile.values, profile.weights) };
 }

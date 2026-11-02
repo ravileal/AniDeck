@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SCORING_PROFILE_KEY } from '../db/repositories/settings.repository.js';
 import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto.js';
 import { createSeriesTestApp, YAGATE } from '../../test/series/helpers.js';
-import type { SeriesTestApp } from '../../test/series/helpers.js';
+import type { SeriesTestApp, SeriesTestOptions } from '../../test/series/helpers.js';
 
 /**
  * T11.2 global profile routes against the real `AppModule` and in-memory SQLite: the defaults are
@@ -25,8 +25,8 @@ afterEach(async () => {
   await Promise.all(openApps.splice(0).map((app) => app.close()));
 });
 
-const boot = async (): Promise<SeriesTestApp> => {
-  const app = await createSeriesTestApp();
+const boot = async (options: SeriesTestOptions = {}): Promise<SeriesTestApp> => {
+  const app = await createSeriesTestApp(options);
   openApps.push(app);
   return app;
 };
@@ -451,5 +451,79 @@ describe('T12.2 preview with a runtime criterion (global route)', () => {
     expect(dto.rows[0]?.id).toBe(row.id);
     expect(dto.rows[0]?.newScore).toBe(score + 6);
     expect(dto.rows[0]?.reasons).toContain('audio:jpn');
+  });
+});
+
+describe('T14.1 preview with a description criterion', () => {
+  it('reads the page of the undecided row, scores the criterion and reports the cost', async () => {
+    const pageUrl = 'https://nyaa.si/view/4242';
+    const app = await boot({ descriptions: { [pageUrl]: 'Legendas: PT-BR\nSoftsub' } });
+    const created = await request(app.app.getHttpServer())
+      .post('/api/v1/series')
+      .send({ anilistId: YAGATE.anilistId })
+      .expect(201);
+    const seriesId = created.body.id as number;
+
+    // The title says nothing about subtitles, so this row is exactly what level 2 exists for.
+    const title = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][H.264]';
+    const parsed = parseRelease(title);
+    const raw: RawRelease = {
+      indexer: 'nyaa',
+      title,
+      guid: pageUrl,
+      link: `https://nyaa.si/download/4242.torrent`,
+      torrentUrl: null,
+      infoHash: null,
+      size: 1_000_000_000,
+      seeders: 10,
+      leechers: 0,
+      category: null,
+      trusted: false,
+      publishedAt: null,
+      raw: {},
+    };
+    const score = scoreRelease(parsed, raw, DEFAULT_SCORE_PROFILE).score;
+    const [row] = await app.db.releases.upsertMany([
+      {
+        seriesId,
+        indexer: 'nyaa',
+        title,
+        guid: pageUrl,
+        infoHash: null,
+        size: raw.size,
+        seeders: 10,
+        category: null,
+        parsed: parsed as unknown as Record<string, unknown>,
+        score,
+        verdict: 'unsure',
+        rejectedReason: null,
+        reasons: ['subs:unknown'],
+        fetchedAt: '2026-10-31T03:00:00.000Z',
+      },
+    ]);
+    if (row === undefined) throw new Error('seed release was not persisted');
+
+    const subsDesc: AttributeSet = {
+      id: 'subsDesc',
+      label: 'Legendas (descrição)',
+      keyPrefix: 'subsdesc',
+      source: 'description',
+      values: [
+        { id: 'ptbr', label: 'PT-BR', patterns: [], tokens: ['ptbr'], weight: 12 },
+        { id: 'unknown', label: 'Sem sinal', patterns: [], weight: 0 },
+      ],
+    };
+
+    const response = await previewScoring(app, {
+      seriesId,
+      profile: { values: { sets: [...DEFAULT_SCORE_PROFILE.values.sets, subsDesc] } },
+    }).expect(200);
+    const dto = response.body as ScoringPreviewDto;
+
+    expect(dto.descriptionFetches).toBe(1);
+    expect(dto.descriptionFailures).toBe(0);
+    expect(dto.describedRows).toBe(1);
+    expect(dto.rows[0]?.reasons).toContain('subsDesc:ptbr');
+    expect(dto.rows[0]?.newScore).toBe(score + 12);
   });
 });

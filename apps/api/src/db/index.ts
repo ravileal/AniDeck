@@ -4,6 +4,7 @@ import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import { ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
 import { createMigrationSource } from './migrations/index.js';
+import { KnexDescriptionRepository } from './repositories/description.repository.js';
 import { KnexEpisodeRepository } from './repositories/episode.repository.js';
 import { KnexQueueRepository } from './repositories/queue.repository.js';
 import { KnexReleaseRepository } from './repositories/release.repository.js';
@@ -120,6 +121,7 @@ export const createDatabaseContext = (db: Knex): DatabaseContext => ({
   releases: new KnexReleaseRepository(db),
   queue: new KnexQueueRepository(db),
   settings: new KnexSettingsRepository(db),
+  descriptions: new KnexDescriptionRepository(db),
   readStoredScoreProfile: async (seriesId: number): Promise<SeriesScoreProfile | null> =>
     readStoredScoreProfile(db, seriesId),
   async ping(): Promise<boolean> {
@@ -151,12 +153,15 @@ export { DEFAULT_DB_PATH, ensureDatabaseDirectory, resolveDatabasePath } from '.
 export { DuplicateAnilistIdError, InvalidQueueStateError } from './errors.js';
 export { migrations, createMigrationSource } from './migrations/index.js';
 export type { MigrationModule, NamedMigration } from './migrations/index.js';
+export { KnexDescriptionRepository } from './repositories/description.repository.js';
 export { KnexEpisodeRepository } from './repositories/episode.repository.js';
 export { KnexQueueRepository } from './repositories/queue.repository.js';
 export { KnexReleaseRepository } from './repositories/release.repository.js';
 export { KnexSeriesRepository } from './repositories/series.repository.js';
 export { KnexSettingsRepository } from './repositories/settings.repository.js';
 export type {
+  CachedDescription,
+  DescriptionCacheRepository,
   EpisodeRepository,
   QueueRepository,
   ReleaseRepository,

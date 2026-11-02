@@ -1,5 +1,10 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
+import {
+  DEFAULT_SCORE_PROFILE,
+  mergeScoreProfile,
+  needsDescription,
+  parseRelease,
+} from '@ravileal/anime-tracker-indexers';
 import type { ScoringValueSets, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
@@ -17,8 +22,16 @@ import {
   writeScoringProfile,
 } from '../db/repositories/settings.repository.js';
 import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto.js';
+import {
+  canReadDescription,
+  ReleaseDescriptionsService,
+} from '../releases/release-descriptions.service.js';
+import type { DescriptionCandidate } from '../releases/release-descriptions.service.js';
 import { buildAttributes, resolveProfile, toProfilePatch } from './scoring.attributes.js';
 import { buildPreview } from './scoring.preview.js';
+
+/** Pages a single preview may read: a preview must answer fast, so it gets half a refresh budget. */
+export const PREVIEW_DESCRIPTION_FETCHES = 10;
 
 /**
  * The global row without the four pre-T12.1 alias arrays (T12.2). They are derived from
@@ -42,6 +55,8 @@ export class ScoringService {
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
+    @Inject(ReleaseDescriptionsService)
+    private readonly descriptions: ReleaseDescriptionsService,
   ) {}
 
   /**
@@ -105,6 +120,33 @@ export class ScoringService {
     ]);
 
     const candidate = mergeScoreProfile(resolveProfile(stored, global).profile, patch);
-    return buildPreview(releases, candidate);
+
+    // Level 2 (T14.1): read the pages the candidate's criteria need, capped and cache-first, then
+    // score with them. Rows without a page keep the title-only parse, exactly like the feed does.
+    const candidates: DescriptionCandidate[] = [];
+    for (const release of releases) {
+      const parsed = parseRelease(release.title, candidate.values, release.category);
+      if (!needsDescription(parsed, candidate.values)) continue;
+      const entry = {
+        url: release.guid,
+        indexer: release.indexer as DescriptionCandidate['indexer'],
+      };
+      if (canReadDescription(entry)) candidates.push(entry);
+    }
+    const described =
+      candidates.length === 0
+        ? null
+        : await this.descriptions.describe(candidates, {
+            maxFetches: PREVIEW_DESCRIPTION_FETCHES,
+          });
+
+    const preview = buildPreview(releases, candidate, {}, described?.descriptions ?? new Map());
+    return {
+      ...preview,
+      descriptionFetches: described?.stats.fetched ?? 0,
+      descriptionCacheHits: described?.stats.cached ?? 0,
+      descriptionFailures: described?.stats.failed ?? 0,
+      descriptionElapsedMs: described?.stats.elapsedMs ?? 0,
+    };
   }
 }
