@@ -452,9 +452,12 @@ const DEFAULT_SUBS_VALUES: AttributeRule[] = [
   {
     id: 'multi',
     label: 'Multi',
+    // A **subtitle** claim only (T15.1): `MULTi`, `MULTi-Audio`, `Dual-Audio` and `Multi-Audio` are
+    // scene tags for the *audio* tracks and say nothing about subtitles, so a title that carries
+    // only those falls through to `unknown` and the page pass is asked to settle it.
     patterns: [
       '/\\berai-raws\\b/i',
-      '/\\b(?:multi[- ]?subs?|multisubs?|multi)\\b(?!\\s*[- ]?\\s*[aá]udio)/i',
+      '/\\b(?:multi[- ]?subs?|multisubs?|multi[- ]?subtitle[sd]?|multi[- ]?legendas?)\\b/i',
     ],
     weight: 26,
   },

@@ -169,11 +169,198 @@ function containsTokenSequence(
   return false;
 }
 
+/**
+ * Words that may follow a series alias without naming something else (T15.1): episode/season
+ * markers, quality, codec, audio, source, subtitle tags and batch labels. `Sousou no Frieren
+ * - Marumaru no Mahou (Mini Anime) - 01` has `marumaru`, `mahou` and `mini` here and is not the
+ * series; `… S01 MULTi 1080p BluRay x265-KAF` is only filler plus a group suffix.
+ */
+const FILLER_WORDS: ReadonlySet<string> = new Set([
+  's',
+  'e',
+  'ep',
+  'eps',
+  'episode',
+  'episodes',
+  'season',
+  'part',
+  'pt',
+  'vol',
+  'volume',
+  'v',
+  'ver',
+  'version',
+  'ova',
+  'ona',
+  'sp',
+  'special',
+  'multi',
+  'multisub',
+  'multisubs',
+  'sub',
+  'subs',
+  'subtitle',
+  'subtitles',
+  'subbed',
+  'dual',
+  'audio',
+  'dub',
+  'dubs',
+  'dubbed',
+  'raw',
+  'softsub',
+  'hardsub',
+  'ptbr',
+  'pt',
+  'br',
+  'jap',
+  'jpn',
+  'jp',
+  'japanese',
+  'eng',
+  'english',
+  'spa',
+  'espa',
+  'vostfr',
+  'vosfr',
+  'vos',
+  'bd',
+  'bdrip',
+  'bdremux',
+  'bluray',
+  'blu',
+  'ray',
+  'bdmv',
+  'remux',
+  'web',
+  'webdl',
+  'webrip',
+  'dl',
+  'rip',
+  'hdtv',
+  'tv',
+  'dvd',
+  'dvdrip',
+  'iso',
+  'nf',
+  'cr',
+  'amzn',
+  'dsnp',
+  'hulu',
+  'yt',
+  'hevc',
+  'avc',
+  'av1',
+  'vp9',
+  'vvc',
+  'xvid',
+  'divx',
+  'mpeg',
+  'h',
+  'x',
+  'aac',
+  'ddp',
+  'dd',
+  'eac3',
+  'ac3',
+  'dts',
+  'flac',
+  'opus',
+  'truehd',
+  'mp3',
+  'pcm',
+  'lpcm',
+  'atmos',
+  'ch',
+  'bit',
+  'bits',
+  'hi10p',
+  '4k',
+  'uhd',
+  'hd',
+  'fhd',
+  'sd',
+  'batch',
+  'complete',
+  'collection',
+  'uncensored',
+  'repack',
+  'proper',
+]);
+
+/** Shapes that are filler without being words: `01`, `S01`, `S02E10`, `S01v2`, `1080p`, `10bit`. */
+const FILLER_SHAPES: readonly RegExp[] = [
+  /^\d{1,4}$/,
+  /^s\d{1,2}$/,
+  /^s\d{1,2}e\d{1,4}$/,
+  /^s\d{1,2}v\d{1,2}$/,
+  /^e\d{1,4}$/,
+  /^\d{1,4}v\d{1,2}$/,
+  /^\d{3,4}[pi]$/,
+  /^\d{1,2}bit$/,
+  /^\d{1,2}ch$/,
+  /^(?:1st|2nd|3rd|\dth)$/,
+  // Codecs and audio formats glued to a digit or a suffix: `x265`, `h264`, `hevc10`, `aac2`, `ddp5`.
+  /^(?:x|h)\.?26[45]$/,
+  /^hevc\d*$/,
+  /^av1$/,
+  /^(?:aac|ddp?|e?ac-?3|ac3|dts|flac|opus|truehd|mp3|l?pcm)\d*(?:ch)?$/,
+];
+
+function isFillerToken(token: string): boolean {
+  if (FILLER_WORDS.has(token)) return true;
+  return FILLER_SHAPES.some((shape) => shape.test(token));
+}
+
+/**
+ * `true` when the tokens after an alias only qualify it (T15.1).
+ *
+ * A run that spells **another alias of the same series** is allowed too: `[One Fansub] Sousou no
+ * Frieren - S01 … | Frieren: Beyond Journey's End` names the show twice, which is nothing like
+ * `… - Marumaru no Mahou (Mini Anime) - 01`, a different AniList entry. The last token is accepted
+ * as a release-group suffix when it rides on a technical tail (`… x265-KAF`, `… 264-VARYG`).
+ */
+function remainderQualifiesAlias(tokens: readonly string[], aliases: readonly string[]): boolean {
+  const aliasRuns = aliases
+    .map((alias) =>
+      normalizeTitle(alias)
+        .split(' ')
+        .filter((token) => token !== ''),
+    )
+    .filter((run) => run.length > 0);
+
+  let index = 0;
+  while (index < tokens.length) {
+    const run = aliasRuns.find(
+      (candidate) =>
+        candidate.join(' ') === tokens.slice(index, index + candidate.length).join(' '),
+    );
+    if (run !== undefined) {
+      index += run.length;
+      continue;
+    }
+
+    const token = tokens[index]!;
+    if (isFillerToken(token)) {
+      index += 1;
+      continue;
+    }
+
+    // A group suffix: an unknown word is accepted only as the very last token, right after a
+    // technical token (`x265-KAF` → `x265 kaf`). Anything else is the title of another show.
+    const isGroupSuffix =
+      index === tokens.length - 1 && index > 0 && isFillerToken(tokens[index - 1]!);
+    return isGroupSuffix;
+  }
+  return true;
+}
+
 /** Score one alias against the already-normalised release title, using the documented table. */
 function scoreAlias(
   normalizedTitle: string,
   titleTokens: readonly string[],
   alias: string,
+  aliases: readonly string[],
 ): number {
   const trimmed = alias.trim();
   if (trimmed === '') return 0;
@@ -183,8 +370,17 @@ function scoreAlias(
   const normalizedAlias = normalizeTitle(trimmed);
   if (normalizedAlias === '') return 0;
   if (normalizedTitle === normalizedAlias) return 1;
-  if (normalizedTitle.startsWith(normalizedAlias)) return 0.9;
-  if (containsTokenSequence(titleTokens, normalizedAlias.split(' '))) return 0.75;
+
+  const aliasTokens = normalizedAlias.split(' ').filter((token) => token !== '');
+  // The alias opens the title: what follows must only qualify it (T15.1). A head match that turns
+  // into another show (`… - Marumaru no Mahou (Mini Anime) - 01`) is **not** this series at all, so
+  // it never falls through to the weaker token/substring scores.
+  if (titleTokens.slice(0, aliasTokens.length).join(' ') === normalizedAlias) {
+    const remainder = titleTokens.slice(aliasTokens.length);
+    return remainderQualifiesAlias(remainder, aliases) ? 0.9 : 0;
+  }
+
+  if (containsTokenSequence(titleTokens, aliasTokens)) return 0.75;
   if (normalizedTitle.includes(normalizedAlias)) return 0.6;
   return 0;
 }
@@ -192,6 +388,10 @@ function scoreAlias(
 /**
  * Best alias for a release title: exact 1.0, prefix 0.9, tokens-in-order 0.75, pattern 0.7,
  * substring 0.6, otherwise 0 (`matchedAlias` is then `null`). Ties keep the first alias.
+ *
+ * A title that lists several names separated by `|` (`Frieren: Beyond Journey's End … |
+ * Sousou no Frieren | Frieren at the Funeral`) is scored segment by segment, capped at the prefix
+ * score: the whole title names more than the alias, so it is never an exact match (T15.1).
  *
  * @throws {InvalidTitlePatternError} when an alias is a `/body/flags` regex that does not compile.
  */
@@ -204,11 +404,28 @@ export function titleMatchScore(
 
   let matchedAlias: string | null = null;
   let score = 0;
-  for (const alias of aliases) {
-    const candidate = scoreAlias(normalizedTitle, titleTokens, alias);
+  const consider = (candidate: number, alias: string): void => {
     if (candidate > score) {
       score = candidate;
       matchedAlias = alias.trim();
+    }
+  };
+
+  for (const alias of aliases) {
+    consider(scoreAlias(normalizedTitle, titleTokens, alias, aliases), alias);
+  }
+
+  // `A | B | C`: every segment is a name of the same upload, so each one is scored on its own.
+  const segments = releaseTitle
+    .split(/\s*[|｜]\s*/)
+    .map(normalizeTitle)
+    .filter((segment) => segment !== '');
+  if (segments.length > 1) {
+    for (const segment of segments) {
+      const segmentTokens = segment.split(' ');
+      for (const alias of aliases) {
+        consider(Math.min(scoreAlias(segment, segmentTokens, alias, aliases), 0.9), alias);
+      }
     }
   }
 

@@ -17,7 +17,11 @@ import type { FetchLike, IndexerLogger } from './http.js';
 export interface TitleQuery {
   /** Title as handed to the indexer's `term`/`terms` parameter (romaji, english or a synonym). */
   readonly title: string;
-  /** Carried for the parser/scorer of T3.3; v1 adapters do not put it in the URL. */
+  /**
+   * The series' season. The Nyaa adapter appends `S<nn>` to the term when this is set, because the
+   * RSS answers only the newest 75 rows and the older PT-BR packs of a finished cour are reachable
+   * only through the season-qualified query (T15.1); TokyoTosho ignores it.
+   */
   readonly season?: number;
   /** Carried for the parser/scorer of T3.3; v1 adapters do not put it in the URL. */
   readonly episode?: number;

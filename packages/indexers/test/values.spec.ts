@@ -200,10 +200,19 @@ describe('compileValuePattern', () => {
     ['/\\[raw\\]|\\braw\\b/i', '[Raw] Show - 01', true],
     ['/\\[raw\\]|\\braw\\b/i', 'Show - 01 RAW', true],
     ['/\\b(?:cr|crunchyroll)\\b/i', '[CR] Show - 01', true],
-    ['/\\b(?:multi[- ]?subs?|multisubs?|multi)\\b(?!\\s*[- ]?\\s*[aá]udio)/i', 'Multi-Subs', true],
     [
-      '/\\b(?:multi[- ]?subs?|multisubs?|multi)\\b(?!\\s*[- ]?\\s*[aá]udio)/i',
+      '/\\b(?:multi[- ]?subs?|multisubs?|multi[- ]?subtitle[sd]?|multi[- ]?legendas?)\\b/i',
+      'Multi-Subs',
+      true,
+    ],
+    [
+      '/\\b(?:multi[- ]?subs?|multisubs?|multi[- ]?subtitle[sd]?|multi[- ]?legendas?)\\b/i',
       'Multi Audio',
+      false,
+    ],
+    [
+      '/\\b(?:multi[- ]?subs?|multisubs?|multi[- ]?subtitle[sd]?|multi[- ]?legendas?)\\b/i',
+      'MULTi',
       false,
     ],
     ['/^\\[BD\\]/i', '[BD] Show - 01', true],

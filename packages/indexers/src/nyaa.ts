@@ -39,6 +39,18 @@ export function buildNyaaSearchUrl(title: string, category: string): string {
   return `${NYAA_BASE_URL}?page=rss&c=${encodeURIComponent(category)}&f=0&term=${encodeURIComponent(title)}`;
 }
 
+/**
+ * The second query of a season-aware search: the same title plus `S<season, two digits>`.
+ *
+ * Measured 2 Nov 2026: Nyaa's RSS answers the **newest 75** rows for a term and ignores `p`/`s`, so
+ * `term=Sousou no Frieren&c=1_3` (717 results) never reaches the S01 packs published a year earlier.
+ * `term=Sousou no Frieren S01&c=1_3` answers 75 items that include them — no paging, no scraping.
+ * The season is zero-padded because `S1` matches 2 items while `S01` matches the packs (T15.1).
+ */
+export function buildNyaaSeasonSearchTerm(title: string, season: number): string {
+  return `${title} S${String(season).padStart(2, '0')}`;
+}
+
 export class NyaaIndexer implements IndexerAdapter {
   readonly id = 'nyaa' as const;
   readonly displayName = 'Nyaa';
@@ -53,24 +65,27 @@ export class NyaaIndexer implements IndexerAdapter {
     }
 
     const categories = normaliseCategories(query.categories);
+    const terms = searchTerms(title, query.season);
     const releases: RawRelease[] = [];
     const seen = new Set<string>();
 
     for (const category of categories) {
-      const url = buildNyaaSearchUrl(title, category);
-      const body = await fetchText(url, this.options);
-      const feed = this.readFeed(body, url);
+      for (const term of terms) {
+        const url = buildNyaaSearchUrl(term, category);
+        const body = await fetchText(url, this.options);
+        const feed = this.readFeed(body, url);
 
-      if (feed.entries.length === 0) {
-        this.options.logger?.debug('nyaa: feed returned 0 items', { url, category });
-        continue;
-      }
+        if (feed.entries.length === 0) {
+          this.options.logger?.debug('nyaa: feed returned 0 items', { url, category, term });
+          continue;
+        }
 
-      for (const entry of feed.entries) {
-        const release = toRawRelease(entry);
-        if (release === null || seen.has(release.guid)) continue;
-        seen.add(release.guid);
-        releases.push(release);
+        for (const entry of feed.entries) {
+          const release = toRawRelease(entry);
+          if (release === null || seen.has(release.guid)) continue;
+          seen.add(release.guid);
+          releases.push(release);
+        }
       }
     }
 
@@ -87,6 +102,17 @@ export class NyaaIndexer implements IndexerAdapter {
       );
     }
   }
+}
+
+/**
+ * The queries one search issues per category: the alias itself, then the season-qualified alias
+ * when the caller knows the season. Two requests per category at most, and the cap is one extra
+ * pass: a caller with four aliases still spends four requests per category, not eight (T15.1).
+ */
+function searchTerms(title: string, season: number | undefined): string[] {
+  if (season === undefined || !Number.isInteger(season) || season <= 0) return [title];
+  const seasonTerm = buildNyaaSeasonSearchTerm(title, season);
+  return seasonTerm === title ? [title] : [title, seasonTerm];
 }
 
 function normaliseCategories(categories: readonly string[]): string[] {

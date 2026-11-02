@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { fakeFetch, fixedFetch, readFixture } from './helpers.js';
 
-import { NYAA_DEFAULT_CATEGORIES, NyaaIndexer, buildNyaaSearchUrl } from '../src/nyaa.js';
+import {
+  NYAA_DEFAULT_CATEGORIES,
+  NyaaIndexer,
+  buildNyaaSearchUrl,
+  buildNyaaSeasonSearchTerm,
+} from '../src/nyaa.js';
 import { IndexerUnavailableError } from '../src/port.js';
 import type { RawRelease } from '../src/port.js';
 
@@ -16,6 +21,61 @@ function nyaaRoutes(): { match: string; body: string }[] {
     { match: 'c=1_3', body: FEED_1_3 },
   ];
 }
+
+/** A minimal feed in Nyaa's shape, for the cases the captured fixtures cannot carry (T15.1). */
+function rssFeed(items: { id: number; title: string; category?: string }[]): string {
+  const entries = items
+    .map(
+      (item) => `<item>
+      <title>${item.title}</title>
+      <link>https://nyaa.si/download/${item.id}.torrent</link>
+      <guid isPermaLink="true">https://nyaa.si/view/${item.id}</guid>
+      <pubDate>Sat, 01 Nov 2025 12:00:00 -0000</pubDate>
+      <nyaa:seeders>12</nyaa:seeders>
+      <nyaa:leechers>1</nyaa:leechers>
+      <nyaa:downloads>5</nyaa:downloads>
+      <nyaa:infoHash>${'a'.repeat(40)}</nyaa:infoHash>
+      <nyaa:categoryId>1_3</nyaa:categoryId>
+      <nyaa:category>${item.category ?? 'Anime - Non-English-translated'}</nyaa:category>
+      <nyaa:size>11.4 GiB</nyaa:size>
+      <nyaa:trusted>No</nyaa:trusted>
+      <nyaa:remake>0</nyaa:remake>
+    </item>`,
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:nyaa="https://nyaa.si/xmlns/nyaa">
+  <channel>
+    <title>Nyaa - Search results</title>
+    <link>https://nyaa.si/</link>
+    <description>Anime</description>
+    ${entries}
+  </channel>
+</rss>`;
+}
+
+const FRIEREN_ALIAS = 'Sousou no Frieren';
+const FRIEREN_RECENT = rssFeed([
+  { id: 252, title: '[Group] Sousou no Frieren S02 (01-28) [1080p][PT-BR]' },
+  {
+    id: 2149491,
+    title: '[Xspitfire911] Sousou No Frieren S01 + S02 BDRIP 1080p X265 10bit VOSTFR',
+  },
+]);
+/** What the season-qualified term answers: the two S01 PT-BR packs the alias query never reaches. */
+const FRIEREN_S01 = rssFeed([
+  {
+    id: 1934035,
+    title: '[WF] Sousou no Frieren (S01) [BD 1080p x265 OPUS][DUAL][PT-BR JAP]',
+  },
+  {
+    id: 1802798,
+    title:
+      '[WF] Sousou no Frieren (Frieren: Beyond Journey\u2019s End) S01 [1080p WEB CR x264 AAC][DUAL] [JAP PT-BR]',
+  },
+  { id: 252, title: '[Group] Sousou no Frieren S02 (01-28) [1080p][PT-BR]' },
+]);
 
 describe('NyaaIndexer', () => {
   it('builds the documented RSS URL', () => {
@@ -157,5 +217,73 @@ describe('NyaaIndexer', () => {
     expect(releases.filter((release) => release.trusted)).toHaveLength(3);
     expect(releases[0]?.trusted).toBe(false);
     expect(releases[0]?.raw['nyaa:trusted']).toBe('No');
+  });
+});
+
+describe('NyaaIndexer — the season term (T15.1)', () => {
+  it('builds the zero-padded season term', () => {
+    expect(buildNyaaSeasonSearchTerm('Sousou no Frieren', 1)).toBe('Sousou no Frieren S01');
+    expect(buildNyaaSeasonSearchTerm('Sousou no Frieren', 12)).toBe('Sousou no Frieren S12');
+  });
+
+  it('queries the alias and the season term, and reaches the older PT-BR packs', async () => {
+    const { fetchImpl, calls } = fakeFetch([
+      { match: 'term=Sousou%20no%20Frieren%20S01', body: FRIEREN_S01 },
+      { match: 'term=Sousou%20no%20Frieren', body: FRIEREN_RECENT },
+    ]);
+
+    const releases = await new NyaaIndexer({ fetchImpl }).search({
+      title: FRIEREN_ALIAS,
+      categories: ['1_3'],
+      season: 1,
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      buildNyaaSearchUrl(FRIEREN_ALIAS, '1_3'),
+      buildNyaaSearchUrl('Sousou no Frieren S01', '1_3'),
+    ]);
+    const guids = releases.map((release) => release.guid);
+    expect(guids).toContain('https://nyaa.si/view/1934035');
+    expect(guids).toContain('https://nyaa.si/view/1802798');
+    // 2 recent + 2 season-only rows; `/view/252` came back twice and is kept once.
+    expect(releases).toHaveLength(4);
+  });
+
+  it('spends no extra request when the caller does not know the season', async () => {
+    const { fetchImpl, calls } = fakeFetch([{ match: 'term=', body: FRIEREN_RECENT }]);
+    const releases = await new NyaaIndexer({ fetchImpl }).search({
+      title: FRIEREN_ALIAS,
+      categories: ['1_3'],
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(releases.map((release) => release.guid)).not.toContain('https://nyaa.si/view/1934035');
+  });
+
+  it('de-duplicates by guid with the alias pass winning, and stays within two passes per category', async () => {
+    const { fetchImpl, calls } = fixedFetch(FRIEREN_S01);
+    const releases = await new NyaaIndexer({ fetchImpl }).search({
+      title: FRIEREN_ALIAS,
+      categories: ['1_3', '1_2'],
+      season: 1,
+    });
+
+    expect(calls).toHaveLength(4);
+    expect(releases).toHaveLength(3);
+  });
+
+  it('surfaces a failing season request as IndexerUnavailableError, like the alias pass', async () => {
+    const { fetchImpl } = fakeFetch([
+      { match: 'term=Sousou%20no%20Frieren%20S01', status: 503 },
+      { match: 'term=Sousou%20no%20Frieren', body: FRIEREN_RECENT },
+    ]);
+
+    await expect(
+      new NyaaIndexer({ fetchImpl }).search({
+        title: FRIEREN_ALIAS,
+        categories: ['1_3'],
+        season: 1,
+      }),
+    ).rejects.toBeInstanceOf(IndexerUnavailableError);
   });
 });
