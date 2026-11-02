@@ -512,6 +512,63 @@ describe('AiringScanService — due', () => {
 
     expect(result.due).toEqual([]);
   });
+
+  it('owes the aired episodes of a releasing season that materialised no rows', async () => {
+    // AniList does not know how many episodes the season has, so the add created no row at all: the
+    // derive list is the only place the episode that aired last night can come from.
+    const { service } = harness(
+      [
+        seriesRow({
+          id: 1,
+          anilistId: 1001,
+          episodesTotal: null,
+          nextEpisodeNumber: 4,
+          nextEpisodeAt: iso(-HOUR),
+        }),
+      ],
+      new Map([
+        [
+          1001,
+          media({
+            anilistId: 1001,
+            episodesTotal: null,
+            airDates: {
+              1: iso(-14 * 24 * HOUR),
+              2: iso(-7 * 24 * HOUR),
+              3: iso(-2 * HOUR),
+              4: iso(+5 * 24 * HOUR),
+            },
+          }),
+        ],
+      ]),
+    );
+
+    const result = await service.run(NOW);
+
+    expect(result.due).toEqual([
+      { seriesId: 1, episode: 1 },
+      { seriesId: 1, episode: 2 },
+      { seriesId: 1, episode: 3 },
+    ]);
+  });
+
+  it('never invents a due episode for a season with a known count', async () => {
+    // The count is authoritative: the rows that exist are the list, and a schedule entry neither
+    // adds an episode nor makes an unmaterialised one due.
+    const { service } = harness(
+      [seriesRow({ id: 1, anilistId: 1001, nextEpisodeNumber: 4, nextEpisodeAt: iso(-HOUR) })],
+      new Map([
+        [
+          1001,
+          media({ anilistId: 1001, airDates: { 1: iso(-14 * 24 * HOUR), 4: iso(+5 * 24 * HOUR) } }),
+        ],
+      ]),
+    );
+
+    const result = await service.run(NOW);
+
+    expect(result.due).toEqual([]);
+  });
 });
 
 describe('AiringScanService — automatic download (T10.5)', () => {

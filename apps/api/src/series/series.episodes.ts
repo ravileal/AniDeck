@@ -20,7 +20,13 @@ import { toEpisodeDto } from './series.mapper.js';
  *    when the total is unknown (`null` or zero) do the numbers a same-season release names extend
  *    the season, up to the highest of them. Persisted rows of the season are always listed,
  *    whatever their number.
- * 4. A missing number becomes a synthetic row (`id: null`, `synthetic: true`), read-only by
+ * 4. A season whose total is unknown and whose series is still `RELEASING` is extended by what
+ *    AniList says is still coming: the last episode of the airing schedule and the announced next
+ *    episode. A weekly show therefore carries the episode it is about to have as a row before it
+ *    airs — with its `airDate` — instead of stopping at the last episode a release happened to
+ *    name, which left nothing to show as pending and nothing for the sweep to grab once it aired.
+ *    A series with a usable total, or one that is not releasing, gets no such row.
+ * 5. A missing number becomes a synthetic row (`id: null`, `synthetic: true`), read-only by
  *    construction: there is no id to PATCH, no file, and the api never persists it.
  *
  * T9.17 adds the three facts the row now answers: `airDate` (persisted row → AniList schedule →
@@ -40,6 +46,13 @@ export interface EpisodeListContext {
   season: number;
   /** `episode number → ISO-8601 UTC`, from the AniList airing schedule (T9.17). */
   airDates?: Record<number, string>;
+  /** AniList `status` verbatim (`RELEASING`, `FINISHED`, …), `null` when unknown (T10.1). */
+  airingStatus?: string | null;
+  /**
+   * The first episode AniList reports as not yet aired (T10.1): the floor of a season whose count
+   * AniList does not know.
+   */
+  nextEpisodeNumber?: number | null;
   /** Queue rows of the series joined with their release, newest last (T9.17). */
   downloads?: readonly QueueItemWithContext[];
 }
@@ -134,12 +147,47 @@ const belongsToSeason = (release: Release, season: number): boolean => {
   return named === null || !isPositiveInteger(named) || named === season;
 };
 
-/** `episodesTotal` is an AniList count for this season; anything unusable means "unknown". */
+/**
+ * `true` when AniList answered a usable episode count for the season, i.e. when that count — not the
+ * airing schedule, not a release — decides where the list stops.
+ */
+export const hasKnownTotal = (episodesTotal: number | null): episodesTotal is number =>
+  episodesTotal !== null && isPositiveInteger(episodesTotal);
+
+/** The count the list is built from, `0` meaning "unknown". */
 const seasonTotal = (episodesTotal: number | null): number =>
-  episodesTotal !== null && isPositiveInteger(episodesTotal) ? episodesTotal : 0;
+  hasKnownTotal(episodesTotal) ? episodesTotal : 0;
 
 const numericMax = (values: readonly number[], fallback = 0): number =>
   values.reduce((max, value) => (value > max ? value : max), fallback);
+
+/** AniList status that can still produce a future episode (T10.1); no other one extends a season. */
+const RELEASING = 'RELEASING';
+
+/**
+ * The last episode a season without a known count is still known to be going to have: the highest
+ * number the airing schedule names, and the announced next episode. `0` when nothing is known, so
+ * the season keeps the numbers it already had.
+ */
+const announcedMax = (
+  airDates: Record<number, string>,
+  nextEpisodeNumber: number | null | undefined,
+): number => {
+  let highest = 0;
+  for (const key of Object.keys(airDates)) {
+    const number = Number(key);
+    if (isPositiveInteger(number) && number > highest) highest = number;
+  }
+  if (
+    nextEpisodeNumber !== null &&
+    nextEpisodeNumber !== undefined &&
+    isPositiveInteger(nextEpisodeNumber) &&
+    nextEpisodeNumber > highest
+  ) {
+    highest = nextEpisodeNumber;
+  }
+  return highest;
+};
 
 const syntheticRow = (
   context: EpisodeListContext,
@@ -175,6 +223,8 @@ export const buildEpisodeList = (
     monitored: context.monitored,
     season: isPositiveInteger(context.season) ? context.season : 1,
     airDates: context.airDates ?? {},
+    airingStatus: context.airingStatus ?? null,
+    nextEpisodeNumber: context.nextEpisodeNumber ?? null,
     downloads: context.downloads ?? [],
   };
   const season = seriesContext.season;
@@ -193,10 +243,16 @@ export const buildEpisodeList = (
   }
 
   // A usable AniList total bounds the season: a release naming more than that cannot add an
-  // episode of this season. Without one, release numbers keep extending the list as before.
+  // episode of this season. Without one, release numbers keep extending the list as before — and,
+  // while the series is still releasing, so does the airing schedule: the episode it is about to
+  // have belongs on the list before it airs, or nothing can report it as owed when it does.
   const total = seasonTotal(episodesTotal);
-  const upperBound =
-    total > 0 ? total : numericMax([numericMax([...persisted.keys()]), numericMax([...named])], 0);
+  const namedMax = numericMax([numericMax([...persisted.keys()]), numericMax([...named])], 0);
+  const announced =
+    total === 0 && seriesContext.airingStatus === RELEASING
+      ? announcedMax(airDates, seriesContext.nextEpisodeNumber)
+      : 0;
+  const upperBound = total > 0 ? total : numericMax([namedMax, announced], 0);
 
   const expected = new Set<number>(persisted.keys());
   for (let number = 1; number <= upperBound; number += 1) expected.add(number);

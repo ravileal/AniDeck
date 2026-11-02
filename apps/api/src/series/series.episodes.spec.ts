@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Episode, ParsedReleaseData, QueueItemWithContext, Release } from '../db/types.js';
+import type { EpisodeListContext } from './series.episodes.js';
 import { buildEpisodeList } from './series.episodes.js';
 
 /**
@@ -433,5 +434,131 @@ describe('buildEpisodeList — status and pack (T9.17)', () => {
       monitored: true,
       synthetic: true,
     });
+  });
+});
+
+/**
+ * A releasing season whose episode count AniList does not know still has a future.
+ *
+ * The list used to stop at the highest number a release named, so the next episode of a weekly show
+ * never had a row: nothing to show as pending, and nothing for the sweep to grab once it aired. The
+ * AniList schedule (and the announced next episode) now extend that season — and only that one: a
+ * usable count stays authoritative, and a series that stopped releasing does not grow a row.
+ */
+describe('buildEpisodeList — a releasing season without a known count', () => {
+  const schedule = {
+    5: '2026-11-07T15:30:00.000Z',
+    6: '2026-11-14T15:30:00.000Z',
+  };
+
+  const releasing = (overrides: Partial<EpisodeListContext> = {}): EpisodeListContext => ({
+    ...context,
+    airingStatus: 'RELEASING',
+    airDates: schedule,
+    nextEpisodeNumber: 5,
+    ...overrides,
+  });
+
+  it('extends past the last episode a release names to the ones the schedule announces', () => {
+    const list = buildEpisodeList(persistedRows(3), [namedRelease([4])], null, releasing());
+
+    expect(list.map((episode) => episode.number)).toEqual([1, 2, 3, 4, 5, 6]);
+    // The future rows carry the very date AniList published, so the screen can tell them apart from
+    // the episodes that already aired without any extra field.
+    expect(list.slice(4)).toEqual([
+      {
+        id: null,
+        seriesId: SERIES_ID,
+        season: 1,
+        number: 5,
+        title: null,
+        airDate: '2026-11-07T15:30:00.000Z',
+        monitored: true,
+        hasFile: false,
+        file: null,
+        status: 'waiting',
+        pack: null,
+        synthetic: true,
+      },
+      {
+        id: null,
+        seriesId: SERIES_ID,
+        season: 1,
+        number: 6,
+        title: null,
+        airDate: '2026-11-14T15:30:00.000Z',
+        monitored: true,
+        hasFile: false,
+        file: null,
+        status: 'waiting',
+        pack: null,
+        synthetic: true,
+      },
+    ]);
+  });
+
+  it('lists the announced next episode when the schedule names none', () => {
+    const list = buildEpisodeList(
+      persistedRows(3),
+      [],
+      null,
+      releasing({ airDates: {}, nextEpisodeNumber: 4 }),
+    );
+
+    expect(list.map((episode) => episode.number)).toEqual([1, 2, 3, 4]);
+    expect(list.at(-1)).toMatchObject({ number: 4, synthetic: true, airDate: null });
+  });
+
+  it('stops at the last known episode once the series is no longer releasing', () => {
+    const list = buildEpisodeList(
+      persistedRows(3),
+      [namedRelease([4])],
+      null,
+      releasing({ airingStatus: 'FINISHED' }),
+    );
+
+    expect(list.map((episode) => episode.number)).toEqual([1, 2, 3, 4]);
+    // Episode 4 comes from the release, and the finished series stops there: the schedule entries
+    // for 5 and 6 are not episodes the season still owes.
+    expect(list.some((episode) => episode.number > 4)).toBe(false);
+  });
+
+  it('keeps a usable AniList count authoritative while the series releases', () => {
+    const list = buildEpisodeList(
+      [],
+      [],
+      12,
+      releasing({
+        airDates: { ...schedule, 13: '2026-11-21T15:30:00.000Z' },
+        nextEpisodeNumber: 13,
+      }),
+    );
+
+    expect(list).toHaveLength(12);
+    expect(list.at(-1)).toMatchObject({ number: 12, synthetic: true });
+  });
+
+  it('leaves an unknown count without airing facts exactly as it was', () => {
+    const list = buildEpisodeList(persistedRows(3), [namedRelease([4])], null, context);
+
+    expect(list.map((episode) => episode.number)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('ignores an unusable schedule key instead of inventing an episode', () => {
+    const list = buildEpisodeList(
+      persistedRows(2),
+      [],
+      null,
+      releasing({
+        airDates: {
+          x: 'not a number',
+          0: '2026-11-07T15:30:00.000Z',
+          '-3': '2026-11-14T15:30:00.000Z',
+        } as unknown as Record<number, string>,
+        nextEpisodeNumber: null,
+      }),
+    );
+
+    expect(list.map((episode) => episode.number)).toEqual([1, 2]);
   });
 });

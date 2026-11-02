@@ -180,3 +180,114 @@ describe('SeriesService.create — airing state (T10.1)', () => {
     });
   });
 });
+
+const seriesRow = (overrides: Partial<Series> = {}): Series => ({
+  id: 1,
+  anilistId: 4242,
+  malId: 99,
+  titleRomaji: 'Airing Now',
+  titleEnglish: null,
+  titleNative: null,
+  synonyms: [],
+  format: 'TV',
+  year: 2026,
+  episodesTotal: null,
+  rootFolder: '/library/Airing Now',
+  monitored: true,
+  autoDownload: false,
+  coverImage: null,
+  seasonIndex: 1,
+  scoreProfile: null,
+  airingStatus: 'RELEASING',
+  nextEpisodeNumber: 3,
+  nextEpisodeAt: '2099-12-05T12:00:00.000Z',
+  createdAt: '2026-10-31T12:00:00.000Z',
+  ...overrides,
+});
+
+describe('SeriesService.get — the detail list reaches the airing schedule (T9.10)', () => {
+  it('lists the next episodes of a releasing series whose count AniList does not know', async () => {
+    const row = seriesRow();
+    const service = new SeriesService(
+      {
+        findById: async () => row,
+        list: async () => [row],
+      } as unknown as SeriesRepository,
+      { listBySeries: async () => [] } as unknown as EpisodeRepository,
+      { listBySeries: async () => [] } as unknown as ReleaseRepository,
+      { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
+      new FakeAniList(
+        media({
+          episodesTotal: null,
+          airDates: {
+            1: '2020-10-03T12:00:00.000Z',
+            2: '2020-10-10T12:00:00.000Z',
+            3: '2099-12-05T12:00:00.000Z',
+          },
+        }),
+      ),
+      { publish: async () => ({ eventId: 1, status: 202 }) } as unknown as EventPublisherPort,
+      { libraryPath: '/library' } as unknown as AppConfig,
+      {
+        run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
+      } as unknown as DownloadAllService,
+    );
+
+    const dto = await service.get(1);
+
+    expect(dto.episodes.map((episode) => episode.number)).toEqual([1, 2, 3]);
+    expect(dto.episodes.at(-1)).toMatchObject({
+      number: 3,
+      airDate: '2099-12-05T12:00:00.000Z',
+      status: 'waiting',
+      synthetic: true,
+    });
+  });
+
+  it('stops at the last known episode when the series already finished', async () => {
+    const row = seriesRow({
+      airingStatus: 'FINISHED',
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
+    const service = new SeriesService(
+      {
+        findById: async () => row,
+        list: async () => [row],
+      } as unknown as SeriesRepository,
+      {
+        listBySeries: async () => [
+          {
+            id: 11,
+            seriesId: 1,
+            season: 1,
+            number: 1,
+            title: null,
+            airDate: null,
+            monitored: true,
+            hasFile: false,
+            file: null,
+          },
+        ],
+      } as unknown as EpisodeRepository,
+      { listBySeries: async () => [] } as unknown as ReleaseRepository,
+      { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
+      new FakeAniList(
+        media({
+          status: 'FINISHED',
+          episodesTotal: null,
+          airDates: { 1: '2020-10-03T12:00:00.000Z', 2: '2020-10-10T12:00:00.000Z' },
+        }),
+      ),
+      { publish: async () => ({ eventId: 1, status: 202 }) } as unknown as EventPublisherPort,
+      { libraryPath: '/library' } as unknown as AppConfig,
+      {
+        run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
+      } as unknown as DownloadAllService,
+    );
+
+    const dto = await service.get(1);
+
+    expect(dto.episodes.map((episode) => episode.number)).toEqual([1]);
+  });
+});
