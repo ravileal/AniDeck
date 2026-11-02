@@ -103,7 +103,9 @@ export class GrabService {
     const existing = await this.queue.findActiveByRelease(releaseId);
     if (existing !== null) return this.outcome(existing, release, series.titleRomaji, false);
 
-    const season = seasonOverride ?? parsedSeason(release.parsed) ?? 1;
+    // An unnumbered pack names no season (T9.8), so the series' own season is the only honest
+    // answer; `1` remains the last resort for a row that predates the column.
+    const season = seasonOverride ?? parsedSeason(release.parsed) ?? series.seasonIndex;
     const episodes = episodesOverride ?? parsedEpisodes(release.parsed);
     const magnet = release.infoHash === null ? null : `magnet:?xt=urn:btih:${release.infoHash}`;
     // Without an infohash the feed's guid is the only download handle the executor can use.

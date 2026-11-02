@@ -644,6 +644,43 @@ export function descriptionSubtitleVerdict(
 }
 
 /**
+ * Words that name something **shorter than a season**, so a title carrying one stays unnumbered
+ * and non-pack even when it names no episode (T9.8):
+ *
+ * - a film: `Movie`, `Filme`/`Filmes`, `Le Film`, `Película`, the `劇場版`/`Gekijouban` prefix;
+ * - an OVA/OAD/ONA, a special (`Special`, `Especial`, `特別編`, `番外編`, `SP`), a recap
+ *   (`Recap`, `総集編`) — a handful of files at most, never a cour;
+ * - a creditless opening/ending or a promo (`NCOP`, `NCED`, `Creditless`, `PV`, `Trailer`,
+ *   `Teaser`) — minutes of video.
+ *
+ * Why each boundary looks the way it does:
+ * - `movie`/`film` are matched as whole words, so `Movies` (the plural token) is listed instead of
+ *   being read out of a longer word, and `[Multi-Sub]`'s `Sub` never matches anything here.
+ * - `SP` is the dangerous one: as a plain substring it would fire on `Spy x Family`, `Spoilers`,
+ *   `[SubsPlease]` and any code glued to it (`SP1`). The lookarounds demand a non-letter, non-digit
+ *   on both sides, so `SP` only counts as its own token — and they are Unicode-aware on purpose,
+ *   because a JS `\b` is ASCII-only and would mis-read a marker next to `é` or `総`.
+ * - Japanese markers are matched by their own characters, so no word boundary is involved.
+ *
+ * Not in the set on purpose: `-hen`/`編` (an arc suffix, not a format: `Kanketsu-hen` is a film only
+ * because the title also says `Movie`), and a `Picture Drama`/`Omake` bonus is too rare a spelling
+ * to justify another token.
+ */
+const NON_SEASON_MARKER_RE = new RegExp(
+  [
+    // A film.
+    '(?<![\\p{L}])(?:movies?|filmes?|films?|pel[ií]culas?|gekijouban|劇場版)(?![\\p{L}])',
+    // A short-form release: OVA/OAD/ONA, a special, a recap.
+    '(?<![\\p{L}])(?:ovas?|oads?|onas?|specials?|especiais?|especial|recaps?|総集編|特別編|番外編)(?![\\p{L}])',
+    // `SP`/`SPs` only as its own token — see the `Spy`/`Spoilers` cases above.
+    '(?<![\\p{L}\\p{N}])sps?(?![\\p{L}\\p{N}])',
+    // A creditless OP/ED or a promo clip.
+    '(?<![\\p{L}\\p{N}])(?:ncop|nced|creditless|pvs?|trailers?|teasers?)(?![\\p{L}\\p{N}])',
+  ].join('|'),
+  'iu',
+);
+
+/**
  * Parse one release title — and, when the caller read the release page, its description too.
  *
  * Pure and deterministic: the description is an argument, never a fetch. Without it a description
@@ -676,8 +713,20 @@ export function parseRelease(
   if (subs !== detectedSubs) attributes['subs'] = subs;
   const saysPtbr = subs === attributeSetById(values, 'subs')?.values[0]?.id;
   const batchMarker = /\b(?:batch|complete|全集|全\d+集)\b/i.test(text);
-  const seasonMarker = /\bseason\s*\d+\b|\bS\d{1,2}(?:v\d{1,2})?\b/i.test(text);
   const multiEpisode = episodes.length > 1;
+
+  // Three ways a release carries a whole season (T9.8):
+  //   1. it names several episodes starting at 1 (`01-13`),
+  //   2. it names a season and no episode (`Show S01 [1080p]`),
+  //   3. it names neither (`[BD_SUBS] [BD][1080p][PT-BR] Yagate Kimi ni Naru`).
+  // Cases 2 and 3 are one test — "no episode number, and nothing that names a film/special" — because
+  // the absence of an episode is the signal and a season marker only confirms it. Case 3 exists
+  // because a feed's whole-season release often drops every number: without it the scorer called the
+  // row `episode_missing`, and the tracker grabbed a numbered dual-audio pack that was worth fewer
+  // points. The guard is what keeps a film (one file) from claiming every episode of a cour.
+  const isSeasonPack =
+    (multiEpisode && episodes[0] === 1) ||
+    (episodes.length === 0 && !NON_SEASON_MARKER_RE.test(text));
 
   const base: Omit<ParsedRelease, 'confidence'> = {
     attributes,
@@ -688,7 +737,7 @@ export function parseRelease(
     group: detectGroup(title),
     season,
     episodes,
-    isSeasonPack: (multiEpisode && episodes[0] === 1) || (seasonMarker && episodes.length === 0),
+    isSeasonPack,
     isBatch: batchMarker || multiEpisode,
     version: attachedVersion ?? detectVersion(text),
     subs,

@@ -139,6 +139,25 @@ describe('selectBestReleaseForEpisode — packs', () => {
     expect(selectBestReleaseForEpisode([pack], 9)).toBe(pack);
   });
 
+  it('lets a real unnumbered PT-BR release cover every episode of the season', () => {
+    // parse → selection, on the measured title: the parser's new pack case is what makes the row
+    // readable here, so this pins the boundary the defect fell through.
+    const title = '[BD_SUBS] [BD][1080p][PT-BR] Yagate Kimi ni Naru';
+    const measured = release({
+      parsed: parseRelease(title),
+      title,
+      verdict: 'accepted',
+      score: 65,
+      seeders: 1,
+    });
+
+    expect(measured.parsed.isSeasonPack).toBe(true);
+    for (let episode = 1; episode <= 13; episode += 1) {
+      expect(coversEpisode(measured, episode)).toBe(true);
+    }
+    expect(selectBestReleaseForEpisode([measured], 7)).toBe(measured);
+  });
+
   it('still refuses a pack that names other episodes', () => {
     expect(coversEpisode(packRelease([1, 2]), 9)).toBe(false);
     expect(selectBestReleaseForEpisode([packRelease([1, 2])], 9)).toBeNull();

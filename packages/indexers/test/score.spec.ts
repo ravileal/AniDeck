@@ -581,6 +581,11 @@ describe('scoreRelease — episode-context verdicts (T9.8, packs unblocked by T9
   const COMPLETE_SERIES = '[Group] Show S1-S4 Complete Series [1080p][PT-BR]';
   const MOVIE =
     '[Erai-raws] Shingeki no Kyojin Kanketsu-hen - The Last Attack - Movie [1080p][Multi-Sub]';
+  /** The measured PT-BR row of series 1 (`releases.id=5`): no episode, no season in the title. */
+  const UNNUMBERED_PTBR = '[BD_SUBS] [BD][1080p][PT-BR] Yagate Kimi ni Naru';
+  /** The dual-audio pack the tracker used to take on the seeders tiebreak (`releases.id=82`). */
+  const DUAL_AUDIO_PACK =
+    '[MiraiAnime] Bloom Into You | Yagate Kimi ni Naru [Season 1] [BD 1080p x265 HEVC AAC] [Dual-Audio]';
 
   it('accepts a season pack for an episode request at its full price (T16.0)', () => {
     const pack = scoreIn(SEASON_PACK, EPISODE_ONE);
@@ -610,6 +615,39 @@ describe('scoreRelease — episode-context verdicts (T9.8, packs unblocked by T9
     expect(movie.rejectedReason).toBe('episode_missing');
     expect(movie.reasons[0]).toBe('episode_missing');
     expect(movie.score).toBe(36);
+  });
+
+  it('accepts an unnumbered PT-BR pack and ranks it above the dual-audio packs (T9.8 defect)', () => {
+    // The measured rows of series 1: the PT-BR release has no episode and no season in its title,
+    // so before T9.8 it was `episode_missing` and invisible; the three dual-audio packs tied at 48.
+    const context = { season: 1, episode: 1 };
+    const pack = scoreRelease(
+      parseRelease(UNNUMBERED_PTBR),
+      makeRawRelease({
+        title: UNNUMBERED_PTBR,
+        seeders: 1,
+        category: 'Anime - Non-English-translated',
+      }),
+      DEFAULT_SCORE_PROFILE,
+      context,
+    );
+    const dualAudio = scoreRelease(
+      parseRelease(DUAL_AUDIO_PACK),
+      makeRawRelease({
+        title: DUAL_AUDIO_PACK,
+        seeders: 36,
+        category: 'Anime - English-translated',
+      }),
+      DEFAULT_SCORE_PROFILE,
+      context,
+    );
+
+    expect(pack.verdict).toBe('accepted');
+    expect(pack.rejectedReason).toBeNull();
+    expect(pack.reasons).not.toContain('episode_missing');
+    expect(dualAudio.verdict).toBe('accepted');
+    // Points alone decide: the PT-BR row wins with one seeder against thirty-six, no pack fee.
+    expect(pack.score).toBeGreaterThan(dualAudio.score);
   });
 
   it('keeps the requested episode accepted', () => {

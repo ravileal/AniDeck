@@ -265,8 +265,58 @@ describe('parseRelease — season and episodes', () => {
   it('returns no episodes for a title without a number', () => {
     const parsed = parseRelease('[Group] Show [1080p]');
     expect(parsed.episodes).toEqual([]);
+    // T9.8: unnumbered and with no season marker, this release carries the season (see the
+    // dedicated describe below); a movie/special marker is what keeps a row out of the pack class.
+    expect(parsed.isSeasonPack).toBe(true);
+    expect(parsed.isBatch).toBe(false);
+  });
+});
+
+describe('parseRelease — an unnumbered release carries the season (T9.8 defect)', () => {
+  it('reads the measured PT-BR release as a whole-season pack', () => {
+    const parsed = parseRelease('[BD_SUBS] [BD][1080p][PT-BR] Yagate Kimi ni Naru');
+
+    expect(parsed.episodes).toEqual([]);
+    expect(parsed.season).toBeNull();
+    expect(parsed.isSeasonPack).toBe(true);
+    expect(parsed.isBatch).toBe(false);
+    expect(parsed.subs).toBe('ptbr');
+    expect(parsed.group).toBe('BD_SUBS');
+  });
+
+  it.each([
+    // The T9.8 movie fixture: the word that keeps it out of the pack class.
+    '[Erai-raws] Shingeki no Kyojin Kanketsu-hen - The Last Attack - Movie [1080p][Multi-Sub]',
+    '[Group] Show - Filme [1080p][PT-BR]',
+    '[Group] Show - Le Film [1080p]',
+    '[Group] Show 劇場版 [BD 1080p]',
+    '[Group] Show OVA [1080p]',
+    '[Group] Show OAD [1080p]',
+    '[Group] Show Special [1080p]',
+    '[Group] Show SP [1080p]',
+    '[Group] Show Recap [1080p]',
+    '[Group] Show 総集編 [1080p]',
+    '[Group] Show NCOP [1080p]',
+    '[Group] Show - PV [1080p]',
+  ])('keeps a short-form release unnumbered and non-pack: %s', (title) => {
+    const parsed = parseRelease(title);
+
+    expect(parsed.episodes).toEqual([]);
     expect(parsed.isSeasonPack).toBe(false);
     expect(parsed.isBatch).toBe(false);
+  });
+
+  it('does not read SP out of a longer token', () => {
+    // `Spy` and `[SubsPlease]` contain the letters, not the token: both must stay ordinary titles.
+    expect(parseRelease('[SubsPlease] Spy x Family [1080p][PT-BR]').isSeasonPack).toBe(true);
+    expect(parseRelease('[Group] Show Spoilers [1080p]').isSeasonPack).toBe(true);
+  });
+
+  it('keeps a season marker as a pack and an episode number as an episode', () => {
+    // The second and first pack cases are unchanged; the new one only fills the gap between them.
+    expect(parseRelease('[Group] Show S01 [1080p]').isSeasonPack).toBe(true);
+    expect(parseRelease('[Group] Show - 05 [1080p]').isSeasonPack).toBe(false);
+    expect(parseRelease('[Group] Show S01E05 [1080p]').isSeasonPack).toBe(false);
   });
 });
 
