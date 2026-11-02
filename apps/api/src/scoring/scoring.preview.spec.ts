@@ -15,7 +15,13 @@ import { describe, expect, it } from 'vitest';
 import type { Release } from '../db/types.js';
 import { selectBestReleaseForEpisode } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
-import { buildPreview, fileNamesEpisode, packFileForEpisode } from './scoring.preview.js';
+import {
+  buildPreview,
+  fileNamesEpisode,
+  packFileForEpisode,
+  readPreviewPages,
+} from './scoring.preview.js';
+import type { PageReader } from './scoring.preview.js';
 
 /**
  * T15.2 at the unit level: `buildPreview` is the one ranking the download uses, and a row names the
@@ -102,9 +108,9 @@ const approvedRows = (
     })
     .filter((row) => row.verdict === 'accepted');
 
-const page = (url: string, files: string[]): ReleaseDescription => ({
+const page = (url: string, files: string[], text = ''): ReleaseDescription => ({
   url,
-  text: '',
+  text,
   files,
 });
 
@@ -307,6 +313,169 @@ describe('buildPreview: the file a pack would fetch', () => {
   });
 });
 
+/**
+ * A `ReleaseDescriptionsService` stand-in: a URL → page table that records every URL it was asked
+ * for, in order, so a spec can prove *which* pages a preview pays for.
+ */
+const fakeReader = (pages: Readonly<Record<string, ReleaseDescription>>) => {
+  const asked: string[] = [];
+  const service: PageReader = {
+    async describe(candidates, options) {
+      const maxFetches = options?.maxFetches ?? 20;
+      const descriptions = new Map<string, ReleaseDescription>();
+      let fetched = 0;
+      let skipped = 0;
+      for (const candidate of candidates) {
+        if (!asked.includes(candidate.url)) asked.push(candidate.url);
+        const found = pages[candidate.url];
+        if (found === undefined) continue;
+        if (fetched >= maxFetches) {
+          skipped += 1;
+          continue;
+        }
+        descriptions.set(candidate.url, found);
+        fetched += 1;
+      }
+      return {
+        descriptions,
+        stats: { fetched, cached: 0, failed: 0, skipped, elapsedMs: 0 },
+      };
+    },
+  };
+  return { asked, service };
+};
+
+/** A season pack whose title states no subtitle class: the row a page can change the most. */
+const PACK_UNKNOWN = '[SubsPlease] Yagate Kimi ni Naru (01-13) [1080p]';
+const PACK_FILE = '[SubsPlease] Yagate Kimi ni Naru - 01 [PT-BR].mkv';
+
+describe('T17.2 evidence is not decoration', () => {
+  const url = 'https://nyaa.si/view/9001';
+  const withPtbr = page(url, [PACK_FILE], 'Legendas: PT-BR');
+
+  const rows = (): Release[] => [{ ...release(900, PACK_UNKNOWN, { seeders: 5 }), guid: url }];
+
+  it('names a pack file without moving the subtitle class (32 vs 62)', () => {
+    const context = { season: SEASON, episode: 1 };
+    const titleOnly = buildPreview(rows(), PROFILE, context);
+    const asDecoration = buildPreview(
+      rows(),
+      PROFILE,
+      context,
+      new Map(),
+      new Map([[url, withPtbr]]),
+    );
+    const asEvidence = buildPreview(rows(), PROFILE, context, new Map([[url, withPtbr]]));
+
+    // The title on its own: `unknown`, 32 points.
+    expect(titleOnly.rows[0]?.score).toBe(32);
+    // The page read only for the file is decoration: the class (`subs:unknown`) and the number stay.
+    expect(asDecoration.rows[0]?.score).toBe(32);
+    expect(asDecoration.rows[0]?.reasons).toContain('subs:unknown');
+    expect(asDecoration.rows[0]?.file).toBe(PACK_FILE);
+    // The same page as evidence is worth the ptbr class. That is the 26–30 point jump T17.2 removes
+    // from the feed/preview disagreement: only a page the walk bought may move the number.
+    expect(asEvidence.rows[0]?.score).toBe(62);
+    expect(asEvidence.rows[0]?.file).toBe(PACK_FILE);
+  });
+});
+
+describe('T17.2 the preview pays for the pages a description criterion needs', () => {
+  const context = { season: SEASON, episode: 1 };
+
+  /** The user's screen: the shipped sets plus one criterion whose source is the release page. */
+  const withHardsub = (): SeriesScoreProfile =>
+    mergeScoreProfile(PROFILE, {
+      values: {
+        sets: [
+          ...PROFILE.values.sets,
+          {
+            id: 'hardsub',
+            label: 'Hardsub',
+            keyPrefix: 'hardsub',
+            source: 'description',
+            values: [
+              { id: 'hard', label: 'Embutida', patterns: [], tokens: ['hardsub'], weight: 9 },
+              { id: 'none', label: 'Sem sinal', patterns: [], weight: 0 },
+            ],
+          },
+        ],
+      },
+    });
+
+  it('reads the leader for a hardsub criterion even when its subtitle class cannot improve', async () => {
+    const profile = withHardsub();
+    const leader = release(1, EP1, { seeders: 40 });
+    const other = release(2, '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][English Sub]', {
+      seeders: 4,
+    });
+    const reader = fakeReader({
+      [leader.guid]: page(leader.guid, [], 'Hardsub, legendas embutidas no vídeo'),
+    });
+
+    const reading = await readPreviewPages({
+      releases: [leader, other],
+      candidate: profile,
+      context,
+      service: reader.service,
+      budget: 10,
+    });
+
+    expect(reader.asked).toEqual([leader.guid]);
+    expect(reading.walk.pageReads).toBe(1);
+    expect(reading.stats.fetched).toBe(1);
+
+    const dto = buildPreview([leader, other], profile, context, reading.pages, reading.decoration);
+    expect(dto.rows[0]?.reasons).toContain('hardsub:hard');
+  });
+
+  it('spends the same budget on evidence and on the pack files of the rows on screen', async () => {
+    // Two packs on screen, one page each, and a budget of one: the walk reads the leader and the
+    // decoration half finds nothing left to spend.
+    const first = { ...release(1, PACK_UNKNOWN, { seeders: 40 }) };
+    const second = {
+      ...release(2, PACK_UNKNOWN, { seeders: 30 }),
+      guid: 'https://nyaa.si/view/9002',
+    };
+    const reader = fakeReader({
+      [first.guid]: page(first.guid, [PACK_FILE], 'Sem sinal de legenda'),
+      [second.guid]: page(second.guid, [PACK_FILE], 'Sem sinal de legenda'),
+    });
+
+    const reading = await readPreviewPages({
+      releases: [first, second],
+      candidate: PROFILE,
+      context,
+      service: reader.service,
+      budget: 1,
+    });
+
+    expect(reading.walk.pageReads + 0).toBe(1);
+    expect(reader.asked).toEqual([first.guid]);
+    expect(reading.decoration.size).toBe(0);
+    expect(reading.stats.fetched).toBeLessThanOrEqual(1);
+  });
+
+  it('builds a log line with the pages read and how the walk stopped', async () => {
+    // A title with no subtitle class: the walk does buy its page, the fake reader has none to give
+    // (a neutral failure), and the line still says what the preview cost and how it ended.
+    const leader = release(1, '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p]', { seeders: 40 });
+    const reader = fakeReader({});
+
+    const reading = await readPreviewPages({
+      releases: [leader],
+      candidate: PROFILE,
+      context,
+      service: reader.service,
+      budget: 10,
+    });
+
+    expect(reading.logLine).toContain('descriptions:');
+    expect(reading.logLine).toContain('stopped by');
+    expect(reading.walk.pageReads).toBe(1);
+    expect(reading.walk.stoppedBy).toBe('exhausted');
+  });
+});
 describe('buildPreview: the live shape of the sandbox series', () => {
   const FREIREN = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
     aliases: ['Sousou no Frieren'],

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DESCRIPTION_CACHE_TTL_MS,
   DESCRIPTION_FETCH_CONCURRENCY,
   ReleaseDescriptionsService,
   canReadDescription,
+  isExpired,
   mapLimit,
 } from './release-descriptions.service.js';
 import type { DescriptionCandidate } from './release-descriptions.service.js';
@@ -29,13 +31,19 @@ class FakeCache implements DescriptionCacheRepository {
     text: string;
     files: readonly string[];
   }): Promise<void> {
+    // The stored clock is the read instant: the service's 1-day TTL counts from it (T17.2).
     this.rows.set(entry.url, {
       url: entry.url,
       indexer: entry.indexer,
       text: entry.text,
       files: [...entry.files],
-      fetchedAt: '2026-11-01T00:00:00.000Z',
+      fetchedAt: new Date().toISOString(),
     });
+  }
+
+  /** Plant a row as if it had been read at `fetchedAt`, which is how the TTL specs age it. */
+  seed(row: CachedDescription): void {
+    this.rows.set(row.url, row);
   }
 
   async touch(url: string): Promise<void> {
@@ -190,6 +198,67 @@ describe('ReleaseDescriptionsService', () => {
     );
 
     expect(peak).toBe(DESCRIPTION_FETCH_CONCURRENCY);
+  });
+});
+
+describe('the 1-day page cache (T17.2)', () => {
+  const url = 'https://nyaa.si/view/1';
+
+  const serviceWith = (cache: FakeCache, asked: string[] = []) =>
+    new ReleaseDescriptionsService(cache, async (pageUrl) => {
+      asked.push(pageUrl);
+      return { url: pageUrl, text: 'Legendas: PT-BR', files: [] };
+    });
+
+  const agedRow = (ageMs: number): CachedDescription => ({
+    url,
+    indexer: 'nyaa',
+    text: 'Legendas: PT-BR',
+    files: [],
+    fetchedAt: new Date(Date.now() - ageMs).toISOString(),
+  });
+
+  it('reuses a page younger than a day without a request', async () => {
+    const cache = new FakeCache();
+    cache.seed(agedRow(DESCRIPTION_CACHE_TTL_MS - 60_000));
+    const asked: string[] = [];
+
+    const batch = await serviceWith(cache, asked).describe([nyaa(url)]);
+
+    expect(asked).toEqual([]);
+    expect(batch.stats).toMatchObject({ fetched: 0, cached: 1 });
+    expect(batch.descriptions.get(url)?.text).toBe('Legendas: PT-BR');
+  });
+
+  it('re-reads a page older than a day and reports it as a fetch, not a hit', async () => {
+    const cache = new FakeCache();
+    cache.seed(agedRow(DESCRIPTION_CACHE_TTL_MS + 60_000));
+    const asked: string[] = [];
+
+    const batch = await serviceWith(cache, asked).describe([nyaa(url)]);
+
+    expect(asked).toEqual([url]);
+    expect(batch.stats).toMatchObject({ fetched: 1, cached: 0 });
+    // The rewrite moves the clock, so the next call reuses it instead of re-reading forever.
+    expect(isExpired(cache.rows.get(url)?.fetchedAt ?? '')).toBe(false);
+  });
+
+  it('treats an unreadable timestamp as expired', async () => {
+    const cache = new FakeCache();
+    cache.seed({ ...agedRow(0), fetchedAt: 'yesterday-ish' });
+    const asked: string[] = [];
+
+    await serviceWith(cache, asked).describe([nyaa(url)]);
+
+    expect(asked).toEqual([url]);
+  });
+
+  it('expires at exactly a day, and not a millisecond before', () => {
+    const now = Date.parse('2026-11-02T12:00:00.000Z');
+    const at = (ms: number): string => new Date(now - ms).toISOString();
+
+    expect(isExpired(at(DESCRIPTION_CACHE_TTL_MS - 1), now)).toBe(false);
+    expect(isExpired(at(DESCRIPTION_CACHE_TTL_MS), now)).toBe(true);
   });
 });
 

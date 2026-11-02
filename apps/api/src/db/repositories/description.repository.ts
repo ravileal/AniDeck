@@ -34,11 +34,13 @@ const parseFiles = (raw: string): string[] => {
 };
 
 /**
- * knex implementation of `DescriptionCacheRepository` (task T14.1): one immutable page per URL.
+ * knex implementation of `DescriptionCacheRepository` (task T14.1): one page per URL.
  *
  * `put` overwrites the text and files of a URL but keeps the row's identity, so a repaired extractor
- * replaces stale content instead of duplicating it. `touch` is the LRU clock: the enrichment service
- * calls it for every cache hit, and `prune` deletes the least recently used rows beyond the cap.
+ * replaces stale content instead of duplicating it. It also stamps `fetched_at`: the row is a fresh
+ * read, and the 1-day TTL (T17.2) counts from the last read — keeping the old timestamp would make
+ * an expired page permanently expired. `touch` is the LRU clock: the enrichment service calls it for
+ * every cache hit, and `prune` deletes the least recently used rows beyond the cap.
  */
 export class KnexDescriptionRepository implements DescriptionCacheRepository {
   constructor(private readonly db: Knex) {}
@@ -65,7 +67,13 @@ export class KnexDescriptionRepository implements DescriptionCacheRepository {
         used_at: at,
       })
       .onConflict('url')
-      .merge({ indexer: entry.indexer, text: entry.text, files: JSON.stringify(entry.files) });
+      .merge({
+        indexer: entry.indexer,
+        text: entry.text,
+        files: JSON.stringify(entry.files),
+        fetched_at: at,
+        used_at: at,
+      });
   }
 
   async touch(url: string): Promise<void> {

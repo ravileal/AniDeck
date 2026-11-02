@@ -138,6 +138,34 @@ function valuePoints(weights: ScoringWeights, set: AttributeSet | undefined, id:
   return weightAt(weights, attributeWeightKey(set, id));
 }
 
+/**
+ * The points one value of one criterion is worth in this profile, `0` when the set or the value is
+ * gone. Exported because the second level prices a single criterion outside the scorer: a page that
+ * proves a `multi` title has no PT-BR track halves that one value for that one row, and the number
+ * must come from the profile instead of being written down twice (T17.2).
+ */
+export function weightFor(profile: SeriesScoreProfile, setId: string, valueId: string): number {
+  const values = profile.values ?? DEFAULT_VALUE_SETS;
+  const set = attributeSetById(values, setId);
+  if (set === undefined) return 0;
+  return valuePoints(profile.weights ?? DEFAULT_SCORING_WEIGHTS, set, valueId);
+}
+
+/**
+ * The same points, halved: the price a `multi` subtitle claim pays for one row when the release
+ * page shows no PT-BR track (T17.2, 26 → 13).
+ *
+ * It is a **per-row** price, never a new value in the profile: the stored criterion and every other
+ * row keep the full weight. Rounded toward zero, so the shipped even weights stay exact.
+ */
+export function halveWeightFor(
+  profile: SeriesScoreProfile,
+  setId: string,
+  valueId: string,
+): number {
+  return Math.trunc(weightFor(profile, setId, valueId) / 2);
+}
+
 /** Pre-T12.1 `releases.parsed` rows carry only these aliases; `attributes` is the new map. */
 const LEGACY_ATTRIBUTE_IDS = ['subs', 'resolution', 'codec', 'source'] as const;
 

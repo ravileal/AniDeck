@@ -323,6 +323,35 @@ interface ScoringPreviewDTO {
 }
 ```
 
+**Evidence is not decoration (T17.2):** two page maps, two roles. `pages` is **evidence** — a page
+the second level bought because it could still change the answer — and it is the only map that
+reaches `parseRelease`, and therefore the score and the order. `decoration` is a page read only so a
+pack row can name `file`; it never reaches the parser, so naming a file cannot move a subtitle class
+or a verdict. The feed and the preview finally agree on such a row.
+
+**The second level is one walk (T17.2):** `apps/api/src/scoring/second-level.ts` exports
+`walkSecondLevel({candidates, rank, readPage, budget, evidence})`, and the refresh, this preview and
+the per-series preview all call it. It ranks the level-1 rows (`rankSecondLevel` = `compareReleases`),
+reads the page of the row that could still change the answer, prices that page into **that row only**,
+re-ranks the whole list, and compares the analyzed row against the **new leader** — never against its
+previous neighbour. It continues while the analyzed row's price moved and stops at the first row whose
+page changed nothing (`stoppedBy: 'unchanged'`), before a request that cannot reach the leader
+(`'ceiling'`), at the cap (`'budget'`), or when every candidate was examined (`'exhausted'`). A
+criterion whose `source` is `description` is enough for a page to be worth a request — the walk is not
+gated on the subtitle class any more. What a page does to its row: `multi` + a PT-BR track → `ptbr` at
+the full weight; `multi` + anything else → the same class at **half** the multi weight (26 → 13,
+reason `page_no_ptbr:multi_half`, a per-row price from `halveWeightFor`, never a new profile value);
+`unknown` → the class the page names; `ptbr`/`eng`/`raw` → unchanged. A failed page is no evidence:
+the row keeps its level-1 price and is never punished. Both maps share one hard ceiling
+(`PREVIEW_DESCRIPTION_FETCHES` here, `DESCRIPTION_FETCH_LIMIT` on a refresh), and each path logs one
+line with the pages read and how the walk stopped.
+
+**The page cache expires in a day (T17.2):** `release_descriptions` is keyed by URL and reused while
+`fetched_at` is younger than `DESCRIPTION_CACHE_TTL_MS` (24 h); an older row — or one whose timestamp
+does not parse — is read again and its clock restamped. A day is the unit a release list already moves
+in, and it repairs pages stored by an older extractor without a migration. `used_at` stays the LRU
+clock and eviction keeps at most 20 000 rows.
+
 **One ranking (T15.2):** the preview is the download's own decision, not a second opinion about it.
 Rows are re-scored with `season`/`episode` in context and ordered by `rankReleasesForEpisode` — the
 single comparator `POST /series/:id/download-all`, the add-time download and the airing scan also

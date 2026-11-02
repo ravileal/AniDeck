@@ -43,7 +43,7 @@ interface ParsedShape {
 const asParsed = (parsed: unknown): ParsedShape =>
   typeof parsed === 'object' && parsed !== null ? (parsed as ParsedShape) : {};
 
-/** `true` when this release can produce the single episode `episode`. */
+/** `true` when this release can produce the single episode `episode`, whatever its verdict. */
 export const coversEpisode = (release: SelectableRelease, episode: number): boolean => {
   if (release.verdict !== 'accepted') return false;
   return providesEpisode(release, episode);
@@ -101,8 +101,12 @@ const namedEpisodes = (release: SelectableRelease): number[] => {
  * `true` when the release can produce `episode`: it names it, or it is a pack/batch that names no
  * episode at all — a whole-season pack covers every episode of its season (T9.19). An unnumbered
  * release that is not a pack (a movie) still answers `false`.
+ *
+ * Exported because the second level's candidate pool is exactly this question **without** the
+ * verdict (`coversEpisode` adds it): a page can promote an `unsure` row into `accepted`, so the walk
+ * must be allowed to read it (T17.2).
  */
-const providesEpisode = (release: SelectableRelease, episode: number): boolean => {
+export const providesEpisode = (release: SelectableRelease, episode: number): boolean => {
   const named = namedEpisodes(release);
   if (named.includes(episode)) return true;
   return named.length === 0 && isPackRelease(release);

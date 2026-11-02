@@ -9,14 +9,16 @@ import { DESCRIPTION_REPOSITORY } from '../db/nest.providers.js';
 import type { DescriptionCacheRepository } from '../db/ports.js';
 
 /**
- * Description enrichment (task T14.1): the only code in the api that reads a release page.
+ * Description enrichment (T14.1, re-cached by T17.2): the only code in the api that reads a release
+ * page.
  *
- * The scorer is pure and synchronous; reading a page is neither, so it happens **before** scoring,
- * and only for the releases the title pass could not settle (`needsDescription` in the package). The
- * batch is therefore one request per undecided release — never one per row — capped, cached and
- * concurrent:
+ * The scorer is pure and synchronous; reading a page is neither, so it happens **before** scoring.
+ * The caller decides *which* pages are worth a request — that is the second-level walk in
+ * `apps/api/src/scoring/second-level.ts` — and this service answers one batch of them, cache first,
+ * capped and concurrent:
  *
- * - a cached page is answered without network and its LRU clock is touched;
+ * - a cached page younger than {@link DESCRIPTION_CACHE_TTL_MS} is answered without network and its
+ *   LRU clock is touched; an older one is read again;
  * - a fetch failure is **neutral**: the release keeps the title-only parse instead of being punished
  *   for the site being down (a failure must never look like "no subtitles");
  * - the per-call cap bounds worst-case latency; whatever is left is reported as `skipped` and comes
@@ -39,6 +41,15 @@ export const DESCRIPTION_FETCH_LIMIT = 20;
 export const DESCRIPTION_FETCH_CONCURRENCY = 3;
 /** LRU cap for `release_descriptions`; a page is ~1–4 kB. */
 export const DESCRIPTION_CACHE_MAX_ROWS = 20_000;
+/**
+ * How long a cached page is reused: one day (the user's call, superseding T14.1's "never expires").
+ *
+ * A day is the unit a release list already moves in — seeders, new episodes, a re-upload — so a
+ * page older than that is re-read once, which also repairs a page stored by an older extractor
+ * without a migration. `fetched_at` is the clock; a row whose timestamp cannot be parsed is treated
+ * as expired (re-reading is always safe, reusing a page of unknown age is not).
+ */
+export const DESCRIPTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** One release the caller wants described. */
 export interface DescriptionCandidate {
@@ -75,6 +86,16 @@ export interface DescriptionBatchOptions {
 export const canReadDescription = (candidate: DescriptionCandidate): boolean =>
   supportsDescription(candidate.url) && DESCRIPTION_INDEXERS.includes(candidate.indexer);
 
+/**
+ * `true` when a cached page is older than {@link DESCRIPTION_CACHE_TTL_MS} and must be read again.
+ * A timestamp that cannot be parsed counts as expired: never reuse a page of unknown age.
+ */
+export const isExpired = (fetchedAt: string, now: number = Date.now()): boolean => {
+  const at = Date.parse(fetchedAt);
+  if (Number.isNaN(at)) return true;
+  return now - at >= DESCRIPTION_CACHE_TTL_MS;
+};
+
 const emptyBatch = (elapsedMs: number): DescriptionBatch => ({
   descriptions: new Map(),
   stats: { fetched: 0, cached: 0, failed: 0, skipped: 0, elapsedMs },
@@ -110,7 +131,8 @@ export class ReleaseDescriptionsService {
     const misses: DescriptionCandidate[] = [];
     for (const candidate of unique.values()) {
       const cached = await this.cache.get(candidate.url);
-      if (cached === null) {
+      if (cached === null || isExpired(cached.fetchedAt)) {
+        // An expired row is a miss, not a hit: it is re-read and `put` refreshes its clock.
         misses.push(candidate);
         continue;
       }

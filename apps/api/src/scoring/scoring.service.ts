@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { ScoringValueSets, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
@@ -26,11 +26,7 @@ import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto
 import { ReleaseDescriptionsService } from '../releases/release-descriptions.service.js';
 import { ReleasesService, scoringProfile, searchAliases } from '../releases/releases.service.js';
 import { buildAttributes, resolveProfile, toProfilePatch } from './scoring.attributes.js';
-import {
-  buildPreview,
-  previewDescriptionCandidates,
-  resolvePreviewEpisode,
-} from './scoring.preview.js';
+import { buildPreview, readPreviewPages, resolvePreviewEpisode } from './scoring.preview.js';
 
 /** Pages a single preview may read: a preview must answer fast, so it gets half a refresh budget. */
 export const PREVIEW_DESCRIPTION_FETCHES = 10;
@@ -52,6 +48,8 @@ const withoutLegacyAliases = (profile: SeriesScoreProfile): SeriesScoreProfile =
 /** The one profile every series inherits (task T11.2), stored under `scoring.profile`. */
 @Injectable()
 export class ScoringService {
+  private readonly logger = new Logger(ScoringService.name);
+
   constructor(
     @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
@@ -148,31 +146,33 @@ export class ScoringService {
       episodes: this.episodeRepo,
     });
 
-    // Level 2 (T14.1/T15.2): read the pages the candidate's criteria need and the pages of the
-    // packs whose file for `episode` the row must name — one batch, capped and cache-first. Rows
-    // without a page keep the title-only parse, exactly like the feed does.
-    const candidates = previewDescriptionCandidates(releases, candidate.values, episode);
-    const described =
-      candidates.length === 0
-        ? null
-        : await this.descriptions.describe(candidates, {
-            maxFetches: PREVIEW_DESCRIPTION_FETCHES,
-          });
+    // Level 2 (T17.2): one walk, evidence first. The page of the row that could still change the
+    // answer is bought, its evidence is priced into that row, and the list is re-ranked until a page
+    // changes nothing. The pages read only to name a pack's file are resolved afterwards, for the
+    // rows on screen, under what is left of the same budget — and never reach the parser.
+    const reading = await readPreviewPages({
+      releases,
+      candidate,
+      // Same context the feed scores with: one tracked series owns one season (T9.15).
+      context: { season: series.seasonIndex, episode },
+      service: this.descriptions,
+      budget: PREVIEW_DESCRIPTION_FETCHES,
+    });
+    this.logger.log(`preview series ${series.id}: ${reading.logLine}`);
 
-    const descriptions = described?.descriptions ?? new Map();
-    // Same context the feed scores with: one tracked series owns one season (T9.15).
     const preview = buildPreview(
       releases,
       candidate,
       { season: series.seasonIndex, episode },
-      descriptions,
+      reading.pages,
+      reading.decoration,
     );
     return {
       ...preview,
-      descriptionFetches: described?.stats.fetched ?? 0,
-      descriptionCacheHits: described?.stats.cached ?? 0,
-      descriptionFailures: described?.stats.failed ?? 0,
-      descriptionElapsedMs: described?.stats.elapsedMs ?? 0,
+      descriptionFetches: reading.stats.fetched,
+      descriptionCacheHits: reading.stats.cached,
+      descriptionFailures: reading.stats.failed,
+      descriptionElapsedMs: reading.stats.elapsedMs,
     };
   }
 }
