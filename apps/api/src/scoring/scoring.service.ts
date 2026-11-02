@@ -1,10 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import {
-  DEFAULT_SCORE_PROFILE,
-  mergeScoreProfile,
-  needsDescription,
-  parseRelease,
-} from '@ravileal/anime-tracker-indexers';
+import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { ScoringValueSets, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
@@ -28,15 +23,14 @@ import {
   writeScoringProfile,
 } from '../db/repositories/settings.repository.js';
 import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto.js';
-import {
-  canReadDescription,
-  ReleaseDescriptionsService,
-} from '../releases/release-descriptions.service.js';
-import type { DescriptionCandidate } from '../releases/release-descriptions.service.js';
+import { ReleaseDescriptionsService } from '../releases/release-descriptions.service.js';
 import { ReleasesService, scoringProfile, searchAliases } from '../releases/releases.service.js';
 import { buildAttributes, resolveProfile, toProfilePatch } from './scoring.attributes.js';
-import { resolveEpisodePreview } from './scoring.episode-preview.js';
-import { buildPreview } from './scoring.preview.js';
+import {
+  buildPreview,
+  previewDescriptionCandidates,
+  resolvePreviewEpisode,
+} from './scoring.preview.js';
 
 /** Pages a single preview may read: a preview must answer fast, so it gets half a refresh budget. */
 export const PREVIEW_DESCRIPTION_FETCHES = 10;
@@ -110,9 +104,10 @@ export class ScoringService {
    * profile (series override over global over defaults). Persists nothing and needs a real series:
    * a preview is always measured against stored rows.
    *
-   * T14.2 adds the decision the automatic download takes: for an episode-carrying format the answer
-   * also names the release the grab would choose for one episode — the `episode` in the body, or
-   * the next one without a file when the body names none.
+   * T15.2: the answer is the download's own ranking for one episode — `episode` from the body, or
+   * the one the automatic download would work on next — so the first row is the release the grab
+   * takes. The earlier per-episode block (`episodePreview`) is gone: it was a second ranking beside
+   * the table, and the two disagreed.
    */
   async preview(body: unknown): Promise<ScoringPreviewDto> {
     const record =
@@ -144,18 +139,19 @@ export class ScoringService {
       patch,
     );
 
-    // Level 2 (T14.1): read the pages the candidate's criteria need, capped and cache-first, then
-    // score with them. Rows without a page keep the title-only parse, exactly like the feed does.
-    const candidates: DescriptionCandidate[] = [];
-    for (const release of releases) {
-      const parsed = parseRelease(release.title, candidate.values, release.category);
-      if (!needsDescription(parsed, candidate.values)) continue;
-      const entry = {
-        url: release.guid,
-        indexer: release.indexer as DescriptionCandidate['indexer'],
-      };
-      if (canReadDescription(entry)) candidates.push(entry);
-    }
+    // The episode comes first: it is the context every row is scored with, so the ranking below is
+    // the download's ranking and not a context-free one.
+    const episode = await resolvePreviewEpisode({
+      series,
+      requestedEpisode,
+      releases,
+      episodes: this.episodeRepo,
+    });
+
+    // Level 2 (T14.1/T15.2): read the pages the candidate's criteria need and the pages of the
+    // packs whose file for `episode` the row must name — one batch, capped and cache-first. Rows
+    // without a page keep the title-only parse, exactly like the feed does.
+    const candidates = previewDescriptionCandidates(releases, candidate.values, episode);
     const described =
       candidates.length === 0
         ? null
@@ -165,18 +161,14 @@ export class ScoringService {
 
     const descriptions = described?.descriptions ?? new Map();
     // Same context the feed scores with: one tracked series owns one season (T9.15).
-    const preview = buildPreview(releases, candidate, { season: series.seasonIndex }, descriptions);
-    const episodePreview = await resolveEpisodePreview({
-      series,
-      candidate,
-      requestedEpisode,
+    const preview = buildPreview(
       releases,
+      candidate,
+      { season: series.seasonIndex, episode },
       descriptions,
-      episodes: this.episodeRepo,
-    });
+    );
     return {
       ...preview,
-      episodePreview,
       descriptionFetches: described?.stats.fetched ?? 0,
       descriptionCacheHits: described?.stats.cached ?? 0,
       descriptionFailures: described?.stats.failed ?? 0,

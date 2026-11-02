@@ -3,6 +3,7 @@ import {
   DEFAULT_SCORE_PROFILE,
   parseRelease,
   scoreRelease,
+  scoreWithContext,
 } from '@ravileal/anime-tracker-indexers';
 import type { RawRelease } from '@ravileal/anime-tracker-indexers';
 import type { AttributeSet } from '@ravileal/anime-tracker-indexers';
@@ -11,6 +12,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SCORING_PROFILE_KEY } from '../db/repositories/settings.repository.js';
 import { scoringProfile, searchAliases } from '../releases/releases.service.js';
 import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto.js';
+import { selectBestReleaseForEpisode } from '../series/series.selection.js';
+import type { SelectableRelease } from '../series/series.selection.js';
 import { createSeriesTestApp, AniListStub, YAGATE } from '../../test/series/helpers.js';
 import type { SeriesTestApp, SeriesTestOptions } from '../../test/series/helpers.js';
 
@@ -253,6 +256,9 @@ describe('POST /api/v1/scoring/preview', () => {
     const seriesId = created.body.id as number;
     const seeded = await seedRelease(app, seriesId);
 
+    const baseline = (await previewScoring(app, { seriesId }).expect(200))
+      .body as ScoringPreviewDto;
+
     const response = await previewScoring(app, {
       seriesId,
       profile: { weights: { res1080p: 60 } },
@@ -260,9 +266,17 @@ describe('POST /api/v1/scoring/preview', () => {
     const dto = response.body as ScoringPreviewDto;
 
     expect(dto.releaseCount).toBe(1);
-    expect(dto.changedScore).toBe(1);
-    expect(dto.rows[0]).toMatchObject({ id: seeded.id, oldScore: seeded.score });
-    expect(dto.rows[0]?.newScore).toBe(seeded.score + 50);
+    expect(dto.approvedCount).toBe(1);
+    expect(dto.episode).toBe(1);
+    // One score per row: the candidate's, with the episode in context. `res1080p` 60 is +50 over
+    // the shipped 10, and the row carries one number instead of a before/after pair.
+    expect(dto.rows[0]).toMatchObject({
+      id: seeded.id,
+      url: `guid:[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]`,
+      isPack: false,
+      file: null,
+    });
+    expect(dto.rows[0]?.score).toBe((baseline.rows[0]?.score ?? 0) + 50);
 
     const stored = await app.db.releases.findById(seeded.id);
     expect(stored?.score).toBe(seeded.score);
@@ -458,15 +472,18 @@ describe('T12.2 preview with a runtime criterion (global route)', () => {
     ]);
     if (row === undefined) throw new Error('seed release was not persisted');
 
+    const baseline = (await previewScoring(app, { seriesId }).expect(200))
+      .body as ScoringPreviewDto;
+
     const response = await previewScoring(app, {
       seriesId,
       profile: { values: { sets: [...DEFAULT_SCORE_PROFILE.values.sets, AUDIO_SET] } },
     }).expect(200);
     const dto = response.body as ScoringPreviewDto;
 
-    expect(dto.changedScore).toBe(1);
     expect(dto.rows[0]?.id).toBe(row.id);
-    expect(dto.rows[0]?.newScore).toBe(score + 6);
+    // The audio set is worth 6 for a JPN title, over the same row without the criterion.
+    expect(dto.rows[0]?.score).toBe((baseline.rows[0]?.score ?? 0) + 6);
     expect(dto.rows[0]?.reasons).toContain('audio:jpn');
   });
 });
@@ -499,7 +516,11 @@ describe('T14.1 preview with a description criterion', () => {
       publishedAt: null,
       raw: {},
     };
-    const score = scoreRelease(parsed, raw, YAGATE_FEED_PROFILE).score;
+    // The preview scores with the season/episode in context, so the fixture's baseline does too.
+    const score = scoreWithContext(parsed, raw, YAGATE_FEED_PROFILE, {
+      season: 1,
+      episode: 1,
+    }).score;
     const [row] = await app.db.releases.upsertMany([
       {
         seriesId,
@@ -541,11 +562,12 @@ describe('T14.1 preview with a description criterion', () => {
     expect(dto.descriptionFailures).toBe(0);
     expect(dto.describedRows).toBe(1);
     expect(dto.rows[0]?.reasons).toContain('subsDesc:ptbr');
-    expect(dto.rows[0]?.newScore).toBe(score + 12);
+    // The page is what makes the row PT-BR: 12 points over the title-only parse of the same row.
+    expect(dto.rows[0]?.score).toBe(score + 12);
   });
 });
 
-describe('T14.2 per-episode preview', () => {
+describe('T15.2 the preview is the download decision', () => {
   /** One stored release, with the score the default profile gives its title. */
   const seedEpisode = async (
     app: SeriesTestApp,
@@ -629,40 +651,54 @@ describe('T14.2 per-episode preview', () => {
     return { seriesId, ep1, ep2, pack };
   };
 
-  it('names the release the automatic download would grab for the next episode without a file', async () => {
+  /** The rows the grab reads, straight from the table: id, verdict, score, seeders and the parse. */
+  const storedApproved = async (
+    app: SeriesTestApp,
+    seriesId: number,
+  ): Promise<SelectableRelease[]> => {
+    const rows = await app.db.releases.listBySeries(seriesId);
+    return rows
+      .filter((row) => row.verdict === 'accepted')
+      .map((row) => ({
+        id: row.id,
+        verdict: row.verdict,
+        score: row.score,
+        seeders: row.seeders,
+        fetchedAt: row.fetchedAt,
+        parsed: row.parsed,
+      }));
+  };
+
+  it('opens on the release the automatic download would grab for the next episode without a file', async () => {
     const app = await boot();
     const { seriesId, ep1 } = await seedThree(app);
 
     const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
-    const episode = dto.episodePreview;
 
-    expect(episode).toMatchObject({ episode: 1, selectedId: ep1, selectedIsPack: false });
-    // A pack is only the fallback: with an episode-specific release approved, the grab never
-    // even ranks the pack, so the answer carries just the one row it would consider.
-    expect(episode?.candidateCount).toBe(1);
-    expect(episode?.candidates[0]).toMatchObject({ id: ep1, selected: true, isPack: false });
-    // The 20-row table is untouched: the block is additive.
+    expect(dto.episode).toBe(1);
+    expect(dto.rows[0]).toMatchObject({ id: ep1, isPack: false, score: expect.any(Number) });
+    // Episode 2 names another number and the pack is the fallback, so neither is in the table.
+    expect(dto.rows.map((row) => row.id)).toEqual([ep1]);
+    expect(dto.approvedCount).toBe(1);
     expect(dto.releaseCount).toBe(3);
   });
 
-  it('measures the requested episode and falls back to a pack when nothing names it', async () => {
+  it('measures the requested episode, and lets the pack cover an episode nothing names', async () => {
     const app = await boot();
     const { seriesId, ep2, pack } = await seedThree(app);
 
     const requested = (await previewScoring(app, { seriesId, episode: 2 }).expect(200))
       .body as ScoringPreviewDto;
-    expect(requested.episodePreview).toMatchObject({ episode: 2, selectedId: ep2 });
+    expect(requested.episode).toBe(2);
+    expect(requested.rows[0]?.id).toBe(ep2);
 
     const packed = (await previewScoring(app, { seriesId, episode: 3 }).expect(200))
       .body as ScoringPreviewDto;
-    expect(packed.episodePreview).toMatchObject({
-      episode: 3,
-      selectedId: pack,
-      selectedIsPack: true,
-    });
+    expect(packed.episode).toBe(3);
+    expect(packed.rows[0]).toMatchObject({ id: pack, isPack: true, file: null });
   });
 
-  it('reports an empty decision when no approved release covers the episode', async () => {
+  it('answers an empty table when no approved release covers the episode', async () => {
     const app = await boot();
     const { seriesId } = await seedThree(app);
 
@@ -670,16 +706,12 @@ describe('T14.2 per-episode preview', () => {
     const dto = (await previewScoring(app, { seriesId, episode: 20 }).expect(200))
       .body as ScoringPreviewDto;
 
-    expect(dto.episodePreview).toMatchObject({
-      episode: 20,
-      selectedId: null,
-      selectedTitle: null,
-      candidateCount: 0,
-      candidates: [],
-    });
+    expect(dto.episode).toBe(20);
+    expect(dto.rows).toEqual([]);
+    expect(dto.approvedCount).toBe(0);
   });
 
-  it('lets the candidate rules change the winner', async () => {
+  it('lets the candidate rules change which release wins', async () => {
     const app = await boot();
     const { seriesId, pack } = await seedThree(app);
 
@@ -688,11 +720,38 @@ describe('T14.2 per-episode preview', () => {
       await previewScoring(app, { seriesId, profile: { rejected: ['SubsPlease'] } }).expect(200)
     ).body as ScoringPreviewDto;
 
-    expect(dto.episodePreview).toMatchObject({
-      episode: 1,
-      selectedId: pack,
-      selectedIsPack: true,
-    });
+    expect(dto.episode).toBe(1);
+    expect(dto.rows[0]).toMatchObject({ id: pack, isPack: true });
+  });
+
+  it('agrees with the grab: row one is selectBestReleaseForEpisode over the approved rows', async () => {
+    const app = await boot();
+    const { seriesId } = await seedThree(app);
+
+    const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
+    const best = selectBestReleaseForEpisode(await storedApproved(app, seriesId), 1);
+
+    expect(best).not.toBeNull();
+    expect(dto.rows[0]?.id).toBe(best?.id);
+  });
+
+  it('names the file a pack would fetch for the episode, from the cached page', async () => {
+    const app = await boot();
+    const { seriesId, pack } = await seedThree(app);
+    const pageUrl = 'https://nyaa.si/view/3';
+    const files = [
+      '[Erai-raws] Yagate Kimi ni Naru - 01 [1080p][Multiple Subtitle].mkv',
+      '[Erai-raws] Yagate Kimi ni Naru - 03 [1080p][Multiple Subtitle].mkv',
+    ];
+    await app.db.descriptions.put({ url: pageUrl, indexer: 'nyaa', text: '', files });
+
+    const dto = (await previewScoring(app, { seriesId, episode: 3 }).expect(200))
+      .body as ScoringPreviewDto;
+
+    expect(dto.rows[0]).toMatchObject({ id: pack, isPack: true, file: files[1], url: pageUrl });
+    // The page was already cached: the pack costs a lookup, not a request.
+    expect(dto.descriptionCacheHits).toBe(1);
+    expect(dto.descriptionFetches).toBe(0);
   });
 
   it('answers 400 invalid_episode for a malformed episode', async () => {
@@ -706,11 +765,11 @@ describe('T14.2 per-episode preview', () => {
     expect(fractional.body).toEqual({ error: 'invalid_episode' });
   });
 
-  it('omits the block for a film, which has no episode to choose', async () => {
+  it('answers episode null for a film, which is grabbed as one release', async () => {
     const movie = { ...YAGATE, anilistId: 990_002, format: 'MOVIE', episodesTotal: 1 };
     const app = await boot({ anilist: new AniListStub([movie]) });
     const seriesId = await createSeries(app, movie.anilistId);
-    await seedEpisode(
+    const only = await seedEpisode(
       app,
       seriesId,
       '[SubsPlease] Yagate Kimi ni Naru the Movie [1080p][PT-BR]',
@@ -719,8 +778,9 @@ describe('T14.2 per-episode preview', () => {
 
     const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
 
-    expect(dto.episodePreview).toBeNull();
+    expect(dto.episode).toBeNull();
     expect(dto.releaseCount).toBe(1);
+    expect(dto.rows[0]).toMatchObject({ id: only, isPack: false, file: null });
   });
 });
 
@@ -766,12 +826,9 @@ describe('T14.3 a preview fills an empty series first (global route)', () => {
     expect(app.releaseSearch.calls).toHaveLength(1);
     expect(app.releaseSearch.calls[0]).toMatchObject({ season: 1 });
     expect(dto.releaseCount).toBe(1);
-    expect(dto.rows[0]).toMatchObject({ title: TITLE });
-    expect(dto.episodePreview).toMatchObject({
-      episode: 1,
-      candidateCount: 1,
-      selectedTitle: TITLE,
-    });
+    expect(dto.episode).toBe(1);
+    expect(dto.rows).toHaveLength(1);
+    expect(dto.rows[0]).toMatchObject({ title: TITLE, url: 'https://nyaa.si/view/1' });
   });
 
   it('never searches when the series already has a stored row', async () => {
