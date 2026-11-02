@@ -233,6 +233,26 @@ describe('parseRelease — season and episodes', () => {
     expect(parseRelease('[Group] Show [1080p][10-bit][AAC]').episodes).toEqual([]);
     expect(parseRelease('[Group] Show [1080p][DDP5.1][x264]').episodes).toEqual([]);
     expect(parseRelease('[Group] Show [1080p][AAC2.0][HEVC]').episodes).toEqual([]);
+    // Spaced, slashed and bare channel notation is audio, not an episode (T15.1).
+    expect(parseRelease('[Group] Show [1080p][AAC 2.0/5.1]').episodes).toEqual([]);
+    expect(parseRelease('[Group] Show [1080p][DDP 5.1]').episodes).toEqual([]);
+    expect(parseRelease('[Group] Show [1080p][5.1]').episodes).toEqual([]);
+    expect(parseRelease('[Group] Show [1080p][7.1]').episodes).toEqual([]);
+    expect(parseRelease('[Group] Show [1080p][2.0]').episodes).toEqual([]);
+    expect(parseRelease('[Group] Show [1080p][x264/x265 10bit]').episodes).toEqual([]);
+  });
+
+  it('reads the measured remux pack as a season pack, not as episode 5', () => {
+    const title =
+      '[AUTISM] Sousou no Frieren - S01v2 (BD Remux 1080p AVC FLAC/TrueHD/AAC 2.0/5.1) ' +
+      '[Dual-Audio, Multi-Audio, Multi-Sub] (English, 汉语, Filipino, Français, Deutsch, हिंदी, ' +
+      'Bahasa Indonesia, Italiano, 한국어, Português, Русский, Español, ภาษาไทย, Tiếng Việt Dubs)';
+    const parsed = parseRelease(title);
+
+    expect(parsed.episodes).toEqual([]);
+    expect(parsed.isSeasonPack).toBe(true);
+    expect(parsed.season).toBe(1);
+    expect(parsed.version).toBe(2);
   });
 
   it('ignores years, resolutions, checksum-like hashes and volume labels', () => {
@@ -260,7 +280,6 @@ describe('parseRelease — subtitle verdict table', () => {
     ['[Group] Show - 01 [1080p][Multi-Subs]', 'multi'],
     ['[Group] Show - 01 [1080p][MultiSub]', 'multi'],
     ['[Group] Show - 01 [1080p][MultiSubs]', 'multi'],
-    ['[Group] Show - 01 [1080p][Multi]', 'multi'],
     ['[Erai-raws] Show - 01 [1080p]', 'multi'],
     ['[Group] Show - 01 [1080p][Raw]', 'raw'],
     ['[Group] Show - 01 [1080p] RAW', 'raw'],
@@ -268,6 +287,11 @@ describe('parseRelease — subtitle verdict table', () => {
     ['[Group] Show - 01 [1080p][English Subs]', 'eng'],
     ['[Group] Show - 01 [1080p][CR]', 'eng'],
     ['[Group] Show - 01 [1080p][Crunchyroll]', 'eng'],
+    // `MULTi` and its audio neighbours are audio tags: they claim no subtitle language (T15.1).
+    ['[Group] Show - 01 [1080p][Multi]', 'unknown'],
+    ['Sousou.No.Frieren.S01.MULTi.1080p.BluRay.x265-KAF', 'unknown'],
+    ['[Group] Show - 01 [1080p][MULTi-Audio]', 'unknown'],
+    ['[Group] Show - 01 [1080p][Dual-Audio]', 'unknown'],
     ['[Group] Show - 01 [1080p]', 'unknown'],
   ])('%s → %s', (title, expected) => {
     expect(detectSubs(title)).toBe(expected);

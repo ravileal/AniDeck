@@ -14,10 +14,13 @@
  * |--------------------------------------------------|---------|
  * | `PT-BR`, `PTBR`, `Português`, `Portuguese`, `Brazilian` | `ptbr`  |
  * | `[Erai-raws]` / `-Erai-raws` (ships multi-subs)   | `multi` |
- * | `Multi`, `Multi-Subs`, `MultiSub`, `MultiSubs`    | `multi` |
+ * | `Multi-Sub`, `MultiSub`, `MultiSubs`, `SubsPlease`| `multi` |
  * | `[Raw]` / standalone `RAW`                        | `raw`   |
  * | `Eng Sub(s)`, `English Sub`, `[CR]`, `Crunchyroll`| `eng`   |
  * | anything else                                     | `unknown`|
+ *
+ * `MULTi`, `MULTi-Audio`, `Dual-Audio` and `Multi-Audio` are **audio** tags: they say nothing about
+ * subtitles, so they land on `unknown` and `needsDescription` asks the release page (T15.1).
  *
  * `[ToonsHub]` and `[DSNP]` are **not** PT-BR signals on their own: they yield `ptbr` only when the
  * title also carries one of the PT-BR tokens above. `[CR]`/`Crunchyroll` alone is `eng` by design
@@ -89,6 +92,15 @@ export interface ParsedRelease {
    * be read at all. Absent on rows stored before T14.1 and on every title-only parse.
    */
   readonly described?: boolean;
+  /**
+   * What the **release page** stated about subtitles (T15.1), in the same `kind:value` dialect the
+   * scorer's `reasons` use: `page_subs:ptbr` (a PT-BR track), `page_subs:multi:fr+es` (two or more
+   * languages, no PT-BR) or `page_subs:fr` (a single foreign track, which settles `unknown`).
+   *
+   * Absent on a title-only parse and on a page that names no subtitle language at all — an unread
+   * page and a silent page must not look alike, the same rule `described` already states.
+   */
+  readonly reasons?: readonly string[];
   /** Deterministic 0..1 heuristic: more parsed fields, higher confidence. */
   readonly confidence: number;
 }
@@ -231,7 +243,8 @@ export function detectSubs(
 function detectSeason(title: string): number | null {
   const seasonEpisode = /\bS(\d{1,2})\s*E(?:P)?\s*\d{1,4}/i.exec(title);
   if (seasonEpisode !== null) return count(seasonEpisode, 1);
-  const short = /\bS(\d{1,2})(?![\dA-Za-z])/.exec(title);
+  // `S01` and the versioned `S01v2` (a re-upload of the whole cour) both name a season.
+  const short = /\bS(\d{1,2})(?:v\d{1,2})?(?![\dA-Za-z])/i.exec(title);
   if (short !== null) return count(short, 1);
   const word = /\bseason\s*(\d{1,2})\b/i.exec(title);
   if (word !== null) return count(word, 1);
@@ -247,13 +260,26 @@ function count(match: RegExpExecArray, index: number): number {
 
 /**
  * Remove tokens that look like episode numbers but are not, before episode extraction: years,
- * resolutions (`1080p`, `1920x1080`), bit depth/channel counts (`10-bit`, `2ch`), codecs (`x265`)
- * and volume/season labels. Episode patterns then only see real candidates.
+ * resolutions (`1080p`, `1920x1080`), bit depth/channel counts (`10-bit`, `2ch`), codecs (`x265`),
+ * audio channel notation (`AAC 2.0/5.1`, `DDP 5.1`, bare `5.1`) and volume/season labels. Episode
+ * patterns then only see real candidates.
  */
 function scrubForEpisodes(title: string): string {
   return (
     title
       .replace(EXTENSION_RE, ' ')
+      // A codec/format token glued to its channel count: `AAC 2.0/5.1`, `AAC2.0`, `DDP 5.1`,
+      // `TrueHD 7.1`, `FLAC 2ch`. The decimal is a channel count, never an episode number (T15.1).
+      .replace(
+        /\b(?:aac|dd\+?p?|e-?ac-?3|dts(?:[- ]?hd)?|flac|opus|truehd|mp3|l?pcm|atmos)\s*\d(?:\.\d)?(?:\s*\/\s*\d(?:\.\d)?)*(?:\s*ch(?:annels?)?)?\b/gi,
+        ' ',
+      )
+      // Channel notation on its own or slash-joined — `2.0`, `5.1`, `7.1`, `2.0/5.1`. A token glued
+      // to a letter (`H.264`, `S01.5`) is left alone: `(?<![\w.])` keeps codecs out of it.
+      .replace(
+        /(?<![\w.])\d{1,2}(?:\.\d)+(?:\s*\/\s*\d{1,2}(?:\.\d)+)*(?:\s*ch(?:annels?)?)?(?![\w.])/g,
+        ' ',
+      )
       // `AAC2.0`, `DDP5.1`, `DD+5.1`: codec+channel notation whose trailing `0`/`1` is not an episode.
       .replace(/\b(?:aac|ddp|dd|e?ac3|dts|flac|opus|truehd|mp3)\s*\d+(?:[ .]\d+)?\b/gi, ' ')
       .replace(/[_.]/g, ' ')
@@ -384,6 +410,123 @@ const categorySubs = (
 };
 
 /**
+ * A language a release page can name, in prose and — for a `*.ptbr.ass` file name — as a token.
+ *
+ * `patterns` are the words a release note uses for the language; `fileTokens` are the short markers
+ * scene releases put in a subtitle file's stem (`01.ptbr.ass`, `01.en.srt`). The two are separate on
+ * purpose: `de`, `es`, `it` are ordinary words in Portuguese/French prose, so they are only read out
+ * of a *file name*, never out of a sentence.
+ */
+interface SubtitleLanguageMark {
+  readonly code: string;
+  readonly patterns: readonly string[];
+  readonly fileTokens: readonly string[];
+}
+
+const SUBTITLE_LANGUAGE_MARKS: readonly SubtitleLanguageMark[] = [
+  {
+    code: 'pt',
+    patterns: ['pt[- ]?br', 'ptbr', 'pt', 'portugu[eê]s', 'portuguese', 'brazilian'],
+    fileTokens: ['pt[- ]?br', 'ptbr', 'pt', 'pob', 'por'],
+  },
+  { code: 'en', patterns: ['english', 'ingl[eê]s'], fileTokens: ['eng', 'en', 'enus', 'engus'] },
+  {
+    code: 'fr',
+    patterns: ['fran[cç]ais', 'french', 'vostfr', 'vff?'],
+    fileTokens: ['fr', 'fre', 'fra'],
+  },
+  {
+    code: 'es',
+    patterns: ['espa[ñn]ol', 'spanish', 'castellano', 'latino'],
+    fileTokens: ['es', 'spa', 'esp', 'lat'],
+  },
+  { code: 'de', patterns: ['deutsch', 'german', 'alem[ãa]o'], fileTokens: ['de', 'ger', 'deu'] },
+  { code: 'it', patterns: ['italiano', 'italian'], fileTokens: ['it', 'ita'] },
+  { code: 'ja', patterns: ['japanese', 'japon[eê]s', '日本語'], fileTokens: ['ja', 'jp', 'jpn'] },
+  {
+    code: 'zh',
+    patterns: ['chinese', 'chin[eê]s', '中文', '简', '繁'],
+    fileTokens: ['zh', 'chi', 'chs', 'cht', 'zho'],
+  },
+  { code: 'ko', patterns: ['korean', 'coreano', '한국어'], fileTokens: ['ko', 'kor'] },
+  { code: 'ru', patterns: ['russian', 'russo', 'русский'], fileTokens: ['ru', 'rus'] },
+  { code: 'th', patterns: ['thai', 'tailand[eê]s', 'ภาษาไทย'], fileTokens: ['th', 'tha'] },
+  { code: 'hi', patterns: ['hindi', 'हिंदी'], fileTokens: ['hi', 'hin'] },
+  {
+    code: 'id',
+    patterns: ['indonesian', 'indon[eé]sio', 'bahasa indonesia'],
+    fileTokens: ['id', 'ind'],
+  },
+  { code: 'vi', patterns: ['vietnamese', 'vietnamita', 'tiếng việt'], fileTokens: ['vi', 'vie'] },
+];
+
+/** A line of prose that is talking about subtitle tracks (`Sous-titres :`, `Legendas:`, `字幕`). */
+const SUBTITLE_CONTEXT_RE =
+  /sous[- ]?titres?|sous[- ]?titr|subt[ií]tulos?|legendas?|subtitles?|\bsubs?\b|\bvostfr\b|softsub|hardsub|字幕/i;
+
+/** A file name that carries a subtitle track (`… - 01.ptbr.ass`, `… .srt`). */
+const SUBTITLE_FILE_RE = /\.(?:ass|ssa|srt|sup|vtt)$/i;
+
+/** What the page said about subtitles: a class to apply, plus the evidence lines naming it. */
+export interface DescriptionSubtitleVerdict {
+  /** `ptbr`, `multi` (two or more languages, no PT), `unknown` (one foreign track) or `null`. */
+  readonly subs: string | null;
+  /** `page_subs:…` lines; empty when the page names no subtitle language. */
+  readonly reasons: string[];
+}
+
+/**
+ * Read the subtitle languages a release page declares (T15.1).
+ *
+ * Only **subtitle context** counts: a line that mentions subtitles at all, and file names with a
+ * subtitle extension. That split is the whole point of the rule — the measured KAF page says
+ * `🎧 MULTi VF/VOSTFR` and `💬 Sous-titres : Français`, and a release that only lists its *audio*
+ * languages must not be priced as a subtitle claim.
+ *
+ * Deterministic and pure; `null` when the page names no language at all (an unread page and a silent
+ * page stay distinguishable: the first has no description, the second has an empty `reasons`).
+ */
+export function descriptionSubtitleVerdict(
+  description: ReleaseDescription | null,
+): DescriptionSubtitleVerdict {
+  if (description === null) return { subs: null, reasons: [] };
+
+  const codes: string[] = [];
+  const add = (code: string): void => {
+    if (!codes.includes(code)) codes.push(code);
+  };
+
+  for (const line of description.text.split('\n')) {
+    if (!SUBTITLE_CONTEXT_RE.test(line)) continue;
+    for (const mark of SUBTITLE_LANGUAGE_MARKS) {
+      if (mark.patterns.some((pattern) => new RegExp(`\\b(?:${pattern})`, 'i').test(line))) {
+        add(mark.code);
+      }
+    }
+  }
+
+  for (const file of description.files) {
+    if (!SUBTITLE_FILE_RE.test(file)) continue;
+    const stem = file.replace(SUBTITLE_FILE_RE, '');
+    for (const mark of SUBTITLE_LANGUAGE_MARKS) {
+      const found = mark.fileTokens.some((token) =>
+        new RegExp(`(?:^|[._-])(?:${token})(?:[._-]|$)`, 'i').test(stem),
+      );
+      if (found) add(mark.code);
+    }
+  }
+
+  if (codes.length === 0) return { subs: null, reasons: [] };
+  if (codes.includes('pt')) return { subs: 'ptbr', reasons: ['page_subs:ptbr'] };
+  if (codes.length > 1) {
+    return { subs: 'multi', reasons: [`page_subs:multi:${codes.join('+')}`] };
+  }
+  // One foreign track is not a PT-BR track and not "multi": the title stays `unknown`, and the
+  // reason names the language that settled it.
+  return { subs: 'unknown', reasons: [`page_subs:${codes[0]!}`] };
+}
+
+/**
  * Parse one release title — and, when the caller read the release page, its description too.
  *
  * Pure and deterministic: the description is an argument, never a fetch. Without it a description
@@ -403,12 +546,20 @@ export function parseRelease(
   const detectedSubs = attributes['subs'] ?? detectSubs(text, values);
   // A raw feed says "no subtitles" where the title says nothing: let the gate see it (T13.5).
   const fromCategory = categorySubs(category, values);
-  const subs =
+  const titleSubs =
     fromCategory !== null && detectedSubs === subsFallbackId(values) ? fromCategory : detectedSubs;
+  // The page settles the class only when the title left it at its fallback **and** the profile has
+  // no description criterion of its own (T15.1): with one, the page's evidence is priced by that
+  // criterion, and writing it into `subs` as well would count the same fact twice.
+  const page = descriptionSubtitleVerdict(description);
+  const subs =
+    page.subs !== null && titleSubs === subsFallbackId(values) && !hasDescriptionCriteria(values)
+      ? page.subs
+      : titleSubs;
   if (subs !== detectedSubs) attributes['subs'] = subs;
   const saysPtbr = subs === attributeSetById(values, 'subs')?.values[0]?.id;
   const batchMarker = /\b(?:batch|complete|全集|全\d+集)\b/i.test(text);
-  const seasonMarker = /\bseason\s*\d+\b|\bS\d{1,2}\b/i.test(text);
+  const seasonMarker = /\bseason\s*\d+\b|\bS\d{1,2}(?:v\d{1,2})?\b/i.test(text);
   const multiEpisode = episodes.length > 1;
 
   const base: Omit<ParsedRelease, 'confidence'> = {
@@ -425,6 +576,7 @@ export function parseRelease(
     version: attachedVersion ?? detectVersion(text),
     subs,
     described: descriptionText !== null,
+    ...(page.reasons.length === 0 ? {} : { reasons: page.reasons }),
   };
 
   return { ...base, confidence: computeConfidence(base) };

@@ -49,6 +49,153 @@ const page = (text: string, files: readonly string[] = []) => ({
   files,
 });
 
+describe('the release page settles the subtitle language (T15.1)', () => {
+  /** The measured KAF page (`https://nyaa.si/view/2104695`), trimmed to the lines that matter. */
+  const kafPage = {
+    url: 'https://nyaa.si/view/2104695',
+    text: [
+      '⟪  Sousou No Frieren (Saison 1)  ⟫',
+      '🎧 MULTi VF/VOSTFR • 🎥 1080p • 🖥️ HEVC x265 10bits • 🔊 AAC 2.0',
+      '🎬 Qualité (Source) : BluRay 1080p (PMR)',
+      '🔉 Codec Audio : AAC à 296/128 kbps',
+      '💬 Sous-titres : Français (Aoi-Project)',
+    ].join('\n'),
+    files: [
+      'Sousou.No.Frieren.S01E01.MULTi.1080p.BluRay.x265-KAF.mkv',
+      'Sousou.No.Frieren.S01E02.MULTi.1080p.BluRay.x265-KAF.mkv',
+    ],
+  };
+
+  it('keeps the measured KAF pack unknown, naming the French track', () => {
+    const parsed = parseRelease(
+      'Sousou.No.Frieren.S01.MULTi.1080p.BluRay.x265-KAF',
+      DEFAULT_VALUE_SETS,
+      'Anime - Non-English-translated',
+      kafPage,
+    );
+
+    expect(parsed.subs).not.toBe('ptbr');
+    expect(parsed.subs).not.toBe('multi');
+    expect(parsed.subs).toBe('unknown');
+    expect(parsed.reasons).toEqual(['page_subs:fr']);
+    expect(parsed.described).toBe(true);
+  });
+
+  it('promotes an undecided title to ptbr when the page declares Portuguese', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p][HEVC]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Sinopse\nLegendas: PT-BR e Inglês'),
+    );
+
+    expect(parsed.subs).toBe('ptbr');
+    expect(parsed.reasons).toEqual(['page_subs:ptbr']);
+  });
+
+  it("reads the spec's short Portuguese declaration too", () => {
+    expect(
+      parseRelease('[Group] Show - 01', DEFAULT_VALUE_SETS, null, page('Legendas: PT')).subs,
+    ).toBe('ptbr');
+  });
+
+  it('reads a ptbr subtitle file name the prose never mentions', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Sinopse do episódio', ['[Group] Show - 01.ptbr.ass']),
+    );
+
+    expect(parsed.subs).toBe('ptbr');
+    expect(parsed.reasons).toEqual(['page_subs:ptbr']);
+  });
+
+  it('makes two declared languages without PT multi', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Sous-titres : Français, Español'),
+    );
+
+    expect(parsed.subs).toBe('multi');
+    expect(parsed.reasons).toEqual(['page_subs:multi:fr+es']);
+  });
+
+  it('never reads one foreign language as ptbr or multi', () => {
+    const spanish = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Subtítulos: Español'),
+    );
+
+    expect(spanish.subs).toBe('unknown');
+    expect(spanish.reasons).toEqual(['page_subs:es']);
+  });
+
+  it('ignores audio languages: only a subtitle line is a subtitle claim', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Audio : Français, English, Deutsch\nSinopse do episódio'),
+    );
+
+    expect(parsed.subs).toBe('unknown');
+    expect(parsed.reasons).toBeUndefined();
+  });
+
+  it('keeps the title-only class when the page is unreadable or silent', () => {
+    const undecided = parseRelease('[Group] Show - 01 [1080p][PT-BR]', DEFAULT_VALUE_SETS);
+
+    expect(undecided.subs).toBe('ptbr');
+    expect(undecided.reasons).toBeUndefined();
+    expect(
+      parseRelease('[Group] Show - 01', DEFAULT_VALUE_SETS, null, page('Sinopse')).reasons,
+    ).toBe(undefined);
+  });
+
+  it('does not overwrite a class the title already stated', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p][PT-BR]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Sous-titres : Français'),
+    );
+
+    expect(parsed.subs).toBe('ptbr');
+    // The evidence is still recorded: the page said something the title did not.
+    expect(parsed.reasons).toEqual(['page_subs:fr']);
+  });
+
+  it('leaves the class to the profile when it carries a page criterion', () => {
+    const values = withDescriptionSet();
+    const parsed = parseRelease('[Group] Show - 01 [1080p]', values, null, page('Legendas: PT-BR'));
+
+    expect(parsed.subs).toBe('unknown');
+    expect(parsed.attributes?.['subsDesc']).toBe('ptbr');
+  });
+});
+
+describe('needsDescription on the measured rows (T15.1)', () => {
+  it('asks for the page when the title only carries the audio tag MULTi', () => {
+    const values = withDescriptionSet();
+
+    expect(needsDescription(parseRelease('[Group] Show - 01 [MULTi]', values), values)).toBe(true);
+    expect(
+      needsDescription(
+        parseRelease('Sousou.No.Frieren.S01.MULTi.1080p.BluRay.x265-KAF', values),
+        values,
+      ),
+    ).toBe(true);
+    expect(needsDescription(parseRelease('[Group] Show - 01 [Multi-Sub]', values), values)).toBe(
+      false,
+    );
+  });
+});
+
 describe('description token vocabulary', () => {
   it.each([
     ['ptbr', 'Legendas: PT-BR'],
