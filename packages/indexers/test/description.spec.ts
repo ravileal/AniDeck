@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fetchReleaseDescription, parseDescriptionPage } from '../src/description.js';
 import {
   descriptionSearchText,
+  descriptionSubtitleVerdict,
   hasDescriptionCriteria,
   needsDescription,
   parseRelease,
@@ -176,6 +177,110 @@ describe('the release page settles the subtitle language (T15.1)', () => {
 
     expect(parsed.subs).toBe('unknown');
     expect(parsed.attributes?.['subsDesc']).toBe('ptbr');
+  });
+});
+
+describe('a subtitle sentence counts only the languages its clause marks as subtitles (T17.3)', () => {
+  /**
+   * The measured LostYears page (`https://nyaa.si/view/1872517`, `… [Dual Audio]`). The task quotes
+   * it elided as `A dual-audio remux … along with English audio from CR …`; this is the page's own
+   * sentence with its markdown links stripped (`of 9volt's release`, `from JPBD`).
+   */
+  const lostYearsLine =
+    "A dual-audio remux of 9volt's release along with English audio from CR and Japanese audio from JPBD with an accompanying signs & songs subtitle track.";
+
+  it('does not price a dual-audio sentence as two subtitle languages', () => {
+    // One signs & songs track, in English: neither language is a subtitle claim of its own line.
+    expect(descriptionSubtitleVerdict(page(lostYearsLine))).toEqual({ subs: null, reasons: [] });
+
+    const parsed = parseRelease(
+      "[LostYears] Frieren Beyond Journey's End - Season 1 (S01) (WEB 1080p x265 10-bit AAC Opus) [Dual Audio]",
+      DEFAULT_VALUE_SETS,
+      'Anime - English-translated',
+      page(lostYearsLine),
+    );
+
+    expect(parsed.subs).toBe('unknown');
+    expect(parsed.reasons).toBeUndefined();
+  });
+
+  it('reads a language its own clause ties to subtitles', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Dual audio, English subtitles'),
+    );
+
+    expect(parsed.subs).toBe('unknown');
+    expect(parsed.reasons).toEqual(['page_subs:en']);
+  });
+
+  it('reads a subtitle list whose keyword comes first', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Subtitles: English, Portuguese (BR)'),
+    );
+
+    expect(parsed.subs).toBe('ptbr');
+    expect(parsed.reasons).toEqual(['page_subs:ptbr']);
+  });
+
+  it('reads a subtitle list whose keyword comes last', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Portuguese and Spanish subtitles'),
+    );
+
+    expect(parsed.subs).toBe('ptbr');
+    expect(parsed.reasons).toEqual(['page_subs:ptbr']);
+  });
+
+  it('keeps an audio language out of the subtitle claim', () => {
+    const pt = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('English audio, Portuguese subtitles'),
+    );
+
+    // The English track is audio: it must not turn a PT-BR page into `multi`.
+    expect(pt.subs).toBe('ptbr');
+    expect(pt.reasons).toEqual(['page_subs:ptbr']);
+
+    // Without PT the class shows the bug: one Spanish track is not `multi:en+es`.
+    const es = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('English audio, Spanish subtitles'),
+    );
+
+    expect(es.subs).toBe('unknown');
+    expect(es.reasons).toEqual(['page_subs:es']);
+  });
+
+  it('answers nothing for a subtitle line that names no language', () => {
+    expect(descriptionSubtitleVerdict(page('Signs & songs subtitle track'))).toEqual({
+      subs: null,
+      reasons: [],
+    });
+  });
+
+  it('still reads a subtitle file name the prose never mentions', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('Sinopse do episódio', ['[Group] Show - 01.eng.srt']),
+    );
+
+    expect(parsed.subs).toBe('unknown');
+    expect(parsed.reasons).toEqual(['page_subs:en']);
   });
 });
 

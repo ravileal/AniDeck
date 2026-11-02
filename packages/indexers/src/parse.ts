@@ -496,6 +496,24 @@ const SUBTITLE_CONTEXT_RE =
 /** A file name that carries a subtitle track (`… - 01.ptbr.ass`, `… .srt`). */
 const SUBTITLE_FILE_RE = /\.(?:ass|ssa|srt|sup|vtt)$/i;
 
+/**
+ * What ends a clause: a subtitle claim is read per **clause**, not per line (T17.3). ` and ` joins a
+ * list (`Portuguese and Spanish subtitles`), so each half stays its own clause.
+ */
+const SUBTITLE_CLAUSE_SPLIT_RE = /\s*\|\s*|[,;.]|\s+and\s+/i;
+
+/** A word a page uses for an audio track (`English audio`, `dual-audio`, `dublado`). */
+const AUDIO_TRACK_RE = new RegExp(
+  `${LANGUAGE_BOUNDARY_BEFORE}(?:[aá]udios?|dublado|dublagem)${LANGUAGE_BOUNDARY_AFTER}`,
+  'iu',
+);
+
+/** How close a language must sit to the audio word that qualifies it (`English 5.1 audio`). */
+const AUDIO_TRACK_GAP = 5;
+
+/** How far back an audio word governs a language it introduces (`audio … Japanese`). */
+const AUDIO_TRACK_WINDOW = 28;
+
 /** What the page said about subtitles: a class to apply, plus the evidence lines naming it. */
 export interface DescriptionSubtitleVerdict {
   /** `ptbr`, `multi` (two or more languages, no PT), `unknown` (one foreign track) or `null`. */
@@ -510,7 +528,10 @@ export interface DescriptionSubtitleVerdict {
  * Only **subtitle context** counts: a line that mentions subtitles at all, and file names with a
  * subtitle extension. That split is the whole point of the rule — the measured KAF page says
  * `🎧 MULTi VF/VOSTFR` and `💬 Sous-titres : Français`, and a release that only lists its *audio*
- * languages must not be priced as a subtitle claim.
+ * languages must not be priced as a subtitle claim. The claim is read per **clause** (T17.3): a
+ * dual-audio sentence that ends in `… an accompanying signs & songs subtitle track` names its audio
+ * tracks in English and Japanese, and the only subtitle track it mentions is the one it does not
+ * name a language for.
  *
  * Deterministic and pure; `null` when the page names no language at all (an unread page and a silent
  * page stay distinguishable: the first has no description, the second has an empty `reasons`).
@@ -520,15 +541,87 @@ export function descriptionSubtitleVerdict(
 ): DescriptionSubtitleVerdict {
   if (description === null) return { subs: null, reasons: [] };
 
+  /** One place a language mark stands in a clause, with the span it occupies. */
+  type Occurrence = { readonly code: string; readonly from: number; readonly to: number };
+
   const codes: string[] = [];
   const add = (code: string): void => {
     if (!codes.includes(code)) codes.push(code);
   };
 
+  /** Every language mark a clause states. */
+  const occurrencesIn = (clause: string): Occurrence[] => {
+    const occurrences: Occurrence[] = [];
+    for (const mark of SUBTITLE_LANGUAGE_MARKS) {
+      for (const match of clause.matchAll(new RegExp(mark.prose.source, `${mark.prose.flags}g`))) {
+        const from = match.index ?? 0;
+        occurrences.push({ code: mark.code, from, to: from + match[0].length });
+      }
+    }
+    return occurrences;
+  };
+
+  /**
+   * `true` when a mark names an **audio** track: right before the word that qualifies it (`English
+   * audio`, `Português dublado`), or after an audio word that governs the phrase (`audio … Japanese`).
+   * A mark that runs into a subtitle word stays a subtitle mark, even with audio mentioned nearby
+   * (`Japanese audio with English subtitles`).
+   */
+  const namesAudio = (clause: string, occurrence: Occurrence): boolean => {
+    const after = clause.slice(occurrence.to);
+    const audio = AUDIO_TRACK_RE.exec(after);
+    if (audio !== null && audio.index <= AUDIO_TRACK_GAP) return true;
+    const subtitle = SUBTITLE_CONTEXT_RE.exec(after);
+    if (subtitle !== null && subtitle.index <= AUDIO_TRACK_GAP) return false;
+    return AUDIO_TRACK_RE.test(clause.slice(Math.max(0, occurrence.from - AUDIO_TRACK_WINDOW)));
+  };
+
+  /** `true` when a clause is nothing but a language (`Portuguese`, ` Portuguese (BR)`). */
+  const bareLanguage = (clause: string, occurrences: readonly Occurrence[]): boolean => {
+    if (occurrences.length === 0) return false;
+    let rest = '';
+    let cursor = 0;
+    for (const occurrence of [...occurrences].sort((left, right) => left.from - right.from)) {
+      rest += `${clause.slice(cursor, occurrence.from)} `;
+      cursor = occurrence.to;
+    }
+    rest += clause.slice(cursor);
+    return !/[\p{L}\p{N}]/u.test(rest.replace(/\([^)]*\)/g, ' '));
+  };
+
   for (const line of description.text.split('\n')) {
     if (!SUBTITLE_CONTEXT_RE.test(line)) continue;
-    for (const mark of SUBTITLE_LANGUAGE_MARKS) {
-      if (mark.prose.test(line)) add(mark.code);
+    // The unit is the clause, not the line (T17.3): `English audio, Portuguese subtitles` names an
+    // audio track and a subtitle track, and only the second one is a subtitle claim.
+    let inherited = false;
+    let previous: { clause: string; occurrences: Occurrence[]; audio: boolean } | undefined;
+    for (const clause of line.split(SUBTITLE_CLAUSE_SPLIT_RE)) {
+      const occurrences = occurrencesIn(clause);
+      const audio = AUDIO_TRACK_RE.test(clause);
+      const keyword = SUBTITLE_CONTEXT_RE.test(clause);
+      // A list reads `Subtitles: English, Portuguese` with the keyword leading: a clause without one
+      // continues the claim of the clause before it, until an audio clause ends the run.
+      const claims: boolean = keyword || inherited;
+      if (claims) {
+        const sources = [{ clause, occurrences }];
+        // …and `Portuguese and Spanish subtitles` with the keyword trailing: a bare language right
+        // before a claiming clause shares that claim, unless the clause names an audio track.
+        if (
+          keyword &&
+          previous !== undefined &&
+          !previous.audio &&
+          bareLanguage(previous.clause, previous.occurrences)
+        ) {
+          sources.unshift(previous);
+        }
+        for (const source of sources) {
+          for (const occurrence of source.occurrences) {
+            if (!namesAudio(source.clause, occurrence)) add(occurrence.code);
+          }
+        }
+      }
+      inherited = claims && !audio;
+      previous = { clause, occurrences, audio };
     }
   }
 
