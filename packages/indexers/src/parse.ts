@@ -412,57 +412,71 @@ const categorySubs = (
 /**
  * A language a release page can name, in prose and — for a `*.ptbr.ass` file name — as a token.
  *
- * `patterns` are the words a release note uses for the language; `fileTokens` are the short markers
- * scene releases put in a subtitle file's stem (`01.ptbr.ass`, `01.en.srt`). The two are separate on
- * purpose: `de`, `es`, `it` are ordinary words in Portuguese/French prose, so they are only read out
- * of a *file name*, never out of a sentence.
+ * `prose` holds the words a release note uses for the language; `file` holds the short markers scene
+ * releases put in a subtitle file's stem (`01.ptbr.ass`, `01.en.srt`). They are separate on purpose:
+ * `de`, `es` and `it` are ordinary words in Portuguese/French prose, so a two-letter marker is only
+ * read out of a *file name*, never out of a sentence. Both are compiled once, at module load.
  */
 interface SubtitleLanguageMark {
   readonly code: string;
-  readonly patterns: readonly string[];
-  readonly fileTokens: readonly string[];
+  /** A language word standing alone in a sentence (`Français`, `português`, `VOSTFR`). */
+  readonly prose: RegExp;
+  /** A marker between the separators of a file stem (`01.ptbr.ass`). */
+  readonly file: RegExp;
+}
+
+const LANGUAGE_BOUNDARY_BEFORE = '(?<![\\p{L}\\p{N}])';
+const LANGUAGE_BOUNDARY_AFTER = '(?![\\p{L}\\p{N}])';
+
+function languageMark(
+  code: string,
+  prose: readonly string[],
+  file: readonly string[],
+): SubtitleLanguageMark {
+  return {
+    code,
+    // Unicode-aware boundaries: `pt` must not match inside `script`, and `Русский` must still match
+    // after a space (an ASCII `\\b` sees a non-word character on both sides and never matches).
+    prose: new RegExp(
+      `${LANGUAGE_BOUNDARY_BEFORE}(?:${prose.join('|')})${LANGUAGE_BOUNDARY_AFTER}`,
+      'iu',
+    ),
+    file: new RegExp(`(?:^|[._-])(?:${file.join('|')})(?:[._-]|$)`, 'i'),
+  };
 }
 
 const SUBTITLE_LANGUAGE_MARKS: readonly SubtitleLanguageMark[] = [
-  {
-    code: 'pt',
-    patterns: ['pt[- ]?br', 'ptbr', 'pt', 'portugu[eê]s', 'portuguese', 'brazilian'],
-    fileTokens: ['pt[- ]?br', 'ptbr', 'pt', 'pob', 'por'],
-  },
-  { code: 'en', patterns: ['english', 'ingl[eê]s'], fileTokens: ['eng', 'en', 'enus', 'engus'] },
-  {
-    code: 'fr',
-    patterns: ['fran[cç]ais', 'french', 'vostfr', 'vff?'],
-    fileTokens: ['fr', 'fre', 'fra'],
-  },
-  {
-    code: 'es',
-    patterns: ['espa[ñn]ol', 'spanish', 'castellano', 'latino'],
-    fileTokens: ['es', 'spa', 'esp', 'lat'],
-  },
-  { code: 'de', patterns: ['deutsch', 'german', 'alem[ãa]o'], fileTokens: ['de', 'ger', 'deu'] },
-  { code: 'it', patterns: ['italiano', 'italian'], fileTokens: ['it', 'ita'] },
-  { code: 'ja', patterns: ['japanese', 'japon[eê]s', '日本語'], fileTokens: ['ja', 'jp', 'jpn'] },
-  {
-    code: 'zh',
-    patterns: ['chinese', 'chin[eê]s', '中文', '简', '繁'],
-    fileTokens: ['zh', 'chi', 'chs', 'cht', 'zho'],
-  },
-  { code: 'ko', patterns: ['korean', 'coreano', '한국어'], fileTokens: ['ko', 'kor'] },
-  { code: 'ru', patterns: ['russian', 'russo', 'русский'], fileTokens: ['ru', 'rus'] },
-  { code: 'th', patterns: ['thai', 'tailand[eê]s', 'ภาษาไทย'], fileTokens: ['th', 'tha'] },
-  { code: 'hi', patterns: ['hindi', 'हिंदी'], fileTokens: ['hi', 'hin'] },
-  {
-    code: 'id',
-    patterns: ['indonesian', 'indon[eé]sio', 'bahasa indonesia'],
-    fileTokens: ['id', 'ind'],
-  },
-  { code: 'vi', patterns: ['vietnamese', 'vietnamita', 'tiếng việt'], fileTokens: ['vi', 'vie'] },
+  languageMark(
+    'pt',
+    ['pt[- ]?br', 'ptbr', 'pt', 'portugu[eê]s', 'portuguese', 'brazilian'],
+    ['pt[- ]?br', 'ptbr', 'pt', 'pob', 'por'],
+  ),
+  languageMark('en', ['english', 'ingl[eê]s'], ['eng', 'en', 'enus', 'engus']),
+  languageMark('fr', ['fran[cç]ais', 'french', 'vostfr', 'vff?'], ['fr', 'fre', 'fra']),
+  languageMark(
+    'es',
+    ['espa[ñn]ol', 'spanish', 'castellano', 'latino'],
+    ['es', 'spa', 'esp', 'lat'],
+  ),
+  languageMark('de', ['deutsch', 'german', 'alem[ãa]o'], ['de', 'ger', 'deu']),
+  languageMark('it', ['italiano', 'italian'], ['it', 'ita']),
+  languageMark('ja', ['japanese', 'japon[eê]s', '日本語'], ['ja', 'jp', 'jpn']),
+  languageMark(
+    'zh',
+    ['chinese', 'chin[eê]s', '中文', '简', '繁'],
+    ['zh', 'chi', 'chs', 'cht', 'zho'],
+  ),
+  languageMark('ko', ['korean', 'coreano', '한국어'], ['ko', 'kor']),
+  languageMark('ru', ['russian', 'russo', 'русский'], ['ru', 'rus']),
+  languageMark('th', ['thai', 'tailand[eê]s', 'ภาษาไทย'], ['th', 'tha']),
+  languageMark('hi', ['hindi', 'हिंदी'], ['hi', 'hin']),
+  languageMark('id', ['indonesian', 'indon[eé]sio', 'bahasa indonesia'], ['id', 'ind']),
+  languageMark('vi', ['vietnamese', 'vietnamita', 'tiếng việt'], ['vi', 'vie']),
 ];
 
 /** A line of prose that is talking about subtitle tracks (`Sous-titres :`, `Legendas:`, `字幕`). */
 const SUBTITLE_CONTEXT_RE =
-  /sous[- ]?titres?|sous[- ]?titr|subt[ií]tulos?|legendas?|subtitles?|\bsubs?\b|\bvostfr\b|softsub|hardsub|字幕/i;
+  /sous[- ]?titres?|sous[- ]?titr|subt[ií]tulos?|subtitul|legendas?|subtitles?|\bsubs?\b|\bvostfr\b|softsub|hardsub|субтитр|untertitel|sottotitoli|字幕/i;
 
 /** A file name that carries a subtitle track (`… - 01.ptbr.ass`, `… .srt`). */
 const SUBTITLE_FILE_RE = /\.(?:ass|ssa|srt|sup|vtt)$/i;
@@ -499,9 +513,7 @@ export function descriptionSubtitleVerdict(
   for (const line of description.text.split('\n')) {
     if (!SUBTITLE_CONTEXT_RE.test(line)) continue;
     for (const mark of SUBTITLE_LANGUAGE_MARKS) {
-      if (mark.patterns.some((pattern) => new RegExp(`\\b(?:${pattern})`, 'i').test(line))) {
-        add(mark.code);
-      }
+      if (mark.prose.test(line)) add(mark.code);
     }
   }
 
@@ -509,10 +521,7 @@ export function descriptionSubtitleVerdict(
     if (!SUBTITLE_FILE_RE.test(file)) continue;
     const stem = file.replace(SUBTITLE_FILE_RE, '');
     for (const mark of SUBTITLE_LANGUAGE_MARKS) {
-      const found = mark.fileTokens.some((token) =>
-        new RegExp(`(?:^|[._-])(?:${token})(?:[._-]|$)`, 'i').test(stem),
-      );
-      if (found) add(mark.code);
+      if (mark.file.test(stem)) add(mark.code);
     }
   }
 
