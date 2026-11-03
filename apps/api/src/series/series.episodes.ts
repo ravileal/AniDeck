@@ -53,7 +53,7 @@ export interface EpisodeListContext {
    * AniList does not know.
    */
   nextEpisodeNumber?: number | null;
-  /** Queue rows of the series joined with their release, newest last (T9.17). */
+  /** Queue rows of the series joined with their release, newest first (T9.17). */
   downloads?: readonly QueueItemWithContext[];
 }
 

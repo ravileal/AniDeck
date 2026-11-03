@@ -90,7 +90,7 @@ export interface QueueRepository {
   findById(id: string): Promise<QueueItem | null>;
   findByIdWithTransitions(id: string): Promise<QueueItemWithTransitions | null>;
   list(filter?: { state?: QueueState }): Promise<QueueItem[]>;
-  /** Queue rows joined with their series title and release provenance, newest last. */
+  /** Queue rows joined with their series title and release provenance, newest first. */
   listWithContext(filter?: { state?: QueueState }): Promise<QueueItemWithContext[]>;
   /**
    * The same joined rows, scoped to one series (task T9.17). One query for the whole episode list,

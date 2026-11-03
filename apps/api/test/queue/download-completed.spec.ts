@@ -177,6 +177,18 @@ describe('POST /api/v1/events/download.completed — importer', () => {
     await expect(db.queue.findById(failed.item.id)).resolves.toMatchObject({ state: 'failed' });
   });
 
+  it('answers 200 not_eligible and never imports a cancelled item', async () => {
+    const { app, db, importer } = await boot();
+    const { item } = await seedQueueItem(db, { state: 'cancelled' });
+
+    const response = await postCompletion(app, completionBody(item.id)).expect(200);
+
+    expect(response.body).toEqual({ ok: true, imported: false, reason: 'not_eligible' });
+    expect(importer.calls).toHaveLength(0);
+    await expect(db.queue.findById(item.id)).resolves.toMatchObject({ state: 'cancelled' });
+    await expect(db.queue.listTransitions(item.id)).resolves.toHaveLength(2);
+  });
+
   it('moves importing → failed with lastError when the importer throws', async () => {
     const { app, db, importer } = await boot();
     const { item } = await seedQueueItem(db, { state: 'downloading' });

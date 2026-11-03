@@ -171,7 +171,7 @@ describe('queue endpoints — same enriched shape', () => {
     expect((cancelled.body as QueueBody).timeline.map((entry) => entry.state)).toEqual([
       'queued',
       'published',
-      'failed',
+      'cancelled',
     ]);
   });
 

@@ -64,7 +64,8 @@ export class QueueService {
   ) {}
 
   /**
-   * `GET /api/v1/queue?state=` — newest last, matching the repository's `created_at` order.
+   * `GET /api/v1/queue?state=` — newest first, matching the repository's `created_at DESC, id DESC`
+   * order.
    *
    * Exactly two queries regardless of row count: the joined rows, then every transition for those
    * ids in one `whereIn`. The empty list skips the second query entirely (the repository returns
@@ -131,8 +132,9 @@ export class QueueService {
   }
 
   /**
-   * `POST /api/v1/queue/:id/cancel` — `queued|published|downloading → failed` with
-   * `lastError='cancelled_by_user'`; terminal states (including `importing`) answer 409.
+   * `POST /api/v1/queue/:id/cancel` — `queued|published|downloading → cancelled` with
+   * `lastError='cancelled_by_user'`; terminal states (`imported`, `failed`, `cancelled`) and
+   * `importing` answer 409.
    */
   async cancel(id: string): Promise<QueueItemDto> {
     const item = await this.findOrThrow(id);
@@ -140,7 +142,9 @@ export class QueueService {
       throw new ConflictException({ error: 'not_cancellable' });
     }
 
-    const cancelled = await this.queue.transition(id, 'failed', { lastError: CANCELLED_BY_USER });
+    const cancelled = await this.queue.transition(id, 'cancelled', {
+      lastError: CANCELLED_BY_USER,
+    });
     if (cancelled === null) throw new NotFoundException({ error: 'not_found' });
 
     return this.detail(id);
@@ -156,6 +160,8 @@ export class QueueService {
    * A matching item walks `published|downloading → importing → imported`; an importer rejection or
    * throw leaves it `failed` with the importer's message in `lastError` (T6.2 also writes a
    * blocklist row there). `importing` is accepted so a hub retry after a crash can finish the job.
+   * A `cancelled` item is not import-eligible, so its completion answers `not_eligible` and never
+   * imports.
    */
   async complete(payload: DownloadCompletedPayload): Promise<CompletionOutcome> {
     const item = await this.resolveDownload(payload);
@@ -215,14 +221,10 @@ export class QueueService {
     const hash = normaliseInfoHash(reported);
     if (hash === '') return null;
 
+    // `list` is newest-first, so the first matching row is the live item, not the historical one.
     const items = await this.queue.list();
-    for (let index = items.length - 1; index >= 0; index -= 1) {
-      const candidate = items[index];
-      if (
-        candidate !== undefined &&
-        candidate.infoHash !== null &&
-        normaliseInfoHash(candidate.infoHash) === hash
-      ) {
+    for (const candidate of items) {
+      if (candidate.infoHash !== null && normaliseInfoHash(candidate.infoHash) === hash) {
         return candidate;
       }
     }

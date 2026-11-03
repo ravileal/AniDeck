@@ -82,7 +82,7 @@ interface QueueItemDTO {
   releaseId: number | null;
   season: number;
   episodes: number[];
-  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
   attempts: number;
   lastError: string | null;
   createdAt: string;

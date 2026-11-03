@@ -117,6 +117,23 @@ describe('applyTransition', () => {
     });
   });
 
+  it('sets lastError on a cancel edge', () => {
+    const cancelled = applyTransition(makeItem({ state: 'downloading' }), 'cancelled', {
+      at: T1,
+      eventId: 9,
+      error: CANCELLED_BY_USER,
+    });
+
+    expect(cancelled.state).toBe('cancelled');
+    expect(cancelled.lastError).toBe(CANCELLED_BY_USER);
+    expect(cancelled.transitions.at(-1)).toEqual({
+      from: 'downloading',
+      to: 'cancelled',
+      eventId: 9,
+      at: T1,
+    });
+  });
+
   it('falls back to unknown_error when a failure arrives without a reason', () => {
     const withoutError = applyTransition(makeItem({ state: 'importing' }), 'failed', context());
     expect(withoutError.lastError).toBe(UNKNOWN_ERROR);
@@ -193,18 +210,18 @@ describe('applyTransition', () => {
 });
 
 describe('cancelQueueItem', () => {
-  it('cancels an in-flight item as failed with the pinned reason', () => {
+  it('cancels an in-flight item as cancelled with the pinned reason', () => {
     for (const state of ['queued', 'published', 'downloading'] as const) {
       const next = cancelQueueItem(makeItem({ state }), T1);
 
-      expect(next.state).toBe('failed');
+      expect(next.state).toBe('cancelled');
       expect(next.lastError).toBe(CANCELLED_BY_USER);
       expect(next.lastError).toBe('cancelled_by_user');
       expect(next.attempts).toBe(0);
       expect(next.updatedAt).toBe(T1);
       expect(next.transitions.at(-1)).toEqual({
         from: state,
-        to: 'failed',
+        to: 'cancelled',
         eventId: null,
         at: T1,
       });
@@ -217,7 +234,7 @@ describe('cancelQueueItem', () => {
   });
 
   it('refuses to cancel a terminal item', () => {
-    for (const state of ['imported', 'failed'] as const) {
+    for (const state of ['imported', 'failed', 'cancelled'] as const) {
       expect(() => cancelQueueItem(makeItem({ state }), T1)).toThrow(InvalidTransitionError);
     }
   });

@@ -13,7 +13,7 @@ import type { QueueFilesResultDTO, QueueItemDTO, QueueState, TorrentFileDTO } fr
 /** Polling cadence required by the task spec: 3 s while the tab is visible. */
 export const QUEUE_POLL_INTERVAL_MS = 3000;
 
-/** `GET /api/v1/queue` — newest last, matching the api's `created_at` order. */
+/** `GET /api/v1/queue` — newest first, exactly as the api orders `created_at DESC, id DESC`. */
 export const fetchQueue = (options: RequestOptions = {}): Promise<QueueItemDTO[]> =>
   api.listQueue({}, options);
 
@@ -57,11 +57,14 @@ export const torrentFileName = (path: string): string => {
   return segments.length === 0 ? path : String(segments[segments.length - 1]);
 };
 
-/** Terminal states never move again; `importing` is non-terminal but not cancellable. */
+/**
+ * Terminal states never move again; `importing` is non-terminal but not cancellable, and
+ * `cancelled` is terminal without the retry edge `failed` has.
+ */
 export const isTerminalQueueState = (state: QueueState): boolean =>
-  state === 'imported' || state === 'failed';
+  state === 'imported' || state === 'failed' || state === 'cancelled';
 
-/** Retry is only legal from `failed` (contracts §Endpoints). */
+/** Retry is only legal from `failed` (contracts §Endpoints); a cancelled item is grabbed again. */
 export const canRetry = (state: QueueState): boolean => state === 'failed';
 
 /** Cancel is legal from `queued|published|downloading`; `importing` is already past the point. */
@@ -83,6 +86,8 @@ export const queueStateLabel = (state: QueueState): string => {
       return 'Importado';
     case 'failed':
       return 'Falhou';
+    case 'cancelled':
+      return 'Cancelado';
   }
 };
 
@@ -102,6 +107,8 @@ export const queueStateTone = (
       return 'success';
     case 'failed':
       return 'danger';
+    case 'cancelled':
+      return 'neutral';
   }
 };
 

@@ -117,6 +117,21 @@ describe('QueueRow context', () => {
   });
 });
 
+describe('QueueRow cancelled state', () => {
+  it('labels a cancelled row and disables retry and cancel', () => {
+    renderRow({ state: 'cancelled', lastError: 'cancelled_by_user' });
+
+    expect(screen.getByText('Cancelado')).toBeTruthy();
+    expect(screen.getByText('cancelled_by_user')).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: 'Tentar novamente' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect((screen.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+});
+
 describe('QueueRow pack files (T9.20)', () => {
   it('renders no Arquivos button when the page does not pass onFiles', () => {
     renderRow();

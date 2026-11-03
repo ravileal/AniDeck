@@ -86,23 +86,53 @@ const seed = async (
 };
 
 describe('KnexQueueRepository.listWithContext', () => {
-  it('joins the series title and the release provenance, newest last', async () => {
+  it('joins the series title and the release provenance, newest first', async () => {
     const first = await seed();
     const second = await seed();
 
     const rows = await context.queue.listWithContext();
 
     expect(rows.map((row) => row.seriesTitle)).toEqual([
-      first.series.titleRomaji,
       second.series.titleRomaji,
+      first.series.titleRomaji,
     ]);
     expect(rows[0]?.release).toMatchObject({
-      id: first.release.id,
+      id: second.release.id,
       indexer: 'nyaa',
-      title: first.release.title,
-      guid: 'https://nyaa.si/view/1',
+      title: second.release.title,
+      guid: 'https://nyaa.si/view/2',
     });
-    expect(rows[0]?.seriesId).toBe(first.series.id);
+    expect(rows[0]?.seriesId).toBe(second.series.id);
+  });
+
+  it('orders a created_at tie by id DESC so the newest row still comes first', async () => {
+    const series = await context.series.create({
+      anilistId: 900_001,
+      titleRomaji: 'Tied timestamps',
+      format: 'TV',
+      rootFolder: '/library/tied',
+    });
+    const low = await context.queue.create({
+      id: '00000000-0000-4000-8000-000000000001',
+      seriesId: series.id,
+    });
+    const high = await context.queue.create({
+      id: '00000000-0000-4000-8000-000000000002',
+      seriesId: series.id,
+    });
+    const sameInstant = '2026-10-30T03:00:00.000Z';
+    await context
+      .knex('queue_items')
+      .whereIn('id', [low.id, high.id])
+      .update({ created_at: sameInstant });
+
+    const flat = await context.queue.list();
+    const withContext = await context.queue.listWithContext();
+    const bySeries = await context.queue.listBySeriesWithContext(series.id);
+
+    expect(flat.map((row) => row.id)).toEqual([high.id, low.id]);
+    expect(withContext.map((row) => row.id)).toEqual([high.id, low.id]);
+    expect(bySeries.map((row) => row.id)).toEqual([high.id, low.id]);
   });
 
   it('reports a null release once release_id was nulled by the FK', async () => {

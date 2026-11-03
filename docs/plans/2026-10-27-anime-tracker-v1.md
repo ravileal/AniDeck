@@ -159,8 +159,9 @@ Env/ports for the sandbox (F15), all overridable in `infra/sandbox/.env`:
 - `queue_items`: `id` (uuid, also the `download_id`), `series_id`, `release_id`, `season`,
   `episodes` (json), `magnet`/`torrent_url`, `info_hash`, `state`, `attempts`, `last_error`,
   `created_at`, `updated_at`.
-- `queue_items.state`: `queued → published → downloading → importing → imported`, plus `failed`
-  (each transition written with the hub event id that caused it).
+- `queue_items.state`: `queued → published → downloading → importing → imported`, plus the
+  terminal escapes `failed` (retryable) and `cancelled` (not retryable); each transition is
+  written with the hub event id that caused it.
 
 ## 5. Event contracts
 

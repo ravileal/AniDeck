@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  canCancel,
+  canRetry,
   fetchQueueFiles,
+  isTerminalQueueState,
   queueIndexerLabel,
+  queueStateLabel,
+  queueStateTone,
   queueTimelineTime,
   selectQueueFiles,
   torrentFileName,
@@ -11,6 +16,22 @@ import {
  * T9.12 presentation helpers used by the queue row: the indexer badge name and the local `HH:MM`
  * of a timeline entry (the full ISO value stays in the element's `title`).
  */
+
+describe('queue state predicates and labels', () => {
+  it('labels a cancelled item in Portuguese with a neutral tone', () => {
+    expect(queueStateLabel('cancelled')).toBe('Cancelado');
+    expect(queueStateTone('cancelled')).toBe('neutral');
+    expect(queueStateTone('failed')).toBe('danger');
+  });
+
+  it('makes cancelled terminal but neither retryable nor cancellable', () => {
+    expect(isTerminalQueueState('cancelled')).toBe(true);
+    expect(canRetry('cancelled')).toBe(false);
+    expect(canCancel('cancelled')).toBe(false);
+    expect(canRetry('failed')).toBe(true);
+    expect(canCancel('downloading')).toBe(true);
+  });
+});
 
 describe('queueIndexerLabel', () => {
   it('capitalises the feed name', () => {

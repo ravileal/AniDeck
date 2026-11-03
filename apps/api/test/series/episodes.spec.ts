@@ -222,7 +222,7 @@ const seedDownload = async (
   app: SeriesTestApp,
   seriesId: number,
   episodes: number[],
-  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed',
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled',
   options: { season?: number; publishedAt?: string | null } = {},
 ): Promise<{ queueItemId: string; releaseId: number }> => {
   const season = options.season ?? 1;

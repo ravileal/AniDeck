@@ -547,7 +547,7 @@ agree. Frontend-only iteration uses the Vite dev server instead:
 | `E2E: FAIL import` | the api rejected the completion | `curl -s 'http://127.0.0.1:8481/api/v1/queue?state=failed'`; `lastError` carries the importer code (`target_exists`, `no_video_files`, `download_dir_missing`, …) |
 | `deliveries` stuck for `transmission-add` | wrong executor image or network name | rebuild the executor and keep `HUB_EXECUTOR_NETWORK=anime-sandbox-net` in `.env` |
 | Webhook 401 | `HUB_SUBSCRIBER_SECRET` differs from the `secret` in `events.json` | set both to the same value; the sandbox uses `sandbox-secret` |
-| Queue stuck `queued` with `hub_unavailable` | hub was down during grab | cancel (`queued → failed`) then retry, or re-grab; the hub deduplicates the key |
+| Queue stuck `queued` with `hub_unavailable` | hub was down during grab | cancel (`queued → cancelled`) then grab the release again; the hub deduplicates the key, and a cancelled row cannot be retried |
 | `download_dir_missing` | torrent data not on disk yet | fix the path, then re-send `download.completed` (retry republishes a queued event, not the completion) |
 | `release_blocked` on grab | infohash is on the blocklist | inspect the stored reason; delete the `blocklist` row only after fixing the cause |
 | Series page shows "Não foi possível buscar lançamentos" | `GET /series/:id/releases` is not implemented in v1 | expected; use the api/E2E path, not the series screen, for release work |

@@ -158,20 +158,23 @@ edge a request uses.
 | From | To | Trigger / condition |
 |---|---|---|
 | `queued` | `published` | `download.queued` accepted by the hub; event id recorded |
-| `queued` | `failed` | `POST /queue/:id/cancel` |
+| `queued` | `cancelled` | `POST /queue/:id/cancel` |
 | `published` | `downloading` | **defined but not emitted in v1** — no code writes it |
 | `published` | `importing` | `download.completed` subscriber; the normal v1 edge |
 | `downloading` | `importing` | accepted by the subscriber if a future producer writes `downloading` |
 | `importing` | `imported` | importer succeeded (files placed or already identical) |
 | `importing` | `failed` | importer rejected/threw; `last_error` carries the code |
-| `queued`/`published`/`downloading` | `failed` | cancel; importer failure; explicit failure path |
+| `queued`/`published`/`downloading` | `cancelled` | `POST /queue/:id/cancel`; `last_error='cancelled_by_user'` |
+| `queued`/`published`/`downloading` | `failed` | explicit failure path |
 | `failed` | `queued` | `POST /queue/:id/retry` (only edge out of `failed`) |
-| `imported` | — | terminal; retry/cancel answer 409 |
+| `imported`/`cancelled` | — | terminal; retry/cancel answer 409 |
 
 Rules encoded around the table:
 
-- `cancel` is legal only from `queued|published|downloading`; `importing` is past the point and
-  answers 409, as do terminal states.
+- `cancel` is legal only from `queued|published|downloading` and moves the row to `cancelled`;
+  `importing` is past the point and answers 409, as do the terminal states `imported`, `failed`
+  and `cancelled`. A cancelled row never retries; the release can be grabbed again because
+  `cancelled` is not an active state.
 - `retry` is legal only from `failed`; it bumps `attempts`, clears `last_error`, moves the row
   to `queued` **before** republishing `download.queued` with the same idempotency key. The hub
   deduplicates, so a retry does not create a second event row. A second DB-only `queued →
@@ -259,9 +262,9 @@ The api treats the hub as best-effort and keeps the local truth in SQLite.
 - **Grab:** `EventPublisher` retries once on a transport error, then returns
   `{eventId:null,status:0}` instead of throwing. The queue row stays `queued` with
   `lastError='hub_unavailable'`; the endpoint answers 202. Once the hub is back, cancel the
-  row (`queued → failed`) and retry it, or re-grab; either path republishes `download.queued`
-  under the same key, so the hub never sees a duplicate. (`retry` itself only accepts a
-  `failed` row, which is why the cancel step is explicit.)
+  row (`queued → cancelled`) and grab the release again; cancelling frees the release and
+  re-grabbing republishes `download.queued` under the same key, so the hub never sees a
+  duplicate. (`retry` only accepts a `failed` row, and a cancelled row cannot be retried.)
 - **Import:** the files and DB rows are written first. Publishing `media.imported` is
   best-effort: a failure is logged and lost (there is no local outbox in v1). The import itself
   still answers 200 and the queue row stays `imported`.

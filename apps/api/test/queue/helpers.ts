@@ -109,6 +109,7 @@ const PATH_TO: Readonly<Record<QueueState, readonly QueueState[]>> = {
   importing: ['published', 'downloading', 'importing'],
   imported: ['published', 'downloading', 'importing', 'imported'],
   failed: ['failed'],
+  cancelled: ['cancelled'],
 };
 
 export interface SeedQueueOptions {

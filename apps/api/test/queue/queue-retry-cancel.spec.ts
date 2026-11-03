@@ -87,7 +87,14 @@ describe('POST /api/v1/queue/:id/retry', () => {
   it('answers 409 and publishes nothing from every non-failed state', async () => {
     const { app, db, publisher } = await boot();
 
-    for (const state of ['queued', 'published', 'downloading', 'importing', 'imported'] as const) {
+    for (const state of [
+      'queued',
+      'published',
+      'downloading',
+      'importing',
+      'imported',
+      'cancelled',
+    ] as const) {
       const { item } = await seedQueueItem(db, { state });
       const response = await request(app.getHttpServer())
         .post(`/api/v1/queue/${item.id}/retry`)
@@ -149,7 +156,7 @@ describe('POST /api/v1/queue/:id/retry', () => {
 
 describe('POST /api/v1/queue/:id/cancel', () => {
   it.each(['queued', 'published', 'downloading'] as const)(
-    'cancels a %s item to failed with lastError cancelled_by_user',
+    'cancels a %s item to cancelled with lastError cancelled_by_user',
     async (state) => {
       const { app, db, publisher } = await boot();
       const { item } = await seedQueueItem(db, { state });
@@ -159,22 +166,22 @@ describe('POST /api/v1/queue/:id/cancel', () => {
         .expect(202);
       const body = response.body as QueueBody;
 
-      expect(body).toMatchObject({ state: 'failed', lastError: 'cancelled_by_user' });
+      expect(body).toMatchObject({ state: 'cancelled', lastError: 'cancelled_by_user' });
       expect(body.transitions.at(-1)).toMatchObject({
         from: state,
-        to: 'failed',
+        to: 'cancelled',
         eventId: null,
       });
       // Cancelling is local: nothing is announced to the hub.
       expect(publisher.calls).toHaveLength(0);
       await expect(db.queue.findById(item.id)).resolves.toMatchObject({
-        state: 'failed',
+        state: 'cancelled',
         lastError: 'cancelled_by_user',
       });
     },
   );
 
-  it.each(['imported', 'failed'] as const)(
+  it.each(['imported', 'failed', 'cancelled'] as const)(
     'answers 409 not_cancellable from the terminal %s state',
     async (state) => {
       const { app, db } = await boot();

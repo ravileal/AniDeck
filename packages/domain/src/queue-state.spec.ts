@@ -14,21 +14,23 @@ import {
 
 /**
  * The edges are restated here on purpose: deleting or adding an edge must break this test, and the
- * matrix below is the plan §4 table verbatim (`imported -> ∅`, `failed -> queued` retry only).
+ * matrix below is the plan §4 table verbatim plus the cancel rail (`imported`/`cancelled -> ∅`,
+ * `failed -> queued` retry only).
  */
 const LEGAL_EDGES: Record<QueueState, QueueState[]> = {
-  queued: ['published', 'failed'],
-  published: ['downloading', 'failed'],
-  downloading: ['importing', 'failed'],
+  queued: ['published', 'failed', 'cancelled'],
+  published: ['downloading', 'failed', 'cancelled'],
+  downloading: ['importing', 'failed', 'cancelled'],
   importing: ['imported', 'failed'],
   imported: [],
   failed: ['queued'],
+  cancelled: [],
 };
 
 const edge = (from: QueueState, to: QueueState): string => `${from}->${to}`;
 
 describe('queue state table', () => {
-  it('declares the six contract states in pipeline order', () => {
+  it('declares the seven contract states in pipeline order', () => {
     expect(QUEUE_STATES).toEqual([
       'queued',
       'published',
@@ -36,6 +38,7 @@ describe('queue state table', () => {
       'importing',
       'imported',
       'failed',
+      'cancelled',
     ]);
   });
 
@@ -48,7 +51,7 @@ describe('queue state table', () => {
     ).sort();
 
     expect(fromTable).toEqual(fromMatrix);
-    expect(fromTable).toHaveLength(9);
+    expect(fromTable).toHaveLength(12);
   });
 
   it('accepts every legal edge and rejects every other pair', () => {
@@ -64,15 +67,16 @@ describe('queue state table', () => {
     expect(accepted.sort()).toEqual(
       QUEUE_STATES.flatMap((from) => LEGAL_EDGES[from].map((to) => edge(from, to))).sort(),
     );
-    // 6 states -> 36 ordered pairs, 9 legal, 27 rejected.
-    expect(accepted).toHaveLength(9);
-    expect(rejected).toHaveLength(27);
+    // 7 states -> 49 ordered pairs, 12 legal, 37 rejected.
+    expect(accepted).toHaveLength(12);
+    expect(rejected).toHaveLength(37);
   });
 
-  it('never lets imported leave and only lets failed retry', () => {
+  it('never lets imported or cancelled leave and only lets failed retry', () => {
     expect(nextStates('imported')).toEqual([]);
+    expect(nextStates('cancelled')).toEqual([]);
     expect(nextStates('failed')).toEqual(['queued']);
-    expect(nextStates('queued')).toEqual(['published', 'failed']);
+    expect(nextStates('queued')).toEqual(['published', 'failed', 'cancelled']);
   });
 
   it('pins the retry target to queued', () => {
@@ -81,9 +85,10 @@ describe('queue state table', () => {
 });
 
 describe('isTerminal', () => {
-  it('treats imported and failed as terminal', () => {
+  it('treats imported, failed and cancelled as terminal', () => {
     expect(isTerminal('imported')).toBe(true);
     expect(isTerminal('failed')).toBe(true);
+    expect(isTerminal('cancelled')).toBe(true);
   });
 
   it('treats every in-flight state as non-terminal', () => {
@@ -93,9 +98,9 @@ describe('isTerminal', () => {
     expect(isTerminal('importing')).toBe(false);
   });
 
-  it('agrees with the table for all six states', () => {
+  it('agrees with the table for all seven states', () => {
     for (const state of QUEUE_STATES) {
-      const expected = state === 'imported' || state === 'failed';
+      const expected = state === 'imported' || state === 'failed' || state === 'cancelled';
       expect(isTerminal(state)).toBe(expected);
     }
   });
@@ -128,11 +133,11 @@ describe('validateQueueState', () => {
   });
 
   it('throws InvalidQueueStateError carrying the offending value', () => {
-    expect(() => validateQueueState('cancelled')).toThrow(InvalidQueueStateError);
-    expect(() => validateQueueState('cancelled')).toThrow(/unknown queue state: cancelled/);
+    expect(() => validateQueueState('canceled')).toThrow(InvalidQueueStateError);
+    expect(() => validateQueueState('canceled')).toThrow(/unknown queue state: canceled/);
 
     try {
-      validateQueueState('cancelled');
+      validateQueueState('canceled');
       expect.unreachable('validateQueueState must throw for an unknown state');
     } catch (error) {
       expect(error).toBeInstanceOf(InvalidQueueStateError);
@@ -140,7 +145,7 @@ describe('validateQueueState', () => {
       expect(error).toBeInstanceOf(Error);
 
       const stateError = error as InvalidQueueStateError;
-      expect(stateError.value).toBe('cancelled');
+      expect(stateError.value).toBe('canceled');
       expect(stateError.name).toBe('InvalidQueueStateError');
     }
   });

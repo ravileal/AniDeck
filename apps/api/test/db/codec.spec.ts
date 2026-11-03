@@ -94,7 +94,7 @@ describe('codec: enums and flags', () => {
 
   it('knows the active and terminal state sets', () => {
     expect([...ACTIVE_QUEUE_STATES]).toEqual(['queued', 'published', 'downloading']);
-    expect([...TERMINAL_QUEUE_STATES]).toEqual(['imported', 'failed']);
+    expect([...TERMINAL_QUEUE_STATES]).toEqual(['imported', 'failed', 'cancelled']);
     expect(isActiveQueueState('downloading')).toBe(true);
     expect(isActiveQueueState('imported')).toBe(false);
     expect(isActiveQueueState(null)).toBe(false);

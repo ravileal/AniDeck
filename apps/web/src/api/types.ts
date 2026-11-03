@@ -14,7 +14,7 @@ export type ImportMode = 'copy' | 'hardlink' | 'auto';
 
 /** Queue state machine states (contracts §DTOs, `QueueItemDTO.state`). */
 export type QueueState =
-  'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
+  'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
 
 /** Scorer verdict: `unsure` is surfaced to the user, never auto-grabbed. */
 export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';

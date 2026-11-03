@@ -145,7 +145,7 @@ Everything is JSON, `camelCase` at the boundary, timestamps are ISO-8601 UTC wit
 | GET | `/api/v1/queue` | list, optional `?state=` |
 | GET | `/api/v1/queue/:id` | detail with transitions and hub event ids |
 | POST | `/api/v1/queue/:id/retry` | failed → queued, republishes `download.queued` |
-| POST | `/api/v1/queue/:id/cancel` | active → failed with `cancelled_by_user` |
+| POST | `/api/v1/queue/:id/cancel` | active → cancelled with `cancelled_by_user` |
 | POST | `/api/v1/events/download.completed` | hub webhook; HMAC-verified when configured |
 
 `GET /api/v1/series/:id/releases` is in `docs/contracts.md` but **not mounted in v1**; see the

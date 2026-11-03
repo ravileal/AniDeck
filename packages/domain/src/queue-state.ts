@@ -4,13 +4,17 @@
  * One table — `TRANSITIONS` — is the single source of truth. Everything else in this file (and the
  * api layer's guards) is derived from it, so adding an edge is a one-line change here.
  *
- *   queued ──▶ published ──▶ downloading ──▶ importing ──▶ imported
- *      │            │              │              │           (terminal)
- *      └────────────┴──────────────┴──────────────┴──▶ failed ──▶ queued   (explicit retry only)
+ *   queued ──▶ published ──▶ downloading ──▶ importing ──▶ imported   (terminal)
+ *      │            │              │              │
+ *      ├────────────┴──────────────┴──────────────┴──▶ failed ──▶ queued   (explicit retry only)
+ *      └────────────┴──────────────┴──▶ cancelled                     (terminal)
+ *
+ *   The cancel rail leaves `queued`, `published` and `downloading`; `importing` is past the point
+ *   of a user cancel, so it can only finish or fail.
  */
 import { InvalidQueueStateError } from './errors.js';
 
-/** The six persisted states, in pipeline order with `failed` last (matches the DB CHECK). */
+/** The seven persisted states, in pipeline order with the terminal escapes after `imported`. */
 export const QUEUE_STATES = [
   'queued',
   'published',
@@ -18,6 +22,7 @@ export const QUEUE_STATES = [
   'importing',
   'imported',
   'failed',
+  'cancelled',
 ] as const;
 
 export type QueueState = (typeof QUEUE_STATES)[number];
@@ -27,15 +32,17 @@ export const RETRY_STATE: QueueState = 'queued';
 
 /**
  * Legal edges. Empty array = the state cannot be left at all; `failed` only climbs back to `queued`
- * so a failed grab is retried explicitly instead of silently re-entering the pipeline.
+ * so a failed grab is retried explicitly instead of silently re-entering the pipeline. `cancelled`
+ * is terminal by design: a cancelled grab can be grabbed again, never retried.
  */
 export const TRANSITIONS: Readonly<Record<QueueState, readonly QueueState[]>> = {
-  queued: ['published', 'failed'],
-  published: ['downloading', 'failed'],
-  downloading: ['importing', 'failed'],
+  queued: ['published', 'failed', 'cancelled'],
+  published: ['downloading', 'failed', 'cancelled'],
+  downloading: ['importing', 'failed', 'cancelled'],
   importing: ['imported', 'failed'],
   imported: [],
   failed: ['queued'],
+  cancelled: [],
 };
 
 /** True when `from -> to` is an edge of `TRANSITIONS`. */
@@ -46,9 +53,9 @@ export const canTransition = (from: QueueState, to: QueueState): boolean =>
 export const nextStates = (state: QueueState): readonly QueueState[] => TRANSITIONS[state];
 
 /**
- * Terminal = the item only leaves through an explicit retry. `imported` has no outgoing edge at all
- * and `failed` has just the retry edge, which is what `cancel` and the automatic pipeline honour
- * (contracts: cancel answers 409 from terminal states).
+ * Terminal = the item only leaves through an explicit retry. `imported` and `cancelled` have no
+ * outgoing edge at all and `failed` has just the retry edge, which is what `cancel` and the
+ * automatic pipeline honour (contracts: cancel answers 409 from terminal states).
  */
 export const isTerminal = (state: QueueState): boolean => {
   const [next] = TRANSITIONS[state];

@@ -108,7 +108,7 @@ interface QueueSourceDTO {
 }
 
 interface QueueTimelineEntryDTO {
-  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
   at: string;                 // ISO-8601 UTC with milliseconds
 }
 
@@ -116,7 +116,7 @@ interface QueueItemDTO {
   id: string;                 // uuid, doubles as download_id in events
   seriesId: number; releaseId: number | null;
   season: number; episodes: number[];
-  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
   attempts: number; lastError: string | null;
   createdAt: string; updatedAt: string;
   series: QueueSeriesDTO;
@@ -137,7 +137,7 @@ queue row's `magnet`, `torrent_url` and `info_hash` stay internal.
 ```ts
 interface EpisodeDownloadDTO {
   queueItemId: string;
-  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed';
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
   createdAt: string; updatedAt: string;
   pack: boolean;                        // episodes.length > 1
   season: number; episodes: number[];
@@ -271,10 +271,10 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | DELETE | `/api/v1/scoring` | – | 204 | removes the `scoring.profile` row; every series without an override falls back to `DEFAULT_SCORE_PROFILE` |
 | POST | `/api/v1/scoring/preview` | `{seriesId:number, profile?:Partial<SeriesScoreProfile>, episode?:number}` | 200 `ScoringPreviewDTO` | re-parses and re-scores that series' stored releases with the candidate merged over its effective profile; persists nothing; `rows` is the ranking automatic download would try for `episode` (default: the next episode without a file), approved rows only, at most 20, so `rows[0]` is the release the grab takes; `episode` is `null` for a format with no episodes; 400 `{error:'invalid_series_id'}` without a valid series id, 400 `{error:'invalid_episode'}` for an episode that is not a positive integer, 404 `{error:'not_found'}` for an unknown series |
 | POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | idempotent per `releaseId` while in `queued\|published\|downloading` → 200 with the existing row; publishes `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
-| GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | |
+| GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | newest first (`created_at DESC, id DESC`), so the most recent row is on top; `?state=` filters with the same order |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
 | POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; republishes `download.queued`; 409 otherwise |
-| POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `failed` + `lastError='cancelled_by_user'`; 409 from terminal states |
+| POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `cancelled` + `lastError='cancelled_by_user'`; 409 from terminal states (`imported`, `failed`, `cancelled`) and from `importing` |
 | GET | `/api/v1/queue/:id/files` | – | 200 `TorrentFileDTO[]` | live read of Transmission, index ascending; 404 `{error:'not_found'}` unknown queue id; 409 `{error:'info_hash_missing'}` row has no infohash; 409 `{error:'torrent_not_live'}` the client does not have the torrent; 502 `{error:'transmission_unavailable'}` |
 | POST | `/api/v1/queue/:id/files` | `{wanted:number[]}` | 202 `{downloadId:string, files:number[]}` | indices validated against the live file list (ascending, de-duplicated); publishes `download.files-selected` with key `<downloadId>:files:<sorted.join('-')>`; never calls Transmission itself; 400 `wanted must be a non-empty array of file indices`; 404/409 as above; 502 `{error:'hub_unavailable'}` when the publish returns no event id |
 | POST | `/api/v1/airing/scan` | – | 200 `AiringScanResultDTO` | one sweep: selection (`RELEASING`, next episode null or due, capped at 25), sequential AniList refresh, then the automatic download of `due` for monitored series with `auto_download` on (max 5 per run, through `GrabService`); 200 even when every candidate failed (`failed` carries the reasons); no query string, no body |
@@ -287,8 +287,10 @@ endpoint, `POST /api/v1/queue` on both the fresh 202 and the idempotent 200, `re
 all fill `series`, `source` and `timeline`; only `GET /api/v1/queue/:id` also includes
 `transitions`. `downloading` is a legal state with no producer yet — the api learns about a torrent
 when `download.completed` arrives — so a row can walk `published → importing` without ever showing
-`Baixando`. `translation` stays `null` in v1 and until the `subtitle.status` wiring lands: nothing
-tracks whether a download was translated, so the UI says so once instead of implying it per row.
+`Baixando`. A user cancel is its own terminal state, `cancelled` (with `lastError='cancelled_by_user'`),
+not a failure: it can never be retried and the release becomes grabbable again because `cancelled`
+is not an active state. `translation` stays `null` in v1 and until the `subtitle.status` wiring lands:
+nothing tracks whether a download was translated, so the UI says so once instead of implying it per row.
 
 ## Scoring DTOs (T9.11, global profile in T11.2)
 

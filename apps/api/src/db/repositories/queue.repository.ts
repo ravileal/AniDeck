@@ -108,7 +108,7 @@ export class KnexQueueRepository implements QueueRepository {
   async list(filter: { state?: QueueState } = {}): Promise<QueueItem[]> {
     const query = this.db<QueueItemRow>(ITEMS).select('*');
     if (filter.state !== undefined) query.where('state', parseQueueState(filter.state));
-    const rows = await query.orderBy('created_at', 'asc');
+    const rows = await query.orderBy('created_at', 'desc').orderBy('id', 'desc');
     return rows.map(mapQueueItem);
   }
 
@@ -120,7 +120,7 @@ export class KnexQueueRepository implements QueueRepository {
     if (filter.state !== undefined) {
       query.where(`${ITEMS}.state`, parseQueueState(filter.state));
     }
-    const rows = await query.orderBy(`${ITEMS}.created_at`, 'asc');
+    const rows = await query.orderBy(`${ITEMS}.created_at`, 'desc').orderBy(`${ITEMS}.id`, 'desc');
     return rows.map(mapQueueItemWithContext);
   }
 
@@ -130,7 +130,8 @@ export class KnexQueueRepository implements QueueRepository {
       .leftJoin(RELEASES, `${RELEASES}.id`, `${ITEMS}.release_id`)
       .select(QUEUE_CONTEXT_COLUMNS)
       .where(`${ITEMS}.series_id`, seriesId)
-      .orderBy(`${ITEMS}.created_at`, 'asc');
+      .orderBy(`${ITEMS}.created_at`, 'desc')
+      .orderBy(`${ITEMS}.id`, 'desc');
     return rows.map(mapQueueItemWithContext);
   }
 

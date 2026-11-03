@@ -8,7 +8,11 @@ import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
  * matching docs/contracts.md `QueueItemDTO.state`.
  */
 
-/** Pipeline states from plan §4: the happy path in order, plus the `failed` terminal escape. */
+/**
+ * Pipeline states from plan §4: the happy path in order, plus the two terminal escapes (`failed`,
+ * `cancelled`). A cancelled item is terminal but does not occupy the release, so `POST /queue` can
+ * grab that release again.
+ */
 export const QUEUE_STATES = [
   'queued',
   'published',
@@ -16,6 +20,7 @@ export const QUEUE_STATES = [
   'importing',
   'imported',
   'failed',
+  'cancelled',
 ] as const;
 
 export type QueueState = (typeof QUEUE_STATES)[number];
@@ -23,8 +28,11 @@ export type QueueState = (typeof QUEUE_STATES)[number];
 /** States that still occupy the release: `POST /api/v1/queue` is idempotent over these. */
 export const ACTIVE_QUEUE_STATES = ['queued', 'published', 'downloading'] as const;
 
-/** States a queue item never leaves without an explicit retry (`POST /queue/:id/retry`). */
-export const TERMINAL_QUEUE_STATES = ['imported', 'failed'] as const;
+/**
+ * States a queue item never leaves. `failed` climbs back only through an explicit retry
+ * (`POST /queue/:id/retry`); `imported` and `cancelled` cannot move at all.
+ */
+export const TERMINAL_QUEUE_STATES = ['imported', 'failed', 'cancelled'] as const;
 
 export const isQueueState = (value: unknown): value is QueueState =>
   typeof value === 'string' && (QUEUE_STATES as readonly string[]).includes(value);

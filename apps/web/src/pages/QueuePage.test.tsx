@@ -207,11 +207,16 @@ describe('QueuePage', () => {
       id: 'cccccccc-0000-0000-0000-000000000003',
       state: 'imported',
     });
+    const cancelled = queueItem({
+      id: 'dddddddd-0000-0000-0000-000000000004',
+      state: 'cancelled',
+      lastError: 'cancelled_by_user',
+    });
 
     const fetchMock = stubApi((url, init) => {
       const method = methodOf(init);
       if (url === '/api/v1/queue' && method === 'GET') {
-        return jsonResponse({ body: [failed, downloading, imported] });
+        return jsonResponse({ body: [failed, downloading, imported, cancelled] });
       }
       if (url === '/api/v1/queue/aaaaaaaa-0000-0000-0000-000000000001/retry' && method === 'POST') {
         return jsonResponse({
@@ -225,7 +230,7 @@ describe('QueuePage', () => {
       ) {
         return jsonResponse({
           status: 202,
-          body: { ...downloading, state: 'failed', lastError: 'cancelled_by_user' },
+          body: { ...downloading, state: 'cancelled', lastError: 'cancelled_by_user' },
         });
       }
       throw new Error(`unexpected request: ${method} ${url}`);
@@ -238,6 +243,7 @@ describe('QueuePage', () => {
     const failedRow = within(rows[0] as HTMLElement);
     const downloadingRow = within(rows[1] as HTMLElement);
     const importedRow = within(rows[2] as HTMLElement);
+    const cancelledRow = within(rows[3] as HTMLElement);
 
     expect(
       (failedRow.getByRole('button', { name: 'Tentar novamente' }) as HTMLButtonElement).disabled,
@@ -258,7 +264,16 @@ describe('QueuePage', () => {
     expect(
       (importedRow.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled,
     ).toBe(true);
+    expect(cancelledRow.getByText('Cancelado')).toBeTruthy();
+    expect(
+      (cancelledRow.getByRole('button', { name: 'Tentar novamente' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (cancelledRow.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(failedRow.getByText('target_exists')).toBeTruthy();
+    expect(cancelledRow.getByText('cancelled_by_user')).toBeTruthy();
 
     fireEvent.click(failedRow.getByRole('button', { name: 'Tentar novamente' }));
     await waitFor(() =>
