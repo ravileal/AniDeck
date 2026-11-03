@@ -34,7 +34,7 @@ import {
 } from '../scoring/second-level.js';
 import type { SecondLevelEvidence } from '../scoring/second-level.js';
 import { previewCandidates } from '../scoring/scoring.preview.js';
-import { repriceStoredSeries } from '../scoring/stored-evaluation.js';
+import { repriceStoredSeries, priceStoredSeries } from '../scoring/stored-evaluation.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
 import { parsedProvidesEpisode } from '../series/series.selection.js';
 import { summariseCoverage } from './releases.coverage.js';
@@ -282,12 +282,15 @@ export class ReleasesService {
   }
 
   /**
-   * `GET /api/v1/series/:id/releases/coverage` (task T9.9): a database-only summary.
+   * `GET /api/v1/series/:id/releases/coverage` (task T9.9): a read-only summary under the running
+   * rule (T18.7).
    *
-   * No search port call and no write: it reads the persisted releases, derives the same complete
-   * episode list the detail screen shows (T9.10) and folds both through `summariseCoverage`, so a
-   * synthetic episode is reported with the very releases that put it on the list. `404` mirrors the
-   * list route.
+   * No search port call and no write: it reads the persisted releases, prices them with the series'
+   * effective profile and the **series-level** context (`season: series.seasonIndex`, no episode) —
+   * the same context a series-level feed read uses — then derives the same complete episode list the
+   * detail screen shows (T9.10) and folds both through `summariseCoverage`. The pricing walk is
+   * cache-only (`maxFetches: 0`), so a rule change reaches this endpoint on the next read.
+   * `404` mirrors the list route.
    *
    * The series' season is the default and the only one the api knows (T9.15): an explicit `season`
    * of another cour answers an empty episode list instead of inventing a franchise.
@@ -304,7 +307,35 @@ export class ReleasesService {
     ]);
     // Coverage counts what the list serves and nothing else (T19.1): a stale row that names another
     // show must not attribute an episode, inflate `packs` or show up in `unnumbered`.
-    const releases = keepForSeriesTitle(stored, profile.aliases);
+    const served = keepForSeriesTitle(stored, profile.aliases);
+
+    // Coverage derives verdicts and scores from the running rule (T18.7, requirement 2): it is a
+    // price read like the feed, so it cannot serve a tuple an older rule generation wrote. The walk
+    // is the feed's own (`priceStoredSeries`), cache-only, and nothing is written back — the endpoint
+    // stays read-only.
+    const priced = await priceStoredSeries({
+      releases: served,
+      profile,
+      context: {
+        season: series.seasonIndex,
+        episode: null,
+        ...(series.episodesTotal === null ? {} : { episodesTotal: series.episodesTotal }),
+      },
+      reader: this.descriptions,
+    });
+    const releases = served.map((row) => {
+      const price = priced.prices.get(row.id);
+      if (price === undefined) return row;
+      return {
+        ...row,
+        parsed: price.parsed,
+        score: price.scored.score,
+        verdict: price.scored.verdict,
+        rejectedReason: price.scored.rejectedReason,
+        reasons: [...price.scored.reasons],
+      };
+    });
+
     const episodes = buildEpisodeList(rows, releases, series.episodesTotal, {
       seriesId,
       monitored: series.monitored,

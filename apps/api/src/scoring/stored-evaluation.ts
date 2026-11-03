@@ -27,6 +27,17 @@ import type { PageReader, PreviewContext } from './scoring.preview.js';
  *
  * Pure and synchronous: no clock, no IO, no cache access of its own. The page map is handed in by
  * the caller, exactly like `buildPreview`.
+ *
+ * T18.7 — there is no price cache, and this module is the reason there is none to invalidate. The
+ * stored row **is** the cache: `releases` holds the tuple the last pass wrote, and every read path
+ * re-derives it with the running rule (`priceStoredSeries` here, `repriceStoredSeries` for the
+ * write-back). No TTL, fingerprint column, purge route or background sweep exists or may be added:
+ * a rule change takes effect on the next read of any screen, and a purged/invalidated cache would
+ * only reintroduce the gap. Measured on `main` before this task (series 10, `PATCH /scoring`
+ * rejecting `1080p`): `GET /releases/coverage` kept answering the old generation — `acceptedCount 3`,
+ * `bestScore 46` — until a feed read repriced 23 of 38 stored rows; `GET /series/10` carried the
+ * same stale tuple. `SeriesService.completeEpisodeList` is deliberately not a price read (it reads
+ * only `parsed`), so only the coverage endpoint needed `priceStoredSeries` added.
  */
 
 /** The stored form of one row (`parsed` JSON) plus the live tuple it must now carry. */
@@ -43,16 +54,28 @@ export interface StoredPricesInput {
   readonly pages: ReadonlyMap<string, ReleaseDescription>;
 }
 
-export interface RepriceStoredSeriesInput {
+export interface PriceStoredSeriesInput {
   readonly releases: readonly Release[];
   readonly profile: SeriesScoreProfile;
   readonly context: PreviewContext;
-  /** The injected description service; the pass asks it cache-only (`maxFetches: 0`). */
+  /** The injected description service; the walk asks it cache-only (`maxFetches: 0`). */
   readonly reader: PageReader;
-  /** One call with the changed rows only, or no call when nothing changed. */
-  readonly write: (updates: readonly ReleasePriceUpdate[]) => Promise<number>;
   /** Pages the walk may consume; {@link DESCRIPTION_FETCH_LIMIT} by default. */
   readonly budget?: number;
+}
+
+/** One walk over the cache and the price of every stored row — nothing written (T18.7). */
+export interface PriceStoredSeriesResult {
+  /** `Map<releaseId, { parsed, scored }>` for every stored row of the series. */
+  readonly prices: Map<number, StoredPrice>;
+  readonly pageReads: number;
+  readonly walked: readonly string[];
+  readonly stoppedBy: SecondLevelStop;
+}
+
+export interface RepriceStoredSeriesInput extends PriceStoredSeriesInput {
+  /** One call with the changed rows only, or no call when nothing changed. */
+  readonly write: (updates: readonly ReleasePriceUpdate[]) => Promise<number>;
 }
 
 export interface RepriceStoredSeriesResult {
@@ -162,26 +185,25 @@ const samePrice = (release: Release, price: StoredPrice): boolean =>
   canonicalJson(release.parsed) === canonicalJson(price.parsed);
 
 /**
- * The reprice pass of requirement 3 (T18.6): walk the preview's pool over the cache, price every
- * stored row, and write only the rows whose tuple differs.
+ * One walk, priced without writing (T18.7, requirement 1): the single implementation the coverage
+ * read and the reprice pass share.
  *
  * The walk is `walkSecondLevel` with the grab's comparator and the same stop rules as the preview;
  * the only difference is `readPage`, which answers from the cache alone
  * (`reader.describe([candidate], { maxFetches: 0 })`). No indexer call and no page request: a page
- * older than the TTL is a miss, exactly as the service already defines it.
- *
- * `write` is called once with the changed rows only, and not at all when the store already carries
- * the running tuple — which is what makes a second pass write nothing.
+ * older than the TTL is a miss, exactly as the service already defines it. `storedPrices` then
+ * prices **every** stored row (the walk's pages for the candidates it examined, the title-only price
+ * for the rest), so two callers cannot rank or price differently.
  */
-export const repriceStoredSeries = async (
-  input: RepriceStoredSeriesInput,
-): Promise<RepriceStoredSeriesResult> => {
-  const considered = input.releases.length;
-  if (considered === 0) {
-    return { written: 0, considered, pageReads: 0, walked: [], stoppedBy: 'exhausted' };
+export const priceStoredSeries = async (
+  input: PriceStoredSeriesInput,
+): Promise<PriceStoredSeriesResult> => {
+  const episode = input.context.episode ?? null;
+
+  if (input.releases.length === 0) {
+    return { prices: new Map(), pageReads: 0, walked: [], stoppedBy: 'exhausted' };
   }
 
-  const episode = input.context.episode ?? null;
   const evidence = evidenceOf(input.profile, input.context);
   const levelOne = previewLevelOne(input.releases, input.profile, input.context);
 
@@ -198,12 +220,35 @@ export const repriceStoredSeries = async (
     evidence,
   });
 
-  const prices = storedPrices({
-    releases: input.releases,
-    profile: input.profile,
-    context: input.context,
-    pages: walk.pages,
-  });
+  return {
+    prices: storedPrices({
+      releases: input.releases,
+      profile: input.profile,
+      context: input.context,
+      pages: walk.pages,
+    }),
+    pageReads: walk.pageReads,
+    walked: walk.walked,
+    stoppedBy: walk.stoppedBy,
+  };
+};
+
+/**
+ * The reprice pass of requirement 3 (T18.6): `priceStoredSeries` plus the diff-and-write step.
+ *
+ * `write` is called once with the changed rows only, and not at all when the store already carries
+ * the running tuple — which is what makes a second pass write nothing. The walk and the price are
+ * the ones `priceStoredSeries` owns; this function adds only the comparison against the stored row.
+ */
+export const repriceStoredSeries = async (
+  input: RepriceStoredSeriesInput,
+): Promise<RepriceStoredSeriesResult> => {
+  const considered = input.releases.length;
+  const { prices, pageReads, walked, stoppedBy } = await priceStoredSeries(input);
+
+  if (considered === 0) {
+    return { written: 0, considered, pageReads, walked, stoppedBy };
+  }
 
   const updates: ReleasePriceUpdate[] = [];
   for (const release of input.releases) {
@@ -223,8 +268,8 @@ export const repriceStoredSeries = async (
   return {
     written,
     considered,
-    pageReads: walk.pageReads,
-    walked: walk.walked,
-    stoppedBy: walk.stoppedBy,
+    pageReads,
+    walked,
+    stoppedBy,
   };
 };
