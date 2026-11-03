@@ -4,8 +4,9 @@ import {
   mergeScoreProfile,
   parseRelease,
   scoreWithContext,
+  withFileCoverage,
 } from '@ravileal/anime-tracker-indexers';
-import type { RawRelease } from '@ravileal/anime-tracker-indexers';
+import type { ParsedRelease, RawRelease } from '@ravileal/anime-tracker-indexers';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
@@ -53,6 +54,12 @@ export interface ListReleasesOptions {
 
 /** The four aliases the pipeline searches with (task T9.1 step 2). */
 const MAX_SEARCH_ALIASES = 4;
+
+/**
+ * Unnumbered packs whose file list one refresh reads for coverage (T18.2). The pass is coverage
+ * only — it never changes a score or a verdict — so a tight cap keeps the extra requests bounded.
+ */
+export const PACK_COVERAGE_FETCH_LIMIT = 10;
 
 /**
  * How long a series that came back empty stays quiet (task T14.3). The scoring screens re-preview on
@@ -330,6 +337,11 @@ export class ReleasesService {
       parsed: parseRelease(raw.title, profile.values, raw.category),
     }));
 
+    // Coverage only (T18.2): read the file list of the unnumbered packs so "this pack is a season"
+    // becomes "this pack names these episodes". The pages are read before the walk and their result
+    // is written to the stored row, never into a score: the numbers stay the title's.
+    const coverageFiles = await this.readPackCoverage(parsedRows, profile, options, describedStats);
+
     const levelOne = parsedRows
       .filter((entry) => keepForEpisode(entry.parsed, options.episode))
       .map((entry) =>
@@ -374,9 +386,13 @@ export class ReleasesService {
       const { raw } = entry;
       const after = priced.get(raw.guid);
       // The same value sets the scorer reads, so a custom resolution added on the screen parses.
-      const parsed = after?.parsed ?? entry.parsed;
+      const base = after?.parsed ?? entry.parsed;
+      const files = coverageFiles.get(raw.guid);
+      const parsed = files === undefined ? base : withFileCoverage(base, files);
       if (!keepForEpisode(parsed, options.episode)) continue;
-      const scored = after?.scored ?? scoreWithContext(parsed, raw, profile, options);
+      // Scored from `base`, never from coverage: the file list states what the pack covers, not
+      // what it is worth. A row keeps the score/verdict/reasons it earned before the read.
+      const scored = after?.scored ?? scoreWithContext(base, raw, profile, options);
       rows.push({
         seriesId: series.id,
         indexer: raw.indexer,
@@ -398,5 +414,51 @@ export class ReleasesService {
     }
 
     if (rows.length > 0) await this.releaseRepo.upsertMany(rows);
+  }
+
+  /**
+   * The file list of every unnumbered pack, keyed by guid (T18.2).
+   *
+   * The candidates are the packs whose title names no episode, ordered by the level-1 score and
+   * capped at {@link PACK_COVERAGE_FETCH_LIMIT}. Each page is read through the same injected
+   * service the second-level walk uses, so the LRU and `release_descriptions` do the caching and
+   * the site sees the same polite one-page call. A failed/unreadable page is neutral: the row is
+   * left exactly as the title parsed it, never with a zero list that was not measured.
+   */
+  private async readPackCoverage(
+    rows: readonly { raw: RawRelease; parsed: ParsedRelease }[],
+    profile: SeriesScoreProfile,
+    options: ListReleasesOptions,
+    stats: { fetched: number; cached: number; failed: number; elapsedMs: number },
+  ): Promise<ReadonlyMap<string, readonly string[]>> {
+    const candidates = rows
+      .filter((entry) => entry.parsed.episodes.length === 0)
+      .filter((entry) => entry.parsed.isSeasonPack === true || entry.parsed.isBatch === true)
+      // A page this module cannot read would only consume the cap: skip it without a request.
+      .filter((entry) => canReadDescription({ url: entry.raw.guid, indexer: entry.raw.indexer }))
+      .map((entry) => ({
+        raw: entry.raw,
+        score: scoreWithContext(entry.parsed, entry.raw, profile, options).score,
+      }))
+      .sort((left, right) => right.score - left.score)
+      .slice(0, PACK_COVERAGE_FETCH_LIMIT);
+
+    const files = new Map<string, readonly string[]>();
+    for (const { raw } of candidates) {
+      try {
+        const batch = await this.descriptions.describe([{ url: raw.guid, indexer: raw.indexer }], {
+          maxFetches: 1,
+        });
+        stats.fetched += batch.stats.fetched;
+        stats.cached += batch.stats.cached;
+        stats.failed += batch.stats.failed;
+        stats.elapsedMs += batch.stats.elapsedMs;
+        const page = batch.descriptions.get(raw.guid);
+        if (page !== undefined) files.set(raw.guid, page.files);
+      } catch {
+        // Neutral by contract: an unread page leaves the pack parsed as the title stated it.
+      }
+    }
+    return files;
   }
 }

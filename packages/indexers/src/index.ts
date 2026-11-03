@@ -64,6 +64,8 @@ export {
 } from './parse.js';
 export type { DescriptionSubtitleVerdict } from './parse.js';
 
+export { episodesFromFileNames, withFileCoverage } from './file-coverage.js';
+
 export type { ReleaseDescription } from './description.js';
 export {
   DESCRIPTION_INDEXERS,

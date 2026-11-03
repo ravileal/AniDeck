@@ -537,3 +537,49 @@ describe('buildPreview: the live shape of the sandbox series', () => {
     expect(dto.rows[1]?.score).toBeGreaterThan(dto.rows[2]?.score ?? 0);
   });
 });
+
+/**
+ * T18.2: a pack's page names the episodes it carries, so the preview must use that list instead of
+ * "a pack covers everything". The file list is coverage, never a price — the row keeps the score its
+ * title earned.
+ */
+describe('T18.2 a pack covers what its file list names', () => {
+  const PACK_TITLE = '[SubsPlease] Yagate Kimi ni Naru S01 [1080p]';
+  const PACK_URL = 'https://nyaa.si/view/9101';
+  const FILES = Array.from(
+    { length: 27 },
+    (_, index) => `[SubsPlease] Yagate Kimi ni Naru - ${String(index + 1).padStart(2, '0')}.mkv`,
+  );
+
+  const rows = (): Release[] => [{ ...release(910, PACK_TITLE, { seeders: 20 }), guid: PACK_URL }];
+  const decoration = () => new Map([[PACK_URL, page(PACK_URL, FILES)]]);
+
+  it('offers the pack for episode 1 and withholds it from episode 28', () => {
+    const first = buildPreview(
+      rows(),
+      PROFILE,
+      { season: SEASON, episode: 1 },
+      new Map(),
+      decoration(),
+    );
+    const later = buildPreview(
+      rows(),
+      PROFILE,
+      { season: SEASON, episode: 28 },
+      new Map(),
+      decoration(),
+    );
+
+    expect(first.rows.map((row) => row.id)).toEqual([910]);
+    expect(first.rows[0]?.isPack).toBe(true);
+    expect(first.rows[0]?.file).toBe(FILES[0]);
+    expect(first.approvedCount).toBe(1);
+
+    // Coverage did not price the row: the number is the one the title earned with no page at all.
+    const titleOnly = buildPreview(rows(), PROFILE, { season: SEASON, episode: 1 });
+    expect(first.rows[0]?.score).toBe(titleOnly.rows[0]?.score);
+
+    expect(later.rows).toEqual([]);
+    expect(later.approvedCount).toBe(0);
+  });
+});

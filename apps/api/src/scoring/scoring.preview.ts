@@ -1,3 +1,4 @@
+import { withFileCoverage } from '@ravileal/anime-tracker-indexers';
 import type {
   IndexerId,
   ParsedRelease,
@@ -257,9 +258,18 @@ export const buildPreview = (
 ): ScoringPreviewDto => {
   const evidence = evidenceOf(candidate, context);
   const rescored = rescore(previewLevelOne(releases, candidate, context), evidence, pages);
+  // A page's file list narrows what a pack covers (T18.2), but it is coverage, never a price: the
+  // parsed that was scored stays untouched and the row keeps the number the title earned. The
+  // decoration page counts too — it is the same page `packFileForEpisode` already names a file from.
+  const covered = rescored.map((entry) => {
+    const page = decoration.get(entry.release.guid) ?? pages.get(entry.release.guid);
+    if (page === undefined) return entry;
+    const parsed = withFileCoverage(entry.parsed, page.files);
+    return parsed === entry.parsed ? entry : { ...entry, parsed };
+  });
   const episode = context.episode ?? null;
 
-  const approved = rescored.filter((entry) => entry.scored.verdict === 'accepted');
+  const approved = covered.filter((entry) => entry.scored.verdict === 'accepted');
   const selectable: SelectableRelease[] = approved.map((entry) => ({
     ...selectableOf(entry.release, entry.parsed),
     // The candidate's numbers, not the stored ones: this is the profile being previewed.
@@ -271,7 +281,7 @@ export const buildPreview = (
       ? [...selectable].sort(compareReleases)
       : rankReleasesForEpisode(selectable, episode);
 
-  const byId = new Map(rescored.map((entry) => [entry.release.id, entry]));
+  const byId = new Map(covered.map((entry) => [entry.release.id, entry]));
   const rows: ScoringPreviewRow[] = [];
   for (const entry of ranked.slice(0, MAX_PREVIEW_ROWS)) {
     const row = byId.get(entry.id);

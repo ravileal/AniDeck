@@ -139,6 +139,16 @@ describe('selectBestReleaseForEpisode — packs', () => {
     expect(selectBestReleaseForEpisode([pack], 9)).toBe(pack);
   });
 
+  it('does not let a pack whose file list names 1..27 cover episode 28 (T18.2)', () => {
+    const measured = packRelease(Array.from({ length: 27 }, (_, index) => index + 1));
+    const unmeasured = packRelease([]);
+
+    expect(coversEpisode(measured, 28)).toBe(false);
+    expect(selectBestReleaseForEpisode([measured], 28)).toBeNull();
+    // No list was measured, so the old "a pack covers its season" rule still answers.
+    expect(coversEpisode(unmeasured, 28)).toBe(true);
+  });
+
   it('lets a real unnumbered PT-BR release cover every episode of the season', () => {
     // parse → selection, on the measured title: the parser's new pack case is what makes the row
     // readable here, so this pins the boundary the defect fell through.

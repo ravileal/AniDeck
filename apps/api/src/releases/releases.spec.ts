@@ -408,26 +408,36 @@ interface BootOptions {
   releases?: readonly Release[];
   episodes?: readonly Episode[];
   global?: ReturnType<typeof mergeScoreProfile>;
-  /** URL → page text the fake reader answers with (T14.1); an absent URL is a failed read. */
-  pages?: Readonly<Record<string, string>>;
+  /** URL → page the fake reader answers with (T14.1/T18.2); an absent URL is a failed read. */
+  pages?: Readonly<Record<string, string | FakePage>>;
+}
+
+/** A page's text plus the file list Nyaa shows (T18.2); the plain-string form has no files. */
+interface FakePage {
+  readonly text?: string;
+  readonly files?: readonly string[];
 }
 
 /**
- * The enrichment service, with the network replaced by a URL → text table. It records the URLs it
+ * The enrichment service, with the network replaced by a URL → page table. It records the URLs it
  * was asked for, which is how the specs prove that only the undecided releases cost a request.
  */
 class FakeDescriptionsService {
   readonly asked: string[] = [];
 
-  constructor(private readonly pages: Readonly<Record<string, string>> = {}) {}
+  constructor(private readonly pages: Readonly<Record<string, string | FakePage>> = {}) {}
 
   async describe(candidates: readonly { url: string; indexer: string }[]) {
     const descriptions = new Map<string, { url: string; text: string; files: string[] }>();
     for (const candidate of candidates) {
       this.asked.push(candidate.url);
-      const text = this.pages[candidate.url];
-      if (text === undefined) continue;
-      descriptions.set(candidate.url, { url: candidate.url, text, files: [] });
+      const fixture = this.pages[candidate.url];
+      if (fixture === undefined) continue;
+      const page =
+        typeof fixture === 'string'
+          ? { text: fixture, files: [] }
+          : { text: fixture.text ?? '', files: [...(fixture.files ?? [])] };
+      descriptions.set(candidate.url, { url: candidate.url, ...page });
     }
     return {
       descriptions,
@@ -1315,5 +1325,60 @@ describe('GET /api/v1/series/:id/releases — the refresh and the preview walk t
     expect(preview.rows[0]?.id).toBe(top.id);
     expect(preview.rows[0]?.score).toBe(top.score);
     expect(preview.rows.slice(0, 2).map((row) => row.id)).toEqual([ptbrRow.id, multiRow.id]);
+  });
+});
+
+/**
+ * T18.2: the refresh reads the file list of an unnumbered pack so the stored row states the
+ * episodes it covers. Coverage is not a price — the score, verdict and reasons must be the ones the
+ * title earned, with or without the page.
+ */
+describe('GET /api/v1/series/:id/releases — pack coverage from the file list (T18.2)', () => {
+  const PACK_URL = 'https://nyaa.si/view/8201';
+  const PACK_TITLE = 'Yagate.Kimi.ni.Naru.S01.1080p.BluRay.x265-GRP';
+  const PACK_FILES = [
+    '[GRP] Yagate Kimi ni Naru - 01.mkv',
+    '[GRP] Yagate Kimi ni Naru - 02.mkv',
+    '[GRP] Yagate Kimi ni Naru - 03.mkv',
+  ];
+
+  const pack = () =>
+    rawRelease({
+      title: PACK_TITLE,
+      guid: PACK_URL,
+      seeders: 20,
+      infoHash: '1'.repeat(40),
+    });
+
+  const stored = async (
+    pages: Readonly<Record<string, string | FakePage>> = {},
+  ): Promise<{ row: Release; asked: string[] }> => {
+    const harness = await boot({ search: { nyaa: [pack()] }, pages });
+    await getReleases(harness.app, '?season=1&episode=1').expect(200);
+    const row = harness.releases.rows.find((candidate) => candidate.guid === PACK_URL);
+    expect(row).toBeDefined();
+    return { row: row!, asked: harness.descriptions.asked };
+  };
+
+  it('stores the episodes a successful read names and keeps score, verdict and reasons', async () => {
+    const measured = await stored({ [PACK_URL]: { text: '', files: PACK_FILES } });
+    const control = await stored();
+
+    expect(measured.asked).toContain(PACK_URL);
+    expect((measured.row.parsed as { episodes?: number[] }).episodes).toEqual([1, 2, 3]);
+    expect(measured.row.score).toBe(control.row.score);
+    expect(measured.row.verdict).toBe(control.row.verdict);
+    expect(measured.row.reasons).toEqual(control.row.reasons);
+  });
+
+  it('leaves the row with an empty list and the same score when the read fails', async () => {
+    const failed = await stored({});
+    const control = await stored();
+
+    expect(failed.asked).toContain(PACK_URL);
+    expect((failed.row.parsed as { episodes?: number[] }).episodes).toEqual([]);
+    expect(failed.row.score).toBe(control.row.score);
+    expect(failed.row.verdict).toBe(control.row.verdict);
+    expect(failed.row.reasons).toEqual(control.row.reasons);
   });
 });
