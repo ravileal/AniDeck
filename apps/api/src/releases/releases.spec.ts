@@ -34,6 +34,7 @@ import type {
   NewRelease,
   ParsedReleaseData,
   Release,
+  ReleasePriceUpdate,
   ReleaseVerdict,
   Series,
 } from '../db/types.js';
@@ -47,7 +48,7 @@ import type {
 } from './releases.providers.js';
 import { ReleaseDescriptionsService } from './release-descriptions.service.js';
 import { ReleasesService, scoringProfile, searchAliases } from './releases.service.js';
-import { buildPreview } from '../scoring/scoring.preview.js';
+import { buildPreview, rawReleaseFromRow } from '../scoring/scoring.preview.js';
 
 /**
  * `GET /api/v1/series/:id/releases` (task T9.1) against the real controller and service, with the
@@ -334,6 +335,21 @@ class InMemoryReleaseRepository implements ReleaseRepository {
     return this.rows.find((row) => row.id === id) ?? null;
   }
 
+  async updatePrice(updates: readonly ReleasePriceUpdate[]): Promise<number> {
+    let written = 0;
+    for (const update of updates) {
+      const row = this.rows.find((candidate) => candidate.id === update.id);
+      if (row === undefined) continue;
+      row.parsed = update.parsed;
+      row.score = update.score;
+      row.verdict = update.verdict;
+      row.rejectedReason = update.rejectedReason;
+      row.reasons = [...update.reasons];
+      written += 1;
+    }
+    return written;
+  }
+
   async deleteExpired(): Promise<number> {
     return 0;
   }
@@ -421,16 +437,25 @@ interface FakePage {
 /**
  * The enrichment service, with the network replaced by a URL → page table. It records the URLs it
  * was asked for, which is how the specs prove that only the undecided releases cost a request.
+ *
+ * `asked` keeps meaning "network reads": the reprice pass asks cache-only (`maxFetches: 0`), so
+ * those calls are recorded in `cachedAsked` instead (T18.6). Both answer from the same table, as a
+ * warm `release_descriptions` row would.
  */
 class FakeDescriptionsService {
   readonly asked: string[] = [];
+  readonly cachedAsked: string[] = [];
 
   constructor(private readonly pages: Readonly<Record<string, string | FakePage>> = {}) {}
 
-  async describe(candidates: readonly { url: string; indexer: string }[]) {
+  async describe(
+    candidates: readonly { url: string; indexer: string }[],
+    options?: { maxFetches?: number },
+  ) {
+    const asked = options?.maxFetches === 0 ? this.cachedAsked : this.asked;
     const descriptions = new Map<string, { url: string; text: string; files: string[] }>();
     for (const candidate of candidates) {
-      this.asked.push(candidate.url);
+      asked.push(candidate.url);
       const fixture = this.pages[candidate.url];
       if (fixture === undefined) continue;
       const page =
@@ -552,7 +577,7 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
     ]);
   });
 
-  it('keeps season packs and batches for a single episode but drops an S01E05 row', async () => {
+  it('keeps an unnumbered season pack and a batch that names episode 1, drops S01E05 (T18.6)', async () => {
     const seasonPack = rawRelease({
       title: 'Yagate Kimi ni Naru S01 Complete [1080p]',
       guid: 'nyaa:pack',
@@ -821,7 +846,7 @@ describe('GET /api/v1/series/:id/releases — season identity (T9.15)', () => {
 });
 
 describe('GET /api/v1/series/:id/releases — season continuity (T18.3)', () => {
-  it('stores an absolute run as accepted and keeps a restarted pack rejected', async () => {
+  it('stores the absolute run for 28 and evaluates the restarted pack only for an episode it names (T18.6)', async () => {
     const continuation = rawRelease({
       title: '[Reza] Inuyasha S2 (028-054) [1080p][PT-BR]',
       guid: 'nyaa:inuyasha-s2-028',
@@ -849,7 +874,15 @@ describe('GET /api/v1/series/:id/releases — season continuity (T18.3)', () => 
     expect(rescued?.reasons).toContain('season:absolute');
     expect(rescued?.reasons).not.toContain('season_mismatch');
 
-    // Numbering restarted at 1: this is a different season's release and stays rejected.
+    // T18.6: the restarted pack names 1–27, so it is not a candidate, not stored and not listed for
+    // episode 28 (the old pool kept every pack). It is evaluated for an episode it does name, and
+    // there the season gate still speaks: numbering restarted at 1 is a different season. The
+    // assertion moved from "kept for 28 but rejected" to "not in 28's pool at all", which is the
+    // rule this task unifies.
+    expect(releases.rows.map((row) => row.guid)).not.toContain('nyaa:inuyasha-s2-001');
+
+    await getReleases(app, '?episode=1').expect(200);
+
     const gated = releases.rows.find((row) => row.guid === 'nyaa:inuyasha-s2-001');
     expect(gated).toMatchObject({ verdict: 'rejected', rejectedReason: 'season_mismatch' });
     expect(gated?.reasons).toContain('season_mismatch');
@@ -1452,15 +1485,33 @@ describe('GET /api/v1/series/:id/releases — pack coverage from the file list (
 
 /**
  * T19.1: the title gate on read. Rows archived before the scorer gate existed keep the verdict they
- * earned, so the list re-applies the identity rule (`namesSeries`) instead of re-scoring: what names
- * another show is not served, what names this one is — verdict and reasons untouched.
+ * earned, so the list re-applies the identity rule (`namesSeries`): what names another show is not
+ * served, what names this one is. T18.6 adds the second half: the rows that are served are repriced
+ * to the running tuple, so the assertions below compare against the live scorer, not the stored
+ * generation.
  */
 describe('GET /api/v1/series/:id/releases — the title gate on read (T19.1)', () => {
   const LEGIT = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
   /** The shape the live database holds: `accepted`, high score, another show's title. */
   const STALE = '[HiroSubs] A Hundred Scenes of AWAJIMA S01E07 [1080p]';
 
-  it('hides a stale accepted row and still serves every preference rejection', async () => {
+  /**
+   * The tuple the running rule produces for a stored row, computed with the real scorer and the
+   * same profile/context the service reprices with (T18.6). Comparing against this keeps the T19.1
+   * subject — the title gate — while acknowledging that the score/reasons are no longer the
+   * archived generation's.
+   */
+  const liveTuple = (row: Release) => {
+    const profile = scoringProfile({ scoreProfile: null }, searchAliases(seriesRow()));
+    return scoreWithContext(
+      parseRelease(row.title, profile.values, row.category),
+      rawReleaseFromRow(row),
+      profile,
+      { season: seriesRow().seasonIndex },
+    );
+  };
+
+  it('hides a stale accepted row and serves the rest with the running tuple (T19.1/T18.6)', async () => {
     const stale = releaseRow({
       id: 21,
       title: STALE,
@@ -1513,23 +1564,43 @@ describe('GET /api/v1/series/:id/releases — the title gate on read (T19.1)', (
     expect(body.map((release) => release.id)).not.toContain(stale.id);
     expect(response.headers['x-total-count']).toBe('4');
 
-    // A preference rejection is a decision, not an identity problem: it keeps its verdict, its
-    // reason code and its score, which is what the screen explains to the user.
+    // A row that names this series is served with the live tuple: a preference rejection is still a
+    // decision (camrip, another season), and T13.2's English acceptance is the running answer even
+    // though the archived row was stored as `missing_required:subs`.
     const byId = new Map(body.map((release) => [release.id, release]));
-    expect(byId.get(legit.id)).toMatchObject({ verdict: 'accepted', score: legit.score });
+    const legitLive = liveTuple(legit);
+    expect(byId.get(legit.id)).toMatchObject({
+      verdict: legitLive.verdict,
+      score: legitLive.score,
+    });
+    expect(byId.get(legit.id)?.reasons).toEqual(legitLive.reasons);
+
+    const camripLive = liveTuple(camrip);
+    expect(camripLive).toMatchObject({
+      verdict: 'rejected',
+      rejectedReason: 'rejected_term:camrip',
+    });
     expect(byId.get(camrip.id)).toMatchObject({
       verdict: 'rejected',
       rejectedReason: 'rejected_term:camrip',
-      score: camrip.score,
+      score: camripLive.score,
     });
-    expect(byId.get(camrip.id)?.reasons).toEqual(camrip.reasons);
+    expect(byId.get(camrip.id)?.reasons).toEqual(camripLive.reasons);
+
+    const englishLive = liveTuple(englishOnly);
+    expect(englishLive).toMatchObject({ verdict: 'accepted', rejectedReason: null });
     expect(byId.get(englishOnly.id)).toMatchObject({
-      verdict: 'rejected',
-      rejectedReason: 'missing_required:subs',
+      verdict: 'accepted',
+      rejectedReason: null,
+      score: englishLive.score,
     });
+
+    const seasonLive = liveTuple(otherSeason);
+    expect(seasonLive).toMatchObject({ verdict: 'rejected', rejectedReason: 'season_mismatch' });
     expect(byId.get(otherSeason.id)).toMatchObject({
       verdict: 'rejected',
       rejectedReason: 'season_mismatch',
+      score: seasonLive.score,
     });
   });
 
@@ -1583,5 +1654,97 @@ describe('GET /api/v1/series/:id/releases — the title gate on read (T19.1)', (
     expect(episodeSeven).toMatchObject({ releaseCount: 0, acceptedCount: 0, bestScore: null });
     expect(coverage.packs).toBe(0);
     expect(coverage.unnumbered).toBe(0);
+  });
+});
+
+/**
+ * T18.6: the read path is where a stored row catches up with the running rule, and the pool is the
+ * one the preview walks. `refresh=false` must repair a stale tuple without a search-port call, and a
+ * batch whose title names only episode 300 must not be stored, listed or described for episode 1.
+ */
+describe('GET /api/v1/series/:id/releases — stored prices and one pool (T18.6)', () => {
+  const EP1 = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+  const BATCH = '[SubsPlease] Yagate Kimi ni Naru S02 Batch 300-312 [1080p][PT-BR]';
+  const BATCH_URL = 'https://nyaa.si/view/9301';
+
+  it('reprices a stale stored row on refresh=false and makes no search-port call', async () => {
+    // The tuple an older generation wrote: nothing the running rule produces for this title.
+    const stale = releaseRow({
+      id: 51,
+      title: EP1,
+      guid: 'seed:stale-price',
+      score: 99,
+      verdict: 'unsure',
+      rejectedReason: null,
+      reasons: [],
+    });
+    const { app, search, releases } = await boot({ releases: [stale] });
+
+    const response = await getReleases(app, '?episode=1&refresh=false').expect(200);
+    const body = response.body as ReleaseDto[];
+    const stored = releases.rows.find((row) => row.id === stale.id);
+
+    expect(search.calls).toHaveLength(0);
+    expect(body).toHaveLength(1);
+    expect(body[0]?.score).not.toBe(99);
+    expect(body[0]).toMatchObject({ verdict: 'accepted', rejectedReason: null });
+    expect(body[0]?.reasons).toContain('subs:ptbr');
+
+    // The repository row was rewritten, not just the response: the next read is already live.
+    expect(stored).toMatchObject({
+      score: body[0]?.score,
+      verdict: 'accepted',
+      rejectedReason: null,
+    });
+    expect(stored?.reasons).toEqual(body[0]?.reasons);
+    expect(stored?.fetchedAt).toBe(FETCHED_AT);
+  });
+
+  it('stores, lists and describes a batch only for the episodes it names (T18.6)', async () => {
+    const feed = [
+      rawRelease({
+        title: EP1,
+        guid: 'nyaa:ep1',
+        infoHash: '1'.repeat(40),
+        seeders: 10,
+      }),
+      rawRelease({
+        title: BATCH,
+        guid: BATCH_URL,
+        infoHash: '2'.repeat(40),
+        seeders: 20,
+      }),
+    ];
+    const { app, releases } = await boot({ search: { nyaa: feed } });
+
+    const episodeOne = await getReleases(app, '?episode=1&refresh=true').expect(200);
+    expect((episodeOne.body as ReleaseDto[]).map((release) => release.title)).not.toContain(BATCH);
+    expect(releases.rows.map((row) => row.title)).not.toContain(BATCH);
+
+    // The batch names 300-312, so it is a candidate for 300 and on a series-level read.
+    const episode300 = await getReleases(app, '?episode=300&refresh=true').expect(200);
+    expect((episode300.body as ReleaseDto[]).map((release) => release.title)).toContain(BATCH);
+    expect(releases.rows.map((row) => row.title)).toContain(BATCH);
+
+    const seriesLevel = await getReleases(app, '?refresh=false').expect(200);
+    expect((seriesLevel.body as ReleaseDto[]).map((release) => release.title)).toContain(BATCH);
+  });
+
+  it('never reads the batch page the episode-1 walk must not consider (T18.6)', async () => {
+    // No `S02` in this title on purpose: without it the season gate does not reject the row, so the
+    // only thing that can keep it out of the episode-1 walk is the pool predicate itself.
+    const NEUTRAL_BATCH = '[SubsPlease] Yagate Kimi ni Naru Batch 300-312 [1080p][x265][Multi-Sub]';
+    const feed = [
+      rawRelease({ title: EP1, guid: 'nyaa:ep1', infoHash: '3'.repeat(40), seeders: 10 }),
+      rawRelease({ title: NEUTRAL_BATCH, guid: BATCH_URL, infoHash: '4'.repeat(40), seeders: 200 }),
+    ];
+    const { app, descriptions } = await boot({
+      search: { nyaa: feed },
+      pages: { [BATCH_URL]: 'Subtitles: PT-BR' },
+    });
+
+    await getReleases(app, '?episode=1&refresh=true').expect(200);
+
+    expect(descriptions.asked).not.toContain(BATCH_URL);
   });
 });

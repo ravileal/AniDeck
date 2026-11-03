@@ -148,6 +148,25 @@ export const previewLevelOne = (
 };
 
 /**
+ * The candidates the walk may spend a page on: not rejected (a gate never reads a page) and
+ * covering the episode. `unsure` rows are candidates — their page is exactly what may promote
+ * them.
+ *
+ * Exported because the refresh and the reprice pass must walk the same pool the preview walks
+ * (T18.6): one predicate, `parsedProvidesEpisode`, and one filter, so the three paths cannot rank
+ * different rows and store/rank different prices.
+ */
+export const previewCandidates = <C>(
+  levelOne: readonly SecondLevelRow<C>[],
+  episode: number | null,
+): SecondLevelRow<C>[] =>
+  levelOne.filter(
+    (row) =>
+      row.scored.verdict !== 'rejected' &&
+      (episode === null || providesEpisode(selectableOfRow(row), episode)),
+  );
+
+/**
  * Level 2 of `releases` with the pages the walk already read: the rows that were examined are
  * re-priced with their page, every other row keeps the title-only price it was ranked with.
  */
@@ -360,13 +379,8 @@ export const readPreviewPages = async (input: PreviewPageInput): Promise<Preview
   const episode = input.context.episode ?? null;
   const levelOne = previewLevelOne(input.releases, input.candidate, input.context);
 
-  // The pool the download could take: not rejected (a gate never reads a page) and covering the
-  // episode. `unsure` rows are candidates — their page is exactly what may promote them.
-  const candidates = levelOne.filter(
-    (row) =>
-      row.scored.verdict !== 'rejected' &&
-      (episode === null || providesEpisode(selectableOfRow(row), episode)),
-  );
+  // The pool the download could take (T18.6): one filter shared with the refresh and the reprice.
+  const candidates = previewCandidates(levelOne, episode);
 
   const stats: PreviewPageStats = { fetched: 0, cached: 0, failed: 0, elapsedMs: 0 };
   const addStats = (batch: DescriptionBatch): void => {

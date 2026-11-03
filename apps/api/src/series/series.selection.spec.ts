@@ -6,6 +6,7 @@ import {
   compareReleases,
   coversEpisode,
   episodesNamedBy,
+  parsedProvidesEpisode,
   selectBestReleaseForEpisode,
 } from './series.selection.js';
 
@@ -306,5 +307,28 @@ describe('episodesNamedBy', () => {
   it('answers an empty list for a garbage column instead of throwing', () => {
     const broken = release({ parsed: null as unknown as ParsedRelease });
     expect(episodesNamedBy(broken)).toEqual([]);
+  });
+});
+
+/**
+ * T18.6: the pool predicate is asked of a parse the refresh just made, before any `Release` row
+ * exists. Same body as `providesEpisode`, so the feed, the refresh, the preview and the pick can
+ * never answer the same question two ways.
+ */
+describe('parsedProvidesEpisode — one pool predicate (T18.6)', () => {
+  it('answers the pool question for the stored/just-parsed JSON, defensively', () => {
+    // An unnumbered pack/batch covers the whole season.
+    expect(parsedProvidesEpisode(parsed({ episodes: [], isSeasonPack: true }), 1)).toBe(true);
+    expect(parsedProvidesEpisode(parsed({ episodes: [], isBatch: true }), 1)).toBe(true);
+    // An unnumbered release that is not a pack (a movie) covers nothing.
+    expect(parsedProvidesEpisode(parsed({ episodes: [], isSeasonPack: false }), 1)).toBe(false);
+    // A pack that names other episodes does not cover the requested one.
+    expect(parsedProvidesEpisode(parsed({ episodes: [300, 301], isBatch: true }), 1)).toBe(false);
+    // A numbered release covers exactly the episodes it names.
+    expect(parsedProvidesEpisode(parsed({ episodes: [1] }), 1)).toBe(true);
+    // Empty or invalid JSON never throws and never covers an episode.
+    expect(parsedProvidesEpisode(null, 1)).toBe(false);
+    expect(parsedProvidesEpisode({ episodes: 'garbage' }, 1)).toBe(false);
+    expect(parsedProvidesEpisode(undefined, 1)).toBe(false);
   });
 });

@@ -223,6 +223,21 @@ export interface NewRelease {
   fetchedAt?: string;
 }
 
+/**
+ * The repriced tuple of one stored row (T18.6). Deliberately narrower than `NewRelease`: the
+ * reprice pass rewrites what a rule generation decides — `parsed`, `score`, `verdict`,
+ * `rejected_reason` and `reasons` — and nothing the feed owns (title, seeders, size, category) or
+ * the TTL/tiebreak clock (`fetched_at`).
+ */
+export interface ReleasePriceUpdate {
+  id: number;
+  parsed: ParsedReleaseData;
+  score: number;
+  verdict: ReleaseVerdict;
+  rejectedReason: string | null;
+  reasons: string[];
+}
+
 export interface QueueItem {
   /** UUID; doubles as `download_id` in every hub event (contracts §DTOs). */
   id: string;
