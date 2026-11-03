@@ -5,8 +5,9 @@ import type { CoverageDto, CoverageEpisodeDto } from './releases.dto.js';
  * Release coverage per episode (task T9.9).
  *
  * A read-only projection of two tables the api already owns: the season's episode rows and the
- * releases persisted for the series. It never searches, never writes and never reads a clock, so
- * the same database answers the same payload.
+ * releases persisted for the series. It never searches, never writes and never reads a clock; the
+ * caller prices the rows it hands in (T18.7: coverage runs the running rule), so the projection
+ * itself stays the pure fold of what it was given.
  *
  * `parsed` is an opaque JSON column (the repository only guarantees the parser output round-trips),
  * so every key is read defensively — exactly like `keepForEpisode` in `releases.service.ts`.

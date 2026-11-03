@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import type { Release, ReleasePriceUpdate } from '../db/types.js';
 import type { PageReader } from './scoring.preview.js';
 import { buildPreview } from './scoring.preview.js';
-import { repriceStoredSeries, storedPrices } from './stored-evaluation.js';
+import { priceStoredSeries, repriceStoredSeries, storedPrices } from './stored-evaluation.js';
 
 /**
  * T18.6: one evaluation of a stored row.
@@ -269,5 +269,74 @@ describe('storedPrices — parity with the preview (T18.6)', () => {
     expect(divergences).toBe(0);
     // And the page really priced the multi row, so parity is not a coincidence of no evidence.
     expect(prices.get(1)?.scored.reasons).toContain('page_no_ptbr:multi_half');
+  });
+});
+
+/**
+ * T18.7: one walk, two callers. `priceStoredSeries` is the walk with the write removed; the coverage
+ * endpoint needs exactly the map `repriceStoredSeries` would write, because it serves that map
+ * instead of writing it. If the two could price differently, coverage and the feed would disagree
+ * again.
+ */
+describe('priceStoredSeries — the walk without the write (T18.7)', () => {
+  it('returns the map repriceStoredSeries writes, and writes nothing', async () => {
+    const stale = [
+      release(1, MULTI, { guid: MULTI_URL, score: 99, verdict: 'unsure', reasons: [] }),
+      release(2, EP1, { guid: PTBR_URL, score: 99, verdict: 'rejected', reasons: [] }),
+    ];
+    const pages = { [MULTI_URL]: page(MULTI_URL, NO_PTBR) };
+    const context = { season: 1, episode: 1 };
+
+    const repriced = recorder();
+    const written = await repriceStoredSeries({
+      releases: stale,
+      profile: PROFILE,
+      context,
+      reader: fakeReader(pages).service,
+      write: repriced.write,
+    });
+
+    const { writes } = repriced;
+    expect(written.written).toBe(stale.length);
+    expect(writes).toHaveLength(1);
+
+    const priced = await priceStoredSeries({
+      releases: stale,
+      profile: PROFILE,
+      context,
+      reader: fakeReader(pages).service,
+    });
+
+    // Every row the pass wrote is in the map, with the same tuple field by field — and the map also
+    // holds no row the pass would leave alone (the fixture is stale in every row).
+    expect([...priced.prices.keys()].sort()).toEqual(stale.map((row) => row.id).sort());
+    for (const update of writes[0] ?? []) {
+      const price = priced.prices.get(update.id);
+      expect(price).toBeDefined();
+      expect(price?.scored.score).toBe(update.score);
+      expect(price?.scored.verdict).toBe(update.verdict);
+      expect(price?.scored.rejectedReason).toBe(update.rejectedReason);
+      expect(price?.scored.reasons).toEqual(update.reasons);
+      expect(price?.parsed).toEqual(update.parsed);
+    }
+
+    // And the walk itself answers the same shape as the pass, from the same cache-only reads.
+    expect(priced.stoppedBy).toBe(written.stoppedBy);
+    expect(priced.pageReads).toBe(written.pageReads);
+    expect([...priced.walked]).toEqual([...written.walked]);
+  });
+
+  it('prices the rows it is given without touching the rows themselves', async () => {
+    const stored = release(1, EP1, { score: 99, verdict: 'unsure', reasons: ['stale:reason'] });
+    const before = { ...stored, reasons: [...stored.reasons], parsed: { ...stored.parsed } };
+
+    await priceStoredSeries({
+      releases: [stored],
+      profile: PROFILE,
+      context: { season: 1, episode: 1 },
+      reader: fakeReader().service,
+    });
+
+    expect(stored).toEqual(before);
   });
 });

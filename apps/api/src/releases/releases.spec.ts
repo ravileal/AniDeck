@@ -12,7 +12,7 @@ import {
 } from '@ravileal/anime-tracker-indexers';
 import type { AttributeSet, IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createValidationPipe } from '../common/validation.js';
 import {
   DATABASE_CONTEXT,
@@ -49,6 +49,8 @@ import type {
 import { ReleaseDescriptionsService } from './release-descriptions.service.js';
 import { ReleasesService, scoringProfile, searchAliases } from './releases.service.js';
 import { buildPreview, rawReleaseFromRow } from '../scoring/scoring.preview.js';
+import { buildEpisodeList } from '../series/series.episodes.js';
+import { SeriesService } from '../series/series.service.js';
 
 /**
  * `GET /api/v1/series/:id/releases` (task T9.1) against the real controller and service, with the
@@ -445,6 +447,8 @@ interface FakePage {
 class FakeDescriptionsService {
   readonly asked: string[] = [];
   readonly cachedAsked: string[] = [];
+  /** Every call with its `maxFetches`, so a spec can assert the pricing walk is cache-only. */
+  readonly calls: { url: string; maxFetches: number | undefined }[] = [];
 
   constructor(private readonly pages: Readonly<Record<string, string | FakePage>> = {}) {}
 
@@ -456,6 +460,7 @@ class FakeDescriptionsService {
     const descriptions = new Map<string, { url: string; text: string; files: string[] }>();
     for (const candidate of candidates) {
       asked.push(candidate.url);
+      this.calls.push({ url: candidate.url, maxFetches: options?.maxFetches });
       const fixture = this.pages[candidate.url];
       if (fixture === undefined) continue;
       const page =
@@ -1093,59 +1098,62 @@ describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9
     episodeRow({ id: 101, number: 2 }),
     episodeRow({ id: 102, number: 3 }),
   ];
+  const EP1 = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+  const CAMRIP = '[Group] Yagate Kimi ni Naru - 01 [1080p][CAMRip]';
+  const PACK = 'Yagate.Kimi.ni.Naru.S01.1080p.BluRay.x265-GRP';
+  const MOVIE = 'Yagate Kimi ni Naru Movie [1080p][PT-BR]';
+  const SEASON_TWO = '[SubsPlease] Yagate Kimi ni Naru 2nd Season - 01 [1080p][PT-BR]';
+
+  /**
+   * The tuple the running rule produces for a stored row on a coverage read (T18.7): coverage prices
+   * the stored rows with the series profile and the series-level context, so the expected numbers
+   * below are the scorer's, never the archived row's.
+   */
+  const liveTuple = (row: Release) => {
+    const profile = scoringProfile({ scoreProfile: null }, searchAliases(seriesRow()));
+    return scoreWithContext(
+      parseRelease(row.title, profile.values, row.category),
+      rawReleaseFromRow(row),
+      profile,
+      { season: seriesRow().seasonIndex },
+    );
+  };
 
   it('answers the season payload and never calls the search port', async () => {
+    const releases = [
+      releaseRow({ id: 1, guid: 'accepted:1', title: EP1, score: 68 }),
+      releaseRow({
+        id: 3,
+        guid: 'rejected:1',
+        title: CAMRIP,
+        score: 20,
+        verdict: 'rejected',
+        rejectedReason: 'rejected_term:camrip',
+      }),
+      releaseRow({ id: 4, guid: 'pack:1', title: PACK, score: 90 }),
+      releaseRow({ id: 5, guid: 'movie', title: MOVIE, score: 70 }),
+      releaseRow({ id: 6, guid: 'season:2', title: SEASON_TWO, score: 99 }),
+    ];
     const { app, search } = await boot({
       // T9.10: coverage describes the complete list, and an AniList count would legitimately
       // extend season 1 beyond these three rows — this fixture is about attribution, so it uses a
       // series whose episode count is unknown (rows only).
       series: [seriesRow({ episodesTotal: null })],
       episodes: seasonEpisodes,
-      releases: [
-        releaseRow({ id: 1, guid: 'accepted:1', parsed: parsedWith({ episodes: [1] }), score: 68 }),
-        releaseRow({
-          id: 2,
-          guid: 'unsure:1',
-          parsed: parsedWith({ episodes: [1] }),
-          score: 55,
-          verdict: 'unsure',
-        }),
-        releaseRow({
-          id: 3,
-          guid: 'rejected:1',
-          parsed: parsedWith({ episodes: [1] }),
-          score: 20,
-          verdict: 'rejected',
-        }),
-        releaseRow({
-          id: 4,
-          guid: 'pack:1',
-          parsed: parsedWith({ episodes: [1], isSeasonPack: true }),
-          score: 90,
-        }),
-        releaseRow({
-          id: 5,
-          guid: 'movie',
-          parsed: parsedWith({ episodes: [], season: null }),
-          score: 70,
-        }),
-        releaseRow({
-          id: 6,
-          guid: 'season:2',
-          parsed: parsedWith({ episodes: [1], season: 2 }),
-          score: 99,
-        }),
-      ],
+      releases,
     });
 
     const response = await getCoverage(app, '?season=1').expect(200);
     const body = response.body as CoverageDto;
 
+    // Both episode-1 rows answer with the live tuple: the PT-BR row accepted, the camrip rejected
+    // but still counted, so `bestScore` is the higher of the two live scores.
+    const bestScore = Math.max(liveTuple(releases[0]!).score, liveTuple(releases[1]!).score);
     expect(body).toEqual({
       seriesId: SERIES_ID,
       season: 1,
       episodes: [
-        { episode: 1, releaseCount: 3, acceptedCount: 1, bestScore: 68, hasFile: true },
+        { episode: 1, releaseCount: 2, acceptedCount: 1, bestScore, hasFile: true },
         { episode: 2, releaseCount: 0, acceptedCount: 0, bestScore: null, hasFile: false },
         { episode: 3, releaseCount: 0, acceptedCount: 0, bestScore: null, hasFile: false },
       ],
@@ -1156,15 +1164,16 @@ describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9
   });
 
   it('defaults to the series season when season is absent (T9.15)', async () => {
+    const releases = [
+      releaseRow({ id: 1, title: EP1, score: 40 }),
+      releaseRow({ id: 2, guid: 'pack', title: PACK }),
+      releaseRow({ id: 3, guid: 'movie', title: MOVIE }),
+    ];
     const { app, search } = await boot({
       // T9.10: no AniList count, so the list is exactly the rows the fixture seeds.
       series: [seriesRow({ episodesTotal: null })],
       episodes: [episodeRow({ season: 2, number: 1 }), episodeRow({ season: 1, number: 1 })],
-      releases: [
-        releaseRow({ parsed: parsedWith({ episodes: [1] }), score: 40 }),
-        releaseRow({ id: 2, guid: 'pack', parsed: parsedWith({ isSeasonPack: true }) }),
-        releaseRow({ id: 3, guid: 'movie', parsed: parsedWith({ episodes: [], season: null }) }),
-      ],
+      releases,
     });
 
     const response = await getCoverage(app).expect(200);
@@ -1174,7 +1183,13 @@ describe('GET /api/v1/series/:id/releases/coverage — database-only summary (T9
     expect(body.packs).toBe(1);
     expect(body.unnumbered).toBe(1);
     expect(body.episodes).toEqual([
-      { episode: 1, releaseCount: 1, acceptedCount: 1, bestScore: 40, hasFile: false },
+      {
+        episode: 1,
+        releaseCount: 1,
+        acceptedCount: 1,
+        bestScore: liveTuple(releases[0]!).score,
+        hasFile: false,
+      },
     ]);
     expect(search.calls).toHaveLength(0);
   });
@@ -1649,7 +1664,11 @@ describe('GET /api/v1/series/:id/releases — the title gate on read (T19.1)', (
     const episodeOne = coverage.episodes.find((episode) => episode.episode === 1);
     const episodeSeven = coverage.episodes.find((episode) => episode.episode === 7);
 
-    expect(episodeOne).toMatchObject({ releaseCount: 1, acceptedCount: 1, bestScore: legit.score });
+    expect(episodeOne).toMatchObject({
+      releaseCount: 1,
+      acceptedCount: 1,
+      bestScore: liveTuple(legit).score,
+    });
     // Episode 7 exists only through the stale row: it is reported, with no release behind it.
     expect(episodeSeven).toMatchObject({ releaseCount: 0, acceptedCount: 0, bestScore: null });
     expect(coverage.packs).toBe(0);
@@ -1746,5 +1765,160 @@ describe('GET /api/v1/series/:id/releases — stored prices and one pool (T18.6)
     await getReleases(app, '?episode=1&refresh=true').expect(200);
 
     expect(descriptions.asked).not.toContain(BATCH_URL);
+  });
+});
+
+/**
+ * T18.7: coverage is a price read too. The stored row keeps the tuple of the rule generation that
+ * wrote it, so `GET /releases/coverage` must run the running rule before it counts — otherwise a
+ * profile edit answers the old generation until somebody opens the releases tab. The episode list
+ * is the opposite case: it reads only `parsed`, so it must stay untouched (no `ReleasesService` in
+ * `SeriesService`) and this block pins both halves.
+ */
+describe('GET /api/v1/series/:id/releases/coverage — the running rule (T18.7)', () => {
+  const EP1 = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+  const MULTI = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Multi-Sub]';
+  const MULTI_URL = 'https://nyaa.si/view/7001';
+  const CAMRIP_URL = 'https://nyaa.si/view/7002';
+  const CAMRIP = '[Group] Yagate Kimi ni Naru - 01 [1080p][CAMRip]';
+
+  /** The profile the service builds: the stored global over the defaults, plus the series aliases. */
+  const effectiveProfile = (global: ReturnType<typeof mergeScoreProfile>) =>
+    scoringProfile({ scoreProfile: null }, searchAliases(seriesRow()), global);
+
+  /** What the running rule answers for one stored row on a series-level coverage read. */
+  const liveTuple = (row: Release, profile: ReturnType<typeof mergeScoreProfile>) =>
+    scoreWithContext(
+      parseRelease(row.title, profile.values, row.category),
+      rawReleaseFromRow(row),
+      profile,
+      { season: seriesRow().seasonIndex },
+    );
+
+  it('a verdict-level profile change reaches coverage with no refresh read in between', async () => {
+    // The tuple the previous generation wrote: this title was accepted and worth 50, and no feed
+    // read has run since the rule change below.
+    const stale = releaseRow({
+      id: 61,
+      title: EP1,
+      guid: 'seed:live-cov',
+      score: 50,
+      verdict: 'accepted',
+      rejectedReason: null,
+      reasons: ['subs:ptbr'],
+      parsed: parsedWith({ episodes: [1] }),
+    });
+    const global = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
+      rejected: [...DEFAULT_SCORE_PROFILE.rejected, '1080p'],
+    });
+    const profile = effectiveProfile(global);
+    const live = liveTuple(stale, profile);
+    expect(live).toMatchObject({ verdict: 'rejected', rejectedReason: 'rejected_term:1080p' });
+
+    const { app, releases } = await boot({
+      series: [seriesRow({ episodesTotal: null })],
+      episodes: [episodeRow({ number: 1 })],
+      releases: [stale],
+      global,
+    });
+
+    const response = await getCoverage(app, '?season=1').expect(200);
+    const coverage = response.body as CoverageDto;
+
+    // The live rule's answer, not the stored rows': the stored row still says accepted/50 because
+    // coverage is read-only, and the count it feeds is a rejection.
+    expect(coverage.episodes[0]).toMatchObject({
+      episode: 1,
+      releaseCount: 1,
+      acceptedCount: 0,
+      bestScore: live.score,
+    });
+    expect(coverage.episodes[0]?.bestScore).not.toBe(50);
+    expect(releases.rows[0]).toMatchObject({ score: 50, verdict: 'accepted' });
+  });
+
+  it('prices without writing and asks the page cache only', async () => {
+    const multi = releaseRow({
+      id: 71,
+      title: MULTI,
+      guid: MULTI_URL,
+      score: 10,
+      verdict: 'unsure',
+      rejectedReason: null,
+      reasons: [],
+      parsed: parsedWith({ episodes: [1], subs: 'multi' }),
+    });
+    const camrip = releaseRow({
+      id: 72,
+      title: CAMRIP,
+      guid: CAMRIP_URL,
+      score: 60,
+      verdict: 'rejected',
+      rejectedReason: 'rejected_term:camrip',
+      reasons: ['rejected_term:camrip'],
+      parsed: parsedWith({ episodes: [1] }),
+    });
+    const { app, releases, descriptions } = await boot({
+      series: [seriesRow({ episodesTotal: null })],
+      episodes: [episodeRow({ number: 1 })],
+      releases: [multi, camrip],
+      pages: { [MULTI_URL]: 'Subtitles: PT-BR', [CAMRIP_URL]: 'Subtitles: PT-BR' },
+    });
+    const write = vi.spyOn(releases, 'updatePrice');
+
+    const response = await getCoverage(app, '?season=1').expect(200);
+    const coverage = response.body as CoverageDto;
+
+    // Read-only endpoint: the stored rows keep the old tuple, the response carries the live one.
+    expect(write).not.toHaveBeenCalled();
+    expect(releases.rows.find((row) => row.id === multi.id)).toMatchObject({
+      score: 10,
+      verdict: 'unsure',
+    });
+    expect(coverage.episodes[0]?.acceptedCount).toBe(1);
+
+    // The walk is cache-only on every call, and it never spends a read on a gate-rejected row.
+    expect(descriptions.calls.length).toBeGreaterThan(0);
+    for (const call of descriptions.calls) expect(call.maxFetches).toBe(0);
+    expect(descriptions.asked).toEqual([]);
+    expect(descriptions.cachedAsked).toContain(MULTI_URL);
+    expect(descriptions.cachedAsked).not.toContain(CAMRIP_URL);
+  });
+
+  it('leaves the episode list derivation on `parsed` and out of ReleasesService', async () => {
+    // `GET /series/:id` builds its list from the same stored rows, but it reads only their `parsed`.
+    // A stale tuple therefore cannot move an episode, whatever coverage prices.
+    const stale = releaseRow({
+      id: 81,
+      title: EP1,
+      guid: 'seed:detail',
+      score: 999,
+      verdict: 'rejected',
+      rejectedReason: 'stale_generation',
+      reasons: ['stale:reason'],
+      parsed: parsedWith({ episodes: [1], season: 1 }),
+    });
+    const live = {
+      ...stale,
+      score: 57,
+      verdict: 'accepted' as const,
+      rejectedReason: null,
+      reasons: ['subs:ptbr'],
+    };
+    const context = { seriesId: SERIES_ID, monitored: true, season: 1 };
+
+    const fromStale = buildEpisodeList([], [stale], 3, context);
+    const fromLive = buildEpisodeList([], [live], 3, context);
+
+    expect(fromStale.map((episode) => episode.number)).toEqual([1, 2, 3]);
+    expect(fromLive.map((episode) => episode.number)).toEqual(
+      fromStale.map((episode) => episode.number),
+    );
+
+    // The over-fix would be injecting ReleasesService into SeriesService: the detail route would
+    // then price and write on every screen load. The list must stay off that dependency.
+    const dependencies = (Reflect.getMetadata('design:paramtypes', SeriesService) ??
+      []) as unknown[];
+    expect(dependencies).not.toContain(ReleasesService);
   });
 });

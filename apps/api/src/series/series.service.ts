@@ -373,6 +373,10 @@ export class SeriesService {
   private async completeEpisodeList(series: Series): Promise<EpisodeDto[]> {
     const [rows, releases, downloads, airDates] = await Promise.all([
       this.episodeRepo.listBySeries(series.id),
+      // T18.7: the episode list is not a price read, so it must stay on the stored rows. It reads
+      // only their `parsed` (`namedNumbers` ← `parsedEpisodes`, `belongsToSeason` ← `parsedSeason`);
+      // no verdict, score or reason reaches `GET /series/:id`. A rule change therefore cannot make
+      // this list stale, and `ReleasesService` must not be injected here to "fix" it a second time.
       this.releaseRepo.listBySeries(series.id),
       this.queueRepo.listBySeriesWithContext(series.id),
       this.loadAirDates(series),

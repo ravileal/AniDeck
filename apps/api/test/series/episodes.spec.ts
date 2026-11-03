@@ -192,10 +192,21 @@ describe('GET /api/v1/series/:id/releases/coverage — same complete list (T9.10
       .get('/api/v1/series/2/releases/coverage?season=1')
       .expect(200);
 
+    // T18.7: coverage runs the running rule, so the score it counts is the feed's own live price —
+    // the seeded `68` belongs to no rule. The series-level feed read answers from the same rows and
+    // the same context, which is exactly the agreement requirement 2 asks for.
+    const feed = await request(app.app.getHttpServer())
+      .get('/api/v1/series/2/releases?refresh=false')
+      .expect(200);
+    const [priced] = feed.body as { score: number }[];
+    expect(priced).toBeDefined();
+
     expect(response.body).toEqual({
       seriesId: 2,
       season: 1,
-      episodes: [{ episode: 1, releaseCount: 1, acceptedCount: 1, bestScore: 68, hasFile: false }],
+      episodes: [
+        { episode: 1, releaseCount: 1, acceptedCount: 1, bestScore: priced?.score, hasFile: false },
+      ],
       packs: 0,
       unnumbered: 0,
     });
