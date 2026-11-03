@@ -12,10 +12,14 @@
  * |-------------------------|----------------------------------------------------|
  * | `/body/flags`           | JavaScript regex (with `i` added when absent)       |
  * | `yagate*kimi`, `a?t`    | glob, anchored, tested against the normalised title |
- * | `Attack on Titan`       | literal, substring of the normalised title          |
+ * | `Attack on Titan`       | literal: whole title, head, or tokens in order      |
  *
  * A `/regex/` is tested against the normalised title too, so it is accent-, case- and
  * bracket-insensitive by default; anchors keep their meaning (`^`/`$` see the normalised text).
+ *
+ * A literal is scored against the stored table, but a **one-word** literal is special (T18.1): it
+ * names the show only as the whole title, as the head, or after a native-script name. Partial and
+ * mid-title Latin matches are not reachable — that is what the pattern escape hatch is for.
  */
 
 /** Raised when a `/body/flags` term is not a valid JavaScript regular expression. */
@@ -377,7 +381,27 @@ function remainderQualifiesAlias(tokens: readonly string[], aliases: readonly st
   return true;
 }
 
-/** Score one alias against the already-normalised release title, using the documented table. */
+/**
+ * Score one alias against the already-normalised release title, using the documented table.
+ *
+ * A literal that normalises to **one token** is usually an ordinary word, so a partial or mid-title
+ * match names another show far more often than it names this one. Measured on the sandbox database
+ * (main `dad68c3`), 1407 stored rows carry `title_match:<alias>`, and 299 of them owe the match to a
+ * one-token literal matched below the head; 275 of those are `accepted` today. `MONSTER` alone holds
+ * 277 such rows (270 accepted) because `monster` sits inside `Monsters`, `Monster Eater` and
+ * `Monogatari … & Monster Season`; the real `Monster (2004) 01 ~ 74` upload scores only 0.75 below
+ * the head of a Latin word. So a one-token literal is read in exactly three positions (T18.1):
+ *
+ * - the whole title is that token → 1.0;
+ * - the token opens the title and the T15.1 remainder qualifies → 0.9 (0 when it names another show);
+ * - the token occurs later, after a native-script name of the same show (`犬夜叉 Inuyasha`) → 0.75.
+ *
+ * Nothing else: the 0.6 substring branch (`monster` in `monsters`, `fma` in `fmab`) and the 0.75
+ * whole-token branch after a Latin word (`S-Rank Monster`, `Tatami … FMA`) are unreachable for a
+ * one-token literal. A multi-token literal keeps the whole table, and a pattern keeps its escape
+ * hatch: `monster*` (at the head) or `/monster/` (anywhere) says a fuzzy match is wanted and still
+ * prices 0.7.
+ */
 function scoreAlias(
   normalizedTitle: string,
   titleTokens: readonly string[],
@@ -402,6 +426,17 @@ function scoreAlias(
     return remainderQualifiesAlias(remainder, aliases) ? 0.9 : 0;
   }
 
+  // A one-word alias is an ordinary word far more often than a name (T18.1). Once it is not the
+  // whole title or the head, it may still be the romaji name after the native one (`犬夜叉 Inuyasha`)
+  // — and only then. A Latin word in front (`S-Rank Monster`, `Tatami … FMA`) is another show.
+  if (aliasTokens.length === 1) {
+    const position = titleTokens.indexOf(aliasTokens[0]!);
+    const nativePrefix =
+      position > 0 &&
+      titleTokens.slice(0, position).every((token) => NON_LATIN_SCRIPT_RE.test(token));
+    return nativePrefix ? 0.75 : 0;
+  }
+
   if (containsTokenSequence(titleTokens, aliasTokens)) return 0.75;
   if (normalizedTitle.includes(normalizedAlias)) return 0.6;
   return 0;
@@ -409,7 +444,8 @@ function scoreAlias(
 
 /**
  * Best alias for a release title: exact 1.0, prefix 0.9, tokens-in-order 0.75, pattern 0.7,
- * substring 0.6, otherwise 0 (`matchedAlias` is then `null`). Ties keep the first alias.
+ * substring 0.6 (the last only for a multi-token literal, T18.1), otherwise 0 (`matchedAlias` is then
+ * `null`). Ties keep the first alias.
  *
  * A title that lists several names separated by `|` (`Frieren: Beyond Journey's End … |
  * Sousou no Frieren | Frieren at the Funeral`) is scored segment by segment, capped at the prefix

@@ -152,16 +152,16 @@ describe('titleMatchScore', () => {
     });
   });
 
-  it('scores a single-token alias that occurs as a whole token 0.75', () => {
+  it('scores 0 for a single-token alias that is a Latin word inside the title (T18.1)', () => {
     expect(titleMatchScore('Attack on Titan', ['Titan'])).toEqual({
-      matchedAlias: 'Titan',
-      score: 0.75,
+      matchedAlias: null,
+      score: 0,
     });
   });
 
-  it('scores a partial-word substring 0.6', () => {
-    expect(titleMatchScore('Attack on Titan', ['Tita'])).toEqual({
-      matchedAlias: 'Tita',
+  it('keeps the 0.6 partial-word substring branch for a multi-token alias', () => {
+    expect(titleMatchScore('Attack on Titan', ['Attack on Tit'])).toEqual({
+      matchedAlias: 'Attack on Tit',
       score: 0.6,
     });
   });
@@ -184,6 +184,74 @@ describe('titleMatchScore', () => {
 
   it('scores 0 for an empty alias list', () => {
     expect(titleMatchScore('Attack on Titan', [])).toEqual({ matchedAlias: null, score: 0 });
+  });
+});
+
+describe('titleMatchScore — a one-word alias reads the head or a native-script prefix (T18.1)', () => {
+  const monster = ['Monster'];
+
+  it('scores the whole title exactly 1.0', () => {
+    expect(titleMatchScore('Monster', monster)).toEqual({ matchedAlias: 'Monster', score: 1 });
+  });
+
+  it('scores the real upload at the head 0.9', () => {
+    expect(
+      titleMatchScore('Monster (2004) 01 ~ 74 + Extra [1080p Remastered HEVC DD2.0]', monster),
+    ).toEqual({ matchedAlias: 'Monster', score: 0.9 });
+  });
+
+  it('rejects a mid-title Latin word that merely spells the alias', () => {
+    expect(
+      titleMatchScore(
+        'S-Rank Monster no "Behemoth" dakedo, Neko to Machigawarete Elf Musume no Ringo…',
+        monster,
+      ),
+    ).toEqual({ matchedAlias: null, score: 0 });
+  });
+
+  it('rejects the alias inside a longer Latin word (the 0.6 substring branch is unreachable)', () => {
+    expect(
+      titleMatchScore('[Pokefans] Pocket Monsters (2023) 155 [RUS SUB, 1080p].mkv', monster),
+    ).toEqual({ matchedAlias: null, score: 0 });
+  });
+
+  it('rejects another show that puts the alias at its own head', () => {
+    expect(titleMatchScore('Monster Eater S01E02 1080p AMZN WEB-DL DDP2.0 H.264', monster)).toEqual(
+      { matchedAlias: null, score: 0 },
+    );
+  });
+
+  it('rejects a Latin word before the alias', () => {
+    expect(
+      titleMatchScore('[Ñ] Monogatari Series Off & Monster Season [BD 1080p]', monster),
+    ).toEqual({ matchedAlias: null, score: 0 });
+  });
+
+  it('accepts the alias after the native-script name of the same show 0.75', () => {
+    expect(titleMatchScore('犬夜叉 Inuyasha 2000 WEB-DL 1080p H264 AAC', ['Inuyasha'])).toEqual({
+      matchedAlias: 'Inuyasha',
+      score: 0.75,
+    });
+  });
+
+  it('rejects the alias after a Latin word in a different show', () => {
+    expect(
+      titleMatchScore(
+        '[AcceptableSubs] Yashahime Princess Half-Demon Episode 1 – INUYASHA SINCE THEN',
+        ['Inuyasha'],
+      ),
+    ).toEqual({ matchedAlias: null, score: 0 });
+  });
+
+  it('still lets a pattern ask for the fuzzy match the literal no longer gives', () => {
+    // A glob is anchored to the whole normalised title, so `monster*` covers the head …
+    expect(
+      titleMatchScore('Monster (2004) 01 ~ 74 + Extra [1080p Remastered HEVC DD2.0]', ['monster*']),
+    ).toEqual({ matchedAlias: 'monster*', score: 0.7 });
+    // … while a regex is unanchored and reaches the `Pocket Monsters` title the literal rejects.
+    expect(
+      titleMatchScore('[Pokefans] Pocket Monsters (2023) 155 [RUS SUB, 1080p].mkv', ['/monster/']),
+    ).toEqual({ matchedAlias: '/monster/', score: 0.7 });
   });
 });
 

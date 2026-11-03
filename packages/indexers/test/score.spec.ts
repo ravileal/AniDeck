@@ -456,6 +456,25 @@ describe('scoreRelease — title gate', () => {
     expect(result.rejectedReason).toBeNull();
     expect(result.reasons.some((reason) => reason.startsWith('title_match:'))).toBe(false);
   });
+
+  it('rejects the impostor but not the real upload of a one-word alias (T18.1)', () => {
+    const monsterProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['Monster'] });
+
+    const impostor = scoreRaw(
+      'S-Rank Monster no "Behemoth" dakedo, Neko to Machigawarete Elf Musume no Ringo… [1080p][PT-BR]',
+      {},
+      monsterProfile,
+    );
+    const real = scoreRaw(
+      'Monster (2004) 01 ~ 74 + Extra [1080p Remastered HEVC DD2.0]',
+      {},
+      monsterProfile,
+    );
+
+    expect(impostor.verdict).toBe('rejected');
+    expect(impostor.rejectedReason).toBe('title_mismatch');
+    expect(real.rejectedReason).not.toBe('title_mismatch');
+  });
 });
 
 describe('scoreRelease — episode context (T9.6)', () => {
