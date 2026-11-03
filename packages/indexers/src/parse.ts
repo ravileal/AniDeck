@@ -431,6 +431,7 @@ const categorySubs = (
  * releases put in a subtitle file's stem (`01.ptbr.ass`, `01.en.srt`). They are separate on purpose:
  * `de`, `es` and `it` are ordinary words in Portuguese/French prose, so a two-letter marker is only
  * read out of a *file name*, never out of a sentence. Both are compiled once, at module load.
+ * `token` is the `file` vocabulary as a whole word, for a bracketed separator (`[POR-BR]`, `[ENG]`).
  */
 interface SubtitleLanguageMark {
   readonly code: string;
@@ -438,6 +439,8 @@ interface SubtitleLanguageMark {
   readonly prose: RegExp;
   /** A marker between the separators of a file stem (`01.ptbr.ass`). */
   readonly file: RegExp;
+  /** The whole `file` vocabulary, anchored: one bracketed token (`[POR-BR]`, `[ENG]`). */
+  readonly token: RegExp;
 }
 
 const LANGUAGE_BOUNDARY_BEFORE = '(?<![\\p{L}\\p{N}])';
@@ -457,14 +460,15 @@ function languageMark(
       'iu',
     ),
     file: new RegExp(`(?:^|[._-])(?:${file.join('|')})(?:[._-]|$)`, 'i'),
+    token: new RegExp(`^(?:${file.join('|')})$`, 'i'),
   };
 }
 
 const SUBTITLE_LANGUAGE_MARKS: readonly SubtitleLanguageMark[] = [
   languageMark(
     'pt',
-    ['pt[- ]?br', 'ptbr', 'pt', 'portugu[eê]s', 'portuguese', 'brazilian'],
-    ['pt[- ]?br', 'ptbr', 'pt', 'pob', 'por'],
+    ['por[- ]?br', 'pt[- ]?br', 'ptbr', 'pt', 'portugu[eê]s', 'portuguese', 'brazilian'],
+    ['por[- ]?br', 'pt[- ]?br', 'ptbr', 'pt', 'pob', 'por'],
   ),
   languageMark('en', ['english', 'ingl[eê]s'], ['eng', 'en', 'enus', 'engus']),
   languageMark('fr', ['fran[cç]ais', 'french', 'vostfr', 'vff?'], ['fr', 'fre', 'fra']),
@@ -514,6 +518,15 @@ const SECTION_HEADER_RE =
  */
 const SUBTITLE_CLAUSE_SPLIT_RE = /\s*\|\s*|[,;.]|\s+and\s+/i;
 
+/**
+ * A bracketed group a release page uses as a language separator (`[ENG][POR-BR]`). The brackets are
+ * a separator, not a word: only a group that is *entirely* a language marker counts (T18.5).
+ */
+const BRACKET_GROUP_RE = /\[([^[\]]{1,40})\]/g;
+
+/** A region suffix a bracketed language token may carry (`POR-BR`, `SPA-LA`, `ENG-US`). */
+const LANGUAGE_REGION_SUFFIX_RE = /[-_ ](?:br|la|us|es)$/i;
+
 /** A word a page uses for an audio track (`English audio`, `dual-audio`, `dublado`). */
 const AUDIO_TRACK_RE = new RegExp(
   `${LANGUAGE_BOUNDARY_BEFORE}(?:[aá]udios?|dublado|dublagem)${LANGUAGE_BOUNDARY_AFTER}`,
@@ -548,7 +561,9 @@ export interface DescriptionSubtitleVerdict {
  * The page is read as a **section** too (T18.4): a header such as `Subtitles Info:` or `Legendas:`
  * governs the language-only lines under it, so one language per line still lists every track; the
  * section ends at the next field header (`Audio Info:`, `Video Info:`, `Chapters:`, `Duration:`) and
- * at the end of the description.
+ * at the end of the description. A bracketed group *inside* such a clause is a language separator,
+ * not a word (T18.5): `Subtitles: [ENG][POR-BR]` lists English and Portuguese, while `[1080p]` and
+ * `[Multi-Sub]` are not languages.
  *
  * Deterministic and pure; `null` when the page names no language at all (an unread page and a silent
  * page stay distinguishable: the first has no description, the second has an empty `reasons`).
@@ -571,6 +586,14 @@ export function descriptionSubtitleVerdict(
     const occurrences: Occurrence[] = [];
     for (const mark of SUBTITLE_LANGUAGE_MARKS) {
       for (const match of clause.matchAll(new RegExp(mark.prose.source, `${mark.prose.flags}g`))) {
+        const from = match.index ?? 0;
+        occurrences.push({ code: mark.code, from, to: from + match[0].length });
+      }
+      // A bracketed token is a language only as a whole (`[POR-BR]` yes, `[Multi-Sub]` no), and
+      // only inside a clause that claims (T18.5) — the caller consumes occurrences that way.
+      for (const match of clause.matchAll(BRACKET_GROUP_RE)) {
+        const token = match[1]!.trim().replace(LANGUAGE_REGION_SUFFIX_RE, '');
+        if (!mark.token.test(token)) continue;
         const from = match.index ?? 0;
         occurrences.push({ code: mark.code, from, to: from + match[0].length });
       }

@@ -67,9 +67,21 @@ describe('canReadDescription', () => {
     expect(canReadDescription(nyaa('https://nyaa.si/view/1'))).toBe(true);
   });
 
+  it('accepts a TokyoTosho page on the TokyoTosho indexer', () => {
+    expect(
+      canReadDescription({
+        url: 'https://www.tokyotosho.info/details.php?id=1',
+        indexer: 'tokyotosho',
+      }),
+    ).toBe(true);
+  });
+
   it('refuses an indexer whose page this module cannot read', () => {
     expect(
-      canReadDescription({ url: 'https://nyaa.si/view/1', indexer: 'tokyotosho' as never }),
+      canReadDescription({
+        url: 'https://www.tokyotosho.info/details.php?id=1',
+        indexer: 'anidex',
+      }),
     ).toBe(false);
   });
 
@@ -99,7 +111,7 @@ describe('ReleaseDescriptionsService', () => {
 
     const batch = await service.describe([
       nyaa('https://example.com/view/1'),
-      { url: 'https://nyaa.si/view/2', indexer: 'tokyotosho' as never },
+      { url: 'https://nyaa.si/view/2', indexer: 'anidex' },
     ]);
 
     expect(asked).toEqual([]);

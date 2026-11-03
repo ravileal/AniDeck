@@ -8,7 +8,9 @@
  *
  * Extraction is per site and deliberately narrow: only the description container is read, never the
  * whole page, because Nyaa's chrome already says "English-translated" and would price every release
- * as `eng`. An unknown site says "no support" instead of guessing.
+ * as `eng`. TokyoTosho keeps the release note in its details table's `Comment:` cell; the neighbouring
+ * `Torrent Name:` row would read every Erai-raws pack as `[Multiple Subtitle]`, which is exactly the
+ * class the page is read to correct. An unknown site says "no support" instead of guessing.
  *
  * Nothing here reads the clock and nothing caches: the api owns the cache, this module owns the
  * HTML → text rule.
@@ -30,19 +32,25 @@ export interface ReleaseDescription {
 /** Cap on the text kept (and cached): a release note is a paragraph, not a blog post. */
 export const MAX_DESCRIPTION_CHARS = 4000;
 
-/** Sites whose description container this module knows how to read. */
-const SUPPORTED_HOSTS = ['nyaa.si', 'www.nyaa.si'] as const;
+/** Sites this module knows how to read, and which container each one keeps its release note in. */
+type DescriptionSite = 'nyaa' | 'tokyotosho';
+
+const SUPPORTED_HOSTS: Readonly<Record<string, DescriptionSite>> = {
+  'nyaa.si': 'nyaa',
+  'www.nyaa.si': 'nyaa',
+  'tokyotosho.info': 'tokyotosho',
+  'www.tokyotosho.info': 'tokyotosho',
+};
 
 /** `true` when `url` is a page this module can extract a description from. */
 export function supportsDescription(url: string): boolean {
-  return hostOf(url) !== null;
+  return siteOf(url) !== null;
 }
 
-function hostOf(url: string): string | null {
+function siteOf(url: string): DescriptionSite | null {
   const match = /^https?:\/\/([^/?#]+)/i.exec(url.trim());
   if (match === null) return null;
-  const host = match[1]!.toLowerCase();
-  return (SUPPORTED_HOSTS as readonly string[]).includes(host) ? host : null;
+  return SUPPORTED_HOSTS[match[1]!.toLowerCase()] ?? null;
 }
 
 /** Strip tags, decode entities and collapse whitespace; `<br>` and `</p>` become line breaks. */
@@ -103,14 +111,42 @@ export function extractFileNames(html: string): string[] {
 }
 
 /**
+ * The **Comment** cell of a TokyoTosho details page.
+ *
+ * The page keeps its release note in a two-cell list: `<li class="detailsleft">Comment:</li>`
+ * followed by the next `<li class="detailsright">` block. Only that pair is returned — the title
+ * row (`… [Multiple Subtitle]`), `Filesize:`, `Website:` and the tracker list sit in the same table
+ * and must never become evidence.
+ */
+function tokyotoshoComment(html: string): string {
+  const label =
+    /<li\b[^>]*\bclass=["'][^"']*\bdetailsleft\b[^"']*["'][^>]*>\s*Comment:\s*<\/li>/i.exec(html);
+  if (label === null) return '';
+  const after = html.slice(label.index + label[0].length);
+  const cell = /<li\b[^>]*\bclass=["'][^"']*\bdetailsright\b[^"']*["'][^>]*>([\s\S]*?)<\/li>/i.exec(
+    after,
+  );
+  return cell?.[1] ?? '';
+}
+
+/**
  * Turn one release page into a {@link ReleaseDescription}.
  *
  * Returns `null` when the site is not supported or the page has no description container at all —
  * "this release states nothing" and "this module cannot read this site" must not look the same to
- * the caller, so the second case never reaches the cache.
+ * the caller, so the second case never reaches the cache. An empty TokyoTosho `Comment:` cell is
+ * the first case too: the page was readable and stated nothing.
  */
 export function parseDescriptionPage(url: string, html: string): ReleaseDescription | null {
-  if (!supportsDescription(url)) return null;
+  const site = siteOf(url);
+  if (site === null) return null;
+
+  if (site === 'tokyotosho') {
+    const text = htmlToText(tokyotoshoComment(html)).slice(0, MAX_DESCRIPTION_CHARS);
+    if (text === '') return null;
+    return { url: url.trim(), text, files: [] };
+  }
+
   const block = innerBlock(html, 'id="torrent-description"');
   if (block === '') return null;
   const text = htmlToText(block).slice(0, MAX_DESCRIPTION_CHARS);
@@ -134,4 +170,4 @@ export async function fetchReleaseDescription(
 }
 
 /** Indexers whose feeds carry a page URL this module understands (for the api's gate). */
-export const DESCRIPTION_INDEXERS: readonly IndexerId[] = ['nyaa'];
+export const DESCRIPTION_INDEXERS: readonly IndexerId[] = ['nyaa', 'tokyotosho'];

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { fetchReleaseDescription, parseDescriptionPage } from '../src/description.js';
+import {
+  fetchReleaseDescription,
+  parseDescriptionPage,
+  supportsDescription,
+} from '../src/description.js';
 import {
   descriptionSearchText,
   descriptionSubtitleVerdict,
@@ -335,6 +339,131 @@ describe('a subtitle header governs the lines under it (T18.4)', () => {
   });
 });
 
+describe('every indexer page this module reads (T18.5)', () => {
+  /**
+   * The measured Erai-raws page (`https://www.tokyotosho.info/details.php?id=1752243`), trimmed to
+   * its details table. The release note is the `Comment:` cell; the rows around it are the trap:
+   * the torrent name says `[Multiple Subtitle]`, and `Filesize:`/`Tracker:` are page chrome.
+   */
+  const tokyotoshoHtml = `<!doctype html><html><body>
+    <div class="details"><ul>
+      <li class="detailsleft">Torrent Type:</li>
+      <li class="detailsright"><a href="index.php?cat=1">Anime</a></li>
+      <li class="detailsleft">Torrent Name:</li>
+      <li class="detailsright"><a rel="nofollow" href="https://ddl.erai-raws.info/x.torrent">[Erai-raws] Slime Taoshite 300-nen Shiranai Uchi ni Level Max ni Nattemashita - 01 ~ 12 [1080p][Multiple Subtitle]</a></li>
+      <li class="detailsleft">Filesize:</li>
+      <li class="detailsright">16.17GB</li>
+      <li class="detailsleft shade">Website:</li>
+      <li class="detailsright shade"><a href="https://www.erai-raws.info/anime-list/slime/">https://www.erai-raws.info/anime-list/slime/</a></li>
+      <li class="detailsleft">Comment:</li>
+      <li class="detailsright">Subtitles: [ENG][POR-BR][SPA-LA][SPA][ARA][FRE][GER<span class="s"> </span>][ITA][RUS] | Join us in our Discord https://discord.gg/tEeaXzD4KH | irc://irc.rizon.net/Erai.raws | https://www.erai-raws.info</li>
+      <li class="detailsleft shade">Tracker:</li>
+      <li class="detailsright shade">http://nyaa.tracker.wf:7777/announce</li>
+    </ul></div>
+  </body></html>`;
+
+  const tokyotosho = (
+    html: string = tokyotoshoHtml,
+    url = 'https://www.tokyotosho.info/details.php?id=1752243',
+  ) => parseDescriptionPage(url, html);
+
+  it('reads the TokyoTosho Comment cell and nothing else', () => {
+    const description = tokyotosho();
+
+    expect(description).not.toBeNull();
+    expect(description?.text).toContain('[POR-BR]');
+    expect(description?.text).not.toContain('Slime Taoshite');
+    expect(description?.text).not.toContain('[Multiple Subtitle]');
+    expect(description?.text).not.toContain('Filesize:');
+    expect(description?.text).not.toContain('Tracker:');
+    expect(description?.files).toEqual([]);
+  });
+
+  it('answers null for a details page with no Comment row', () => {
+    expect(tokyotosho(tokyotoshoHtml.replace('Comment:', 'Authorized'))).toBeNull();
+  });
+
+  it('answers null for an empty Comment cell', () => {
+    const empty = tokyotoshoHtml.replace(
+      /<li class="detailsright">Subtitles:[\s\S]*?<\/li>/,
+      '<li class="detailsright"><span class="s"> </span></li>',
+    );
+
+    expect(tokyotosho(empty)).toBeNull();
+  });
+
+  it('supports both TokyoTosho spellings and keeps other hosts out', () => {
+    expect(supportsDescription('https://www.tokyotosho.info/details.php?id=1')).toBe(true);
+    expect(supportsDescription('https://tokyotosho.info/details.php?id=1')).toBe(true);
+    expect(supportsDescription('https://example.com/details.php?id=1')).toBe(false);
+  });
+
+  it('settles the measured comment line as ptbr', () => {
+    expect(descriptionSubtitleVerdict(tokyotosho())).toEqual({
+      subs: 'ptbr',
+      reasons: ['page_subs:ptbr'],
+    });
+  });
+
+  it.each(['Legendas: POR-BR', 'Legendas: POR-Br', 'Legendas: POR BR'])(
+    'reads %j as Portuguese',
+    (text) => {
+      expect(descriptionSubtitleVerdict(page(text))).toEqual({
+        subs: 'ptbr',
+        reasons: ['page_subs:ptbr'],
+      });
+    },
+  );
+
+  it('keeps the PT-BR spelling unchanged', () => {
+    expect(descriptionSubtitleVerdict(page('Legendas: PT-BR'))).toEqual({
+      subs: 'ptbr',
+      reasons: ['page_subs:ptbr'],
+    });
+  });
+
+  it('reads bracketed language tokens inside a subtitle clause', () => {
+    expect(descriptionSubtitleVerdict(page('Subtitles: [ENG][SPA]'))).toEqual({
+      subs: 'multi',
+      reasons: ['page_subs:multi:en+es'],
+    });
+    expect(descriptionSubtitleVerdict(page('Subtitles: [POR-BR]'))).toEqual({
+      subs: 'ptbr',
+      reasons: ['page_subs:ptbr'],
+    });
+    expect(descriptionSubtitleVerdict(page('Subtitles: [SPA-LA]'))).toEqual({
+      subs: 'unknown',
+      reasons: ['page_subs:es'],
+    });
+  });
+
+  it('adds nothing for bracket groups that are not a language', () => {
+    expect(descriptionSubtitleVerdict(page('Subtitles: [1080p][Multi-Sub]'))).toEqual({
+      subs: null,
+      reasons: [],
+    });
+    expect(descriptionSubtitleVerdict(page('Subtitles: [1080p][x265]'))).toEqual({
+      subs: null,
+      reasons: [],
+    });
+    expect(descriptionSubtitleVerdict(page('Subtitles: [Erai-raws]'))).toEqual({
+      subs: null,
+      reasons: [],
+    });
+  });
+
+  it('keeps a bracket token outside a claiming clause out of the verdict', () => {
+    expect(descriptionSubtitleVerdict(page('[PT-BR]'))).toEqual({ subs: null, reasons: [] });
+  });
+
+  it('keeps an audio bracket token out of the subtitle claim', () => {
+    expect(descriptionSubtitleVerdict(page('Subtitles: [ENG] audio'))).toEqual({
+      subs: null,
+      reasons: [],
+    });
+  });
+});
+
 describe('needsDescription on the measured rows (T15.1)', () => {
   it('asks for the page when the title only carries the audio tag MULTi', () => {
     const values = withDescriptionSet();
@@ -577,7 +706,7 @@ describe('release page extraction', () => {
   });
 
   it('says nothing for a site it cannot read', () => {
-    expect(parseDescriptionPage('https://tokyotosho.info/details.php?id=1', html)).toBeNull();
+    expect(parseDescriptionPage('https://example.com/details.php?id=1', html)).toBeNull();
   });
 
   it('fetches through the injectable HTTP layer', async () => {
