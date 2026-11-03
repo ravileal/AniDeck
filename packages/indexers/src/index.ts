@@ -144,6 +144,7 @@ export {
   compileTitlePattern,
   filterTitleAliases,
   matchesTitlePattern,
+  namesSeries,
   normalizeTitle,
   titleMatchScore,
 } from './title-match.js';

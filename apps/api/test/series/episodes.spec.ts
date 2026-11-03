@@ -58,6 +58,15 @@ const boot = async (): Promise<SeriesTestApp> => {
   return app;
 };
 
+/**
+ * The title a seeded row is stored with (T19.1): every release must name its series, exactly like a
+ * row the feed accepted — a generic title would be hidden by the identity gate on read.
+ */
+const SERIES_TITLE: Record<number, string> = {
+  1: YAGATE.titleRomaji,
+  2: MISSING_FIELDS.titleRomaji,
+};
+
 const seedRelease = async (
   app: SeriesTestApp,
   seriesId: number,
@@ -68,7 +77,7 @@ const seedRelease = async (
     {
       seriesId,
       indexer: 'nyaa',
-      title: `[SubsPlease] release - ${episodes.join(',')} [1080p][PT-BR]`,
+      title: `[SubsPlease] ${SERIES_TITLE[seriesId] ?? 'release'} - ${episodes.join(',')} [1080p][PT-BR]`,
       guid: `seed:${seriesId}:${season ?? 'none'}:${episodes.join('-')}`,
       size: 1_000_000_000,
       seeders: 10,

@@ -5,6 +5,7 @@ import {
   compileTitlePattern,
   filterTitleAliases,
   matchesTitlePattern,
+  namesSeries,
   normalizeTitle,
   titleMatchScore,
 } from '../src/title-match.js';
@@ -402,5 +403,35 @@ describe('filterTitleAliases', () => {
     ]);
 
     expect(aliases).toEqual(['Shingeki no Kyojin', 'Attack on Titan']);
+  });
+});
+
+/**
+ * T19.1: the identity gate the read path and the scorer share. It answers the same question
+ * `scoreRelease` asks before it writes `title_mismatch`, so "not stored" and "not served" cannot
+ * disagree; an empty alias list is no gate, exactly like a pre-T9.2 profile.
+ */
+describe('namesSeries', () => {
+  const ALIASES = ['Sword Art Online', 'SAO'];
+
+  it('accepts a title that names the series, whatever the group or quality tags', () => {
+    expect(namesSeries('[SubsPlease] Sword Art Online - 07 [1080p][PT-BR]', ALIASES)).toBe(true);
+    expect(namesSeries('SAO S01E07 1080p WEB-DL', ALIASES)).toBe(true);
+  });
+
+  it('refuses a title that names another show, the case the stale rows are made of', () => {
+    expect(namesSeries('[HiroSubs] A Hundred Scenes of AWAJIMA S01E07 [1080p]', ALIASES)).toBe(
+      false,
+    );
+    expect(namesSeries('[Group] Kimi no Na wa - 01', ALIASES)).toBe(false);
+  });
+
+  it('is no gate at all without aliases', () => {
+    expect(namesSeries('[Group] Kimi no Na wa - 01', [])).toBe(true);
+  });
+
+  it('agrees with titleMatchScore on the boundary that decides the verdict', () => {
+    const title = '[HiroSubs] A Hundred Scenes of AWAJIMA S01E07 [1080p]';
+    expect(namesSeries(title, ALIASES)).toBe(titleMatchScore(title, ALIASES).score > 0);
   });
 });

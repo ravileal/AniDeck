@@ -2,6 +2,7 @@ import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } fr
 import {
   filterTitleAliases,
   mergeScoreProfile,
+  namesSeries,
   parseRelease,
   scoreWithContext,
   withFileCoverage,
@@ -81,6 +82,21 @@ export const searchAliases = (
     0,
     MAX_SEARCH_ALIASES,
   );
+
+/**
+ * The stored rows a screen may serve: those whose title names the series (T19.1).
+ *
+ * The identity rule belongs to the scorer (`namesSeries`), and the rows archived before the rule
+ * existed never met it — a release can be `accepted` today because it earned its score before the
+ * gate shipped. Filtering on read is therefore the only way to keep the screens clean without
+ * re-fetching the feed, and it deliberately does **not** delete anything: a stale row stays in the
+ * database, invisible, until the next refresh overwrites or expires it. Verdicts and reasons are
+ * never touched, so a preference rejection (`camrip`, no PT-BR, wrong season) is still served.
+ */
+export const keepForSeriesTitle = <Row extends { title: string }>(
+  rows: readonly Row[],
+  aliases: readonly string[],
+): Row[] => rows.filter((row) => namesSeries(row.title, aliases));
 
 /**
  * The parts of `parsed` the episode filter needs. The repository stores the parser output opaquely,
@@ -175,6 +191,9 @@ export class ReleasesService {
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
     const aliases = searchAliases(series);
+    // The profile the refresh scores with is the one the read gate checks against, so the aliases
+    // that decide what is stored and what is served can never drift apart (T19.1).
+    const profile = await this.effectiveProfile(series, aliases);
 
     // One tracked item is one season (T9.15): the series' season is the default search context, an
     // explicit query value still wins for previews/inspection.
@@ -183,11 +202,13 @@ export class ReleasesService {
       season: options.season ?? series.seasonIndex,
     };
 
-    if (context.refresh) await this.refresh(series, aliases, context);
+    if (context.refresh) await this.refresh(series, aliases, context, profile);
 
-    // Rows persisted by an earlier episode stay in the database; the filter runs again on read.
+    // Rows persisted by an earlier episode stay in the database; the filters run again on read.
+    // The title gate runs first because it is identity, not preference: a row that names another
+    // show is not an option for this series at all, while a rejected camrip still is (T19.1).
     const releases = await this.releaseRepo.listBySeries(seriesId);
-    return releases
+    return keepForSeriesTitle(releases, profile.aliases)
       .filter((release) => keepForEpisode(release.parsed, options.episode))
       .map(toReleaseDto);
   }
@@ -238,10 +259,15 @@ export class ReleasesService {
     if (aliases.length === 0) return false;
 
     try {
-      await this.refresh(series, aliases, {
-        refresh: true,
-        ...(options.season === undefined ? {} : { season: options.season }),
-      });
+      await this.refresh(
+        series,
+        aliases,
+        {
+          refresh: true,
+          ...(options.season === undefined ? {} : { season: options.season }),
+        },
+        await this.effectiveProfile(series, aliases),
+      );
       return true;
     } catch (error) {
       if (error instanceof BadGatewayException) {
@@ -270,10 +296,14 @@ export class ReleasesService {
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
     const requested = season ?? series.seasonIndex;
-    const [rows, releases] = await Promise.all([
+    const [rows, stored, profile] = await Promise.all([
       this.episodeRepo.listBySeries(seriesId),
       this.releaseRepo.listBySeries(seriesId),
+      this.effectiveProfile(series, searchAliases(series)),
     ]);
+    // Coverage counts what the list serves and nothing else (T19.1): a stale row that names another
+    // show must not attribute an episode, inflate `packs` or show up in `unnumbered`.
+    const releases = keepForSeriesTitle(stored, profile.aliases);
     const episodes = buildEpisodeList(rows, releases, series.episodesTotal, {
       seriesId,
       monitored: series.monitored,
@@ -283,18 +313,32 @@ export class ReleasesService {
     return summariseCoverage(episodes, releases, requested, seriesId);
   }
 
-  private async refresh(
+  /**
+   * The effective scoring profile of one series: its stored override over the global profile over
+   * the defaults, plus the derived title aliases.
+   *
+   * One reader, two consumers (T19.1). `refresh` scores with it; the read path and the coverage
+   * summary gate with its `aliases`, which is what makes "not stored" and "not served" the same
+   * statement about the same series.
+   */
+  private async effectiveProfile(
     series: Series,
     aliases: readonly string[],
-    options: ListReleasesOptions,
-  ): Promise<void> {
-    if (aliases.length === 0) return;
-
+  ): Promise<SeriesScoreProfile> {
     const [stored, global] = await Promise.all([
       this.database.readStoredScoreProfile(series.id),
       readScoringProfile(this.settings),
     ]);
-    const profile = scoringProfile({ scoreProfile: stored }, aliases, global);
+    return scoringProfile({ scoreProfile: stored }, aliases, global);
+  }
+
+  private async refresh(
+    series: Series,
+    aliases: readonly string[],
+    options: ListReleasesOptions,
+    profile: SeriesScoreProfile,
+  ): Promise<void> {
+    if (aliases.length === 0) return;
 
     const outcomes = await this.search.search({
       aliases,
@@ -406,6 +450,11 @@ export class ReleasesService {
       // Scored from `base`, never from coverage: the file list states what the pack covers, not
       // what it is worth. A row keeps the score/verdict/reasons it earned before the read.
       const scored = after?.scored ?? scoreWithContext(base, raw, profile, scoringContext);
+      // Identity is a gate, not a preference (T19.1): a release whose title names no alias does not
+      // belong to this series, so it is not stored — there is nothing for the screen to explain.
+      // Preference rejections (camrip, no PT-BR, wrong season/episode) are still stored, verdict and
+      // reasons included, because those are decisions the user may want to see and override.
+      if (scored.rejectedReason === 'title_mismatch') continue;
       rows.push({
         seriesId: series.id,
         indexer: raw.indexer,

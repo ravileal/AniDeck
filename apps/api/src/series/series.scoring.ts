@@ -18,7 +18,12 @@ import type {
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { Release, Series } from '../db/types.js';
 import { ReleaseDescriptionsService } from '../releases/release-descriptions.service.js';
-import { ReleasesService, scoringProfile, searchAliases } from '../releases/releases.service.js';
+import {
+  ReleasesService,
+  keepForSeriesTitle,
+  scoringProfile,
+  searchAliases,
+} from '../releases/releases.service.js';
 import {
   buildAttributes,
   mergeProfilePatches,
@@ -60,18 +65,18 @@ export class SeriesScoringService {
   ) {}
 
   async get(seriesId: number): Promise<ScoringDto> {
-    await this.findSeriesOrThrow(seriesId);
+    const series = await this.findSeriesOrThrow(seriesId);
     const [stored, global, releases] = await Promise.all([
       this.database.readStoredScoreProfile(seriesId),
       readScoringProfile(this.settings),
       this.releaseRepo.listBySeries(seriesId),
     ]);
-    return this.toDto(seriesId, stored, global, releases);
+    return this.toDto(series, stored, global, releases);
   }
 
   /** Persists only the keys the body names, merged over the keys the series already had. */
   async patch(seriesId: number, body: unknown): Promise<ScoringDto> {
-    await this.findSeriesOrThrow(seriesId);
+    const series = await this.findSeriesOrThrow(seriesId);
     const patch = toProfilePatch(body);
     const [stored, global] = await Promise.all([
       this.database.readStoredScoreProfile(seriesId),
@@ -90,7 +95,7 @@ export class SeriesScoringService {
     if (updated === null) throw new NotFoundException({ error: 'not_found' });
 
     const releases = await this.releaseRepo.listBySeries(seriesId);
-    return this.toDto(seriesId, next as SeriesScoreProfile | null, global, releases);
+    return this.toDto(series, next as SeriesScoreProfile | null, global, releases);
   }
 
   /** `DELETE`: clears the column so the series inherits the global profile again. */
@@ -127,10 +132,13 @@ export class SeriesScoringService {
 
     // T9.11 + T14.2: the candidate is the profile the feed scores with — the derived title aliases
     // included — so a row the feed rejected for its title cannot look approved here.
-    const candidate = mergeScoreProfile(
-      scoringProfile({ scoreProfile: stored }, searchAliases(series), global),
-      patch,
-    );
+    const base = scoringProfile({ scoreProfile: stored }, searchAliases(series), global);
+    const candidate = mergeScoreProfile(base, patch);
+
+    // T19.1: the preview ranks what the list serves. A row archived before the title gate existed
+    // names another show, so it is neither ranked nor counted here; the gate reads the base aliases
+    // so a preview patch cannot resurrect it.
+    const served = keepForSeriesTitle(releases, base.aliases);
 
     // T15.2: the season the feed scores with (one tracked series owns one season, T9.15) and the
     // episode the download would work on — both are the scoring context of every row below.
@@ -138,14 +146,14 @@ export class SeriesScoringService {
     const episode = await resolvePreviewEpisode({
       series,
       requestedEpisode: options.episode,
-      releases,
+      releases: served,
       episodes: this.episodeRepo,
     });
 
     // Level 2 (T17.2): the same walk the global preview and the refresh call — evidence first, the
     // pack file as decoration afterwards. One ranking, one page rule, three call sites.
     const reading = await readPreviewPages({
-      releases,
+      releases: served,
       candidate,
       context: { season, episode },
       service: this.descriptions,
@@ -154,7 +162,7 @@ export class SeriesScoringService {
     this.logger.log(`preview series ${seriesId}: ${reading.logLine}`);
 
     const preview = buildPreview(
-      releases,
+      served,
       candidate,
       { season, episode },
       reading.pages,
@@ -170,20 +178,26 @@ export class SeriesScoringService {
   }
 
   private toDto(
-    seriesId: number,
+    series: Series,
     stored: SeriesScoreProfile | null,
     global: SeriesScoreProfile | null,
     releases: Release[],
   ): ScoringDto {
     const { profile, source } = resolveProfile(stored, global);
+    // Counts describe the rows the list serves (T19.1): a stale row whose title names another show
+    // is not a row of this series' screen, so it is not counted or summarised here.
+    const served = keepForSeriesTitle(
+      releases,
+      scoringProfile({ scoreProfile: stored }, searchAliases(series), global).aliases,
+    );
     return {
-      seriesId,
+      seriesId: series.id,
       source,
       profile,
       defaults: mergeScoreProfile(DEFAULT_SCORE_PROFILE, {}),
       stored: stored !== null,
-      attributes: buildAttributes(profile, releases),
-      releaseCount: releases.length,
+      attributes: buildAttributes(profile, served),
+      releaseCount: served.length,
     };
   }
 

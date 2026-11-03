@@ -925,3 +925,68 @@ describe('T14.3 a preview fills an empty series first (global route)', () => {
     expect(dto.releaseCount).toBe(1);
   });
 });
+
+/**
+ * T19.1: a preview never shows what the list hides. The stale row is stored `accepted` with a
+ * foreign title — the shape the database holds after a gate was added to a running system — and the
+ * preview must neither count it nor rank it, while the freshest of the two is still measured.
+ */
+describe('T19.1 the preview refuses a gate-failing stored row', () => {
+  it('counts and ranks only the rows whose title names the series, and writes nothing', async () => {
+    const app = await boot();
+    const created = await request(app.app.getHttpServer())
+      .post('/api/v1/series')
+      .send({ anilistId: YAGATE.anilistId })
+      .expect(201);
+    const seriesId = created.body.id as number;
+
+    const legitTitle = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+    const staleTitle = '[HiroSubs] A Hundred Scenes of AWAJIMA S01E07 [1080p]';
+    const legitParsed = parseRelease(legitTitle);
+    const staleParsed = parseRelease(staleTitle);
+
+    await app.db.releases.upsertMany([
+      {
+        seriesId,
+        indexer: 'nyaa',
+        title: legitTitle,
+        guid: 'guid:legit',
+        infoHash: null,
+        size: 1_000_000_000,
+        seeders: 10,
+        category: null,
+        parsed: legitParsed as unknown as Record<string, unknown>,
+        score: 40,
+        verdict: 'accepted',
+        rejectedReason: null,
+        reasons: ['subs:ptbr'],
+        fetchedAt: '2026-10-31T03:00:00.000Z',
+      },
+      {
+        seriesId,
+        indexer: 'nyaa',
+        title: staleTitle,
+        guid: 'guid:stale',
+        infoHash: null,
+        size: 1_000_000_000,
+        seeders: 50,
+        category: null,
+        parsed: staleParsed as unknown as Record<string, unknown>,
+        // The verdict it earned before the gate existed, and the score that used to win the table.
+        score: 99,
+        verdict: 'accepted',
+        rejectedReason: null,
+        reasons: ['subs:ptbr', 'title_match:Sword Art Online'],
+        fetchedAt: '2026-10-31T03:00:00.000Z',
+      },
+    ]);
+
+    const dto = (await previewScoring(app, { seriesId }).expect(200)).body as ScoringPreviewDto;
+
+    expect(dto.releaseCount).toBe(1);
+    expect(dto.approvedCount).toBe(1);
+    expect(dto.rows.map((row) => row.title)).toEqual([legitTitle]);
+    // Two rows stored, one served: the read path filters, it never deletes.
+    expect(await app.db.releases.count()).toBe(2);
+  });
+});

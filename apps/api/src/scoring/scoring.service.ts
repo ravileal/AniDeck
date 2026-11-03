@@ -24,7 +24,12 @@ import {
 } from '../db/repositories/settings.repository.js';
 import type { ScoringDto, ScoringPreviewDto } from '../series/series.scoring.dto.js';
 import { ReleaseDescriptionsService } from '../releases/release-descriptions.service.js';
-import { ReleasesService, scoringProfile, searchAliases } from '../releases/releases.service.js';
+import {
+  ReleasesService,
+  keepForSeriesTitle,
+  scoringProfile,
+  searchAliases,
+} from '../releases/releases.service.js';
 import { buildAttributes, resolveProfile, toProfilePatch } from './scoring.attributes.js';
 import { buildPreview, readPreviewPages, resolvePreviewEpisode } from './scoring.preview.js';
 
@@ -125,17 +130,21 @@ export class ScoringService {
 
     const patch =
       record['profile'] === undefined ? {} : toProfilePatch(record['profile'], 'invalid_profile');
-    const [stored, global, releases] = await Promise.all([
+    const [stored, global, storedReleases] = await Promise.all([
       this.database.readStoredScoreProfile(seriesId),
       readScoringProfile(this.settings),
       this.releaseRepo.listBySeries(seriesId),
     ]);
 
     // Same base profile the feed scores with, derived title aliases included (T9.11/T14.2).
-    const candidate = mergeScoreProfile(
-      scoringProfile({ scoreProfile: stored }, searchAliases(series), global),
-      patch,
-    );
+    const base = scoringProfile({ scoreProfile: stored }, searchAliases(series), global);
+    const candidate = mergeScoreProfile(base, patch);
+
+    // The preview answers about the rows the list serves (T19.1): a row archived before the title
+    // gate existed names another show and must not be ranked, counted or described here either. The
+    // gate reads the base aliases, not the patched ones: a preview edit must not resurrect a row the
+    // series itself does not name.
+    const releases = keepForSeriesTitle(storedReleases, base.aliases);
 
     // The episode comes first: it is the context every row is scored with, so the ranking below is
     // the download's ranking and not a context-free one.

@@ -490,6 +490,25 @@ export function titleMatchScore(
   return { matchedAlias: score === 0 ? null : matchedAlias, score };
 }
 
+/**
+ * `true` when `title` names the series at all — the identity gate the read path shares with the
+ * scorer (T19.1).
+ *
+ * `scoreRelease` already rejects a release whose title scores zero on every alias with
+ * `title_mismatch`, but only at scoring time: a row archived before that gate existed keeps the
+ * verdict it earned, so the database can hold rows that name another show and still be served.
+ * This predicate is that same rule, exposed so the list, the coverage summary and the scoring
+ * previews can refuse those rows without re-scoring them — a re-score also drops preference
+ * rejections, and a camrip or a wrong season is not an identity problem.
+ *
+ * No aliases is no gate, exactly like `scoreRelease`: a profile without aliases (pre-T9.2) scores
+ * nothing against the title, so it cannot state that a release belongs to another series.
+ */
+export function namesSeries(title: string, aliases: readonly string[]): boolean {
+  if (aliases.length === 0) return true;
+  return titleMatchScore(title, aliases).score > 0;
+}
+
 function isAbbreviation(synonym: string): boolean {
   return !/\s/.test(synonym) && synonym.length <= ABBREVIATION_MAX_LENGTH;
 }

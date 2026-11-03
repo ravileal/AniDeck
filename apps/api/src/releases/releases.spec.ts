@@ -586,26 +586,29 @@ describe('GET /api/v1/series/:id/releases — search → parse → score → per
     expect(response.headers['x-total-count']).toBe('2');
   });
 
-  it('keeps a title_mismatch rejection visible instead of hiding it', async () => {
+  it('does not store a title_mismatch release — the title gate is identity, not preference (T19.1)', async () => {
     const unrelated = rawRelease({
       title: '[Group] Kimi no Na wa - 01',
       guid: 'nyaa:unrelated',
       infoHash: 'ffffffffffffffffffffffffffffffffffffffff',
     });
+    const named = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      guid: 'nyaa:named',
+      infoHash: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+      seeders: 12,
+    });
 
-    const { app, releases } = await boot({ search: { nyaa: [unrelated] } });
+    const { app, releases, search } = await boot({ search: { nyaa: [unrelated, named] } });
 
     const response = await getReleases(app, '?episode=1').expect(200);
     const body = response.body as ReleaseDto[];
 
-    expect(releases.rows).toHaveLength(1);
-    expect(body).toHaveLength(1);
-    expect(body[0]).toMatchObject({
-      title: unrelated.title,
-      verdict: 'rejected',
-      rejectedReason: 'title_mismatch',
-    });
-    expect(body[0]?.reasons).toContain('title_mismatch');
+    // One feed, two rows: only the row that names the series reaches the repository.
+    expect(search.calls).toHaveLength(1);
+    expect(releases.rows.map((release) => release.title)).toEqual([named.title]);
+    expect(body.map((release) => release.title)).toEqual([named.title]);
+    expect(body[0]).toMatchObject({ verdict: 'accepted', rejectedReason: null });
     expect(response.headers['x-total-count']).toBe('1');
   });
 
@@ -1444,5 +1447,141 @@ describe('GET /api/v1/series/:id/releases — pack coverage from the file list (
     expect(failed.row.score).toBe(control.row.score);
     expect(failed.row.verdict).toBe(control.row.verdict);
     expect(failed.row.reasons).toEqual(control.row.reasons);
+  });
+});
+
+/**
+ * T19.1: the title gate on read. Rows archived before the scorer gate existed keep the verdict they
+ * earned, so the list re-applies the identity rule (`namesSeries`) instead of re-scoring: what names
+ * another show is not served, what names this one is — verdict and reasons untouched.
+ */
+describe('GET /api/v1/series/:id/releases — the title gate on read (T19.1)', () => {
+  const LEGIT = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+  /** The shape the live database holds: `accepted`, high score, another show's title. */
+  const STALE = '[HiroSubs] A Hundred Scenes of AWAJIMA S01E07 [1080p]';
+
+  it('hides a stale accepted row and still serves every preference rejection', async () => {
+    const stale = releaseRow({
+      id: 21,
+      title: STALE,
+      guid: 'seed:stale',
+      infoHash: 'a'.repeat(40),
+      score: 57,
+      verdict: 'accepted',
+      reasons: ['subs:ptbr', 'title_match:Sword Art Online'],
+      parsed: parsedWith({ episodes: [1] }),
+    });
+    const legit = releaseRow({ id: 22, title: LEGIT, guid: 'seed:legit', score: 40 });
+    const camrip = releaseRow({
+      id: 23,
+      title: '[Group] Yagate Kimi ni Naru - 01 [1080p][CAMRip]',
+      guid: 'seed:camrip',
+      score: 55,
+      verdict: 'rejected',
+      rejectedReason: 'rejected_term:camrip',
+      reasons: ['rejected_term:camrip', 'subs:eng'],
+    });
+    const englishOnly = releaseRow({
+      id: 24,
+      title: '[Group] Yagate Kimi ni Naru - 01 [1080p][English Sub]',
+      guid: 'seed:eng',
+      score: 33,
+      verdict: 'rejected',
+      rejectedReason: 'missing_required:subs',
+      reasons: ['missing_required:subs', 'subs:eng'],
+    });
+    const otherSeason = releaseRow({
+      id: 25,
+      title: '[Group] Yagate Kimi ni Naru 2nd Season - 01 [1080p]',
+      guid: 'seed:s2',
+      score: 12,
+      verdict: 'rejected',
+      rejectedReason: 'season_mismatch',
+      reasons: ['season_mismatch', 'season_mismatch'],
+    });
+
+    const { app, releases } = await boot({
+      releases: [stale, legit, camrip, englishOnly, otherSeason],
+    });
+
+    const response = await getReleases(app, '?refresh=false').expect(200);
+    const body = response.body as ReleaseDto[];
+
+    // Stored five, served four: only the row whose title names another show is withheld.
+    expect(releases.rows).toHaveLength(5);
+    expect(await releases.findById(stale.id)).not.toBeNull();
+    expect(body.map((release) => release.id)).not.toContain(stale.id);
+    expect(response.headers['x-total-count']).toBe('4');
+
+    // A preference rejection is a decision, not an identity problem: it keeps its verdict, its
+    // reason code and its score, which is what the screen explains to the user.
+    const byId = new Map(body.map((release) => [release.id, release]));
+    expect(byId.get(legit.id)).toMatchObject({ verdict: 'accepted', score: legit.score });
+    expect(byId.get(camrip.id)).toMatchObject({
+      verdict: 'rejected',
+      rejectedReason: 'rejected_term:camrip',
+      score: camrip.score,
+    });
+    expect(byId.get(camrip.id)?.reasons).toEqual(camrip.reasons);
+    expect(byId.get(englishOnly.id)).toMatchObject({
+      verdict: 'rejected',
+      rejectedReason: 'missing_required:subs',
+    });
+    expect(byId.get(otherSeason.id)).toMatchObject({
+      verdict: 'rejected',
+      rejectedReason: 'season_mismatch',
+    });
+  });
+
+  it('gates the episode filter too and never writes while serving', async () => {
+    const stale = releaseRow({
+      id: 31,
+      title: STALE,
+      guid: 'seed:stale-ep',
+      score: 57,
+      verdict: 'accepted',
+      parsed: parsedWith({ episodes: [1] }),
+    });
+    const legit = releaseRow({ id: 32, title: LEGIT, guid: 'seed:legit-ep', score: 40 });
+
+    const { app, releases } = await boot({ releases: [stale, legit] });
+    const before = await releases.count();
+
+    const filtered = await getReleases(app, '?episode=1&refresh=false').expect(200);
+    expect((filtered.body as ReleaseDto[]).map((release) => release.id)).toEqual([legit.id]);
+    await getReleases(app, '?refresh=false').expect(200);
+    await getCoverage(app, '?season=1').expect(200);
+
+    // The read path is a filter, never a sweep (A6): the stale row is still there, just not served.
+    expect(await releases.count()).toBe(before);
+    expect(releases.rows).toHaveLength(2);
+  });
+
+  it('agrees with coverage: a stale row attributes no episode and no pack count', async () => {
+    const stale = releaseRow({
+      id: 41,
+      title: STALE,
+      guid: 'seed:stale-cov',
+      score: 57,
+      verdict: 'accepted',
+      parsed: parsedWith({ episodes: [7] }),
+    });
+    const legit = releaseRow({ id: 42, title: LEGIT, guid: 'seed:legit-cov', score: 40 });
+
+    const { app } = await boot({
+      releases: [stale, legit],
+      episodes: [episodeRow({ id: 101, number: 1 }), episodeRow({ id: 107, number: 7 })],
+    });
+
+    const response = await getCoverage(app, '?season=1').expect(200);
+    const coverage = response.body as CoverageDto;
+    const episodeOne = coverage.episodes.find((episode) => episode.episode === 1);
+    const episodeSeven = coverage.episodes.find((episode) => episode.episode === 7);
+
+    expect(episodeOne).toMatchObject({ releaseCount: 1, acceptedCount: 1, bestScore: legit.score });
+    // Episode 7 exists only through the stale row: it is reported, with no release behind it.
+    expect(episodeSeven).toMatchObject({ releaseCount: 0, acceptedCount: 0, bestScore: null });
+    expect(coverage.packs).toBe(0);
+    expect(coverage.unnumbered).toBe(0);
   });
 });
