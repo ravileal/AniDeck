@@ -105,19 +105,34 @@ export const episodesNamedBy = (release: SelectableRelease): number[] => {
 };
 
 /**
- * `true` when the release can produce `episode`: it names it, or it is a pack/batch that names no
+ * `true` when a parse can produce `episode`: it names it, or it is a pack/batch that names no
  * episode at all — a whole-season pack covers every episode of its season (T9.19). An unnumbered
  * release that is not a pack (a movie) still answers `false`.
+ *
+ * This is the one pool predicate (T18.6): the feed's read filter, the refresh's walk and persisted
+ * set, the preview's candidate pool and the download pick all ask this question, so it has to be
+ * answerable for a stored `Release` row and for a row the refresh just parsed. `parsed` is opaque
+ * JSON, so it is read defensively here instead of cast to the parser's type.
+ */
+export const parsedProvidesEpisode = (parsed: unknown, episode: number): boolean => {
+  const shape = asParsed(parsed);
+  const named = Array.isArray(shape.episodes)
+    ? shape.episodes.filter((entry): entry is number => typeof entry === 'number')
+    : [];
+  if (named.includes(episode)) return true;
+  return named.length === 0 && (shape.isSeasonPack === true || shape.isBatch === true);
+};
+
+/**
+ * `true` when the release can produce `episode`; the release-shaped view of
+ * {@link parsedProvidesEpisode}.
  *
  * Exported because the second level's candidate pool is exactly this question **without** the
  * verdict (`coversEpisode` adds it): a page can promote an `unsure` row into `accepted`, so the walk
  * must be allowed to read it (T17.2).
  */
-export const providesEpisode = (release: SelectableRelease, episode: number): boolean => {
-  const named = episodesNamedBy(release);
-  if (named.includes(episode)) return true;
-  return named.length === 0 && isPackRelease(release);
-};
+export const providesEpisode = (release: SelectableRelease, episode: number): boolean =>
+  parsedProvidesEpisode(release.parsed, episode);
 
 /**
  * The episode the automatic download would act on next: the lowest one without a file (T14.2).

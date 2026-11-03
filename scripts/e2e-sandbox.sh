@@ -892,7 +892,13 @@ ok "airing (activity airing-scan every 30 min, run event $AIRING_EVENT_ID 202, d
 # end: a second torrent over a file already on disk, an accepted release row seeded by SQL, and the
 # fixture series pinned to RELEASING with episode 2 aired and every later episode dateless, so the
 # refreshed FINISHED state cannot make E03+ due and no indexer is ever asked.
-FIXTURE_E02_NAME='[E2E] Yagate Kimi ni Naru - S01E02 (1080p) [E2E0002].mkv'
+#
+# The title carries `[BD][1080p][x265][PT-BR]` on purpose (T18.6): the read path reprices every
+# stored row with the running rule, so a seeded `score 90` no longer survives — the scan would rank
+# this fixture by the 70 its own title earns and lose to the series' unnumbered BD packs (61, one
+# pool since T16.0). The marks are what make this release the genuine best for episode 2 (78 with
+# the episode context, 70 without it), and the row still proves the queue mechanics it exists for.
+FIXTURE_E02_NAME='[E2E] Yagate Kimi ni Naru - S01E02 [BD][1080p][x265][PT-BR][E2E0002].mkv'
 E02_GUID='e2e:t10.5:fixture-e02'
 E02_HOST_FILE="$SANDBOX_DOWNLOADS/anime/$FIXTURE_E02_NAME"
 E02_CONTAINER_FILE="/downloads/anime/$FIXTURE_E02_NAME"

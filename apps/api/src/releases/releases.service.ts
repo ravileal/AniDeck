@@ -33,7 +33,10 @@ import {
   walkSecondLevel,
 } from '../scoring/second-level.js';
 import type { SecondLevelEvidence } from '../scoring/second-level.js';
+import { previewCandidates } from '../scoring/scoring.preview.js';
+import { repriceStoredSeries } from '../scoring/stored-evaluation.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
+import { parsedProvidesEpisode } from '../series/series.selection.js';
 import { summariseCoverage } from './releases.coverage.js';
 import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { toReleaseDto } from './releases.mapper.js';
@@ -99,31 +102,16 @@ export const keepForSeriesTitle = <Row extends { title: string }>(
 ): Row[] => rows.filter((row) => namesSeries(row.title, aliases));
 
 /**
- * The parts of `parsed` the episode filter needs. The repository stores the parser output opaquely,
- * so the filter reads the three keys defensively instead of trusting the JSON column.
+ * Keep a release for the requested episode with the one pool predicate (T18.6).
+ *
+ * The same question is asked by the feed's read filter, the refresh's walk and persisted set, the
+ * preview's candidate pool and the download pick, so it must have one answer: a release that names
+ * the episode, or an unnumbered pack/batch. A batch whose title names only episode 300 is therefore
+ * not kept for episode 1 — it is a candidate for 300 and on a series-level read. With no `episode`
+ * in the query everything is kept (task T9.1 steps 6 and 8).
  */
-interface ParsedEpisodeShape {
-  readonly episodes?: unknown;
-  readonly isSeasonPack?: unknown;
-  readonly isBatch?: unknown;
-}
-
-/**
- * Keep a release for the requested episode when it names no episode, names this one, or is a
- * season pack/batch. With no `episode` in the query everything is kept (task T9.1 steps 6 and 8).
- */
-export const keepForEpisode = (
-  parsed: ParsedEpisodeShape,
-  episode: number | undefined,
-): boolean => {
-  if (episode === undefined) return true;
-  const episodes = Array.isArray(parsed.episodes)
-    ? parsed.episodes.filter((entry): entry is number => typeof entry === 'number')
-    : [];
-  if (episodes.length === 0) return true;
-  if (episodes.includes(episode)) return true;
-  return parsed.isSeasonPack === true || parsed.isBatch === true;
-};
+export const keepForEpisode = (parsed: unknown, episode: number | undefined): boolean =>
+  episode === undefined ? true : parsedProvidesEpisode(parsed, episode);
 
 /**
  * One series' effective scoring preferences (series patch over global over defaults) plus the
@@ -175,6 +163,14 @@ export class ReleasesService {
   /** When `ensureStored` last searched a series, so an empty feed is not re-queried per keystroke. */
   private readonly ensureAttemptedAt = new Map<number, number>();
 
+  /**
+   * The tail of each series' reprice chain (T18.6). Two reads of the same series must not write the
+   * same rows at once: the second waits for the first, then prices what the first wrote (which is
+   * usually zero rows). The entry is removed when it is still the tail, so a quiet series does not
+   * leak a promise.
+   */
+  private readonly repriceQueue = new Map<number, Promise<void>>();
+
   constructor(
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
@@ -203,6 +199,11 @@ export class ReleasesService {
     };
 
     if (context.refresh) await this.refresh(series, aliases, context, profile);
+
+    // The read path reprices before it answers (T18.6): a stored row keeps the tuple of the rule
+    // generation that wrote it otherwise, and `?refresh=false` / the airing pick would serve it.
+    // The pass is cache-only, so a refresh=false read still never touches an indexer.
+    await this.reprice(series, profile, context);
 
     // Rows persisted by an earlier episode stay in the database; the filters run again on read.
     // The title gate runs first because it is identity, not preference: a row that names another
@@ -332,6 +333,63 @@ export class ReleasesService {
     return scoringProfile({ scoreProfile: stored }, aliases, global);
   }
 
+  /**
+   * Queue one repricing pass per series (T18.6, requirement 5).
+   *
+   * The chain is what makes two concurrent reads safe: the previous pass (or an immediately
+   * resolved promise) settles first, so no two passes of the same series interleave their writes.
+   * Identical concurrent calls share the queue instead of racing; the later pass then reads the
+   * rows the earlier one wrote and usually writes nothing.
+   */
+  private reprice(
+    series: Series,
+    profile: SeriesScoreProfile,
+    options: ListReleasesOptions,
+  ): Promise<void> {
+    const previous = this.repriceQueue.get(series.id);
+    const run = (previous === undefined ? Promise.resolve() : previous.catch(() => undefined)).then(
+      () => this.runReprice(series, profile, options),
+    );
+    this.repriceQueue.set(series.id, run);
+    const clear = (): void => {
+      if (this.repriceQueue.get(series.id) === run) this.repriceQueue.delete(series.id);
+    };
+    void run.then(clear, clear);
+    return run;
+  }
+
+  /**
+   * One repricing pass over the series' stored rows (T18.6).
+   *
+   * It makes no search-port call and reads pages cache-only, so it can run after `refresh=false`.
+   * `repriceStoredSeries` prices every stored row with the running profile and the preview's own
+   * walk, and writes only the tuples that moved; the log line is the measured answer, not a guess.
+   */
+  private async runReprice(
+    series: Series,
+    profile: SeriesScoreProfile,
+    options: ListReleasesOptions,
+  ): Promise<void> {
+    const releases = await this.releaseRepo.listBySeries(series.id);
+    if (releases.length === 0) return;
+
+    const result = await repriceStoredSeries({
+      releases,
+      profile,
+      context: {
+        season: options.season,
+        episode: options.episode ?? null,
+        episodesTotal: series.episodesTotal ?? undefined,
+      },
+      reader: this.descriptions,
+      write: (updates) => this.releaseRepo.updatePrice(updates),
+    });
+
+    this.logger.log(
+      `stored prices series ${series.id}: ${result.written} of ${result.considered} row(s) repriced, ${result.pageReads} page(s) read`,
+    );
+  }
+
   private async refresh(
     series: Series,
     aliases: readonly string[],
@@ -399,9 +457,10 @@ export class ReleasesService {
       describedStats,
     );
 
-    const levelOne = parsedRows
-      .filter((entry) => keepForEpisode(entry.parsed, options.episode))
-      .map((entry) =>
+    // The walk pool is the preview's candidate pool (T18.6): the same builder, the same filter, so
+    // the refresh cannot walk (and store) a row the preview never sees.
+    const levelOne = previewCandidates(
+      parsedRows.map((entry) =>
         levelOneRow({
           // A row that is not stored yet has no id: its guid is its identity inside this walk.
           key: entry.raw.guid,
@@ -411,9 +470,9 @@ export class ReleasesService {
           raw: entry.raw,
           evidence,
         }),
-      )
-      // A gated row can never reach `accepted` — its page is not worth a request.
-      .filter((row) => row.scored.verdict !== 'rejected');
+      ),
+      options.episode ?? null,
+    );
 
     const walk = await walkSecondLevel({
       candidates: levelOne,

@@ -10,7 +10,7 @@ import {
 import type { ReleaseRepository } from '../ports.js';
 import { mapRelease } from '../rows.js';
 import type { ReleaseRow } from '../rows.js';
-import type { NewRelease, Release, ReleaseVerdict } from '../types.js';
+import type { NewRelease, Release, ReleasePriceUpdate, ReleaseVerdict } from '../types.js';
 
 const TABLE = 'releases';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -103,6 +103,31 @@ export class KnexReleaseRepository implements ReleaseRepository {
   async findById(id: number): Promise<Release | null> {
     const row = await this.db<ReleaseRow>(TABLE).where('id', id).first();
     return row ? mapRelease(row) : null;
+  }
+
+  /**
+   * Rewrites the rule's verdict for stored rows (T18.6). One transaction for the whole pass; only
+   * the five rule-owned columns move, so the feed's facts and `fetched_at` stay exactly as stored.
+   */
+  async updatePrice(updates: readonly ReleasePriceUpdate[]): Promise<number> {
+    if (updates.length === 0) return 0;
+
+    let written = 0;
+    await this.db.transaction(async (trx) => {
+      for (const update of updates) {
+        const changed: number = await trx(TABLE)
+          .where('id', update.id)
+          .update({
+            parsed: toObjectJson(update.parsed),
+            score: update.score,
+            verdict: parseVerdict(update.verdict),
+            rejected_reason: update.rejectedReason,
+            reasons: toStringArrayJson(update.reasons),
+          });
+        written += changed;
+      }
+    });
+    return written;
   }
 
   async deleteExpired(olderThanDays = 7, now = new Date()): Promise<number> {

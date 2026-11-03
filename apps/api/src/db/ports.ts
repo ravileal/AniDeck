@@ -15,6 +15,7 @@ import type {
   QueueTransition,
   QueueTransitionOptions,
   Release,
+  ReleasePriceUpdate,
   Series,
   SeriesFilter,
   SeriesUpdate,
@@ -78,6 +79,13 @@ export interface ReleaseRepository {
    */
   listBySeries(seriesId: number): Promise<Release[]>;
   findById(id: number): Promise<Release | null>;
+  /**
+   * Rewrites the rule's verdict for stored rows (T18.6): `parsed`, `score`, `verdict`,
+   * `rejected_reason` and `reasons` by id, all in one transaction. It never touches `fetched_at`
+   * (the TTL and the feed's tiebreak), the title, seeders, size or category — those are the feed's
+   * facts, not the running rule's. Returns the number of rows actually updated.
+   */
+  updatePrice(updates: readonly ReleasePriceUpdate[]): Promise<number>;
   /** TTL cleanup (plan §4: releases are ephemeral, 7 days). Returns the number of deleted rows. */
   deleteExpired(olderThanDays?: number, now?: Date): Promise<number>;
   deleteBySeries(seriesId: number): Promise<number>;
