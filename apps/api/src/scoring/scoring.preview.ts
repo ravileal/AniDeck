@@ -63,6 +63,8 @@ const MAX_PREVIEW_ROWS = 20;
 export interface PreviewContext {
   season?: number;
   episode?: number | null;
+  /** The tracked `series.episodes_total`, so the gate can read continuity (T18.3). */
+  episodesTotal?: number;
 }
 
 interface ReleaseParsedShape {
@@ -107,6 +109,7 @@ export const evidenceOf = (
   ...(context.episode === undefined || context.episode === null
     ? {}
     : { episode: context.episode }),
+  ...(context.episodesTotal === undefined ? {} : { episodesTotal: context.episodesTotal }),
 });
 
 /**

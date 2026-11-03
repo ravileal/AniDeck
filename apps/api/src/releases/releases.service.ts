@@ -7,7 +7,7 @@ import {
   withFileCoverage,
 } from '@ravileal/anime-tracker-indexers';
 import type { ParsedRelease, RawRelease } from '@ravileal/anime-tracker-indexers';
-import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import type { ReleaseContext, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
   RELEASE_REPOSITORY,
@@ -324,11 +324,19 @@ export class ReleasesService {
     // that could still change the answer is read, its evidence is priced into that row only, and the
     // list is re-ranked until a page changes nothing. Same walk, same evidence rule, same comparator
     // as the rules preview, so the stored numbers are the numbers the screen shows.
+    //
+    // The series total travels with the context (T18.3) so the season gate can read a run of
+    // absolute episode numbers as continuity. It is context, never a signal: `scoreRelease` ignores
+    // it and the score does not move.
+    const scoringContext: ReleaseContext = {
+      ...(options.season === undefined ? {} : { season: options.season }),
+      ...(options.episode === undefined ? {} : { episode: options.episode }),
+      ...(series.episodesTotal === null ? {} : { episodesTotal: series.episodesTotal }),
+    };
     const evidence: SecondLevelEvidence = {
       values: profile.values,
       profile,
-      ...(options.season === undefined ? {} : { season: options.season }),
-      ...(options.episode === undefined ? {} : { episode: options.episode }),
+      ...scoringContext,
     };
     const describedStats = { fetched: 0, cached: 0, failed: 0, elapsedMs: 0 };
 
@@ -340,7 +348,12 @@ export class ReleasesService {
     // Coverage only (T18.2): read the file list of the unnumbered packs so "this pack is a season"
     // becomes "this pack names these episodes". The pages are read before the walk and their result
     // is written to the stored row, never into a score: the numbers stay the title's.
-    const coverageFiles = await this.readPackCoverage(parsedRows, profile, options, describedStats);
+    const coverageFiles = await this.readPackCoverage(
+      parsedRows,
+      profile,
+      scoringContext,
+      describedStats,
+    );
 
     const levelOne = parsedRows
       .filter((entry) => keepForEpisode(entry.parsed, options.episode))
@@ -392,7 +405,7 @@ export class ReleasesService {
       if (!keepForEpisode(parsed, options.episode)) continue;
       // Scored from `base`, never from coverage: the file list states what the pack covers, not
       // what it is worth. A row keeps the score/verdict/reasons it earned before the read.
-      const scored = after?.scored ?? scoreWithContext(base, raw, profile, options);
+      const scored = after?.scored ?? scoreWithContext(base, raw, profile, scoringContext);
       rows.push({
         seriesId: series.id,
         indexer: raw.indexer,
@@ -428,7 +441,7 @@ export class ReleasesService {
   private async readPackCoverage(
     rows: readonly { raw: RawRelease; parsed: ParsedRelease }[],
     profile: SeriesScoreProfile,
-    options: ListReleasesOptions,
+    context: ReleaseContext,
     stats: { fetched: number; cached: number; failed: number; elapsedMs: number },
   ): Promise<ReadonlyMap<string, readonly string[]>> {
     const candidates = rows
@@ -438,7 +451,7 @@ export class ReleasesService {
       .filter((entry) => canReadDescription({ url: entry.raw.guid, indexer: entry.raw.indexer }))
       .map((entry) => ({
         raw: entry.raw,
-        score: scoreWithContext(entry.parsed, entry.raw, profile, options).score,
+        score: scoreWithContext(entry.parsed, entry.raw, profile, context).score,
       }))
       .sort((left, right) => right.score - left.score)
       .slice(0, PACK_COVERAGE_FETCH_LIMIT);

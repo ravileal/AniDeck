@@ -130,7 +130,13 @@ export {
 } from './values.js';
 
 export type { ReleaseContext, ReleaseVerdict, ScoredRelease } from './score.js';
-export { compareScoredReleases, isForeignSeason, scoreRelease, scoreWithContext } from './score.js';
+export {
+  compareScoredReleases,
+  continuesSeason,
+  isForeignSeason,
+  scoreRelease,
+  scoreWithContext,
+} from './score.js';
 export { halveWeightFor, weightFor } from './score.js';
 
 export {

@@ -790,6 +790,43 @@ describe('GET /api/v1/series/:id/releases — season identity (T9.15)', () => {
   });
 });
 
+describe('GET /api/v1/series/:id/releases — season continuity (T18.3)', () => {
+  it('stores an absolute run as accepted and keeps a restarted pack rejected', async () => {
+    const continuation = rawRelease({
+      title: '[Reza] Inuyasha S2 (028-054) [1080p][PT-BR]',
+      guid: 'nyaa:inuyasha-s2-028',
+      infoHash: '2222222222222222222222222222222222222222',
+      seeders: 10,
+    });
+    const restarted = rawRelease({
+      title: '[Reza] Inuyasha S2 (01-27) [1080p][PT-BR]',
+      guid: 'nyaa:inuyasha-s2-001',
+      infoHash: '3333333333333333333333333333333333333333',
+      seeders: 10,
+    });
+
+    const { app, releases } = await boot({
+      series: [seriesRow({ titleRomaji: 'Inuyasha', seasonIndex: 1, episodesTotal: 167 })],
+      search: { nyaa: [continuation, restarted] },
+    });
+
+    await getReleases(app, '?episode=28').expect(200);
+
+    // The uploader numbered across the seasons it split: episodes 28–54 of the same 167-episode
+    // entry continue the tracked season even though the title says S2.
+    const rescued = releases.rows.find((row) => row.guid === 'nyaa:inuyasha-s2-028');
+    expect(rescued).toMatchObject({ verdict: 'accepted', rejectedReason: null });
+    expect(rescued?.reasons).toContain('season:absolute');
+    expect(rescued?.reasons).not.toContain('season_mismatch');
+
+    // Numbering restarted at 1: this is a different season's release and stays rejected.
+    const gated = releases.rows.find((row) => row.guid === 'nyaa:inuyasha-s2-001');
+    expect(gated).toMatchObject({ verdict: 'rejected', rejectedReason: 'season_mismatch' });
+    expect(gated?.reasons).toContain('season_mismatch');
+    expect(gated?.reasons).not.toContain('season:absolute');
+  });
+});
+
 describe('GET /api/v1/series/:id/releases — stored scoring profile (T9.11)', () => {
   it('scores the refresh with the stored weights plus the derived title aliases', async () => {
     const stored = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {

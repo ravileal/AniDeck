@@ -19,6 +19,7 @@ import {
   buildPreview,
   fileNamesEpisode,
   packFileForEpisode,
+  previewLevelOne,
   readPreviewPages,
 } from './scoring.preview.js';
 import type { PageReader } from './scoring.preview.js';
@@ -581,5 +582,46 @@ describe('T18.2 a pack covers what its file list names', () => {
 
     expect(later.rows).toEqual([]);
     expect(later.approvedCount).toBe(0);
+  });
+});
+
+/**
+ * T18.3: level 1 reads the season label as continuity when the tracked total is known. Without it
+ * the label-only gate must stay exactly where T9.15 left it.
+ */
+describe('T18.3 level one reads an absolute run as continuity', () => {
+  const INUYASHA = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['Inuyasha'] });
+  const CONTINUATION = '[Reza] Inuyasha S2 (028-054) [1080p][PT-BR]';
+  const RESTARTED = '[Reza] Inuyasha S2 (01-27) [1080p][PT-BR]';
+
+  const rows = (): Release[] => [
+    release(1, CONTINUATION, { seeders: 10 }),
+    release(2, RESTARTED, { seeders: 10 }),
+  ];
+
+  const verdicts = (context: Parameters<typeof previewLevelOne>[2]) =>
+    new Map(previewLevelOne(rows(), INUYASHA, context).map((row) => [row.id, row.scored] as const));
+
+  it('accepts the absolute run and rejects the restarted pack with the total', () => {
+    const scored = verdicts({ season: 1, episode: 28, episodesTotal: 167 });
+
+    expect(scored.get(1)).toMatchObject({ verdict: 'accepted', rejectedReason: null });
+    expect(scored.get(1)?.reasons).toContain('season:absolute');
+    expect(scored.get(1)?.reasons).not.toContain('season_mismatch');
+    expect(scored.get(2)).toMatchObject({
+      verdict: 'rejected',
+      rejectedReason: 'season_mismatch',
+    });
+  });
+
+  it('rejects both without episodesTotal', () => {
+    const scored = verdicts({ season: 1, episode: 28 });
+
+    for (const id of [1, 2]) {
+      expect(scored.get(id)).toMatchObject({
+        verdict: 'rejected',
+        rejectedReason: 'season_mismatch',
+      });
+    }
   });
 });

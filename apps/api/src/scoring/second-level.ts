@@ -42,6 +42,8 @@ export interface SecondLevelEvidence {
   readonly profile: SeriesScoreProfile;
   readonly season?: number;
   readonly episode?: number;
+  /** The tracked `series.episodes_total`, so the season gate can read continuity (T18.3). */
+  readonly episodesTotal?: number;
 }
 
 /**
@@ -120,9 +122,12 @@ export const levelOneRow = <C>(input: {
   };
 };
 
-const contextOf = (evidence: SecondLevelEvidence): { season?: number; episode?: number } => ({
+const contextOf = (
+  evidence: SecondLevelEvidence,
+): { season?: number; episode?: number; episodesTotal?: number } => ({
   ...(evidence.season === undefined ? {} : { season: evidence.season }),
   ...(evidence.episode === undefined ? {} : { episode: evidence.episode }),
+  ...(evidence.episodesTotal === undefined ? {} : { episodesTotal: evidence.episodesTotal }),
 });
 
 /** The `subs` value id a profile treats as "the title says nothing". */

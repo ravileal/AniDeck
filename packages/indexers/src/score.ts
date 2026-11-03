@@ -70,7 +70,13 @@
  *
  * `scoreWithContext` adds rule 7 on top of the list above: a release naming a positive season other
  * than `context.season` is `rejected` with `rejectedReason='season_mismatch'`, whatever its score
- * (T9.15). It is a wrapper, not a weight, so `scoreRelease` on its own stays additive.
+ * (T9.15) — unless it proves it continues the tracked season (T18.3). A release does that when it
+ * lists a run of at least two episodes, every one inside `1..context.episodesTotal`, and the run
+ * starts above 1: the uploader counted across the seasons it invented instead of restarting at 1.
+ * Such a row keeps the verdict and the score `scoreRelease` gave it (the −10 for naming another
+ * cour stays), and its `season_mismatch` reason is replaced in place by `season:absolute`. Without
+ * `context.episodesTotal` there is no evidence and the label-only gate applies unchanged.
+ * It is a wrapper, not a weight, so `scoreRelease` on its own stays additive.
  *
  * The verdict rules 3 and 5 push their own code as the first entry of `reasons`; they never change
  * a weight, so every score stays the T9.6 one. Rules 3/5 are inert without `context.episode`,
@@ -114,6 +120,11 @@ export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
 export interface ReleaseContext {
   readonly season?: number;
   readonly episode?: number;
+  /**
+   * The tracked `series.episodes_total`. Context for {@link continuesSeason}, never a signal: it
+   * must not appear in the weight table, in `reasons` or in the score (T18.3).
+   */
+  readonly episodesTotal?: number;
 }
 
 /** What the API persists in `releases` and returns in `ReleaseDTO`. */
@@ -418,8 +429,56 @@ export function isForeignSeason(
 }
 
 /**
+ * `true` when a release that names another season still proves it belongs to the tracked one: it
+ * carries a run of at least two episodes, every one inside `1..episodesTotal`, and the run does not
+ * start at 1 — the uploader numbered across the seasons it split, instead of restarting.
+ *
+ * It reads the parsed release as stored, so a coverage list filled from the torrent's file list is
+ * valid evidence and an unnumbered pack proves nothing. Nothing else is inferred: no title, file
+ * name, indexer or AniList call (T18.3).
+ */
+export function continuesSeason(
+  parsed: Pick<ParsedRelease, 'season' | 'episodes'>,
+  context: Pick<ReleaseContext, 'season' | 'episodesTotal'>,
+): boolean {
+  const contextSeason = context.season;
+  const episodesTotal = context.episodesTotal;
+  if (contextSeason === undefined || !Number.isInteger(contextSeason) || contextSeason <= 0) {
+    return false;
+  }
+  if (episodesTotal === undefined || !Number.isInteger(episodesTotal) || episodesTotal <= 0) {
+    return false;
+  }
+
+  const season = parsed.season;
+  if (season === null || !Number.isInteger(season) || season <= 0) return false;
+  if (season === contextSeason) return false;
+
+  const episodes = parsed.episodes;
+  if (!episodes.every((episode) => Number.isInteger(episode))) return false;
+
+  const distinct = new Set(episodes);
+  if (distinct.size < 2) return false;
+  if (![...distinct].every((episode) => episode >= 1 && episode <= episodesTotal)) return false;
+
+  return Math.min(...distinct) > 1;
+}
+
+/**
+ * The reason list of a rescued row: the label's `season_mismatch` becomes `season:absolute` at the
+ * same index, so the order a test or the screen reads does not move (T18.3).
+ */
+function withAbsoluteSeason(reasons: readonly string[]): string[] {
+  const next = [...reasons];
+  const index = next.indexOf('season_mismatch');
+  if (index === -1) next.push('season:absolute');
+  else next[index] = 'season:absolute';
+  return next;
+}
+
+/**
  * Score one parsed release with the season/episode the caller asked for (T9.6), then apply the
- * season gate (T9.15).
+ * season gate (T9.15), read as continuity (T18.3).
  *
  * This is the **only** scoring entry point for a caller that knows the series' season: the feed
  * refresh that persists rows and the rules preview that re-scores them both call it, so a row can
@@ -430,7 +489,7 @@ export function scoreWithContext(
   parsed: ParsedRelease,
   raw: RawRelease,
   profile: SeriesScoreProfile,
-  context: Pick<ReleaseContext, 'season' | 'episode'>,
+  context: Pick<ReleaseContext, 'season' | 'episode' | 'episodesTotal'>,
 ): ScoredRelease {
   const scored = scoreRelease(parsed, raw, profile, {
     season: context.season,
@@ -438,7 +497,12 @@ export function scoreWithContext(
   });
 
   if (isForeignSeason(parsed.season, context.season)) {
-    return { ...scored, verdict: 'rejected', rejectedReason: 'season_mismatch' };
+    if (!continuesSeason(parsed, context)) {
+      return { ...scored, verdict: 'rejected', rejectedReason: 'season_mismatch' };
+    }
+    // Rescued: the title still says another season, so the −10 stays and the verdict is the one
+    // the additive scorer gave. Only the explanation changes, in place.
+    return { ...scored, reasons: withAbsoluteSeason(scored.reasons) };
   }
 
   return scored;

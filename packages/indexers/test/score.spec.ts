@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { makeRawRelease } from './helpers.js';
 
 import { parseRelease } from '../src/parse.js';
+import type { ParsedRelease } from '../src/parse.js';
 import type { RawRelease } from '../src/port.js';
 import type { ReleaseContext, ScoredRelease } from '../src/score.js';
 import {
   compareScoredReleases,
+  continuesSeason,
   isForeignSeason,
   scoreRelease,
   scoreWithContext,
@@ -1002,6 +1004,138 @@ describe('scoreWithContext — one tracked series is one season (T9.15)', () => 
     expect(isForeignSeason(null, 1)).toBe(false);
     expect(isForeignSeason(2, undefined)).toBe(false);
     expect(isForeignSeason(0, 1)).toBe(false);
+  });
+});
+
+describe('continuesSeason — the season label read as continuity (T18.3)', () => {
+  /** Only the two fields the rule reads; the stored parse always carries them. */
+  const pack = (season: number | null, episodes: number[]) =>
+    ({ season, episodes }) as Pick<ParsedRelease, 'season' | 'episodes'>;
+
+  const range = (start: number, end: number): number[] =>
+    Array.from({ length: end - start + 1 }, (_, index) => start + index);
+
+  const INUYASHA = { season: 1, episodesTotal: 167 };
+
+  it('accepts an absolute run inside the tracked range that does not restart at 1', () => {
+    expect(continuesSeason(pack(2, range(28, 54)), INUYASHA)).toBe(true);
+    // A gap is not a new season: the run is still absolute and inside the range.
+    expect(continuesSeason(pack(2, [28, 30, 31]), INUYASHA)).toBe(true);
+    expect(continuesSeason(pack(2, [2, 3]), { season: 1, episodesTotal: 3 })).toBe(true);
+    // Every named episode must stay inside the range: 4 is outside a 3-episode total.
+    expect(continuesSeason(pack(2, [2, 3, 4]), { season: 1, episodesTotal: 3 })).toBe(false);
+  });
+
+  it('rejects a run that leaves the tracked range, restarts at 1, or names one episode', () => {
+    // 54 is outside a 40-episode series.
+    expect(continuesSeason(pack(2, range(28, 54)), { season: 1, episodesTotal: 40 })).toBe(false);
+    // Restart: the uploader numbered from 1 for the new season.
+    expect(continuesSeason(pack(2, range(1, 27)), INUYASHA)).toBe(false);
+    expect(continuesSeason(pack(2, [1, 2]), INUYASHA)).toBe(false);
+    // A single number never proves absolute numbering.
+    expect(continuesSeason(pack(2, [5]), INUYASHA)).toBe(false);
+    expect(continuesSeason(pack(2, []), INUYASHA)).toBe(false);
+    expect(continuesSeason(pack(2, [0, 1]), INUYASHA)).toBe(false);
+    // Only distinct integers count, and a repeated number is not a run.
+    expect(continuesSeason(pack(2, [28, 28]), INUYASHA)).toBe(false);
+    expect(continuesSeason(pack(2, [1.5, 2]), INUYASHA)).toBe(false);
+  });
+
+  it('proves nothing without a season, a total, or a foreign label', () => {
+    expect(continuesSeason(pack(2, range(28, 54)), { episodesTotal: 167 })).toBe(false);
+    expect(continuesSeason(pack(2, range(28, 54)), { season: 1 })).toBe(false);
+    expect(continuesSeason(pack(2, range(28, 54)), { season: 1, episodesTotal: 0 })).toBe(false);
+    expect(continuesSeason(pack(null, range(28, 54)), INUYASHA)).toBe(false);
+    expect(continuesSeason(pack(0, range(28, 54)), INUYASHA)).toBe(false);
+    // A matching label is `scoreRelease`'s business, not this rule's.
+    expect(continuesSeason(pack(1, range(28, 54)), INUYASHA)).toBe(false);
+  });
+});
+
+describe('scoreWithContext — a foreign label that continues the season (T18.3)', () => {
+  const INUYASHA_TOTAL = 167;
+  const SEASON_ONE: ReleaseContext = { season: 1, episodesTotal: INUYASHA_TOTAL };
+  const INUYASHA_PACK = '[Reza] Inuyasha S2 (028-054) [1080p][PT-BR]';
+
+  const withContext = (title: string, context: ReleaseContext): ScoredRelease =>
+    scoreWithContext(
+      parseRelease(title),
+      makeRawRelease({ title }),
+      DEFAULT_SCORE_PROFILE,
+      context,
+    );
+
+  it('rescues an absolute run, keeping the score and replacing the reason in place', () => {
+    const title = INUYASHA_PACK;
+    const additive = scoreRelease(
+      parseRelease(title),
+      makeRawRelease({ title }),
+      DEFAULT_SCORE_PROFILE,
+      {
+        season: 1,
+        episode: 28,
+      },
+    );
+    const rescued = withContext(title, { ...SEASON_ONE, episode: 28 });
+
+    expect(rescued.verdict).toBe('accepted');
+    expect(rescued.rejectedReason).toBeNull();
+    // The title still names another cour, so the −10 stays: coverage is not a price.
+    expect(rescued.score).toBe(additive.score);
+    expect(rescued.reasons).toContain('season:absolute');
+    expect(rescued.reasons).not.toContain('season_mismatch');
+    // Same position the scorer pushed the label mismatch into.
+    expect(rescued.reasons.indexOf('season:absolute')).toBe(
+      additive.reasons.indexOf('season_mismatch'),
+    );
+  });
+
+  it('keeps the pre-T18.3 verdict when the caller has no episodesTotal', () => {
+    const gated = withContext(INUYASHA_PACK, { season: 1, episode: 28 });
+
+    expect(gated.verdict).toBe('rejected');
+    expect(gated.rejectedReason).toBe('season_mismatch');
+    expect(gated.reasons).toContain('season_mismatch');
+  });
+
+  it('keeps rejecting a single episode of another entry, inside or outside the range', () => {
+    const frierenFive = withContext(
+      '[Erai-raws] Sousou no Frieren 2nd Season - 05 [1080p CR WEBRip HEVC AAC][MultiSub]',
+      { season: 1, episodesTotal: 28 },
+    );
+    const frierenThirtyEight = withContext(
+      '[Erai-raws] Sousou no Frieren 2nd Season - 38 [1080p CR WEBRip HEVC AAC][MultiSub]',
+      { season: 1, episodesTotal: 28 },
+    );
+    const swordArtOnline = withContext('[SubsPlease] Sword Art Online S02E12 [1080p][PT-BR]', {
+      season: 1,
+      episodesTotal: 25,
+    });
+
+    for (const scored of [frierenFive, frierenThirtyEight, swordArtOnline]) {
+      expect(scored.verdict).toBe('rejected');
+      expect(scored.rejectedReason).toBe('season_mismatch');
+    }
+  });
+
+  it('keeps rejecting a pack whose numbering restarts at 1', () => {
+    const restarted = withContext('[Reza] Inuyasha S2 (01-27) [1080p][PT-BR]', {
+      season: 1,
+      episodesTotal: INUYASHA_TOTAL,
+    });
+
+    expect(restarted.verdict).toBe('rejected');
+    expect(restarted.rejectedReason).toBe('season_mismatch');
+    expect(restarted.reasons).toContain('season_mismatch');
+    expect(restarted.reasons).not.toContain('season:absolute');
+  });
+
+  it('does not let episodesTotal move any number or reason on a matching season', () => {
+    const title = '[Group] Show S01E01 [1080p][PT-BR]';
+    const without = withContext(title, { season: 1, episode: 1 });
+    const withTotal = withContext(title, { season: 1, episode: 1, episodesTotal: 12 });
+
+    expect(withTotal).toEqual(without);
   });
 });
 

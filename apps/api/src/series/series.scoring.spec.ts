@@ -816,6 +816,34 @@ describe('T15.2 the preview is the download decision (per series)', () => {
   });
 });
 
+describe('T18.3 the season gate is only as loose as the total it is given', () => {
+  it('keeps the label-only verdicts when episodesTotal is absent and rescues with it', () => {
+    const title = '[Reza] Inuyasha S2 (028-054) [1080p][PT-BR]';
+    const raw = asRaw({ title });
+    const inuyasha = mergeScoreProfile(DEFAULT_SCORE_PROFILE, { aliases: ['Inuyasha'] });
+
+    const withoutTotal = scoreWithContext(parseRelease(title), raw, inuyasha, {
+      season: 1,
+      episode: 28,
+    });
+    expect(withoutTotal).toMatchObject({
+      verdict: 'rejected',
+      rejectedReason: 'season_mismatch',
+    });
+    expect(withoutTotal.reasons).toContain('season_mismatch');
+
+    const withTotal = scoreWithContext(parseRelease(title), raw, inuyasha, {
+      season: 1,
+      episode: 28,
+      episodesTotal: 167,
+    });
+    expect(withTotal).toMatchObject({ verdict: 'accepted', rejectedReason: null });
+    expect(withTotal.reasons).toContain('season:absolute');
+    // The score the additive scorer gives the same release: the title still names another cour.
+    expect(withTotal.score).toBe(withoutTotal.score);
+  });
+});
+
 describe('T14.3 a preview fills an empty series before it answers', () => {
   it('searches the indexers when the series has no stored row and previews what they returned', async () => {
     const harness = await boot({ autoDownload: false });

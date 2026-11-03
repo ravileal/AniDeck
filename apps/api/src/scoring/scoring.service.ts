@@ -153,8 +153,13 @@ export class ScoringService {
     const reading = await readPreviewPages({
       releases,
       candidate,
-      // Same context the feed scores with: one tracked series owns one season (T9.15).
-      context: { season: series.seasonIndex, episode },
+      // Same context the feed scores with: one tracked series owns one season (T9.15), and the
+      // total lets that gate read a cross-season number as continuity (T18.3).
+      context: {
+        season: series.seasonIndex,
+        episode,
+        episodesTotal: series.episodesTotal ?? undefined,
+      },
       service: this.descriptions,
       budget: PREVIEW_DESCRIPTION_FETCHES,
     });
@@ -163,7 +168,7 @@ export class ScoringService {
     const preview = buildPreview(
       releases,
       candidate,
-      { season: series.seasonIndex, episode },
+      { season: series.seasonIndex, episode, episodesTotal: series.episodesTotal ?? undefined },
       reading.pages,
       reading.decoration,
     );
