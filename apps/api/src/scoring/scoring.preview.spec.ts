@@ -586,6 +586,31 @@ describe('T18.2 a pack covers what its file list names', () => {
 });
 
 /**
+ * T18.4: the preview rebuilds each row's `RawRelease` from the stored `parsed` JSON, so the seal the
+ * refresh scored with has to travel through that JSON or the preview prices the row 5 points lower.
+ */
+describe('T18.4 the preview keeps the seal the refresh scored with', () => {
+  const TITLE = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+
+  const sealed = (id: number, trusted: boolean): Release => ({
+    ...release(id, TITLE, { seeders: 10 }),
+    parsed: { ...parsedOf(TITLE), trusted } as unknown as Release['parsed'],
+  });
+
+  it('prices a stored `trusted: true` row with the profile seal and a plain row without it', () => {
+    const dto = buildPreview([sealed(1, true), sealed(2, false)], PROFILE, {
+      season: SEASON,
+      episode: 1,
+    });
+    const byId = new Map(dto.rows.map((row) => [row.id, row]));
+
+    expect(byId.get(1)?.score).toBe((byId.get(2)?.score ?? 0) + PROFILE.weights.trusted);
+    expect(byId.get(1)?.reasons).toContain('trusted');
+    expect(byId.get(2)?.reasons).not.toContain('trusted');
+  });
+});
+
+/**
  * T18.3: level 1 reads the season label as continuity when the tracked total is known. Without it
  * the label-only gate must stay exactly where T9.15 left it.
  */

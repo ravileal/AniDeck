@@ -415,8 +415,10 @@ export class ReleasesService {
         size: raw.size,
         seeders: raw.seeders ?? 0,
         category: raw.category,
-        // The repository serialises this object into the `parsed` JSON column.
-        parsed: parsed as unknown as ParsedReleaseData,
+        // The repository serialises this object into the `parsed` JSON column. The seal the row was
+        // scored with travels with it (T18.4): the preview rebuilds its `RawRelease` from this JSON,
+        // so without the flag it would price a trusted row without the profile's `trusted` weight.
+        parsed: { ...parsed, trusted: raw.trusted } as unknown as ParsedReleaseData,
         score: scored.score,
         verdict: scored.verdict,
         rejectedReason: scored.rejectedReason,

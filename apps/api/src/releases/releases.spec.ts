@@ -699,6 +699,33 @@ describe('GET /api/v1/series/:id/releases — idempotent refresh (T9.7)', () => 
   });
 });
 
+describe('GET /api/v1/series/:id/releases — the seal is persisted (T18.4)', () => {
+  it('writes `trusted` into the stored `parsed` JSON the preview reads back', async () => {
+    const trusted = rawRelease({
+      title: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      guid: 'nyaa:trusted',
+      infoHash: '9999999999999999999999999999999999999999',
+      trusted: true,
+    });
+    const plain = rawRelease({
+      title: '[Other] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
+      guid: 'nyaa:plain',
+      infoHash: '8888888888888888888888888888888888888888',
+      trusted: false,
+    });
+    const { app, releases } = await boot({ search: { nyaa: [trusted, plain] } });
+
+    await getReleases(app, '?season=1&episode=1').expect(200);
+
+    const stored = releases.rows.find((row) => row.guid === 'nyaa:trusted');
+    const untouched = releases.rows.find((row) => row.guid === 'nyaa:plain');
+    expect(stored?.parsed).toMatchObject({ trusted: true });
+    expect(stored?.reasons).toContain('trusted');
+    expect(untouched?.parsed).toMatchObject({ trusted: false });
+    expect(untouched?.reasons).not.toContain('trusted');
+  });
+});
+
 describe('GET /api/v1/series/:id/releases — episode context (T9.6)', () => {
   const aliasProfile = mergeScoreProfile(DEFAULT_SCORE_PROFILE, {
     aliases: ['Yagate Kimi ni Naru'],

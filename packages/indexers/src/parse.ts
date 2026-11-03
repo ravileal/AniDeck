@@ -497,6 +497,18 @@ const SUBTITLE_CONTEXT_RE =
 const SUBTITLE_FILE_RE = /\.(?:ass|ssa|srt|sup|vtt)$/i;
 
 /**
+ * A line that names another **field** of the release page: `Video Info:`, `Audio Info:`, `Chapters:`,
+ * `Duration:`, `Codec Audio :`. Such a line ends a subtitle section (T18.4) — the language lines
+ * under `Audio Info:` are audio tracks, never subtitle claims.
+ *
+ * The label is short and colon-terminated, so a prose sentence is not a header. Brackets, parentheses
+ * and slashes are excluded from the label on purpose: a markdown link (`[English](https://…)`) is a
+ * language line, not a field, and `🎧 MULTi VF/VOSTFR` is a tag line.
+ */
+const SECTION_HEADER_RE =
+  /^\s*(?:[-*+•>]\s*)?[*`_~]*\s*[^\s:()[\]{}/*_`~][^:()[\]{}/*_`\n]{0,38}?\s*[*`_~]*\s*:/u;
+
+/**
  * What ends a clause: a subtitle claim is read per **clause**, not per line (T17.3). ` and ` joins a
  * list (`Portuguese and Spanish subtitles`), so each half stays its own clause.
  */
@@ -525,13 +537,18 @@ export interface DescriptionSubtitleVerdict {
 /**
  * Read the subtitle languages a release page declares (T15.1).
  *
- * Only **subtitle context** counts: a line that mentions subtitles at all, and file names with a
- * subtitle extension. That split is the whole point of the rule — the measured KAF page says
- * `🎧 MULTi VF/VOSTFR` and `💬 Sous-titres : Français`, and a release that only lists its *audio*
- * languages must not be priced as a subtitle claim. The claim is read per **clause** (T17.3): a
- * dual-audio sentence that ends in `… an accompanying signs & songs subtitle track` names its audio
- * tracks in English and Japanese, and the only subtitle track it mentions is the one it does not
- * name a language for.
+ * Only **subtitle context** counts: a line that mentions subtitles at all — or a line that sits under
+ * a line mentioning them (T18.4) — and file names with a subtitle extension. That split is the whole
+ * point of the rule — the measured KAF page says `🎧 MULTi VF/VOSTFR` and `💬 Sous-titres :
+ * Français`, and a release that only lists its *audio* languages must not be priced as a subtitle
+ * claim. The claim is read per **clause** (T17.3): a dual-audio sentence that ends in `… an
+ * accompanying signs & songs subtitle track` names its audio tracks in English and Japanese, and the
+ * only subtitle track it mentions is the one it does not name a language for.
+ *
+ * The page is read as a **section** too (T18.4): a header such as `Subtitles Info:` or `Legendas:`
+ * governs the language-only lines under it, so one language per line still lists every track; the
+ * section ends at the next field header (`Audio Info:`, `Video Info:`, `Chapters:`, `Duration:`) and
+ * at the end of the description.
  *
  * Deterministic and pure; `null` when the page names no language at all (an unread page and a silent
  * page stay distinguishable: the first has no description, the second has an empty `reasons`).
@@ -589,10 +606,12 @@ export function descriptionSubtitleVerdict(
     return !/[\p{L}\p{N}]/u.test(rest.replace(/\([^)]*\)/g, ' '));
   };
 
-  for (const line of description.text.split('\n')) {
-    if (!SUBTITLE_CONTEXT_RE.test(line)) continue;
-    // The unit is the clause, not the line (T17.3): `English audio, Portuguese subtitles` names an
-    // audio track and a subtitle track, and only the second one is a subtitle claim.
+  /**
+   * Read one line as a claim. The clause split of T17.3 decides which half of the line owns a
+   * language; `section` says the line sits under a subtitle header, so every clause of it claims
+   * (T18.4) — the per-track annotations of `**English** (NF_English), ASS` included.
+   */
+  const readLine = (line: string, section: boolean): void => {
     let inherited = false;
     let previous: { clause: string; occurrences: Occurrence[]; audio: boolean } | undefined;
     for (const clause of line.split(SUBTITLE_CLAUSE_SPLIT_RE)) {
@@ -601,12 +620,13 @@ export function descriptionSubtitleVerdict(
       const keyword = SUBTITLE_CONTEXT_RE.test(clause);
       // A list reads `Subtitles: English, Portuguese` with the keyword leading: a clause without one
       // continues the claim of the clause before it, until an audio clause ends the run.
-      const claims: boolean = keyword || inherited;
+      const claims: boolean = section || keyword || inherited;
       if (claims) {
         const sources = [{ clause, occurrences }];
         // …and `Portuguese and Spanish subtitles` with the keyword trailing: a bare language right
         // before a claiming clause shares that claim, unless the clause names an audio track.
         if (
+          !section &&
           keyword &&
           previous !== undefined &&
           !previous.audio &&
@@ -623,6 +643,24 @@ export function descriptionSubtitleVerdict(
       inherited = claims && !audio;
       previous = { clause, occurrences, audio };
     }
+  };
+
+  let subtitleSection = false;
+  for (const line of description.text.split('\n')) {
+    const subtitleContext = SUBTITLE_CONTEXT_RE.test(line);
+    // Another field's header closes the section: language lines under `Audio Info:` stay audio.
+    if (!subtitleContext && SECTION_HEADER_RE.test(line)) {
+      subtitleSection = false;
+      continue;
+    }
+    if (subtitleContext) {
+      readLine(line, subtitleSection);
+      // The header itself governs the lines under it (T18.4), so `Subtitles Info:` alone followed by
+      // one language per line names every track it lists.
+      subtitleSection = true;
+      continue;
+    }
+    if (subtitleSection) readLine(line, true);
   }
 
   for (const file of description.files) {

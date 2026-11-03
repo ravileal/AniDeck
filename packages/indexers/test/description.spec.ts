@@ -284,6 +284,57 @@ describe('a subtitle sentence counts only the languages its clause marks as subt
   });
 });
 
+describe('a subtitle header governs the lines under it (T18.4)', () => {
+  /** The cached page of `https://nyaa.si/view/1912977`, as the release stores it. */
+  const eraiText = [
+    '- `Video Info:`',
+    '**Japanese** ([Erai-raws]_NF_AVC) | **AVC** | **High@L4** | **1440x1080** | **6803 kbps** | **29.970 FPS**',
+    '- `Audio Info:`',
+    '**Japanese** (NF_AAC) | **AAC** | **2.0** | **254 kbps**',
+    '- `Subtitles Info:`',
+    '**English** (NF_English), ASS',
+    '**Portuguese** (NF_Portuguese(Brazil)), ASS',
+    '**Spanish** (NF_Spanish(Latin_America)), ASS',
+    '- `Chapters:` **Yes**',
+  ].join('\n');
+
+  it('reads the language lines of a `Subtitles Info:` section as subtitle claims', () => {
+    expect(descriptionSubtitleVerdict(page(eraiText))).toEqual({
+      subs: 'ptbr',
+      reasons: ['page_subs:ptbr'],
+    });
+  });
+
+  it('ends the section at `Audio Info:`, so an audio language adds nothing', () => {
+    const text = [
+      'Subtitles Info:',
+      '**Portuguese** (NF_Portuguese(Brazil)), ASS',
+      'Audio Info:',
+      '**Japanese** (NF_AAC), AAC',
+    ].join('\n');
+
+    expect(descriptionSubtitleVerdict(page(text))).toEqual({
+      subs: 'ptbr',
+      reasons: ['page_subs:ptbr'],
+    });
+  });
+
+  it('answers nothing for a page whose only languages sit under `Audio Info:`', () => {
+    const text = ['Audio Info:', '**Japanese** (NF_AAC), AAC', '**English** (NF_AAC), AAC'].join(
+      '\n',
+    );
+
+    expect(descriptionSubtitleVerdict(page(text))).toEqual({ subs: null, reasons: [] });
+  });
+
+  it('keeps the T17.3 dual-audio sentence at its current verdict', () => {
+    const sentence =
+      "A dual-audio remux of 9volt's release along with English audio from CR and Japanese audio from JPBD with an accompanying signs & songs subtitle track.";
+
+    expect(descriptionSubtitleVerdict(page(sentence))).toEqual({ subs: null, reasons: [] });
+  });
+});
+
 describe('needsDescription on the measured rows (T15.1)', () => {
   it('asks for the page when the title only carries the audio tag MULTi', () => {
     const values = withDescriptionSet();
