@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Episode, ParsedReleaseData, QueueItemWithContext, Release } from '../db/types.js';
 import type { EpisodeListContext } from './series.episodes.js';
-import { buildEpisodeList, episodeStatus } from './series.episodes.js';
+import { buildEpisodeList, episodeStatus, projectAirDates } from './series.episodes.js';
 
 /**
  * T9.10 + T9.15 — the episode list of a tracked item is one complete season.
@@ -74,6 +74,22 @@ const namedRelease = (episodes: number[], season: number | null = 1): Release =>
 const NOW = '2026-11-04T12:00:00.000Z';
 
 const context = { seriesId: SERIES_ID, monitored: true, season: 1, now: NOW };
+
+/** `number → ISO-8601` for a run of episodes `cadenceDays` apart, starting at `first` (T23.2). */
+const scheduleOf = (
+  numbers: readonly number[],
+  first: string,
+  cadenceDays = 7,
+): Record<number, string> =>
+  Object.fromEntries(
+    numbers.map((number, index) => [
+      number,
+      new Date(Date.parse(first) + index * cadenceDays * 86_400_000).toISOString(),
+    ]),
+  ) as Record<number, string>;
+
+/** `count` copies of `value`, for the status assertions below. */
+const repeated = <T>(count: number, value: T): T[] => Array.from({ length: count }, () => value);
 
 const persistedRows = (count: number, season = 1): Episode[] =>
   Array.from({ length: count }, (_unused, index) =>
@@ -665,5 +681,218 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
     );
 
     expect(list.map((episode) => episode.number)).toEqual([1, 2]);
+  });
+});
+
+/**
+ * T23.2 — an episode that has not aired yet is not "pronto pra baixar".
+ *
+ * Tokyo Revengers S4 (series 17) is the measured case: `RELEASING`, 13 episodes, next episode 6 on
+ * 2026-11-06, and AniList dates twelve of the thirteen. The last row therefore had no date at all
+ * and answered `ready` — the screen offered to download an episode that does not exist yet.
+ *
+ * The fix has two halves, asserted apart: the schedule is completed with a projected date
+ * (`projectAirDates`), and the status follows the airing fact rather than the leftover date, so an
+ * episode of a releasing season at or beyond the announced next one is `upcoming` even when nothing
+ * could be projected. An episode below that cutoff keeps today's behaviour — an undated old episode
+ * stays `ready`, which is what lets the grab try one AniList forgot to date.
+ */
+describe('buildEpisodeList — an unaired episode of a releasing season (T23.2)', () => {
+  /** The series-17 schedule: weekly, episode 1 on 2026-10-02, episode 5 on 2026-10-30. */
+  const weeklyThrough = (lastDated: number): Record<number, string> =>
+    scheduleOf(
+      Array.from({ length: lastDated }, (_unused, index) => index + 1),
+      '2026-10-02T16:53:00.000Z',
+    );
+
+  it('projects a weekly date for every episode AniList stopped dating', () => {
+    const list = buildEpisodeList(persistedRows(13), [], 13, {
+      ...context,
+      airingStatus: 'RELEASING',
+      airDates: weeklyThrough(5),
+      nextEpisodeNumber: 6,
+    });
+
+    expect(list).toHaveLength(13);
+    expect(list.map((episode) => episode.number)).toEqual(
+      Array.from({ length: 13 }, (_unused, index) => index + 1),
+    );
+    // 1…5 premiered before the clock: ready, as they were. 6…13 have not aired: upcoming, never
+    // ready, whatever the schedule says.
+    expect(list.map((episode) => episode.status)).toEqual([
+      ...repeated(5, 'ready'),
+      ...repeated(8, 'upcoming'),
+    ]);
+    expect(list.slice(5).map((episode) => episode.airDate)).toEqual([
+      '2026-11-06T16:53:00.000Z',
+      '2026-11-13T16:53:00.000Z',
+      '2026-11-20T16:53:00.000Z',
+      '2026-11-27T16:53:00.000Z',
+      '2026-12-04T16:53:00.000Z',
+      '2026-12-11T16:53:00.000Z',
+      '2026-12-18T16:53:00.000Z',
+      '2026-12-25T16:53:00.000Z',
+    ]);
+    // The row that used to answer `ready` with an empty date is the last one, and it now carries the
+    // premiere the cadence predicts.
+    expect(list.at(-1)).toMatchObject({
+      number: 13,
+      status: 'upcoming',
+      airDate: '2026-12-25T16:53:00.000Z',
+      synthetic: false,
+    });
+  });
+
+  it('answers series 17 as measured: imported 5, ready 1…4, upcoming 6…13', () => {
+    // The real shape of the measured series: AniList dates episodes 1…12 (a row is persisted for
+    // each, `air_date` null) and episode 5 already has its file. Episode 13 is the one no date
+    // reaches, and the one that used to answer `ready` with an empty `Lançado em`.
+    const rows = persistedRows(13).map((row, index) =>
+      index === 4 ? { ...row, hasFile: true } : row,
+    );
+    const list = buildEpisodeList(rows, [], 13, {
+      ...context,
+      airingStatus: 'RELEASING',
+      airDates: weeklyThrough(12),
+      nextEpisodeNumber: 6,
+    });
+
+    expect(list.map((episode) => `${episode.number} ${episode.status} ${episode.airDate}`)).toEqual(
+      [
+        '1 ready 2026-10-02T16:53:00.000Z',
+        '2 ready 2026-10-09T16:53:00.000Z',
+        '3 ready 2026-10-16T16:53:00.000Z',
+        '4 ready 2026-10-23T16:53:00.000Z',
+        '5 imported 2026-10-30T16:53:00.000Z',
+        '6 upcoming 2026-11-06T16:53:00.000Z',
+        '7 upcoming 2026-11-13T16:53:00.000Z',
+        '8 upcoming 2026-11-20T16:53:00.000Z',
+        '9 upcoming 2026-11-27T16:53:00.000Z',
+        '10 upcoming 2026-12-04T16:53:00.000Z',
+        '11 upcoming 2026-12-11T16:53:00.000Z',
+        '12 upcoming 2026-12-18T16:53:00.000Z',
+        '13 upcoming 2026-12-25T16:53:00.000Z',
+      ],
+    );
+  });
+
+  it('answers upcoming with a null date when nothing could be projected', () => {
+    const list = buildEpisodeList(persistedRows(6), [], 6, {
+      ...context,
+      airingStatus: 'RELEASING',
+      airDates: {},
+      nextEpisodeNumber: 4,
+    });
+
+    expect(list.map((episode) => `${episode.number}:${episode.status}`)).toEqual([
+      '1:ready',
+      '2:ready',
+      '3:ready',
+      '4:upcoming',
+      '5:upcoming',
+      '6:upcoming',
+    ]);
+    // No dated episode means no anchor and no cadence: the dates stay unknown, the status does not.
+    expect(list.slice(3).map((episode) => episode.airDate)).toEqual([null, null, null]);
+  });
+
+  it('projects nothing and changes no status once the series is finished', () => {
+    const list = buildEpisodeList(persistedRows(13), [], 13, {
+      ...context,
+      airingStatus: 'FINISHED',
+      airDates: weeklyThrough(5),
+      nextEpisodeNumber: 6,
+    });
+
+    expect(list.slice(5).map((episode) => episode.airDate)).toEqual(repeated(8, null));
+    expect(list.map((episode) => episode.status)).toEqual(repeated(13, 'ready'));
+  });
+
+  it('keeps the median cadence when the schedule breaks in the middle', () => {
+    const list = buildEpisodeList(persistedRows(13), [], 13, {
+      ...context,
+      airingStatus: 'RELEASING',
+      // Weekly 1→2→3, then a three-week break (episode 4 was never dated), then weekly 5→6.
+      airDates: {
+        1: '2026-10-02T16:53:00.000Z',
+        2: '2026-10-09T16:53:00.000Z',
+        3: '2026-10-16T16:53:00.000Z',
+        5: '2026-11-06T16:53:00.000Z',
+        6: '2026-11-13T16:53:00.000Z',
+      },
+      nextEpisodeNumber: 7,
+    });
+
+    // Gaps of 7, 7, 21 and 7 days: the median is 7, where the mean (10.5) would have pushed episode
+    // 7 to 23/11 and every later row with it.
+    expect(list[6]?.airDate).toBe('2026-11-20T16:53:00.000Z');
+    expect(list[12]?.airDate).toBe('2027-01-01T16:53:00.000Z');
+    // A dated episode of the schedule is never overwritten by the projection.
+    expect(list[4]?.airDate).toBe('2026-11-06T16:53:00.000Z');
+    expect(list[5]?.airDate).toBe('2026-11-13T16:53:00.000Z');
+    // Episode 4 sits below the cutoff with no date of its own: ready, as before, so the grab can
+    // still try an episode AniList forgot to date.
+    expect(list[3]).toMatchObject({ number: 4, airDate: null, status: 'ready' });
+  });
+});
+
+/** The pure projection on its own: cadence fallbacks, the anchor, and the cases where it does nothing. */
+describe('projectAirDates (T23.2)', () => {
+  it('falls back to seven days when a single date is all there is', () => {
+    const projected = projectAirDates({ 3: '2026-10-02T16:53:00.000Z' }, 4, 'RELEASING', 6);
+
+    expect(projected).toEqual({
+      3: '2026-10-02T16:53:00.000Z',
+      4: '2026-10-09T16:53:00.000Z',
+      5: '2026-10-16T16:53:00.000Z',
+      6: '2026-10-23T16:53:00.000Z',
+    });
+  });
+
+  it('never projects a zero cadence, even when every date is identical', () => {
+    const same = '2026-10-02T16:53:00.000Z';
+
+    const projected = projectAirDates({ 1: same, 2: same }, 3, 'RELEASING', 4);
+
+    expect(projected[3]).toBe('2026-10-09T16:53:00.000Z');
+    expect(projected[4]).toBe('2026-10-16T16:53:00.000Z');
+  });
+
+  it('never overwrites a date AniList already answered', () => {
+    const projected = projectAirDates(
+      { 4: '2026-10-23T16:53:00.000Z', 5: '2026-10-30T16:53:00.000Z' },
+      5,
+      'RELEASING',
+      7,
+    );
+
+    expect(projected[5]).toBe('2026-10-30T16:53:00.000Z');
+    expect(projected[6]).toBe('2026-11-06T16:53:00.000Z');
+    expect(projected[7]).toBe('2026-11-13T16:53:00.000Z');
+  });
+
+  it('leaves a finished, cancelled or unknown series untouched', () => {
+    const airDates = { 1: '2026-10-02T16:53:00.000Z' };
+
+    for (const status of ['FINISHED', 'CANCELLED', 'NOT_YET_RELEASED', null] as const) {
+      expect(projectAirDates(airDates, 2, status, 13)).toEqual(airDates);
+    }
+  });
+
+  it('does nothing without a usable next episode, bound or anchor', () => {
+    const airDates = { 1: '2026-10-02T16:53:00.000Z' };
+
+    for (const next of [null, undefined, 0, -2, 2.5]) {
+      expect(projectAirDates(airDates, next, 'RELEASING', 13)).toEqual(airDates);
+    }
+    for (const bound of [null, undefined, 0, 1, 4.5]) {
+      expect(projectAirDates(airDates, 2, 'RELEASING', bound)).toEqual(airDates);
+    }
+    // No episode dated below the cutoff: there is no anchor to measure a cadence from.
+    expect(projectAirDates({ 9: '2026-12-04T16:53:00.000Z' }, 2, 'RELEASING', 13)).toEqual({
+      9: '2026-12-04T16:53:00.000Z',
+    });
+    // A schedule whose only value is not a date is not an anchor either.
+    expect(projectAirDates({ 1: 'not a date' }, 2, 'RELEASING', 4)).toEqual({ 1: 'not a date' });
   });
 });

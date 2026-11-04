@@ -307,7 +307,7 @@ describe('SeriesPage — episodes', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((cell) => cell.textContent),
-    ).toEqual(['Episódio', 'Título', 'Lançado em', 'Status', 'Ação']);
+    ).toEqual(['Episódio', 'Título', 'Lançamento', 'Status', 'Ação']);
 
     const firstRow = within(table)
       .getByRole('button', { name: 'Opções de download de E01' })
