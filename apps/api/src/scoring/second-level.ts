@@ -69,6 +69,23 @@ export interface SecondLevelRow<C = unknown> {
 /** Why the walk stopped spending requests. */
 export type SecondLevelStop = 'exhausted' | 'unchanged' | 'ceiling' | 'budget';
 
+/**
+ * How many pages the fallback sweep may read. It is **additional** to the walk's own budget, because
+ * the sweep exists for the case the walk's ceiling rule deliberately skips: a `multi`-titled row that
+ * cannot beat the leader on points yet whose page says PT-BR, which reclassifies it as `ptbr`.
+ */
+export const MULTI_SWEEP_PAGE_LIMIT = 5;
+
+/** Why the fallback sweep stopped. `found_ptbr` is the success: the series does have a PT-BR release. */
+export type MultiSweepStop = 'found_ptbr' | 'exhausted' | 'budget';
+
+/** What the fallback sweep cost and why it stopped. `null` when it did not run. */
+export interface MultiSweep {
+  /** The keys whose pages the sweep read, in the order it read them. */
+  readonly keys: readonly string[];
+  readonly stoppedBy: MultiSweepStop;
+}
+
 export interface SecondLevelWalk<C = unknown> {
   /** The rows after the walk, in the caller's ranking order. */
   readonly rows: readonly SecondLevelRow<C>[];
@@ -79,6 +96,8 @@ export interface SecondLevelWalk<C = unknown> {
   /** The keys the walk examined, in the order it examined them. */
   readonly walked: readonly string[];
   readonly stoppedBy: SecondLevelStop;
+  /** The fallback sweep over `multi`-titled rows, when the ranking held no PT-BR row. */
+  readonly multiSweep: MultiSweep | null;
 }
 
 /** A row as the grab's comparator sees it (`series.selection.ts` owns that rule). */
@@ -281,6 +300,11 @@ export interface SecondLevelWalkInput<C = unknown> {
   readonly readPage: (row: SecondLevelRow<C>) => Promise<ReleaseDescription | null>;
   /** Pages this call may read. Zero reads nothing and stops with `stoppedBy: 'budget'`. */
   readonly budget: number;
+  /**
+   * Pages the fallback sweep over `multi`-titled rows may read, on top of `budget`; `0` disables it.
+   * Defaults to `MULTI_SWEEP_PAGE_LIMIT`.
+   */
+  readonly multiSweepBudget?: number;
   readonly evidence: SecondLevelEvidence;
 }
 
@@ -297,6 +321,12 @@ export interface SecondLevelWalkInput<C = unknown> {
  * with the best page it could possibly get, so the request is not spent; `budget` — the cap was
  * reached; `exhausted` — every candidate was examined. A page that fails is neutral: the row keeps
  * its level-1 price, the walk does not go back to it, and it never counts as "nothing changed".
+ *
+ * The walk then hands over to the **fallback sweep** (`sweepMultiRows`): if the ranking ends with no
+ * PT-BR row at all, the `multi`-titled rows the ceiling rule skipped get their pages read — within
+ * `multiSweepBudget`, additional to the walk's budget — because a `[Multi-Sub]` title does not say
+ * which languages it carries. `multiSweep` reports that pass, `null` when it was not needed, and a
+ * `budget: 0` caller disables it.
  */
 export const walkSecondLevel = async <C = unknown>(
   input: SecondLevelWalkInput<C>,
@@ -356,7 +386,119 @@ export const walkSecondLevel = async <C = unknown>(
     }
   }
 
-  return { rows: [...rows].sort(rank), pages, pageReads, walked, stoppedBy };
+  const multiSweepBudget = Number.isFinite(input.multiSweepBudget)
+    ? Math.max(0, Math.trunc(input.multiSweepBudget as number))
+    : MULTI_SWEEP_PAGE_LIMIT;
+  // A caller that asked for no reads at all (budget 0) asked for no fallback either.
+  const multiSweep = await sweepMultiRows({
+    rows,
+    examined,
+    walked,
+    pages,
+    rank,
+    readPage,
+    evidence,
+    budget: budget <= 0 ? 0 : multiSweepBudget,
+  });
+
+  rows = multiSweep.rows;
+  pageReads += multiSweep.reads;
+
+  return {
+    rows: [...rows].sort(rank),
+    pages,
+    pageReads,
+    walked,
+    stoppedBy,
+    multiSweep: multiSweep.report,
+  };
+};
+
+/**
+ * The fallback sweep: when the ranking ends without a single PT-BR row, the `multi`-titled torrents
+ * the walk's ceiling rule refused to buy are the last place a PT-BR track can be hiding — a
+ * `[Multi-Sub]` title only declares "two or more tracks", and its page is what names Portuguese.
+ * Pages are read in ranking order, and the sweep stops on the first promotion: the question it
+ * answers is "does this series have a PT-BR release at all", not "which of them is best".
+ *
+ * It inherits the walk's stop rules where they still make sense: a row already examined keeps its
+ * price (its page was read and said no PT-BR), a rejected row is never read, and a page that fails is
+ * no evidence and does not count as a promotion.
+ */
+const sweepMultiRows = async <C>(input: {
+  rows: readonly SecondLevelRow<C>[];
+  examined: Set<string>;
+  walked: string[];
+  pages: Map<string, ReleaseDescription>;
+  rank: (left: SecondLevelRow<C>, right: SecondLevelRow<C>) => number;
+  readPage: (row: SecondLevelRow<C>) => Promise<ReleaseDescription | null>;
+  evidence: SecondLevelEvidence;
+  budget: number;
+}): Promise<{
+  rows: SecondLevelRow<C>[];
+  reads: number;
+  report: MultiSweep | null;
+}> => {
+  const { examined, walked, pages, rank, readPage, evidence, budget } = input;
+  let rows = [...input.rows];
+
+  // A rejected PT-BR row is not a Portuguese release this series can grab: its gate (usually
+  // `title_mismatch`) is exactly why it was never a candidate, so it cannot be the answer the sweep
+  // is looking for.
+  const hasPtbr = (): boolean =>
+    rows.some((row) => row.parsed.subs === 'ptbr' && row.scored.verdict !== 'rejected');
+  const pendingMulti = (): SecondLevelRow<C> | undefined =>
+    [...rows]
+      .sort(rank)
+      .find(
+        (row) =>
+          row.parsed.subs === 'multi' &&
+          row.scored.verdict !== 'rejected' &&
+          !examined.has(row.key),
+      );
+
+  if (budget <= 0 || hasPtbr() || pendingMulti() === undefined) {
+    return { rows, reads: 0, report: null };
+  }
+
+  const keys: string[] = [];
+  let reads = 0;
+  let stoppedBy: MultiSweepStop = 'exhausted';
+
+  for (;;) {
+    const next = pendingMulti();
+    if (next === undefined) {
+      stoppedBy = 'exhausted';
+      break;
+    }
+    if (reads >= budget) {
+      stoppedBy = 'budget';
+      break;
+    }
+
+    examined.add(next.key);
+    walked.push(next.key);
+    keys.push(next.key);
+
+    let page: ReleaseDescription | null = null;
+    try {
+      page = await readPage(next);
+    } catch {
+      page = null;
+    }
+    reads += 1;
+    if (page === null) continue;
+
+    pages.set(next.raw.guid, page);
+    const updated = applyPageEvidence(next, page, evidence);
+    rows = rows.map((row) => (row.key === next.key ? updated : row));
+    if (updated.parsed.subs === 'ptbr') {
+      stoppedBy = 'found_ptbr';
+      break;
+    }
+  }
+
+  return { rows, reads, report: { keys, stoppedBy } };
 };
 
 /** How a walk's cost reads in one log line (`T17.2`, requirement 5). */
@@ -364,5 +506,11 @@ export const describeWalk = (walk: {
   pageReads: number;
   walked: readonly string[];
   stoppedBy: SecondLevelStop;
-}): string =>
-  `${walk.pageReads} page(s) read, ${walk.walked.length} walked, stopped by ${walk.stoppedBy}`;
+  multiSweep?: MultiSweep | null;
+}): string => {
+  const sweep =
+    walk.multiSweep === null || walk.multiSweep === undefined
+      ? 'no multi sweep'
+      : `multi sweep ${walk.multiSweep.keys.length} page(s) (${walk.multiSweep.stoppedBy})`;
+  return `${walk.pageReads} page(s) read, ${walk.walked.length} walked, stopped by ${walk.stoppedBy}, ${sweep}`;
+};

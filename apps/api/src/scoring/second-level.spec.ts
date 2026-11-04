@@ -382,3 +382,204 @@ describe('walkSecondLevel: any description criterion buys the page', () => {
     expect(walk.rows[0]?.scored.score).toBe(eng.scored.score + 9);
   });
 });
+
+describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () => {
+  /**
+   * The user's rule: when the walk ends and nothing in the ranking is PT-BR, the `multi`-titled
+   * torrents the ceiling rule skipped are still worth a page read — `[Multi-Sub]` says "two or more
+   * tracks", not which ones, and only the page names Portuguese.
+   */
+  const AUDIO_ONLY = 'Audio: Japanese, 1080p, no subtitle information';
+  const MULTI_S0 = '[Group] Show - 01 [1080p][Multi-Sub]';
+  // eng50 = 55, multi0 = 53: the English row leads and its page cannot change its class, so the
+  // walk stops at `unchanged` with the multi row below it never read.
+  const LEADER = '[Group] Show - 01 [1080p][English Sub]';
+
+  it('reads the multi page the ceiling skipped and promotes it to ptbr', async () => {
+    const eng = row(LEADER, 'a', 50);
+    const multi = row(MULTI_S0, 'b', 0);
+    expect([...[eng, multi]].sort(rank)[0]?.key).toBe('a');
+
+    const { readPage, asked } = scripted({
+      a: page('a', AUDIO_ONLY),
+      b: page('b', WITH_PTBR),
+    });
+    const walk = await walkSecondLevel({
+      candidates: [eng, multi],
+      rank,
+      readPage,
+      budget: 5,
+      evidence: EVIDENCE,
+    });
+
+    // The walk itself stopped on the leader's page; the sweep bought the one row it had left.
+    expect(walk.stoppedBy).toBe('unchanged');
+    expect(asked).toEqual(['a', 'b']);
+    expect(walk.pageReads).toBe(2);
+    expect(walk.multiSweep).toEqual({ keys: ['b'], stoppedBy: 'found_ptbr' });
+
+    const promoted = walk.rows.find((entry) => entry.key === 'b')!;
+    expect(promoted.parsed.subs).toBe('ptbr');
+    expect(promoted.scored.reasons).toContain('page_subs:ptbr');
+    expect(promoted.scored.score).toBe(
+      multi.scored.score +
+        (weightFor(PROFILE, 'subs', 'ptbr') - weightFor(PROFILE, 'subs', 'multi')),
+    );
+    // …and it takes the lead, which is the whole point of the promotion.
+    expect(walk.rows[0]?.key).toBe('b');
+  });
+
+  it('leaves the ranking alone when the multi pages name no Portuguese either', async () => {
+    const eng = row(LEADER, 'a', 50);
+    const multi = row(MULTI_S0, 'b', 0);
+
+    const { readPage, asked } = scripted({
+      a: page('a', AUDIO_ONLY),
+      b: page('b', NO_PTBR),
+    });
+    const walk = await walkSecondLevel({
+      candidates: [eng, multi],
+      rank,
+      readPage,
+      budget: 5,
+      evidence: EVIDENCE,
+    });
+
+    expect(asked).toEqual(['a', 'b']);
+    expect(walk.multiSweep).toEqual({ keys: ['b'], stoppedBy: 'exhausted' });
+    expect(walk.rows[0]?.key).toBe('a');
+    const halved = walk.rows.find((entry) => entry.key === 'b')!;
+    expect(halved.parsed.subs).toBe('multi');
+    expect(halved.scored.reasons).toContain('page_no_ptbr:multi_half');
+  });
+
+  it('does not sweep when a PT-BR row is already in the ranking', async () => {
+    const eng = row(LEADER, 'a', 50);
+    const ptbr = row(PTBR_S0, 'b', 0);
+    const multi = row(MULTI_S0, 'c', 0);
+
+    const { readPage, asked } = scripted({
+      a: page('a', AUDIO_ONLY),
+      b: page('b', WITH_PTBR),
+      c: page('c', WITH_PTBR),
+    });
+    const walk = await walkSecondLevel({
+      candidates: [eng, ptbr, multi],
+      rank,
+      readPage,
+      budget: 5,
+      evidence: EVIDENCE,
+    });
+
+    expect(asked).not.toContain('c');
+    expect(walk.multiSweep).toBeNull();
+  });
+
+  it('does not let a rejected PT-BR row stand in for the ones it is looking for', async () => {
+    // The gate that rejected this row (`title_mismatch`) is exactly why it was never a candidate, so
+    // the sweep must still run and still find the multi row's Portuguese page.
+    const eng = row(LEADER, 'a', 50);
+    const multi = row(MULTI_S0, 'b', 0);
+    const rejectedPtbr = row('[Group] Different Title - 01 [1080p][PT-BR]', 'r', 0);
+    expect(rejectedPtbr.scored.verdict).toBe('rejected');
+
+    const { readPage, asked } = scripted({
+      a: page('a', AUDIO_ONLY),
+      b: page('b', WITH_PTBR),
+      r: page('r', WITH_PTBR),
+    });
+    const walk = await walkSecondLevel({
+      candidates: [eng, multi, rejectedPtbr],
+      rank,
+      readPage,
+      budget: 5,
+      evidence: EVIDENCE,
+    });
+
+    expect(asked).toEqual(['a', 'b']);
+    expect(walk.multiSweep).toEqual({ keys: ['b'], stoppedBy: 'found_ptbr' });
+    expect(walk.rows[0]?.parsed.subs).toBe('ptbr');
+  });
+
+  it('does not sweep when the caller asked for no page reads at all', async () => {
+    const eng = row(LEADER, 'a', 50);
+    const multi = row(MULTI_S0, 'b', 0);
+
+    const { readPage, asked } = scripted({ a: page('a', AUDIO_ONLY), b: page('b', WITH_PTBR) });
+    const walk = await walkSecondLevel({
+      candidates: [eng, multi],
+      rank,
+      readPage,
+      budget: 0,
+      evidence: EVIDENCE,
+    });
+
+    expect(asked).toEqual([]);
+    expect(walk.multiSweep).toBeNull();
+  });
+
+  it('caps the sweep with its own budget and stops on the first promotion', async () => {
+    const eng = row(LEADER, 'a', 50);
+    const first = row(MULTI_S0, 'b', 0);
+    const second = row(MULTI_S0, 'c', 0);
+
+    const capped = scripted({
+      a: page('a', AUDIO_ONLY),
+      b: page('b', NO_PTBR),
+      c: page('c', WITH_PTBR),
+    });
+    const cappedWalk = await walkSecondLevel({
+      candidates: [eng, first, second],
+      rank,
+      readPage: capped.readPage,
+      budget: 5,
+      multiSweepBudget: 1,
+      evidence: EVIDENCE,
+    });
+    expect(capped.asked).toEqual(['a', 'b']);
+    expect(cappedWalk.multiSweep?.stoppedBy).toBe('budget');
+    expect(cappedWalk.multiSweep?.keys).toHaveLength(1);
+
+    const found = scripted({
+      a: page('a', AUDIO_ONLY),
+      b: page('b', WITH_PTBR),
+      c: page('c', WITH_PTBR),
+    });
+    const foundWalk = await walkSecondLevel({
+      candidates: [eng, first, second],
+      rank,
+      readPage: found.readPage,
+      budget: 5,
+      evidence: EVIDENCE,
+    });
+    // One Portuguese release is the answer; the remaining multi rows are not bought.
+    expect(found.asked).toEqual(['a', 'b']);
+    expect(foundWalk.multiSweep?.stoppedBy).toBe('found_ptbr');
+    expect(foundWalk.rows[0]?.parsed.subs).toBe('ptbr');
+  });
+
+  it('treats a failed sweep page as no evidence and goes on to the next multi row', async () => {
+    const eng = row(LEADER, 'a', 50);
+    const failing = row(MULTI_S0, 'b', 0);
+    const promoting = row(MULTI_S0, 'c', 0);
+
+    const { readPage, asked } = scripted({
+      a: page('a', AUDIO_ONLY),
+      b: new Error('HTTP 503'),
+      c: page('c', WITH_PTBR),
+    });
+    const walk = await walkSecondLevel({
+      candidates: [eng, failing, promoting],
+      rank,
+      readPage,
+      budget: 5,
+      evidence: EVIDENCE,
+    });
+
+    expect(asked).toEqual(['a', 'b', 'c']);
+    expect(walk.pages.has('b')).toBe(false);
+    expect(walk.rows.find((entry) => entry.key === 'b')?.evidenced).toBe(false);
+    expect(walk.multiSweep?.stoppedBy).toBe('found_ptbr');
+    expect(walk.rows[0]?.parsed.subs).toBe('ptbr');
+  });
+});
