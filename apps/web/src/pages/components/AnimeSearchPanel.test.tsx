@@ -1,18 +1,30 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { SearchInput } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
+import type { AddMode } from '../../api/series';
 import type { AnimeMetadataDTO } from '../../api/types';
 import { AnimeSearchPanel, SEARCH_DEBOUNCE_MS } from './AnimeSearchPanel';
 import type { AnimeSearchPanelHandle } from './AnimeSearchPanel';
 
 /**
- * T20.2 acceptance for the inline AniList search: the 400 ms debounce, the immediate submit, the
- * aborted previous request, the results kept on error, `409 already_tracked` inline and the two
- * empty states. Adding is delegated to the page, so `onAdd` is the recording boundary here.
+ * T20.2/T21.1 acceptance for the inline AniList search: the 400 ms debounce, the immediate submit,
+ * the aborted previous request, the results kept on error, `409 already_tracked` inline and the two
+ * empty states. Every result is the library's poster card and the add lives on the cover's `+`,
+ * which asks for the monitoring mode; `onAdd` is the recording boundary here.
  */
+
+type AddHandler = (selected: AnimeMetadataDTO, mode: AddMode) => Promise<void>;
+
+const addHandler = (): AddHandler => vi.fn().mockResolvedValue(undefined);
+
+/** Clicks the cover's `+` and returns the mode dialog it opens. */
+const openModeDialog = async (): Promise<HTMLElement> => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' }));
+  return screen.findByRole('dialog', { name: 'Adicionar Yagate Kimi ni Naru' });
+};
 
 const anime: AnimeMetadataDTO = {
   anilistId: 101_573,
@@ -54,17 +66,11 @@ const stubSearch = (
   return { calls, fetchMock };
 };
 
-const renderPanel = (
-  term: string,
-  onAdd: (selected: AnimeMetadataDTO) => Promise<void> = vi.fn().mockResolvedValue(undefined),
-): ReturnType<typeof render> => render(<AnimeSearchPanel term={term} onAdd={onAdd} />);
+const renderPanel = (term: string, onAdd: AddHandler = addHandler()): ReturnType<typeof render> =>
+  render(<AnimeSearchPanel term={term} onAdd={onAdd} />);
 
 /** Mirrors the library header: the page owns the term and asks the panel to submit on Enter. */
-function SearchHarness({
-  onAdd,
-}: {
-  onAdd: (selected: AnimeMetadataDTO) => Promise<void>;
-}): ReactElement {
+function SearchHarness({ onAdd }: { onAdd: AddHandler }): ReactElement {
   const [term, setTerm] = useState('');
   const panel = useRef<AnimeSearchPanelHandle>(null);
 
@@ -119,7 +125,7 @@ describe('AnimeSearchPanel — the AniList search (T20.2)', () => {
   it('submits immediately on Enter, without waiting for the debounce', async () => {
     vi.useFakeTimers();
     const { fetchMock } = stubSearch();
-    render(<SearchHarness onAdd={vi.fn().mockResolvedValue(undefined)} />);
+    render(<SearchHarness onAdd={addHandler()} />);
 
     fireEvent.change(screen.getByLabelText('Buscar anime no AniList'), {
       target: { value: 'Yagate' },
@@ -186,22 +192,65 @@ describe('AnimeSearchPanel — the AniList search (T20.2)', () => {
     renderPanel('yagate', onAdd);
 
     await screen.findByText('Yagate Kimi ni Naru');
-    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
+    const dialog = await openModeDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Baixar tudo' }));
 
     expect(await screen.findByText('Já está na biblioteca')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
     expect(screen.queryByText('Não foi possível adicionar')).toBeNull();
   });
 
-  it('calls onAdd with the selected anime', async () => {
+  it('renders the result as a poster card and keeps the add on the cover corner', async () => {
     stubSearch();
-    const onAdd = vi.fn().mockResolvedValue(undefined);
+    const { container } = renderPanel('yagate');
+
+    await screen.findByText('Yagate Kimi ni Naru');
+
+    expect(container.querySelector('.ui-item-grid--grid')).not.toBeNull();
+    expect(container.querySelector('.ui-item-grid--grid .ui-item--poster')).not.toBeNull();
+
+    const coverButton = screen.getByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' });
+    expect(coverButton.closest('.ui-item-cover-action')).not.toBeNull();
+    // An AniList entry has no series id yet, so the card never navigates.
+    expect(container.querySelector('.ui-item--poster a')).toBeNull();
+  });
+
+  it('opens the mode dialog from the cover button with the three labelled rows', async () => {
+    stubSearch();
+    renderPanel('yagate');
+
+    await screen.findByText('Yagate Kimi ni Naru');
+    const dialog = await openModeDialog();
+
+    expect(within(dialog).getByRole('button', { name: 'Baixar tudo' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Baixar futuros episódios' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Não monitorar' })).toBeTruthy();
+    expect(within(dialog).getByText('Baixa também os episódios que já saíram')).toBeTruthy();
+    expect(
+      within(dialog).getByText('Segue o que ainda vai ao ar, sem baixar o que já saiu'),
+    ).toBeTruthy();
+    expect(within(dialog).getByText('Entra na biblioteca sem baixar nada')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it.each([
+    ['Baixar tudo', 'all'],
+    ['Baixar futuros episódios', 'future'],
+    ['Não monitorar', 'none'],
+  ])('calls onAdd with the anime and the %s mode', async (label, mode) => {
+    stubSearch();
+    const onAdd = addHandler();
     renderPanel('yagate', onAdd);
 
     await screen.findByText('Yagate Kimi ni Naru');
-    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
+    const dialog = await openModeDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: label }));
 
-    await waitFor(() => expect(onAdd).toHaveBeenCalledWith(anime));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith(anime, mode));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('renders the search prompt when the term is empty', () => {

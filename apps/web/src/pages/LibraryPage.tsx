@@ -7,11 +7,10 @@ import {
   ItemGrid,
   PageHeader,
   SearchInput,
-  Select,
   useToast,
   ViewSwitcher,
 } from '@ravileal/ui';
-import type { ItemGridLayout, SelectOption } from '@ravileal/ui';
+import type { ItemGridLayout } from '@ravileal/ui';
 import { addAnime, fetchSeries, setSeriesMonitored } from '../api/series';
 import type { AddMode } from '../api/series';
 import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
@@ -19,32 +18,26 @@ import { toApiError } from '../api/client';
 import { useApi } from '../state/useApi';
 import { AnimeSearchPanel } from './components/AnimeSearchPanel';
 import type { AnimeSearchPanelHandle } from './components/AnimeSearchPanel';
-import { PlusIcon } from './components/icons';
 import { SeriesCard } from './components/SeriesCard';
 
 /**
- * `/` — the tracked-series library (task T7.2, search moved inline in T20.2).
+ * `/` — the tracked-series library (task T7.2, search moved inline in T20.2, add moved onto the
+ * cover in T21.1).
  *
  * `useApi` owns the load/error/retry cycle; a local copy owns the optimistic monitor toggle, since
  * `useApi` has no setter and a rollback has to restore the exact row the user changed. Every time a
  * reload resolves, the local copy is replaced by the api's answer.
  *
  * The toolbar is a `PageHeader`: the count is the screen's title and its subtitle names what the
- * screen is, while the AniList search, the add mode, the layout menu and "Adicionar anime" are its
- * actions. The search panel lives below the header and the add mode is per screen, not a stored
- * setting. The grid, the skeleton cells and the layout menu come from the kit in two modes — Grade
- * (the poster grid, cover first) and Lista (the horizontal rows) — and `ViewSwitcher` remembers the
- * choice between visits.
+ * screen is, while the AniList search and the layout menu are its only actions. The search panel
+ * lives below the header, and it is the only place a series is added: the cover's `+` asks for the
+ * monitoring mode at pick time, so the page remembers no mode. The grid, the skeleton cells and the
+ * layout menu come from the kit in two modes — Grade (the poster grid, cover first) and Lista (the
+ * horizontal rows) — and `ViewSwitcher` remembers the choice between visits.
  */
 
 /** Gap of the gallery grid, equal on both axes so rows and columns breathe the same. */
 const GRID_GAP = 20;
-
-const ADD_MODE_OPTIONS: SelectOption[] = [
-  { value: 'all', label: 'Baixar tudo' },
-  { value: 'future', label: 'Baixar futuros episódios' },
-  { value: 'none', label: 'Não monitorar' },
-];
 
 export function LibraryPage(): ReactElement {
   const toast = useToast();
@@ -52,9 +45,7 @@ export function LibraryPage(): ReactElement {
   const [series, setSeries] = useState<SeriesDTO[]>([]);
   const [layout, setLayout] = useState<ItemGridLayout>('grid');
   const [term, setTerm] = useState('');
-  const [mode, setMode] = useState<AddMode>('all');
   const [searching, setSearching] = useState(false);
-  const searchBoxRef = useRef<HTMLDivElement>(null);
   const searchPanelRef = useRef<AnimeSearchPanelHandle>(null);
 
   const handleLayoutChange = useCallback((next: ItemGridLayout): void => {
@@ -93,10 +84,6 @@ export function LibraryPage(): ReactElement {
     [toast],
   );
 
-  const focusSearch = useCallback((): void => {
-    searchBoxRef.current?.querySelector('input')?.focus();
-  }, []);
-
   const handleSearchingChange = useCallback((next: boolean): void => {
     setSearching(next);
   }, []);
@@ -107,13 +94,13 @@ export function LibraryPage(): ReactElement {
   };
 
   const handleAdd = useCallback(
-    async (anime: AnimeMetadataDTO): Promise<void> => {
+    async (anime: AnimeMetadataDTO, mode: AddMode): Promise<void> => {
       const created = await addAnime(anime.anilistId, mode);
       setTerm('');
       toast.showToast({ title: 'Adicionado', description: created.titleRomaji, tone: 'success' });
       reload();
     },
-    [mode, reload, toast],
+    [reload, toast],
   );
 
   const showInitialLoading = loading && series.length === 0 && error === null;
@@ -130,7 +117,7 @@ export function LibraryPage(): ReactElement {
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <form role="search" onSubmit={handleSearchSubmit}>
-              <div ref={searchBoxRef} style={{ width: 300 }}>
+              <div style={{ width: 300 }}>
                 <SearchInput
                   value={term}
                   onChange={setTerm}
@@ -140,13 +127,6 @@ export function LibraryPage(): ReactElement {
                 />
               </div>
             </form>
-            <Select
-              value={mode}
-              onChange={(value) => setMode(value as AddMode)}
-              options={ADD_MODE_OPTIONS}
-              ariaLabel="O que fazer ao adicionar"
-              size="md"
-            />
             <ViewSwitcher
               value={layout}
               onChange={handleLayoutChange}
@@ -156,9 +136,6 @@ export function LibraryPage(): ReactElement {
               size="md"
               ariaLabel="Formato da biblioteca"
             />
-            <Button leadingIcon={<PlusIcon />} onClick={focusSearch}>
-              Adicionar anime
-            </Button>
           </div>
         }
       />
@@ -209,11 +186,6 @@ export function LibraryPage(): ReactElement {
               <EmptyState
                 title="Nenhuma série na biblioteca"
                 description="Adicione um anime pela busca do AniList para começar a acompanhar episódios."
-                action={
-                  <Button leadingIcon={<PlusIcon />} onClick={focusSearch}>
-                    Adicionar anime
-                  </Button>
-                }
               />
             }
           />

@@ -1,13 +1,26 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Alert, Button, EmptyState, ListCard, ListRow, Section, Skeleton } from '@ravileal/ui';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  IconButton,
+  Item,
+  ItemGrid,
+  ListCard,
+  ListRow,
+  Modal,
+  Section,
+} from '@ravileal/ui';
 import type { ApiError } from '../../api/client';
 import { toApiError } from '../../api/client';
 import { searchAnime, titleInitials, titleMetaLabel } from '../../api/series';
+import type { AddMode } from '../../api/series';
 import type { AnimeMetadataDTO } from '../../api/types';
+import { PlusIcon } from './icons';
 
 /**
- * The AniList search block that lives inside the library (task T20.2).
+ * The AniList search block that lives inside the library (task T20.2, reworked by T21.1).
  *
  * Behaviour carried over from the old add dialog:
  * - typing searches after a 400 ms pause; the page's search form calls `submitNow()` on Enter, so
@@ -18,11 +31,87 @@ import type { AnimeMetadataDTO } from '../../api/types';
  * - `409 already_tracked` is *not* a toast: it is an inline message on the panel, because the series
  *   is already in the library and there is nothing to retry.
  *
- * The mode belongs to the page (`onAdd` decides what to send); the panel only reports the picked
- * AniList entry.
+ * T21.1 turns every result into the library's own poster card: the AniList entry has no series id
+ * yet, so nothing navigates, and the cover's top-right corner carries the `+` that opens the mode
+ * selector. The row the user picks *is* the mode, so the dialog has no confirm button and the panel
+ * only reports the pair `(anime, mode)` to the page.
  */
 
 export const SEARCH_DEBOUNCE_MS = 400;
+
+/** Gap of the result grid; the same 20 the library gallery uses. */
+const RESULT_GRID_GAP = 20;
+
+interface AddModeRow {
+  mode: AddMode;
+  label: string;
+  description: string;
+}
+
+const MODE_ROWS: AddModeRow[] = [
+  {
+    mode: 'all',
+    label: 'Baixar tudo',
+    description: 'Baixa também os episódios que já saíram',
+  },
+  {
+    mode: 'future',
+    label: 'Baixar futuros episódios',
+    description: 'Segue o que ainda vai ao ar, sem baixar o que já saiu',
+  },
+  {
+    mode: 'none',
+    label: 'Não monitorar',
+    description: 'Entra na biblioteca sem baixar nada',
+  },
+];
+
+/** The English title when AniList has one, else the native one; omitted when neither exists. */
+function resultSubtitle(anime: AnimeMetadataDTO): string | undefined {
+  if (anime.titleEnglish !== null && anime.titleEnglish !== '') return anime.titleEnglish;
+  if (anime.titleNative !== null && anime.titleNative !== '') return anime.titleNative;
+  return undefined;
+}
+
+/**
+ * The mode selector behind the cover's `+`. Private on purpose: the page never sees it, and the
+ * picked row calls straight back into the panel's add handler.
+ */
+function AddModeDialog({
+  anime,
+  onClose,
+  onPick,
+}: {
+  anime: AnimeMetadataDTO | null;
+  onClose: () => void;
+  onPick: (anime: AnimeMetadataDTO, mode: AddMode) => void;
+}): ReactElement {
+  return (
+    <Modal
+      open={anime !== null}
+      title={anime === null ? '' : `Adicionar ${anime.titleRomaji}`}
+      onClose={onClose}
+    >
+      <ListCard>
+        {MODE_ROWS.map((row, index) => (
+          <ListRow
+            key={row.mode}
+            borderBottom={index < MODE_ROWS.length - 1}
+            ariaLabel={row.label}
+            onClick={() => {
+              if (anime !== null) onPick(anime, row.mode);
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span style={{ fontWeight: 600 }}>{row.label}</span>
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>{row.description}</span>
+            </div>
+          </ListRow>
+        ))}
+      </ListCard>
+    </Modal>
+  );
+}
 
 export interface AnimeSearchPanelHandle {
   /** Runs the pending search now, skipping the debounce (the page's Enter handling). */
@@ -32,82 +121,10 @@ export interface AnimeSearchPanelHandle {
 export interface AnimeSearchPanelProps {
   /** The term owned by the page's header search input. */
   term: string;
-  onAdd: (anime: AnimeMetadataDTO) => Promise<void>;
+  /** The page decides what to send; the panel reports the entry and the picked mode. */
+  onAdd: (anime: AnimeMetadataDTO, mode: AddMode) => Promise<void>;
   /** Lets the page keep the panel mounted while a search is still in flight. */
   onSearchingChange?: (searching: boolean) => void;
-}
-
-const thumbStyle = {
-  width: 48,
-  height: 68,
-  flexShrink: 0,
-  borderRadius: 6,
-  objectFit: 'cover',
-  background: 'var(--ui-surface)',
-} as const;
-
-const thumbFallbackStyle = {
-  ...thumbStyle,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  color: 'var(--muted)',
-  fontSize: 15,
-  fontWeight: 700,
-} as const;
-
-const titleLineStyle = {
-  fontSize: 12,
-  color: 'var(--muted)',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-} as const;
-
-/** One AniList result row; kept private because only this panel renders it. */
-function SearchResultRow({
-  anime,
-  adding,
-  disabled,
-  onAdd,
-}: {
-  anime: AnimeMetadataDTO;
-  adding: boolean;
-  disabled: boolean;
-  onAdd: (anime: AnimeMetadataDTO) => void;
-}): ReactElement {
-  return (
-    <ListRow>
-      {anime.coverImage !== null ? (
-        <img src={anime.coverImage} alt="" loading="lazy" style={thumbStyle} />
-      ) : (
-        <div style={thumbFallbackStyle} aria-hidden="true">
-          {titleInitials(anime.titleRomaji)}
-        </div>
-      )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
-        <span style={{ fontWeight: 600 }}>{anime.titleRomaji}</span>
-        {anime.titleEnglish !== null && anime.titleEnglish !== '' ? (
-          <span style={titleLineStyle}>{anime.titleEnglish}</span>
-        ) : null}
-        {anime.titleNative !== null && anime.titleNative !== '' ? (
-          <span style={titleLineStyle}>{anime.titleNative}</span>
-        ) : null}
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{titleMetaLabel(anime)}</span>
-      </div>
-
-      <Button
-        size="sm"
-        variant="secondary"
-        loading={adding}
-        disabled={disabled}
-        onClick={() => onAdd(anime)}
-      >
-        Adicionar
-      </Button>
-    </ListRow>
-  );
 }
 
 export const AnimeSearchPanel = forwardRef<AnimeSearchPanelHandle, AnimeSearchPanelProps>(
@@ -119,6 +136,7 @@ export const AnimeSearchPanel = forwardRef<AnimeSearchPanelHandle, AnimeSearchPa
     const [inlineMessage, setInlineMessage] = useState<string | null>(null);
     const [searched, setSearched] = useState(false);
     const [addingId, setAddingId] = useState<number | null>(null);
+    const [pending, setPending] = useState<AnimeMetadataDTO | null>(null);
 
     const requestRef = useRef<AbortController | null>(null);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -189,12 +207,12 @@ export const AnimeSearchPanel = forwardRef<AnimeSearchPanelHandle, AnimeSearchPa
       };
     }, [runSearch, searchTerm]);
 
-    const handleAdd = async (anime: AnimeMetadataDTO): Promise<void> => {
+    const handleAdd = async (anime: AnimeMetadataDTO, mode: AddMode): Promise<void> => {
       setAddingId(anime.anilistId);
       setAddError(null);
       setInlineMessage(null);
       try {
-        await onAdd(anime);
+        await onAdd(anime, mode);
       } catch (reason) {
         const apiError = toApiError(reason);
         if (apiError.status === 409 && apiError.code === 'already_tracked') {
@@ -206,6 +224,38 @@ export const AnimeSearchPanel = forwardRef<AnimeSearchPanelHandle, AnimeSearchPa
         setAddingId(null);
       }
     };
+
+    const handlePickMode = (anime: AnimeMetadataDTO, mode: AddMode): void => {
+      // The picked row *is* the choice: close first, then add.
+      setPending(null);
+      void handleAdd(anime, mode);
+    };
+
+    const renderResult = (anime: AnimeMetadataDTO): ReactElement => (
+      <Item
+        variant="poster"
+        media={{
+          src: anime.coverImage,
+          initials: titleInitials(anime.titleRomaji),
+          alt: '',
+        }}
+        title={anime.titleRomaji}
+        subtitle={resultSubtitle(anime)}
+        meta={titleMetaLabel(anime)}
+        coverAction={
+          <IconButton
+            variant="glass"
+            size="sm"
+            aria-label={`Adicionar ${anime.titleRomaji}`}
+            disabled={addingId !== null}
+            loading={addingId === anime.anilistId}
+            onClick={() => setPending(anime)}
+          >
+            <PlusIcon />
+          </IconButton>
+        }
+      />
+    );
 
     return (
       <Section
@@ -240,32 +290,16 @@ export const AnimeSearchPanel = forwardRef<AnimeSearchPanelHandle, AnimeSearchPa
           ) : null}
 
           {loading ? (
-            <div
-              role="status"
-              aria-label="Buscando animes"
-              style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
-            >
-              {[0, 1, 2].map((row) => (
-                <div
-                  key={row}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: 10,
-                    border: '1px solid var(--ui-border)',
-                    borderRadius: 10,
-                    background: 'var(--ui-surface-2)',
-                  }}
-                >
-                  <Skeleton width={48} height={68} radius={6} />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
-                    <Skeleton width="60%" height={14} />
-                    <Skeleton width="40%" height={12} />
-                    <Skeleton width="30%" height={12} />
-                  </div>
-                </div>
-              ))}
+            <div role="status" aria-label="Buscando animes">
+              <ItemGrid
+                items={results}
+                layout="grid"
+                gap={RESULT_GRID_GAP}
+                getKey={(anime) => anime.anilistId}
+                renderItem={renderResult}
+                loading
+                skeletonCount={6}
+              />
             </div>
           ) : searchTerm === '' && error === null ? (
             <EmptyState
@@ -273,28 +307,21 @@ export const AnimeSearchPanel = forwardRef<AnimeSearchPanelHandle, AnimeSearchPa
               description="Os resultados trazem o título romaji e os episódios; escolha um para adicionar à biblioteca."
             />
           ) : results.length > 0 ? (
-            <div role="list" aria-label="Resultados da busca">
-              <ListCard>
-                {results.map((anime) => (
-                  <div key={anime.anilistId} role="listitem">
-                    <SearchResultRow
-                      anime={anime}
-                      adding={addingId === anime.anilistId}
-                      disabled={addingId !== null}
-                      onAdd={(selected) => {
-                        void handleAdd(selected);
-                      }}
-                    />
-                  </div>
-                ))}
-              </ListCard>
-            </div>
+            <ItemGrid
+              items={results}
+              layout="grid"
+              gap={RESULT_GRID_GAP}
+              getKey={(anime) => anime.anilistId}
+              renderItem={renderResult}
+            />
           ) : searched && error === null ? (
             <EmptyState
               title="Nenhum anime encontrado"
               description="Tente outro título, em romaji, inglês ou japonês."
             />
           ) : null}
+
+          <AddModeDialog anime={pending} onClose={() => setPending(null)} onPick={handlePickMode} />
         </div>
       </Section>
     );
