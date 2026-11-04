@@ -1,0 +1,176 @@
+import type { CSSProperties, ReactElement } from 'react';
+import { Alert, Button, ListRow, Modal, Skeleton, useToast } from '@ravileal/ui';
+import { fetchEpisodeOptions, formatBytes, scoreLabel, subsLabel } from '../../api/releases';
+import type { ReleaseDTO } from '../../api/types';
+import { useApi } from '../../state/useApi';
+import { useGrabRelease } from './useGrabRelease';
+
+/**
+ * `EpisodeOptionsModal` — pick one of the approved releases for an episode (T19.2).
+ *
+ * The list is a decision list: one score per row, the API order untouched, no verdict column and no
+ * "would change" block (docs/plans: a review screen shows the decision, not the diff). The fetch only
+ * exists while the modal is open, and reopening after a closed state starts from a clean read.
+ */
+
+export interface EpisodeOptionsModalProps {
+  open: boolean;
+  seriesId: number;
+  /** Omitted for a film (the request then carries no context). */
+  season?: number;
+  episode?: number;
+  /** `E05`, or `Filme` for a film row. */
+  label: string;
+  onClose: () => void;
+  /** A grab succeeded: the page refetches its episode rows. */
+  onGrabbed: () => void;
+}
+
+const rowStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 12,
+};
+
+const textStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  minWidth: 0,
+  flex: 1,
+};
+
+const titleStyle: CSSProperties = { fontWeight: 500, overflowWrap: 'anywhere' };
+
+const metaStyle: CSSProperties = { color: 'var(--ui-text-3)', fontSize: 12 };
+
+/**
+ * A guid is only a page URL when it is absolute http(s); the feed also sends `urn:` and relative
+ * values that would become dead links (the same rule as `QueueSourceDTO.pageUrl`).
+ */
+const releaseUrl = (release: ReleaseDTO): string | null =>
+  /^https?:\/\//i.test(release.guid) ? release.guid : null;
+
+const metaLine = (release: ReleaseDTO): string =>
+  [
+    release.indexer,
+    formatBytes(release.size),
+    `${release.seeders} seeders`,
+    subsLabel(release.parsed.subs),
+    `${scoreLabel(release)} points`,
+  ].join(' · ');
+
+export function EpisodeOptionsModal({
+  open,
+  seriesId,
+  season,
+  episode,
+  label,
+  onClose,
+  onGrabbed,
+}: EpisodeOptionsModalProps): ReactElement {
+  const toast = useToast();
+  const { grabbingId, grab } = useGrabRelease();
+  const { data, error, loading, reload } = useApi(
+    (signal) =>
+      open ? fetchEpisodeOptions(seriesId, { season, episode }, { signal }) : Promise.resolve(null),
+    [open, seriesId, season, episode],
+  );
+
+  const handleGrab = (release: ReleaseDTO): void => {
+    void grab(release).then((result) => {
+      if (result.ok) {
+        onGrabbed();
+        onClose();
+        return;
+      }
+      if (result.blocked !== null) {
+        toast.showToast({
+          title: 'Download bloqueado',
+          description: result.blocked.message,
+          tone: 'warning',
+        });
+      }
+    });
+  };
+
+  return (
+    <Modal
+      open={open}
+      title={`${label} · Opções de download`}
+      maxWidth={720}
+      closeLabel="Fechar"
+      onClose={onClose}
+    >
+      {loading && data === null ? (
+        <div role="status" aria-label="Buscando lançamentos" style={{ display: 'grid', gap: 8 }}>
+          <Skeleton width="100%" height={28} />
+          <Skeleton width="100%" height={28} />
+          <Skeleton width="100%" height={28} />
+        </div>
+      ) : error !== null ? (
+        <Alert
+          tone="danger"
+          title="Não foi possível buscar lançamentos"
+          action={
+            <Button size="sm" variant="secondary" onClick={reload}>
+              Tentar novamente
+            </Button>
+          }
+        >
+          {error.message}
+        </Alert>
+      ) : data !== null && data.releases.length === 0 ? (
+        <Alert
+          tone="neutral"
+          action={
+            <Button size="sm" variant="secondary" onClick={reload}>
+              Buscar novamente
+            </Button>
+          }
+        >
+          {`Nenhum lançamento aprovado para ${label}.`}
+        </Alert>
+      ) : data !== null ? (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {data.releases.map((release) => {
+            const url = releaseUrl(release);
+            return (
+              <ListRow key={release.id} borderBottom>
+                <div style={rowStyle}>
+                  <div style={textStyle}>
+                    {url !== null ? (
+                      <a
+                        className="app-link"
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={titleStyle}
+                      >
+                        {release.title}
+                      </a>
+                    ) : (
+                      <span style={titleStyle}>{release.title}</span>
+                    )}
+                    <span style={metaStyle}>{metaLine(release)}</span>
+                  </div>
+                  <Button
+                    size="sm"
+                    loading={grabbingId === release.id}
+                    loadingLabel="Enviando"
+                    disabled={grabbingId !== null && grabbingId !== release.id}
+                    aria-label={`Baixar ${release.title}`}
+                    onClick={() => handleGrab(release)}
+                  >
+                    Baixar
+                  </Button>
+                </div>
+              </ListRow>
+            );
+          })}
+        </div>
+      ) : null}
+    </Modal>
+  );
+}

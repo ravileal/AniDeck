@@ -1,0 +1,220 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ToastProvider } from '@ravileal/ui';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ParsedReleaseDTO, ReleaseDTO } from '../../api/types';
+import { EpisodeOptionsModal } from './EpisodeOptionsModal';
+
+/**
+ * T19.2 acceptance for the options modal: the approved rows render in the API order, a row's
+ * `Baixar` posts that release and closes on success, an empty answer offers a new search, and a
+ * blocked grab keeps the modal open with a warning toast.
+ */
+
+const parsed: ParsedReleaseDTO = {
+  resolution: '1080p',
+  source: 'WEB',
+  codec: 'h264',
+  audio: ['jpn'],
+  group: 'SubsPlease',
+  season: 1,
+  episodes: [5],
+  isSeasonPack: false,
+  isBatch: false,
+  version: 1,
+  subs: 'ptbr',
+  confidence: 0.94,
+};
+
+const release = (overrides: Partial<ReleaseDTO> = {}): ReleaseDTO => ({
+  id: 42,
+  seriesId: 7,
+  indexer: 'nyaa',
+  title: 'Yagate Kimi ni Naru - 05 [1080p][PT-BR]',
+  guid: 'https://nyaa.si/view/1998395',
+  infoHash: 'abc123',
+  size: 1_500_000_000,
+  seeders: 18,
+  category: '1_2',
+  parsed,
+  score: 87,
+  verdict: 'accepted',
+  rejectedReason: null,
+  reasons: ['ptbr_signal'],
+  publishedAt: '2025-07-26T20:18:52.000Z',
+  fetchedAt: '2026-10-30T03:00:00.000Z',
+  ...overrides,
+});
+
+const queueItem = {
+  id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+  seriesId: 7,
+  releaseId: 42,
+  season: 1,
+  episodes: [5],
+  state: 'queued',
+  attempts: 0,
+  lastError: null,
+  createdAt: '2026-10-30T03:00:00.000Z',
+  updatedAt: '2026-10-30T03:00:00.000Z',
+};
+
+interface FakeResponseInit {
+  status?: number;
+  body?: unknown;
+}
+
+const jsonResponse = ({ status = 200, body }: FakeResponseInit = {}): Response => {
+  const text = body === undefined ? '' : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    text: async () => text,
+  } as unknown as Response;
+};
+
+type ApiHandler = (url: string, init?: RequestInit) => Response | Promise<Response>;
+
+const stubApi = (handler: ApiHandler): ReturnType<typeof vi.fn> => {
+  const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : String(input);
+    return Promise.resolve(handler(url, init));
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+};
+
+const methodOf = (init?: RequestInit): string => (init?.method ?? 'GET').toUpperCase();
+
+/** `GET …/releases` answers `rows`; `POST /queue` is left to the caller. */
+const releasesHandler =
+  (rows: ReleaseDTO[]) =>
+  (url: string, init?: RequestInit): Response => {
+    if (url.startsWith('/api/v1/series/7/releases')) return jsonResponse({ body: rows });
+    if (url === '/api/v1/queue' && methodOf(init) === 'POST') {
+      return jsonResponse({ status: 202, body: queueItem });
+    }
+    throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+  };
+
+const renderModal = (
+  options: { onGrabbed?: () => void; onClose?: () => void; season?: number } = {},
+): ReturnType<typeof render> =>
+  render(
+    <ToastProvider>
+      <EpisodeOptionsModal
+        open
+        seriesId={7}
+        season={options.season ?? 1}
+        episode={5}
+        label="E05"
+        onClose={options.onClose ?? ((): void => undefined)}
+        onGrabbed={options.onGrabbed ?? ((): void => undefined)}
+      />
+    </ToastProvider>,
+  );
+
+const grabs = (fetchMock: ReturnType<typeof vi.fn>): { releaseId: number }[] =>
+  fetchMock.mock.calls
+    .filter(([input, init]) => String(input) === '/api/v1/queue' && methodOf(init) === 'POST')
+    .map(([, init]) => JSON.parse(String(init?.body)) as { releaseId: number });
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('EpisodeOptionsModal', () => {
+  it('renders the approved rows in the API order and never a rejected one', async () => {
+    stubApi(
+      releasesHandler([
+        release({ id: 1, title: 'Melhor lançamento', score: 90 }),
+        release({
+          id: 2,
+          title: 'Lançamento rejeitado',
+          score: -10,
+          verdict: 'rejected',
+          rejectedReason: 'episode_pack',
+        }),
+        release({ id: 3, title: 'Segundo lançamento', score: 61 }),
+      ]),
+    );
+
+    renderModal();
+
+    expect(await screen.findByText('E05 · Opções de download')).toBeTruthy();
+    expect(screen.queryByText('Lançamento rejeitado')).toBeNull();
+    await waitFor(() =>
+      expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+        'Melhor lançamento',
+        'Segundo lançamento',
+      ]),
+    );
+  });
+
+  it('posts the release of the clicked row and calls onGrabbed then onClose', async () => {
+    const onGrabbed = vi.fn();
+    const onClose = vi.fn();
+    const fetchMock = stubApi(
+      releasesHandler([
+        release({ id: 1, title: 'Melhor lançamento', score: 90 }),
+        release({ id: 3, title: 'Segundo lançamento', score: 61 }),
+      ]),
+    );
+
+    renderModal({ onGrabbed, onClose });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Baixar Segundo lançamento' }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onGrabbed).toHaveBeenCalledTimes(1);
+    expect(grabs(fetchMock)).toEqual([{ releaseId: 3 }]);
+  });
+
+  it('offers a new search when no approved release exists', async () => {
+    const fetchMock = stubApi(releasesHandler([]));
+
+    renderModal();
+
+    expect(await screen.findByText('Nenhum lançamento aprovado para E05.')).toBeTruthy();
+
+    const storedUrl = '/api/v1/series/7/releases?season=1&episode=5';
+    const before = fetchMock.mock.calls.filter(([input]) => String(input) === storedUrl).length;
+    expect(before).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar novamente' }));
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.filter(([input]) => String(input) === storedUrl).length).toBe(
+        before + 1,
+      ),
+    );
+  });
+
+  it('keeps the modal open and toasts Download bloqueado on a 409 release_blocked', async () => {
+    const onClose = vi.fn();
+    stubApi((url, init) => {
+      if (url === '/api/v1/queue' && methodOf(init) === 'POST') {
+        return jsonResponse({
+          status: 409,
+          body: {
+            statusCode: 409,
+            error: 'release_blocked',
+            message: 'info_hash bloqueado: target_exists',
+          },
+        });
+      }
+      return releasesHandler([release({ id: 1, title: 'Melhor lançamento' })])(url, init);
+    });
+
+    renderModal({ onClose });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Baixar Melhor lançamento' }));
+
+    expect(await screen.findByText('Download bloqueado')).toBeTruthy();
+    expect(screen.getByText('info_hash bloqueado: target_exists')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

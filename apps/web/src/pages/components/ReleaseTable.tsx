@@ -1,10 +1,8 @@
 import { useCallback, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
-import { Alert, Badge, Button, ConfirmModal, DataTable, useToast } from '@ravileal/ui';
+import { Alert, Badge, Button, ConfirmModal, DataTable } from '@ravileal/ui';
 import type { DataTableColumn } from '@ravileal/ui';
-import { toApiError } from '../../api/client';
 import type { ApiError } from '../../api/client';
-import { grabRelease } from '../../api/queue';
 import {
   formatBytes,
   groupLabel,
@@ -17,6 +15,7 @@ import {
   verdictTone,
 } from '../../api/releases';
 import type { ReleaseDTO } from '../../api/types';
+import { useGrabRelease } from './useGrabRelease';
 
 /**
  * Release table for one series/season/episode (task T7.3).
@@ -25,8 +24,8 @@ import type { ReleaseDTO } from '../../api/types';
  * purpose: the user explicitly wants to see *why* a release lost, so the `rejectedReason` is
  * rendered under the title and the whole row is muted instead of hidden.
  *
- * The grab is owned by this component because the action and its feedback (toast, 409 reason) are
- * row-local; the page only supplies the releases.
+ * The grab pipeline lives in `useGrabRelease` (T19.2) so the episode row and the options modal get
+ * the same toast and 409 handling; this component keeps the table-local `Alert` and confirmation.
  *
  * T9.19: an episode that already has an imported file is never replaced silently — `Baixar` asks for
  * confirmation first, and `Baixar melhor lançamento` picks the first accepted row of the API order.
@@ -57,8 +56,7 @@ export function ReleaseTable({
   releases,
   episodeHasFile = false,
 }: ReleaseTableProps): ReactElement {
-  const toast = useToast();
-  const [grabbingId, setGrabbingId] = useState<number | null>(null);
+  const { grabbingId, grab } = useGrabRelease();
   const [blocked, setBlocked] = useState<ApiError | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<ReleaseDTO | null>(null);
 
@@ -66,40 +64,11 @@ export function ReleaseTable({
   const runGrab = useCallback(
     (release: ReleaseDTO): void => {
       setBlocked(null);
-      setGrabbingId(release.id);
-
-      void grabRelease(release.id).then(
-        (item) => {
-          setGrabbingId(null);
-          toast.showToast({
-            title: 'Download na fila',
-            description: (
-              <span>
-                Item {item.id.slice(0, 8)} criado.{' '}
-                <a className="app-link" href="/queue">
-                  Ver fila
-                </a>
-              </span>
-            ),
-            tone: 'success',
-          });
-        },
-        (reason: unknown) => {
-          setGrabbingId(null);
-          const error = toApiError(reason);
-          if (error.status === 409 && error.code === 'release_blocked') {
-            setBlocked(error);
-            return;
-          }
-          toast.showToast({
-            title: 'Não foi possível baixar',
-            description: error.message,
-            tone: 'danger',
-          });
-        },
-      );
+      void grab(release).then((result) => {
+        if (!result.ok && result.blocked !== null) setBlocked(result.blocked);
+      });
     },
-    [toast],
+    [grab],
   );
 
   /** A grab on an episode that already has a file goes through the confirmation first (T9.19). */

@@ -17,7 +17,8 @@ import {
 import type { DataTableColumn } from '@ravileal/ui';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
-import { fetchReleases } from '../api/releases';
+import { fetchEpisodeOptions, fetchReleases } from '../api/releases';
+import type { EpisodeOptionsResult } from '../api/releases';
 import { downloadAllEpisodes, titleInitials, titleMetaLabel } from '../api/series';
 import type {
   DownloadAllResultDTO,
@@ -28,7 +29,9 @@ import type {
 } from '../api/types';
 import { useApi } from '../state/useApi';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
+import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
 import { ReleaseTable } from './components/ReleaseTable';
+import { useGrabRelease } from './components/useGrabRelease';
 
 /**
  * `/series/:id` — series detail, episode list and live release search (task T7.3).
@@ -165,9 +168,22 @@ const episodeButtonStyle = {
 const episodeCode = (episode: EpisodeDTO, movie: boolean): string =>
   movie ? 'Filme' : `E${String(episode.number).padStart(2, '0')}`;
 
+/** Stable identity of an episode row across synthetic and persisted rows (T19.2). */
+const rowKey = (episode: EpisodeDTO): string => `${episode.season}:${episode.number}`;
+
+const actionGroupStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 6,
+} as const;
+
 const buildEpisodeColumns = (
   onSelect: (episode: EpisodeDTO) => void,
   onDetails: (episode: EpisodeDTO) => void,
+  onGrab: (episode: EpisodeDTO) => void,
+  onOptions: (episode: EpisodeDTO) => void,
+  busyKey: string | null,
   movie: boolean,
 ): DataTableColumn<EpisodeDTO>[] => [
   {
@@ -208,16 +224,51 @@ const buildEpisodeColumns = (
   {
     key: 'action',
     header: 'Ação',
-    width: 90,
+    width: 170,
     align: 'center',
     render: (episode) => {
-      const nothingToShow = episode.status === 'untracked' || episode.status === 'waiting';
+      const code = episodeCode(episode, movie);
+      // T19.2: a waiting episode used to render only a disabled detail button, so the user had no
+      // way to start a download from the row. It now offers the grab and the options modal.
+      if (episode.status === 'untracked') return null;
+      if (episode.status === 'waiting') {
+        const busy = busyKey === rowKey(episode);
+        return (
+          <div style={actionGroupStyle}>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={busy}
+              loadingLabel="Buscando"
+              disabled={busyKey !== null && !busy}
+              aria-label={`Baixar ${code}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onGrab(episode);
+              }}
+            >
+              Baixar
+            </Button>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              aria-label={`Mais opções de download de ${code}`}
+              disabled={busyKey !== null}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOptions(episode);
+              }}
+            >
+              ⋯
+            </IconButton>
+          </div>
+        );
+      }
       return (
         <IconButton
           size="sm"
           variant="ghost"
-          aria-label={`Detalhes do download de ${episodeCode(episode, movie)}`}
-          disabled={nothingToShow}
+          aria-label={`Detalhes do download de ${code}`}
           onClick={(event) => {
             event.stopPropagation();
             onDetails(episode);
@@ -330,6 +381,11 @@ export function SeriesPage(): ReactElement {
   const [downloadingAll, setDownloadingAll] = useState(false);
   /** The row whose download detail is open; `null` keeps the modal closed (T9.17). */
   const [downloadEpisode, setDownloadEpisode] = useState<EpisodeDTO | null>(null);
+  /** The row whose approved-release options are open; `null` keeps the modal closed (T19.2). */
+  const [optionsEpisode, setOptionsEpisode] = useState<EpisodeDTO | null>(null);
+  /** `season:number` of the row currently searching its options; `null` when idle (T19.2). */
+  const [grabbingKey, setGrabbingKey] = useState<string | null>(null);
+  const { grab } = useGrabRelease();
   const isMovie = series?.format === 'MOVIE';
 
   useEffect(() => {
@@ -363,9 +419,85 @@ export function SeriesPage(): ReactElement {
     setDownloadEpisode(null);
   }, []);
 
+  const handleOpenOptions = useCallback((row: EpisodeDTO): void => {
+    setOptionsEpisode(row);
+  }, []);
+
+  /**
+   * The row's `Baixar` (T19.2): read the approved options (searching the indexers once when the
+   * stored read has none), grab the first row of the API order, and let the hook's toast be the only
+   * success message. `grabbingKey` stays set until the whole chain — read and grab — settles.
+   */
+  const handleGrabEpisode = useCallback(
+    (row: EpisodeDTO): void => {
+      if (series === null) return;
+      const movie = series.format === 'MOVIE';
+      const code = episodeCode(row, movie);
+      const query = movie ? {} : { season: series.season, episode: row.number };
+      setGrabbingKey(rowKey(row));
+
+      void (async () => {
+        try {
+          let result: EpisodeOptionsResult;
+          try {
+            result = await fetchEpisodeOptions(series.id, query);
+          } catch (reason: unknown) {
+            toast.showToast({
+              title: 'Não foi possível buscar lançamentos',
+              description: toApiError(reason).message,
+              tone: 'danger',
+            });
+            return;
+          }
+
+          const best = result.releases[0];
+          if (best === undefined) {
+            toast.showToast({
+              title: 'Nenhum lançamento aprovado',
+              description: `Os indexadores não retornaram nenhum lançamento aprovado para ${code}.`,
+              tone: 'warning',
+            });
+            return;
+          }
+
+          const grabbed = await grab(best);
+          if (grabbed.ok) {
+            reload();
+            return;
+          }
+          if (grabbed.blocked !== null) {
+            toast.showToast({
+              title: 'Download bloqueado',
+              description: grabbed.blocked.message,
+              tone: 'warning',
+            });
+          }
+        } finally {
+          setGrabbingKey(null);
+        }
+      })();
+    },
+    [grab, reload, series, toast],
+  );
+
   const episodeColumns = useMemo(
-    () => buildEpisodeColumns(handleSelectEpisode, handleOpenDownload, isMovie ?? false),
-    [handleSelectEpisode, handleOpenDownload, isMovie],
+    () =>
+      buildEpisodeColumns(
+        handleSelectEpisode,
+        handleOpenDownload,
+        handleGrabEpisode,
+        handleOpenOptions,
+        grabbingKey,
+        isMovie ?? false,
+      ),
+    [
+      handleSelectEpisode,
+      handleOpenDownload,
+      handleGrabEpisode,
+      handleOpenOptions,
+      grabbingKey,
+      isMovie,
+    ],
   );
 
   // First render with a loaded series: select its first episode. Later, if the current episode is
@@ -690,6 +822,22 @@ export function SeriesPage(): ReactElement {
         episode={downloadEpisode}
         label={isMovie === true ? 'Filme' : undefined}
         onClose={handleCloseDownload}
+      />
+
+      <EpisodeOptionsModal
+        open={optionsEpisode !== null}
+        seriesId={series.id}
+        season={isMovie === true ? undefined : series.season}
+        episode={optionsEpisode?.number}
+        label={
+          isMovie === true
+            ? 'Filme'
+            : optionsEpisode === null
+              ? ''
+              : episodeCode(optionsEpisode, false)
+        }
+        onClose={() => setOptionsEpisode(null)}
+        onGrabbed={reload}
       />
 
       <ConfirmModal

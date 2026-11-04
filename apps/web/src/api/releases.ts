@@ -127,6 +127,46 @@ export const verdictTone = (verdict: ReleaseVerdict): 'success' | 'danger' | 'wa
 /** Only accepted rows are grabbable; unsure is a deliberate "needs a human" verdict. */
 export const isGrabbable = (release: ReleaseDTO): boolean => release.verdict === 'accepted';
 
+/** Approved rows in the API's order — the options the screen may offer (T19.2). */
+export const approvedOptions = (releases: readonly ReleaseDTO[]): ReleaseDTO[] =>
+  releases.filter(isGrabbable);
+
+/** A `refresh=true` read walks the indexers, so it is not held to `REQUEST_TIMEOUT_MS`. */
+export const EPISODE_OPTIONS_TIMEOUT_MS = 120_000;
+
+export interface EpisodeOptionsQuery {
+  /** Omitted for a film: the request then carries neither `season` nor `episode` (T9.15). */
+  season?: number;
+  episode?: number;
+}
+
+export interface EpisodeOptionsResult {
+  /** Approved rows only, in the order the api answered (score desc) — never re-sorted. */
+  releases: ReleaseDTO[];
+  /** `true` when the indexers were searched because the stored read had no approved row. */
+  searched: boolean;
+}
+
+/**
+ * The options one episode may download from (T19.2): the stored approved rows, or — when there is
+ * none — one `refresh=true` search. The stored read keeps the default budget; only the search that
+ * walks the indexers gets `EPISODE_OPTIONS_TIMEOUT_MS`, and the fallback runs exactly once.
+ */
+export const fetchEpisodeOptions = async (
+  seriesId: number,
+  query: EpisodeOptionsQuery = {},
+  options: RequestOptions = {},
+): Promise<EpisodeOptionsResult> => {
+  const stored = approvedOptions(await fetchReleases(seriesId, query, options));
+  if (stored.length > 0) return { releases: stored, searched: false };
+  const fresh = await fetchReleases(
+    seriesId,
+    { ...query, refresh: true },
+    { ...options, timeoutMs: EPISODE_OPTIONS_TIMEOUT_MS },
+  );
+  return { releases: approvedOptions(fresh), searched: true };
+};
+
 /** Display helpers for values the parser may not have found. */
 export const resolutionLabel = (release: ReleaseDTO): string => release.parsed.resolution ?? '—';
 

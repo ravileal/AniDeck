@@ -236,6 +236,36 @@ const relation = (overrides: Partial<SeriesRelationDTO> = {}): SeriesRelationDTO
 const callsTo = (fetchMock: ReturnType<typeof vi.fn>, url: string): number =>
   fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
 
+/** One queued item as `POST /api/v1/queue` answers it. */
+const queueItem = {
+  id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+  seriesId: 7,
+  releaseId: 420,
+  season: 1,
+  episodes: [2],
+  state: 'queued',
+  attempts: 0,
+  lastError: null,
+  createdAt: '2026-10-30T03:00:00.000Z',
+  updatedAt: '2026-10-30T03:00:00.000Z',
+};
+
+/** Every `POST /api/v1/queue` the page made, with its parsed body. */
+const grabs = (fetchMock: ReturnType<typeof vi.fn>): { releaseId: number }[] =>
+  fetchMock.mock.calls
+    .filter(([input, init]) => String(input) === '/api/v1/queue' && methodOf(init) === 'POST')
+    .map(([, init]) => JSON.parse(String(init?.body)) as { releaseId: number });
+
+/** The page handler plus an accepting `POST /api/v1/queue` (T19.2). */
+const acceptingQueue =
+  (detail: SeriesDetailDTO, releaseForEpisode: (episode: string) => ReleaseDTO[] = () => []) =>
+  (url: string, init?: RequestInit): Response => {
+    if (url === '/api/v1/queue' && methodOf(init) === 'POST') {
+      return jsonResponse({ status: 202, body: queueItem });
+    }
+    return pageHandler(detail, releaseForEpisode)(url, init);
+  };
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -296,7 +326,7 @@ describe('SeriesPage — episodes', () => {
     expect(within(secondRow as HTMLElement).queryByText('Baixando')).toBeNull();
   });
 
-  it('disables the action when there is no download and opens the modal when there is one', async () => {
+  it('opens the detail modal for a downloaded row and offers download actions on a waiting one', async () => {
     const fetchMock = stubApi(pageHandler(series, () => [release()]));
 
     renderPage();
@@ -305,11 +335,15 @@ describe('SeriesPage — episodes', () => {
     const firstAction = await within(table).findByRole('button', {
       name: 'Detalhes do download de E01',
     });
-    const secondAction = within(table).getByRole('button', {
-      name: 'Detalhes do download de E02',
-    });
     expect((firstAction as HTMLButtonElement).disabled).toBe(false);
-    expect((secondAction as HTMLButtonElement).disabled).toBe(true);
+
+    // T19.2 removed the old disabled waiting-row control: the row now offers the grab and the
+    // options modal, and no longer claims a download detail it does not have.
+    expect(within(table).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
+    expect(
+      within(table).getByRole('button', { name: 'Mais opções de download de E02' }),
+    ).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Detalhes do download de E02' })).toBeNull();
 
     fireEvent.click(firstAction);
 
@@ -323,6 +357,124 @@ describe('SeriesPage — episodes', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(callsTo(fetchMock, '/api/v1/series/7')).toBe(detailCalls);
+  });
+
+  it('offers Baixar and the options menu on a waiting row, without a detail button', async () => {
+    stubApi(pageHandler(series, () => [release()]));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    expect(within(table).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
+    expect(
+      within(table).getByRole('button', { name: 'Mais opções de download de E02' }),
+    ).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Detalhes do download de E02' })).toBeNull();
+  });
+
+  it('grabs the first approved release of the stored read and reloads the series', async () => {
+    const first = release({
+      id: 420,
+      title: 'Yagate Kimi ni Naru - 02 [1080p][PT-BR]',
+      parsed: { ...parsed, episodes: [2] },
+      score: 88,
+    });
+    const fetchMock = stubApi(acceptingQueue(series, () => [first]));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const before = callsTo(fetchMock, '/api/v1/series/7');
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Baixar E02' }));
+
+    await waitFor(() => expect(grabs(fetchMock)).toEqual([{ releaseId: 420 }]));
+    await waitFor(() => expect(callsTo(fetchMock, '/api/v1/series/7')).toBe(before + 1));
+    // The stored read had an approved row, so the indexers are never searched.
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('refresh=true'))).toBe(
+      false,
+    );
+  });
+
+  it('searches the indexers when the stored read has no approved row, then grabs the first hit', async () => {
+    const fresh = release({
+      id: 555,
+      title: 'Yagate Kimi ni Naru - 02 [1080p][PT-BR]',
+      parsed: { ...parsed, episodes: [2] },
+    });
+    const fetchMock = stubApi((url, init) => {
+      if (url === '/api/v1/queue' && methodOf(init) === 'POST') {
+        return jsonResponse({ status: 202, body: queueItem });
+      }
+      if (url.startsWith('/api/v1/series/7/releases')) {
+        const params = new URL(url, 'http://localhost').searchParams;
+        if (params.get('episode') === '2') {
+          return jsonResponse({
+            body: params.get('refresh') === 'true' ? [fresh] : [],
+          });
+        }
+        return jsonResponse({ body: [] });
+      }
+      return pageHandler(series)(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Baixar E02' }));
+
+    await waitFor(() => expect(grabs(fetchMock)).toEqual([{ releaseId: 555 }]));
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => String(input) === '/api/v1/series/7/releases?season=1&episode=2&refresh=true',
+      ),
+    ).toBe(true);
+  });
+
+  it('warns and posts nothing when neither read has an approved release', async () => {
+    const fetchMock = stubApi((url, init) => {
+      if (url.startsWith('/api/v1/series/7/releases')) {
+        return jsonResponse({
+          body: [release({ id: 1, verdict: 'rejected', rejectedReason: 'episode_pack' })],
+        });
+      }
+      return pageHandler(series)(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Baixar E02' }));
+
+    expect(await screen.findByText('Nenhum lançamento aprovado')).toBeTruthy();
+    expect(grabs(fetchMock)).toHaveLength(0);
+  });
+
+  it('asks the options query without season or episode for a film', async () => {
+    const movie: SeriesDetailDTO = {
+      ...series,
+      format: 'MOVIE',
+      episodesTotal: 1,
+      episodes: [realEpisode(1)],
+    };
+    const fetchMock = stubApi(acceptingQueue(movie, () => [release({ id: 777 })]));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Baixar Filme' }));
+
+    await waitFor(() => expect(grabs(fetchMock)).toEqual([{ releaseId: 777 }]));
+
+    const releaseCalls = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input), 'http://localhost'))
+      .filter((url) => url.pathname === '/api/v1/series/7/releases');
+    // One from the release section, one from the row's options read.
+    expect(releaseCalls.length).toBeGreaterThanOrEqual(2);
+    for (const url of releaseCalls) {
+      expect(url.searchParams.has('season')).toBe(false);
+      expect(url.searchParams.has('episode')).toBe(false);
+    }
   });
 
   it('selects an episode when its row button is clicked and refetches releases for it', async () => {
