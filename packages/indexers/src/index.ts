@@ -38,6 +38,7 @@ export {
   NYAA_BASE_URL,
   NYAA_DEFAULT_CATEGORIES,
   NyaaIndexer,
+  buildNyaaMultiSubSearchTerm,
   buildNyaaSearchUrl,
   buildNyaaSeasonSearchTerm,
 } from './nyaa.js';

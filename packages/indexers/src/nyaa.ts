@@ -51,6 +51,20 @@ export function buildNyaaSeasonSearchTerm(title: string, season: number): string
   return `${title} S${String(season).padStart(2, '0')}`;
 }
 
+/**
+ * The third query of a search: the same title plus `Multi`, the term that reaches multi-sub
+ * releases the plain and season terms cannot see.
+ *
+ * Measured 31 Oct 2026: Nyaa's RSS answers only the newest 75 rows for a term and ignores `p`, `s`
+ * and `o`, so anything published outside that window is only reachable through a narrower term.
+ * Case: "[ZigZag] Monster (2004) S01E01 [1080p AO WEB-DL] [Doblaje Latino] [Multi-Sub]" (95 seeders)
+ * is invisible to `term=Monster` and `term=Monster S01`, because both answer 75 Pokémon rows;
+ * `term=Monster Multi` is the narrower query that finds it. Costs one more request per category.
+ */
+export function buildNyaaMultiSubSearchTerm(title: string): string {
+  return `${title} Multi`;
+}
+
 export class NyaaIndexer implements IndexerAdapter {
   readonly id = 'nyaa' as const;
   readonly displayName = 'Nyaa';
@@ -89,7 +103,7 @@ export class NyaaIndexer implements IndexerAdapter {
       }
     }
 
-    return releases;
+    return releases.sort(compareBySeedersDescending);
   }
 
   private readFeed(body: string, url: string): Feed {
@@ -106,13 +120,37 @@ export class NyaaIndexer implements IndexerAdapter {
 
 /**
  * The queries one search issues per category: the alias itself, then the season-qualified alias
- * when the caller knows the season. Two requests per category at most, and the cap is one extra
- * pass: a caller with four aliases still spends four requests per category, not eight (T15.1).
+ * when the caller knows the season, then the multi-sub term. Three requests per category at most —
+ * one extra pass for the season and one for multi-sub — so a caller with four aliases still spends
+ * three requests per category, not twelve (T15.1).
  */
 function searchTerms(title: string, season: number | undefined): string[] {
-  if (season === undefined || !Number.isInteger(season) || season <= 0) return [title];
-  const seasonTerm = buildNyaaSeasonSearchTerm(title, season);
-  return seasonTerm === title ? [title] : [title, seasonTerm];
+  const terms = [title];
+  if (season !== undefined && Number.isInteger(season) && season > 0) {
+    const seasonTerm = buildNyaaSeasonSearchTerm(title, season);
+    if (seasonTerm !== title) terms.push(seasonTerm);
+  }
+  terms.push(buildNyaaMultiSubSearchTerm(title));
+  return terms;
+}
+
+/**
+ * Strongest feed first: seeders descending, rows whose feed omits the count last.
+ *
+ * Measured 31 Oct 2026: Nyaa's RSS ignores `s` and `o` — `&s=seeders&o=desc` answers a
+ * byte-identical, identically ordered body — so the feed can neither be paged nor sorted upstream
+ * and the order has to be established locally. This is the order the screens use as their
+ * tie-break, and the level-2 page-read walk consumes this list first: its page budget is finite, so
+ * the strongest candidates must be the ones it can afford to read.
+ *
+ * `Array#sort` is stable, so equal seeder counts keep the collection order (feed order, then
+ * category order).
+ */
+function compareBySeedersDescending(left: RawRelease, right: RawRelease): number {
+  if (left.seeders === null && right.seeders === null) return 0;
+  if (left.seeders === null) return 1;
+  if (right.seeders === null) return -1;
+  return right.seeders - left.seeders;
 }
 
 function normaliseCategories(categories: readonly string[]): string[] {

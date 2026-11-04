@@ -5,6 +5,7 @@ import { fakeFetch, fixedFetch, readFixture } from './helpers.js';
 import {
   NYAA_DEFAULT_CATEGORIES,
   NyaaIndexer,
+  buildNyaaMultiSubSearchTerm,
   buildNyaaSearchUrl,
   buildNyaaSeasonSearchTerm,
 } from '../src/nyaa.js';
@@ -23,15 +24,19 @@ function nyaaRoutes(): { match: string; body: string }[] {
 }
 
 /** A minimal feed in Nyaa's shape, for the cases the captured fixtures cannot carry (T15.1). */
-function rssFeed(items: { id: number; title: string; category?: string }[]): string {
+function rssFeed(
+  items: { id: number; title: string; category?: string; seeders?: number | null }[],
+): string {
   const entries = items
-    .map(
-      (item) => `<item>
+    .map((item) => {
+      const seeders =
+        item.seeders === null ? '' : `<nyaa:seeders>${item.seeders ?? 12}</nyaa:seeders>`;
+      return `<item>
       <title>${item.title}</title>
       <link>https://nyaa.si/download/${item.id}.torrent</link>
       <guid isPermaLink="true">https://nyaa.si/view/${item.id}</guid>
       <pubDate>Sat, 01 Nov 2025 12:00:00 -0000</pubDate>
-      <nyaa:seeders>12</nyaa:seeders>
+      ${seeders}
       <nyaa:leechers>1</nyaa:leechers>
       <nyaa:downloads>5</nyaa:downloads>
       <nyaa:infoHash>${'a'.repeat(40)}</nyaa:infoHash>
@@ -40,8 +45,8 @@ function rssFeed(items: { id: number; title: string; category?: string }[]): str
       <nyaa:size>11.4 GiB</nyaa:size>
       <nyaa:trusted>No</nyaa:trusted>
       <nyaa:remake>0</nyaa:remake>
-    </item>`,
-    )
+    </item>`;
+    })
     .join('\n');
 
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -92,10 +97,10 @@ describe('NyaaIndexer', () => {
     });
 
     expect(releases).toHaveLength(12);
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(calls[0]?.url).toBe(buildNyaaSearchUrl(TITLE, '1_2'));
 
-    const first = releases[0];
+    const first = releases.find((release) => release.guid === 'https://nyaa.si/view/1998395');
     expect(first).toMatchObject({
       indexer: 'nyaa',
       title: '[SavI0r] Yagate Kimi ni Naru (Bloom Into You) v2 [BD][1080p][AV1][OPUS][Dual Audio]',
@@ -113,18 +118,21 @@ describe('NyaaIndexer', () => {
     expect(first?.raw['nyaa:seeders']).toBe('28');
   });
 
-  it('issues one request per category and merges without duplicates', async () => {
+  it('issues one request per term and category and merges without duplicates', async () => {
     const { fetchImpl, calls } = fakeFetch(nyaaRoutes());
     const releases = await new NyaaIndexer({ fetchImpl }).search({
       title: TITLE,
       categories: ['1_3', '1_2'],
     });
 
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     expect(releases).toHaveLength(24);
     expect(new Set(releases.map((release) => release.guid)).size).toBe(24);
-    // Feed order is preserved: the 1_3 batch comes first because it was requested first.
-    expect(releases[0]?.guid).toBe('https://nyaa.si/view/2024206');
+    // The answer is ordered by seeders, not by the category that happened to answer first.
+    expect(releases[0]?.guid).toBe('https://nyaa.si/view/1538485');
+    expect(releases.map((release) => release.seeders ?? -1)).toEqual(
+      [...releases.map((release) => release.seeders ?? -1)].sort((left, right) => right - left),
+    );
   });
 
   it('de-duplicates items that appear in more than one category', async () => {
@@ -142,7 +150,9 @@ describe('NyaaIndexer', () => {
     expect(NYAA_DEFAULT_CATEGORIES).toEqual(['1_3', '1_2']);
     expect(calls.map((call) => call.url)).toEqual([
       buildNyaaSearchUrl(TITLE, '1_3'),
+      buildNyaaSearchUrl(buildNyaaMultiSubSearchTerm(TITLE), '1_3'),
       buildNyaaSearchUrl(TITLE, '1_2'),
+      buildNyaaSearchUrl(buildNyaaMultiSubSearchTerm(TITLE), '1_2'),
     ]);
   });
 
@@ -165,9 +175,10 @@ describe('NyaaIndexer', () => {
     });
 
     expect(releases).toHaveLength(3);
-    expect(releases.map((release) => release.seeders)).toEqual([28, null, 30]);
-    expect(releases.map((release) => release.leechers)).toEqual([1, 2, null]);
-    expect(releases[1]?.infoHash).toMatch(/^[0-9a-f]{40}$/);
+    // Seeders descending, the row without a seeder count last.
+    expect(releases.map((release) => release.seeders)).toEqual([30, 28, null]);
+    expect(releases.map((release) => release.leechers)).toEqual([null, 1, 2]);
+    expect(releases[2]?.infoHash).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it('throws IndexerUnavailableError on malformed XML instead of returning []', async () => {
@@ -215,8 +226,9 @@ describe('NyaaIndexer', () => {
     });
     // The captured feed marks 9 of its 12 kept items `No` and 3 `Yes`.
     expect(releases.filter((release) => release.trusted)).toHaveLength(3);
-    expect(releases[0]?.trusted).toBe(false);
-    expect(releases[0]?.raw['nyaa:trusted']).toBe('No');
+    const mapped = releases.find((release) => release.guid === 'https://nyaa.si/view/1998395');
+    expect(mapped?.trusted).toBe(false);
+    expect(mapped?.raw['nyaa:trusted']).toBe('No');
   });
 });
 
@@ -241,6 +253,7 @@ describe('NyaaIndexer — the season term (T15.1)', () => {
     expect(calls.map((call) => call.url)).toEqual([
       buildNyaaSearchUrl(FRIEREN_ALIAS, '1_3'),
       buildNyaaSearchUrl('Sousou no Frieren S01', '1_3'),
+      buildNyaaSearchUrl('Sousou no Frieren Multi', '1_3'),
     ]);
     const guids = releases.map((release) => release.guid);
     expect(guids).toContain('https://nyaa.si/view/1934035');
@@ -249,18 +262,21 @@ describe('NyaaIndexer — the season term (T15.1)', () => {
     expect(releases).toHaveLength(4);
   });
 
-  it('spends no extra request when the caller does not know the season', async () => {
+  it('skips the season term when the caller does not know the season, but still asks for multi-sub', async () => {
     const { fetchImpl, calls } = fakeFetch([{ match: 'term=', body: FRIEREN_RECENT }]);
     const releases = await new NyaaIndexer({ fetchImpl }).search({
       title: FRIEREN_ALIAS,
       categories: ['1_3'],
     });
 
-    expect(calls).toHaveLength(1);
+    expect(calls.map((call) => call.url)).toEqual([
+      buildNyaaSearchUrl(FRIEREN_ALIAS, '1_3'),
+      buildNyaaSearchUrl('Sousou no Frieren Multi', '1_3'),
+    ]);
     expect(releases.map((release) => release.guid)).not.toContain('https://nyaa.si/view/1934035');
   });
 
-  it('de-duplicates by guid with the alias pass winning, and stays within two passes per category', async () => {
+  it('de-duplicates by guid with the alias pass winning, and stays within three passes per category', async () => {
     const { fetchImpl, calls } = fixedFetch(FRIEREN_S01);
     const releases = await new NyaaIndexer({ fetchImpl }).search({
       title: FRIEREN_ALIAS,
@@ -268,7 +284,7 @@ describe('NyaaIndexer — the season term (T15.1)', () => {
       season: 1,
     });
 
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(6);
     expect(releases).toHaveLength(3);
   });
 
@@ -285,5 +301,69 @@ describe('NyaaIndexer — the season term (T15.1)', () => {
         season: 1,
       }),
     ).rejects.toBeInstanceOf(IndexerUnavailableError);
+  });
+});
+
+describe('NyaaIndexer — the multi-sub term', () => {
+  it('builds the title plus Multi', () => {
+    expect(buildNyaaMultiSubSearchTerm('Monster')).toBe('Monster Multi');
+    expect(buildNyaaMultiSubSearchTerm('Yagate Kimi ni Naru')).toBe('Yagate Kimi ni Naru Multi');
+  });
+
+  it('asks title, season and multi-sub in that order: three terms per category', async () => {
+    const { fetchImpl, calls } = fakeFetch([{ match: 'term=', body: FRIEREN_RECENT }]);
+    await new NyaaIndexer({ fetchImpl }).search({
+      title: FRIEREN_ALIAS,
+      categories: [],
+      season: 1,
+    });
+
+    expect(calls).toHaveLength(6);
+    expect(calls.map((call) => call.url)).toEqual([
+      buildNyaaSearchUrl(FRIEREN_ALIAS, '1_3'),
+      buildNyaaSearchUrl('Sousou no Frieren S01', '1_3'),
+      buildNyaaSearchUrl('Sousou no Frieren Multi', '1_3'),
+      buildNyaaSearchUrl(FRIEREN_ALIAS, '1_2'),
+      buildNyaaSearchUrl('Sousou no Frieren S01', '1_2'),
+      buildNyaaSearchUrl('Sousou no Frieren Multi', '1_2'),
+    ]);
+  });
+
+  it('keeps the invalid-season behaviour: no season term, but multi-sub still asked', async () => {
+    const { fetchImpl, calls } = fakeFetch([{ match: 'term=', body: FRIEREN_RECENT }]);
+    await new NyaaIndexer({ fetchImpl }).search({
+      title: FRIEREN_ALIAS,
+      categories: ['1_3'],
+      season: 0,
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      buildNyaaSearchUrl(FRIEREN_ALIAS, '1_3'),
+      buildNyaaSearchUrl('Sousou no Frieren Multi', '1_3'),
+    ]);
+  });
+});
+
+describe('NyaaIndexer — the answer order', () => {
+  const ORDERED = rssFeed([
+    { id: 10, title: 'weak', seeders: 5 },
+    { id: 11, title: 'strong first', seeders: 50 },
+    { id: 12, title: 'unknown seeders', seeders: null },
+    { id: 13, title: 'strong second', seeders: 50 },
+  ]);
+
+  it('orders the answer by seeders descending, null last, ties stable', async () => {
+    const { fetchImpl } = fixedFetch(ORDERED);
+    const releases = await new NyaaIndexer({ fetchImpl }).search({
+      title: TITLE,
+      categories: ['1_3'],
+    });
+
+    expect(releases.map((release) => release.title)).toEqual([
+      'strong first',
+      'strong second',
+      'weak',
+      'unknown seeders',
+    ]);
   });
 });

@@ -57,6 +57,35 @@ describe('createReleaseSearchPort', () => {
     ]);
   });
 
+  it('orders the merged answer by seeders descending across aliases, null last', async () => {
+    const port = createReleaseSearchPort([
+      adapter(async (query) =>
+        query.title === 'Romaji'
+          ? [
+              rawRelease('Romaji - 01', { seeders: 5 }),
+              rawRelease('Romaji - 02', { seeders: null }),
+              rawRelease('Romaji - 03', { seeders: 40 }),
+            ]
+          : [
+              rawRelease('English - 01', { seeders: 12 }),
+              rawRelease('English - 02', { seeders: 40 }),
+            ],
+      ),
+    ]);
+
+    const [outcome] = await port.search({ aliases: ['Romaji', 'English'] });
+
+    // Strongest first regardless of the alias that answered; the 40-seeder tie keeps the merge
+    // order (Romaji before English), and the row without a seeder count lands last.
+    expect(outcome?.releases.map((release) => release.title)).toEqual([
+      'Romaji - 03',
+      'English - 02',
+      'English - 01',
+      'Romaji - 01',
+      'Romaji - 02',
+    ]);
+  });
+
   it('still answers with the next alias when a feed answers empty', async () => {
     const queries: string[] = [];
     const port = createReleaseSearchPort([

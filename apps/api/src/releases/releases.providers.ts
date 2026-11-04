@@ -61,7 +61,28 @@ const releaseKeys = (release: RawRelease): string[] => {
   return keys;
 };
 
-/** Merge alias answers into one list, keeping the first occurrence and the discovery order. */
+/**
+ * Strongest feed first: seeders descending, rows whose feed omits the count last.
+ *
+ * Measured 31 Oct 2026: the feeds ignore `s` and `o` (`&s=seeders&o=desc` answers a byte-identical,
+ * identically ordered body), so no adapter can ask the upstream to sort. The order established here
+ * is the one the screens use as their tie-break, and the level-2 page-read walk consumes this list
+ * first — its page budget is finite, so the strongest candidates must be the ones it can read.
+ *
+ * `Array#sort` is stable, so equal seeder counts keep the merged discovery order.
+ */
+const bySeedersDescending = (left: RawRelease, right: RawRelease): number => {
+  if (left.seeders === null && right.seeders === null) return 0;
+  if (left.seeders === null) return 1;
+  if (right.seeders === null) return -1;
+  return right.seeders - left.seeders;
+};
+
+/**
+ * Merge alias answers into one list: the first occurrence wins (infoHash/guid), and the surviving
+ * rows are ordered by seeders descending with the null-seeder rows last — the feeds ignore `s`/`o`,
+ * so this merge is where the answer's order is established.
+ */
 const mergeReleases = (collected: readonly RawRelease[]): RawRelease[] => {
   const seen = new Set<string>();
   const merged: RawRelease[] = [];
@@ -71,7 +92,7 @@ const mergeReleases = (collected: readonly RawRelease[]): RawRelease[] => {
     for (const key of keys) seen.add(key);
     merged.push(release);
   }
-  return merged;
+  return merged.sort(bySeedersDescending);
 };
 
 const searchIndexer = async (
