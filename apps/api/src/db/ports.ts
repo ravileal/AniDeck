@@ -147,6 +147,12 @@ export interface CachedDescription {
    * when the page listed no sizes.
    */
   readonly fileSizes: Readonly<Record<string, number>> | null;
+  /**
+   * Version of the parser that wrote the row (T22.3). A row written by an older parser is a miss, so
+   * a repaired extractor re-reads its own pages instead of trusting a stale `{}` forever; `0` for a
+   * row written before the column existed.
+   */
+  readonly parserVersion: number;
   /** ISO-8601 instant the page was last read; the clock of the 1-day TTL (T17.2). */
   readonly fetchedAt: string;
 }
@@ -163,6 +169,7 @@ export interface DescriptionCacheRepository {
     text: string;
     files: readonly string[];
     fileSizes?: Readonly<Record<string, number>>;
+    parserVersion: number;
   }): Promise<void>;
   touch(url: string): Promise<void>;
   /** Deletes everything but the `maxRows` most recently used rows; returns how many went. */

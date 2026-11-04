@@ -797,10 +797,38 @@ describe('release page extraction', () => {
     expect(parseFileSize('1,4 GB')).toBe(1400000000);
   });
 
+  it('reads the size a page prints in parentheses', () => {
+    const live = `<div class="torrent-file-list"><ul>
+      <li><i class="fa fa-file"></i>[BD_Subs] Yagate Kimi ni Naru - S01E01 (BD 1080p x265 FLAC)[A1CDD3C3].mkv <span class="file-size">(1.0 GiB)</span></li>
+      <li><i class="fa fa-file"></i>[BD_Subs] Yagate Kimi ni Naru - S01E02 (BD 1080p x265 FLAC)[B2D4E5F6].mkv <span class="file-size">(12 KiB)</span></li>
+    </ul></div>`;
+
+    expect(extractReleaseFiles(live)).toEqual([
+      {
+        name: '[BD_Subs] Yagate Kimi ni Naru - S01E01 (BD 1080p x265 FLAC)[A1CDD3C3].mkv',
+        size: 1073741824,
+      },
+      {
+        name: '[BD_Subs] Yagate Kimi ni Naru - S01E02 (BD 1080p x265 FLAC)[B2D4E5F6].mkv',
+        size: 12288,
+      },
+    ]);
+    expect(extractFileNames(live)).toEqual([
+      '[BD_Subs] Yagate Kimi ni Naru - S01E01 (BD 1080p x265 FLAC)[A1CDD3C3].mkv',
+      '[BD_Subs] Yagate Kimi ni Naru - S01E02 (BD 1080p x265 FLAC)[B2D4E5F6].mkv',
+    ]);
+  });
+
   it('answers null for a size it cannot read', () => {
     expect(parseFileSize('unknown')).toBeNull();
     expect(parseFileSize('')).toBeNull();
     expect(parseFileSize('0 B')).toBeNull();
+    expect(parseFileSize('(unknown)')).toBeNull();
+    expect(parseFileSize('((1.0 GiB))')).toBeNull();
+    expect(parseFileSize('(1.0 GiB) extra')).toBeNull();
+    expect(parseFileSize('(1.0 GiB')).toBeNull();
+    expect(parseFileSize('1.0 GiB)')).toBeNull();
+    expect(parseFileSize('(1.0 GiB) x')).toBeNull();
 
     const empty = `<ul>
       <li><i class="fa fa-file"></i>   [Group] Show - 02.mkv   <span class="file-size"></span></li>

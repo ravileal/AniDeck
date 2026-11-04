@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DESCRIPTION_PARSER_VERSION } from '@ravileal/anime-tracker-indexers';
 import {
   DESCRIPTION_CACHE_TTL_MS,
   DESCRIPTION_FETCH_CONCURRENCY,
@@ -31,6 +32,7 @@ class FakeCache implements DescriptionCacheRepository {
     text: string;
     files: readonly string[];
     fileSizes: Readonly<Record<string, number>>;
+    parserVersion: number;
   }): Promise<void> {
     // The stored clock is the read instant: the service's 1-day TTL counts from it (T17.2).
     this.rows.set(entry.url, {
@@ -39,6 +41,7 @@ class FakeCache implements DescriptionCacheRepository {
       text: entry.text,
       files: [...entry.files],
       fileSizes: { ...entry.fileSizes },
+      parserVersion: entry.parserVersion,
       fetchedAt: new Date().toISOString(),
     });
   }
@@ -128,6 +131,7 @@ describe('ReleaseDescriptionsService', () => {
       text: 'Legendas: PT-BR',
       files: ['a.ass'],
       fileSizes: { 'a.ass': 12_288 },
+      parserVersion: DESCRIPTION_PARSER_VERSION,
     });
     const service = new ReleaseDescriptionsService(cache, async () => {
       throw new Error('must not read');
@@ -219,12 +223,16 @@ describe('ReleaseDescriptionsService', () => {
 describe('the file sizes a page states (T22.2)', () => {
   const url = 'https://nyaa.si/view/1';
 
-  const cachedRow = (fileSizes: Readonly<Record<string, number>> | null): CachedDescription => ({
+  const cachedRow = (
+    fileSizes: Readonly<Record<string, number>> | null,
+    parserVersion: number = DESCRIPTION_PARSER_VERSION,
+  ): CachedDescription => ({
     url,
     indexer: 'nyaa',
     text: 'Legendas: PT-BR',
     files: ['[Group] Show - 01.mkv'],
     fileSizes,
+    parserVersion,
     fetchedAt: new Date().toISOString(),
   });
 
@@ -255,6 +263,45 @@ describe('the file sizes a page states (T22.2)', () => {
     expect(asked).toEqual([url]);
     expect(second.stats).toMatchObject({ fetched: 0, cached: 1 });
     expect(second.descriptions.get(url)?.fileSizes).toEqual({});
+  });
+
+  it('re-reads a page cached before the sizes were parsed', async () => {
+    const cache = new FakeCache();
+    cache.seed(cachedRow({}, 0));
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(cache, async (pageUrl) => {
+      asked.push(pageUrl);
+      return {
+        url: pageUrl,
+        text: 'Legendas: PT-BR',
+        files: ['[Group] Show - 01.mkv'],
+        fileSizes: { '[Group] Show - 01.mkv': 1_073_741_824 },
+      };
+    });
+
+    const batch = await service.describe([nyaa(url)]);
+
+    // The row was a version-0 `{}` (T22.2), which is a cache hit but not a trustworthy answer.
+    expect(asked).toEqual([url]);
+    expect(batch.stats).toMatchObject({ fetched: 1, cached: 0 });
+    expect(cache.rows.get(url)?.fileSizes).toEqual({ '[Group] Show - 01.mkv': 1_073_741_824 });
+    expect(cache.rows.get(url)?.parserVersion).toBe(DESCRIPTION_PARSER_VERSION);
+  });
+
+  it('keeps a current page that lists no sizes as a hit', async () => {
+    const cache = new FakeCache();
+    cache.seed(cachedRow({}));
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(cache, async (pageUrl) => {
+      asked.push(pageUrl);
+      return { url: pageUrl, text: 'Legendas: PT-BR', files: [] };
+    });
+
+    const batch = await service.describe([nyaa(url)]);
+
+    expect(asked).toEqual([]);
+    expect(batch.stats).toMatchObject({ fetched: 0, cached: 1 });
+    expect(batch.descriptions.get(url)?.fileSizes).toEqual({});
   });
 
   it('stores the file sizes it read', async () => {
@@ -294,6 +341,7 @@ describe('the 1-day page cache (T17.2)', () => {
     text: 'Legendas: PT-BR',
     files: [],
     fileSizes: {},
+    parserVersion: DESCRIPTION_PARSER_VERSION,
     fetchedAt: new Date(Date.now() - ageMs).toISOString(),
   });
 

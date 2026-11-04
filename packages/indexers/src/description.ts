@@ -124,12 +124,25 @@ const SIZE_UNITS: Readonly<Record<string, number>> = {
 };
 
 /**
+ * Shape of the description this module produces (T22.3).
+ *
+ * Bumped whenever the extractor learns to read a page differently, so a cached row written by an
+ * older parser is re-read instead of being trusted forever. T22.2 wrote rows at version 0; version 2
+ * is the parser that accepts the parenthesised size Nyaa prints (`(1.0 GiB)`).
+ */
+export const DESCRIPTION_PARSER_VERSION = 2;
+
+/**
  * `1.3 GiB` → bytes (T22.2). `*iB` units are binary (1024), `B/KB/MB/GB/TB` decimal (1000); a comma
- * is accepted as the decimal separator. Anything else — an unknown unit, an empty span, a zero or a
- * non-finite result — is `null`, never `NaN` and never `0`.
+ * is accepted as the decimal separator. A size Nyaa prints inside parentheses (`(1.0 GiB)`, T22.3)
+ * is unwrapped first, one pair only and with nothing around it. Anything else — an unknown unit, an
+ * empty span, a zero or a non-finite result — is `null`, never `NaN` and never `0`.
  */
 export function parseFileSize(text: string): number | null {
-  const match = /^([0-9]+(?:[.,][0-9]+)?)\s*([A-Za-z]+)$/.exec(text.trim());
+  const trimmed = text.trim();
+  const wrapped = /^\(([^()]*)\)$/.exec(trimmed);
+  const candidate = wrapped === null ? trimmed : wrapped[1]!.trim();
+  const match = /^([0-9]+(?:[.,][0-9]+)?)\s*([A-Za-z]+)$/.exec(candidate);
   if (match === null) return null;
   const multiplier = SIZE_UNITS[match[2]!.toUpperCase()];
   if (multiplier === undefined) return null;

@@ -70,12 +70,14 @@ export { episodesFromFileNames, withFileCoverage } from './file-coverage.js';
 export type { ReleaseDescription } from './description.js';
 export {
   DESCRIPTION_INDEXERS,
+  DESCRIPTION_PARSER_VERSION,
   MAX_DESCRIPTION_CHARS,
   extractFileNames,
   fetchReleaseDescription,
   htmlToText,
   innerBlock,
   parseDescriptionPage,
+  parseFileSize,
   supportsDescription,
 } from './description.js';
 

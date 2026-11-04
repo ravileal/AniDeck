@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import {
   DEFAULT_SCORE_PROFILE,
+  DESCRIPTION_PARSER_VERSION,
   parseRelease,
   scoreRelease,
   scoreWithContext,
@@ -809,7 +810,13 @@ describe('T15.2 the preview is the download decision', () => {
       '[Erai-raws] Yagate Kimi ni Naru - 01 [1080p][Multiple Subtitle].mkv',
       '[Erai-raws] Yagate Kimi ni Naru - 03 [1080p][Multiple Subtitle].mkv',
     ];
-    await app.db.descriptions.put({ url: pageUrl, indexer: 'nyaa', text: '', files });
+    await app.db.descriptions.put({
+      url: pageUrl,
+      indexer: 'nyaa',
+      text: '',
+      files,
+      parserVersion: DESCRIPTION_PARSER_VERSION,
+    });
 
     const dto = (await previewScoring(app, { seriesId, episode: 3 }).expect(200))
       .body as ScoringPreviewDto;

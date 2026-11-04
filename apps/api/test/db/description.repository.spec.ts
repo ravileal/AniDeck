@@ -1,3 +1,4 @@
+import { DESCRIPTION_PARSER_VERSION } from '@ravileal/anime-tracker-indexers';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KnexDescriptionRepository } from '../../src/db/repositories/description.repository.js';
 import { createTempDatabase } from './helpers.js';
@@ -14,6 +15,7 @@ const page = (url: string, text = 'Legendas: PT-BR', files: readonly string[] = 
   indexer: 'nyaa',
   text,
   files,
+  parserVersion: DESCRIPTION_PARSER_VERSION,
 });
 
 describe('KnexDescriptionRepository', () => {
@@ -82,6 +84,25 @@ describe('KnexDescriptionRepository', () => {
       .first();
     expect(row.text).toBe('texto');
     expect(row.used_at).not.toBe('2000-01-01T00:00:00.000Z');
+  });
+
+  it('round-trips the parser version', async () => {
+    await repo.put(page('https://nyaa.si/view/1'));
+    expect((await repo.get('https://nyaa.si/view/1'))?.parserVersion).toBe(
+      DESCRIPTION_PARSER_VERSION,
+    );
+
+    // A row inserted without one (every T22.2 row) reads back as version 0.
+    await temp.context.knex('release_descriptions').insert({
+      url: 'https://nyaa.si/view/2',
+      indexer: 'nyaa',
+      text: 'Legendas: PT-BR',
+      files: '[]',
+      file_sizes: '{}',
+      fetched_at: '2026-11-04T00:00:00.000Z',
+      used_at: '2026-11-04T00:00:00.000Z',
+    });
+    expect((await repo.get('https://nyaa.si/view/2'))?.parserVersion).toBe(0);
   });
 
   it('survives a corrupt files cell, losing only the file evidence', async () => {

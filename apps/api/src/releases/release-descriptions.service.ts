@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   DESCRIPTION_INDEXERS,
+  DESCRIPTION_PARSER_VERSION,
   fetchReleaseDescription,
   supportsDescription,
 } from '@ravileal/anime-tracker-indexers';
@@ -131,9 +132,16 @@ export class ReleaseDescriptionsService {
     const misses: DescriptionCandidate[] = [];
     for (const candidate of unique.values()) {
       const cached = await this.cache.get(candidate.url);
-      if (cached === null || cached.fileSizes === null || isExpired(cached.fetchedAt)) {
-        // An expired row — or one written before sizes existed (T22.2) — is a miss, not a hit: it
-        // is re-read and `put` refreshes its clock and stores the sizes.
+      if (
+        cached === null ||
+        cached.fileSizes === null ||
+        cached.parserVersion !== DESCRIPTION_PARSER_VERSION ||
+        isExpired(cached.fetchedAt)
+      ) {
+        // An expired row, one written before sizes existed (T22.2), or one written by an older
+        // parser (T22.3) is a miss, not a hit: it is re-read and `put` refreshes its clock, stores
+        // the sizes and stamps the current version. A row at this version with `{}` stays a hit —
+        // the page really listed no sizes.
         misses.push(candidate);
         continue;
       }
@@ -164,6 +172,7 @@ export class ReleaseDescriptionsService {
           text: page.text,
           files: page.files,
           fileSizes: page.fileSizes ?? {},
+          parserVersion: DESCRIPTION_PARSER_VERSION,
         });
       } catch (error) {
         failed += 1;

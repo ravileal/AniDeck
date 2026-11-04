@@ -11,8 +11,12 @@ interface DescriptionRow {
   readonly text: string;
   readonly files: string;
   readonly file_sizes: string | null;
+  readonly parser_version: number | null;
   readonly fetched_at: string;
 }
+
+/** A NULL `parser_version` is a row written before T22.3, which is exactly version `0`. */
+const parseParserVersion = (raw: number | null): number => (raw === null ? 0 : raw);
 
 const toCached = (row: DescriptionRow): CachedDescription => ({
   url: row.url,
@@ -20,6 +24,7 @@ const toCached = (row: DescriptionRow): CachedDescription => ({
   text: row.text,
   files: parseFiles(row.files),
   fileSizes: parseFileSizes(row.file_sizes),
+  parserVersion: parseParserVersion(row.parser_version),
   fetchedAt: row.fetched_at,
 });
 
@@ -78,6 +83,7 @@ export class KnexDescriptionRepository implements DescriptionCacheRepository {
     text: string;
     files: readonly string[];
     fileSizes?: Readonly<Record<string, number>>;
+    parserVersion: number;
   }): Promise<void> {
     const at = nowIso();
     const fileSizes = JSON.stringify(entry.fileSizes ?? {});
@@ -88,6 +94,7 @@ export class KnexDescriptionRepository implements DescriptionCacheRepository {
         text: entry.text,
         files: JSON.stringify(entry.files),
         file_sizes: fileSizes,
+        parser_version: entry.parserVersion,
         fetched_at: at,
         used_at: at,
       })
@@ -97,6 +104,7 @@ export class KnexDescriptionRepository implements DescriptionCacheRepository {
         text: entry.text,
         files: JSON.stringify(entry.files),
         file_sizes: fileSizes,
+        parser_version: entry.parserVersion,
         fetched_at: at,
         used_at: at,
       });
