@@ -117,6 +117,16 @@ export interface QueueRepository {
     to: QueueState,
     options?: QueueTransitionOptions,
   ): Promise<QueueItem | null>;
+  /**
+   * Rewrites the episode list of a row (T19.3); `lastError` is written in the same UPDATE. The
+   * state does not change, so no transition row is written (the domain has no self-edge). Returns
+   * the mapped row, `null` when the id is unknown — the same contract as `transition`.
+   */
+  setEpisodes(
+    id: string,
+    episodes: number[],
+    options?: { lastError?: string | null },
+  ): Promise<QueueItem | null>;
   listTransitions(id: string): Promise<QueueTransition[]>;
   /** Transitions of several items at once, so the list never queries per row (no query for `[]`). */
   listTransitionsFor(ids: string[]): Promise<Map<string, QueueTransition[]>>;

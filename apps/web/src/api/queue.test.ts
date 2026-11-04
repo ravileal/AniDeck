@@ -3,6 +3,7 @@ import {
   canCancel,
   canRetry,
   fetchQueueFiles,
+  grabRelease,
   isTerminalQueueState,
   queueIndexerLabel,
   queueStateLabel,
@@ -98,6 +99,28 @@ const stubFetch = (response: Response): ReturnType<typeof vi.fn> => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('grabRelease selection', () => {
+  it('posts the season and episodes a click asked for', async () => {
+    const fetchMock = stubFetch(jsonResponse({ status: 202, body: { id: 'queue-1' } }));
+
+    await grabRelease(420, { season: 1, episodes: [3] });
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/v1/queue');
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ releaseId: 420, season: 1, episodes: [3] });
+  });
+
+  it('posts only the release id for a season grab', async () => {
+    const fetchMock = stubFetch(jsonResponse({ status: 202, body: { id: 'queue-1' } }));
+
+    await grabRelease(420);
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({ releaseId: 420 });
+  });
 });
 
 describe('pack-file endpoints', () => {

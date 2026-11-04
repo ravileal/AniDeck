@@ -79,7 +79,13 @@ export function EpisodeOptionsModal({
   );
 
   const handleGrab = (release: ReleaseDTO): void => {
-    void grab(release).then((result) => {
+    // T19.3: the modal already knows the season and episode, so its grab asks for that file rather
+    // than the whole pack. A film has both undefined and the body stays `{releaseId}`.
+    const selection =
+      season === undefined
+        ? {}
+        : { season, episodes: episode === undefined ? undefined : [episode] };
+    void grab(release, selection).then((result) => {
       if (result.ok) {
         onGrabbed();
         onClose();

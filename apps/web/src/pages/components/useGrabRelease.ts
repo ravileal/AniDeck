@@ -3,12 +3,15 @@ import { useToast } from '@ravileal/ui';
 import { toApiError } from '../../api/client';
 import type { ApiError } from '../../api/client';
 import { grabRelease } from '../../api/queue';
+import type { GrabSelection } from '../../api/queue';
 import type { QueueItemDTO, ReleaseDTO } from '../../api/types';
 
 /**
  * The one grab pipeline (T19.2): `ReleaseTable`, the episode row and the options modal all post
- * `GET /api/v1/queue {releaseId}` and need the same feedback. Moving it here keeps the success toast,
- * the `release_blocked` 409 and the busy id identical on every surface instead of copied three times.
+ * `POST /api/v1/queue` and need the same feedback. The optional `selection` carries the season and
+ * episodes of a click (T19.3); a season release leaves it empty and asks for the whole torrent.
+ * Moving it here keeps the success toast, the `release_blocked` 409 and the busy id identical on
+ * every surface instead of copied three times.
  */
 
 export type GrabReleaseResult =
@@ -20,7 +23,7 @@ export type GrabReleaseResult =
 export interface GrabReleaseHook {
   /** Release id being sent right now; `null` when idle. */
   grabbingId: number | null;
-  grab: (release: ReleaseDTO) => Promise<GrabReleaseResult>;
+  grab: (release: ReleaseDTO, selection?: GrabSelection) => Promise<GrabReleaseResult>;
 }
 
 export const useGrabRelease = (): GrabReleaseHook => {
@@ -28,10 +31,10 @@ export const useGrabRelease = (): GrabReleaseHook => {
   const [grabbingId, setGrabbingId] = useState<number | null>(null);
 
   const grab = useCallback(
-    async (release: ReleaseDTO): Promise<GrabReleaseResult> => {
+    async (release: ReleaseDTO, selection: GrabSelection = {}): Promise<GrabReleaseResult> => {
       setGrabbingId(release.id);
       try {
-        const item = await grabRelease(release.id);
+        const item = await grabRelease(release.id, selection);
         toast.showToast({
           title: 'Download na fila',
           // No JSX in this `.ts` module: the hook is the shared pipeline, not a component.

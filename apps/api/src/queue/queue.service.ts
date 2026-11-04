@@ -20,7 +20,7 @@ import { QUEUE_STATES, isActiveQueueState, isQueueState } from '../db/types.js';
 import type { DownloadQueuedPayload } from './dto/grab.events.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
-import { HUB_UNAVAILABLE } from './grab.service.js';
+import { HUB_UNAVAILABLE, narrowsToEpisodes } from './grab.service.js';
 import { IMPORT_PORT } from './importer.port.js';
 import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
 
@@ -254,6 +254,7 @@ export class QueueService {
       series_title: seriesTitle,
       season: item.season,
       episodes: [...item.episodes],
+      narrow_to_episodes: narrowsToEpisodes(item.episodes, parsed),
       indexer: release?.indexer ?? 'unknown',
       size: release?.size ?? 0,
       quality: qualityOf(parsed),

@@ -23,7 +23,11 @@ import type { DatabaseContext } from '../db/index.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { ParsedReleaseData, QueueItem, QueueState, Release } from '../db/types.js';
 import type { CreateGrabDto } from './dto/grab.dto.js';
-import type { DownloadQueuedPayload, EpisodeGrabbedPayload } from './dto/grab.events.js';
+import type {
+  DownloadEpisodesSelectedPayload,
+  DownloadQueuedPayload,
+  EpisodeGrabbedPayload,
+} from './dto/grab.events.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
 
@@ -39,6 +43,19 @@ export const HUB_UNAVAILABLE = 'hub_unavailable';
  * grab event needs its own derived key to exist at all while staying independently idempotent.
  */
 export const grabbedIdempotencyKey = (downloadId: string): string => `${downloadId}:grabbed`;
+
+/**
+ * `true` when the row asks for fewer episodes than the release names (T19.3): the row's list is the
+ * caller's intent, `parsed.episodes` is the title's coverage, and a season grab leaves the two equal.
+ */
+export const narrowsToEpisodes = (
+  episodes: readonly number[],
+  parsed: ParsedReleaseData,
+): boolean => {
+  if (episodes.length === 0) return false;
+  const named = parsedEpisodes(parsed);
+  return episodes.length !== named.length || episodes.some((n) => !named.includes(n));
+};
 
 export interface GrabOutcome {
   item: QueueItemDto;
@@ -101,7 +118,9 @@ export class GrabService {
     if (series === null) throw new NotFoundException({ error: 'series_not_found' });
 
     const existing = await this.queue.findActiveByRelease(releaseId);
-    if (existing !== null) return this.outcome(existing, release, series.titleRomaji, false);
+    if (existing !== null) {
+      return this.extendActive(existing, release, series.titleRomaji, episodesOverride ?? null);
+    }
 
     // An unnumbered pack names no season (T9.8), so the series' own season is the only honest
     // answer; `1` remains the last resort for a row that predates the column.
@@ -150,6 +169,61 @@ export class GrabService {
   }
 
   /**
+   * A second grab of the same live pack **adds** an episode instead of returning a row that never
+   * learns about it (T19.3). Only an explicit `episodes` can extend: a season grab is still answered
+   * as-is, and a request that names nothing new writes nothing and publishes nothing.
+   */
+  private async extendActive(
+    existing: QueueItem,
+    release: Release,
+    seriesTitle: string,
+    requested: number[] | null,
+  ): Promise<GrabOutcome> {
+    if (requested === null || requested.length === 0) {
+      return this.outcome(existing, release, seriesTitle, false);
+    }
+
+    const known = new Set(existing.episodes);
+    const added = sortedUnique(requested.filter((episode) => !known.has(episode)));
+    if (added.length === 0) {
+      return this.outcome(existing, release, seriesTitle, false);
+    }
+
+    // A TokyoTosho release has no infohash, so no file can be selected by hash. The row keeps its
+    // list and records the honest reason instead of publishing an event the client cannot apply.
+    if (release.infoHash === null) {
+      const recorded = await this.queue.setEpisodes(existing.id, [...existing.episodes], {
+        lastError: 'info_hash_missing',
+      });
+      return this.outcome(recorded ?? existing, release, seriesTitle, false);
+    }
+
+    const union = sortedUnique([...existing.episodes, ...added]);
+    // A retried union clears an earlier transient failure; the publish below writes a fresh one.
+    const updated = await this.queue.setEpisodes(existing.id, union, { lastError: null });
+    if (updated === null) throw new Error(`queue item ${existing.id} disappeared during the grab`);
+
+    const published = await this.publish(
+      'download.files-selected',
+      {
+        download_id: updated.id,
+        info_hash: normaliseInfoHash(release.infoHash),
+        episodes: added,
+      } satisfies DownloadEpisodesSelectedPayload,
+      `${updated.id}:files:e${added.join('-')}`,
+    );
+
+    if (published.eventId === null) {
+      const failed = await this.queue.setEpisodes(existing.id, union, {
+        lastError: HUB_UNAVAILABLE,
+      });
+      return this.outcome(failed ?? updated, release, seriesTitle, false);
+    }
+
+    return this.outcome(updated, release, seriesTitle, false);
+  }
+
+  /**
    * A refused infohash never reaches the download client again: T6.2 records non-transient import
    * failures in `blocklist`, and `POST /api/v1/queue` answers 409 `release_blocked` with the
    * stored reason instead of creating a queue row that can only fail the same way.
@@ -185,6 +259,7 @@ export class GrabService {
       series_title: seriesTitle,
       season: item.season,
       episodes: [...item.episodes],
+      narrow_to_episodes: narrowsToEpisodes(item.episodes, release.parsed),
       indexer: release.indexer,
       size: release.size,
       quality: qualityOf(release.parsed),
@@ -289,6 +364,10 @@ const parsedEpisodes = (parsed: ParsedReleaseData): number[] => {
   const episodes = parsed.episodes;
   return Array.isArray(episodes) ? episodes.filter(isPositiveInteger) : [];
 };
+
+/** Ascending, de-duplicated episode list (`setEpisodes` persists the same shape). */
+const sortedUnique = (episodes: readonly number[]): number[] =>
+  [...new Set(episodes.filter(isPositiveInteger))].sort((left, right) => left - right);
 
 const qualityOf = (parsed: ParsedReleaseData): string | null => {
   const resolution = parsed.resolution;

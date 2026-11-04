@@ -148,6 +148,39 @@ describe('KnexQueueRepository.listWithContext', () => {
   });
 });
 
+describe('KnexQueueRepository.setEpisodes', () => {
+  it('rewrites the JSON list sorted and de-duplicated and leaves the transitions alone', async () => {
+    const { series } = await seed();
+    const item = await context.queue.create({ seriesId: series.id, episodes: [3] });
+
+    const updated = await context.queue.setEpisodes(item.id, [5, 4, 5, 4]);
+
+    expect(updated?.episodes).toEqual([4, 5]);
+    const raw = await context.knex('queue_items').where('id', item.id).first();
+    expect((raw as { episodes: string }).episodes).toBe('[4,5]');
+    // A state change writes a transition; a list change does not, because there is no self-edge.
+    expect(await context.queue.listTransitions(item.id)).toHaveLength(1);
+  });
+
+  it('writes last_error in the same update when given and answers null for an unknown id', async () => {
+    const { series } = await seed();
+    const item = await context.queue.create({ seriesId: series.id, episodes: [3] });
+
+    const failed = await context.queue.setEpisodes(item.id, [1, 2], {
+      lastError: 'hub_unavailable',
+    });
+    expect(failed?.episodes).toEqual([1, 2]);
+    expect(failed?.lastError).toBe('hub_unavailable');
+
+    const cleared = await context.queue.setEpisodes(item.id, [1, 2], { lastError: null });
+    expect(cleared?.lastError).toBeNull();
+
+    await expect(
+      context.queue.setEpisodes('00000000-0000-4000-8000-000000000000', [1]),
+    ).resolves.toBeNull();
+  });
+});
+
 describe('KnexQueueRepository.listTransitionsFor', () => {
   it('groups the transitions of several items and skips the query for an empty id list', async () => {
     const { series } = await seed();

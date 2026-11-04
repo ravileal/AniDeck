@@ -114,10 +114,19 @@ const renderModal = (
     </ToastProvider>,
   );
 
-const grabs = (fetchMock: ReturnType<typeof vi.fn>): { releaseId: number }[] =>
+const grabs = (
+  fetchMock: ReturnType<typeof vi.fn>,
+): { releaseId: number; season?: number; episodes?: number[] }[] =>
   fetchMock.mock.calls
     .filter(([input, init]) => String(input) === '/api/v1/queue' && methodOf(init) === 'POST')
-    .map(([, init]) => JSON.parse(String(init?.body)) as { releaseId: number });
+    .map(
+      ([, init]) =>
+        JSON.parse(String(init?.body)) as {
+          releaseId: number;
+          season?: number;
+          episodes?: number[];
+        },
+    );
 
 afterEach(() => {
   cleanup();
@@ -169,7 +178,7 @@ describe('EpisodeOptionsModal', () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(onGrabbed).toHaveBeenCalledTimes(1);
-    expect(grabs(fetchMock)).toEqual([{ releaseId: 3 }]);
+    expect(grabs(fetchMock)).toEqual([{ releaseId: 3, season: 1, episodes: [5] }]);
   });
 
   it('offers a new search when no approved release exists', async () => {

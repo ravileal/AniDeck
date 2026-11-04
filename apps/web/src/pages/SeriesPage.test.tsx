@@ -251,10 +251,19 @@ const queueItem = {
 };
 
 /** Every `POST /api/v1/queue` the page made, with its parsed body. */
-const grabs = (fetchMock: ReturnType<typeof vi.fn>): { releaseId: number }[] =>
+const grabs = (
+  fetchMock: ReturnType<typeof vi.fn>,
+): { releaseId: number; season?: number; episodes?: number[] }[] =>
   fetchMock.mock.calls
     .filter(([input, init]) => String(input) === '/api/v1/queue' && methodOf(init) === 'POST')
-    .map(([, init]) => JSON.parse(String(init?.body)) as { releaseId: number });
+    .map(
+      ([, init]) =>
+        JSON.parse(String(init?.body)) as {
+          releaseId: number;
+          season?: number;
+          episodes?: number[];
+        },
+    );
 
 /** The page handler plus an accepting `POST /api/v1/queue` (T19.2). */
 const acceptingQueue =
@@ -388,7 +397,9 @@ describe('SeriesPage — episodes', () => {
 
     fireEvent.click(within(table).getByRole('button', { name: 'Baixar E02' }));
 
-    await waitFor(() => expect(grabs(fetchMock)).toEqual([{ releaseId: 420 }]));
+    await waitFor(() =>
+      expect(grabs(fetchMock)).toEqual([{ releaseId: 420, season: 1, episodes: [2] }]),
+    );
     await waitFor(() => expect(callsTo(fetchMock, '/api/v1/series/7')).toBe(before + 1));
     // The stored read had an approved row, so the indexers are never searched.
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('refresh=true'))).toBe(
@@ -423,7 +434,9 @@ describe('SeriesPage — episodes', () => {
     const table = await screen.findByRole('table', { name: 'Episódios' });
     fireEvent.click(within(table).getByRole('button', { name: 'Baixar E02' }));
 
-    await waitFor(() => expect(grabs(fetchMock)).toEqual([{ releaseId: 555 }]));
+    await waitFor(() =>
+      expect(grabs(fetchMock)).toEqual([{ releaseId: 555, season: 1, episodes: [2] }]),
+    );
     expect(
       fetchMock.mock.calls.some(
         ([input]) => String(input) === '/api/v1/series/7/releases?season=1&episode=2&refresh=true',
@@ -464,6 +477,7 @@ describe('SeriesPage — episodes', () => {
     const table = await screen.findByRole('table', { name: 'Episódios' });
     fireEvent.click(within(table).getByRole('button', { name: 'Baixar Filme' }));
 
+    // A film has no season/episode context, so its click keeps the plain `{releaseId}` body.
     await waitFor(() => expect(grabs(fetchMock)).toEqual([{ releaseId: 777 }]));
 
     const releaseCalls = fetchMock.mock.calls

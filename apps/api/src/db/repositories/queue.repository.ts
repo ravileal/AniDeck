@@ -173,6 +173,30 @@ export class KnexQueueRepository implements QueueRepository {
     return this.findById(id);
   }
 
+  /**
+   * T19.3: a live row learns about a second episode from the same pack. The list is persisted as a
+   * sorted, de-duplicated JSON array; `lastError` rides in the same UPDATE because the row's state —
+   * and therefore its transition history — must not change.
+   */
+  async setEpisodes(
+    id: string,
+    episodes: number[],
+    options: { lastError?: string | null } = {},
+  ): Promise<QueueItem | null> {
+    const current = await this.findById(id);
+    if (!current) return null;
+
+    const sorted = [...new Set(episodes)].sort((left, right) => left - right);
+    const changes: Partial<QueueItemRow> = {
+      episodes: JSON.stringify(sorted),
+      updated_at: nowIso(),
+    };
+    if (options.lastError !== undefined) changes.last_error = options.lastError;
+
+    await this.db<QueueItemRow>(ITEMS).where('id', id).update(changes);
+    return this.findById(id);
+  }
+
   async listTransitions(id: string): Promise<QueueTransition[]> {
     const rows = await this.db<QueueTransitionRow>(TRANSITIONS)
       .where('queue_item_id', id)

@@ -94,6 +94,7 @@ describe('POST /api/v1/queue — fresh grab', () => {
       series_title: 'Yagate Kimi ni Naru',
       season: 1,
       episodes: [1],
+      narrow_to_episodes: false,
       indexer: 'nyaa',
       size: release.size,
       quality: '1080p',

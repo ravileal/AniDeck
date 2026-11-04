@@ -460,7 +460,12 @@ export function SeriesPage(): ReactElement {
             return;
           }
 
-          const grabbed = await grab(best);
+          // T19.3: the click names the episode, so a pack download narrows to that file. A film has
+          // no season/episode context and keeps asking for the whole release.
+          const grabbed = await grab(
+            best,
+            movie ? {} : { season: series.season, episodes: [row.number] },
+          );
           if (grabbed.ok) {
             reload();
             return;

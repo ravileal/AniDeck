@@ -17,11 +17,18 @@ export const QUEUE_POLL_INTERVAL_MS = 3000;
 export const fetchQueue = (options: RequestOptions = {}): Promise<QueueItemDTO[]> =>
   api.listQueue({}, options);
 
-/** `POST /api/v1/queue {releaseId}` — 202 fresh grab, 200 idempotent replay, 409 blocked. */
+/** What a click asked for: an episode (or a few) inside the release. Omitted = the whole release. */
+export interface GrabSelection {
+  season?: number;
+  episodes?: number[];
+}
+
+/** `POST /api/v1/queue {releaseId, season?, episodes?}` — 202 fresh, 200 replay, 409 blocked. */
 export const grabRelease = (
   releaseId: number,
+  selection: GrabSelection = {},
   options: RequestOptions = {},
-): Promise<QueueItemDTO> => api.enqueue({ releaseId }, options);
+): Promise<QueueItemDTO> => api.enqueue({ releaseId, ...selection }, options);
 
 export const retryQueueItem = (id: string, options: RequestOptions = {}): Promise<QueueItemDTO> =>
   api.retryQueueItem(id, options);

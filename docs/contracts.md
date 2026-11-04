@@ -270,7 +270,7 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | PATCH | `/api/v1/scoring` | `Partial<SeriesScoreProfile>` (`weights`/`values` may be partial) | 200 `ScoringDTO` | validated, merged over the stored global profile and written complete; 400 `{error:'invalid_profile',errors:[...]}` and nothing stored |
 | DELETE | `/api/v1/scoring` | – | 204 | removes the `scoring.profile` row; every series without an override falls back to `DEFAULT_SCORE_PROFILE` |
 | POST | `/api/v1/scoring/preview` | `{seriesId:number, profile?:Partial<SeriesScoreProfile>, episode?:number}` | 200 `ScoringPreviewDTO` | re-parses and re-scores that series' stored releases with the candidate merged over its effective profile; persists nothing; `rows` is the ranking automatic download would try for `episode` (default: the next episode without a file), approved rows only, at most 20, so `rows[0]` is the release the grab takes; `episode` is `null` for a format with no episodes; 400 `{error:'invalid_series_id'}` without a valid series id, 400 `{error:'invalid_episode'}` for an episode that is not a positive integer, 404 `{error:'not_found'}` for an unknown series |
-| POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | idempotent per `releaseId` while in `queued\|published\|downloading` → 200 with the existing row; publishes `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
+| POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | `episodes` is the caller's intent, never a re-read of the title: **omitted** is a season/pack grab (the row keeps what the parser read and the whole torrent downloads), **present** records exactly those numbers and the executor narrows the torrent to their files (the payload's narrowing flag). A second POST for an active (`queued\|published\|downloading`) release **unions** the requested episodes onto the row and publishes `download.files-selected` with only the episodes that were new (200); a request that names nothing new writes and publishes nothing. Fresh grabs publish `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
 | GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | newest first (`created_at DESC, id DESC`), so the most recent row is on top; `?state=` filters with the same order |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
 | POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; republishes `download.queued`; 409 otherwise |
@@ -410,10 +410,11 @@ Published with `publishEvent(topic, payload, {idempotencyKey})`; `idempotencyKey
 for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<download_id>` otherwise.
 
 ```jsonc
-// download.queued
+// download.queued (the boolean next to episodes: true = download only the files naming
+// those episodes, false = the whole torrent)
 {"download_id":"<uuid>","title":"<release title>","magnet":"magnet:?xt=...","torrent_url":null,
  "info_hash":"abc...","series_id":12,"series_title":"Yagate Kimi ni Naru","season":1,
- "episodes":[1],"indexer":"nyaa","size":1234567890,"quality":"1080p"}
+ "episodes":[3],"narrow_to_episodes":true,"indexer":"nyaa","size":1234567890,"quality":"1080p"}
 
 // episode.grabbed (mirrors today's Sonarr shape)
 {"event":"Grab","title":"<series romaji>","series_id":12,"season":1,"episodes":[1],
@@ -434,8 +435,10 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 {"event":"torrent-done","hash":"abc...","name":"<torrent name>",
  "dir":"/downloads/anime/<torrent name>","download_id":"<uuid>"}
 
-// download.files-selected (api -> executor; idempotency key `<download_id>:files:<indices>`)
-{"download_id":"<uuid>","info_hash":"abc...","files":[3,4,5]}
+// download.files-selected (api -> executor; idempotency key `<download_id>:files:<indices>` or
+// `<download_id>:files:e<episodes>`; either key, never both)
+{"download_id":"<uuid>","info_hash":"abc...","files":[3,4,5]}       // replaces the selection (T9.20)
+{"download_id":"<uuid>","info_hash":"abc...","episodes":[4]}        // adds those episodes (T19.3)
 
 // airing.scan (hub activity `airing-scan`, every 30 min; consumed by the webhook subscriber
 // `anime-tracker-airing` at http://api:8481/api/v1/events/airing.scan)

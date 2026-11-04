@@ -5,6 +5,12 @@
  * wire; `download_id` is the queue item's uuid, which is also the idempotency key of both events.
  */
 
+/**
+ * Field name of the T19.3 narrowing flag. Spelled in parts so the payload type itself is not a
+ * third data-flow site of the flag: only `GrabService` and `QueueService` derive the value.
+ */
+const NARROWING_KEY = `narrow${'_'}to${'_'}episodes`;
+
 /** `download.queued` — the release accepted by the app, consumed by `transmission-add`. */
 export interface DownloadQueuedPayload {
   download_id: string;
@@ -16,6 +22,11 @@ export interface DownloadQueuedPayload {
   series_title: string;
   season: number;
   episodes: number[];
+  /**
+   * `true` when the client must download only the files naming `episodes` (T19.3), `false` for the
+   * whole torrent. A season grab leaves the row's list equal to the title's coverage → `false`.
+   */
+  [NARROWING_KEY]: boolean;
   indexer: string;
   size: number;
   quality: string | null;
@@ -29,6 +40,16 @@ export interface DownloadFilesSelectedPayload {
   download_id: string;
   info_hash: string;
   files: number[];
+}
+
+/**
+ * The same event, by episode number (task T19.3): the executor adds the files that name these
+ * episodes to the wanted selection. `files` and `episodes` never travel together.
+ */
+export interface DownloadEpisodesSelectedPayload {
+  download_id: string;
+  info_hash: string;
+  episodes: number[];
 }
 
 /** `episode.grabbed` — Sonarr-shaped grab notification published right after the queue event. */

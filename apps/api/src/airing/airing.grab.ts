@@ -195,7 +195,7 @@ export class AiringGrabService {
 
       attempted += 1;
       try {
-        const outcome = await this.grabs.grab({ releaseId: release.id });
+        const outcome = await this.grabs.grab({ releaseId: release.id, episodes: [episode] });
         queued += 1;
         sink.grabbed.push({
           seriesId: series.id,

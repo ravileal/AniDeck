@@ -131,10 +131,10 @@ const createReleases = (fixture: ReleasesFixture = {}) => {
 type GrabBehaviour = (releaseId: number) => void | Promise<void>;
 
 const createGrabs = (behaviour?: GrabBehaviour, onGrab?: (releaseId: number) => void) => {
-  const calls: { releaseId: number }[] = [];
+  const calls: { releaseId: number; episodes: number[] }[] = [];
   let sequence = 0;
-  const grab = vi.fn(async ({ releaseId }: { releaseId: number }) => {
-    calls.push({ releaseId });
+  const grab = vi.fn(async ({ releaseId, episodes }: { releaseId: number; episodes: number[] }) => {
+    calls.push({ releaseId, episodes: [...episodes] });
     onGrab?.(releaseId);
     if (behaviour !== undefined) await behaviour(releaseId);
     sequence += 1;
@@ -179,7 +179,7 @@ describe('AiringGrabService — policy gate (R1)', () => {
     });
 
     expect(fake.grabs.grab).toHaveBeenCalledTimes(1);
-    expect(fake.grabs.grab).toHaveBeenCalledWith({ releaseId: 11 });
+    expect(fake.grabs.grab).toHaveBeenCalledWith({ releaseId: 11, episodes: [1] });
     // One stored read for the series, no refresh: its stored rows already answer.
     expect(fake.releases.list).toHaveBeenCalledTimes(1);
     expect(fake.releases.list).toHaveBeenCalledWith(1, { refresh: false });
@@ -268,7 +268,10 @@ describe('AiringGrabService — one search per series (R5)', () => {
       [1, { refresh: false }],
       [1, { refresh: true }],
     ]);
-    expect(fake.grabs.calls).toEqual([{ releaseId: 21 }, { releaseId: 22 }]);
+    expect(fake.grabs.calls).toEqual([
+      { releaseId: 21, episodes: [2] },
+      { releaseId: 22, episodes: [3] },
+    ]);
     expect(result.grabbed.map((row) => row.releaseId)).toEqual([21, 22]);
   });
 
@@ -285,7 +288,10 @@ describe('AiringGrabService — one search per series (R5)', () => {
     });
 
     // The stored candidate of the failing series is still grabbed; the uncovered one is reported.
-    expect(fake.grabs.calls).toEqual([{ releaseId: 11 }, { releaseId: 21 }]);
+    expect(fake.grabs.calls).toEqual([
+      { releaseId: 11, episodes: [1] },
+      { releaseId: 21, episodes: [1] },
+    ]);
     expect(result.grabFailed).toEqual([
       { seriesId: 1, episode: 2, reason: 'indexers_unavailable' },
     ]);
@@ -329,7 +335,11 @@ describe('AiringGrabService — selection and failures (R6, R7)', () => {
       now: NOW,
     });
 
-    expect(fake.grabs.calls).toEqual([{ releaseId: 11 }, { releaseId: 12 }, { releaseId: 13 }]);
+    expect(fake.grabs.calls).toEqual([
+      { releaseId: 11, episodes: [1] },
+      { releaseId: 12, episodes: [2] },
+      { releaseId: 13, episodes: [3] },
+    ]);
     expect(result.grabFailed).toEqual([
       { seriesId: 1, episode: 1, reason: 'release_blocked' },
       { seriesId: 1, episode: 2, reason: 'grab_failed' },
@@ -373,7 +383,11 @@ describe('AiringGrabService — cap and order (R4)', () => {
     });
 
     expect(fake.releases.list.mock.calls.map(([seriesId]) => seriesId)).toEqual([1, 2]);
-    expect(fake.grabs.calls).toEqual([{ releaseId: 11 }, { releaseId: 12 }, { releaseId: 21 }]);
+    expect(fake.grabs.calls).toEqual([
+      { releaseId: 11, episodes: [1] },
+      { releaseId: 12, episodes: [2] },
+      { releaseId: 21, episodes: [1] },
+    ]);
   });
 
   it('queues nothing else once the cap is spent on an earlier series', async () => {
