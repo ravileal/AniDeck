@@ -15,7 +15,7 @@ import type {
   SeriesScoreProfile,
   ScoringValueSets,
 } from '@ravileal/anime-tracker-indexers';
-import { compareReleases } from '../series/series.selection.js';
+import { compareReleases, isDeadRelease } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
 
 /**
@@ -50,6 +50,9 @@ export interface SecondLevelEvidence {
  * One candidate as level 1 left it. `candidate` is the caller's own row (a stored `Release`, a fresh
  * `RawRelease`) and the walk never looks inside it; `id`/`fetchedAt` exist only so the shared
  * comparator can order the rows exactly as the grab does.
+ *
+ * A dead row (`seeders === 0`) is never walked: `walkSecondLevel` filters the pool, so a torrent
+ * nobody seeds cannot spend a page read, win the walk, or come back in its rows (T23.1).
  */
 export interface SecondLevelRow<C = unknown> {
   /** Stable identity inside one walk (the release id, or the guid of a row not stored yet). */
@@ -100,12 +103,16 @@ export interface SecondLevelWalk<C = unknown> {
   readonly multiSweep: MultiSweep | null;
 }
 
-/** A row as the grab's comparator sees it (`series.selection.ts` owns that rule). */
+/**
+ * A row as the grab's comparator sees it (`series.selection.ts` owns that rule). The seeder count is
+ * passed verbatim: `null` is unknown, and flattening it to `0` would make a TokyoTosho row dead
+ * (T23.1).
+ */
 export const selectableOfRow = (row: SecondLevelRow<unknown>): SelectableRelease => ({
   id: row.id,
   verdict: row.scored.verdict,
   score: row.scored.score,
-  seeders: row.raw.seeders ?? 0,
+  seeders: row.raw.seeders,
   fetchedAt: row.fetchedAt,
   parsed: row.parsed,
 });
@@ -334,7 +341,9 @@ export const walkSecondLevel = async <C = unknown>(
   const { rank, readPage, evidence } = input;
   const budget = Number.isFinite(input.budget) ? Math.max(0, Math.trunc(input.budget)) : 0;
 
-  let rows = [...input.candidates].sort(rank);
+  // A dead row is not a candidate at all (T23.1): its page is never bought, and it can never be the
+  // leader whose page the walk reads. Excluded at the pool so every caller of the walk inherits it.
+  let rows = input.candidates.filter((row) => !isDeadRelease(selectableOfRow(row))).sort(rank);
   const pages = new Map<string, ReleaseDescription>();
   const examined = new Set<string>();
   const walked: string[] = [];

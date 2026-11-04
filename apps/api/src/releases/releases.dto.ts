@@ -16,7 +16,8 @@ export interface ReleaseDto {
   guid: string;
   infoHash: string | null;
   size: number;
-  seeders: number;
+  /** `null` when the indexer's feed carries no count: unknown, kept distinct from `0` (T23.1). */
+  seeders: number | null;
   category: string | null;
   parsed: ParsedRelease;
   score: number;

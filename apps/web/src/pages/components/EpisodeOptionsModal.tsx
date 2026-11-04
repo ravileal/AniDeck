@@ -1,6 +1,12 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { Alert, Button, ListRow, Modal, Skeleton, useToast } from '@ravileal/ui';
-import { fetchEpisodeOptions, formatBytes, scoreLabel, subsLabel } from '../../api/releases';
+import {
+  fetchEpisodeOptions,
+  formatBytes,
+  scoreLabel,
+  seedersLabel,
+  subsLabel,
+} from '../../api/releases';
 import type { ReleaseDTO } from '../../api/types';
 import { useApi } from '../../state/useApi';
 import { useGrabRelease } from './useGrabRelease';
@@ -71,7 +77,7 @@ const metaLine = (release: ReleaseDTO): string => {
     : release.fileSize !== null && release.fileSize !== undefined
       ? formatBytes(release.fileSize)
       : `${formatBytes(release.size)} (pack)`;
-  return `${scoreLabel(release)} pontos · ${subsLabel(release.parsed.subs)} · ${release.seeders} seeders · ${sizeText} · ${release.indexer}`;
+  return `${scoreLabel(release)} pontos · ${subsLabel(release.parsed.subs)} · ${seedersLabel(release)} · ${sizeText} · ${release.indexer}`;
 };
 
 export function EpisodeOptionsModal({

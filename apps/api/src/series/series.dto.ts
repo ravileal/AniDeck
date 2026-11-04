@@ -108,7 +108,8 @@ export interface EpisodeDownloadTorrentDto {
   guid: string;
   infoHash: string | null;
   size: number;
-  seeders: number;
+  /** `null` when the indexer's feed carries no count (T23.1). */
+  seeders: number | null;
   category: string | null;
   /** The feed's release date, ISO-8601 UTC, or `null` for an older row. */
   publishedAt: string | null;

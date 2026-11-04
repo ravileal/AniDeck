@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { approvedOptions, fetchEpisodeOptions } from './releases';
+import { approvedOptions, fetchEpisodeOptions, seedersLabel } from './releases';
 import type { ParsedReleaseDTO, ReleaseDTO } from './types';
 
 /**
@@ -115,5 +115,21 @@ describe('fetchEpisodeOptions', () => {
       '/api/v1/series/7/releases?season=1&episode=2&refresh=true',
     ]);
     expect(calls.filter((url) => url.includes('refresh=true'))).toHaveLength(1);
+  });
+});
+
+/**
+ * T23.1 — the options row states the seeder count the API sent. `null` means "this indexer's feed
+ * carries no count" (TokyoTosho), so it renders as a dash; printing it verbatim would show `null
+ * seeders`, and turning it into `0 seeders` would claim a dead torrent the API never served.
+ */
+describe('seedersLabel', () => {
+  it('prints the count the indexer reported', () => {
+    expect(seedersLabel(release({ seeders: 18 }))).toBe('18 seeders');
+  });
+
+  it('renders an unknown count as a dash instead of null or a fake zero', () => {
+    expect(seedersLabel(release({ seeders: null }))).toBe('— seeders');
+    expect(seedersLabel(release({ seeders: 0 }))).toBe('0 seeders');
   });
 });
