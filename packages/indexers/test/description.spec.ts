@@ -339,6 +339,74 @@ describe('a subtitle header governs the lines under it (T18.4)', () => {
   });
 });
 
+describe('a Portuguese audio track names the language too (measured page)', () => {
+  /**
+   * The cached page of `https://nyaa.si/view/1699773` (`[Multi-Dub] [Multi-Sub]`, the release the
+   * user pointed at): Portuguese exists **only** in the audio list, and the subtitle list carries
+   * Spanish and English. Before this rule the page answered `multi:es+en`, so the row kept the
+   * halved multi price while its torrent did carry a PT-BR track.
+   */
+  const zigzagText = [
+    'Hunter.X.Hunter.2011.S01.1080p.NF.WEB-DL.AAC2.0.H.264-ZigZag',
+    '- **Source**: netflix.com',
+    '- **Audios**: Spanish (Latin American), English, Japanese, Portuguese (Brazilian)',
+    '- **Subtitles**: Spanish (Latin American), English, English [Forced], English [SDH]',
+  ].join('\n');
+
+  it('answers ptbr when only the audio list names Portuguese', () => {
+    expect(descriptionSubtitleVerdict(page(zigzagText))).toEqual({
+      subs: 'ptbr',
+      reasons: ['page_subs:multi:es+en', 'page_audio:ptbr'],
+    });
+  });
+
+  it('keeps the subtitle class a multi title already stated, with the page reasons recorded', () => {
+    const parsed = parseRelease(
+      '[ZigZag] Hunter x Hunter (2011) S01E01 [1080p][Multi-Sub]',
+      DEFAULT_VALUE_SETS,
+      'Anime - Non-English-translated',
+      page(zigzagText),
+    );
+
+    // The promotion to `ptbr` is the level-2 price (`applyPageEvidence`), not the parse.
+    expect(parsed.subs).toBe('multi');
+    expect(parsed.reasons).toEqual(['page_subs:multi:es+en', 'page_audio:ptbr']);
+  });
+
+  it('settles the class from ptbr audio alone when the title said nothing', () => {
+    const parsed = parseRelease(
+      '[Group] Show - 01 [1080p][Multi-Dub]',
+      DEFAULT_VALUE_SETS,
+      null,
+      page('- **Audios**: Japanese, Portuguese (Brazilian)'),
+    );
+
+    expect(parsed.subs).toBe('ptbr');
+    expect(parsed.reasons).toEqual(['page_audio:ptbr']);
+  });
+
+  it('keeps an audio section of foreign tracks at `null`', () => {
+    const text = ['Audio Info:', '**Japanese** (NF_AAC), AAC', '**English** (NF_AAC), AAC'].join(
+      '\n',
+    );
+
+    expect(descriptionSubtitleVerdict(page(text))).toEqual({ subs: null, reasons: [] });
+  });
+
+  it('does not read a Portuguese synopsis under an audio header as a track', () => {
+    const text = ['Audio Info:', '**Japanese** (NF_AAC), AAC', 'Sinopse em português.'].join('\n');
+
+    expect(descriptionSubtitleVerdict(page(text))).toEqual({ subs: null, reasons: [] });
+  });
+
+  it('reads `dublado em português` in prose as an audio claim', () => {
+    expect(descriptionSubtitleVerdict(page('Legendado, dublado em português'))).toEqual({
+      subs: 'ptbr',
+      reasons: ['page_audio:ptbr'],
+    });
+  });
+});
+
 describe('every indexer page this module reads (T18.5)', () => {
   /**
    * The measured Erai-raws page (`https://www.tokyotosho.info/details.php?id=1752243`), trimmed to

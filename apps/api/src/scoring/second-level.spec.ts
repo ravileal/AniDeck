@@ -170,6 +170,35 @@ describe('walkSecondLevel: what one page does to its row', () => {
     expect(walk.rows[0]?.key).toBe('a');
   });
 
+  it('promotes a multi row whose page names Portuguese only in the audio list', async () => {
+    const multi = row(MULTI_S10, 'a', 10);
+    const eng = row(ENG_S10, 'b', 10);
+
+    // The measured `https://nyaa.si/view/1699773` page: ES/EN subtitles, PT-BR **dubbed** audio.
+    const audioPtbr = [
+      '- **Audios**: Spanish (Latin American), English, Japanese, Portuguese (Brazilian)',
+      '- **Subtitles**: Spanish (Latin American), English, English [Forced], English [SDH]',
+    ].join('\n');
+
+    const { readPage } = scripted({ a: page('a', audioPtbr) });
+    const walk = await walkSecondLevel({
+      candidates: [multi, eng],
+      rank,
+      readPage,
+      budget: 5,
+      evidence: EVIDENCE,
+    });
+
+    const after = walk.rows.find((entry) => entry.key === 'a')!;
+    expect(after.parsed.subs).toBe('ptbr');
+    expect(after.scored.score).toBe(
+      multi.scored.score +
+        (weightFor(PROFILE, 'subs', 'ptbr') - weightFor(PROFILE, 'subs', 'multi')),
+    );
+    expect(after.scored.reasons).toContain('page_audio:ptbr');
+    expect(walk.rows[0]?.key).toBe('a');
+  });
+
   it('settles an unknown title from the page and never punishes it for a silent page', async () => {
     // The walk reads the leader (unknown, 49) which sits just above the English row (45).
     const unknown = row(UNKNOWN_S50, 'a', 50);

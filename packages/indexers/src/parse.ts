@@ -565,6 +565,15 @@ export interface DescriptionSubtitleVerdict {
  * not a word (T18.5): `Subtitles: [ENG][POR-BR]` lists English and Portuguese, while `[1080p]` and
  * `[Multi-Sub]` are not languages.
  *
+ * **A Portuguese audio track is a language signal too.** The subtitle rule above keeps an audio
+ * language out of the *subtitle* claim, and that part stands: `English audio, Portuguese subtitles`
+ * is one subtitle language. But a page that lists `Portuguese (Brazilian)` under `Audios:` names
+ * Portuguese all the same — the track exists, it is just dubbed — and for a PT-BR viewer that is a
+ * better release, not a worse one. So an audio language counts **only when it is Portuguese**: it
+ * answers `ptbr` with a `page_audio:ptbr` reason and never adds a foreign code, so
+ * `Subtitles: ES/EN` + `Audios: … Portuguese` no longer reads as a page without Portuguese, while
+ * `Audios: Japanese, English` alone still answers `null` (measured: Nyaa 1699773, `[Multi-Dub]`).
+ *
  * Deterministic and pure; `null` when the page names no language at all (an unread page and a silent
  * page stay distinguishable: the first has no description, the second has an empty `reasons`).
  */
@@ -577,6 +586,8 @@ export function descriptionSubtitleVerdict(
   type Occurrence = { readonly code: string; readonly from: number; readonly to: number };
 
   const codes: string[] = [];
+  /** `true` once an audio track (or an audio section) names Portuguese. */
+  let audioPtbr = false;
   const add = (code: string): void => {
     if (!codes.includes(code)) codes.push(code);
   };
@@ -659,7 +670,13 @@ export function descriptionSubtitleVerdict(
         }
         for (const source of sources) {
           for (const occurrence of source.occurrences) {
-            if (!namesAudio(source.clause, occurrence)) add(occurrence.code);
+            // An audio track never adds a subtitle language, but a Portuguese one still names the
+            // language the release carries: a dubbed PT-BR track is a PT-BR release.
+            if (namesAudio(source.clause, occurrence)) {
+              if (occurrence.code === 'pt') audioPtbr = true;
+              continue;
+            }
+            add(occurrence.code);
           }
         }
       }
@@ -668,12 +685,41 @@ export function descriptionSubtitleVerdict(
     }
   };
 
+  /**
+   * `true` when a line names Portuguese in an audio position. Only a line that is a **list of
+   * tracks** counts, so a Portuguese synopsis under an `Audios:` header stays prose, not a track.
+   */
+  const readAudioLine = (line: string): void => {
+    const occurrences = occurrencesIn(line);
+    if (!bareLanguage(line, occurrences)) return;
+    if (occurrences.some((occurrence) => occurrence.code === 'pt')) audioPtbr = true;
+  };
+
+  /**
+   * `true` when a mark is tied to an audio word outside any subtitle claim (`Português dublado`).
+   * The qualification is the strict one `namesAudio` already applies, so a Portuguese sentence that
+   * merely sits near the word "áudio" is not a track.
+   */
+  const readAudioProse = (line: string): void => {
+    for (const clause of line.split(SUBTITLE_CLAUSE_SPLIT_RE)) {
+      for (const occurrence of occurrencesIn(clause)) {
+        if (occurrence.code === 'pt' && namesAudio(clause, occurrence)) audioPtbr = true;
+      }
+    }
+  };
+
   let subtitleSection = false;
+  let audioSection = false;
   for (const line of description.text.split('\n')) {
     const subtitleContext = SUBTITLE_CONTEXT_RE.test(line);
-    // Another field's header closes the section: language lines under `Audio Info:` stay audio.
+    // Another field's header closes the section. A header that names **audio** (`Audios:`,
+    // `Audio Info:`) opens an audio section of its own: its language list names tracks, never
+    // subtitle claims, and only Portuguese is read out of it.
     if (!subtitleContext && SECTION_HEADER_RE.test(line)) {
       subtitleSection = false;
+      const colon = line.indexOf(':');
+      audioSection = AUDIO_TRACK_RE.test(line.slice(0, colon));
+      if (audioSection) readAudioLine(line.slice(colon + 1));
       continue;
     }
     if (subtitleContext) {
@@ -681,9 +727,18 @@ export function descriptionSubtitleVerdict(
       // The header itself governs the lines under it (T18.4), so `Subtitles Info:` alone followed by
       // one language per line names every track it lists.
       subtitleSection = true;
+      audioSection = false;
       continue;
     }
-    if (subtitleSection) readLine(line, true);
+    if (subtitleSection) {
+      readLine(line, true);
+      continue;
+    }
+    if (audioSection) {
+      readAudioLine(line);
+      continue;
+    }
+    readAudioProse(line);
   }
 
   for (const file of description.files) {
@@ -694,14 +749,25 @@ export function descriptionSubtitleVerdict(
     }
   }
 
+  const subtitleReasons: string[] =
+    codes.length === 0
+      ? []
+      : codes.includes('pt')
+        ? ['page_subs:ptbr']
+        : codes.length > 1
+          ? [`page_subs:multi:${codes.join('+')}`]
+          : [`page_subs:${codes[0]!}`];
+
+  // Portuguese audio answers the question the subtitle claim answers, so it settles the class as
+  // `ptbr` on its own; the subtitle evidence, when the page also lists one, still rides in the
+  // reasons. A page with no Portuguese at all keeps the subtitle rule exactly as it was.
+  if (audioPtbr) return { subs: 'ptbr', reasons: [...subtitleReasons, 'page_audio:ptbr'] };
   if (codes.length === 0) return { subs: null, reasons: [] };
-  if (codes.includes('pt')) return { subs: 'ptbr', reasons: ['page_subs:ptbr'] };
-  if (codes.length > 1) {
-    return { subs: 'multi', reasons: [`page_subs:multi:${codes.join('+')}`] };
-  }
+  if (codes.includes('pt')) return { subs: 'ptbr', reasons: subtitleReasons };
+  if (codes.length > 1) return { subs: 'multi', reasons: subtitleReasons };
   // One foreign track is not a PT-BR track and not "multi": the title stays `unknown`, and the
   // reason names the language that settled it.
-  return { subs: 'unknown', reasons: [`page_subs:${codes[0]!}`] };
+  return { subs: 'unknown', reasons: subtitleReasons };
 }
 
 /**
