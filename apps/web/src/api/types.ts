@@ -289,6 +289,8 @@ export interface AddSeriesInput {
   monitored?: boolean;
   /** Defaults to `true` on the api: adding the series also queues its missing episodes. */
   autoDownload?: boolean;
+  /** What to download when the series is added; wins over the two flags above (T20.2). */
+  mode?: 'all' | 'future' | 'none';
   rootFolder?: string;
 }
 

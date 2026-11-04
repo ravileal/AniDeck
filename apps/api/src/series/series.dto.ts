@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import type { QueueState, ReleaseVerdict } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 
@@ -26,6 +26,11 @@ export class CreateSeriesDto {
   @IsOptional()
   @IsBoolean()
   autoDownload?: boolean;
+
+  /** What to download when the series is added. Wins over `monitored`/`autoDownload` when present. */
+  @IsOptional()
+  @IsIn(['all', 'future', 'none'])
+  mode?: 'all' | 'future' | 'none';
 
   @IsOptional()
   @IsString()

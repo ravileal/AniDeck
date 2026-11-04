@@ -115,8 +115,12 @@ export class SeriesService {
     const media = await this.aniList.getById(anilistId);
     if (media === null) throw new NotFoundException({ error: 'anilist_not_found' });
 
-    const monitored = input.monitored ?? true;
-    const autoDownload = input.autoDownload ?? true;
+    const monitored = input.mode === undefined ? (input.monitored ?? true) : input.mode !== 'none';
+    const autoDownload =
+      input.mode === undefined ? (input.autoDownload ?? true) : input.mode !== 'none';
+    // `future` follows the airing scan, so only `all` sweeps the backlog at add time. Without a
+    // mode the T9.18 behaviour is unchanged: the sweep follows `autoDownload`.
+    const sweepBacklog = input.mode === undefined ? autoDownload : input.mode === 'all';
     const rootFolder = this.resolveRootFolder(input.rootFolder, media);
     // Identity before persistence (T9.15): the season is an input of the row, never a later guess.
     const seasonIndex = await resolveSeasonIndex(this.aniList, media.anilistId);
@@ -166,8 +170,9 @@ export class SeriesService {
       mediaAddedKey(created.id),
     );
 
-    // T9.18: the queue fills in the background; the add never waits for the indexers.
-    if (autoDownload) {
+    // T9.18: the queue fills in the background; the add never waits for the indexers. T20.2:
+    // `future` deliberately skips this sweep and leaves the backlog to the airing scan.
+    if (sweepBacklog) {
       void this.downloadAll.run(created.id).catch((error: unknown) => {
         this.logger.warn(`auto download for series ${created.id} failed: ${describe(error)}`);
       });

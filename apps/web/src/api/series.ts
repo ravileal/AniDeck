@@ -43,14 +43,17 @@ export const addAnimeToLibrary = (
 ): Promise<SeriesDTO> => api.addSeries({ anilistId }, options);
 
 /**
- * `POST /api/v1/series` — materialises the series and its episodes on the api side. `autoDownload`
- * is forwarded as sent: the api defaults it to `true` and fills the queue in the background.
+ * `POST /api/v1/series` — materialises the series and its episodes on the api side (T20.2).
+ * `mode` is the only intent the library sends: `all` sweeps the backlog, `future` follows the
+ * airing scan and `none` leaves the series unmonitored.
  */
+export type AddMode = 'all' | 'future' | 'none';
+
 export const addAnime = (
   anilistId: number,
-  autoDownload: boolean,
+  mode: AddMode,
   options: RequestOptions = {},
-): Promise<SeriesDTO> => api.addSeries({ anilistId, autoDownload }, options);
+): Promise<SeriesDTO> => api.addSeries({ anilistId, mode }, options);
 
 /** `POST /api/v1/series/:id/download-all` — the bulk download report (T9.18). */
 export const downloadAllEpisodes = (

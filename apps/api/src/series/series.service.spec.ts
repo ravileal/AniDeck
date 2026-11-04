@@ -1,6 +1,9 @@
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import type { AppConfig } from '../config/config.js';
@@ -14,6 +17,7 @@ import type { Episode, NewSeries, Series, SeriesUpdate } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { AniListPort } from './series.providers.js';
+import { CreateSeriesDto } from './series.dto.js';
 import { SeriesService } from './series.service.js';
 
 /**
@@ -116,8 +120,9 @@ class FakeAniList implements AniListPort {
 
 const buildService = (
   entry: AnimeMetadata | null,
-): { service: SeriesService; series: FakeSeriesRepository } => {
+): { service: SeriesService; series: FakeSeriesRepository; runs: number[] } => {
   const series = new FakeSeriesRepository();
+  const runs: number[] = [];
   const service = new SeriesService(
     series,
     { createMany: async () => [], listBySeries: async () => [] } as unknown as EpisodeRepository,
@@ -127,10 +132,13 @@ const buildService = (
     { publish: async () => ({ eventId: 1, status: 202 }) } as unknown as EventPublisherPort,
     { libraryPath: '/library' } as unknown as AppConfig,
     {
-      run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
+      run: async (id: number) => {
+        runs.push(id);
+        return { queued: 0, skipped: 0, episodes: [], failed: [] };
+      },
     } as unknown as DownloadAllService,
   );
-  return { service, series };
+  return { service, series, runs };
 };
 
 describe('SeriesService.create — airing state (T10.1)', () => {
@@ -181,6 +189,72 @@ describe('SeriesService.create — airing state (T10.1)', () => {
       nextEpisodeNumber: null,
       nextEpisodeAt: null,
     });
+  });
+});
+
+describe('SeriesService.create — the add mode (T20.2)', () => {
+  it("mode 'all' monitors, enables autoDownload and sweeps the backlog", async () => {
+    const { service, series, runs } = buildService(media());
+
+    const dto = await service.create({ anilistId: 4242, mode: 'all' });
+
+    expect(series.created[0]).toMatchObject({ monitored: true, autoDownload: true });
+    expect(dto).toMatchObject({ monitored: true, autoDownload: true });
+    expect(runs).toEqual([1]);
+  });
+
+  it("mode 'future' monitors and enables autoDownload without sweeping the backlog", async () => {
+    const { service, series, runs } = buildService(media());
+
+    const dto = await service.create({ anilistId: 4242, mode: 'future' });
+
+    expect(series.created[0]).toMatchObject({ monitored: true, autoDownload: true });
+    expect(dto).toMatchObject({ monitored: true, autoDownload: true });
+    expect(runs).toEqual([]);
+  });
+
+  it("mode 'none' leaves the row unmonitored and never sweeps, even with autoDownload: true", async () => {
+    const { service, series, runs } = buildService(media());
+
+    const dto = await service.create({ anilistId: 4242, mode: 'none', autoDownload: true });
+
+    expect(series.created[0]).toMatchObject({ monitored: false, autoDownload: false });
+    expect(dto).toMatchObject({ monitored: false, autoDownload: false });
+    expect(runs).toEqual([]);
+  });
+
+  it('keeps monitored and autoDownload as sent when no mode is present', async () => {
+    const { service, series, runs } = buildService(media());
+
+    const dto = await service.create({
+      anilistId: 4242,
+      monitored: false,
+      autoDownload: false,
+    });
+
+    expect(series.created[0]).toMatchObject({ monitored: false, autoDownload: false });
+    expect(dto).toMatchObject({ monitored: false, autoDownload: false });
+    expect(runs).toEqual([]);
+  });
+
+  it('keeps the autoDownload sweep when no mode is present and autoDownload is on', async () => {
+    const { service, runs } = buildService(media());
+
+    await service.create({ anilistId: 4242, autoDownload: true });
+
+    expect(runs).toEqual([1]);
+  });
+
+  it('rejects an unknown mode in the DTO instead of falling back', async () => {
+    const errors = await validate(
+      plainToInstance(CreateSeriesDto, { anilistId: 4242, mode: 'later' }),
+    );
+    expect(errors.map((error) => error.property)).toContain('mode');
+
+    const valid = await validate(
+      plainToInstance(CreateSeriesDto, { anilistId: 4242, mode: 'future' }),
+    );
+    expect(valid).toEqual([]);
   });
 });
 

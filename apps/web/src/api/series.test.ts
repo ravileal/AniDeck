@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deleteEpisodeFile, setEpisodeMonitored } from './series';
+import { addAnime, deleteEpisodeFile, setEpisodeMonitored } from './series';
 import type { EpisodeDTO } from './types';
 
 /**
@@ -45,6 +45,19 @@ const jsonResponse = (body: unknown): Response =>
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('addAnime', () => {
+  it('posts {anilistId, mode} for the chosen add mode', async () => {
+    const fetchMock = stubApi(() => jsonResponse(episode));
+
+    await addAnime(5, 'future');
+
+    const [input, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(input)).toBe('/api/v1/series');
+    expect((init?.method ?? '').toUpperCase()).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ anilistId: 5, mode: 'future' }));
+  });
 });
 
 describe('setEpisodeMonitored', () => {
