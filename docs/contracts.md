@@ -455,6 +455,18 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 // airing.scan (hub activity `airing-scan`, every 30 min; consumed by the webhook subscriber
 // `anime-tracker-airing` at http://api:8481/api/v1/events/airing.scan)
 {"reason":"schedule"}
+
+// download.progress (produced by the hub command `anime-download-progress`, one event per minute
+// while a torrent is in flight — the hub samples the client only while this topic has a consumer:
+// a declared subscriber here or a live SSE connection on it. Not published when nothing is
+// downloading: completion is `download.completed`, not a bar at 100%.)
+{"event":"download.progress","source":"transmission","sampled_at":"2026-11-04T22:14:14Z","count":1,
+ "torrents":[{"info_hash":"1111...","name":"<torrent name>","percent":42.7,"rate_download":1250000,
+ "rate_upload":34000,"eta_seconds":3600,"status":4,"left_bytes":500000000,
+ "total_bytes":1200000000,"downloaded_bytes":700000000,"download_dir":"/downloads/anime",
+ "error":0,"error_string":""}]}
+// join by `info_hash` (lowercase) = queue row `info_hash`; `status` is the Transmission one
+// (4 downloading, 3 download-wait, 2 checking, 1 check-wait, 5/6 seeding); `percent` is 0..100.
 ```
 
 ## Import contract
