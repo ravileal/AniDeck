@@ -176,7 +176,9 @@ const buildEpisodeColumns = ({
   },
   {
     key: 'airDate',
-    header: 'Lançado em',
+    // `Lançamento` covers both halves of the column: a premiere that already happened and one the
+    // tracker projected for an episode that has not aired yet (T23.2).
+    header: 'Lançamento',
     width: 130,
     align: 'center',
     render: (episode) => formatAirDate(episode.airDate),

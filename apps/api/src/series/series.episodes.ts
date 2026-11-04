@@ -29,6 +29,11 @@ import { toEpisodeDto } from './series.mapper.js';
  * 5. A missing number becomes a synthetic row (`id: null`, `synthetic: true`), read-only by
  *    construction: there is no id to PATCH, no file, and the api never persists it.
  *
+ * T23.2 adds the fact that closes the last hole: an episode of a `RELEASING` season at or beyond
+ * the announced next episode has not aired, whatever the schedule says. Its row is `upcoming` and
+ * carries a projected date (`projectAirDates`) when AniList stopped dating before the last episode —
+ * so the screen never offers "pronto para baixar" for an episode that does not exist yet.
+ *
  * T9.17 adds the three facts the row now answers: `airDate` (persisted row → AniList schedule →
  * release published date), `status` (file → active download → monitor flag) and `pack` (where the
  * episode sits inside a multi-episode torrent). The queue rows are passed in once, so the list
@@ -138,8 +143,14 @@ export const isUpcoming = (airDate: string | null, now: Date): boolean => {
 };
 
 /**
- * Contract order (T9.17, extended by T20.1): file wins, then an active download, then a failed
- * queue row, then the monitor flag, and only then the air date splits `ready` from `upcoming`.
+ * Contract order (T9.17, extended by T20.1 and T23.2): file wins, then an active download, then a
+ * failed queue row, then the monitor flag, and only then the air date splits `ready` from
+ * `upcoming`.
+ *
+ * `unaired` is the caller's fact that the episode has not aired yet — its number is at or beyond
+ * the announced next episode of a releasing season (T23.2). It answers `upcoming` even with no date
+ * at all: a schedule that ran out is not an episode that already aired, so the deadline branch
+ * belongs to the episodes whose air date is genuinely unknown.
  */
 export const episodeStatus = (
   hasFile: boolean,
@@ -147,11 +158,13 @@ export const episodeStatus = (
   match: EpisodeDownloadMatch | null,
   airDate: string | null,
   now: Date,
+  unaired = false,
 ): EpisodeStatus => {
   if (hasFile) return 'imported';
   if (match?.active === true) return 'downloading';
   if (match !== null && match.item.state === 'failed') return 'failed';
   if (!monitored) return 'untracked';
+  if (unaired) return 'upcoming';
   return isUpcoming(airDate, now) ? 'upcoming' : 'ready';
 };
 
@@ -217,11 +230,119 @@ const announcedMax = (
   return highest;
 };
 
+/** A day in milliseconds: the unit the cadence and the offset below are expressed in. */
+const DAY_MS = 86_400_000;
+
+/**
+ * Cadence a schedule falls back to when it carries nothing to measure: a single dated episode, a
+ * pair of identical dates, or dates going backwards. Never `0` — a projection that does not move
+ * would put every future episode on the same day.
+ */
+const DEFAULT_CADENCE_DAYS = 7;
+
+/** One episode AniList dated, in epoch milliseconds, ordered by episode number. */
+interface DatedEpisode {
+  number: number;
+  time: number;
+}
+
+/** The usable entries of a schedule: a positive number key and a parseable date value. */
+const datedEpisodes = (airDates: Record<number, string>): DatedEpisode[] => {
+  const dated: DatedEpisode[] = [];
+  for (const [key, value] of Object.entries(airDates)) {
+    const number = Number(key);
+    if (!isPositiveInteger(number)) continue;
+    const time = new Date(value).getTime();
+    if (Number.isNaN(time)) continue;
+    dated.push({ number, time });
+  }
+  return dated.sort((left, right) => left.number - right.number);
+};
+
+/**
+ * Median gap between consecutive dated episodes, in days. The median — not the mean — is what keeps
+ * a break in the schedule (a skipped week, a recap) from stretching every projected date: one wild
+ * gap moves the mean and not the median.
+ */
+const cadenceDays = (dated: readonly DatedEpisode[]): number => {
+  const gaps: number[] = [];
+  for (let index = 1; index < dated.length; index += 1) {
+    const previous = dated[index - 1];
+    const current = dated[index];
+    if (previous === undefined || current === undefined) continue;
+    const gap = (current.time - previous.time) / DAY_MS;
+    // A repeated, backwards or unreadable pair says nothing about the cadence.
+    if (Number.isFinite(gap) && gap > 0) gaps.push(gap);
+  }
+  if (gaps.length === 0) return DEFAULT_CADENCE_DAYS;
+
+  const sorted = [...gaps].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  const upper = sorted[middle];
+  if (upper === undefined) return DEFAULT_CADENCE_DAYS;
+  const lower = sorted[middle - 1] ?? upper;
+  const median = sorted.length % 2 === 1 ? upper : (lower + upper) / 2;
+  return Number.isFinite(median) && median > 0 ? median : DEFAULT_CADENCE_DAYS;
+};
+
+/**
+ * The schedule with a date filled in for every episode the season has not aired yet (T23.2).
+ *
+ * AniList dates the episodes it knows and stops: Tokyo Revengers S4 answers twelve dates for
+ * thirteen episodes, so the last row had no date at all and `episodeStatus` answered `ready` — the
+ * screen offered to download an episode that does not exist yet. The projection is the same fact
+ * the sweep already trusts ("nothing at or beyond `nextEpisodeNumber` has aired") applied to the
+ * schedule: each remaining episode sits one cadence after the previous one.
+ *
+ * Pure by contract: no clock and no I/O, so the tests pin the output and the caller keeps passing
+ * the schedule it read. It acts only on a `RELEASING` season with an announced next episode and a
+ * bounded list — a `FINISHED`, `CANCELLED` or unknown series has no future to project.
+ *
+ * The anchor is the highest dated episode below `nextEpisodeNumber`: episodes already above it are
+ * dated by AniList itself, and a season with no dated episode before the cutoff has nothing to
+ * measure a cadence on. A dated episode always wins — nothing in `airDates` is overwritten — and the
+ * returned record carries both the original dates and the projected ones.
+ */
+export const projectAirDates = (
+  airDates: Record<number, string>,
+  nextEpisodeNumber: number | null | undefined,
+  airingStatus: string | null | undefined,
+  upperBound: number | null | undefined,
+): Record<number, string> => {
+  const unchanged = { ...airDates };
+  if (airingStatus !== RELEASING) return unchanged;
+  if (
+    nextEpisodeNumber === null ||
+    nextEpisodeNumber === undefined ||
+    !isPositiveInteger(nextEpisodeNumber)
+  ) {
+    return unchanged;
+  }
+  if (upperBound === null || upperBound === undefined || !isPositiveInteger(upperBound)) {
+    return unchanged;
+  }
+
+  const dated = datedEpisodes(airDates);
+  const anchor = dated.filter((episode) => episode.number < nextEpisodeNumber).at(-1);
+  if (anchor === undefined) return unchanged;
+
+  const cadence = cadenceDays(dated);
+  const known = new Set(dated.map((episode) => episode.number));
+  const projected: Record<number, string> = { ...airDates };
+  for (let number = nextEpisodeNumber; number <= upperBound; number += 1) {
+    if (known.has(number)) continue;
+    const offset = cadence * (number - anchor.number);
+    projected[number] = new Date(anchor.time + offset * DAY_MS).toISOString();
+  }
+  return projected;
+};
+
 const syntheticRow = (
   context: EpisodeListContext,
   number: number,
   match: EpisodeDownloadMatch | null,
   now: Date,
+  unaired: boolean,
 ): EpisodeDto => {
   const airDate = context.airDates?.[number] ?? match?.publishedAt ?? null;
   return {
@@ -234,7 +355,7 @@ const syntheticRow = (
     monitored: context.monitored,
     hasFile: false,
     file: null,
-    status: episodeStatus(false, context.monitored, match, airDate, now),
+    status: episodeStatus(false, context.monitored, match, airDate, now, unaired),
     download: downloadOf(match),
     pack: match?.pack ?? null,
     synthetic: true,
@@ -291,23 +412,45 @@ export const buildEpisodeList = (
       : 0;
   const upperBound = total > 0 ? total : numericMax([namedMax, announced], 0);
 
+  // The schedule the rows are read against: what AniList dated, plus a projected date for every
+  // episode a releasing season still owes (T23.2). Projection never overwrites a known date, so the
+  // rows below the cutoff keep exactly the dates they had.
+  const schedule = projectAirDates(
+    airDates,
+    seriesContext.nextEpisodeNumber,
+    seriesContext.airingStatus,
+    upperBound,
+  );
+  const listContext: EpisodeListContext = { ...seriesContext, airDates: schedule };
+  // Nothing at or beyond the announced next episode has aired (T10.1) — the fact the sweep already
+  // trusts. It splits `ready` from `upcoming` on numbers as well as on dates, so a schedule AniList
+  // left incomplete cannot offer an unaired episode for download.
+  const firstUnaired =
+    seriesContext.airingStatus === RELEASING &&
+    seriesContext.nextEpisodeNumber !== null &&
+    seriesContext.nextEpisodeNumber !== undefined &&
+    isPositiveInteger(seriesContext.nextEpisodeNumber)
+      ? seriesContext.nextEpisodeNumber
+      : null;
+
   const expected = new Set<number>(persisted.keys());
   for (let number = 1; number <= upperBound; number += 1) expected.add(number);
 
   return [...expected]
     .sort((left, right) => left - right)
     .map((number) => {
-      const match = findEpisodeDownload(seriesContext.downloads ?? [], season, number);
+      const unaired = firstUnaired !== null && number >= firstUnaired;
+      const match = findEpisodeDownload(listContext.downloads ?? [], season, number);
       const row = persisted.get(number);
-      if (row === undefined) return syntheticRow(seriesContext, number, match, now);
+      if (row === undefined) return syntheticRow(listContext, number, match, now, unaired);
 
       // The same air date the mapper will answer, so `upcoming` is read against the date the user
-      // sees — persisted row first, then AniList, then the release behind the download (T20.1).
-      const airDate = row.airDate ?? airDates[number] ?? match?.publishedAt ?? null;
+      // sees — persisted row first, then the schedule, then the release behind the download (T20.1).
+      const airDate = row.airDate ?? schedule[number] ?? match?.publishedAt ?? null;
       return toEpisodeDto(row, {
-        airDates,
+        airDates: schedule,
         publishedAt: match?.publishedAt ?? null,
-        status: episodeStatus(row.hasFile, row.monitored, match, airDate, now),
+        status: episodeStatus(row.hasFile, row.monitored, match, airDate, now, unaired),
         download: downloadOf(match),
         pack: match?.pack ?? null,
       });
