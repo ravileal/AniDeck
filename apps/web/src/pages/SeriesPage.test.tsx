@@ -28,7 +28,8 @@ const episodes: EpisodeDTO[] = Array.from({ length: 13 }, (_unused, index) => ({
   monitored: true,
   hasFile: index === 0,
   file: null,
-  status: index === 0 ? 'imported' : 'waiting',
+  status: index === 0 ? 'imported' : 'ready',
+  download: null,
   pack: null,
   synthetic: false,
 }));
@@ -180,6 +181,17 @@ const pageHandler =
       const episode = new URL(url, 'http://localhost').searchParams.get('episode') ?? '1';
       return jsonResponse({ body: releaseForEpisode(episode) });
     }
+    if (/\/episodes\/1\/\d+$/.test(url) && method === 'PATCH') {
+      const body = JSON.parse(String(init?.body)) as { monitored: boolean };
+      const number = Number(url.split('/').at(-1));
+      return jsonResponse({ body: realEpisode(number, { monitored: body.monitored }) });
+    }
+    if (/\/episodes\/1\/\d+\/file$/.test(url) && method === 'DELETE') {
+      return jsonResponse({ status: 204 });
+    }
+    if (/\/api\/v1\/queue\/[^/]+\/(cancel|retry)$/.test(url) && method === 'POST') {
+      return jsonResponse({ body: queueItem });
+    }
     if (url === '/api/v1/series/7' && method === 'PATCH') {
       const body = JSON.parse(String(init?.body)) as {
         monitored?: boolean;
@@ -214,7 +226,8 @@ const realEpisode = (number: number, overrides: Partial<EpisodeDTO> = {}): Episo
   monitored: true,
   hasFile: false,
   file: null,
-  status: 'waiting',
+  status: 'ready',
+  download: null,
   pack: null,
   synthetic: false,
   ...overrides,
@@ -299,11 +312,11 @@ describe('SeriesPage — episodes', () => {
     const firstRow = within(table).getByRole('button', { name: 'E01' }).closest('tr');
     expect(firstRow).not.toBeNull();
     expect(within(firstRow as HTMLElement).getByText('05/10/2018')).toBeTruthy();
-    expect(within(firstRow as HTMLElement).getByText('Importado')).toBeTruthy();
+    expect(within(firstRow as HTMLElement).getByText('Baixado')).toBeTruthy();
 
     const secondRow = within(table).getByRole('button', { name: 'E02' }).closest('tr');
     expect(secondRow).not.toBeNull();
-    expect(within(secondRow as HTMLElement).getByText('Aguardando')).toBeTruthy();
+    expect(within(secondRow as HTMLElement).getByText('Pronto para baixar')).toBeTruthy();
     // A row without a known date shows an empty cell, not a dash.
     expect(within(secondRow as HTMLElement).queryByText('—')).toBeNull();
 
@@ -335,7 +348,7 @@ describe('SeriesPage — episodes', () => {
     expect(within(secondRow as HTMLElement).queryByText('Baixando')).toBeNull();
   });
 
-  it('opens the detail modal for a downloaded row and offers download actions on a waiting one', async () => {
+  it('opens the detail modal for a downloaded row and offers download actions on a ready one', async () => {
     const fetchMock = stubApi(pageHandler(series, () => [release()]));
 
     renderPage();
@@ -346,8 +359,8 @@ describe('SeriesPage — episodes', () => {
     });
     expect((firstAction as HTMLButtonElement).disabled).toBe(false);
 
-    // T19.2 removed the old disabled waiting-row control: the row now offers the grab and the
-    // options modal, and no longer claims a download detail it does not have.
+    // T19.2 removed the old disabled row control: the row now offers the grab and the options
+    // modal, and no longer claims a download detail it does not have.
     expect(within(table).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
     expect(
       within(table).getByRole('button', { name: 'Mais opções de download de E02' }),
@@ -368,7 +381,7 @@ describe('SeriesPage — episodes', () => {
     expect(callsTo(fetchMock, '/api/v1/series/7')).toBe(detailCalls);
   });
 
-  it('offers Baixar and the options menu on a waiting row, without a detail button', async () => {
+  it('offers Baixar and the options menu on a ready row, without a detail button', async () => {
     stubApi(pageHandler(series, () => [release()]));
 
     renderPage();
@@ -712,5 +725,171 @@ describe('SeriesPage — header and actions', () => {
     );
     expect(screen.getByText('Sequência:')).toBeTruthy();
     expect(screen.getByText('Predecessora:')).toBeTruthy();
+  });
+});
+
+/**
+ * T20.1 — the row says what the tracker did and offers the action of that state.
+ *
+ * The six labels are contract, and so is the primary action: a delete with its confirm, a queue
+ * cancel, a retry, a grab, and a monitor write only when there is a persisted row to write.
+ */
+describe('SeriesPage — episode row states and actions (T20.1)', () => {
+  const stateRows: EpisodeDTO[] = [
+    realEpisode(1, { status: 'imported', hasFile: true, file: null }),
+    realEpisode(2, {
+      status: 'downloading',
+      download: { queueItemId: 'queue-cancel', state: 'downloading' },
+    }),
+    realEpisode(3, {
+      status: 'failed',
+      download: { queueItemId: 'queue-retry', state: 'failed' },
+    }),
+    realEpisode(4, { status: 'ready' }),
+    realEpisode(5, { status: 'upcoming', airDate: '2099-12-05T12:00:00.000Z' }),
+    realEpisode(6, { status: 'untracked', monitored: false }),
+  ];
+
+  const detail: SeriesDetailDTO = { ...series, episodes: stateRows };
+
+  it('renders the six labels in their rows', async () => {
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    for (const [number, label] of [
+      [1, 'Baixado'],
+      [2, 'Baixando'],
+      [3, 'Falhou'],
+      [4, 'Pronto para baixar'],
+      [5, 'Aguardando lançamento'],
+      [6, 'Não monitorado'],
+    ] as const) {
+      const row = within(table)
+        .getByRole('button', { name: `E0${number}` })
+        .closest('tr');
+      expect(within(row as HTMLElement).getByText(label)).toBeTruthy();
+    }
+  });
+
+  it('cancels the covering queue row and reloads the series', async () => {
+    const fetchMock = stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Cancelar E02' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === '/api/v1/queue/queue-cancel/cancel' && methodOf(init) === 'POST',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('retries the covering queue row', async () => {
+    const fetchMock = stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Tentar novamente E03' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === '/api/v1/queue/queue-retry/retry' && methodOf(init) === 'POST',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('PATCHes monitored=false for an upcoming row and true for an untracked one', async () => {
+    const fetchMock = stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Não monitorar E05' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === '/api/v1/series/7/episodes/1/5' && methodOf(init) === 'PATCH',
+        ),
+      ).toBe(true),
+    );
+    const monitorOff = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === '/api/v1/series/7/episodes/1/5' && methodOf(init) === 'PATCH',
+    );
+    expect(monitorOff?.[1]?.body).toBe(JSON.stringify({ monitored: false }));
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Monitorar E06' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === '/api/v1/series/7/episodes/1/6' && methodOf(init) === 'PATCH',
+        ),
+      ).toBe(true),
+    );
+    const monitorOn = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === '/api/v1/series/7/episodes/1/6' && methodOf(init) === 'PATCH',
+    );
+    expect(monitorOn?.[1]?.body).toBe(JSON.stringify({ monitored: true }));
+  });
+
+  it('deletes the imported file only after the ConfirmModal round-trip', async () => {
+    const fetchMock = stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Excluir E01' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Excluir arquivo')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === '/api/v1/series/7/episodes/1/1/file' && methodOf(init) === 'DELETE',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('never offers a monitor write on a synthetic row: the primary action stays the grab', async () => {
+    const synthetic: SeriesDetailDTO = {
+      ...series,
+      episodes: [
+        realEpisode(1, {
+          id: null,
+          status: 'untracked',
+          monitored: false,
+          synthetic: true,
+        }),
+      ],
+    };
+    stubApi(pageHandler(synthetic));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    expect(within(table).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Monitorar E01' })).toBeNull();
+    expect(within(table).queryByRole('button', { name: 'Não monitorar E01' })).toBeNull();
   });
 });

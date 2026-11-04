@@ -11,7 +11,7 @@ import type { ReleaseDto } from './releases.dto.js';
  * The assertion is safe by the T1.1 contract: `releases.parsed` only ever holds the output of
  * `parseRelease`, which the repository round-trips through JSON.
  */
-export const toReleaseDto = (release: Release): ReleaseDto => ({
+export const toReleaseDto = (release: Release, file: string | null = null): ReleaseDto => ({
   id: release.id,
   seriesId: release.seriesId,
   indexer: release.indexer,
@@ -26,6 +26,7 @@ export const toReleaseDto = (release: Release): ReleaseDto => ({
   verdict: release.verdict,
   rejectedReason: release.rejectedReason,
   reasons: [...release.reasons],
+  file,
   publishedAt: release.publishedAt,
   fetchedAt: release.fetchedAt,
 });

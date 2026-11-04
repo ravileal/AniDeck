@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+import type { ReleaseDescription } from '@ravileal/anime-tracker-indexers';
+import type { DatabaseContext } from '../db/index.js';
+import type {
+  EpisodeRepository,
+  ReleaseRepository,
+  SeriesRepository,
+  SettingsRepository,
+} from '../db/ports.js';
+import type { ParsedReleaseData, Release, Series } from '../db/types.js';
+import type { ReleaseSearchPort } from './releases.providers.js';
+import { PACK_FILE_FETCH_LIMIT, ReleasesService } from './releases.service.js';
+import type { ReleaseDescriptionsService } from './release-descriptions.service.js';
+
+/**
+ * T20.1 — the releases read names the file a pack would fetch.
+ *
+ * The decoration is a read of the stored rows plus the description cache: only multi-episode rows
+ * are asked, the budget is five uncached pages per request, and a page nobody read is `null`.
+ */
+
+const SERIES_ID = 7;
+const FETCHED_AT = '2026-10-30T03:00:00.000Z';
+
+const seriesRow = (overrides: Partial<Series> = {}): Series => ({
+  id: SERIES_ID,
+  anilistId: 104103,
+  malId: 114417,
+  titleRomaji: 'Yagate Kimi ni Naru',
+  titleEnglish: 'Bloom Into You',
+  titleNative: null,
+  synonyms: [],
+  format: 'TV',
+  year: 2018,
+  episodesTotal: 13,
+  rootFolder: '/animes/Yagate Kimi ni Naru',
+  monitored: true,
+  autoDownload: false,
+  coverImage: null,
+  seasonIndex: 1,
+  scoreProfile: null,
+  airingStatus: 'FINISHED',
+  nextEpisodeNumber: null,
+  nextEpisodeAt: null,
+  createdAt: '2026-10-30T03:00:00.000Z',
+  ...overrides,
+});
+
+let nextReleaseId = 1;
+
+const parsedShape = (overrides: Partial<ParsedReleaseData> = {}): ParsedReleaseData =>
+  ({
+    resolution: '1080p',
+    source: 'BD',
+    codec: null,
+    audio: ['jpn'],
+    group: 'BD_SUBS',
+    season: 1,
+    episodes: [1, 2, 3],
+    isSeasonPack: true,
+    isBatch: false,
+    version: 1,
+    subs: 'ptbr',
+    confidence: 0.9,
+    ...overrides,
+  }) as ParsedReleaseData;
+
+const releaseRow = (overrides: Partial<Release> = {}): Release => ({
+  id: nextReleaseId++,
+  seriesId: SERIES_ID,
+  indexer: 'nyaa',
+  title: 'Yagate Kimi ni Naru [BD_SUBS][1080p]',
+  guid: `https://nyaa.si/view/${nextReleaseId}`,
+  infoHash: null,
+  size: 13_000_000_000,
+  seeders: 10,
+  category: '1_2',
+  parsed: parsedShape(),
+  score: 90,
+  verdict: 'accepted',
+  rejectedReason: null,
+  reasons: [],
+  publishedAt: null,
+  fetchedAt: FETCHED_AT,
+  ...overrides,
+});
+
+const page = (url: string, files: string[]): ReleaseDescription => ({
+  url,
+  text: '',
+  files,
+});
+
+interface DescribeCall {
+  urls: string[];
+  maxFetches: number | undefined;
+}
+
+const buildService = (
+  releases: Release[],
+  pages: ReadonlyMap<string, ReleaseDescription>,
+): { service: ReleasesService; calls: DescribeCall[] } => {
+  const calls: DescribeCall[] = [];
+  const descriptions = {
+    describe: async (
+      candidates: readonly { url: string }[],
+      options: { maxFetches?: number } = {},
+    ) => {
+      calls.push({
+        urls: candidates.map((candidate) => candidate.url),
+        maxFetches: options.maxFetches,
+      });
+      // Mirror the real service's cap: cached pages answer, only the budget is fetched from the
+      // network. The fake has no cache, so the budget alone decides what answers.
+      const budget = Math.max(0, options.maxFetches ?? candidates.length);
+      const answered = new Map<string, ReleaseDescription>();
+      for (const candidate of candidates.slice(0, budget)) {
+        const found = pages.get(candidate.url);
+        if (found !== undefined) answered.set(candidate.url, found);
+      }
+      return {
+        descriptions: answered,
+        stats: {
+          fetched: answered.size,
+          cached: 0,
+          failed: 0,
+          skipped: candidates.length - answered.size,
+          elapsedMs: 0,
+        },
+      };
+    },
+  } as unknown as ReleaseDescriptionsService;
+
+  const service = new ReleasesService(
+    {
+      findById: async (id: number) => (id === SERIES_ID ? seriesRow() : null),
+    } as unknown as SeriesRepository,
+    {
+      listBySeries: async () => releases,
+      updatePrice: async () => 0,
+    } as unknown as ReleaseRepository,
+    {} as unknown as ReleaseSearchPort,
+    {} as unknown as EpisodeRepository,
+    { get: async () => null } as unknown as SettingsRepository,
+    { readStoredScoreProfile: async () => null } as unknown as DatabaseContext,
+    descriptions,
+  );
+
+  return { service, calls };
+};
+
+const packFiles = (count: number): string[] =>
+  Array.from(
+    { length: count },
+    (_unused, index) =>
+      `[BD_SUBS] Yagate Kimi ni Naru - S01E${String(index + 1).padStart(2, '0')} [1080p].mkv`,
+  );
+
+describe('ReleasesService — the pack file a row would fetch (T20.1)', () => {
+  it('answers the file that matches the episode for a 13-file pack', async () => {
+    const release = releaseRow({ guid: 'https://nyaa.si/view/13' });
+    const { service } = buildService(
+      [release],
+      new Map([[release.guid, page(release.guid, packFiles(13))]]),
+    );
+
+    const rows = await service.list(SERIES_ID, { season: 1, episode: 3, refresh: false });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.file).toBe('[BD_SUBS] Yagate Kimi ni Naru - S01E03 [1080p].mkv');
+  });
+
+  it('answers null when the page names two files for the same episode', async () => {
+    const release = releaseRow({ guid: 'https://nyaa.si/view/ambiguous' });
+    const { service } = buildService(
+      [release],
+      new Map([
+        [
+          release.guid,
+          page(release.guid, [
+            '[BD_SUBS] Yagate Kimi ni Naru - S01E03 [1080p].mkv',
+            '[BD_SUBS] Yagate Kimi ni Naru - S01E03 [1080p][v2].mkv',
+          ]),
+        ],
+      ]),
+    );
+
+    const rows = await service.list(SERIES_ID, { season: 1, episode: 3, refresh: false });
+
+    expect(rows[0]?.file).toBeNull();
+  });
+
+  it('reads at most PACK_FILE_FETCH_LIMIT uncached pages per request', async () => {
+    const releases = Array.from({ length: 8 }, (_unused, index) =>
+      releaseRow({
+        id: 100 + index,
+        guid: `https://nyaa.si/view/pack-${index}`,
+      }),
+    );
+    const pages = new Map(
+      releases.map((release) => [release.guid, page(release.guid, packFiles(13))]),
+    );
+    const { service, calls } = buildService(releases, pages);
+
+    const rows = await service.list(SERIES_ID, { season: 1, episode: 3, refresh: false });
+
+    const decoration = calls.find((call) => call.maxFetches === PACK_FILE_FETCH_LIMIT);
+    expect(PACK_FILE_FETCH_LIMIT).toBe(5);
+    expect(decoration?.urls).toHaveLength(8);
+    expect(rows.filter((row) => row.file !== null)).toHaveLength(PACK_FILE_FETCH_LIMIT);
+    expect(rows.filter((row) => row.file === null)).toHaveLength(3);
+  });
+
+  it('answers null everywhere on a series-level read with no episode in the query', async () => {
+    const release = releaseRow({ guid: 'https://nyaa.si/view/series-level' });
+    const { service, calls } = buildService(
+      [release],
+      new Map([[release.guid, page(release.guid, packFiles(13))]]),
+    );
+
+    const rows = await service.list(SERIES_ID, { season: 1, refresh: false });
+
+    expect(rows[0]?.file).toBeNull();
+    expect(calls.some((call) => call.maxFetches === PACK_FILE_FETCH_LIMIT)).toBe(false);
+  });
+
+  it('leaves a single-episode row null without asking for its page', async () => {
+    const release = releaseRow({
+      guid: 'https://nyaa.si/view/single',
+      parsed: parsedShape({ episodes: [3], isSeasonPack: false }),
+    });
+    const { service, calls } = buildService(
+      [release],
+      new Map([[release.guid, page(release.guid, packFiles(13))]]),
+    );
+
+    const rows = await service.list(SERIES_ID, { season: 1, episode: 3, refresh: false });
+
+    expect(rows[0]?.file).toBeNull();
+    expect(calls.some((call) => call.maxFetches === PACK_FILE_FETCH_LIMIT)).toBe(false);
+  });
+});

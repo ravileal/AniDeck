@@ -1,6 +1,12 @@
-import { api } from './client';
+import { api, request } from './client';
 import type { RequestOptions } from './client';
-import type { AnimeMetadataDTO, AnimePreviewDTO, DownloadAllResultDTO, SeriesDTO } from './types';
+import type {
+  AnimeMetadataDTO,
+  AnimePreviewDTO,
+  DownloadAllResultDTO,
+  EpisodeDTO,
+  SeriesDTO,
+} from './types';
 
 /**
  * Series/metadata data access for the library and the add dialog (task T7.2).
@@ -58,6 +64,43 @@ export const setSeriesMonitored = (
   monitored: boolean,
   options: RequestOptions = {},
 ): Promise<SeriesDTO> => api.updateSeries(id, { monitored }, options);
+
+const episodePath = (seriesId: number, season: number, number: number): string =>
+  `/api/v1/series/${encodeURIComponent(String(seriesId))}/episodes/${encodeURIComponent(
+    String(season),
+  )}/${encodeURIComponent(String(number))}`;
+
+/**
+ * `PATCH /api/v1/series/:id/episodes/:season/:number` — the episode's monitor flag (T20.1). The
+ * answer is the re-read row, so the caller gets the derived status (`ready`/`untracked`/…).
+ */
+export const setEpisodeMonitored = (
+  seriesId: number,
+  season: number,
+  number: number,
+  monitored: boolean,
+  options: RequestOptions = {},
+): Promise<EpisodeDTO> =>
+  request<EpisodeDTO>(episodePath(seriesId, season, number), {
+    ...options,
+    method: 'PATCH',
+    body: JSON.stringify({ monitored }),
+  });
+
+/**
+ * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1) — unlinks the imported file and
+ * clears the episode's `has_file`. 204, so the promise resolves to `undefined`.
+ */
+export const deleteEpisodeFile = (
+  seriesId: number,
+  season: number,
+  number: number,
+  options: RequestOptions = {},
+): Promise<void> =>
+  request<void>(`${episodePath(seriesId, season, number)}/file`, {
+    ...options,
+    method: 'DELETE',
+  });
 
 /** Fields shared by `SeriesDTO` and `AnimeMetadataDTO` that build the one-line summary. */
 export interface TitleMeta {

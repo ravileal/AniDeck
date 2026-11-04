@@ -57,7 +57,8 @@ interface EpisodeDTO {
   id: number | null; seriesId: number; season: number; number: number;
   title: string | null; airDate: string | null; monitored: boolean; hasFile: boolean;
   file?: EpisodeFileDTO | null;
-  status: 'imported' | 'downloading' | 'waiting' | 'untracked';
+  status: 'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
+  download: { queueItemId: string; state: QueueState } | null;
   pack: { position: number; total: number } | null;
   synthetic: boolean;
 }
@@ -72,7 +73,9 @@ interface ReleaseDTO {
   infoHash: string | null; size: number; seeders: number; category: string | null;
   parsed: ParsedRelease; score: number;
   verdict: 'accepted' | 'rejected' | 'unsure';
-  rejectedReason: string | null; reasons: string[]; publishedAt: string | null; fetchedAt: string;
+  rejectedReason: string | null; reasons: string[];
+  file: string | null;  // the episode file a multi-episode row would fetch; null when unnamed
+  publishedAt: string | null; fetchedAt: string;
 }
 
 interface CoverageEpisodeDTO {
@@ -229,11 +232,17 @@ Persisted rows always carry `synthetic: false`, so the client never has to infer
 
 `EpisodeDTO.airDate` (T9.17) is the persisted `episodes.air_date`, else the AniList airing schedule
 for that episode, else the `publishedAt` of the release behind the episode's covering download, else
-`null`; the table formats it as `dd/MM/yyyy`. `status` is derived in this order: `hasFile` →
-`imported`; an active queue item (`published|downloading|importing`) whose `season` matches and
-whose `episodes` contains the number → `downloading`; `monitored === false` → `untracked`; else
-`waiting`. `pack` is non-null only when that covering download names more than one episode, and
-carries the 1-based position of this episode inside the sorted `episodes` array.
+`null`; the table formats it as `dd/MM/yyyy`. `status` is derived in this order (T20.1):
+`hasFile` → `imported`; an active queue item (`published|downloading|importing`) whose `season`
+matches and whose `episodes` contains the number → `downloading`; a covering queue item in `failed`
+→ `failed`; `monitored === false` → `untracked`; an `airDate` later than the read clock →
+`upcoming`; else `ready`. `upcoming` therefore needs a future `airDate`: a missing, empty or
+unparseable date is `ready`, because the tracker can grab it and the airing scan knows better.
+`queued`, `cancelled` and `imported` queue rows never mean `failed`. `download` is the covering
+queue row — the newest active one, else the newest in any state (`null` when none) — and is what the
+row's cancel/retry action acts on. `pack` is non-null only when that covering download names more
+than one episode, and carries the 1-based position of this episode inside the sorted `episodes`
+array.
 
 The releases search (T17.1) asks every alias of the series, in order — romaji, english, then the
 synonyms, blanks trimmed and the list capped at three (`MAX_ALIAS_QUERIES`) — and merges one
@@ -258,9 +267,11 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | PATCH | `/api/v1/series/:id` | `{monitored?:boolean, autoDownload?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
 | POST | `/api/v1/series/:id/download-all` | – | 200 `DownloadAllResultDTO` | one release refresh for the whole series, then the best accepted release of every episode without a file is queued sequentially; episodes already `queued\|published\|downloading` count as skipped, so a second call is idempotent; 404 `{error:'not_found'}`; 502 `{error:'indexers_unavailable',indexers}` propagates from the refresh |
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
-| GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status` and `pack` are derived as described above |
+| GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status`, `download` and `pack` are derived as described above |
+| PATCH | `/api/v1/series/:id/episodes/:season/:number` | `{monitored:boolean}` | 200 `EpisodeDto` | writes the episode's monitor flag and answers the re-read row; 400 when `monitored` is not a boolean, 404 `{error:'not_found'}` for an unknown series or a number outside the series' season, 409 `{error:'synthetic'}` when the row has no persisted id (the api never invents one) |
+| DELETE | `/api/v1/series/:id/episodes/:season/:number/file` | – | 204 | unlinks the file only when it is inside `LIBRARY_PATH` (a missing file still counts as removed), deletes the `episode_files` row, writes `episodes.has_file=0` and publishes `file.removed` with the series delete's payload and key; 404 `{error:'not_found'}` when the episode has no file, 409 `{error:'outside_library'}` when the path is outside the library and nothing is deleted |
 | GET | `/api/v1/series/:id/episodes/:season/:number/download` | – | 200 `EpisodeDownloadDTO` | the newest active (`published\|downloading\|importing`) queue row covering `(season, number)`, else the newest in any state so an imported episode still shows its torrent; `pack` is `episodes.length > 1`; `torrent` joins `release_id` and is `null` when that FK was nulled; `transitions` has `{from,to,at}`; `file` is the episode's `EpisodeFileDTO`; 404 `{error:'no_download'}` when no queue row covers it, 404 `{error:'not_found'}` for an unknown series |
-| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers with the effective profile's `categories` and parses/scores with its `values`, persists `releases`, sorts accepted→unsure, score desc, seeders desc; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
+| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers with the effective profile's `categories` and parses/scores with its `values`, persists `releases`, sorts accepted→unsure, score desc, seeders desc; with `episode` in the query `file` names the episode file a season pack or multi-episode row would fetch (read from the release page through the description cache, at most five uncached pages per request, `null` when the page was not read or names no single file); without `episode` every `file` is `null`; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
 | GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; prices the stored rows with the running rule and the series-level context (T18.7, cache-only page read, no network) so a profile change reaches the counts without a feed read; `season` defaults to the series' season and another season answers an empty episode list; `episodes` lists that season's complete episode list (synthetic rows included; a still-releasing season whose count AniList does not know may list fewer rows here than the detail screen, because this endpoint never asks AniList for the airing schedule) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered`; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
 | GET | `/api/v1/series/:id/scoring` | – | 200 `ScoringDTO` | database only; `profile` is the stored series patch over the one global profile over the app defaults (`source` names the last layer that contributed) and `weights` is always complete; `attributes` counts the stored releases over the effective value sets, one group per scorer signal; `stored:false` means the column is `NULL`; 404 `{error:'not_found'}` |
 | PATCH | `/api/v1/series/:id/scoring` | `Partial<SeriesScoreProfile>` (`weights`/`values` may be partial) | 200 `ScoringDTO` | validated with `validateScoreProfile`; 400 `{error:'invalid_score_profile',errors:[...]}` and nothing stored; **persists only the keys the body names**, merged over what the series already had, so every other key keeps inheriting the global profile; a patch that changes nothing over the global layer stores `NULL` (`stored:false`) |

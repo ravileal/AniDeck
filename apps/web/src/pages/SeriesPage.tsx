@@ -19,7 +19,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
 import { fetchEpisodeOptions, fetchReleases } from '../api/releases';
 import type { EpisodeOptionsResult } from '../api/releases';
-import { downloadAllEpisodes, titleInitials, titleMetaLabel } from '../api/series';
+import {
+  deleteEpisodeFile,
+  downloadAllEpisodes,
+  setEpisodeMonitored,
+  titleInitials,
+  titleMetaLabel,
+} from '../api/series';
 import type {
   DownloadAllResultDTO,
   EpisodeDTO,
@@ -112,18 +118,25 @@ export function ReleaseSection({
   );
 }
 
-/** Status column labels (task T9.17), PT-BR because they are user-facing. */
+/** Status column labels (tasks T9.17, T20.1), PT-BR because they are user-facing. */
 export const EPISODE_STATUS_LABELS: Record<EpisodeStatus, string> = {
-  imported: 'Importado',
+  imported: 'Baixado',
   downloading: 'Baixando',
-  waiting: 'Aguardando',
+  failed: 'Falhou',
+  ready: 'Pronto para baixar',
+  upcoming: 'Aguardando lançamento',
   untracked: 'Não monitorado',
 };
 
-const EPISODE_STATUS_TONES: Record<EpisodeStatus, 'success' | 'info' | 'warning' | 'neutral'> = {
+const EPISODE_STATUS_TONES: Record<
+  EpisodeStatus,
+  'success' | 'info' | 'warning' | 'neutral' | 'danger'
+> = {
   imported: 'success',
   downloading: 'info',
-  waiting: 'warning',
+  failed: 'danger',
+  ready: 'warning',
+  upcoming: 'neutral',
   untracked: 'neutral',
 };
 
@@ -178,14 +191,33 @@ const actionGroupStyle = {
   gap: 6,
 } as const;
 
-const buildEpisodeColumns = (
-  onSelect: (episode: EpisodeDTO) => void,
-  onDetails: (episode: EpisodeDTO) => void,
-  onGrab: (episode: EpisodeDTO) => void,
-  onOptions: (episode: EpisodeDTO) => void,
-  busyKey: string | null,
-  movie: boolean,
-): DataTableColumn<EpisodeDTO>[] => [
+interface EpisodeActionHandlers {
+  onSelect: (episode: EpisodeDTO) => void;
+  onDetails: (episode: EpisodeDTO) => void;
+  onGrab: (episode: EpisodeDTO) => void;
+  onOptions: (episode: EpisodeDTO) => void;
+  /** `PATCH …/episodes/:season/:number`; never called for a synthetic row (T20.1). */
+  onMonitor: (episode: EpisodeDTO, monitored: boolean) => void;
+  /** Opens the confirm that owns the DELETE (T20.1). */
+  onDeleteFile: (episode: EpisodeDTO) => void;
+  onCancel: (episode: EpisodeDTO) => void;
+  onRetry: (episode: EpisodeDTO) => void;
+  busyKey: string | null;
+  movie: boolean;
+}
+
+const buildEpisodeColumns = ({
+  onSelect,
+  onDetails,
+  onGrab,
+  onOptions,
+  onMonitor,
+  onDeleteFile,
+  onCancel,
+  onRetry,
+  busyKey,
+  movie,
+}: EpisodeActionHandlers): DataTableColumn<EpisodeDTO>[] => [
   {
     key: 'number',
     header: 'Episódio',
@@ -213,7 +245,7 @@ const buildEpisodeColumns = (
   {
     key: 'status',
     header: 'Status',
-    width: 150,
+    width: 170,
     align: 'center',
     render: (episode) => (
       <Badge variant="soft" tone={EPISODE_STATUS_TONES[episode.status]}>
@@ -224,51 +256,21 @@ const buildEpisodeColumns = (
   {
     key: 'action',
     header: 'Ação',
-    width: 170,
+    width: 220,
     align: 'center',
     render: (episode) => {
       const code = episodeCode(episode, movie);
-      // T19.2: a waiting episode used to render only a disabled detail button, so the user had no
-      // way to start a download from the row. It now offers the grab and the options modal.
-      if (episode.status === 'untracked') return null;
-      if (episode.status === 'waiting') {
-        const busy = busyKey === rowKey(episode);
-        return (
-          <div style={actionGroupStyle}>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={busy}
-              loadingLabel="Buscando"
-              disabled={busyKey !== null && !busy}
-              aria-label={`Baixar ${code}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onGrab(episode);
-              }}
-            >
-              Baixar
-            </Button>
-            <IconButton
-              size="sm"
-              variant="ghost"
-              aria-label={`Mais opções de download de ${code}`}
-              disabled={busyKey !== null}
-              onClick={(event) => {
-                event.stopPropagation();
-                onOptions(episode);
-              }}
-            >
-              ⋯
-            </IconButton>
-          </div>
-        );
-      }
-      return (
+      const busy = busyKey === rowKey(episode);
+      const disabled = busyKey !== null && !busy;
+      // A row that has a file or a queue row keeps its details beside the primary action (T20.1).
+      const hasDetails =
+        episode.hasFile || (episode.download !== null && episode.download !== undefined);
+      const details = hasDetails ? (
         <IconButton
           size="sm"
           variant="ghost"
           aria-label={`Detalhes do download de ${code}`}
+          disabled={busyKey !== null}
           onClick={(event) => {
             event.stopPropagation();
             onDetails(episode);
@@ -276,7 +278,157 @@ const buildEpisodeColumns = (
         >
           ⋯
         </IconButton>
+      ) : null;
+      const grab = (
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy}
+          loadingLabel="Buscando"
+          disabled={disabled}
+          aria-label={`Baixar ${code}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onGrab(episode);
+          }}
+        >
+          Baixar
+        </Button>
       );
+      const options = (
+        <IconButton
+          size="sm"
+          variant="ghost"
+          aria-label={`Mais opções de download de ${code}`}
+          disabled={busyKey !== null}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOptions(episode);
+          }}
+        >
+          ⋯
+        </IconButton>
+      );
+
+      // A synthetic row has no id: its primary action is never a monitor write, so it keeps the
+      // grab only (T20.1).
+      if (
+        episode.id === null &&
+        (episode.status === 'upcoming' || episode.status === 'untracked')
+      ) {
+        return <div style={actionGroupStyle}>{grab}</div>;
+      }
+
+      switch (episode.status) {
+        case 'imported':
+          return (
+            <div style={actionGroupStyle}>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy}
+                loadingLabel="Excluindo"
+                disabled={disabled}
+                aria-label={`Excluir ${code}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDeleteFile(episode);
+                }}
+              >
+                Excluir
+              </Button>
+              {details}
+            </div>
+          );
+        case 'downloading':
+          return (
+            <div style={actionGroupStyle}>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy}
+                loadingLabel="Cancelando"
+                disabled={disabled}
+                aria-label={`Cancelar ${code}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onCancel(episode);
+                }}
+              >
+                Cancelar
+              </Button>
+              {details}
+            </div>
+          );
+        case 'failed':
+          return (
+            <div style={actionGroupStyle}>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy}
+                loadingLabel="Tentando"
+                disabled={disabled}
+                aria-label={`Tentar novamente ${code}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRetry(episode);
+                }}
+              >
+                Tentar novamente
+              </Button>
+              {details}
+            </div>
+          );
+        case 'ready':
+          return (
+            <div style={actionGroupStyle}>
+              {grab}
+              {options}
+              {details}
+            </div>
+          );
+        case 'upcoming':
+          return (
+            <div style={actionGroupStyle}>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy}
+                loadingLabel="Atualizando"
+                disabled={disabled}
+                aria-label={`Não monitorar ${code}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMonitor(episode, false);
+                }}
+              >
+                Não monitorar
+              </Button>
+              {details}
+            </div>
+          );
+        case 'untracked':
+          return (
+            <div style={actionGroupStyle}>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy}
+                loadingLabel="Atualizando"
+                disabled={disabled}
+                aria-label={`Monitorar ${code}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMonitor(episode, true);
+                }}
+              >
+                Monitorar
+              </Button>
+              {details}
+            </div>
+          );
+      }
     },
   },
 ];
@@ -357,7 +509,8 @@ const movieRow = (series: SeriesDetailDTO): EpisodeDTO => ({
   monitored: series.monitored,
   hasFile: false,
   file: null,
-  status: series.monitored ? 'waiting' : 'untracked',
+  status: series.monitored ? 'ready' : 'untracked',
+  download: null,
   pack: null,
   synthetic: true,
 });
@@ -383,8 +536,10 @@ export function SeriesPage(): ReactElement {
   const [downloadEpisode, setDownloadEpisode] = useState<EpisodeDTO | null>(null);
   /** The row whose approved-release options are open; `null` keeps the modal closed (T19.2). */
   const [optionsEpisode, setOptionsEpisode] = useState<EpisodeDTO | null>(null);
-  /** `season:number` of the row currently searching its options; `null` when idle (T19.2). */
-  const [grabbingKey, setGrabbingKey] = useState<string | null>(null);
+  /** The row whose file delete waits for the confirm; `null` keeps the modal closed (T20.1). */
+  const [fileToDelete, setFileToDelete] = useState<EpisodeDTO | null>(null);
+  /** `season:number` of the row with an action in flight; siblings stay disabled (T20.1). */
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const { grab } = useGrabRelease();
   const isMovie = series?.format === 'MOVIE';
 
@@ -426,7 +581,7 @@ export function SeriesPage(): ReactElement {
   /**
    * The row's `Baixar` (T19.2): read the approved options (searching the indexers once when the
    * stored read has none), grab the first row of the API order, and let the hook's toast be the only
-   * success message. `grabbingKey` stays set until the whole chain — read and grab — settles.
+   * success message. `busyKey` stays set until the whole chain — read and grab — settles.
    */
   const handleGrabEpisode = useCallback(
     (row: EpisodeDTO): void => {
@@ -434,7 +589,7 @@ export function SeriesPage(): ReactElement {
       const movie = series.format === 'MOVIE';
       const code = episodeCode(row, movie);
       const query = movie ? {} : { season: series.season, episode: row.number };
-      setGrabbingKey(rowKey(row));
+      setBusyKey(rowKey(row));
 
       void (async () => {
         try {
@@ -478,29 +633,99 @@ export function SeriesPage(): ReactElement {
             });
           }
         } finally {
-          setGrabbingKey(null);
+          setBusyKey(null);
         }
       })();
     },
     [grab, reload, series, toast],
   );
 
+  /**
+   * One row action against the api (T20.1): the busy flag belongs to the row, a failure raises one
+   * toast with the api message and leaves the row as it was, and a success reloads the list so the
+   * status the action changed is the one the screen shows.
+   */
+  const runRowAction = useCallback(
+    (row: EpisodeDTO, title: string, action: () => Promise<unknown>): void => {
+      setBusyKey(rowKey(row));
+      void action()
+        .then(
+          () => {
+            reload();
+          },
+          (reason: unknown) => {
+            toast.showToast({
+              title,
+              description: toApiError(reason).message,
+              tone: 'danger',
+            });
+          },
+        )
+        .finally(() => setBusyKey(null));
+    },
+    [reload, toast],
+  );
+
+  const handleCancelEpisode = useCallback(
+    (row: EpisodeDTO): void => {
+      const queueItemId = row.download?.queueItemId;
+      if (queueItemId === undefined) return;
+      runRowAction(row, 'Não foi possível cancelar', () => api.cancelQueueItem(queueItemId));
+    },
+    [runRowAction],
+  );
+
+  const handleRetryEpisode = useCallback(
+    (row: EpisodeDTO): void => {
+      const queueItemId = row.download?.queueItemId;
+      if (queueItemId === undefined) return;
+      runRowAction(row, 'Não foi possível tentar novamente', () => api.retryQueueItem(queueItemId));
+    },
+    [runRowAction],
+  );
+
+  const handleMonitorEpisode = useCallback(
+    (row: EpisodeDTO, monitored: boolean): void => {
+      if (series === null || row.id === null) return;
+      runRowAction(row, 'Não foi possível atualizar', () =>
+        setEpisodeMonitored(series.id, row.season, row.number, monitored),
+      );
+    },
+    [runRowAction, series],
+  );
+
+  const handleConfirmDeleteFile = useCallback((): void => {
+    const row = fileToDelete;
+    if (series === null || row === null) return;
+    setFileToDelete(null);
+    runRowAction(row, 'Não foi possível excluir o arquivo', () =>
+      deleteEpisodeFile(series.id, row.season, row.number),
+    );
+  }, [fileToDelete, runRowAction, series]);
+
   const episodeColumns = useMemo(
     () =>
-      buildEpisodeColumns(
-        handleSelectEpisode,
-        handleOpenDownload,
-        handleGrabEpisode,
-        handleOpenOptions,
-        grabbingKey,
-        isMovie ?? false,
-      ),
+      buildEpisodeColumns({
+        onSelect: handleSelectEpisode,
+        onDetails: handleOpenDownload,
+        onGrab: handleGrabEpisode,
+        onOptions: handleOpenOptions,
+        onMonitor: handleMonitorEpisode,
+        onDeleteFile: setFileToDelete,
+        onCancel: handleCancelEpisode,
+        onRetry: handleRetryEpisode,
+        busyKey,
+        movie: isMovie ?? false,
+      }),
     [
       handleSelectEpisode,
       handleOpenDownload,
       handleGrabEpisode,
       handleOpenOptions,
-      grabbingKey,
+      handleMonitorEpisode,
+      handleCancelEpisode,
+      handleRetryEpisode,
+      busyKey,
       isMovie,
     ],
   );
@@ -854,6 +1079,24 @@ export function SeriesPage(): ReactElement {
         cancelLabel="Cancelar"
         onCancel={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
+      />
+
+      <ConfirmModal
+        open={fileToDelete !== null}
+        danger
+        title="Excluir arquivo"
+        message={
+          fileToDelete === null
+            ? ''
+            : `Remover o arquivo de ${episodeCode(
+                fileToDelete,
+                isMovie === true,
+              )}? O episódio volta a ficar sem arquivo.`
+        }
+        confirmLabel="Excluir"
+        cancelLabel="Cancelar"
+        onCancel={() => setFileToDelete(null)}
+        onConfirm={handleConfirmDeleteFile}
       />
     </section>
   );

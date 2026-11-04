@@ -40,6 +40,7 @@ const release = (overrides: Partial<ReleaseDTO> = {}): ReleaseDTO => ({
   verdict: 'accepted',
   rejectedReason: null,
   reasons: ['ptbr_signal'],
+  file: null,
   publishedAt: '2025-07-26T20:18:52.000Z',
   fetchedAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
@@ -225,5 +226,59 @@ describe('EpisodeOptionsModal', () => {
     expect(screen.getByText('info_hash bloqueado: target_exists')).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * T20.1 — a pack row names the episode file it would fetch, under the title exactly like the
+ * scoring preview. A row the api could not name answers no line at all; it never guesses.
+ */
+describe('EpisodeOptionsModal — the pack file (T20.1)', () => {
+  it('renders the file line under a pack title', async () => {
+    stubApi(
+      releasesHandler([
+        release({
+          id: 1,
+          title: 'Yagate Kimi ni Naru [BD_SUBS][1080p]',
+          file: '[BD_SUBS] Yagate Kimi ni Naru - S01E05 [1080p].mkv',
+          parsed: { ...parsed, episodes: [1, 2, 3, 4, 5], isSeasonPack: true },
+        }),
+      ]),
+    );
+
+    renderModal();
+
+    const file = await screen.findByText('[BD_SUBS] Yagate Kimi ni Naru - S01E05 [1080p].mkv');
+    expect(file.className).toContain('ui-form-hint');
+  });
+
+  it('renders no file line when the api answered file: null', async () => {
+    stubApi(releasesHandler([release({ id: 1, title: 'Melhor lançamento', file: null })]));
+
+    renderModal();
+
+    expect(await screen.findByText('Melhor lançamento')).toBeTruthy();
+    expect(document.querySelector('.ui-form-hint')).toBeNull();
+  });
+
+  it('keeps the grab body naming the episode', async () => {
+    const fetchMock = stubApi(
+      releasesHandler([
+        release({
+          id: 42,
+          title: 'Pacote',
+          file: 'Yagate Kimi ni Naru - S01E05.mkv',
+          parsed: { ...parsed, episodes: [1, 2, 3, 4, 5], isSeasonPack: true },
+        }),
+      ]),
+    );
+
+    renderModal();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Baixar Pacote' }));
+
+    await waitFor(() =>
+      expect(grabs(fetchMock)).toEqual([{ releaseId: 42, season: 1, episodes: [5] }]),
+    );
   });
 });

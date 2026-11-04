@@ -141,7 +141,8 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
         monitored: true,
         hasFile: false,
         file: null,
-        status: 'waiting',
+        status: 'ready',
+        download: null,
         pack: null,
         synthetic: true,
       },
@@ -300,7 +301,7 @@ describe('GET /api/v1/series/:id/episodes — status and air dates (T9.17)', () 
       status: 'imported',
       pack: null,
     });
-    expect(episodes.body[1]).toMatchObject({ number: 2, status: 'waiting' });
+    expect(episodes.body[1]).toMatchObject({ number: 2, status: 'ready' });
 
     const download = await request(app.app.getHttpServer())
       .get('/api/v1/series/1/episodes/1/1/download')
@@ -347,7 +348,7 @@ describe('GET /api/v1/series/:id/episodes — status and air dates (T9.17)', () 
       status: 'downloading',
       pack: { position: 2, total: 3 },
     });
-    expect(episodes.body[3]).toMatchObject({ status: 'waiting', pack: null });
+    expect(episodes.body[3]).toMatchObject({ status: 'ready', pack: null });
 
     const download = await request(app.app.getHttpServer())
       .get('/api/v1/series/1/episodes/1/2/download')

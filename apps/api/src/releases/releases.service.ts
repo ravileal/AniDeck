@@ -7,7 +7,7 @@ import {
   scoreWithContext,
   withFileCoverage,
 } from '@ravileal/anime-tracker-indexers';
-import type { ParsedRelease, RawRelease } from '@ravileal/anime-tracker-indexers';
+import type { IndexerId, ParsedRelease, RawRelease } from '@ravileal/anime-tracker-indexers';
 import type { ReleaseContext, SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import {
   DATABASE_CONTEXT,
@@ -24,7 +24,7 @@ import type {
   SettingsRepository,
 } from '../db/ports.js';
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
-import type { NewRelease, ParsedReleaseData, Series } from '../db/types.js';
+import type { NewRelease, ParsedReleaseData, Release, Series } from '../db/types.js';
 import { resolveProfile } from '../scoring/scoring.attributes.js';
 import {
   describeWalk,
@@ -33,11 +33,11 @@ import {
   walkSecondLevel,
 } from '../scoring/second-level.js';
 import type { SecondLevelEvidence } from '../scoring/second-level.js';
-import { previewCandidates } from '../scoring/scoring.preview.js';
+import { packFileForEpisode, previewCandidates } from '../scoring/scoring.preview.js';
 import { repriceStoredSeries, priceStoredSeries } from '../scoring/stored-evaluation.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
 import { parsedProvidesEpisode } from '../series/series.selection.js';
-import { summariseCoverage } from './releases.coverage.js';
+import { parsedEpisodes, summariseCoverage } from './releases.coverage.js';
 import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { toReleaseDto } from './releases.mapper.js';
 import {
@@ -64,6 +64,21 @@ const MAX_SEARCH_ALIASES = 4;
  * only — it never changes a score or a verdict — so a tight cap keeps the extra requests bounded.
  */
 export const PACK_COVERAGE_FETCH_LIMIT = 10;
+
+/**
+ * Pages one decorated release read may fetch for the `file` field (T20.1). Cached pages are free,
+ * so the cap only bounds the uncached ones: five is a screenful of packs, not a crawl.
+ */
+export const PACK_FILE_FETCH_LIMIT = 5;
+
+/** A row whose page can name one file for the episode: a season pack or a multi-episode batch. */
+const isMultiFileRelease = (release: Release): boolean => {
+  const parsed =
+    typeof release.parsed === 'object' && release.parsed !== null
+      ? (release.parsed as { isSeasonPack?: unknown })
+      : {};
+  return parsed.isSeasonPack === true || parsedEpisodes(release.parsed).length > 1;
+};
 
 /**
  * How long a series that came back empty stays quiet (task T14.3). The scoring screens re-preview on
@@ -209,9 +224,61 @@ export class ReleasesService {
     // The title gate runs first because it is identity, not preference: a row that names another
     // show is not an option for this series at all, while a rejected camrip still is (T19.1).
     const releases = await this.releaseRepo.listBySeries(seriesId);
-    return keepForSeriesTitle(releases, profile.aliases)
-      .filter((release) => keepForEpisode(release.parsed, options.episode))
-      .map(toReleaseDto);
+    const served = keepForSeriesTitle(releases, profile.aliases).filter((release) =>
+      keepForEpisode(release.parsed, options.episode),
+    );
+    const files = await this.decorateEpisodeFiles(
+      served,
+      options.episode,
+      context.season ?? series.seasonIndex,
+    );
+    return served.map((release) => toReleaseDto(release, files.get(release.id) ?? null));
+  }
+
+  /**
+   * The file each pack row would fetch for `episode` (T20.1), read from the release page exactly
+   * like the scoring preview does.
+   *
+   * Only multi-episode rows are asked; the page comes from the same description service and cache
+   * the preview uses, with {@link PACK_FILE_FETCH_LIMIT} bounding the uncached reads. A page that
+   * was not read (budget, unsupported site, failed fetch) leaves `file: null` — the list never
+   * guesses and never 502s because of decoration.
+   */
+  private async decorateEpisodeFiles(
+    releases: readonly Release[],
+    episode: number | undefined,
+    season: number,
+  ): Promise<Map<number, string | null>> {
+    const files = new Map<number, string | null>();
+    if (episode === undefined) return files;
+
+    const eligible = releases.filter(isMultiFileRelease);
+    if (eligible.length === 0) return files;
+
+    try {
+      const batch = await this.descriptions.describe(
+        eligible.map((release) => ({
+          url: release.guid,
+          indexer: release.indexer as IndexerId,
+        })),
+        { maxFetches: PACK_FILE_FETCH_LIMIT },
+      );
+      for (const release of eligible) {
+        files.set(
+          release.id,
+          packFileForEpisode(batch.descriptions.get(release.guid), episode, season),
+        );
+      }
+    } catch (error) {
+      // Decoration is best effort: the list still owes the screen its rows.
+      this.logger.warn(
+        `could not decorate release files for episode ${episode}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      for (const release of eligible) files.set(release.id, null);
+    }
+    return files;
   }
 
   /**
@@ -340,6 +407,9 @@ export class ReleasesService {
       seriesId,
       monitored: series.monitored,
       season: series.seasonIndex,
+      // Coverage is a read too, so a still-releasing season's future rows are `upcoming` here as
+      // well (T20.1). Not a persisted fact: the clock is only read by the service layer.
+      now: new Date().toISOString(),
     });
 
     return summariseCoverage(episodes, releases, requested, seriesId);

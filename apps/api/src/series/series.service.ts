@@ -223,6 +223,82 @@ export class SeriesService {
   }
 
   /**
+   * `PATCH /api/v1/series/:id/episodes/:season/:number` (T20.1).
+   *
+   * The row has to exist in the complete list the screen sees, so an out-of-season number is a 404
+   * just like an unknown episode. A synthetic row has no persisted id — there is nothing to write
+   * and the api never invents one — so it answers 409 `synthetic`. The updated row, re-read from
+   * the same complete list, is the answer: the client never has to guess the derived status.
+   */
+  async updateEpisodeMonitored(
+    id: number,
+    season: number,
+    number: number,
+    monitored: unknown,
+  ): Promise<EpisodeDto> {
+    if (typeof monitored !== 'boolean') {
+      throw new BadRequestException('monitored must be a boolean');
+    }
+
+    const series = await this.findSeriesOrThrow(id);
+    const before = await this.completeEpisodeList(series);
+    const row = before.find((episode) => episode.season === season && episode.number === number);
+    if (row === undefined) throw new NotFoundException({ error: 'not_found' });
+    if (row.id === null) throw new ConflictException({ error: 'synthetic' });
+
+    await this.episodeRepo.setMonitored(row.id, monitored);
+
+    const after = await this.completeEpisodeList(series);
+    const updated = after.find((episode) => episode.season === season && episode.number === number);
+    if (updated === undefined) throw new NotFoundException({ error: 'not_found' });
+    return updated;
+  }
+
+  /**
+   * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1).
+   *
+   * Unlinks only a path inside `LIBRARY_PATH` (the same guard the series delete uses), then removes
+   * the `episode_files` row, clears `episodes.has_file` and publishes `file.removed` with the key of
+   * the file row that just disappeared. A missing file on disk (ENOENT) still means "removed"; a
+   * non-ENOENT failure leaves the row intact instead of pretending the file went away.
+   */
+  async deleteEpisodeFile(id: number, season: number, number: number): Promise<void> {
+    const series = await this.findSeriesOrThrow(id);
+    const episodes = await this.episodeRepo.listBySeries(id);
+    const episode = episodes.find((row) => row.season === season && row.number === number);
+    if (episode === undefined || episode.file === null) {
+      throw new NotFoundException({ error: 'not_found' });
+    }
+
+    const file = episode.file;
+    if (!isInsideLibrary(this.config.libraryPath, file.path)) {
+      throw new ConflictException({ error: 'outside_library' });
+    }
+
+    try {
+      await unlink(file.path);
+    } catch (error) {
+      // A row can outlive its file (manual cleanup); ENOENT still means "removed".
+      if (!isMissingFileError(error)) throw error;
+    }
+
+    await this.episodeRepo.deleteFile(episode.id);
+    await this.episodeRepo.setHasFile(episode.id, false);
+    await this.publish<FileRemovedPayload>(
+      'file.removed',
+      {
+        event: 'EpisodeFileDelete',
+        title: series.titleRomaji,
+        series_id: series.id,
+        season: episode.season,
+        episodes: [episode.number],
+        path: file.path,
+      },
+      fileRemovedKey(file.id),
+    );
+  }
+
+  /**
    * Persists the delete first (cascade removes episodes, files, releases and queue rows), then
    * publishes one `file.removed` per unlinked file and `series.removed` last.
    */
@@ -391,6 +467,8 @@ export class SeriesService {
       // to have on the list instead of stopping at the last release (T9.10 rule 4).
       airingStatus: series.airingStatus,
       nextEpisodeNumber: series.nextEpisodeNumber,
+      // T20.1: the screen's clock, read here so the builder stays pure.
+      now: new Date().toISOString(),
     });
   }
 

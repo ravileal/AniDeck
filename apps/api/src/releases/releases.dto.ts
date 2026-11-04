@@ -23,6 +23,12 @@ export interface ReleaseDto {
   verdict: ReleaseVerdict;
   rejectedReason: string | null;
   reasons: string[];
+  /**
+   * The file this release would fetch for the requested episode (T20.1), named only when the query
+   * carried `episode`, the row covers several episodes and its release page names exactly one file.
+   * `null` for a series-level read, a single-episode row, an unread page or an ambiguous page.
+   */
+  file?: string | null;
   /** The feed's release date (ISO-8601 UTC), or `null` when the indexer did not send one. */
   publishedAt: string | null;
   /** ISO-8601 UTC with milliseconds, exactly as stored (contracts §HTTP conventions). */

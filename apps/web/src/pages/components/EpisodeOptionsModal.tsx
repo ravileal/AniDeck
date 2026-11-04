@@ -159,6 +159,11 @@ export function EpisodeOptionsModal({
                     ) : (
                       <span style={titleStyle}>{release.title}</span>
                     )}
+                    {release.file !== null && release.file !== undefined ? (
+                      <span className="ui-form-hint" style={{ overflowWrap: 'anywhere' }}>
+                        {release.file}
+                      </span>
+                    ) : null}
                     <span style={metaStyle}>{metaLine(release)}</span>
                   </div>
                   <Button

@@ -57,8 +57,9 @@ export interface EpisodeFileDto {
   importedAt: string;
 }
 
-/** What the tracker has done with an episode (task T9.17). */
-export type EpisodeStatus = 'imported' | 'downloading' | 'waiting' | 'untracked';
+/** What the tracker has done with an episode (tasks T9.17, T20.1). */
+export type EpisodeStatus =
+  'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
 
 /** Where this episode sits inside the pack its covering download names. */
 export interface EpisodePackDto {
@@ -85,8 +86,10 @@ export interface EpisodeDto {
   monitored: boolean;
   hasFile: boolean;
   file: EpisodeFileDto | null;
-  /** Derived server-side, in the order the contract pins (T9.17). */
+  /** Derived server-side, in the order the contract pins (T9.17, T20.1). */
   status: EpisodeStatus;
+  /** The queue row covering this episode (active, or the newest in any state); `null` when none. */
+  download: { queueItemId: string; state: QueueState } | null;
   /** Non-null only when the covering download is a pack (more than one episode). */
   pack: EpisodePackDto | null;
   /** `true` when the row was derived from releases, `false` for a persisted episode row. */

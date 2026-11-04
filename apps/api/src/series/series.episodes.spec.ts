@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Episode, ParsedReleaseData, QueueItemWithContext, Release } from '../db/types.js';
 import type { EpisodeListContext } from './series.episodes.js';
-import { buildEpisodeList } from './series.episodes.js';
+import { buildEpisodeList, episodeStatus } from './series.episodes.js';
 
 /**
  * T9.10 + T9.15 — the episode list of a tracked item is one complete season.
@@ -70,7 +70,10 @@ const releaseRow = (overrides: Partial<Release> = {}): Release => ({
 const namedRelease = (episodes: number[], season: number | null = 1): Release =>
   releaseRow({ parsed: parsedShape({ season, episodes }) });
 
-const context = { seriesId: SERIES_ID, monitored: true, season: 1 };
+/** Fixed clock so `upcoming`/`ready` never depend on the day the suite runs (T20.1). */
+const NOW = '2026-11-04T12:00:00.000Z';
+
+const context = { seriesId: SERIES_ID, monitored: true, season: 1, now: NOW };
 
 const persistedRows = (count: number, season = 1): Episode[] =>
   Array.from({ length: count }, (_unused, index) =>
@@ -92,7 +95,8 @@ describe('buildEpisodeList — one complete season', () => {
         monitored: true,
         hasFile: false,
         file: null,
-        status: 'waiting',
+        status: 'ready',
+        download: null,
         pack: null,
         synthetic: true,
       },
@@ -141,6 +145,7 @@ describe('buildEpisodeList — one complete season', () => {
         hasFile: true,
         file,
         status: 'imported',
+        download: null,
         pack: null,
         synthetic: false,
       },
@@ -370,18 +375,24 @@ describe('buildEpisodeList — status and pack (T9.17)', () => {
     const untracked = buildEpisodeList([], [], 1, { ...context, monitored: false });
     expect(untracked[0]?.status).toBe('untracked');
 
-    const waiting = buildEpisodeList([episodeRow()], [], 1, context);
-    expect(waiting[0]?.status).toBe('waiting');
+    const ready = buildEpisodeList([episodeRow()], [], 1, context);
+    expect(ready[0]?.status).toBe('ready');
   });
 
-  it('does not call a queued or failed row a download', () => {
-    for (const state of ['queued', 'failed', 'imported'] as const) {
+  it('does not call a queued or imported row a download, while a failed row is failed', () => {
+    for (const state of ['queued', 'imported', 'cancelled'] as const) {
       const list = buildEpisodeList([episodeRow()], [], 1, {
         ...context,
         downloads: [queueItem({ state })],
       });
-      expect(list[0]?.status).toBe('waiting');
+      expect(list[0]?.status).toBe('ready');
     }
+
+    const failed = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [queueItem({ state: 'failed' })],
+    });
+    expect(failed[0]?.status).toBe('failed');
   });
 
   it('prefers the newest active row over a newer finished one', () => {
@@ -437,6 +448,98 @@ describe('buildEpisodeList — status and pack (T9.17)', () => {
   });
 });
 
+describe('buildEpisodeList — the six states and the covering download (T20.1)', () => {
+  const now = new Date(NOW);
+  const future = '2026-11-07T15:30:00.000Z';
+  const past = '2020-10-03T12:00:00.000Z';
+
+  it('imported wins over an active download, a failure and a future air date', () => {
+    const list = buildEpisodeList([episodeRow({ hasFile: true, airDate: future })], [], 1, {
+      ...context,
+      downloads: [queueItem({ state: 'downloading' })],
+    });
+
+    expect(list[0]?.status).toBe('imported');
+  });
+
+  it('downloading beats a newer failed row', () => {
+    const list = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [
+        queueItem({
+          id: 'failed-newer',
+          state: 'failed',
+          createdAt: '2026-10-30T03:00:00.000Z',
+        }),
+        queueItem({
+          id: 'active-older',
+          state: 'downloading',
+          createdAt: '2026-10-01T03:00:00.000Z',
+        }),
+      ],
+    });
+
+    expect(list[0]?.status).toBe('downloading');
+    expect(list[0]?.download).toEqual({ queueItemId: 'active-older', state: 'downloading' });
+  });
+
+  it('failed beats ready', () => {
+    const list = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [queueItem({ state: 'failed' })],
+    });
+
+    expect(list[0]?.status).toBe('failed');
+  });
+
+  it('untracked beats upcoming', () => {
+    const list = buildEpisodeList([episodeRow({ airDate: future, monitored: false })], [], 1, {
+      ...context,
+      monitored: false,
+    });
+
+    expect(list[0]?.status).toBe('untracked');
+  });
+
+  it('answers upcoming for a future air date, and ready for a past or null one', () => {
+    expect(episodeStatus(false, true, null, future, now)).toBe('upcoming');
+    expect(episodeStatus(false, true, null, past, now)).toBe('ready');
+    expect(episodeStatus(false, true, null, null, now)).toBe('ready');
+    // An unparseable date, or a missing clock, is not upcoming either.
+    expect(episodeStatus(false, true, null, 'not a date', now)).toBe('ready');
+    expect(episodeStatus(false, true, null, future, new Date(''))).toBe('ready');
+  });
+
+  it('carries the covering queue id and state, and null when nothing covers the episode', () => {
+    const covered = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [queueItem({ id: 'covering', state: 'published' })],
+    });
+    expect(covered[0]).toMatchObject({
+      status: 'downloading',
+      download: { queueItemId: 'covering', state: 'published' },
+    });
+
+    const uncovered = buildEpisodeList([episodeRow()], [], 1, context);
+    expect(uncovered[0]?.download).toBeNull();
+
+    const otherSeason = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [queueItem({ season: 2 })],
+    });
+    expect(otherSeason[0]?.download).toBeNull();
+  });
+
+  it('reads the synthetic row date against the clock, so a future row is upcoming', () => {
+    const list = buildEpisodeList([], [], 1, {
+      ...context,
+      airDates: { 1: future },
+    });
+
+    expect(list[0]).toMatchObject({ status: 'upcoming', airDate: future, download: null });
+  });
+});
+
 /**
  * A releasing season whose episode count AniList does not know still has a future.
  *
@@ -476,7 +579,8 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         monitored: true,
         hasFile: false,
         file: null,
-        status: 'waiting',
+        status: 'upcoming',
+        download: null,
         pack: null,
         synthetic: true,
       },
@@ -490,7 +594,8 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         monitored: true,
         hasFile: false,
         file: null,
-        status: 'waiting',
+        status: 'upcoming',
+        download: null,
         pack: null,
         synthetic: true,
       },

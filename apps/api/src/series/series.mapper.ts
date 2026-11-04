@@ -39,6 +39,8 @@ export interface EpisodeDtoContext {
   /** `publishedAt` of the release behind the episode's covering download, when there is one. */
   publishedAt?: string | null;
   status?: EpisodeStatus;
+  /** The covering queue row, already selected by the episode-list builder (T20.1). */
+  download?: EpisodeDto['download'];
   pack?: EpisodePackDto | null;
 }
 
@@ -54,7 +56,9 @@ export const toEpisodeDto = (episode: Episode, context: EpisodeDtoContext = {}):
   monitored: episode.monitored,
   hasFile: episode.hasFile,
   file: episode.file === null ? null : toEpisodeFileDto(episode.file),
-  status: context.status ?? (episode.hasFile ? 'imported' : 'waiting'),
+  status:
+    context.status ?? (episode.hasFile ? 'imported' : episode.monitored ? 'ready' : 'untracked'),
+  download: context.download ?? null,
   pack: context.pack ?? null,
   synthetic: false,
 });

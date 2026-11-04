@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { CreateSeriesDto, UpdateSeriesDto } from './series.dto.js';
-import type { EpisodeDownloadDto, SeriesWithEpisodesDto } from './series.dto.js';
+import type { EpisodeDownloadDto, EpisodeDto, SeriesWithEpisodesDto } from './series.dto.js';
 import type { ScoringDto, ScoringPreviewDto } from './series.scoring.dto.js';
 import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
@@ -109,6 +109,28 @@ export class SeriesController {
     const episodes = await this.service.listEpisodes(id, parseOptionalInteger('season', season));
     response.setHeader('X-Total-Count', String(episodes.length));
     return episodes;
+  }
+
+  /** The episode's monitor flag (task T20.1). */
+  @Patch(':id/episodes/:season/:number')
+  updateEpisode(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('season', ParseIntPipe) season: number,
+    @Param('number', ParseIntPipe) number: number,
+    @Body() body: { monitored?: unknown },
+  ): Promise<EpisodeDto> {
+    return this.service.updateEpisodeMonitored(id, season, number, body?.monitored);
+  }
+
+  /** Removes one episode's imported file (task T20.1). */
+  @Delete(':id/episodes/:season/:number/file')
+  @HttpCode(204)
+  async removeEpisodeFile(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('season', ParseIntPipe) season: number,
+    @Param('number', ParseIntPipe) number: number,
+  ): Promise<void> {
+    await this.service.deleteEpisodeFile(id, season, number);
   }
 
   /** The torrent behind one episode's download (task T9.17). */

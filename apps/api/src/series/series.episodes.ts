@@ -55,6 +55,11 @@ export interface EpisodeListContext {
   nextEpisodeNumber?: number | null;
   /** Queue rows of the series joined with their release, newest first (T9.17). */
   downloads?: readonly QueueItemWithContext[];
+  /**
+   * The clock the `upcoming`/`ready` split is read against, ISO-8601 (T20.1). The module never
+   * reads a clock itself; a missing or invalid value makes `isUpcoming` answer `false`.
+   */
+  now?: string;
 }
 
 /**
@@ -120,16 +125,39 @@ export const findEpisodeDownload = (
   };
 };
 
-/** Contract order (T9.17): file wins, then an active download, then the monitor flag. */
+/**
+ * `true` only when `airDate` parses to a date after `now` (T20.1). `null`, empty and unparseable
+ * values are not upcoming: an unknown date is "ready", because the tracker can grab it and the
+ * airing scan is what knows better.
+ */
+export const isUpcoming = (airDate: string | null, now: Date): boolean => {
+  if (airDate === null || airDate.trim() === '') return false;
+  const at = new Date(airDate);
+  if (Number.isNaN(at.getTime()) || Number.isNaN(now.getTime())) return false;
+  return at.getTime() > now.getTime();
+};
+
+/**
+ * Contract order (T9.17, extended by T20.1): file wins, then an active download, then a failed
+ * queue row, then the monitor flag, and only then the air date splits `ready` from `upcoming`.
+ */
 export const episodeStatus = (
   hasFile: boolean,
   monitored: boolean,
   match: EpisodeDownloadMatch | null,
+  airDate: string | null,
+  now: Date,
 ): EpisodeStatus => {
   if (hasFile) return 'imported';
   if (match?.active === true) return 'downloading';
-  return monitored ? 'waiting' : 'untracked';
+  if (match !== null && match.item.state === 'failed') return 'failed';
+  if (!monitored) return 'untracked';
+  return isUpcoming(airDate, now) ? 'upcoming' : 'ready';
 };
+
+/** The row's covering download, exactly as the DTO spells it (T20.1). */
+const downloadOf = (match: EpisodeDownloadMatch | null): EpisodeDto['download'] =>
+  match === null ? null : { queueItemId: match.item.id, state: match.item.state };
 
 /**
  * Episode numbers a release names, keeping only usable ones: `parsed` is opaque JSON, so a string,
@@ -193,20 +221,25 @@ const syntheticRow = (
   context: EpisodeListContext,
   number: number,
   match: EpisodeDownloadMatch | null,
-): EpisodeDto => ({
-  id: null,
-  seriesId: context.seriesId,
-  season: context.season,
-  number,
-  title: null,
-  airDate: context.airDates?.[number] ?? match?.publishedAt ?? null,
-  monitored: context.monitored,
-  hasFile: false,
-  file: null,
-  status: episodeStatus(false, context.monitored, match),
-  pack: match?.pack ?? null,
-  synthetic: true,
-});
+  now: Date,
+): EpisodeDto => {
+  const airDate = context.airDates?.[number] ?? match?.publishedAt ?? null;
+  return {
+    id: null,
+    seriesId: context.seriesId,
+    season: context.season,
+    number,
+    title: null,
+    airDate,
+    monitored: context.monitored,
+    hasFile: false,
+    file: null,
+    status: episodeStatus(false, context.monitored, match, airDate, now),
+    download: downloadOf(match),
+    pack: match?.pack ?? null,
+    synthetic: true,
+  };
+};
 
 /**
  * The complete, ordered episode list of the series' season: persisted rows win, expected numbers
@@ -226,9 +259,13 @@ export const buildEpisodeList = (
     airingStatus: context.airingStatus ?? null,
     nextEpisodeNumber: context.nextEpisodeNumber ?? null,
     downloads: context.downloads ?? [],
+    now: context.now,
   };
   const season = seriesContext.season;
   const airDates = seriesContext.airDates ?? {};
+  // Parsed once for the whole list (T20.1); an absent/invalid `now` stays Invalid Date and every
+  // `isUpcoming` answers `false`, so the rows are `ready` instead of throwing.
+  const now = new Date(seriesContext.now ?? '');
 
   const persisted = new Map<number, Episode>();
   for (const row of rows) {
@@ -262,12 +299,16 @@ export const buildEpisodeList = (
     .map((number) => {
       const match = findEpisodeDownload(seriesContext.downloads ?? [], season, number);
       const row = persisted.get(number);
-      if (row === undefined) return syntheticRow(seriesContext, number, match);
+      if (row === undefined) return syntheticRow(seriesContext, number, match, now);
 
+      // The same air date the mapper will answer, so `upcoming` is read against the date the user
+      // sees — persisted row first, then AniList, then the release behind the download (T20.1).
+      const airDate = row.airDate ?? airDates[number] ?? match?.publishedAt ?? null;
       return toEpisodeDto(row, {
         airDates,
         publishedAt: match?.publishedAt ?? null,
-        status: episodeStatus(row.hasFile, row.monitored, match),
+        status: episodeStatus(row.hasFile, row.monitored, match, airDate, now),
+        download: downloadOf(match),
         pack: match?.pack ?? null,
       });
     });

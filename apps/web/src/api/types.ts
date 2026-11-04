@@ -110,8 +110,15 @@ export interface EpisodeFileDTO {
   importedAt: string;
 }
 
-/** `EpisodeDTO.status` — what the tracker has done with the episode (task T9.17). */
-export type EpisodeStatus = 'imported' | 'downloading' | 'waiting' | 'untracked';
+/** `EpisodeDTO.status` — what the tracker has done with the episode (tasks T9.17, T20.1). */
+export type EpisodeStatus =
+  'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
+
+/** The queue row covering an episode, as the row offers an action for it (task T20.1). */
+export interface EpisodeDownloadRefDTO {
+  queueItemId: string;
+  state: QueueState;
+}
 
 /** Where the episode sits inside the pack its covering download names (task T9.17). */
 export interface EpisodePackDTO {
@@ -134,6 +141,8 @@ export interface EpisodeDTO {
   hasFile: boolean;
   file?: EpisodeFileDTO | null;
   status: EpisodeStatus;
+  /** The queue row covering this episode (active, or the newest in any state); `null` when none. */
+  download?: EpisodeDownloadRefDTO | null;
   /** Non-null only when the covering download is a pack. */
   pack: EpisodePackDTO | null;
   /** `true` when the api derived this row from releases; such a row has no id and is read-only. */
@@ -191,6 +200,11 @@ export interface ReleaseDTO {
   verdict: ReleaseVerdict;
   rejectedReason: string | null;
   reasons: string[];
+  /**
+   * The file this release fetches for the requested episode (task T20.1): named only for a
+   * multi-episode row whose page names exactly one file; `null` everywhere else.
+   */
+  file?: string | null;
   /** The feed's release date (ISO-8601 UTC), or `null` when the indexer sent none. */
   publishedAt: string | null;
   fetchedAt: string;

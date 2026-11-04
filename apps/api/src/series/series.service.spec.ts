@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import type { AppConfig } from '../config/config.js';
 import type {
@@ -7,7 +10,7 @@ import type {
   QueueRepository,
   SeriesRepository,
 } from '../db/ports.js';
-import type { NewSeries, Series, SeriesUpdate } from '../db/types.js';
+import type { Episode, NewSeries, Series, SeriesUpdate } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { AniListPort } from './series.providers.js';
@@ -239,7 +242,7 @@ describe('SeriesService.get — the detail list reaches the airing schedule (T9.
     expect(dto.episodes.at(-1)).toMatchObject({
       number: 3,
       airDate: '2099-12-05T12:00:00.000Z',
-      status: 'waiting',
+      status: 'upcoming',
       synthetic: true,
     });
   });
@@ -289,5 +292,273 @@ describe('SeriesService.get — the detail list reaches the airing schedule (T9.
     const dto = await service.get(1);
 
     expect(dto.episodes.map((episode) => episode.number)).toEqual([1]);
+  });
+});
+
+/**
+ * T20.1 — the two episode write routes.
+ *
+ * The episode list a screen sees is the contract, so the tests drive the service through
+ * `completeEpisodeList`: the PATCH answers the re-read row, a synthetic row refuses to be written,
+ * and the file DELETE touches disk, the episode row and the hub in that order.
+ */
+
+const episode = (overrides: Partial<Episode> = {}): Episode => ({
+  id: 11,
+  seriesId: 1,
+  season: 1,
+  number: 1,
+  title: null,
+  airDate: null,
+  monitored: true,
+  hasFile: false,
+  file: null,
+  ...overrides,
+});
+
+class FakeEpisodeRepository {
+  readonly rows: Episode[];
+  readonly monitoredWrites: { id: number; monitored: boolean }[] = [];
+  readonly hasFileWrites: { id: number; hasFile: boolean }[] = [];
+  readonly deletedFiles: number[] = [];
+
+  constructor(rows: Episode[]) {
+    this.rows = rows.map((row) => ({ ...row }));
+  }
+
+  async listBySeries(): Promise<Episode[]> {
+    return this.rows;
+  }
+
+  async setMonitored(id: number, monitored: boolean): Promise<Episode | null> {
+    this.monitoredWrites.push({ id, monitored });
+    const row = this.rows.find((entry) => entry.id === id);
+    if (row === undefined) return null;
+    row.monitored = monitored;
+    return row;
+  }
+
+  async setHasFile(id: number, hasFile: boolean): Promise<Episode | null> {
+    this.hasFileWrites.push({ id, hasFile });
+    const row = this.rows.find((entry) => entry.id === id);
+    if (row === undefined) return null;
+    row.hasFile = hasFile;
+    return row;
+  }
+
+  async deleteFile(id: number): Promise<boolean> {
+    this.deletedFiles.push(id);
+    const row = this.rows.find((entry) => entry.id === id);
+    if (row === undefined) return false;
+    row.file = null;
+    return true;
+  }
+}
+
+interface EpisodeHarness {
+  service: SeriesService;
+  episodes: FakeEpisodeRepository;
+  published: { topic: string; payload: unknown; key: string }[];
+}
+
+const buildEpisodeHarness = (
+  row: Series,
+  rows: Episode[],
+  libraryPath = '/library',
+): EpisodeHarness => {
+  const episodes = new FakeEpisodeRepository(rows);
+  const published: { topic: string; payload: unknown; key: string }[] = [];
+  const service = new SeriesService(
+    {
+      findById: async (id: number) => (id === row.id ? row : null),
+      list: async () => [row],
+    } as unknown as SeriesRepository,
+    episodes as unknown as EpisodeRepository,
+    { listBySeries: async () => [] } as unknown as ReleaseRepository,
+    { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
+    new FakeAniList(media({ episodesTotal: null })),
+    {
+      publish: async (topic: string, payload: unknown, options: { idempotencyKey: string }) => {
+        published.push({ topic, payload, key: options.idempotencyKey });
+        return { eventId: published.length, status: 202 };
+      },
+    } as unknown as EventPublisherPort,
+    { libraryPath } as unknown as AppConfig,
+    {
+      run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
+    } as unknown as DownloadAllService,
+  );
+  return { service, episodes, published };
+};
+
+/** Nest's error body, whatever exception type carried it. */
+const errorBody = async (promise: Promise<unknown>): Promise<unknown> => {
+  try {
+    await promise;
+    return undefined;
+  } catch (error) {
+    const response = (error as { getResponse?: () => unknown }).getResponse;
+    return typeof response === 'function' ? response.call(error) : undefined;
+  }
+};
+
+const fileExists = async (path: string): Promise<boolean> =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
+
+describe('SeriesService — the episode row actions (T20.1)', () => {
+  it('reads the row status against the clock it passes to the builder', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-04T12:00:00.000Z'));
+      const row = seriesRow({ id: 1, episodesTotal: null });
+      const { service } = buildEpisodeHarness(row, [
+        episode({ airDate: '2026-11-07T15:30:00.000Z' }),
+      ]);
+
+      const dto = await service.get(1);
+
+      expect(dto.episodes[0]).toMatchObject({ number: 1, status: 'upcoming' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('PATCH writes monitored and answers the re-read row', async () => {
+    const row = seriesRow({ id: 1 });
+    const { service, episodes } = buildEpisodeHarness(row, [episode({ monitored: true })]);
+
+    const updated = await service.updateEpisodeMonitored(1, 1, 1, false);
+
+    expect(episodes.monitoredWrites).toEqual([{ id: 11, monitored: false }]);
+    expect(updated).toMatchObject({ id: 11, number: 1, monitored: false, status: 'untracked' });
+
+    const back = await service.updateEpisodeMonitored(1, 1, 1, true);
+    expect(episodes.monitoredWrites).toEqual([
+      { id: 11, monitored: false },
+      { id: 11, monitored: true },
+    ]);
+    expect(back).toMatchObject({ monitored: true, status: 'ready' });
+  });
+
+  it('PATCH answers 400 when the body is not a boolean', async () => {
+    const { service } = buildEpisodeHarness(seriesRow({ id: 1 }), [episode()]);
+
+    expect(await errorBody(service.updateEpisodeMonitored(1, 1, 1, 'false'))).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: 'monitored must be a boolean',
+    });
+  });
+
+  it('PATCH answers 409 synthetic for a row the api never persisted', async () => {
+    const { service, episodes } = buildEpisodeHarness(seriesRow({ id: 1, episodesTotal: 1 }), []);
+
+    expect(await errorBody(service.updateEpisodeMonitored(1, 1, 1, false))).toEqual({
+      error: 'synthetic',
+    });
+    expect(episodes.monitoredWrites).toHaveLength(0);
+  });
+
+  it('PATCH answers 404 for an episode the season does not list', async () => {
+    const { service } = buildEpisodeHarness(seriesRow({ id: 1 }), [episode()]);
+
+    expect(await errorBody(service.updateEpisodeMonitored(1, 1, 9, false))).toEqual({
+      error: 'not_found',
+    });
+  });
+
+  it('DELETE unlinks inside the library, clears has_file and publishes file.removed', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const row = seriesRow({ id: 1 });
+      const { service, episodes, published } = buildEpisodeHarness(
+        row,
+        [
+          episode({
+            hasFile: true,
+            file: {
+              id: 9,
+              episodeId: 11,
+              path,
+              size: 5,
+              quality: '1080p',
+              releaseGroup: 'SubsPlease',
+              importedAt: '2026-10-30T03:10:00.000Z',
+            },
+          }),
+        ],
+        directory,
+      );
+
+      await service.deleteEpisodeFile(1, 1, 1);
+
+      expect(await fileExists(path)).toBe(false);
+      expect(episodes.deletedFiles).toEqual([11]);
+      expect(episodes.hasFileWrites).toEqual([{ id: 11, hasFile: false }]);
+      expect(episodes.rows[0]).toMatchObject({ hasFile: false, file: null });
+      expect(published).toEqual([
+        {
+          topic: 'file.removed',
+          key: 'file:9:removed',
+          payload: {
+            event: 'EpisodeFileDelete',
+            title: row.titleRomaji,
+            series_id: 1,
+            season: 1,
+            episodes: [1],
+            path,
+          },
+        },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('DELETE answers 404 when the episode has no file', async () => {
+    const { service, episodes } = buildEpisodeHarness(seriesRow({ id: 1 }), [episode()]);
+
+    expect(await errorBody(service.deleteEpisodeFile(1, 1, 1))).toEqual({ error: 'not_found' });
+    expect(episodes.deletedFiles).toHaveLength(0);
+  });
+
+  it('DELETE answers 409 outside_library and leaves the file alone', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const { service, episodes, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({
+            hasFile: true,
+            file: {
+              id: 9,
+              episodeId: 11,
+              path,
+              size: 5,
+              quality: null,
+              releaseGroup: null,
+              importedAt: '2026-10-30T03:10:00.000Z',
+            },
+          }),
+        ],
+        join(directory, 'library'),
+      );
+
+      expect(await errorBody(service.deleteEpisodeFile(1, 1, 1))).toEqual({
+        error: 'outside_library',
+      });
+      expect(await fileExists(path)).toBe(true);
+      expect(episodes.deletedFiles).toHaveLength(0);
+      expect(published).toHaveLength(0);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
