@@ -174,7 +174,8 @@ export interface ScoringPreviewRow {
   id: number;
   title: string;
   score: number;
-  seeders: number;
+  /** `null` when the indexer's feed carries no count; never printed as `0` (T23.1). */
+  seeders: number | null;
   /** The release page (`https://nyaa.si/view/2104695`); `null` when the indexer carries no link. */
   url: string | null;
   /** A season pack/batch that covers the previewed episode. */

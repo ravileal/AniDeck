@@ -78,7 +78,7 @@ export class KnexReleaseRepository implements ReleaseRepository {
             title: input.title,
             info_hash: input.infoHash ?? null,
             size: input.size,
-            seeders: input.seeders ?? 0,
+            seeders: input.seeders ?? null,
             category: input.category ?? null,
             parsed: toObjectJson(input.parsed),
             score: input.score ?? 0,
@@ -167,7 +167,7 @@ const toRow = (input: NewRelease, fetchedAt: string) => ({
   guid: input.guid,
   info_hash: input.infoHash ?? null,
   size: input.size,
-  seeders: input.seeders ?? 0,
+  seeders: input.seeders ?? null,
   category: input.category ?? null,
   parsed: toObjectJson(input.parsed),
   score: input.score ?? 0,
@@ -182,6 +182,11 @@ const compareReleases = (left: Release, right: Release): number => {
   const byVerdict = VERDICT_RANK[left.verdict] - VERDICT_RANK[right.verdict];
   if (byVerdict !== 0) return byVerdict;
   if (left.score !== right.score) return right.score - left.score;
-  if (left.seeders !== right.seeders) return right.seeders - left.seeders;
+  if (left.seeders !== right.seeders) {
+    // Unknown seeders are not "zero": they sort last, behind any measured count (T23.1).
+    if (left.seeders === null) return 1;
+    if (right.seeders === null) return -1;
+    return right.seeders - left.seeders;
+  }
   return left.id - right.id;
 };

@@ -321,6 +321,16 @@ const seederBucket = (seeders: number, tiers: readonly SeederTierRule[]): string
   String(firstMatchingSeederTier(tiers, seeders)?.minSeeders ?? 0);
 
 /**
+ * The band a stored row falls in, or `null` when the indexer never reported a count (T23.1).
+ *
+ * A null count is unknown, not zero: counting it in the `0` band would tell the rules screen that a
+ * TokyoTosho release was measured at zero seeders, which is exactly the defect the nullable column
+ * removes. Unknown rows therefore stay out of the histogram instead of being invented into a band.
+ */
+const seederBucketOf = (seeders: number | null, tiers: readonly SeederTierRule[]): string | null =>
+  seeders === null ? null : seederBucket(seeders, tiers);
+
+/**
  * Count what the stored releases actually carry, one group per criterion (T12.2).
  *
  * The set list comes from the profile, so a criterion nobody's release carries still appears with
@@ -351,7 +361,8 @@ export const buildAttributes = (
       const value = parsedValue(parsed, setId);
       if (value !== undefined) bump(counts, value);
     }
-    bump(seeders, seederBucket(release.seeders, profile.values.seederTiers));
+    const bucket = seederBucketOf(release.seeders, profile.values.seederTiers);
+    if (bucket !== null) bump(seeders, bucket);
     bump(trusted, parsed.trusted === true ? 'true' : 'false');
     bump(category, categoryLanguage(release.category));
     if (profile.maxSizeGb !== undefined && release.size > 0) {

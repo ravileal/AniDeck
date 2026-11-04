@@ -12,6 +12,7 @@ import * as releaseDescriptions from './20261101000001_release_descriptions.js';
 import * as dropEpisodePackWeight from './20261102000001_drop_episode_pack_weight.js';
 import * as descriptionFileSizes from './20261104000001_description_file_sizes.js';
 import * as descriptionParserVersion from './20261104000002_description_parser_version.js';
+import * as seedersNullable from './20261104000003_seeders_nullable.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -46,6 +47,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261102000001_drop_episode_pack_weight', ...dropEpisodePackWeight },
   { name: '20261104000001_description_file_sizes', ...descriptionFileSizes },
   { name: '20261104000002_description_parser_version', ...descriptionParserVersion },
+  { name: '20261104000003_seeders_nullable', ...seedersNullable },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

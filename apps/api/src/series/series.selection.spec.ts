@@ -6,7 +6,9 @@ import {
   compareReleases,
   coversEpisode,
   episodesNamedBy,
+  isDeadRelease,
   parsedProvidesEpisode,
+  rankReleasesForEpisode,
   selectBestReleaseForEpisode,
 } from './series.selection.js';
 
@@ -206,7 +208,8 @@ describe('selectBestReleaseForEpisode — verdicts', () => {
 describe('selectBestReleaseForEpisode — tiebreaks', () => {
   it('ranks by score first', () => {
     const low = episodeRelease(1, { id: 1, score: 50, seeders: 999 });
-    const high = episodeRelease(1, { id: 2, score: 90, seeders: 0 });
+    // Seeded: a zero-seeder row is dead and never selected (T23.1), so it could not test points.
+    const high = episodeRelease(1, { id: 2, score: 90, seeders: 1 });
 
     expect(selectBestReleaseForEpisode([low, high], 1)).toBe(high);
   });
@@ -330,5 +333,46 @@ describe('parsedProvidesEpisode — one pool predicate (T18.6)', () => {
     expect(parsedProvidesEpisode(null, 1)).toBe(false);
     expect(parsedProvidesEpisode({ episodes: 'garbage' }, 1)).toBe(false);
     expect(parsedProvidesEpisode(undefined, 1)).toBe(false);
+  });
+});
+
+/**
+ * T23.1 — a release the indexer reported with zero seeders is not an option.
+ *
+ * The measured defect: series 10's every episode group led with a `[Erai-raws] …` row at 0 seeders
+ * and 57 points, and the next row had 48 — so the comparator alone always picked the dead torrent.
+ * The fix is a pool filter, not a tiebreak, which is what the last test pins: the comparator still
+ * prefers the dead row's points, and only `rankReleasesForEpisode` keeps it out.
+ */
+describe('T23.1 — a dead release is not an option', () => {
+  it('is dead only at a measured zero: null is unknown, not dead', () => {
+    expect(isDeadRelease({ seeders: 0 })).toBe(true);
+    expect(isDeadRelease({ seeders: null })).toBe(false);
+    expect(isDeadRelease({ seeders: 1 })).toBe(false);
+  });
+
+  it('filters a dead row out of the ranking', () => {
+    const dead = episodeRelease(1, { id: 1, seeders: 0 });
+    const seeded = episodeRelease(1, { id: 2, seeders: 5 });
+
+    expect(rankReleasesForEpisode([dead, seeded], 1).map((row) => row.id)).toEqual([2]);
+    expect(selectBestReleaseForEpisode([dead], 1)).toBeNull();
+  });
+
+  it('still ranks a row whose indexer reported no count at all', () => {
+    const unknown = episodeRelease(1, { id: 1, seeders: null });
+
+    expect(rankReleasesForEpisode([unknown], 1)).toEqual([unknown]);
+    expect(selectBestReleaseForEpisode([unknown], 1)).toBe(unknown);
+  });
+
+  it('never gives the top spot to a dead row that out-scores a seeded one', () => {
+    const dead = episodeRelease(1, { id: 1, score: 99, seeders: 0 });
+    const seeded = episodeRelease(1, { id: 2, score: 40, seeders: 1 });
+
+    // The comparator still prefers 99 points — the pool filter is what saves the decision, so this
+    // is not a tiebreak that a future comparator change could silently undo.
+    expect([dead, seeded].sort(compareReleases)[0]).toBe(dead);
+    expect(selectBestReleaseForEpisode([dead, seeded], 1)).toBe(seeded);
   });
 });

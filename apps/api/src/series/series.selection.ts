@@ -28,7 +28,8 @@ export interface SelectableRelease {
   id: number;
   verdict: ReleaseVerdict;
   score: number;
-  seeders: number;
+  /** `null` when the indexer's feed carries no count: unknown, not dead (T23.1). */
+  seeders: number | null;
   fetchedAt: string;
   /** The stored/re-parsed `parsed` JSON; read defensively, never trusted as typed. */
   parsed: unknown;
@@ -50,21 +51,46 @@ export const coversEpisode = (release: SelectableRelease, episode: number): bool
 };
 
 /**
+ * The one "nobody can download this" predicate (T23.1): a release the indexer reported with **zero**
+ * seeders. `null` is not dead — it is "this feed does not report a count" (TokyoTosho), and the old
+ * persist flattened the two into the same `0`. Every path that offers, ranks or grabs a release asks
+ * this question here, so the options list, the automatic grab and the level-2 walk cannot disagree.
+ */
+export const isDeadRelease = (release: { seeders: number | null }): boolean =>
+  release.seeders === 0;
+
+/**
  * Approved releases only, ranked score desc, seeders desc, fetchedAt desc, id desc.
  *
  * `fetchedAt` is the tiebreak rather than the feed's `publishedAt`: the latter exists only on the
  * raw indexer item and is never persisted, so the refresh that first stored the row is the honest
- * "newest" answer `releases` can give.
+ * "newest" answer `releases` can give. A `null` seeder count is unknown, not zero, so it sorts behind
+ * any measured count instead of pretending to be dead (T23.1).
  */
-export const compareReleases = (left: SelectableRelease, right: SelectableRelease): number =>
-  right.score - left.score ||
-  right.seeders - left.seeders ||
-  right.fetchedAt.localeCompare(left.fetchedAt) ||
-  right.id - left.id;
+export const compareReleases = (left: SelectableRelease, right: SelectableRelease): number => {
+  const bySeeders =
+    left.seeders === right.seeders
+      ? 0
+      : left.seeders === null
+        ? 1
+        : right.seeders === null
+          ? -1
+          : right.seeders - left.seeders;
+  return (
+    right.score - left.score ||
+    bySeeders ||
+    right.fetchedAt.localeCompare(left.fetchedAt) ||
+    right.id - left.id
+  );
+};
 
 /**
  * Every release that could serve ONE episode, in the order the grab would try them: one pool, one
  * comparator.
+ *
+ * A dead row (zero seeders) is never an option (T23.1): it is filtered here, which is why the grab,
+ * the add-time download, the bulk download and the preview all stop taking one without a second
+ * predicate anywhere.
  *
  * There is no pack rule any more (the user's call, T16.0): a season pack is not demoted for being a
  * pack, so a PT-BR multi pack outranks an English single-episode release whenever its points are
@@ -75,7 +101,9 @@ export const rankReleasesForEpisode = (
   releases: readonly SelectableRelease[],
   episode: number,
 ): SelectableRelease[] =>
-  releases.filter((release) => coversEpisode(release, episode)).sort(compareReleases);
+  releases
+    .filter((release) => coversEpisode(release, episode) && !isDeadRelease(release))
+    .sort(compareReleases);
 
 /** The best release for ONE episode, or `null` when nothing approved covers it. */
 export const selectBestReleaseForEpisode = (

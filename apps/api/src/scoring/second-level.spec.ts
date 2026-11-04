@@ -117,7 +117,11 @@ const MULTI_S10 = '[Group] Show - 01 [1080p][Multi-Sub]';
 const MULTI_S50 = '[Group] Show - 01 [1080p][Multi-Sub]';
 const UNKNOWN_S50 = '[Group] Show - 01 [1080p]';
 const ENG_S10 = '[Group] Show - 01 [1080p][English Sub]';
-const PTBR_S0 = '[Group] Show - 01 [1080p][PT-BR]';
+/**
+ * One seeder: enough to be a candidate at all. A zero-seeder row is dead and never reaches the walk
+ * (T23.1), which the pool test below pins; these fixtures are about prices, not liveness.
+ */
+const PTBR_SEEDED = '[Group] Show - 01 [1080p][PT-BR]';
 const NO_PTBR = 'Subtitles: French, Spanish';
 const WITH_PTBR = 'Legendas: PT-BR';
 
@@ -125,7 +129,7 @@ describe('walkSecondLevel: what one page does to its row', () => {
   it('halves the multi price when the page shows no PT-BR track, and the order changes', async () => {
     // 65 (multi, 10 seeders) vs 57 (ptbr, no seeders): the multi row leads by 8.
     const multi = row(MULTI_S10, 'a', 10);
-    const ptbr = row(PTBR_S0, 'b', 0);
+    const ptbr = row(PTBR_SEEDED, 'b', 1);
     expect(multi.scored.score).toBeGreaterThan(ptbr.scored.score);
 
     const { readPage, asked } = scripted({ a: page('a', NO_PTBR) });
@@ -262,7 +266,7 @@ describe('walkSecondLevel: the walk orders itself around the leader', () => {
 
   it('cuts on the ceiling before buying a page that cannot reach the leader', async () => {
     const multi = row(MULTI_S50, 'a', 50); // 75 → 62 after its page
-    const ptbr = row(PTBR_S0, 'b', 0); // 57, and nothing a page could add
+    const ptbr = row(PTBR_SEEDED, 'b', 1); // 57, and nothing a page could add
 
     const { readPage, asked } = scripted({ a: page('a', NO_PTBR) });
     const walk = await walkSecondLevel({
@@ -280,7 +284,7 @@ describe('walkSecondLevel: the walk orders itself around the leader', () => {
   });
 
   it('does not spend a request when the leader can gain nothing from its page', async () => {
-    const ptbr = row(PTBR_S0, 'a', 50);
+    const ptbr = row(PTBR_SEEDED, 'a', 50);
 
     const { readPage, asked } = scripted({ a: page('a', WITH_PTBR) });
     const walk = await walkSecondLevel({
@@ -366,7 +370,7 @@ describe('walkSecondLevel: any description criterion buys the page', () => {
       season: 1,
       episode: 1,
     };
-    const ptbr = row(PTBR_S0, 'a', 50, evidence);
+    const ptbr = row(PTBR_SEEDED, 'a', 50, evidence);
     expect(maxPossibleGain(ptbr, evidence)).toBe(9);
 
     const { readPage, asked } = scripted({
@@ -419,14 +423,15 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
    * tracks", not which ones, and only the page names Portuguese.
    */
   const AUDIO_ONLY = 'Audio: Japanese, 1080p, no subtitle information';
-  const MULTI_S0 = '[Group] Show - 01 [1080p][Multi-Sub]';
-  // eng50 = 55, multi0 = 53: the English row leads and its page cannot change its class, so the
-  // walk stops at `unchanged` with the multi row below it never read.
-  const LEADER = '[Group] Show - 01 [1080p][English Sub]';
+  const MULTI_SEEDED = '[Group] Show - 01 [1080p][Multi-Sub]';
+  // eng50 = 58 (the codec keeps it ahead of a one-seeder multi), multi1 = 57: the English row leads
+  // and its page cannot change its class, so the walk stops at `unchanged` with the multi row below
+  // it never read. Both are seeded — a zero-seeder row is dead and never a candidate (T23.1).
+  const LEADER = '[Group] Show - 01 [1080p][x264][English Sub]';
 
   it('reads the multi page the ceiling skipped and promotes it to ptbr', async () => {
     const eng = row(LEADER, 'a', 50);
-    const multi = row(MULTI_S0, 'b', 0);
+    const multi = row(MULTI_SEEDED, 'b', 1);
     expect([...[eng, multi]].sort(rank)[0]?.key).toBe('a');
 
     const { readPage, asked } = scripted({
@@ -460,7 +465,7 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
 
   it('leaves the ranking alone when the multi pages name no Portuguese either', async () => {
     const eng = row(LEADER, 'a', 50);
-    const multi = row(MULTI_S0, 'b', 0);
+    const multi = row(MULTI_SEEDED, 'b', 1);
 
     const { readPage, asked } = scripted({
       a: page('a', AUDIO_ONLY),
@@ -484,8 +489,8 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
 
   it('does not sweep when a PT-BR row is already in the ranking', async () => {
     const eng = row(LEADER, 'a', 50);
-    const ptbr = row(PTBR_S0, 'b', 0);
-    const multi = row(MULTI_S0, 'c', 0);
+    const ptbr = row(PTBR_SEEDED, 'b', 1);
+    const multi = row(MULTI_SEEDED, 'c', 1);
 
     const { readPage, asked } = scripted({
       a: page('a', AUDIO_ONLY),
@@ -508,8 +513,8 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
     // The gate that rejected this row (`title_mismatch`) is exactly why it was never a candidate, so
     // the sweep must still run and still find the multi row's Portuguese page.
     const eng = row(LEADER, 'a', 50);
-    const multi = row(MULTI_S0, 'b', 0);
-    const rejectedPtbr = row('[Group] Different Title - 01 [1080p][PT-BR]', 'r', 0);
+    const multi = row(MULTI_SEEDED, 'b', 1);
+    const rejectedPtbr = row('[Group] Different Title - 01 [1080p][PT-BR]', 'r', 1);
     expect(rejectedPtbr.scored.verdict).toBe('rejected');
 
     const { readPage, asked } = scripted({
@@ -532,7 +537,7 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
 
   it('does not sweep when the caller asked for no page reads at all', async () => {
     const eng = row(LEADER, 'a', 50);
-    const multi = row(MULTI_S0, 'b', 0);
+    const multi = row(MULTI_SEEDED, 'b', 1);
 
     const { readPage, asked } = scripted({ a: page('a', AUDIO_ONLY), b: page('b', WITH_PTBR) });
     const walk = await walkSecondLevel({
@@ -549,8 +554,8 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
 
   it('caps the sweep with its own budget and stops on the first promotion', async () => {
     const eng = row(LEADER, 'a', 50);
-    const first = row(MULTI_S0, 'b', 0);
-    const second = row(MULTI_S0, 'c', 0);
+    const first = row(MULTI_SEEDED, 'b', 1);
+    const second = row(MULTI_SEEDED, 'c', 1);
 
     const capped = scripted({
       a: page('a', AUDIO_ONLY),
@@ -589,8 +594,8 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
 
   it('treats a failed sweep page as no evidence and goes on to the next multi row', async () => {
     const eng = row(LEADER, 'a', 50);
-    const failing = row(MULTI_S0, 'b', 0);
-    const promoting = row(MULTI_S0, 'c', 0);
+    const failing = row(MULTI_SEEDED, 'b', 1);
+    const promoting = row(MULTI_SEEDED, 'c', 1);
 
     const { readPage, asked } = scripted({
       a: page('a', AUDIO_ONLY),
@@ -610,5 +615,37 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
     expect(walk.rows.find((entry) => entry.key === 'b')?.evidenced).toBe(false);
     expect(walk.multiSweep?.stoppedBy).toBe('found_ptbr');
     expect(walk.rows[0]?.parsed.subs).toBe('ptbr');
+  });
+});
+
+/**
+ * T23.1 — the candidate pool. A release nobody seeds is not a candidate, so the walk must not spend
+ * a page read on it: the dead row here out-scores the live one and would otherwise be the leader
+ * whose page is bought first.
+ */
+describe('walkSecondLevel — a zero-seeder row is not a candidate (T23.1)', () => {
+  it('skips a dead leader without spending its page and reads the seeded row instead', async () => {
+    const dead = row(MULTI_S10, 'dead', 0); // 57 points, but nobody seeds it
+    const alive = row(ENG_S10, 'alive', 10); // 55 points
+    expect(dead.scored.score).toBeGreaterThan(alive.scored.score);
+
+    const { readPage, asked } = scripted({
+      dead: page('dead', WITH_PTBR),
+      alive: page('alive', 'Audio: Japanese, 1080p, no subtitle information'),
+    });
+
+    const walk = await walkSecondLevel({
+      candidates: [dead, alive],
+      rank,
+      readPage,
+      budget: 5,
+      evidence: EVIDENCE,
+    });
+
+    // The dead leader's page was never requested, and the live row's page is the only read.
+    expect(asked).toEqual(['alive']);
+    expect(walk.pageReads).toBe(1);
+    expect(walk.walked).toEqual(['alive']);
+    expect(walk.rows.map((entry) => entry.key)).toEqual(['alive']);
   });
 });

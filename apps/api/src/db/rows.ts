@@ -78,7 +78,8 @@ export interface ReleaseRow {
   guid: string;
   info_hash: string | null;
   size: number;
-  seeders: number;
+  /** `null` when the indexer's feed carries no seeder count (T23.1). */
+  seeders: number | null;
   category: string | null;
   parsed: string;
   score: number;
@@ -246,7 +247,8 @@ export const mapQueueItemWithContext = (row: QueueItemContextRow): QueueItemWith
           guid: row.release_guid ?? '',
           info_hash: row.release_info_hash,
           size: row.release_size ?? 0,
-          seeders: row.release_seeders ?? 0,
+          // Unknown stays unknown: the join never invents a live count (T23.1).
+          seeders: row.release_seeders,
           category: row.release_category,
           parsed: row.release_parsed ?? '{}',
           score: row.release_score ?? 0,

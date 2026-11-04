@@ -236,6 +236,16 @@ describe('EpisodeOptionsModal', () => {
     expect(await screen.findByText('87 pontos · PT-BR · 18 seeders · 1.4 GB · nyaa')).toBeTruthy();
   });
 
+  it('states an unknown seeder count as a dash, never as null or zero (T23.1)', async () => {
+    // TokyoTosho's feed carries no count: the API sends `null` and the row must not print it.
+    stubApi(releasesHandler([release({ id: 1, seeders: null })]));
+
+    renderModal();
+
+    expect(await screen.findByText('87 pontos · PT-BR · — seeders · 1.4 GB · nyaa')).toBeTruthy();
+    expect(screen.queryByText(/null seeders/)).toBeNull();
+  });
+
   it('shows the size of the file a pack row would fetch', async () => {
     stubApi(
       releasesHandler([

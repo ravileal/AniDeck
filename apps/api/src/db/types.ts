@@ -192,7 +192,11 @@ export interface Release {
   guid: string;
   infoHash: string | null;
   size: number;
-  seeders: number;
+  /**
+   * The count the indexer reported, or `null` when its feed carries none (T23.1). `0` is a measured
+   * dead torrent; `null` is unknown and is **not** dead.
+   */
+  seeders: number | null;
   category: string | null;
   parsed: ParsedReleaseData;
   score: number;
@@ -211,7 +215,8 @@ export interface NewRelease {
   guid: string;
   infoHash?: string | null;
   size: number;
-  seeders?: number;
+  /** Verbatim from the feed, `null` included: unknown is not zero (T23.1). */
+  seeders?: number | null;
   category?: string | null;
   parsed?: ParsedReleaseData;
   score?: number;

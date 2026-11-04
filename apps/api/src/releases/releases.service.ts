@@ -40,7 +40,7 @@ import {
 } from '../scoring/scoring.preview.js';
 import { repriceStoredSeries, priceStoredSeries } from '../scoring/stored-evaluation.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
-import { parsedProvidesEpisode } from '../series/series.selection.js';
+import { isDeadRelease, parsedProvidesEpisode } from '../series/series.selection.js';
 import { parsedEpisodes, summariseCoverage } from './releases.coverage.js';
 import type { CoverageDto, ReleaseDto } from './releases.dto.js';
 import { toReleaseDto } from './releases.mapper.js';
@@ -233,9 +233,11 @@ export class ReleasesService {
     // Rows persisted by an earlier episode stay in the database; the filters run again on read.
     // The title gate runs first because it is identity, not preference: a row that names another
     // show is not an option for this series at all, while a rejected camrip still is (T19.1).
+    // A dead row (zero seeders) is stored but never served: grabbing it parks the client at 0 peers
+    // forever, so this is a read rule on both the stored and the `refresh=true` read (T23.1).
     const releases = await this.releaseRepo.listBySeries(seriesId);
-    const served = keepForSeriesTitle(releases, profile.aliases).filter((release) =>
-      keepForEpisode(release.parsed, options.episode),
+    const served = keepForSeriesTitle(releases, profile.aliases).filter(
+      (release) => keepForEpisode(release.parsed, options.episode) && !isDeadRelease(release),
     );
     const files = await this.decorateEpisodeFiles(
       served,
@@ -634,7 +636,8 @@ export class ReleasesService {
         guid: raw.guid,
         infoHash: raw.infoHash,
         size: raw.size,
-        seeders: raw.seeders ?? 0,
+        // Verbatim, `null` included: a feed that carries no count must not read as "dead" (T23.1).
+        seeders: raw.seeders,
         category: raw.category,
         // The repository serialises this object into the `parsed` JSON column. The seal the row was
         // scored with travels with it (T18.4): the preview rebuilds its `RawRelease` from this JSON,

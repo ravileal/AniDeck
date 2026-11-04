@@ -62,6 +62,17 @@ import { SeriesService } from '../series/series.service.js';
 const SERIES_ID = 3;
 const FETCHED_AT = '2026-10-30T03:00:00.000Z';
 
+/**
+ * Seeders desc with unknown last — the repository's own rule since `seeders` became nullable
+ * (T23.1). `null` is "the feed carries no count", so it never pretends to be zero here either.
+ */
+const bySeedersDesc = (left: number | null, right: number | null): number => {
+  if (left === right) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return right - left;
+};
+
 const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   id: SERIES_ID,
   anilistId: 104103,
@@ -160,7 +171,7 @@ const rawRelease = (options: RawOptions): RawRelease => ({
   torrentUrl: null,
   infoHash: null,
   size: 1_000_000_000,
-  seeders: 0,
+  seeders: 10,
   leechers: 0,
   category: null,
   trusted: false,
@@ -309,7 +320,8 @@ class InMemoryReleaseRepository implements ReleaseRepository {
       guid: input.guid,
       infoHash: input.infoHash ?? null,
       size: input.size,
-      seeders: input.seeders ?? 0,
+      // The fake mirrors the repository: verbatim, so an omitted count stays unknown (T23.1).
+      seeders: input.seeders ?? null,
       category: input.category ?? null,
       parsed: input.parsed ?? {},
       score: input.score ?? 0,
@@ -328,7 +340,7 @@ class InMemoryReleaseRepository implements ReleaseRepository {
         const byVerdict = VERDICT_RANK[left.verdict] - VERDICT_RANK[right.verdict];
         if (byVerdict !== 0) return byVerdict;
         if (left.score !== right.score) return right.score - left.score;
-        if (left.seeders !== right.seeders) return right.seeders - left.seeders;
+        if (left.seeders !== right.seeders) return bySeedersDesc(left.seeders, right.seeders);
         return left.id - right.id;
       });
   }
@@ -1405,7 +1417,9 @@ describe('GET /api/v1/series/:id/releases — the refresh and the preview walk t
 
   const rowsOf = () => [
     rawRelease({ title: MULTI, guid: MULTI_URL, seeders: 10, infoHash: '1'.repeat(40) }),
-    rawRelease({ title: PTBR, guid: PTBR_URL, seeders: 0, infoHash: '2'.repeat(40) }),
+    // Seeded, because a zero-seeder row is no longer served at all (T23.1): the subject here is the
+    // page's halving, not a dead torrent.
+    rawRelease({ title: PTBR, guid: PTBR_URL, seeders: 1, infoHash: '2'.repeat(40) }),
   ];
 
   it('persists the halved multi row and the preview answers the same number and order', async () => {
@@ -1417,14 +1431,15 @@ describe('GET /api/v1/series/:id/releases — the refresh and the preview walk t
     await getReleases(app, '?episode=1').expect(200);
 
     // The walk read the leader (multi, 65) and bought nothing else: its page showed no PT-BR, its
-    // price halved to 52, and the PT-BR row (57) is now the leader with its title-only parse.
+    // price halved to 52, and the PT-BR row (61, one seeder) is now the leader with its title-only
+    // parse. Both rows are seeded: a 0-seeder row is never served at all (T23.1).
     expect(descriptions.asked).toEqual([MULTI_URL]);
     const stored = releases.rows;
     const multiRow = stored.find((row) => row.guid === MULTI_URL)!;
     const ptbrRow = stored.find((row) => row.guid === PTBR_URL)!;
     expect(multiRow.score).toBe(52);
     expect(multiRow.reasons).toContain('page_no_ptbr:multi_half');
-    expect(ptbrRow.score).toBe(57);
+    expect(ptbrRow.score).toBe(61);
     expect(multiRow.score).toBeLessThan(ptbrRow.score);
 
     // The same stored rows + the same pages through the preview give the same order and numbers.
@@ -1435,7 +1450,9 @@ describe('GET /api/v1/series/:id/releases — the refresh and the preview walk t
     const preview = buildPreview(stored, profile, { season: 1, episode: 1 }, pages);
     const top = [...stored]
       .filter((row) => row.verdict === 'accepted')
-      .sort((left, right) => right.score - left.score || right.seeders - left.seeders)[0]!;
+      .sort(
+        (left, right) => right.score - left.score || bySeedersDesc(left.seeders, right.seeders),
+      )[0]!;
 
     expect(preview.rows[0]?.id).toBe(top.id);
     expect(preview.rows[0]?.score).toBe(top.score);

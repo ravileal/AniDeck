@@ -193,7 +193,8 @@ export interface ReleaseDTO {
   guid: string;
   infoHash: string | null;
   size: number;
-  seeders: number;
+  /** `null` when the indexer's feed carries no seeder count (T23.1); `0` means dead. */
+  seeders: number | null;
   category: string | null;
   parsed: ParsedReleaseDTO;
   score: number;
@@ -334,7 +335,8 @@ export interface EpisodeDownloadTorrentDTO {
   guid: string;
   infoHash: string | null;
   size: number;
-  seeders: number;
+  /** `null` when the indexer's feed carries no seeder count (T23.1). */
+  seeders: number | null;
   category: string | null;
   publishedAt: string | null;
   score: number;

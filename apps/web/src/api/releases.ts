@@ -191,3 +191,13 @@ export const scoreLabel = (release: ReleaseDTO): string =>
   Number.isFinite(release.score) ? String(release.score) : '—';
 
 export const groupLabel = (release: ReleaseDTO): string => release.parsed.group ?? '—';
+
+/**
+ * Seeder count as the options row states it (T23.1).
+ *
+ * The API keeps `null` for "this indexer's feed carries no count" (TokyoTosho) and `0` for a
+ * measured dead torrent. A row the API serves is never dead, so the only thing left for `null` is
+ * the dash: printing `null seeders` would leak the wire value, and `0 seeders` would be a lie.
+ */
+export const seedersLabel = (release: ReleaseDTO): string =>
+  release.seeders === null ? '— seeders' : `${release.seeders} seeders`;

@@ -64,7 +64,8 @@ export interface ScoringPreviewRow {
   title: string;
   /** The candidate profile's score, season/episode in context. */
   score: number;
-  seeders: number;
+  /** `null` when the indexer's feed carries no count; never printed as `0` (T23.1). */
+  seeders: number | null;
   /** The release page (nyaa `/view/<id>`, i.e. `releases.guid`); `null` when the feed sent none. */
   url: string | null;
   isPack: boolean;

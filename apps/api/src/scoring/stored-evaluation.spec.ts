@@ -236,7 +236,9 @@ describe('storedPrices — parity with the preview (T18.6)', () => {
   it('agrees with buildPreview on id, score, verdict and reasons, with zero divergences', () => {
     const rows = [
       { ...release(1, MULTI, { seeders: 10 }), guid: MULTI_URL, score: 0 },
-      { ...release(2, EP1, { seeders: 0 }), guid: PTBR_URL, score: 0 },
+      // Seeded: the parity question is about pricing, and a dead row is deliberately absent from the
+      // preview (T23.1) — its exclusion has its own test in the selection spec.
+      { ...release(2, EP1, { seeders: 1 }), guid: PTBR_URL, score: 0 },
     ];
     const pages = new Map([[MULTI_URL, page(MULTI_URL, NO_PTBR)]]);
     const context = { season: 1, episode: 1 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ReleaseDescription } from '@ravileal/anime-tracker-indexers';
+import type { RawRelease, ReleaseDescription } from '@ravileal/anime-tracker-indexers';
 import type { DatabaseContext } from '../db/index.js';
 import type {
   EpisodeRepository,
@@ -7,8 +7,8 @@ import type {
   SeriesRepository,
   SettingsRepository,
 } from '../db/ports.js';
-import type { ParsedReleaseData, Release, Series } from '../db/types.js';
-import type { ReleaseSearchPort } from './releases.providers.js';
+import type { NewRelease, ParsedReleaseData, Release, Series } from '../db/types.js';
+import type { ReleaseSearchOutcome, ReleaseSearchPort } from './releases.providers.js';
 import { PACK_FILE_FETCH_LIMIT, ReleasesService } from './releases.service.js';
 import type { ReleaseDescriptionsService } from './release-descriptions.service.js';
 
@@ -280,5 +280,145 @@ describe('ReleasesService — the pack file a row would fetch (T20.1)', () => {
 
     expect(rows[0]?.file).toBe('[BD_SUBS] Yagate Kimi ni Naru - S01E03 [1080p].mkv');
     expect(rows[0]?.fileSize).toBeNull();
+  });
+});
+
+/**
+ * T23.1 — the served list, not the table. A release the indexer reported with zero seeders is kept
+ * (it is evidence of what the feed said, and the queue may still point at it) but never offered:
+ * the read filter drops it after both the stored read and the `refresh=true` read.
+ */
+describe('ReleasesService — a dead row is stored but never served (T23.1)', () => {
+  const episodeRow = (id: number, seeders: number | null, title: string): Release =>
+    releaseRow({
+      id,
+      title,
+      guid: `https://nyaa.si/view/episode-${id}`,
+      seeders,
+      parsed: parsedShape({ episodes: [3], isSeasonPack: false }),
+    });
+
+  const build = (
+    rows: Release[],
+    feed?: readonly RawRelease[],
+  ): { service: ReleasesService; stored: Release[]; upserts: NewRelease[][] } => {
+    const stored = [...rows];
+    const upserts: NewRelease[][] = [];
+    let nextId = 900;
+
+    const repository = {
+      listBySeries: async () => [...stored],
+      updatePrice: async () => 0,
+      upsertMany: async (inputs: NewRelease[]) => {
+        upserts.push(inputs);
+        const written = inputs.map((input) =>
+          releaseRow({
+            id: (nextId += 1),
+            title: input.title,
+            guid: input.guid,
+            // Verbatim, exactly like the repository: a null count is stored as null (T23.1).
+            seeders: input.seeders ?? null,
+            parsed: input.parsed ?? parsedShape(),
+            score: input.score ?? 0,
+            verdict: input.verdict ?? 'accepted',
+            rejectedReason: input.rejectedReason ?? null,
+            reasons: input.reasons ?? [],
+          }),
+        );
+        stored.push(...written);
+        return written;
+      },
+    } as unknown as ReleaseRepository;
+
+    const search =
+      feed === undefined
+        ? ({} as ReleaseSearchPort)
+        : ({
+            search: async (): Promise<ReleaseSearchOutcome[]> => [
+              { indexer: 'nyaa', releases: feed, error: null },
+            ],
+          } as unknown as ReleaseSearchPort);
+
+    const descriptions = {
+      describe: async () => ({
+        descriptions: new Map(),
+        stats: { fetched: 0, cached: 0, failed: 0, skipped: 0, elapsedMs: 0 },
+      }),
+    } as unknown as ReleaseDescriptionsService;
+
+    const service = new ReleasesService(
+      {
+        findById: async (id: number) => (id === SERIES_ID ? seriesRow() : null),
+      } as unknown as SeriesRepository,
+      repository,
+      search,
+      {} as unknown as EpisodeRepository,
+      { get: async () => null } as unknown as SettingsRepository,
+      { readStoredScoreProfile: async () => null } as unknown as DatabaseContext,
+      descriptions,
+    );
+
+    return { service, stored, upserts };
+  };
+
+  it('drops a dead row from the stored read while the repository row survives', async () => {
+    const dead = episodeRow(1, 0, '[SubsPlease] Yagate Kimi ni Naru - 03 [1080p][PT-BR]');
+    const seeded = episodeRow(2, 12, '[SubsPlease] Yagate Kimi ni Naru - 03 [1080p][English Sub]');
+    // Unknown is not dead: TokyoTosho's feed carries no count at all.
+    const unknown = episodeRow(3, null, '[TokyoTosho] Yagate Kimi ni Naru - 03 [1080p]');
+
+    const { service, stored } = build([dead, seeded, unknown]);
+    const rows = await service.list(SERIES_ID, { season: 1, episode: 3, refresh: false });
+
+    expect(rows.map((row) => row.id)).toEqual([2, 3]);
+    expect(rows.find((row) => row.id === 3)?.seeders).toBeNull();
+    // The table still holds it: this is a read rule, not a delete.
+    expect(stored.map((row) => row.id)).toContain(1);
+    expect(stored.find((row) => row.id === 1)?.seeders).toBe(0);
+  });
+
+  it('drops a dead row from the refresh read too, after persisting it verbatim', async () => {
+    const feed: RawRelease[] = [
+      {
+        indexer: 'nyaa',
+        title: '[SubsPlease] Yagate Kimi ni Naru - 03 [1080p][PT-BR]',
+        guid: 'https://nyaa.si/view/feed-dead',
+        link: '',
+        torrentUrl: null,
+        infoHash: null,
+        size: 1_000_000_000,
+        seeders: 0,
+        leechers: null,
+        category: null,
+        trusted: false,
+        publishedAt: null,
+        raw: {},
+      },
+      {
+        indexer: 'nyaa',
+        title: '[SubsPlease] Yagate Kimi ni Naru - 03 [1080p][Multi-Sub]',
+        guid: 'https://nyaa.si/view/feed-alive',
+        link: '',
+        torrentUrl: null,
+        infoHash: null,
+        size: 1_000_000_000,
+        seeders: 7,
+        leechers: null,
+        category: null,
+        trusted: false,
+        publishedAt: null,
+        raw: {},
+      },
+    ];
+
+    const { service, stored, upserts } = build([], feed);
+    const rows = await service.list(SERIES_ID, { season: 1, episode: 3, refresh: true });
+
+    const persisted = (upserts[0] ?? []).find((row) => row.guid.includes('feed-dead'));
+    expect(persisted?.seeders).toBe(0);
+    expect(stored.some((row) => row.seeders === 0)).toBe(true);
+    expect(rows.some((row) => row.seeders === 0)).toBe(false);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.guid).toBe('https://nyaa.si/view/feed-alive');
   });
 });
