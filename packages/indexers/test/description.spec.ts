@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  extractFileNames,
+  extractReleaseFiles,
   fetchReleaseDescription,
   parseDescriptionPage,
+  parseFileSize,
   supportsDescription,
 } from '../src/description.js';
 import {
@@ -775,6 +778,39 @@ describe('release page extraction', () => {
 
   it('says nothing for a site it cannot read', () => {
     expect(parseDescriptionPage('https://example.com/details.php?id=1', html)).toBeNull();
+  });
+
+  it('reads the size of each file a page lists', () => {
+    expect(extractReleaseFiles(html)).toEqual([
+      { name: '[Group] Show - 01.ass', size: 12288 },
+      { name: '[Group] Show - 01.mkv', size: 1073741824 },
+    ]);
+    expect(extractFileNames(html)).toEqual(['[Group] Show - 01.ass', '[Group] Show - 01.mkv']);
+    expect(parseDescriptionPage('https://nyaa.si/view/1', html)?.fileSizes).toEqual({
+      '[Group] Show - 01.ass': 12288,
+      '[Group] Show - 01.mkv': 1073741824,
+    });
+    // Binary `*iB` units and decimal `B/KB/MB/GB/TB` units, comma as decimal separator.
+    expect(parseFileSize('1.3 GiB')).toBe(1395864371);
+    expect(parseFileSize('12 KiB')).toBe(12288);
+    expect(parseFileSize('1.4 GB')).toBe(1400000000);
+    expect(parseFileSize('1,4 GB')).toBe(1400000000);
+  });
+
+  it('answers null for a size it cannot read', () => {
+    expect(parseFileSize('unknown')).toBeNull();
+    expect(parseFileSize('')).toBeNull();
+    expect(parseFileSize('0 B')).toBeNull();
+
+    const empty = `<ul>
+      <li><i class="fa fa-file"></i>   [Group] Show - 02.mkv   <span class="file-size"></span></li>
+    </ul>`;
+    expect(extractReleaseFiles(empty)).toEqual([{ name: '[Group] Show - 02.mkv', size: null }]);
+  });
+
+  it('answers an empty record when the page lists no sizes', () => {
+    const withoutSizes = `<div id="torrent-description"><p>Sem lista de arquivos</p></div>`;
+    expect(parseDescriptionPage('https://nyaa.si/view/2', withoutSizes)?.fileSizes).toEqual({});
   });
 
   it('fetches through the injectable HTTP layer', async () => {

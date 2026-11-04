@@ -29,6 +29,11 @@ export interface ReleaseDto {
    * `null` for a series-level read, a single-episode row, an unread page or an ambiguous page.
    */
   file?: string | null;
+  /**
+   * Size in bytes of `file` as the release page states it (T22.2); `null` unless the row names a
+   * file and the page carries that file's size.
+   */
+  fileSize?: number | null;
   /** The feed's release date (ISO-8601 UTC), or `null` when the indexer did not send one. */
   publishedAt: string | null;
   /** ISO-8601 UTC with milliseconds, exactly as stored (contracts §HTTP conventions). */

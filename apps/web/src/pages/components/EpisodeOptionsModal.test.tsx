@@ -227,20 +227,23 @@ describe('EpisodeOptionsModal', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
   });
-});
 
-/**
- * T20.1 — a pack row names the episode file it would fetch, under the title exactly like the
- * scoring preview. A row the api could not name answers no line at all; it never guesses.
- */
-describe('EpisodeOptionsModal — the pack file (T20.1)', () => {
-  it('renders the file line under a pack title', async () => {
+  it('lists points, language, seeders, size and tracker in that order', async () => {
+    stubApi(releasesHandler([release({ id: 1, file: null })]));
+
+    renderModal();
+
+    expect(await screen.findByText('87 pontos · PT-BR · 18 seeders · 1.4 GB · nyaa')).toBeTruthy();
+  });
+
+  it('shows the size of the file a pack row would fetch', async () => {
     stubApi(
       releasesHandler([
         release({
           id: 1,
           title: 'Yagate Kimi ni Naru [BD_SUBS][1080p]',
           file: '[BD_SUBS] Yagate Kimi ni Naru - S01E05 [1080p].mkv',
+          fileSize: 322_122_547,
           parsed: { ...parsed, episodes: [1, 2, 3, 4, 5], isSeasonPack: true },
         }),
       ]),
@@ -248,10 +251,61 @@ describe('EpisodeOptionsModal — the pack file (T20.1)', () => {
 
     renderModal();
 
-    const file = await screen.findByText('[BD_SUBS] Yagate Kimi ni Naru - S01E05 [1080p].mkv');
-    expect(file.className).toContain('ui-form-hint');
+    expect(await screen.findByText('87 pontos · PT-BR · 18 seeders · 307 MB · nyaa')).toBeTruthy();
+    expect(screen.queryByText(/1\.4 GB/)).toBeNull();
   });
 
+  it('marks the pack total as pack when the file size is unknown', async () => {
+    stubApi(
+      releasesHandler([
+        release({
+          id: 1,
+          title: 'Yagate Kimi ni Naru [BD_SUBS][1080p]',
+          file: '[BD_SUBS] Yagate Kimi ni Naru - S01E05 [1080p].mkv',
+          fileSize: null,
+          parsed: { ...parsed, episodes: [1, 2, 3, 4, 5], isSeasonPack: true },
+        }),
+      ]),
+    );
+
+    renderModal();
+
+    expect(
+      await screen.findByText('87 pontos · PT-BR · 18 seeders · 1.4 GB (pack) · nyaa'),
+    ).toBeTruthy();
+  });
+
+  it('puts the file name first and the pack title smaller in a pack row', async () => {
+    const packTitle = 'Yagate Kimi ni Naru [BD_SUBS][1080p]';
+    const fileName = '[BD_SUBS] Yagate Kimi ni Naru - S01E05 [1080p].mkv';
+    stubApi(
+      releasesHandler([
+        release({
+          id: 1,
+          title: packTitle,
+          file: fileName,
+          fileSize: 322_122_547,
+          parsed: { ...parsed, episodes: [1, 2, 3, 4, 5], isSeasonPack: true },
+        }),
+      ]),
+    );
+
+    renderModal();
+
+    const file = await screen.findByText(fileName);
+    const title = screen.getByText(packTitle);
+
+    expect(file.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(title.getAttribute('style')).toContain('font-size: 12px');
+    expect(file.className).not.toContain('ui-form-hint');
+  });
+});
+
+/**
+ * T20.1 — a pack row names the episode file it would fetch, under the title exactly like the
+ * scoring preview. A row the api could not name answers no line at all; it never guesses.
+ */
+describe('EpisodeOptionsModal — the pack file (T20.1)', () => {
   it('renders no file line when the api answered file: null', async () => {
     stubApi(releasesHandler([release({ id: 1, title: 'Melhor lançamento', file: null })]));
 

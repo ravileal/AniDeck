@@ -225,6 +225,19 @@ export const packFileForEpisode = (
   return matches.length === 1 ? (matches[0] ?? null) : null;
 };
 
+/**
+ * The size in bytes of `file` as the release page states it (T22.2), or `null` when the page was
+ * not read, names no such file or lists it without a readable size.
+ */
+export const packFileSizeFor = (
+  page: ReleaseDescription | null | undefined,
+  file: string | null | undefined,
+): number | null => {
+  if (page === null || page === undefined || file === null || file === undefined) return null;
+  const size = page.fileSizes?.[file];
+  return typeof size === 'number' && Number.isFinite(size) ? size : null;
+};
+
 /** One row of the payload: the approved release, its page and — for a pack — the file it fetches. */
 const toRow = (
   entry: RescoredRow,

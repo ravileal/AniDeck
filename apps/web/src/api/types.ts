@@ -205,6 +205,8 @@ export interface ReleaseDTO {
    * multi-episode row whose page names exactly one file; `null` everywhere else.
    */
   file?: string | null;
+  /** Size in bytes of `file` (T22.2); `null` unless the row names a file with a known size. */
+  fileSize?: number | null;
   /** The feed's release date (ISO-8601 UTC), or `null` when the indexer sent none. */
   publishedAt: string | null;
   fetchedAt: string;

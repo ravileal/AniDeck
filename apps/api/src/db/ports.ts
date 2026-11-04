@@ -142,6 +142,11 @@ export interface CachedDescription {
   readonly indexer: string;
   readonly text: string;
   readonly files: string[];
+  /**
+   * File name → size in bytes (T22.2); `null` for a row written before sizes were extracted, `{}`
+   * when the page listed no sizes.
+   */
+  readonly fileSizes: Readonly<Record<string, number>> | null;
   /** ISO-8601 instant the page was last read; the clock of the 1-day TTL (T17.2). */
   readonly fetchedAt: string;
 }
@@ -157,6 +162,7 @@ export interface DescriptionCacheRepository {
     indexer: string;
     text: string;
     files: readonly string[];
+    fileSizes?: Readonly<Record<string, number>>;
   }): Promise<void>;
   touch(url: string): Promise<void>;
   /** Deletes everything but the `maxRows` most recently used rows; returns how many went. */

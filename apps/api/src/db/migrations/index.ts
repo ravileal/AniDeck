@@ -10,6 +10,7 @@ import * as seriesAiring from './20261031000005_series_airing.js';
 import * as settings from './20261031000006_settings.js';
 import * as releaseDescriptions from './20261101000001_release_descriptions.js';
 import * as dropEpisodePackWeight from './20261102000001_drop_episode_pack_weight.js';
+import * as descriptionFileSizes from './20261104000001_description_file_sizes.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -42,6 +43,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261031000006_settings', ...settings },
   { name: '20261101000001_release_descriptions', ...releaseDescriptions },
   { name: '20261102000001_drop_episode_pack_weight', ...dropEpisodePackWeight },
+  { name: '20261104000001_description_file_sizes', ...descriptionFileSizes },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

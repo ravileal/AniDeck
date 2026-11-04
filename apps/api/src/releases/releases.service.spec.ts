@@ -85,11 +85,24 @@ const releaseRow = (overrides: Partial<Release> = {}): Release => ({
   ...overrides,
 });
 
-const page = (url: string, files: string[]): ReleaseDescription => ({
-  url,
-  text: '',
-  files,
-});
+/** The shape the page helper builds: a name with the size the page prints (T22.2). */
+interface PageFile {
+  readonly name: string;
+  readonly size: number | null;
+}
+
+const page = (url: string, files: readonly (string | PageFile)[]): ReleaseDescription => {
+  const fileSizes: Record<string, number> = {};
+  for (const file of files) {
+    if (typeof file !== 'string' && file.size !== null) fileSizes[file.name] = file.size;
+  }
+  return {
+    url,
+    text: '',
+    files: files.map((file) => (typeof file === 'string' ? file : file.name)),
+    fileSizes,
+  };
+};
 
 interface DescribeCall {
   urls: string[];
@@ -149,12 +162,11 @@ const buildService = (
   return { service, calls };
 };
 
-const packFiles = (count: number): string[] =>
-  Array.from(
-    { length: count },
-    (_unused, index) =>
-      `[BD_SUBS] Yagate Kimi ni Naru - S01E${String(index + 1).padStart(2, '0')} [1080p].mkv`,
-  );
+const packFiles = (count: number): PageFile[] =>
+  Array.from({ length: count }, (_unused, index) => ({
+    name: `[BD_SUBS] Yagate Kimi ni Naru - S01E${String(index + 1).padStart(2, '0')} [1080p].mkv`,
+    size: 322_122_547 + index,
+  }));
 
 describe('ReleasesService — the pack file a row would fetch (T20.1)', () => {
   it('answers the file that matches the episode for a 13-file pack', async () => {
@@ -238,5 +250,35 @@ describe('ReleasesService — the pack file a row would fetch (T20.1)', () => {
 
     expect(rows[0]?.file).toBeNull();
     expect(calls.some((call) => call.maxFetches === PACK_FILE_FETCH_LIMIT)).toBe(false);
+  });
+
+  it('answers the size of the file a pack would fetch', async () => {
+    const release = releaseRow({ guid: 'https://nyaa.si/view/sized', size: 13_000_000_000 });
+    const files = packFiles(13);
+    const { service } = buildService(
+      [release],
+      new Map([[release.guid, page(release.guid, files)]]),
+    );
+
+    const rows = await service.list(SERIES_ID, { season: 1, episode: 3, refresh: false });
+
+    expect(rows[0]?.file).toBe('[BD_SUBS] Yagate Kimi ni Naru - S01E03 [1080p].mkv');
+    expect(rows[0]?.fileSize).toBe(322_122_549);
+    // The pack total stays the pack's own fact; it is never used as the file's size.
+    expect(rows[0]?.size).toBe(13_000_000_000);
+  });
+
+  it('answers no file size when the page lists none', async () => {
+    const release = releaseRow({ guid: 'https://nyaa.si/view/unsized' });
+    const names = packFiles(13).map((file) => file.name);
+    const { service } = buildService(
+      [release],
+      new Map([[release.guid, page(release.guid, names)]]),
+    );
+
+    const rows = await service.list(SERIES_ID, { season: 1, episode: 3, refresh: false });
+
+    expect(rows[0]?.file).toBe('[BD_SUBS] Yagate Kimi ni Naru - S01E03 [1080p].mkv');
+    expect(rows[0]?.fileSize).toBeNull();
   });
 });

@@ -43,6 +43,13 @@ const textStyle: CSSProperties = {
 
 const titleStyle: CSSProperties = { fontWeight: 500, overflowWrap: 'anywhere' };
 
+/** Under a pack row the release title is the caption, quieter than the file it names (T22.2). */
+const captionStyle: CSSProperties = {
+  fontSize: 12,
+  color: 'var(--ui-text-3)',
+  overflowWrap: 'anywhere',
+};
+
 const metaStyle: CSSProperties = { color: 'var(--ui-text-3)', fontSize: 12 };
 
 /**
@@ -52,14 +59,20 @@ const metaStyle: CSSProperties = { color: 'var(--ui-text-3)', fontSize: 12 };
 const releaseUrl = (release: ReleaseDTO): string | null =>
   /^https?:\/\//i.test(release.guid) ? release.guid : null;
 
-const metaLine = (release: ReleaseDTO): string =>
-  [
-    release.indexer,
-    formatBytes(release.size),
-    `${release.seeders} seeders`,
-    subsLabel(release.parsed.subs),
-    `${scoreLabel(release)} points`,
-  ].join(' · ');
+/**
+ * The row's caption line (T22.2): points, language, seeders, download size, tracker — in that
+ * order. A pack row prices the file it would fetch, never the pack total as if it were the download;
+ * when that size is unknown the total is shown and marked `(pack)`.
+ */
+const metaLine = (release: ReleaseDTO): string => {
+  const named = release.file !== null && release.file !== undefined;
+  const sizeText = !named
+    ? formatBytes(release.size)
+    : release.fileSize !== null && release.fileSize !== undefined
+      ? formatBytes(release.fileSize)
+      : `${formatBytes(release.size)} (pack)`;
+  return `${scoreLabel(release)} pontos · ${subsLabel(release.parsed.subs)} · ${release.seeders} seeders · ${sizeText} · ${release.indexer}`;
+};
 
 export function EpisodeOptionsModal({
   open,
@@ -142,6 +155,8 @@ export function EpisodeOptionsModal({
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {data.releases.map((release) => {
             const url = releaseUrl(release);
+            const packFile =
+              release.file !== null && release.file !== undefined ? release.file : null;
             return (
               <ListRow key={release.id} borderBottom>
                 <div style={rowStyle}>
@@ -154,16 +169,12 @@ export function EpisodeOptionsModal({
                         rel="noreferrer"
                         style={titleStyle}
                       >
-                        {release.title}
+                        {packFile ?? release.title}
                       </a>
                     ) : (
-                      <span style={titleStyle}>{release.title}</span>
+                      <span style={titleStyle}>{packFile ?? release.title}</span>
                     )}
-                    {release.file !== null && release.file !== undefined ? (
-                      <span className="ui-form-hint" style={{ overflowWrap: 'anywhere' }}>
-                        {release.file}
-                      </span>
-                    ) : null}
+                    {packFile !== null ? <span style={captionStyle}>{release.title}</span> : null}
                     <span style={metaStyle}>{metaLine(release)}</span>
                   </div>
                   <Button

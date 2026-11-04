@@ -33,7 +33,11 @@ import {
   walkSecondLevel,
 } from '../scoring/second-level.js';
 import type { SecondLevelEvidence } from '../scoring/second-level.js';
-import { packFileForEpisode, previewCandidates } from '../scoring/scoring.preview.js';
+import {
+  packFileForEpisode,
+  packFileSizeFor,
+  previewCandidates,
+} from '../scoring/scoring.preview.js';
 import { repriceStoredSeries, priceStoredSeries } from '../scoring/stored-evaluation.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
 import { parsedProvidesEpisode } from '../series/series.selection.js';
@@ -70,6 +74,12 @@ export const PACK_COVERAGE_FETCH_LIMIT = 10;
  * so the cap only bounds the uncached ones: five is a screenful of packs, not a crawl.
  */
 export const PACK_FILE_FETCH_LIMIT = 5;
+
+/** The file a pack row would fetch, and its size in bytes when the page states one (T22.2). */
+export interface PackFile {
+  readonly name: string;
+  readonly size: number | null;
+}
 
 /** A row whose page can name one file for the episode: a season pack or a multi-episode batch. */
 const isMultiFileRelease = (release: Release): boolean => {
@@ -232,24 +242,27 @@ export class ReleasesService {
       options.episode,
       context.season ?? series.seasonIndex,
     );
-    return served.map((release) => toReleaseDto(release, files.get(release.id) ?? null));
+    return served.map((release) => {
+      const pack = files.get(release.id) ?? null;
+      return toReleaseDto(release, pack?.name ?? null, pack?.size ?? null);
+    });
   }
 
   /**
-   * The file each pack row would fetch for `episode` (T20.1), read from the release page exactly
-   * like the scoring preview does.
+   * The file each pack row would fetch for `episode` (T20.1, sizes added by T22.2), read from the
+   * release page exactly like the scoring preview does.
    *
    * Only multi-episode rows are asked; the page comes from the same description service and cache
    * the preview uses, with {@link PACK_FILE_FETCH_LIMIT} bounding the uncached reads. A page that
-   * was not read (budget, unsupported site, failed fetch) leaves `file: null` — the list never
-   * guesses and never 502s because of decoration.
+   * was not read (budget, unsupported site, failed fetch) leaves `null` — the list never guesses and
+   * never 502s because of decoration.
    */
   private async decorateEpisodeFiles(
     releases: readonly Release[],
     episode: number | undefined,
     season: number,
-  ): Promise<Map<number, string | null>> {
-    const files = new Map<number, string | null>();
+  ): Promise<Map<number, PackFile | null>> {
+    const files = new Map<number, PackFile | null>();
     if (episode === undefined) return files;
 
     const eligible = releases.filter(isMultiFileRelease);
@@ -264,10 +277,9 @@ export class ReleasesService {
         { maxFetches: PACK_FILE_FETCH_LIMIT },
       );
       for (const release of eligible) {
-        files.set(
-          release.id,
-          packFileForEpisode(batch.descriptions.get(release.guid), episode, season),
-        );
+        const page = batch.descriptions.get(release.guid);
+        const name = packFileForEpisode(page, episode, season);
+        files.set(release.id, name === null ? null : { name, size: packFileSizeFor(page, name) });
       }
     } catch (error) {
       // Decoration is best effort: the list still owes the screen its rows.

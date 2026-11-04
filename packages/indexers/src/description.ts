@@ -19,6 +19,12 @@ import { fetchText, type FetchOptions } from './http.js';
 import type { IndexerId } from './port.js';
 import { decodeEntities } from './xml.js';
 
+/** One file of the torrent, as the page lists it. `size` is bytes, `null` when unreadable. */
+export interface ReleaseFile {
+  readonly name: string;
+  readonly size: number | null;
+}
+
 /** What a release page states, normalised. */
 export interface ReleaseDescription {
   /** Page URL the text came from (the cache key on the api side). */
@@ -27,6 +33,11 @@ export interface ReleaseDescription {
   readonly text: string;
   /** File names listed by the page (`[Group] Show - 01.ptbr.ass`), used as extra subtitle evidence. */
   readonly files: readonly string[];
+  /**
+   * File name → size in bytes (T22.2). `{}` when the page lists no readable size; `null` only for a
+   * cache row written before sizes were extracted.
+   */
+  readonly fileSizes?: Readonly<Record<string, number>> | null;
 }
 
 /** Cap on the text kept (and cached): a release note is a paragraph, not a blog post. */
@@ -99,15 +110,54 @@ export function innerBlock(html: string, marker: string): string {
   return html.slice(tagEnd + 1);
 }
 
-/** File names Nyaa lists under "File list". */
-export function extractFileNames(html: string): string[] {
-  const names: string[] = [];
-  const pattern = /<li>\s*<i class="fa fa-file"><\/i>\s*([^<]+?)\s*<span/gi;
+/** Units a release page prints, with the multiplier each one means in bytes. */
+const SIZE_UNITS: Readonly<Record<string, number>> = {
+  B: 1,
+  KB: 1000,
+  MB: 1000 ** 2,
+  GB: 1000 ** 3,
+  TB: 1000 ** 4,
+  KIB: 1024,
+  MIB: 1024 ** 2,
+  GIB: 1024 ** 3,
+  TIB: 1024 ** 4,
+};
+
+/**
+ * `1.3 GiB` → bytes (T22.2). `*iB` units are binary (1024), `B/KB/MB/GB/TB` decimal (1000); a comma
+ * is accepted as the decimal separator. Anything else — an unknown unit, an empty span, a zero or a
+ * non-finite result — is `null`, never `NaN` and never `0`.
+ */
+export function parseFileSize(text: string): number | null {
+  const match = /^([0-9]+(?:[.,][0-9]+)?)\s*([A-Za-z]+)$/.exec(text.trim());
+  if (match === null) return null;
+  const multiplier = SIZE_UNITS[match[2]!.toUpperCase()];
+  if (multiplier === undefined) return null;
+  const value = Number.parseFloat(match[1]!.replace(',', '.'));
+  if (!Number.isFinite(value)) return null;
+  const bytes = Math.round(value * multiplier);
+  return Number.isFinite(bytes) && bytes > 0 ? bytes : null;
+}
+
+/**
+ * Files Nyaa lists under "File list" (T22.2), each with the size its `<span class="file-size">`
+ * states. A span that is missing or unreadable leaves `size: null` and the name in place.
+ */
+export function extractReleaseFiles(html: string): ReleaseFile[] {
+  const files: ReleaseFile[] = [];
+  const pattern =
+    /<li>\s*<i class="fa fa-file"><\/i>\s*([^<]+)\s*(?:<span[^>]*>([\s\S]*?)<\/span>)?/gi;
   for (const match of html.matchAll(pattern)) {
     const name = decodeEntities(match[1]!).trim();
-    if (name !== '' && !names.includes(name)) names.push(name);
+    if (name === '' || files.some((file) => file.name === name)) continue;
+    files.push({ name, size: parseFileSize(decodeEntities(match[2] ?? '')) });
   }
-  return names;
+  return files;
+}
+
+/** File names Nyaa lists under "File list". */
+export function extractFileNames(html: string): string[] {
+  return extractReleaseFiles(html).map((file) => file.name);
 }
 
 /**
@@ -144,14 +194,19 @@ export function parseDescriptionPage(url: string, html: string): ReleaseDescript
   if (site === 'tokyotosho') {
     const text = htmlToText(tokyotoshoComment(html)).slice(0, MAX_DESCRIPTION_CHARS);
     if (text === '') return null;
-    return { url: url.trim(), text, files: [] };
+    return { url: url.trim(), text, files: [], fileSizes: {} };
   }
 
   const block = innerBlock(html, 'id="torrent-description"');
   if (block === '') return null;
   const text = htmlToText(block).slice(0, MAX_DESCRIPTION_CHARS);
-  const files = extractFileNames(html);
-  return { url: url.trim(), text, files };
+  const extracted = extractReleaseFiles(html);
+  const files = extracted.map((file) => file.name);
+  const fileSizes: Record<string, number> = {};
+  for (const file of extracted) {
+    if (file.size !== null) fileSizes[file.name] = file.size;
+  }
+  return { url: url.trim(), text, files, fileSizes };
 }
 
 /**

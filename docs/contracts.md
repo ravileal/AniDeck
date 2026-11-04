@@ -75,6 +75,7 @@ interface ReleaseDTO {
   verdict: 'accepted' | 'rejected' | 'unsure';
   rejectedReason: string | null; reasons: string[];
   file: string | null;  // the episode file a multi-episode row would fetch; null when unnamed
+  fileSize: number | null;  // bytes of `file` as the release page states it; null when unknown
   publishedAt: string | null; fetchedAt: string;
 }
 

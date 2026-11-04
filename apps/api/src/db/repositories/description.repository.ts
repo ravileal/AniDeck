@@ -4,12 +4,13 @@ import type { CachedDescription, DescriptionCacheRepository } from '../ports.js'
 
 const TABLE = 'release_descriptions';
 
-/** One row as stored: `files` is JSON because SQLite has no array column. */
+/** One row as stored: `files`/`file_sizes` are JSON because SQLite has no object column. */
 interface DescriptionRow {
   readonly url: string;
   readonly indexer: string;
   readonly text: string;
   readonly files: string;
+  readonly file_sizes: string | null;
   readonly fetched_at: string;
 }
 
@@ -18,6 +19,7 @@ const toCached = (row: DescriptionRow): CachedDescription => ({
   indexer: row.indexer,
   text: row.text,
   files: parseFiles(row.files),
+  fileSizes: parseFileSizes(row.file_sizes),
   fetchedAt: row.fetched_at,
 });
 
@@ -30,6 +32,26 @@ const parseFiles = (raw: string): string[] => {
       : [];
   } catch {
     return [];
+  }
+};
+
+/**
+ * A `file_sizes` cell is `null` for a row that predates sizes, and `null` again for a value that
+ * cannot be read — the caller treats both as a miss and re-reads the page. A parsed `{}` is a real
+ * statement ("the page listed no sizes") and must not collapse into the miss.
+ */
+const parseFileSizes = (raw: string | null): Readonly<Record<string, number>> | null => {
+  if (raw === null) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+    const sizes: Record<string, number> = {};
+    for (const [name, size] of Object.entries(value)) {
+      if (typeof size === 'number' && Number.isFinite(size)) sizes[name] = size;
+    }
+    return sizes;
+  } catch {
+    return null;
   }
 };
 
@@ -55,14 +77,17 @@ export class KnexDescriptionRepository implements DescriptionCacheRepository {
     indexer: string;
     text: string;
     files: readonly string[];
+    fileSizes?: Readonly<Record<string, number>>;
   }): Promise<void> {
     const at = nowIso();
+    const fileSizes = JSON.stringify(entry.fileSizes ?? {});
     await this.db(TABLE)
       .insert({
         url: entry.url,
         indexer: entry.indexer,
         text: entry.text,
         files: JSON.stringify(entry.files),
+        file_sizes: fileSizes,
         fetched_at: at,
         used_at: at,
       })
@@ -71,6 +96,7 @@ export class KnexDescriptionRepository implements DescriptionCacheRepository {
         indexer: entry.indexer,
         text: entry.text,
         files: JSON.stringify(entry.files),
+        file_sizes: fileSizes,
         fetched_at: at,
         used_at: at,
       });

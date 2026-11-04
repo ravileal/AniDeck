@@ -131,8 +131,9 @@ export class ReleaseDescriptionsService {
     const misses: DescriptionCandidate[] = [];
     for (const candidate of unique.values()) {
       const cached = await this.cache.get(candidate.url);
-      if (cached === null || isExpired(cached.fetchedAt)) {
-        // An expired row is a miss, not a hit: it is re-read and `put` refreshes its clock.
+      if (cached === null || cached.fileSizes === null || isExpired(cached.fetchedAt)) {
+        // An expired row — or one written before sizes existed (T22.2) — is a miss, not a hit: it
+        // is re-read and `put` refreshes its clock and stores the sizes.
         misses.push(candidate);
         continue;
       }
@@ -140,6 +141,7 @@ export class ReleaseDescriptionsService {
         url: cached.url,
         text: cached.text,
         files: cached.files,
+        fileSizes: cached.fileSizes,
       });
       await this.cache.touch(candidate.url);
     }
@@ -161,6 +163,7 @@ export class ReleaseDescriptionsService {
           indexer: candidate.indexer,
           text: page.text,
           files: page.files,
+          fileSizes: page.fileSizes ?? {},
         });
       } catch (error) {
         failed += 1;

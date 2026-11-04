@@ -30,6 +30,7 @@ class FakeCache implements DescriptionCacheRepository {
     indexer: string;
     text: string;
     files: readonly string[];
+    fileSizes: Readonly<Record<string, number>>;
   }): Promise<void> {
     // The stored clock is the read instant: the service's 1-day TTL counts from it (T17.2).
     this.rows.set(entry.url, {
@@ -37,6 +38,7 @@ class FakeCache implements DescriptionCacheRepository {
       indexer: entry.indexer,
       text: entry.text,
       files: [...entry.files],
+      fileSizes: { ...entry.fileSizes },
       fetchedAt: new Date().toISOString(),
     });
   }
@@ -125,6 +127,7 @@ describe('ReleaseDescriptionsService', () => {
       indexer: 'nyaa',
       text: 'Legendas: PT-BR',
       files: ['a.ass'],
+      fileSizes: { 'a.ass': 12_288 },
     });
     const service = new ReleaseDescriptionsService(cache, async () => {
       throw new Error('must not read');
@@ -213,6 +216,69 @@ describe('ReleaseDescriptionsService', () => {
   });
 });
 
+describe('the file sizes a page states (T22.2)', () => {
+  const url = 'https://nyaa.si/view/1';
+
+  const cachedRow = (fileSizes: Readonly<Record<string, number>> | null): CachedDescription => ({
+    url,
+    indexer: 'nyaa',
+    text: 'Legendas: PT-BR',
+    files: ['[Group] Show - 01.mkv'],
+    fileSizes,
+    fetchedAt: new Date().toISOString(),
+  });
+
+  it('re-reads a cached page that carries no file sizes', async () => {
+    const cache = new FakeCache();
+    cache.seed(cachedRow(null));
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(cache, async (pageUrl) => {
+      asked.push(pageUrl);
+      return {
+        url: pageUrl,
+        text: 'Legendas: PT-BR',
+        files: ['[Group] Show - 01.mkv'],
+        fileSizes: { '[Group] Show - 01.mkv': 322_122_547 },
+      };
+    });
+
+    const batch = await service.describe([nyaa(url)]);
+
+    expect(asked).toEqual([url]);
+    expect(batch.stats).toMatchObject({ fetched: 1, cached: 0 });
+    expect(cache.rows.get(url)?.fileSizes).toEqual({ '[Group] Show - 01.mkv': 322_122_547 });
+
+    // A page that genuinely listed no sizes (`{}`) is a hit: it must not be re-read forever.
+    cache.seed(cachedRow({}));
+    const second = await service.describe([nyaa(url)]);
+
+    expect(asked).toEqual([url]);
+    expect(second.stats).toMatchObject({ fetched: 0, cached: 1 });
+    expect(second.descriptions.get(url)?.fileSizes).toEqual({});
+  });
+
+  it('stores the file sizes it read', async () => {
+    const cache = new FakeCache();
+    const service = new ReleaseDescriptionsService(cache, async (pageUrl) => ({
+      url: pageUrl,
+      text: 'Softsub',
+      files: ['[Group] Show - 01.mkv', '[Group] Show - 01.ass'],
+      fileSizes: {
+        '[Group] Show - 01.mkv': 1_073_741_824,
+        '[Group] Show - 01.ass': 12_288,
+      },
+    }));
+
+    await service.describe([nyaa(url)]);
+
+    const stored = await cache.get(url);
+    expect(stored?.fileSizes).toEqual({
+      '[Group] Show - 01.mkv': 1_073_741_824,
+      '[Group] Show - 01.ass': 12_288,
+    });
+  });
+});
+
 describe('the 1-day page cache (T17.2)', () => {
   const url = 'https://nyaa.si/view/1';
 
@@ -227,6 +293,7 @@ describe('the 1-day page cache (T17.2)', () => {
     indexer: 'nyaa',
     text: 'Legendas: PT-BR',
     files: [],
+    fileSizes: {},
     fetchedAt: new Date(Date.now() - ageMs).toISOString(),
   });
 
