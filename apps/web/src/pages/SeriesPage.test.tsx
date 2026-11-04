@@ -296,7 +296,7 @@ afterEach(() => {
 
 describe('SeriesPage — episodes', () => {
   it('renders the five columns, the date and the derived statuses', async () => {
-    const fetchMock = stubApi(pageHandler(series, () => [release()]));
+    stubApi(pageHandler(series, () => [release()]));
 
     renderPage();
 
@@ -309,23 +309,20 @@ describe('SeriesPage — episodes', () => {
         .map((cell) => cell.textContent),
     ).toEqual(['Episódio', 'Título', 'Lançado em', 'Status', 'Ação']);
 
-    const firstRow = within(table).getByRole('button', { name: 'E01' }).closest('tr');
+    const firstRow = within(table)
+      .getByRole('button', { name: 'Opções de download de E01' })
+      .closest('tr');
     expect(firstRow).not.toBeNull();
     expect(within(firstRow as HTMLElement).getByText('05/10/2018')).toBeTruthy();
     expect(within(firstRow as HTMLElement).getByText('Baixado')).toBeTruthy();
 
-    const secondRow = within(table).getByRole('button', { name: 'E02' }).closest('tr');
+    const secondRow = within(table)
+      .getByRole('button', { name: 'Opções de download de E02' })
+      .closest('tr');
     expect(secondRow).not.toBeNull();
     expect(within(secondRow as HTMLElement).getByText('Pronto para baixar')).toBeTruthy();
     // A row without a known date shows an empty cell, not a dash.
     expect(within(secondRow as HTMLElement).queryByText('—')).toBeNull();
-
-    await waitFor(() => {
-      const releaseCall = fetchMock.mock.calls.find(([input]) =>
-        String(input).startsWith('/api/v1/series/7/releases?'),
-      );
-      expect(releaseCall?.[0]).toBe('/api/v1/series/7/releases?season=1&episode=1');
-    });
   });
 
   it('labels a pack download with the position inside it instead of Baixando', async () => {
@@ -342,7 +339,9 @@ describe('SeriesPage — episodes', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    const secondRow = within(table).getByRole('button', { name: 'E02' }).closest('tr');
+    const secondRow = within(table)
+      .getByRole('button', { name: 'Opções de download de E02' })
+      .closest('tr');
     expect(secondRow).not.toBeNull();
     expect(within(secondRow as HTMLElement).getByText('2 de 3')).toBeTruthy();
     expect(within(secondRow as HTMLElement).queryByText('Baixando')).toBeNull();
@@ -359,12 +358,13 @@ describe('SeriesPage — episodes', () => {
     });
     expect((firstAction as HTMLButtonElement).disabled).toBe(false);
 
-    // T19.2 removed the old disabled row control: the row now offers the grab and the options
-    // modal, and no longer claims a download detail it does not have.
+    // T19.2 removed the old disabled row control: the row now offers the grab, and the number is
+    // the entry to the picker. T22.1 dropped the extra options icon.
     expect(within(table).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
+    expect(within(table).getByRole('button', { name: 'Opções de download de E02' })).toBeTruthy();
     expect(
-      within(table).getByRole('button', { name: 'Mais opções de download de E02' }),
-    ).toBeTruthy();
+      within(table).queryByRole('button', { name: 'Mais opções de download de E02' }),
+    ).toBeNull();
     expect(within(table).queryByRole('button', { name: 'Detalhes do download de E02' })).toBeNull();
 
     fireEvent.click(firstAction);
@@ -388,9 +388,10 @@ describe('SeriesPage — episodes', () => {
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
     expect(within(table).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
+    expect(within(table).getByRole('button', { name: 'Opções de download de E02' })).toBeTruthy();
     expect(
-      within(table).getByRole('button', { name: 'Mais opções de download de E02' }),
-    ).toBeTruthy();
+      within(table).queryByRole('button', { name: 'Mais opções de download de E02' }),
+    ).toBeNull();
     expect(within(table).queryByRole('button', { name: 'Detalhes do download de E02' })).toBeNull();
   });
 
@@ -496,15 +497,34 @@ describe('SeriesPage — episodes', () => {
     const releaseCalls = fetchMock.mock.calls
       .map(([input]) => new URL(String(input), 'http://localhost'))
       .filter((url) => url.pathname === '/api/v1/series/7/releases');
-    // One from the release section, one from the row's options read.
-    expect(releaseCalls.length).toBeGreaterThanOrEqual(2);
+    // The row's options read is the only release read the page makes.
+    expect(releaseCalls).toHaveLength(1);
     for (const url of releaseCalls) {
       expect(url.searchParams.has('season')).toBe(false);
       expect(url.searchParams.has('episode')).toBe(false);
     }
   });
 
-  it('selects an episode when its row button is clicked and refetches releases for it', async () => {
+  it('renders no Lançamentos panel and no release read on mount', async () => {
+    const fetchMock = stubApi(pageHandler(series, () => [release()]));
+
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    expect(within(table).getAllByRole('row')).toHaveLength(14);
+    expect(screen.getByText('13 episódios')).toBeTruthy();
+    expect(screen.queryByText('Lançamentos')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Lançamentos' })).toBeNull();
+
+    const releaseReads = fetchMock.mock.calls.filter(
+      ([input]) =>
+        new URL(String(input), 'http://localhost').pathname === '/api/v1/series/7/releases',
+    );
+    expect(releaseReads).toHaveLength(0);
+  });
+
+  it('opens the approved-release picker from the episode number', async () => {
     const fetchMock = stubApi(
       pageHandler(series, (episode) => [
         release({
@@ -516,72 +536,26 @@ describe('SeriesPage — episodes', () => {
     );
 
     renderPage();
-    expect(await screen.findByText('Yagate Kimi ni Naru - 01 [1080p][PT-BR]')).toBeTruthy();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'E02' }));
-
-    expect(await screen.findByText('Yagate Kimi ni Naru - 02 [1080p][PT-BR]')).toBeTruthy();
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(
-          ([input]) => String(input) === '/api/v1/series/7/releases?season=1&episode=2',
-        ),
-      ).toBe(true),
-    );
-  });
-
-  it('treats a movie as a film: one Filme row and a release request without context', async () => {
-    const movie: SeriesDetailDTO = {
-      ...series,
-      format: 'MOVIE',
-      episodesTotal: 1,
-      episodes: [realEpisode(1)],
-    };
-    const fetchMock = stubApi(pageHandler(movie));
-
-    renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    expect(within(table).getAllByRole('row')).toHaveLength(2);
-    expect(within(table).getByRole('button', { name: 'Filme' })).toBeTruthy();
-    expect(within(table).queryByRole('button', { name: 'E01' })).toBeNull();
-    expect(screen.getByText('1 episódio')).toBeTruthy();
+    fireEvent.click(within(table).getByRole('button', { name: 'Opções de download de E02' }));
 
-    await waitFor(() => expect(callsTo(fetchMock, '/api/v1/series/7/releases')).toBe(1));
-    const releaseCall = fetchMock.mock.calls.find(([input]) => {
-      const value = String(input);
-      return (
-        value === '/api/v1/series/7/releases' || value.startsWith('/api/v1/series/7/releases?')
-      );
-    });
-    const url = new URL(String(releaseCall?.[0]), 'http://localhost');
-    expect(url.pathname).toBe('/api/v1/series/7/releases');
-    expect(url.searchParams.has('season')).toBe(false);
-    expect(url.searchParams.has('episode')).toBe(false);
-  });
-
-  it('renders a synthetic row and selects it like a real one', async () => {
-    const detail: SeriesDetailDTO = {
-      ...series,
-      episodes: [realEpisode(1, { id: null, synthetic: true }), realEpisode(2)],
-    };
-    const fetchMock = stubApi(pageHandler(detail));
-
-    renderPage();
-
-    const table = await screen.findByRole('table', { name: 'Episódios' });
-    await waitFor(() =>
-      expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1')).toBe(1),
-    );
-
-    fireEvent.click(within(table).getByRole('button', { name: 'E02' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('E02 · Opções de download')).toBeTruthy();
+    expect(await within(dialog).findByText('Yagate Kimi ni Naru - 02 [1080p][PT-BR]')).toBeTruthy();
     await waitFor(() =>
       expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=2')).toBe(1),
     );
 
-    fireEvent.click(within(table).getByRole('button', { name: 'E01' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Opções de download de E01' }));
+
+    const reopened = await screen.findByRole('dialog');
+    expect(within(reopened).getByText('E01 · Opções de download')).toBeTruthy();
     await waitFor(() =>
-      expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1')).toBe(2),
+      expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=1')).toBe(1),
     );
   });
 
@@ -767,7 +741,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
       [6, 'Não monitorado'],
     ] as const) {
       const row = within(table)
-        .getByRole('button', { name: `E0${number}` })
+        .getByRole('button', { name: `Opções de download de E0${number}` })
         .closest('tr');
       expect(within(row as HTMLElement).getByText(label)).toBeTruthy();
     }

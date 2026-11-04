@@ -17,7 +17,7 @@ import {
 import type { DataTableColumn } from '@ravileal/ui';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
-import { fetchEpisodeOptions, fetchReleases } from '../api/releases';
+import { fetchEpisodeOptions } from '../api/releases';
 import type { EpisodeOptionsResult } from '../api/releases';
 import {
   deleteEpisodeFile,
@@ -36,87 +36,18 @@ import type {
 import { useApi } from '../state/useApi';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
 import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
-import { ReleaseTable } from './components/ReleaseTable';
 import { useGrabRelease } from './components/useGrabRelease';
 
 /**
- * `/series/:id` — series detail, episode list and live release search (task T7.3).
+ * `/series/:id` — series detail and episode list (task T7.3).
  *
  * One tracked item is one season (T9.15): the page never offers a season selector. A series shows
  * the episodes of `series.season`; a film (`format === 'MOVIE'`) shows exactly one row and asks for
  * its release with no season/episode context, because the scorer must not treat it as a pack.
  *
- * Releases live in `ReleaseSection`, which mounts once a selection exists, so the `useApi` hook
- * never has to invent a request. The list is fetched for the first episode on mount and again when
- * the selected episode changes (`GET …/releases?season&episode`).
+ * Each row owns its picker (T22.1): the episode number opens the approved-release modal, which is
+ * the only thing on the page that reads `GET …/releases`, so the screen fetches no release on mount.
  */
-
-export interface ReleaseSectionProps {
-  seriesId: number;
-  /** Omitted for a film: the request then carries neither `season` nor `episode` (T9.15). */
-  season?: number;
-  episode?: number;
-  /** Section subtitle override (`Filme`); defaults to `T{season} · E{episode}`. */
-  label?: string;
-  /**
-   * The selected episode already has an imported file (task T9.19). Passed straight to the table so
-   * a grab asks for confirmation before replacing the file.
-   */
-  episodeHasFile?: boolean;
-}
-
-/** Releases for one selection; remounted by `key` on change, so old data never flashes. */
-export function ReleaseSection({
-  seriesId,
-  season,
-  episode,
-  label,
-  episodeHasFile = false,
-}: ReleaseSectionProps): ReactElement {
-  const { data, error, loading, reload } = useApi(
-    (signal) => fetchReleases(seriesId, { season, episode }, { signal }),
-    [seriesId, season, episode],
-  );
-
-  return (
-    <Section
-      title="Lançamentos"
-      subtitle={label ?? `T${season ?? '?'} · E${episode ?? '?'}`}
-      actions={
-        <Button size="sm" variant="secondary" onClick={reload}>
-          Atualizar
-        </Button>
-      }
-    >
-      {error !== null ? (
-        <Alert
-          tone="danger"
-          title="Não foi possível buscar lançamentos"
-          action={
-            <Button size="sm" variant="secondary" onClick={reload}>
-              Tentar novamente
-            </Button>
-          }
-        >
-          {error.message}
-        </Alert>
-      ) : null}
-
-      {loading && data === null ? (
-        <div role="status" aria-label="Buscando lançamentos">
-          <Skeleton width="100%" height={160} />
-        </div>
-      ) : data !== null && data.length > 0 ? (
-        <ReleaseTable releases={data} episodeHasFile={episodeHasFile} />
-      ) : data !== null && !loading ? (
-        <EmptyState
-          title="Nenhum lançamento encontrado"
-          description="Os indexadores habilitados não retornaram resultados para este episódio."
-        />
-      ) : null}
-    </Section>
-  );
-}
 
 /** Status column labels (tasks T9.17, T20.1), PT-BR because they are user-facing. */
 export const EPISODE_STATUS_LABELS: Record<EpisodeStatus, string> = {
@@ -192,7 +123,6 @@ const actionGroupStyle = {
 } as const;
 
 interface EpisodeActionHandlers {
-  onSelect: (episode: EpisodeDTO) => void;
   onDetails: (episode: EpisodeDTO) => void;
   onGrab: (episode: EpisodeDTO) => void;
   onOptions: (episode: EpisodeDTO) => void;
@@ -207,7 +137,6 @@ interface EpisodeActionHandlers {
 }
 
 const buildEpisodeColumns = ({
-  onSelect,
   onDetails,
   onGrab,
   onOptions,
@@ -222,13 +151,23 @@ const buildEpisodeColumns = ({
     key: 'number',
     header: 'Episódio',
     width: 110,
-    // A real button keeps the row keyboard-reachable; the row itself is clickable through the table.
-    // A film is one row: `E01` would claim an episode number it does not have (T9.15).
-    render: (episode) => (
-      <button type="button" style={episodeButtonStyle} onClick={() => onSelect(episode)}>
-        {episodeCode(episode, movie)}
-      </button>
-    ),
+    // A real button keeps the row keyboard-reachable, and it is the row's only entry to the
+    // approved-release picker (T22.1) — present in every state, so an imported or failed row can
+    // still choose another release. A film is one row: `E01` would claim an episode number it does
+    // not have (T9.15).
+    render: (episode) => {
+      const code = episodeCode(episode, movie);
+      return (
+        <button
+          type="button"
+          style={episodeButtonStyle}
+          aria-label={`Opções de download de ${code}`}
+          onClick={() => onOptions(episode)}
+        >
+          {code}
+        </button>
+      );
+    },
   },
   {
     key: 'title',
@@ -294,20 +233,6 @@ const buildEpisodeColumns = ({
         >
           Baixar
         </Button>
-      );
-      const options = (
-        <IconButton
-          size="sm"
-          variant="ghost"
-          aria-label={`Mais opções de download de ${code}`}
-          disabled={busyKey !== null}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOptions(episode);
-          }}
-        >
-          ⋯
-        </IconButton>
       );
 
       // A synthetic row has no id: its primary action is never a monitor write, so it keeps the
@@ -384,7 +309,6 @@ const buildEpisodeColumns = ({
           return (
             <div style={actionGroupStyle}>
               {grab}
-              {options}
               {details}
             </div>
           );
@@ -528,7 +452,6 @@ export function SeriesPage(): ReactElement {
   );
 
   const [series, setSeries] = useState<SeriesDetailDTO | null>(null);
-  const [episode, setEpisode] = useState<number | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [downloadingAll, setDownloadingAll] = useState(false);
@@ -561,10 +484,6 @@ export function SeriesPage(): ReactElement {
 
   /** The single season, so the count next to the list is never a sum over seasons (T9.15). */
   const listedCount = seasonEpisodes.length;
-
-  const handleSelectEpisode = useCallback((row: EpisodeDTO): void => {
-    setEpisode(row.number);
-  }, []);
 
   const handleOpenDownload = useCallback((row: EpisodeDTO): void => {
     setDownloadEpisode(row);
@@ -706,7 +625,6 @@ export function SeriesPage(): ReactElement {
   const episodeColumns = useMemo(
     () =>
       buildEpisodeColumns({
-        onSelect: handleSelectEpisode,
         onDetails: handleOpenDownload,
         onGrab: handleGrabEpisode,
         onOptions: handleOpenOptions,
@@ -718,7 +636,6 @@ export function SeriesPage(): ReactElement {
         movie: isMovie ?? false,
       }),
     [
-      handleSelectEpisode,
       handleOpenDownload,
       handleGrabEpisode,
       handleOpenOptions,
@@ -729,15 +646,6 @@ export function SeriesPage(): ReactElement {
       isMovie,
     ],
   );
-
-  // First render with a loaded series: select its first episode. Later, if the current episode is
-  // not in the one season, snap to its first one.
-  useEffect(() => {
-    if (seasonEpisodes.length === 0) return;
-    if (episode === null || !seasonEpisodes.some((item) => item.number === episode)) {
-      setEpisode(seasonEpisodes[0]?.number ?? null);
-    }
-  }, [episode, seasonEpisodes]);
 
   const handleToggleMonitored = useCallback(
     (monitored: boolean): void => {
@@ -897,13 +805,6 @@ export function SeriesPage(): ReactElement {
   const synonyms = series.synonyms.filter((synonym) => synonym.trim() !== '');
   const relations = orderedRelations(series.relations);
   const seasonLabel = series.format === 'MOVIE' ? 'Filme' : `Temporada ${series.season}`;
-  // "Already has a file" comes from the selected episode row, never from a lagging snapshot
-  // (T9.19).
-  const selectedHasFile =
-    episode !== null &&
-    (series.episodes.find((item) => item.season === series.season && item.number === episode)
-      ?.hasFile ??
-      false);
 
   return (
     <section className="series-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -1013,14 +914,7 @@ export function SeriesPage(): ReactElement {
         {seasonEpisodes.length === 0 ? (
           <EmptyState
             title="Nenhum episódio cadastrado"
-            description={
-              <>
-                O AniList não informou a contagem de episódios para esta série.
-                <br />
-                Busque um lançamento em <strong>Lançamentos</strong> para começar a lista de
-                episódios.
-              </>
-            }
+            description="O AniList não informou a contagem de episódios para esta série."
           />
         ) : (
           <DataTable
@@ -1030,21 +924,9 @@ export function SeriesPage(): ReactElement {
             rowKey={(item) =>
               item.id === null ? `synthetic:${item.season}:${item.number}` : String(item.id)
             }
-            onRowClick={handleSelectEpisode}
           />
         )}
       </Section>
-
-      {episode !== null ? (
-        <ReleaseSection
-          key={`${series.id}:${isMovie ? 'movie' : `${series.season}:${episode}`}`}
-          seriesId={series.id}
-          season={isMovie ? undefined : series.season}
-          episode={isMovie ? undefined : episode}
-          label={isMovie ? 'Filme' : undefined}
-          episodeHasFile={selectedHasFile}
-        />
-      ) : null}
 
       <EpisodeDownloadModal
         open={downloadEpisode !== null}
