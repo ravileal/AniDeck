@@ -16,12 +16,24 @@ import type {
  * ranking from the user, and the scorer is the only thing that knows why a row is where it is.
  */
 
+/**
+ * Budget for a release read. The api prices the stored rows with the running rule before answering,
+ * and that walk takes seconds on a real series — measured 10–13 s for ~70 rows of one episode of a
+ * 148-episode title — so `REQUEST_TIMEOUT_MS` (8 s, a transport budget) would abort a healthy read and
+ * leave the Lançamentos table and the options modal showing `Request timed out after 8000 ms`.
+ */
+export const RELEASES_TIMEOUT_MS = 60_000;
+
 /** `GET /api/v1/series/:id/releases?season=&episode=` — searches every enabled indexer. */
 export const fetchReleases = (
   seriesId: number,
   query: ListReleasesQuery = {},
   options: RequestOptions = {},
-): Promise<ReleaseDTO[]> => api.listReleases(seriesId, query, options);
+): Promise<ReleaseDTO[]> =>
+  api.listReleases(seriesId, query, {
+    ...options,
+    timeoutMs: options.timeoutMs ?? RELEASES_TIMEOUT_MS,
+  });
 
 /**
  * `GET /api/v1/series/:id/episodes/:season/:number/download` (task T9.17).
@@ -131,7 +143,7 @@ export const isGrabbable = (release: ReleaseDTO): boolean => release.verdict ===
 export const approvedOptions = (releases: readonly ReleaseDTO[]): ReleaseDTO[] =>
   releases.filter(isGrabbable);
 
-/** A `refresh=true` read walks the indexers, so it is not held to `REQUEST_TIMEOUT_MS`. */
+/** A `refresh=true` read walks the indexers on top of the priced read, so it gets a bigger budget. */
 export const EPISODE_OPTIONS_TIMEOUT_MS = 120_000;
 
 export interface EpisodeOptionsQuery {
@@ -149,8 +161,9 @@ export interface EpisodeOptionsResult {
 
 /**
  * The options one episode may download from (T19.2): the stored approved rows, or — when there is
- * none — one `refresh=true` search. The stored read keeps the default budget; only the search that
- * walks the indexers gets `EPISODE_OPTIONS_TIMEOUT_MS`, and the fallback runs exactly once.
+ * none — one `refresh=true` search. Both reads run on `RELEASES_TIMEOUT_MS` (a priced read is not an
+ * 8 s request); the search that also walks the indexers gets `EPISODE_OPTIONS_TIMEOUT_MS`, and the
+ * fallback runs exactly once.
  */
 export const fetchEpisodeOptions = async (
   seriesId: number,
