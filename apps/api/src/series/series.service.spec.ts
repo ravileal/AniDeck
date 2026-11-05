@@ -676,6 +676,8 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
             info_hash: null,
             // T25.2: the payload also names the queue row that produced the file.
             download_id: 'queue-imported',
+            // T25.3: the row names no other episode, so nothing is left to keep alive.
+            torrent_action: 'remove',
           },
         },
       ]);
@@ -729,7 +731,7 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
     }
   });
 
-  it('DELETE publishes info_hash null when no download covers the episode', async () => {
+  it('DELETE publishes info_hash null and torrent_action remove when no download covers it', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
     const path = join(directory, 'E01.mkv');
     await writeFile(path, 'video');
@@ -756,7 +758,11 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
 
       await service.deleteEpisodeFile(1, 1, 1);
 
-      expect(published[0]?.payload).toMatchObject({ info_hash: null });
+      expect(published[0]?.payload).toMatchObject({
+        info_hash: null,
+        // No covering row: there is no torrent to keep and no roster to count siblings from.
+        torrent_action: 'remove',
+      });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -869,6 +875,8 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
           path: first,
           info_hash: 'abcdef0123456789abcdef0123456789abcdef01',
           download_id: 'queue-1',
+          // Sole file of its torrent: the client may drop it.
+          torrent_action: 'remove',
         },
         key: 'file:9:removed',
       });
@@ -877,6 +885,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
         path: second,
         info_hash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
         download_id: 'queue-2',
+        torrent_action: 'remove',
       });
       expect(published[2]?.payload).toMatchObject({ event: 'SeriesDelete', deleted_files: true });
       expect(await fileExists(first)).toBe(false);
@@ -926,6 +935,144 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
 
       await expect(service.remove(1, true)).resolves.toBeUndefined();
       expect(await fileExists(first)).toBe(false);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
+ * T25.3 — a season pack backs several episodes at once, so the delete of one file must not take the
+ * torrent down. The event's `torrent_action` is the whole contract with the executor: `keep` drops
+ * the file's selection only, `remove` may drop the torrent. The verdict is read from the episodes
+ * the producing queue row names, re-read after the writes, never from "the season has another
+ * episode with a file".
+ */
+describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
+  const episodeFile = (id: number, episodeId: number, path: string) => ({
+    id,
+    episodeId,
+    path,
+    size: 5,
+    quality: '1080p',
+    releaseGroup: 'SubsPlease',
+    importedAt: '2026-10-30T03:10:00.000Z',
+  });
+
+  it('keeps the torrent when a sibling of the same pack still has a file', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-pack-'));
+    const first = join(directory, 'E01.mkv');
+    const second = join(directory, 'E02.mkv');
+    await writeFile(first, 'one');
+    await writeFile(second, 'two');
+    try {
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({ id: 11, number: 1, hasFile: true, file: episodeFile(9, 11, first) }),
+          episode({ id: 12, number: 2, hasFile: true, file: episodeFile(10, 12, second) }),
+        ],
+        directory,
+        [queueItem({ episodes: [1, 2] })],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 2);
+
+      expect(published).toHaveLength(1);
+      expect(published[0]?.payload).toMatchObject({
+        episodes: [2],
+        info_hash: 'abcdef0123456789abcdef0123456789abcdef01',
+        // Episode 1 of the same torrent is still in the library: drop the file, keep the pack.
+        torrent_action: 'keep',
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('removes the torrent when the deleted file was the last of the pack', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-pack-'));
+    const first = join(directory, 'E01.mkv');
+    const second = join(directory, 'E02.mkv');
+    await writeFile(first, 'one');
+    await writeFile(second, 'two');
+    try {
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          // Episode 1 lost its file earlier; only the one being deleted is left in the pack.
+          episode({ id: 11, number: 1, hasFile: false, file: null }),
+          episode({ id: 12, number: 2, hasFile: true, file: episodeFile(10, 12, second) }),
+        ],
+        directory,
+        [queueItem({ episodes: [1, 2] })],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 2);
+
+      expect(published[0]?.payload).toMatchObject({ torrent_action: 'remove' });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('does not let an episode of another torrent keep the pack alive', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-pack-'));
+    const first = join(directory, 'E01.mkv');
+    const second = join(directory, 'E02.mkv');
+    await writeFile(first, 'one');
+    await writeFile(second, 'two');
+    try {
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          // A separate single-episode grab, still on disk, but not part of the pack.
+          episode({ id: 11, number: 1, hasFile: true, file: episodeFile(9, 11, first) }),
+          episode({ id: 12, number: 2, hasFile: false, file: null }),
+          episode({ id: 13, number: 3, hasFile: true, file: episodeFile(11, 13, second) }),
+        ],
+        directory,
+        [
+          queueItem({ id: 'queue-pack', episodes: [2, 3] }),
+          queueItem({ id: 'queue-single', episodes: [1] }),
+        ],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 3);
+
+      expect(published[0]?.payload).toMatchObject({
+        download_id: 'queue-pack',
+        torrent_action: 'remove',
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('publishes one keep then one remove when two files share a torrent', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-series-'));
+    const first = join(directory, 'E01.mkv');
+    const second = join(directory, 'E02.mkv');
+    await writeFile(first, 'one');
+    await writeFile(second, 'two');
+    try {
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({ id: 11, number: 1, hasFile: true, file: episodeFile(9, 11, first) }),
+          episode({ id: 12, number: 2, hasFile: true, file: episodeFile(10, 12, second) }),
+        ],
+        directory,
+        [queueItem({ episodes: [1, 2] })],
+      );
+
+      await service.remove(1, true);
+
+      const removed = published.filter((entry) => entry.topic === 'file.removed');
+      expect(removed.map((entry) => entry.payload)).toMatchObject([
+        { episodes: [1], torrent_action: 'keep' },
+        { episodes: [2], torrent_action: 'remove' },
+      ]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

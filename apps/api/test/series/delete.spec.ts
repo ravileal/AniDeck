@@ -127,6 +127,8 @@ describe('DELETE /api/v1/series/:id', () => {
         path: insideOne,
         info_hash: null,
         download_id: null,
+        // No covering queue row: nothing to keep, and the executor skips a null hash anyway.
+        torrent_action: 'remove',
       },
       options: { idempotencyKey: `file:${fileOne.id}:removed` },
     });

@@ -59,9 +59,11 @@ Subscribers: eight. `transmission-add` on `download.queued` — `kind: command`,
 `command: /scripts/transmission-add.sh`, `timeout_ms: 120000`. It is delivered by the
 hub's disposable executor container, exactly like prod's `prioritize-episodes`; the
 script itself is built by media-stack T5.1, not here. `transmission-remove` on
-`file.removed` — `kind: command`, the media-stack command that drops the torrent behind a
-deleted episode file (`delete-local-data: false`, so a pack keeps its other episodes); a
-payload without `info_hash`, like Sonarr's `EpisodeFileDelete`, is a no-op and exits 0.
+`file.removed` — `kind: command`, the media-stack command that reacts to a deleted episode
+file by `torrent_action`: `keep` deselects just that file and leaves the pack running,
+`remove` drops the torrent (`delete-local-data: false`, so the library copy is never
+touched); a payload without `info_hash`, like Sonarr's `EpisodeFileDelete`, is a no-op and
+exits 0.
 `anime-tracker-api` on
 `download.completed` — `kind: webhook` to
 `http://api:8481/api/v1/events/download.completed`, with the sandbox-only secret

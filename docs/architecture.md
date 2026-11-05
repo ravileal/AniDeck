@@ -15,7 +15,7 @@ are frozen in [`contracts.md`](contracts.md).
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
 | event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.4.0`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
 | event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch, scheduled activities. |
-| executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` (`download.queued`) and `transmission-remove` (`file.removed`) are the anime-tracker commands. |
+| executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` (`download.queued`) and `transmission-remove` (`file.removed`) are the anime-tracker commands; the latter honours `torrent_action`, deselecting a file from a pack (`keep`) and only dropping the torrent on the last one (`remove`). |
 | Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
 | SQLite | `infra/sandbox/data/api/anime-tracker.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
 | sandbox | `infra/sandbox` | Isolated compose project, 12-topic topology, host ports 8481/8491/8495. |
@@ -183,9 +183,12 @@ Rules encoded around the table:
   request still answers 202 so the user does not create a duplicate grab.
 - Deleting a library file never moves the queue row: it appends the episode to the row's
   `removedEpisodes` marker and drops the series' `target_exists` blocklist rows, because the clash
-  the blocklist recorded is what the delete resolved. Deleting the torrent payload
-  (`DELETE /queue/:id/file`) stamps `downloadRemovedAt` and is legal only from a terminal state, so
-  an `importing` copy is never raced.
+  the blocklist recorded is what the delete resolved. The `file.removed` event also carries the pack
+  verdict (T25.3): `torrent_action='keep'` while another episode of the same torrent still has a
+  file, so the executor deselects just that file and the pack keeps running; `'remove'` only when
+  the deleted file was the last one, which is when the client may drop the torrent. Deleting the
+  torrent payload (`DELETE /queue/:id/file`) stamps `downloadRemovedAt` and is legal only from a
+  terminal state, so an `importing` copy is never raced.
 - A repeated completion for an `imported` row is `200 {ok:true,imported:true,
   reason:'already_imported'}`; a completion for a non-eligible state is `200 not_eligible`;
   an unknown torrent is `200 unknown_download`.
@@ -223,7 +226,7 @@ silently dropped.
 | `media.added` | `series:<id>:added` | api add series | Sonarr-shaped subscribers |
 | `media.imported` | `import:<download_id>` | importer | library refreshers |
 | `series.removed` | `series:<id>:removed` | api delete | Sonarr-shaped subscribers |
-| `file.removed` | `file:<fileId>:removed` | api delete with files | Sonarr-shaped subscribers; `transmission-remove` drops the torrent by `info_hash` |
+| `file.removed` | `file:<fileId>:removed` | api delete with files | Sonarr-shaped subscribers; `transmission-remove` drops the torrent by `info_hash` only on `torrent_action='remove'`, and deselects the file on `'keep'` |
 | `download.completed` | producer-defined; not re-published by the app | transmission hook → hub | api webhook |
 
 Subscriber idempotency is separate from hub dedupe, because the hub retries a delivery whose

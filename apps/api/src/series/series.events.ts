@@ -15,6 +15,15 @@ export interface MediaAddedPayload {
   path: string;
 }
 
+/**
+ * What the executor must do with the torrent once a library file is gone (T25.3).
+ *
+ * `keep` means the pack still has files in the library, so the executor only drops this file from
+ * the selection and leaves the torrent running; `remove` means nothing the torrent produced is left
+ * in the library, so the client may drop it (and its local data).
+ */
+export type TorrentAction = 'keep' | 'remove';
+
 export interface FileRemovedPayload {
   event: 'EpisodeFileDelete';
   title: string;
@@ -30,6 +39,12 @@ export interface FileRemovedPayload {
   info_hash: string | null;
   /** Queue row of that torrent (its uuid), or null when no row covers the episode. */
   download_id: string | null;
+  /**
+   * Pack-aware verdict of the delete (T25.3). A season pack backs several episodes, so removing one
+   * file must not take the whole torrent down: `keep` tells the executor to deselect the file only,
+   * while `remove` (the last surviving file, or an event with no hash) drops the torrent.
+   */
+  torrent_action: TorrentAction;
 }
 
 export interface SeriesRemovedPayload {

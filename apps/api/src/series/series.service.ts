@@ -26,7 +26,7 @@ import type {
   ReleaseRepository,
   SeriesRepository,
 } from '../db/ports.js';
-import type { QueueItemWithContext, Series, SeriesUpdate } from '../db/types.js';
+import type { Episode, QueueItemWithContext, Series, SeriesUpdate } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type {
@@ -42,6 +42,7 @@ import type {
   FileRemovedPayload,
   MediaAddedPayload,
   SeriesRemovedPayload,
+  TorrentAction,
 } from './series.events.js';
 import { fileRemovedKey, mediaAddedKey, seriesRemovedKey } from './series.events.js';
 import { deriveAiring } from './series.airing.js';
@@ -72,6 +73,11 @@ interface EpisodeTorrent {
   infoHash: string | null;
   /** The queue row's uuid, the `download_id` of every hub event about that torrent. */
   downloadId: string | null;
+  /**
+   * The episodes that queue row names in its own season — what the torrent is known to back. Empty
+   * when no row covers the episode, which is also the case that has nothing to keep alive.
+   */
+  episodes: readonly number[];
 }
 
 /**
@@ -86,12 +92,63 @@ const torrentForEpisode = (
   number: number,
 ): EpisodeTorrent => {
   const item = findEpisodeDownload(downloads, season, number)?.item;
-  if (item === undefined) return { infoHash: null, downloadId: null };
+  if (item === undefined) return { infoHash: null, downloadId: null, episodes: [] };
   const hash = item.infoHash ?? item.release?.infoHash ?? null;
   return {
     infoHash: hash === null ? null : normaliseInfoHash(hash),
     downloadId: item.id,
+    episodes: item.episodes,
   };
+};
+
+/** True when the season still has a row of that number whose file sits in the library. */
+const stillHasFile = (episodes: readonly Episode[], season: number, number: number): boolean =>
+  episodes.some((row) => row.season === season && row.number === number && row.file !== null);
+
+/**
+ * Whether the torrent behind one removed file still has work in the library (T25.3).
+ *
+ * A season pack backs several episodes at once, so the file that just left decides nothing by
+ * itself: the torrent is `keep` while any *sibling* episode the same queue row names still has a
+ * file, and `remove` only once none is left. Siblings are read from the roster the row itself
+ * declared, never from "every episode of the season" — an episode grabbed in a separate torrent
+ * must not keep an unrelated pack alive. With no covering row there is no roster to consult and
+ * nothing the executor can act on, so the verdict is `remove`.
+ */
+const packTorrentAction = (
+  episodes: readonly Episode[],
+  torrent: EpisodeTorrent,
+  season: number,
+  number: number,
+): TorrentAction =>
+  torrent.episodes.some((sibling) => sibling !== number && stillHasFile(episodes, season, sibling))
+    ? 'keep'
+    : 'remove';
+
+/**
+ * The `torrent_action` of every `file.removed` a series delete publishes (T25.3).
+ *
+ * The whole series is going away, so the grouping is only about the torrents: two files of the same
+ * hash collapse into one client-side removal, and dropping the torrent after the first one would
+ * make the second event re-remove something that is already gone. Every event of a hash is
+ * therefore `keep` except the last, which is `remove`. A null hash is always `remove`: there is no
+ * torrent to keep, and the executor skips it anyway.
+ */
+const seriesRemovalActions = (
+  payloads: readonly Pick<FileRemovedPayload, 'info_hash'>[],
+): TorrentAction[] => {
+  const pendingByHash = new Map<string, number>();
+  for (const payload of payloads) {
+    if (payload.info_hash === null) continue;
+    pendingByHash.set(payload.info_hash, (pendingByHash.get(payload.info_hash) ?? 0) + 1);
+  }
+
+  return payloads.map((payload) => {
+    if (payload.info_hash === null) return 'remove';
+    const pending = pendingByHash.get(payload.info_hash) ?? 1;
+    pendingByHash.set(payload.info_hash, pending - 1);
+    return pending > 1 ? 'keep' : 'remove';
+  });
 };
 
 /**
@@ -295,6 +352,10 @@ export class SeriesService {
    * the `episode_files` row, clears `episodes.has_file` and publishes `file.removed` with the key of
    * the file row that just disappeared. A missing file on disk (ENOENT) still means "removed"; a
    * non-ENOENT failure leaves the row intact instead of pretending the file went away.
+   *
+   * T25.3 adds the pack verdict: a file from a multi-episode torrent must not take the whole pack
+   * down, so the siblings are re-read *after* the writes and the event says `keep` while any of them
+   * still has a file.
    */
   async deleteEpisodeFile(id: number, season: number, number: number): Promise<void> {
     const series = await this.findSeriesOrThrow(id);
@@ -324,6 +385,12 @@ export class SeriesService {
     await this.episodeRepo.deleteFile(episode.id);
     await this.episodeRepo.setHasFile(episode.id, false);
     await this.afterFileRemoved(series.id, episode.season, episode.number);
+
+    // Re-read after the writes above: the sibling verdict has to see the row that just lost its
+    // file, so a pack of two that lost both episodes answers `remove`, not `keep` (T25.3).
+    const remaining = await this.episodeRepo.listBySeries(series.id);
+    const torrentAction = packTorrentAction(remaining, torrent, episode.season, episode.number);
+
     await this.publish<FileRemovedPayload>(
       'file.removed',
       {
@@ -335,6 +402,7 @@ export class SeriesService {
         path: file.path,
         info_hash: torrent.infoHash,
         download_id: torrent.downloadId,
+        torrent_action: torrentAction,
       },
       fileRemovedKey(file.id),
     );
@@ -380,6 +448,10 @@ export class SeriesService {
    * Persists the delete first (cascade removes episodes, files, releases and queue rows), then
    * publishes one `file.removed` per unlinked file — each carrying the torrent that produced it, so
    * the executor can drop it — and `series.removed` last.
+   *
+   * The payloads are collected while the files are unlinked, then the torrent verdict is assigned
+   * across the whole batch (T25.3): a torrent backing two of the series' files is only removed once,
+   * on the last of its events, so the executor never strips a selection it still has work for.
    */
   async remove(id: number, deleteFiles: boolean): Promise<void> {
     const series = await this.findSeriesOrThrow(id);
@@ -392,7 +464,7 @@ export class SeriesService {
     // one read of the list, and let every `file.removed` carry the hash of the download behind it.
     const downloads = await this.queueRepo.listBySeriesWithContext(series.id);
 
-    const unlinked: { payload: FileRemovedPayload; fileId: number }[] = [];
+    const unlinked: { payload: Omit<FileRemovedPayload, 'torrent_action'>; fileId: number }[] = [];
     if (deleteFiles) {
       for (const { episode, file } of files) {
         if (!isInsideLibrary(this.config.libraryPath, file.path)) {
@@ -429,10 +501,11 @@ export class SeriesService {
 
     await this.seriesRepo.delete(id);
 
-    for (const entry of unlinked) {
+    const actions = seriesRemovalActions(unlinked.map((entry) => entry.payload));
+    for (const [index, entry] of unlinked.entries()) {
       await this.publish<FileRemovedPayload>(
         'file.removed',
-        entry.payload,
+        { ...entry.payload, torrent_action: actions[index] ?? 'remove' },
         fileRemovedKey(entry.fileId),
       );
     }
