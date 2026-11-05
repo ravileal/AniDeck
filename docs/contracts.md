@@ -58,7 +58,7 @@ interface EpisodeDTO {
   title: string | null; airDate: string | null; monitored: boolean; hasFile: boolean;
   file?: EpisodeFileDTO | null;
   status: 'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
-  download: { queueItemId: string; state: QueueState } | null;
+  download: { queueItemId: string; state: QueueState; infoHash: string | null } | null;
   pack: { position: number; total: number } | null;
   synthetic: boolean;
 }
@@ -122,6 +122,8 @@ interface QueueItemDTO {
   season: number; episodes: number[];
   state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
   attempts: number; lastError: string | null;
+  removedEpisodes: number[];      // episodes whose library file was deleted after this row imported them (T25.1)
+  downloadRemovedAt: string | null;  // set when the torrent payload was deleted from the queue (T25.1)
   createdAt: string; updatedAt: string;
   series: QueueSeriesDTO;
   source: QueueSourceDTO | null;  // null only when release_id was nulled by ON DELETE SET NULL
@@ -270,7 +272,7 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file) |
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status`, `download` and `pack` are derived as described above |
 | PATCH | `/api/v1/series/:id/episodes/:season/:number` | `{monitored:boolean}` | 200 `EpisodeDto` | writes the episode's monitor flag and answers the re-read row; 400 when `monitored` is not a boolean, 404 `{error:'not_found'}` for an unknown series or a number outside the series' season, 409 `{error:'synthetic'}` when the row has no persisted id (the api never invents one) |
-| DELETE | `/api/v1/series/:id/episodes/:season/:number/file` | – | 204 | unlinks the file only when it is inside `LIBRARY_PATH` (a missing file still counts as removed), deletes the `episode_files` row, writes `episodes.has_file=0` and publishes `file.removed` with the series delete's payload and key; 404 `{error:'not_found'}` when the episode has no file, 409 `{error:'outside_library'}` when the path is outside the library and nothing is deleted |
+| DELETE | `/api/v1/series/:id/episodes/:season/:number/file` | – | 204 | unlinks the file only when it is inside `LIBRARY_PATH` (a missing file still counts as removed), deletes the `episode_files` row, writes `episodes.has_file=0`, publishes `file.removed` with the series delete's payload and key, stamps the episode on `removedEpisodes` of the queue rows that imported it and drops the series' `target_exists` blocklist rows (T25.1); 404 `{error:'not_found'}` when the episode has no file, 409 `{error:'outside_library'}` when the path is outside the library and nothing is deleted |
 | GET | `/api/v1/series/:id/episodes/:season/:number/download` | – | 200 `EpisodeDownloadDTO` | the newest active (`published\|downloading\|importing`) queue row covering `(season, number)`, else the newest in any state so an imported episode still shows its torrent; `pack` is `episodes.length > 1`; `torrent` joins `release_id` and is `null` when that FK was nulled; `transitions` has `{from,to,at}`; `file` is the episode's `EpisodeFileDTO`; 404 `{error:'no_download'}` when no queue row covers it, 404 `{error:'not_found'}` for an unknown series |
 | GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers with the effective profile's `categories` and parses/scores with its `values`, persists `releases`, sorts accepted→unsure, score desc, seeders desc; with `episode` in the query `file` names the episode file a season pack or multi-episode row would fetch (read from the release page through the description cache, at most five uncached pages per request, `null` when the page was not read or names no single file); without `episode` every `file` is `null`; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
 | GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; prices the stored rows with the running rule and the series-level context (T18.7, cache-only page read, no network) so a profile change reaches the counts without a feed read; `season` defaults to the series' season and another season answers an empty episode list; `episodes` lists that season's complete episode list (synthetic rows included; a still-releasing season whose count AniList does not know may list fewer rows here than the detail screen, because this endpoint never asks AniList for the airing schedule) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered`; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
@@ -287,6 +289,8 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
 | POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; republishes `download.queued`; 409 otherwise |
 | POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `cancelled` + `lastError='cancelled_by_user'`; 409 from terminal states (`imported`, `failed`, `cancelled`) and from `importing` |
+| POST | `/api/v1/queue/refresh` | – | 202 `{requested:true}` | runs the hub activity `download-progress-tick` now (`POST ${HUB_URL}/activities/download-progress-tick/run`, 5 s budget) instead of waiting for the 15 s slot; the sample travels the normal `download.progress` path, so the screen updates without a second route; 502 `{error:'hub_unavailable'}` when the hub refuses or does not answer |
+| DELETE | `/api/v1/queue/:id/file` | – | 204 | removes the torrent from Transmission with `delete-local-data` and stamps `downloadRemovedAt`; the library file is never touched. Only a terminal row (`imported\|failed\|cancelled`) is deletable — 409 `{error:'not_terminal'}` otherwise, `importing` included because the copy may still be running; 409 `{error:'hardlinked_import'}` under `IMPORT_MODE=hardlink` (the payload shares the inode with the library), 409 `{error:'info_hash_missing'}` without an infohash; already removed is a 204 no-op; 404 `{error:'not_found'}`; 502 `{error:'transmission_unavailable'}` and nothing stamped |
 | GET | `/api/v1/queue/:id/files` | – | 200 `TorrentFileDTO[]` | live read of Transmission, index ascending; 404 `{error:'not_found'}` unknown queue id; 409 `{error:'info_hash_missing'}` row has no infohash; 409 `{error:'torrent_not_live'}` the client does not have the torrent; 502 `{error:'transmission_unavailable'}` |
 | POST | `/api/v1/queue/:id/files` | `{wanted:number[]}` | 202 `{downloadId:string, files:number[]}` | indices validated against the live file list (ascending, de-duplicated); publishes `download.files-selected` with key `<downloadId>:files:<sorted.join('-')>`; never calls Transmission itself; 400 `wanted must be a non-empty array of file indices`; 404/409 as above; 502 `{error:'hub_unavailable'}` when the publish returns no event id |
 | POST | `/api/v1/airing/scan` | – | 200 `AiringScanResultDTO` | one sweep: selection (`RELEASING`, next episode null or due, capped at 25), sequential AniList refresh, then the automatic download of `due` for monitored series with `auto_download` on (max 5 per run, through `GrabService`); 200 even when every candidate failed (`failed` carries the reasons); no query string, no body |
@@ -303,6 +307,20 @@ when `download.completed` arrives — so a row can walk `published → importing
 not a failure: it can never be retried and the release becomes grabbable again because `cancelled`
 is not an active state. `translation` stays `null` in v1 and until the `subtitle.status` wiring lands:
 nothing tracks whether a download was translated, so the UI says so once instead of implying it per row.
+
+**Removal markers (T25.1).** Two distinct deletions exist and neither changes `state`:
+
+- deleting the *library* file (`DELETE /api/v1/series/:id/episodes/:season/:number/file`) stamps that
+  episode on `removedEpisodes` of every `imported|failed` row of the same series and season that
+  listed it, so the queue screen can say "arquivo excluído" instead of showing a complete import.
+  The same request drops the series' `target_exists` blocklist rows, because that refusal means a
+  *different* file occupied the target path — exactly the clash the delete resolved — and keeping it
+  would answer `409 release_blocked` on the re-grab the user is about to make.
+- deleting the *payload* (`DELETE /api/v1/queue/:id/file`) stamps `downloadRemovedAt` and removes the
+  torrent from the client; the library copy of an `imported` row is untouched.
+
+`removedEpisodes` is always an array (empty, never `null`) and `downloadRemovedAt` is `null` until the
+payload is deleted.
 
 ### Queue progress stream
 
@@ -497,12 +515,14 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
   flat (no `Season 01` folder, plan §7/F13). A missing episode title falls back to
   `Episode {number}`; a missing extension is taken from the source file.
 - Existing target with the **same sha256** → no-op (idempotent, counts as imported). Different content
-  → `failed` with `last_error='target_exists'`, nothing overwritten.
+  → `failed` with `last_error='target_exists'`, nothing overwritten, and **no** blocklist row (T25.1).
 - `IMPORT_MODE=copy` by default (NTFS target has no hardlinks); `hardlink` falls back to copy across
   devices; `auto` picks hardlink only when `st_dev` matches.
 - Success sets `episode_files`, `episodes.has_file=1`, queue state `imported`, publishes `media.imported`.
 - Failure sets queue state `failed`, `last_error`, and writes a `blocklist` row (`info_hash` unique,
   `series_id`, `release_id`, `reason`, `created_at`) so the same infohash is not grabbed again.
-  `download_dir_missing` is transient and never blocklisted; `target_exists` / `no_video_files` are.
+  `download_dir_missing` and `target_exists` are transient and never blocklisted (a clashing file is
+  the user's to delete; blocking it turned "delete and download again" into a permanent 409);
+  `no_video_files` and any other import exception are blocklisted.
 - `POST /api/v1/queue` for a blocklisted `info_hash` answers `409 {"error":"release_blocked"}`, with
   the stored `reason` in the message, and creates no queue row.
