@@ -244,6 +244,48 @@ export interface QueueTimelineEntryDTO {
   at: string;
 }
 
+/**
+ * One torrent of the hub's live `download.progress` sample, as `GET /api/v1/queue/stream`
+ * relays it (task T24.1). The api translates the hub's snake_case wire payload and lowercases
+ * `infoHash`, which is the key the row joins on against `QueueSourceDTO.infoHash`.
+ */
+export interface TorrentProgressDTO {
+  /** Lowercase, same casing as `QueueSourceDTO.infoHash`; the join key. */
+  infoHash: string;
+  name: string;
+  /** Transmission's percent done, `0`–`100`. */
+  percent: number;
+  rateDownload: number;
+  rateUpload: number;
+  /** `null` means "no estimate", which is different from "zero seconds left". */
+  etaSeconds: number | null;
+  /** Transmission status code: `4` downloading, `5`/`6` seeding (used by `progressLabel`). */
+  status: number;
+  leftBytes: number;
+  totalBytes: number;
+  downloadedBytes: number;
+  downloadDir: string;
+  error: number;
+  errorString: string;
+}
+
+/** Payload of one `download.progress` sample (`snapshot` and `progress` frames). */
+export interface DownloadProgressDTO {
+  source: string;
+  /** When the hub sampled Transmission; the only truth for freshness (T24.1). */
+  sampledAt: string;
+  count: number;
+  torrents: TorrentProgressDTO[];
+}
+
+/** `event: snapshot|progress` body: the api's envelope around one hub sample. */
+export interface ProgressEnvelopeDTO {
+  topic: string;
+  seq: number;
+  receivedAt: string;
+  payload: DownloadProgressDTO;
+}
+
 /** One file of a torrent pack (`GET /api/v1/queue/:id/files`, task T9.20). */
 export interface TorrentFileDTO {
   index: number;
