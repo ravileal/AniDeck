@@ -456,7 +456,7 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 // `anime-tracker-airing` at http://api:8481/api/v1/events/airing.scan)
 {"reason":"schedule"}
 
-// download.progress (produced by the hub command `anime-download-progress`, one event per minute
+// download.progress (produced by the hub command `anime-download-progress`, one event per 15 s tick
 // while a torrent is in flight — the hub samples the client only while this topic has a consumer:
 // a declared subscriber here or a live SSE connection on it. Not published when nothing is
 // downloading: completion is `download.completed`, not a bar at 100%.)

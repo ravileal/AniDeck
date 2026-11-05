@@ -84,6 +84,11 @@ else:
 def every(schedule):
     kind = (schedule or {}).get("kind") or "?"
     if kind == "interval":
+        # `interval_seconds` is the sub-minute cadence (piso 15 s); the field is absent on hubs
+        # older than the one that introduced it, hence the fallback to minutes.
+        seconds = schedule.get("interval_seconds")
+        if seconds:
+            return f"every {seconds} s"
         return f"every {schedule.get('interval_minutes')} min"
     if kind == "once":
         return f"once at {schedule.get('once_at')}"

@@ -38,7 +38,7 @@ built web bundle itself.
 | jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
 | downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` → `/downloads` |
 | library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` → `/animes` |
-| topology | `infra/sandbox/events.json` (12 topics, 2 producers, 6 subscribers, 1 activity) |
+| topology | `infra/sandbox/events.json` (14 topics, 2 producers, 7 subscribers, 2 activities) |
 | done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (ro) |
 
 ## 2. Boot
@@ -70,7 +70,7 @@ Expected tail of the first run:
 [sandbox-up] docker compose up -d
  Container anime-sandbox-hub Started
  …
-[sandbox-up] hub healthy with 12 topics
+[sandbox-up] hub healthy with 14 topics
 [sandbox-jellyfin] waiting for Jellyfin on http://127.0.0.1:8496
 [sandbox-jellyfin]   wizard ja completado (admin existe)
 [sandbox-jellyfin]   biblioteca 'Animes' ja existe
@@ -155,8 +155,8 @@ anime-sandbox-api            Up About a minute (healthy)   127.0.0.1:8481->8481/
 anime-sandbox-hub            Up About a minute (healthy)   127.0.0.1:8495->8095/tcp
 
 == hub http://127.0.0.1:8495 ==
-health: {"ok":true,"version":"1.4.0"}
-topics: 12
+health: {"ok":true,"version":"1.1.0"}
+topics: 14
   - airing.scan: anime-tracker-airing (webhook)
   - download.completed: anime-tracker-api (webhook)
   - download.files-selected: transmission-select-files (command)
@@ -165,30 +165,38 @@ topics: 12
   - file.removed: -
   - file.renamed: -
   - media.added: -
-  - media.imported: -
+  - media.imported: translator (webhook), jellyfin-refresh (command)
   - series.removed: -
   - subtitle.status: -
   - unclassified: -
+  - download.progress: -
+  - download.progress.tick: anime-download-progress (command)
 
 == hub activities ==
-activities: 1
+activities: 2
   - airing-scan: Airing scan, every 30 min, next run 2026-10-31T07:29:53.486886Z, active
+  - download-progress-tick: Download progress tick, every 15 s, next run 2026-10-31T07:30:00.000000Z, active
 ```
+
+`version` is the `Cargo.toml` of the build, not the git tag: the local `event-hub:local` pin
+(needed by the 15 s `interval_seconds` until a release carries it) reports `1.1.0` while the
+released `ghcr.io/ravileal/event-hub:1.4.0` reports `1.4.0`. Trust `/activities` and `/topics`
+for what the hub can do, not that string.
 
 ### 3.2 Health, topics and metrics by hand
 
 ```bash
 curl -fsS http://127.0.0.1:8495/health
-# {"ok":true,"version":"1.4.0"}
+# {"ok":true,"version":"1.1.0"}
 
 curl -s http://127.0.0.1:8495/topics | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
-# 12
+# 14
 
 curl -s http://127.0.0.1:8495/metrics
-# {"attempts_total":…,"deliveries":{…},"events_total":…,"proxied":{},"proxied_total":0,"subscribers":4,"topics":12}
+# {"attempts_total":…,"deliveries":{…},"events_total":…,"proxied":{},"proxied_total":0,"subscribers":7,"topics":14}
 ```
 
-`events_total` grows with every event; on a fresh DB it is 0. `/topics` must be back to 12
+`events_total` grows with every event; on a fresh DB it is 0. `/topics` must be back to 14
 after any reset — the hub provisions the topology from `events.json` on boot.
 
 ### 3.3 Only the sandbox listens; prod is untouched
@@ -257,10 +265,15 @@ sqlite3 -header -column infra/sandbox/data/hub/event-hub.db \
 After a completed E2E the newest rows are `media.added`, `download.queued`, `episode.grabbed`,
 `download.completed`, `media.imported`.
 
-### 3.6 The scheduled activity
+### 3.6 The scheduled activities
 
-Nothing on the host schedules the airing scan: the topology declares the activity and the hub
-fires it. `sandbox-status.sh` prints it under `== hub activities ==`; by hand:
+Nothing on the host schedules anything: the topology declares the activities and the hub fires
+them. `airing-scan` asks the api for airing state every 30 min; `download-progress-tick` publishes
+a tick on `download.progress.tick` every 15 s, and its `command` (`anime-download-progress`, from
+the media-stack executor image) samples the client and republishes a snapshot on
+`download.progress` — **only while that topic has a consumer**, so an idle sandbox costs one
+disposable container per 15 s and no RPC. `sandbox-status.sh` prints both under
+`== hub activities ==`; by hand:
 
 ```bash
 curl -s http://127.0.0.1:8495/activities | python3 -m json.tool        # the schedule + next slot
@@ -270,9 +283,12 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 curl -s -X POST http://127.0.0.1:8495/activities/airing-scan/pause     # status: paused
 curl -s -X POST http://127.0.0.1:8495/activities/airing-scan/resume    # status: active
 curl -s '127.0.0.1:8495/deliveries?topic=airing.scan&limite=20'
+
+# the progress sampler only works when somebody listens: this connection IS the consumer
+curl -N 'http://127.0.0.1:8495/stream?topic=download.progress'
 ```
 
-The list answers `{"activities":[…],"total":1}` and the row that matters is, trimmed to the
+The list answers `{"activities":[…],"total":2}` and the row that matters is, trimmed to the
 stable fields:
 
 ```json
@@ -585,8 +601,8 @@ env), and `ANIME=0` must render a byte-identical compose to the pre-anime state.
 | Item | Value |
 |---|---|
 | compose file | `infra/sandbox/docker-compose.yml` (project `anime-sandbox`, network `anime-sandbox-net`) |
-| topology | `infra/sandbox/events.json` (12 topics, 2 producers, 6 subscribers, 1 activity) |
-| hub image | `ghcr.io/ravileal/event-hub:1.4.0` |
+| topology | `infra/sandbox/events.json` (14 topics, 2 producers, 7 subscribers, 2 activities) |
+| hub image | `event-hub:local` in `.env` (the 15 s `interval_seconds` is not in a released tag; default is `ghcr.io/ravileal/event-hub:1.4.0`) |
 | api image | `anime-tracker-api:local` (inline recipe, `docker compose build api`) |
 | executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |
 | hub DB | `infra/sandbox/data/hub/event-hub.db` |

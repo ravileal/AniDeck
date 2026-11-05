@@ -40,12 +40,13 @@ download/library trees are removed separately — see the runbook).
 
 ## Event topology (`events.json`)
 
-Ten topics, reconciled into the hub DB on every boot (`--config-prune`, so a subscriber
+Fourteen topics, reconciled into the hub DB on every boot (`--config-prune`, so a subscriber
 removed from the file is retired instead of retried forever):
 
 `episode.grabbed`, `file.removed`, `file.renamed`, `media.added`, `media.imported`,
 `series.removed`, `subtitle.status`, `unclassified` (the prod set) plus
-**`download.queued`** and **`download.completed`**.
+**`download.queued`**, **`download.completed`**, **`download.progress`** and
+**`download.progress.tick`**.
 
 Producers:
 
@@ -54,7 +55,7 @@ Producers:
 - `transmission` — plan §5 verbatim: selector `/event`, route `torrent-done →
   download.completed`, fields `event`, `info_hash`, `name`, `dir`, `download_id`.
 
-Subscribers: six. `transmission-add` on `download.queued` — `kind: command`,
+Subscribers: seven. `transmission-add` on `download.queued` — `kind: command`,
 `command: /scripts/transmission-add.sh`, `timeout_ms: 120000`. It is delivered by the
 hub's disposable executor container, exactly like prod's `prioritize-episodes`; the
 script itself is built by media-stack T5.1, not here. `anime-tracker-api` on
@@ -66,7 +67,15 @@ service injects a pt-BR subtitle track into the imported file when it has Englis
 Portuguese). `jellyfin-refresh` on `media.imported` — `kind: command`, the same command prod
 runs, which calls `POST /Library/Refresh` on the sandbox Jellyfin; it needs `JELLYFIN_URL` and
 `JELLYFIN_API_KEY` both in the hub and in the `--executor-env` list, which is exactly how the
-compose passes them.
+compose passes them. `anime-download-progress` on `download.progress.tick` — `kind: command`,
+the media-stack sampler: the activity `download-progress-tick` publishes the tick every 15 s and
+the command reads the client and republishes a snapshot on `download.progress`, but **only while
+that topic has a consumer** (a declared subscriber there or a live SSE connection), so an idle
+sandbox pays one container per 15 s and nothing else.
+
+`interval_seconds` (the 15 s tick) is in the event-hub build from media-stack HEAD, not in a
+released tag: the sandbox `.env` therefore pins `HUB_IMAGE=event-hub:local`, built from the
+event-hub checkout. `.env.bak-hub-local` keeps the previous pin for a rollback.
 
 Deliberate difference from prod: prod's Sonarr-coupled command subscribers
 (`prioritize-episodes`, `progressive-import`, `license-br`) are **not** copied into the
