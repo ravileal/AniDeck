@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   Inject,
@@ -16,16 +17,32 @@ import type { EventPublisherPort, PublishResult } from '@ravileal/anime-tracker-
 import { QUEUE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { ParsedReleaseData, QueueItem, QueueState, Release } from '../db/types.js';
-import { QUEUE_STATES, isActiveQueueState, isQueueState } from '../db/types.js';
+import {
+  QUEUE_STATES,
+  isActiveQueueState,
+  isQueueState,
+  isTerminalQueueState,
+} from '../db/types.js';
 import type { DownloadQueuedPayload } from './dto/grab.events.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
 import { HUB_UNAVAILABLE, narrowsToEpisodes } from './grab.service.js';
 import { IMPORT_PORT } from './importer.port.js';
 import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
+import { TransmissionUnavailableError } from './transmission.client.js';
+import { TRANSMISSION_PORT } from './transmission.port.js';
+import type { TransmissionPort } from './transmission.port.js';
 
 /** `last_error` written when the importer returns/produces a failure without a usable message. */
 export const IMPORT_FAILED = 'import_failed';
+
+/** The hub activity the queue's refresh button runs on demand (T25.1). */
+export const PROGRESS_TICK_SLUG = 'download-progress-tick';
+
+/** Budget for the "run the sampler now" call; the sampler itself answers at once. */
+export const PROGRESS_TICK_TIMEOUT_MS = 5_000;
 
 /**
  * Answer of `POST /api/v1/events/download.completed` (docs/contracts.md). `reason` is only present
@@ -61,6 +78,8 @@ export class QueueService {
     @Inject(SERIES_REPOSITORY) private readonly series: SeriesRepository,
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
     @Inject(IMPORT_PORT) private readonly importer: ImporterPort,
+    @Inject(TRANSMISSION_PORT) private readonly transmission: TransmissionPort,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   /**
@@ -148,6 +167,72 @@ export class QueueService {
     if (cancelled === null) throw new NotFoundException({ error: 'not_found' });
 
     return this.detail(id);
+  }
+
+  /**
+   * `POST /api/v1/queue/refresh` (T25.1): runs the hub's `download-progress-tick` activity now.
+   *
+   * The sampler is a hub activity, not a timer inside the api, so the button does not read the
+   * download client — it asks the only component that owns the clock to take a sample this second.
+   * The sample then travels the normal path (command → `download.progress` → the api's SSE relay),
+   * which is why the screen updates without a second route. A hub that refuses or does not answer
+   * in time is a `502 hub_unavailable`: the button must say it failed instead of pretending the
+   * snapshot is fresh.
+   */
+  async refreshProgress(): Promise<{ requested: true }> {
+    const base = this.config.hubUrl.replace(/\/+$/, '');
+    const url = `${base}/activities/${PROGRESS_TICK_SLUG}/run`;
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        signal: AbortSignal.timeout(PROGRESS_TICK_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        this.logger.warn(`progress tick refused by the hub: HTTP ${response.status}`);
+        throw new BadGatewayException({ error: 'hub_unavailable' });
+      }
+    } catch (error) {
+      if (error instanceof BadGatewayException) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`progress tick refused by the hub: ${message}`);
+      throw new BadGatewayException({ error: 'hub_unavailable' });
+    }
+    return { requested: true };
+  }
+
+  /**
+   * `DELETE /api/v1/queue/:id/file` (T25.1): removes the torrent from the client **and its payload**
+   * from the download dir, then stamps `downloadRemovedAt`.
+   *
+   * Only a finished row is deletable: an active download has `POST /:id/cancel` for that, and a
+   * hardlinked import shares the inode with the library file, so deleting the payload there would
+   * delete the library copy too — those are refused with `hardlinked_import` instead of silently
+   * destroying the episode. The library file is never touched here: an imported row's copy stays.
+   */
+  async deleteDownloadFiles(id: string): Promise<void> {
+    const item = await this.findOrThrow(id);
+    // Only a finished row is deletable. `importing` is included on purpose: the importer may still
+    // be copying the payload, so deleting it there would race the copy.
+    if (!isTerminalQueueState(item.state)) throw new ConflictException({ error: 'not_terminal' });
+    if (this.config.importMode === 'hardlink') {
+      throw new ConflictException({ error: 'hardlinked_import' });
+    }
+    // Deleting twice is a no-op, not an error: the payload is already gone.
+    if (item.downloadRemovedAt !== null) return;
+
+    const infoHash = item.infoHash?.trim() ?? '';
+    if (infoHash === '') throw new ConflictException({ error: 'info_hash_missing' });
+
+    try {
+      await this.transmission.removeTorrent(infoHash, true);
+    } catch (error) {
+      if (error instanceof TransmissionUnavailableError) {
+        throw new BadGatewayException({ error: 'transmission_unavailable' });
+      }
+      throw error;
+    }
+
+    await this.queue.markDownloadRemoved(id, new Date().toISOString());
   }
 
   /**

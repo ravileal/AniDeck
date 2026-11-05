@@ -95,6 +95,23 @@ export class TransmissionClient implements TransmissionPort {
     });
   }
 
+  /**
+   * `torrent-remove` with `delete-local-data` (T25.1): the only way to make the download payload
+   * disappear without leaving the client pointing at files that no longer exist.
+   */
+  async removeTorrent(infoHash: string, deleteLocalData: boolean): Promise<void> {
+    const args = await this.rpc<{ torrents?: unknown[] }>('torrent-get', {
+      ids: [infoHash],
+      fields: ['id'],
+    });
+    if ((args.torrents?.length ?? 0) === 0) return;
+
+    await this.rpc('torrent-remove', {
+      ids: [infoHash],
+      'delete-local-data': deleteLocalData,
+    });
+  }
+
   private async rpc<T>(method: string, args: unknown): Promise<T> {
     const body = JSON.stringify({ method, arguments: args });
     let response = await this.post(body);

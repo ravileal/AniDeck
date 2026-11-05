@@ -49,6 +49,10 @@ export interface QueueItemDto {
   state: QueueState;
   attempts: number;
   lastError: string | null;
+  /** Episodes whose library file was deleted after this row imported them (T25.1). */
+  removedEpisodes: number[];
+  /** When the torrent payload under the download dir was deleted from the queue (T25.1). */
+  downloadRemovedAt: string | null;
   createdAt: string;
   updatedAt: string;
   series: QueueSeriesDto;
@@ -111,6 +115,8 @@ export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): Queu
   state: item.state,
   attempts: item.attempts,
   lastError: item.lastError,
+  removedEpisodes: [...(item.removedEpisodes ?? [])],
+  downloadRemovedAt: item.downloadRemovedAt ?? null,
   createdAt: item.createdAt,
   updatedAt: item.updatedAt,
   series: { id: item.seriesId, title: context.seriesTitle },

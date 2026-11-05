@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Inject, Param, Post, Query, Res } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { QueueService } from './queue.service.js';
@@ -40,5 +40,22 @@ export class QueueController {
   @HttpCode(202)
   cancel(@Param('id') id: string): Promise<QueueItemDto> {
     return this.service.cancel(id);
+  }
+
+  /**
+   * `POST /api/v1/queue/refresh` (T25.1): asks the hub to take a download-progress sample now.
+   * Declared **before** the `:id` routes so a literal path never reaches a param route.
+   */
+  @Post('refresh')
+  @HttpCode(202)
+  refresh(): Promise<{ requested: true }> {
+    return this.service.refreshProgress();
+  }
+
+  /** `DELETE /api/v1/queue/:id/file` (T25.1): removes the torrent and the payload it downloaded. */
+  @Delete(':id/file')
+  @HttpCode(204)
+  async removeFiles(@Param('id') id: string): Promise<void> {
+    await this.service.deleteDownloadFiles(id);
   }
 }

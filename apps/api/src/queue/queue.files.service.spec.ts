@@ -46,6 +46,10 @@ class FakeTransmission implements TransmissionPort {
     return this.answer;
   }
 
+  async removeTorrent(): Promise<void> {
+    // The files route never removes a torrent; the fake only satisfies the port (T25.1).
+  }
+
   async selectFiles(infoHash: string, wanted: readonly number[]): Promise<void> {
     this.selected.push({ infoHash, wanted });
   }

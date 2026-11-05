@@ -170,7 +170,9 @@ export const episodeStatus = (
 
 /** The row's covering download, exactly as the DTO spells it (T20.1). */
 const downloadOf = (match: EpisodeDownloadMatch | null): EpisodeDto['download'] =>
-  match === null ? null : { queueItemId: match.item.id, state: match.item.state };
+  match === null
+    ? null
+    : { queueItemId: match.item.id, state: match.item.state, infoHash: match.item.infoHash };
 
 /**
  * Episode numbers a release names, keeping only usable ones: `parsed` is opaque JSON, so a string,

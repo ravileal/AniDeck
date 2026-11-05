@@ -93,8 +93,12 @@ export interface EpisodeDto {
   file: EpisodeFileDto | null;
   /** Derived server-side, in the order the contract pins (T9.17, T20.1). */
   status: EpisodeStatus;
-  /** The queue row covering this episode (active, or the newest in any state); `null` when none. */
-  download: { queueItemId: string; state: QueueState } | null;
+  /**
+   * The queue row covering this episode (active, or the newest in any state); `null` when none.
+   * `infoHash` is the torrent actually added to the client — the key the series screen joins the
+   * live `download.progress` sample against (T25.1).
+   */
+  download: { queueItemId: string; state: QueueState; infoHash: string | null } | null;
   /** Non-null only when the covering download is a pack (more than one episode). */
   pack: EpisodePackDto | null;
   /** `true` when the row was derived from releases, `false` for a persisted episode row. */

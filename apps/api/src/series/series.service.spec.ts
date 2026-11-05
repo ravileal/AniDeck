@@ -13,7 +13,7 @@ import type {
   QueueRepository,
   SeriesRepository,
 } from '../db/ports.js';
-import type { Episode, NewSeries, Series, SeriesUpdate } from '../db/types.js';
+import type { Episode, NewSeries, QueueItem, Series, SeriesUpdate } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { AniListPort } from './series.providers.js';
@@ -432,13 +432,41 @@ class FakeEpisodeRepository {
 interface EpisodeHarness {
   service: SeriesService;
   episodes: FakeEpisodeRepository;
+  queue: FakeQueueRepository;
   published: { topic: string; payload: unknown; key: string }[];
+}
+
+/**
+ * The queue half of `deleteEpisodeFile` (T25.1): it must stamp the removed episode on every row that
+ * imported it and drop the series' `target_exists` refusals, so the screen neither lies about a
+ * complete import nor answers `409 release_blocked` on the re-grab.
+ */
+class FakeQueueRepository {
+  readonly removed: { id: string; episodeNumber: number }[] = [];
+  readonly unblocked: { seriesId: number; reason: string }[] = [];
+
+  constructor(private readonly items: QueueItem[] = []) {}
+
+  async listBySeriesWithContext(): Promise<QueueItem[]> {
+    return this.items;
+  }
+
+  async markEpisodeRemoved(id: string, episodeNumber: number): Promise<QueueItem | null> {
+    this.removed.push({ id, episodeNumber });
+    return null;
+  }
+
+  async unblockSeries(seriesId: number, reason: string): Promise<number> {
+    this.unblocked.push({ seriesId, reason });
+    return 1;
+  }
 }
 
 const buildEpisodeHarness = (
   row: Series,
   rows: Episode[],
   libraryPath = '/library',
+  queue = new FakeQueueRepository(),
 ): EpisodeHarness => {
   const episodes = new FakeEpisodeRepository(rows);
   const published: { topic: string; payload: unknown; key: string }[] = [];
@@ -449,7 +477,7 @@ const buildEpisodeHarness = (
     } as unknown as SeriesRepository,
     episodes as unknown as EpisodeRepository,
     { listBySeries: async () => [] } as unknown as ReleaseRepository,
-    { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
+    queue as unknown as QueueRepository,
     new FakeAniList(media({ episodesTotal: null })),
     {
       publish: async (topic: string, payload: unknown, options: { idempotencyKey: string }) => {
@@ -462,7 +490,7 @@ const buildEpisodeHarness = (
       run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
     } as unknown as DownloadAllService,
   );
-  return { service, episodes, published };
+  return { service, episodes, queue, published };
 };
 
 /** Nest's error body, whatever exception type carried it. */
@@ -550,6 +578,11 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
     await writeFile(path, 'video');
     try {
       const row = seriesRow({ id: 1 });
+      // Only the row that actually imported this episode is stamped; a row of another season is not.
+      const queue = new FakeQueueRepository([
+        { id: 'queue-imported', seriesId: 1, season: 1, episodes: [1], state: 'imported' },
+        { id: 'queue-other-season', seriesId: 1, season: 2, episodes: [1], state: 'imported' },
+      ] as QueueItem[]);
       const { service, episodes, published } = buildEpisodeHarness(
         row,
         [
@@ -567,6 +600,7 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
           }),
         ],
         directory,
+        queue,
       );
 
       await service.deleteEpisodeFile(1, 1, 1);
@@ -575,6 +609,9 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
       expect(episodes.deletedFiles).toEqual([11]);
       expect(episodes.hasFileWrites).toEqual([{ id: 11, hasFile: false }]);
       expect(episodes.rows[0]).toMatchObject({ hasFile: false, file: null });
+      // T25.1: the queue learns the removal and the series' target_exists refusal is dropped.
+      expect(queue.removed).toEqual([{ id: 'queue-imported', episodeNumber: 1 }]);
+      expect(queue.unblocked).toEqual([{ seriesId: 1, reason: 'target_exists' }]);
       expect(published).toEqual([
         {
           topic: 'file.removed',
