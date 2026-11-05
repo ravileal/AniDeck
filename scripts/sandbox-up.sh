@@ -106,9 +106,13 @@ for topic in (topology.get("topics") or {}).values():
 PY
 )
 if [ "${#COMMANDS[@]}" -gt 0 ]; then
-	mapfile -t BAKED < <(docker run --rm --entrypoint ls "$HUB_EXECUTOR_IMAGE" /scripts 2>/dev/null)
+	# Ask the image what it dispatches instead of guessing extensions here: the runner's own
+	# resolution is the source of truth, so a bash, python or node command all pass.
+	mapfile -t BAKED < <(docker run --rm --entrypoint python3 "$HUB_EXECUTOR_IMAGE" /runner.py --list 2>/dev/null)
+	[ "${#BAKED[@]}" -gt 0 ] ||
+		die "executor image $HUB_EXECUTOR_IMAGE listed no commands — is the image broken? ('bash scripts/sandbox-executor.sh ls')"
 	for command in "${COMMANDS[@]}"; do
-		printf '%s\n' "${BAKED[@]}" | grep -qxE "${command}\.(sh|py)" ||
+		printf '%s\n' "${BAKED[@]}" | grep -qxF "$command" ||
 			die "command '$command' is declared in events.json but not baked into $HUB_EXECUTOR_IMAGE — run 'bash scripts/sandbox-executor.sh build'"
 	done
 	log "executor image carries all ${#COMMANDS[@]} command(s) the topology declares"

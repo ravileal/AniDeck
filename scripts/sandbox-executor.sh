@@ -59,15 +59,12 @@ build)
 	;;
 ls)
 	require_image
-	# runner.py resolves the command name into /scripts and, on an unknown name,
-	# prints the allowlist. Passing a name that never exists is the supported way
-	# to ask the image what it can run — the same resolution path the hub uses.
+	# `--list` prints the names the runner dispatches (bash, python or node, decided by the
+	# file extension) — the same resolution path the hub uses, not a guess over the file names.
 	log "commands in $IMAGE (EVENT_HUB_SCRIPTS_DIR=/scripts):"
-	set +e
 	docker run --rm --entrypoint python3 \
 		-e EVENT_HUB_SCRIPTS_DIR=/scripts \
-		"$IMAGE" /runner.py __list__ 2>&1 | sed 's/^/  /'
-	set -e
+		"$IMAGE" /runner.py --list | sed 's/^/  /'
 	;;
 -h | --help | help)
 	usage
