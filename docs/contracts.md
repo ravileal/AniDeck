@@ -304,6 +304,28 @@ not a failure: it can never be retried and the release becomes grabbable again b
 is not an active state. `translation` stays `null` in v1 and until the `subtitle.status` wiring lands:
 nothing tracks whether a download was translated, so the UI says so once instead of implying it per row.
 
+### Queue progress stream
+
+```
+GET /api/v1/queue/stream   (text/event-stream, no replay of its own; same-origin, no auth)
+
+event: ready     data: {"subscription":["download.progress"],"hint":"…"}
+event: snapshot  data: {"topic":"download.progress","seq":41,"receivedAt":"…","payload":{…}}
+event: progress  data: {"topic":"download.progress","seq":42,"receivedAt":"…","payload":{…}}
+event: lag       data: {"skipped":3}
+event: hub       data: {"state":"reconnecting","attempts":2}
+: ping                                            (every 15 s)
+
+payload = {"source":"transmission","sampledAt":"…","count":1,"torrents":[
+  {"infoHash":"…","name":"…","percent":42.7,"rateDownload":1250000,"rateUpload":34000,
+   "etaSeconds":3600,"status":4,"leftBytes":…,"totalBytes":…,"downloadedBytes":…,
+   "downloadDir":"/downloads/anime","error":0,"errorString":""}]}
+```
+
+Join rule: `torrents[].infoHash` = `QueueItemDTO.source.infoHash`, both lowercase. A row without a
+match shows no bar. `snapshot` is the last sample the api saw, not a fresh one: `sampledAt` is the
+truth for freshness, and `hub` frames say whether the upstream is live.
+
 ## Scoring DTOs (T9.11, global profile in T11.2)
 
 ```ts
