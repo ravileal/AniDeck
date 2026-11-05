@@ -86,6 +86,34 @@ TOPICS=$(curl -fsS --max-time 5 "http://${HUB_BIND}:${HUB_PORT}/topics" | python
 
 log "hub healthy with ${TOPICS} topics"
 
+# --- every `command` the topology declares must exist in the executor image -----------
+# The allowlist of a `command` subscriber is the CONTENT of HUB_EXECUTOR_IMAGE, not the
+# checkout: a script that exists in the media-stack repo but not in the image fails every
+# delivery with exit 64 while the hub looks perfectly healthy. Fail here, before the E2E.
+log "checking the executor image against the topology"
+HUB_EXECUTOR_IMAGE=$(env_get HUB_EXECUTOR_IMAGE hub-executor:local)
+docker image inspect "$HUB_EXECUTOR_IMAGE" >/dev/null 2>&1 ||
+	die "executor image '$HUB_EXECUTOR_IMAGE' is missing — run 'bash scripts/sandbox-executor.sh build'"
+mapfile -t COMMANDS < <(python3 - "$SANDBOX_DIR/events.json" <<'PY'
+import json
+import sys
+
+topology = json.load(open(sys.argv[1], encoding="utf-8"))
+for topic in (topology.get("topics") or {}).values():
+    for subscriber in topic.get("subscribers") or []:
+        if subscriber.get("kind") == "command" and subscriber.get("command"):
+            print(subscriber["command"])
+PY
+)
+if [ "${#COMMANDS[@]}" -gt 0 ]; then
+	mapfile -t BAKED < <(docker run --rm --entrypoint ls "$HUB_EXECUTOR_IMAGE" /scripts 2>/dev/null)
+	for command in "${COMMANDS[@]}"; do
+		printf '%s\n' "${BAKED[@]}" | grep -qxE "${command}\.(sh|py)" ||
+			die "command '$command' is declared in events.json but not baked into $HUB_EXECUTOR_IMAGE — run 'bash scripts/sandbox-executor.sh build'"
+	done
+	log "executor image carries all ${#COMMANDS[@]} command(s) the topology declares"
+fi
+
 # --- Jellyfin: admin, library and API key (the `jellyfin-refresh` command needs the key) -----
 bash "$SCRIPT_DIR/sandbox-jellyfin.sh"
 
