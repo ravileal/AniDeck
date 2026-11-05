@@ -6,7 +6,14 @@
     },
     "file.removed": {
       "description": "Episode file removed (EpisodeFileDelete)",
-      "subscribers": []
+      "subscribers": [
+        {
+          "name": "transmission-remove",
+          "kind": "command",
+          "command": "transmission-remove",
+          "timeout_ms": 120000
+        }
+      ]
     },
     "file.renamed": {
       "description": "File renamed by Sonarr (Rename)",

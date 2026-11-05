@@ -162,7 +162,7 @@ topics: 14
   - download.files-selected: transmission-select-files (command)
   - download.queued: transmission-add (command)
   - episode.grabbed: -
-  - file.removed: -
+  - file.removed: transmission-remove (command)
   - file.renamed: -
   - media.added: -
   - media.imported: translator (webhook), jellyfin-refresh (command)

@@ -13,7 +13,14 @@ import type {
   QueueRepository,
   SeriesRepository,
 } from '../db/ports.js';
-import type { Episode, NewSeries, Series, SeriesUpdate } from '../db/types.js';
+import type {
+  Episode,
+  NewSeries,
+  QueueItemWithContext,
+  Release,
+  Series,
+  SeriesUpdate,
+} from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { AniListPort } from './series.providers.js';
@@ -390,6 +397,43 @@ const episode = (overrides: Partial<Episode> = {}): Episode => ({
   ...overrides,
 });
 
+/** One queue row joined with the release context `listBySeriesWithContext` returns. */
+const queueItem = (overrides: Partial<QueueItemWithContext> = {}): QueueItemWithContext => ({
+  id: 'queue-1',
+  seriesId: 1,
+  releaseId: 1,
+  season: 1,
+  episodes: [1],
+  magnet: null,
+  torrentUrl: null,
+  infoHash: null,
+  state: 'imported',
+  attempts: 0,
+  lastError: null,
+  createdAt: '2026-10-30T03:00:00.000Z',
+  updatedAt: '2026-10-30T03:10:00.000Z',
+  seriesTitle: 'Airing Now',
+  release: {
+    id: 1,
+    seriesId: 1,
+    indexer: 'nyaa',
+    title: 'release',
+    guid: 'guid:1',
+    infoHash: 'ABCDEF0123456789ABCDEF0123456789ABCDEF01',
+    size: 1_000_000_000,
+    seeders: 5,
+    category: null,
+    parsed: {} as Release['parsed'],
+    score: 50,
+    verdict: 'accepted',
+    rejectedReason: null,
+    reasons: [],
+    publishedAt: null,
+    fetchedAt: '2026-10-30T03:00:00.000Z',
+  },
+  ...overrides,
+});
+
 class FakeEpisodeRepository {
   readonly rows: Episode[];
   readonly monitoredWrites: { id: number; monitored: boolean }[] = [];
@@ -439,6 +483,8 @@ const buildEpisodeHarness = (
   row: Series,
   rows: Episode[],
   libraryPath = '/library',
+  downloads: QueueItemWithContext[] = [],
+  publisher?: EventPublisherPort,
 ): EpisodeHarness => {
   const episodes = new FakeEpisodeRepository(rows);
   const published: { topic: string; payload: unknown; key: string }[] = [];
@@ -446,17 +492,21 @@ const buildEpisodeHarness = (
     {
       findById: async (id: number) => (id === row.id ? row : null),
       list: async () => [row],
+      delete: async () => true,
     } as unknown as SeriesRepository,
     episodes as unknown as EpisodeRepository,
     { listBySeries: async () => [] } as unknown as ReleaseRepository,
-    { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
-    new FakeAniList(media({ episodesTotal: null })),
     {
-      publish: async (topic: string, payload: unknown, options: { idempotencyKey: string }) => {
-        published.push({ topic, payload, key: options.idempotencyKey });
-        return { eventId: published.length, status: 202 };
-      },
-    } as unknown as EventPublisherPort,
+      listBySeriesWithContext: async () => downloads,
+    } as unknown as QueueRepository,
+    new FakeAniList(media({ episodesTotal: null })),
+    publisher ??
+      ({
+        publish: async (topic: string, payload: unknown, options: { idempotencyKey: string }) => {
+          published.push({ topic, payload, key: options.idempotencyKey });
+          return { eventId: published.length, status: 202 };
+        },
+      } as unknown as EventPublisherPort),
     { libraryPath } as unknown as AppConfig,
     {
       run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
@@ -586,9 +636,89 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
             season: 1,
             episodes: [1],
             path,
+            info_hash: null,
+            download_id: null,
           },
         },
       ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('DELETE publishes the lower-case hash of the download that produced the file', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const download = queueItem({ state: 'imported' });
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({
+            hasFile: true,
+            file: {
+              id: 9,
+              episodeId: 11,
+              path,
+              size: 5,
+              quality: '1080p',
+              releaseGroup: 'SubsPlease',
+              importedAt: '2026-10-30T03:10:00.000Z',
+            },
+          }),
+        ],
+        directory,
+        [
+          {
+            ...download,
+            release: {
+              ...(download.release as Release),
+              infoHash: 'ABCDEF0123456789ABCDEF0123456789ABCDEF01',
+            },
+          },
+        ],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 1);
+
+      expect(published[0]?.payload).toMatchObject({
+        info_hash: 'abcdef0123456789abcdef0123456789abcdef01',
+        download_id: 'queue-1',
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('DELETE publishes info_hash null when no download covers the episode', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({
+            hasFile: true,
+            file: {
+              id: 9,
+              episodeId: 11,
+              path,
+              size: 5,
+              quality: null,
+              releaseGroup: null,
+              importedAt: '2026-10-30T03:10:00.000Z',
+            },
+          }),
+        ],
+        directory,
+        [queueItem({ episodes: [2] })],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 1);
+
+      expect(published[0]?.payload).toMatchObject({ info_hash: null });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -631,6 +761,133 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
       expect(await fileExists(path)).toBe(true);
       expect(episodes.deletedFiles).toHaveLength(0);
       expect(published).toHaveLength(0);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('SeriesService — deleting a series removes its torrents (T25.2)', () => {
+  const episodeFile = (id: number, episodeId: number, path: string) => ({
+    id,
+    episodeId,
+    path,
+    size: 5,
+    quality: '1080p',
+    releaseGroup: 'SubsPlease',
+    importedAt: '2026-10-30T03:10:00.000Z',
+  });
+
+  it('publishes one file.removed per file with its own torrent, then series.removed', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-series-'));
+    const first = join(directory, 'E01.mkv');
+    const second = join(directory, 'E02.mkv');
+    await writeFile(first, 'one');
+    await writeFile(second, 'two');
+    try {
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({ id: 11, number: 1, hasFile: true, file: episodeFile(9, 11, first) }),
+          episode({ id: 12, number: 2, hasFile: true, file: episodeFile(10, 12, second) }),
+        ],
+        directory,
+        [
+          // The release row keeps the upper-case hash the indexer sent; the event normalises it.
+          queueItem({
+            id: 'queue-1',
+            episodes: [1],
+            infoHash: null,
+            release: {
+              ...(queueItem().release as Release),
+              infoHash: 'ABCDEF0123456789ABCDEF0123456789ABCDEF01',
+            },
+          }),
+          // A queue row whose release FK was nulled still knows its own hash.
+          queueItem({
+            id: 'queue-2',
+            episodes: [2],
+            infoHash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+            release: null,
+          }),
+        ],
+      );
+
+      await service.remove(1, true);
+
+      expect(published.map((entry) => entry.topic)).toEqual([
+        'file.removed',
+        'file.removed',
+        'series.removed',
+      ]);
+      expect(published[0]).toEqual({
+        topic: 'file.removed',
+        payload: {
+          event: 'EpisodeFileDelete',
+          title: 'Airing Now',
+          series_id: 1,
+          season: 1,
+          episodes: [1],
+          path: first,
+          info_hash: 'abcdef0123456789abcdef0123456789abcdef01',
+          download_id: 'queue-1',
+        },
+        key: 'file:9:removed',
+      });
+      expect(published[1]?.payload).toMatchObject({
+        episodes: [2],
+        path: second,
+        info_hash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        download_id: 'queue-2',
+      });
+      expect(published[2]?.payload).toMatchObject({ event: 'SeriesDelete', deleted_files: true });
+      expect(await fileExists(first)).toBe(false);
+      expect(await fileExists(second)).toBe(false);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('publishes no file.removed without deleteFiles, and keeps every file', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-series-'));
+    const first = join(directory, 'E01.mkv');
+    await writeFile(first, 'one');
+    try {
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [episode({ id: 11, hasFile: true, file: episodeFile(9, 11, first) })],
+        directory,
+        [queueItem({ episodes: [1] })],
+      );
+
+      await service.remove(1, false);
+
+      expect(published.map((entry) => entry.topic)).toEqual(['series.removed']);
+      expect(await fileExists(first)).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the delete when the hub refuses every publish', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-series-'));
+    const first = join(directory, 'E01.mkv');
+    await writeFile(first, 'one');
+    try {
+      const { service } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [episode({ id: 11, hasFile: true, file: episodeFile(9, 11, first) })],
+        directory,
+        [queueItem({ episodes: [1] })],
+        {
+          publish: async () => {
+            throw new Error('hub is down');
+          },
+        } as unknown as EventPublisherPort,
+      );
+
+      await expect(service.remove(1, true)).resolves.toBeUndefined();
+      expect(await fileExists(first)).toBe(false);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

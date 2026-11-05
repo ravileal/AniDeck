@@ -15,7 +15,7 @@ are frozen in [`contracts.md`](contracts.md).
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
 | event-hub module | `packages/event-hub` | Nest module over `@ravileal/event-hub@1.4.0`: publisher, HMAC delivery verifier, subscriber base controller, no-op publisher. |
 | event hub | `ghcr.io/ravileal/event-hub:1.4.0` | Topic fan-out, producer routing (`/ingest?origem=`), deliveries, retries, disposable executor dispatch, scheduled activities. |
-| executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` is the only anime-tracker command. |
+| executor | `hub-executor:local` (media-stack) | Runs one `command` subscriber per delivery. `transmission-add` (`download.queued`) and `transmission-remove` (`file.removed`) are the anime-tracker commands. |
 | Transmission | `lscr.io/linuxserver/transmission` | Real BitTorrent client. `script-torrent-done` posts to the hub. |
 | SQLite | `infra/sandbox/data/api/anime-tracker.db` | Series, episodes, files, releases, queue rows, transition audit, blocklist. |
 | sandbox | `infra/sandbox` | Isolated compose project, 12-topic topology, host ports 8481/8491/8495. |
@@ -218,7 +218,7 @@ silently dropped.
 | `media.added` | `series:<id>:added` | api add series | Sonarr-shaped subscribers |
 | `media.imported` | `import:<download_id>` | importer | library refreshers |
 | `series.removed` | `series:<id>:removed` | api delete | Sonarr-shaped subscribers |
-| `file.removed` | `file:<fileId>:removed` | api delete with files | Sonarr-shaped subscribers |
+| `file.removed` | `file:<fileId>:removed` | api delete with files | Sonarr-shaped subscribers; `transmission-remove` drops the torrent by `info_hash` |
 | `download.completed` | producer-defined; not re-published by the app | transmission hook → hub | api webhook |
 
 Subscriber idempotency is separate from hub dedupe, because the hub retries a delivery whose

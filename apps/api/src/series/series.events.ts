@@ -22,6 +22,14 @@ export interface FileRemovedPayload {
   season: number;
   episodes: number[];
   path: string;
+  /**
+   * The torrent that produced the removed file, lower-case. Nullable because the Sonarr
+   * `EpisodeFileDelete` payload has no hash; the executor skips the torrent removal when it is
+   * absent instead of failing and making the hub retry forever.
+   */
+  info_hash: string | null;
+  /** Queue row of that torrent (its uuid), or null when no row covers the episode. */
+  download_id: string | null;
 }
 
 export interface SeriesRemovedPayload {

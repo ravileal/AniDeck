@@ -8,6 +8,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
 import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
 import type { AppTopic, EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
@@ -25,7 +26,7 @@ import type {
   ReleaseRepository,
   SeriesRepository,
 } from '../db/ports.js';
-import type { Series, SeriesUpdate } from '../db/types.js';
+import type { QueueItemWithContext, Series, SeriesUpdate } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type {
@@ -63,6 +64,34 @@ export const isInsideLibrary = (libraryRoot: string, target: string): boolean =>
   const absolute = resolve(target);
   const path = relative(root, absolute);
   return path !== '' && !path.startsWith('..') && !isAbsolute(path);
+};
+
+/** The torrent behind an episode's file; both fields are null when no queue row covers it. */
+interface EpisodeTorrent {
+  /** Lower-case, as the executor matches it against `torrent-get`. */
+  infoHash: string | null;
+  /** The queue row's uuid, the `download_id` of every hub event about that torrent. */
+  downloadId: string | null;
+}
+
+/**
+ * The torrent that produced an episode's file. Reads the already-loaded download list, so callers
+ * resolve every file from a single `listBySeriesWithContext`. The queue row's own hash wins over
+ * the release's (the release FK can be nulled), and the release is the fallback for rows imported
+ * before the hash was copied onto the queue item.
+ */
+const torrentForEpisode = (
+  downloads: readonly QueueItemWithContext[],
+  season: number,
+  number: number,
+): EpisodeTorrent => {
+  const item = findEpisodeDownload(downloads, season, number)?.item;
+  if (item === undefined) return { infoHash: null, downloadId: null };
+  const hash = item.infoHash ?? item.release?.infoHash ?? null;
+  return {
+    infoHash: hash === null ? null : normaliseInfoHash(hash),
+    downloadId: item.id,
+  };
 };
 
 /**
@@ -280,6 +309,11 @@ export class SeriesService {
       throw new ConflictException({ error: 'outside_library' });
     }
 
+    // Resolve the torrent before the row goes away: `file.removed` carries it so the executor can
+    // remove the torrent from the client and the next grab of the same release downloads again.
+    const downloads = await this.queueRepo.listBySeriesWithContext(series.id);
+    const torrent = torrentForEpisode(downloads, episode.season, episode.number);
+
     try {
       await unlink(file.path);
     } catch (error) {
@@ -298,6 +332,8 @@ export class SeriesService {
         season: episode.season,
         episodes: [episode.number],
         path: file.path,
+        info_hash: torrent.infoHash,
+        download_id: torrent.downloadId,
       },
       fileRemovedKey(file.id),
     );
@@ -305,7 +341,8 @@ export class SeriesService {
 
   /**
    * Persists the delete first (cascade removes episodes, files, releases and queue rows), then
-   * publishes one `file.removed` per unlinked file and `series.removed` last.
+   * publishes one `file.removed` per unlinked file — each carrying the torrent that produced it, so
+   * the executor can drop it — and `series.removed` last.
    */
   async remove(id: number, deleteFiles: boolean): Promise<void> {
     const series = await this.findSeriesOrThrow(id);
@@ -313,6 +350,10 @@ export class SeriesService {
     const files = episodes.flatMap((episode) =>
       episode.file === null ? [] : [{ episode, file: episode.file }],
     );
+
+    // The queue rows die with the series cascade below, so resolve each file's torrent now, from
+    // one read of the list, and let every `file.removed` carry the hash of the download behind it.
+    const downloads = await this.queueRepo.listBySeriesWithContext(series.id);
 
     const unlinked: { payload: FileRemovedPayload; fileId: number }[] = [];
     if (deleteFiles) {
@@ -332,6 +373,7 @@ export class SeriesService {
             continue;
           }
         }
+        const torrent = torrentForEpisode(downloads, episode.season, episode.number);
         unlinked.push({
           fileId: file.id,
           payload: {
@@ -341,6 +383,8 @@ export class SeriesService {
             season: episode.season,
             episodes: [episode.number],
             path: file.path,
+            info_hash: torrent.infoHash,
+            download_id: torrent.downloadId,
           },
         });
       }

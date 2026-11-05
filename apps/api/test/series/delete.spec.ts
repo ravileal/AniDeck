@@ -125,6 +125,8 @@ describe('DELETE /api/v1/series/:id', () => {
         season: 1,
         episodes: [1],
         path: insideOne,
+        info_hash: null,
+        download_id: null,
       },
       options: { idempotencyKey: `file:${fileOne.id}:removed` },
     });
