@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatBytes } from '../../api/releases';
-import type { QueueItemDTO } from '../../api/types';
+import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
 import { QueueRow } from './QueueRow';
 
 /**
@@ -181,5 +181,82 @@ describe('QueueRow pack files (T9.20)', () => {
     expect((screen.getByRole('button', { name: 'Arquivos' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+  });
+});
+
+describe('QueueRow live progress (T24.1)', () => {
+  const progress = (overrides: Partial<TorrentProgressDTO> = {}): TorrentProgressDTO => ({
+    infoHash: '0123456789abcdef0123456789abcdef01234567',
+    name: 'Yagate Kimi ni Naru - 01.mkv',
+    percent: 42.7,
+    rateDownload: 1_250_000,
+    rateUpload: 0,
+    etaSeconds: 300,
+    status: 4,
+    leftBytes: 1,
+    totalBytes: 2,
+    downloadedBytes: 1,
+    downloadDir: '/downloads/anime',
+    error: 0,
+    errorString: '',
+    ...overrides,
+  });
+
+  it('renders the bar and the pt-BR label for a downloading row with a sample', () => {
+    render(
+      <QueueRow
+        item={item({ state: 'downloading' })}
+        progress={progress()}
+        onRetry={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const bar = screen.getByRole('progressbar', { name: 'Progresso do download' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('42.7');
+    expect(bar.getAttribute('aria-valuemax')).toBe('100');
+    expect(bar.className).toContain('ui-progress--accent');
+    expect(screen.getByText('42,7% · 1,2 MB/s · faltam 5 min')).toBeTruthy();
+    expect(screen.queryByText('aguardando amostra')).toBeNull();
+  });
+
+  it('shows an indeterminate bar and aguardando amostra when the sample is missing', () => {
+    render(<QueueRow item={item({ state: 'downloading' })} onRetry={vi.fn()} onCancel={vi.fn()} />);
+
+    const bar = screen.getByRole('progressbar', { name: 'Progresso do download' });
+    expect(bar.getAttribute('aria-valuenow')).toBeNull();
+    expect(bar.className).toContain('is-indeterminate');
+    expect(bar.className).toContain('ui-progress--accent');
+    expect(screen.getByText('aguardando amostra')).toBeTruthy();
+  });
+
+  it('paints the bar warning when the page judged the sample stale', () => {
+    render(
+      <QueueRow
+        item={item({ state: 'downloading' })}
+        progress={progress()}
+        progressStale
+        onRetry={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const bar = screen.getByRole('progressbar', { name: 'Progresso do download' });
+    expect(bar.className).toContain('ui-progress--warning');
+    expect(screen.getByText('42,7% · 1,2 MB/s · faltam 5 min')).toBeTruthy();
+  });
+
+  it('renders no bar and no placeholder for a row that is not downloading', () => {
+    render(
+      <QueueRow
+        item={item({ state: 'importing' })}
+        progress={progress()}
+        onRetry={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByText('aguardando amostra')).toBeNull();
   });
 });

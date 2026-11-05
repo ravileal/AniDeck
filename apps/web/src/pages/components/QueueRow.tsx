@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactElement } from 'react';
-import { Badge, Button, Card } from '@ravileal/ui';
+import { Badge, Button, Card, ProgressBar } from '@ravileal/ui';
 import {
   canCancel,
   canRetry,
@@ -9,17 +9,23 @@ import {
   queueStateTone,
   queueTimelineTime,
 } from '../../api/queue';
+import { progressLabel } from '../../api/queueStream';
 import { formatBytes } from '../../api/releases';
-import type { QueueItemDTO } from '../../api/types';
+import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
 
 /**
- * One queue row (task T7.3, context added in T9.12).
+ * One queue row (task T7.3, context added in T9.12, live numbers in T24.1).
  *
  * Top line: state, the anime by name (linked to its series page), the episode label, the size,
  * attempts and the short id. Second line: the release provenance — indexer, verbatim release
  * title, the torrent page when the guid is an absolute URL, and the infohash. Third line: the
  * states the item actually walked, each with its local time; a state with no transition is absent
  * rather than printed with a placeholder. `lastError` closes the row as before.
+ *
+ * A `downloading` row carries the live sample of its torrent, joined by infohash: a bar plus one
+ * line of numbers, painted `warning` when the sample is old or the upstream is not live. With no
+ * sample yet it shows an indeterminate bar and `aguardando amostra`, so "no data" never looks
+ * like "0 %". Every other state renders exactly what it rendered before — no bar, no placeholder.
  *
  * Both actions are always rendered and disabled when the current state does not allow them, so the
  * user can see that the action exists and understand it is unavailable instead of guessing where
@@ -33,6 +39,10 @@ export interface QueueRowProps {
   onCancel: (item: QueueItemDTO) => void;
   /** Opens the pack-file modal; the button is absent when the page does not pass it (T9.20). */
   onFiles?: (item: QueueItemDTO) => void;
+  /** Live sample of this row's torrent, joined on `item.source.infoHash` (T24.1). */
+  progress?: TorrentProgressDTO;
+  /** Whether the page judged that sample stale or the upstream not live; paints the bar warning. */
+  progressStale?: boolean;
 }
 
 const metaStyle: CSSProperties = { color: 'var(--ui-text-3)', fontSize: 12 };
@@ -65,6 +75,8 @@ export function QueueRow({
   onRetry,
   onCancel,
   onFiles,
+  progress,
+  progressStale = false,
 }: QueueRowProps): ReactElement {
   const retryable = canRetry(item.state);
   const cancellable = canCancel(item.state);
@@ -93,6 +105,21 @@ export function QueueRow({
           <span style={metaStyle}>Tentativas: {item.attempts}</span>
           <span style={{ ...metaStyle, fontFamily: 'monospace' }}>{item.id.slice(0, 8)}</span>
         </div>
+
+        {item.state === 'downloading' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <ProgressBar
+              value={progress === undefined ? undefined : progress.percent}
+              max={100}
+              size="sm"
+              tone={progressStale ? 'warning' : 'accent'}
+              label="Progresso do download"
+            />
+            <span style={metaStyle}>
+              {progress === undefined ? 'aguardando amostra' : progressLabel(progress)}
+            </span>
+          </div>
+        ) : null}
 
         {item.source !== null ? (
           <div

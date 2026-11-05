@@ -161,7 +161,16 @@ HUB_DB="$SANDBOX_DIR/data/hub/event-hub.db"
 API_DB="$SANDBOX_DIR/data/api/anime-tracker.db"
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/anime-tracker-e2e.XXXXXX")
-cleanup_tmp() { rm -rf "$TMP_DIR"; }
+# The queue-stream step keeps one SSE client in the background; `fail` exits through this trap too,
+# so the client is killed and its files removed on every path, not only on success.
+STREAM_PID=
+cleanup_tmp() {
+	if [ -n "$STREAM_PID" ]; then
+		kill "$STREAM_PID" 2>/dev/null || true
+		STREAM_PID=
+	fi
+	rm -rf "$TMP_DIR"
+}
 trap cleanup_tmp EXIT
 # Log window for the translator: its container log survives across runs and the imported filename
 # is identical every time, so a line from a previous run must never be able to prove this one.
@@ -504,6 +513,93 @@ while ! docker exec "$TRANSMISSION_CONTAINER" transmission-remote 127.0.0.1:9091
 	sleep 1
 done
 ok "queue (202 queue item $QUEUE_ID, transmission-add delivered event $QUEUED_EVENT_ID, torrent $INFO_HASH present)"
+
+# --- 6b. queue stream (T24.1) -------------------------------------------------------
+# The browser-facing half of T24.1: the api relays the hub's live download.progress topic as SSE.
+# Proving the headers is not enough (a buffered proxy would still look like 200); this step waits
+# for the api to report the upstream live, publishes one synthetic sample through the hub's
+# producer route, sees it on the connected client, and then proves the api's own snapshot replay
+# for a client that connects afterwards — the hub keeps no replay at all.
+STREAM_HASH=$(printf 'e2e%037d' 1)
+STREAM_SAMPLED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+cat >"$TMP_DIR/queue-progress.json" <<JSON
+{"event":"download.progress","source":"transmission","sampled_at":"$STREAM_SAMPLED_AT","count":1,"torrents":[{"info_hash":"$STREAM_HASH","name":"e2e-progress","percent":42.7,"rate_download":1250000,"rate_upload":0,"eta_seconds":60,"status":4,"left_bytes":1,"total_bytes":1,"downloaded_bytes":1,"download_dir":"/downloads/anime","error":0,"error_string":""}]}
+JSON
+STREAM_FIRST="$TMP_DIR/queue-stream-first.txt"
+STREAM_HEADERS="$TMP_DIR/queue-stream-headers.txt"
+curl -sN -D "$STREAM_HEADERS" "$API_URL/api/v1/queue/stream" >"$STREAM_FIRST" 2>/dev/null &
+STREAM_PID=$!
+
+deadline=$((SECONDS + 10))
+while [ "$SECONDS" -lt "$deadline" ]; do
+	grep -q '^event: ready' "$STREAM_FIRST" 2>/dev/null && break
+	sleep 1
+done
+grep -q '^event: ready' "$STREAM_FIRST" 2>/dev/null ||
+	fail "queue stream" "no 'event: ready' on $API_URL/api/v1/queue/stream within 10s"
+grep -qi '^x-accel-buffering: *no' "$STREAM_HEADERS" ||
+	fail "queue stream" "the stream headers carry no 'x-accel-buffering: no'"
+grep -qi '^content-type: *text/event-stream' "$STREAM_HEADERS" ||
+	fail "queue stream" "the stream headers are not 'content-type: text/event-stream'"
+
+# `ready` is the api's own greeting; the upstream fetch is still asynchronous. Publishing before
+# the hub connection exists would be dropped by design (live only), so the `hub` frame is the
+# signal that a sample can arrive at all.
+deadline=$((SECONDS + 15))
+while [ "$SECONDS" -lt "$deadline" ]; do
+	grep -q '"state":"live"' "$STREAM_FIRST" 2>/dev/null && break
+	sleep 1
+done
+grep -q '"state":"live"' "$STREAM_FIRST" 2>/dev/null ||
+	fail "queue stream" "the api did not report the hub upstream live within 15s"
+
+publish_code=$(curl -sS -o "$TMP_DIR/queue-progress-publish.json" -w '%{http_code}' \
+	-X POST "$HUB_URL/stream/download.progress" -H 'content-type: application/json' \
+	-d @"$TMP_DIR/queue-progress.json")
+[ "$publish_code" = 202 ] ||
+	fail "queue stream" "POST $HUB_URL/stream/download.progress answered $publish_code (expected 202): $(head -c 200 "$TMP_DIR/queue-progress-publish.json")"
+
+deadline=$((SECONDS + 10))
+while [ "$SECONDS" -lt "$deadline" ]; do
+	grep -q '"percent":42.7' "$STREAM_FIRST" 2>/dev/null && break
+	sleep 1
+done
+grep -q '"percent":42.7' "$STREAM_FIRST" 2>/dev/null ||
+	fail "queue stream" "the connected client printed no 'event: progress' with percent 42.7 within 10s"
+
+# A late client must paint at once from the api's snapshot. The real 15 s sampler can overwrite
+# that snapshot between the publish and the connection, so a bounded retry republishes the same
+# sample instead of racing a tick.
+stream_second=
+for attempt in 1 2 3; do
+	if [ "$attempt" -gt 1 ]; then
+		publish_code=$(curl -sS -o "$TMP_DIR/queue-progress-publish.json" -w '%{http_code}' \
+			-X POST "$HUB_URL/stream/download.progress" -H 'content-type: application/json' \
+			-d @"$TMP_DIR/queue-progress.json")
+		[ "$publish_code" = 202 ] ||
+			fail "queue stream" "re-publish answered $publish_code (expected 202)"
+	fi
+	curl -sN --max-time 3 "$API_URL/api/v1/queue/stream" >"$TMP_DIR/queue-stream-second.txt" 2>/dev/null || true
+	python3 - "$TMP_DIR/queue-stream-second.txt" <<'PY' 2>/dev/null && stream_second=yes && break
+import sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+snapshot = text.find("event: snapshot")
+progress = text.find("event: progress")
+if snapshot < 0:
+    raise SystemExit(1)
+# The replay must come first: progress before it would mean the late client saw only live ticks.
+if 0 <= progress < snapshot:
+    raise SystemExit(1)
+if '"percent":42.7' not in text:
+    raise SystemExit(1)
+PY
+done
+[ -n "$stream_second" ] ||
+	fail "queue stream" "a second client did not print 'event: snapshot' (before any progress) carrying percent 42.7"
+
+kill "$STREAM_PID" 2>/dev/null || true
+STREAM_PID=
+ok "queue stream (200 text/event-stream + x-accel-buffering: no, ready, hub live, publish 202 -> connected client got progress 42.7, late client got snapshot 42.7 before any progress)"
 
 # --- 7. real completion (local data + verify, done hook fires) ----------------------
 # The hub added the magnet first (title == infohash, no metainfo). Re-adding the same

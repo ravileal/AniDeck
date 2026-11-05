@@ -16,12 +16,25 @@ import { QueueController } from './queue/queue.controller.js';
 import { QueueFilesController } from './queue/queue.files.controller.js';
 import { QueueFilesService } from './queue/queue.files.service.js';
 import { QueueService } from './queue/queue.service.js';
+import { QueueStreamController } from './queue/queue.stream.controller.js';
+import { QueueStreamService } from './queue/queue.stream.service.js';
 import { TRANSMISSION_PORT } from './queue/transmission.port.js';
 import { TransmissionClient } from './queue/transmission.client.js';
 import { ReleasesModule } from './releases/releases.module.js';
 import { ScoringModule } from './scoring/scoring.module.js';
 import { SeriesModule } from './series/series.module.js';
 import { StaticIngressMiddleware } from './static.js';
+
+/**
+ * Queue controllers in the order they must reach the Express router.
+ *
+ * Express matches routes in registration order, so the static `GET /api/v1/queue/stream` has to be
+ * declared BEFORE `QueueController`'s `GET /api/v1/queue/:id`. With the parameter route first,
+ * `:id` captures `stream`, `QueueService.detail` looks up an item named "stream" and the stream
+ * endpoint answers 404 — the route is still in the Nest log, it just never runs. Exported so the
+ * regression spec can boot both controllers in this exact order instead of duplicating the list.
+ */
+export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] as const;
 
 /**
  * Root module (task T1.3). It wires the three things every later feature module assumes exist:
@@ -50,7 +63,7 @@ import { StaticIngressMiddleware } from './static.js';
     HealthController,
     ConfigController,
     GrabController,
-    QueueController,
+    ...QUEUE_HTTP_CONTROLLERS,
     QueueFilesController,
     DownloadCompletedController,
   ],
@@ -58,6 +71,7 @@ import { StaticIngressMiddleware } from './static.js';
     GrabService,
     QueueService,
     QueueFilesService,
+    QueueStreamService,
     { provide: TRANSMISSION_PORT, useClass: TransmissionClient },
     // T6.2: the real importer (T4.3 shipped `StubImporter` behind the same port).
     { provide: IMPORT_PORT, useClass: ImporterService },

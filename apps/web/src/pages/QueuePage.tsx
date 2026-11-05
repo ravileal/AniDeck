@@ -22,12 +22,14 @@ import {
   selectQueueFiles,
   torrentFileName,
 } from '../api/queue';
+import { isStale } from '../api/queueStream';
 import { formatBytes } from '../api/releases';
 import type { QueueItemDTO, TorrentFileDTO } from '../api/types';
 import { QueueRow } from './components/QueueRow';
+import { useDownloadProgress } from './useDownloadProgress';
 
 /**
- * `/queue` — live download queue (task T7.3).
+ * `/queue` — live download queue (task T7.3, live numbers in T24.1).
  *
  * Polling contract:
  * - `GET /api/v1/queue` runs immediately on mount and then every 3 s while the tab is visible;
@@ -37,6 +39,11 @@ import { QueueRow } from './components/QueueRow';
  * - a background failure keeps the last list on screen (the user loses nothing); only the initial
  *   load surfaces an error with a Retry.
  *
+ * The SSE stream opened once by `useDownloadProgress` adds numbers only: state, actions and the
+ * timeline still come from the poll, so a missed frame can never freeze a row mid-state. Staleness
+ * is judged here once, against the sample's own timestamp and the upstream state, and passed to
+ * every row.
+ *
  * Actions are disabled for states the api would reject, and the returned row replaces the local
  * one instead of forcing a full reload — the api's answer is the authoritative state.
  */
@@ -45,6 +52,8 @@ type QueueAction = 'retry' | 'cancel';
 
 export function QueuePage(): ReactElement {
   const toast = useToast();
+  const progress = useDownloadProgress();
+  const progressStale = progress.state !== 'live' || isStale(progress.sampledAt);
   const [items, setItems] = useState<QueueItemDTO[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -287,6 +296,12 @@ export function QueuePage(): ReactElement {
                 onRetry={handleRetry}
                 onCancel={handleCancel}
                 onFiles={handleFiles}
+                progress={
+                  item.source?.infoHash
+                    ? progress.torrents.get(item.source.infoHash.toLowerCase())
+                    : undefined
+                }
+                progressStale={progressStale}
               />
             </li>
           ))}
