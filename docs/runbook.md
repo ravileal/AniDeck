@@ -514,7 +514,7 @@ docker run --rm -v "$PWD/infra/sandbox/data:/d" node:26-slim sh -c 'find /d -min
 wipe, boot) and then runs the E2E, ending in `E2E: PASS`; that is the simplest reproducible
 reset.
 
-After any reset, `/topics` must be 10 again. The hub provisions the topology from
+After any reset, `/topics` must list 14 again. The hub provisions the topology from
 `events.json` on boot, so an empty DB is not an empty hub.
 
 ## 9. Rebuild images
