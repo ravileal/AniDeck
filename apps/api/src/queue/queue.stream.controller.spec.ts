@@ -1,10 +1,13 @@
 import 'reflect-metadata';
 import type { AddressInfo } from 'node:net';
+import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterEach, describe, expect, it } from 'vitest';
+import { QUEUE_HTTP_CONTROLLERS } from '../app.module.js';
 import { createSseParser } from '../common/sse.js';
 import type { SseFrame } from '../common/sse.js';
+import { QueueService } from './queue.service.js';
 import { QUEUE_STREAM_HINT, QueueStreamController } from './queue.stream.controller.js';
 import { QueueStreamService } from './queue.stream.service.js';
 import type { ProgressEnvelopeDto, QueueStreamFrame } from './queue.stream.service.js';
@@ -146,6 +149,41 @@ const boot = async (snapshot: ProgressEnvelopeDto | null): Promise<Harness> => {
   return { fake, url: `http://127.0.0.1:${address.port}/api/v1/queue/stream` };
 };
 
+/**
+ * Boots the same controllers AppModule registers, in the same order (`QUEUE_HTTP_CONTROLLERS`).
+ * Stubbing `QueueService` makes every id unknown, so a request that reaches `:id` can only 404.
+ */
+const bootQueueRoutes = async (): Promise<{ fake: FakeQueueStream; origin: string }> => {
+  const fake = new FakeQueueStream(null);
+  const queueStub = {
+    list: async (): Promise<never[]> => [],
+    detail: async (): Promise<never> => {
+      throw new NotFoundException({ error: 'not_found' });
+    },
+    retry: async (): Promise<never> => {
+      throw new NotFoundException({ error: 'not_found' });
+    },
+    cancel: async (): Promise<never> => {
+      throw new NotFoundException({ error: 'not_found' });
+    },
+  };
+
+  const moduleRef = await Test.createTestingModule({
+    controllers: [...QUEUE_HTTP_CONTROLLERS],
+    providers: [
+      { provide: QueueStreamService, useValue: fake as unknown as QueueStreamService },
+      { provide: QueueService, useValue: queueStub as unknown as QueueService },
+    ],
+  }).compile();
+
+  const app = moduleRef.createNestApplication<NestExpressApplication>();
+  await app.listen(0, '127.0.0.1');
+  openApps.push(app);
+
+  const address = app.getHttpServer().address() as AddressInfo;
+  return { fake, origin: `http://127.0.0.1:${address.port}` };
+};
+
 describe('GET /api/v1/queue/stream', () => {
   it('answers text/event-stream and writes ready before the replayed snapshot', async () => {
     const snapshot = envelope(41);
@@ -226,5 +264,32 @@ describe('GET /api/v1/queue/stream', () => {
     client.abort();
     await client.done;
     await waitFor(() => fake.unsubscribeCalls === 1);
+  });
+});
+
+/**
+ * Regression for the live 404: with only `QueueStreamController` mounted the route always worked,
+ * so this spec boots BOTH controllers in AppModule's declared order. Registering `:id` first makes
+ * `GET /api/v1/queue/stream` answer 404 (the queue service sees id="stream"), which is exactly what
+ * the old controller array did.
+ */
+describe('queue route registration order', () => {
+  it('serves GET /api/v1/queue/stream as text/event-stream before :id can capture it', async () => {
+    const { origin } = await bootQueueRoutes();
+    const client = await openStream(`${origin}/api/v1/queue/stream`);
+
+    expect(client.response.status).toBe(200);
+    expect(client.response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+
+    client.abort();
+    await client.done;
+  });
+
+  it('still answers GET /api/v1/queue/:id with 404 for an unknown id', async () => {
+    const { origin } = await bootQueueRoutes();
+    const response = await fetch(`${origin}/api/v1/queue/not-a-uuid`);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'not_found' });
   });
 });
