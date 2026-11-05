@@ -677,6 +677,7 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
             // T25.2: the payload also names the queue row that produced the file.
             download_id: 'queue-imported',
             // T25.3: the row names no other episode, so nothing is left to keep alive.
+            torrent_path: null,
             torrent_action: 'remove',
           },
         },
@@ -761,6 +762,7 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
       expect(published[0]?.payload).toMatchObject({
         info_hash: null,
         // No covering row: there is no torrent to keep and no roster to count siblings from.
+        torrent_path: null,
         torrent_action: 'remove',
       });
     } finally {
@@ -876,6 +878,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
           info_hash: 'abcdef0123456789abcdef0123456789abcdef01',
           download_id: 'queue-1',
           // Sole file of its torrent: the client may drop it.
+          torrent_path: null,
           torrent_action: 'remove',
         },
         key: 'file:9:removed',
@@ -885,6 +888,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
         path: second,
         info_hash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
         download_id: 'queue-2',
+        torrent_path: null,
         torrent_action: 'remove',
       });
       expect(published[2]?.payload).toMatchObject({ event: 'SeriesDelete', deleted_files: true });
@@ -949,14 +953,58 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
  * episode with a file".
  */
 describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
-  const episodeFile = (id: number, episodeId: number, path: string) => ({
+  const episodeFile = (
+    id: number,
+    episodeId: number,
+    path: string,
+    sourcePath: string | null = null,
+  ) => ({
     id,
     episodeId,
     path,
+    sourcePath,
     size: 5,
     quality: '1080p',
     releaseGroup: 'SubsPlease',
     importedAt: '2026-10-30T03:10:00.000Z',
+  });
+
+  it('carries the torrent name of the file, which is the only key the executor can unselect', async () => {
+    // The importer renames the file into the library (`E02.mkv` here), so the basename the client
+    // knows is only available through the source path recorded on the file row (T25.3).
+    const directory = await mkdtemp(join(tmpdir(), 'anime-pack-'));
+    const second = join(directory, 'E02.mkv');
+    await writeFile(second, 'two');
+    try {
+      const { service, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({
+            id: 11,
+            number: 1,
+            hasFile: true,
+            file: episodeFile(9, 11, join(directory, 'E01.mkv')),
+          }),
+          episode({
+            id: 12,
+            number: 2,
+            hasFile: true,
+            file: episodeFile(10, 12, second, 'Pack/[Subs] Show - S01E02 (1080p).mkv'),
+          }),
+        ],
+        directory,
+        [queueItem({ episodes: [1, 2] })],
+      );
+
+      await service.deleteEpisodeFile(1, 1, 2);
+
+      expect(published[0]?.payload).toMatchObject({
+        torrent_path: 'Pack/[Subs] Show - S01E02 (1080p).mkv',
+        torrent_action: 'keep',
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('keeps the torrent when a sibling of the same pack still has a file', async () => {
@@ -1042,6 +1090,7 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
 
       expect(published[0]?.payload).toMatchObject({
         download_id: 'queue-pack',
+        torrent_path: null,
         torrent_action: 'remove',
       });
     } finally {

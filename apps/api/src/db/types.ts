@@ -147,6 +147,8 @@ export interface EpisodeFile {
   id: number;
   episodeId: number;
   path: string;
+  /** The torrent's own name for the file, when the row was imported by the api (T25.3). */
+  sourcePath?: string | null;
   size: number;
   quality: string | null;
   releaseGroup: string | null;
@@ -155,7 +157,10 @@ export interface EpisodeFile {
 
 export interface NewEpisodeFile {
   episodeId: number;
+  /** Where the importer put the file (the library path). */
   path: string;
+  /** The name the torrent carries for that same file, relative to its download dir (T25.3). */
+  sourcePath?: string | null;
   size: number;
   quality?: string | null;
   releaseGroup?: string | null;

@@ -64,6 +64,8 @@ export interface EpisodeFileRow {
   id: number;
   episode_id: number;
   path: string;
+  /** Null for rows imported before T25.3, and for files the api never saw as a torrent file. */
+  source_path: string | null;
   size: number;
   quality: string | null;
   release_group: string | null;
@@ -184,6 +186,7 @@ export const mapEpisodeFile = (row: EpisodeFileRow): EpisodeFile => ({
   id: row.id,
   episodeId: row.episode_id,
   path: row.path,
+  sourcePath: row.source_path ?? null,
   size: row.size,
   quality: row.quality,
   releaseGroup: row.release_group,

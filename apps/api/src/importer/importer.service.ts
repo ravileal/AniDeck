@@ -293,6 +293,9 @@ export class ImporterService implements ImporterPort {
       await this.episodes.saveFile({
         episodeId: episode.id,
         path: file.targetPath,
+        // The torrent's own name for this file: `file.removed` needs it to unselect exactly one file
+        // inside the pack, because the library path is a renamed copy (T25.3).
+        sourcePath: file.sourcePath,
         size: file.size,
         quality,
         releaseGroup,

@@ -77,8 +77,8 @@ describe('database lifecycle', () => {
   it('can roll back and re-apply from the open context', async () => {
     const temp = await createTempDatabase();
     try {
-      expect((await rollbackMigrations(temp.context.knex)).migrations).toHaveLength(15);
-      expect((await runMigrations(temp.context.knex)).migrations).toHaveLength(15);
+      expect((await rollbackMigrations(temp.context.knex)).migrations).toHaveLength(16);
+      expect((await runMigrations(temp.context.knex)).migrations).toHaveLength(16);
     } finally {
       await temp.cleanup();
     }

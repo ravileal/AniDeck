@@ -14,6 +14,7 @@ import * as descriptionFileSizes from './20261104000001_description_file_sizes.j
 import * as descriptionParserVersion from './20261104000002_description_parser_version.js';
 import * as seedersNullable from './20261104000003_seeders_nullable.js';
 import * as queueItemRemovals from './20261105000001_queue_item_removals.js';
+import * as episodeFileSourcePath from './20261105000002_episode_file_source_path.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -50,6 +51,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261104000002_description_parser_version', ...descriptionParserVersion },
   { name: '20261104000003_seeders_nullable', ...seedersNullable },
   { name: '20261105000001_queue_item_removals', ...queueItemRemovals },
+  { name: '20261105000002_episode_file_source_path', ...episodeFileSourcePath },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

@@ -32,6 +32,13 @@ export interface FileRemovedPayload {
   episodes: number[];
   path: string;
   /**
+   * The torrent's own name for that file, relative to the download dir (T25.3). The library path is
+   * a renamed copy, so `keep` cannot match the client's file list against `path`; this is the key it
+   * unselects. Null for rows imported before T25.3, or when the file did not come from a torrent we
+   * recorded — the executor then falls back to the basename of `path`.
+   */
+  torrent_path: string | null;
+  /**
    * The torrent that produced the removed file, lower-case. Nullable because the Sonarr
    * `EpisodeFileDelete` payload has no hash; the executor skips the torrent removal when it is
    * absent instead of failing and making the hub retry forever.
