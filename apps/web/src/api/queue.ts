@@ -84,7 +84,7 @@ export const queueStateLabel = (state: QueueState): string => {
     case 'queued':
       return 'Na fila';
     case 'published':
-      return 'Publicado';
+      return 'Baixando';
     case 'downloading':
       return 'Baixando';
     case 'importing':

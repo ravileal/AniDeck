@@ -84,7 +84,7 @@ describe('QueueRow context', () => {
 
     expect(entries).toHaveLength(3);
     expect(entries[0]).toMatch(/^Na fila \d{2}:\d{2}$/);
-    expect(entries[1]).toMatch(/^Publicado \d{2}:\d{2}$/);
+    expect(entries[1]).toMatch(/^Baixando \d{2}:\d{2}$/);
     expect(entries[2]).toMatch(/^Importando \d{2}:\d{2}$/);
     expect((timeline.children[0] as HTMLElement).title).toBe('2026-10-30T03:00:00.000Z');
     expect((timeline.children[1] as HTMLElement).title).toBe('2026-10-30T03:05:00.000Z');
@@ -244,6 +244,22 @@ describe('QueueRow live progress (T24.1)', () => {
     const bar = screen.getByRole('progressbar', { name: 'Progresso do download' });
     expect(bar.className).toContain('ui-progress--warning');
     expect(screen.getByText('42,7% · 1,2 MB/s · faltam 5 min')).toBeTruthy();
+  });
+
+  it('renders the bar for a published row, the state a real download actually holds', () => {
+    render(
+      <QueueRow
+        item={item({ state: 'published' })}
+        progress={progress()}
+        onRetry={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const bar = screen.getByRole('progressbar', { name: 'Progresso do download' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('42.7');
+    expect(screen.getByText('42,7% · 1,2 MB/s · faltam 5 min')).toBeTruthy();
+    expect(screen.getByText('Baixando')).toBeTruthy();
   });
 
   it('renders no bar and no placeholder for a row that is not downloading', () => {

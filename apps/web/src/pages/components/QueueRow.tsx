@@ -22,10 +22,11 @@ import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
  * states the item actually walked, each with its local time; a state with no transition is absent
  * rather than printed with a placeholder. `lastError` closes the row as before.
  *
- * A `downloading` row carries the live sample of its torrent, joined by infohash: a bar plus one
- * line of numbers, painted `warning` when the sample is old or the upstream is not live. With no
- * sample yet it shows an indeterminate bar and `aguardando amostra`, so "no data" never looks
- * like "0 %". Every other state renders exactly what it rendered before — no bar, no placeholder.
+ * A row whose torrent the client is carrying (`published`, or the legacy `downloading`) shows the
+ * live sample of its torrent, joined by infohash: a bar plus one line of numbers, painted `warning`
+ * when the sample is old or the upstream is not live. With no sample yet it shows an indeterminate
+ * bar and `aguardando amostra`, so "no data" never looks like "0 %". Every other state renders
+ * exactly what it rendered before — no bar, no placeholder.
  *
  * Both actions are always rendered and disabled when the current state does not allow them, so the
  * user can see that the action exists and understand it is unavailable instead of guessing where
@@ -69,6 +70,14 @@ const errorStyle: CSSProperties = {
   overflowWrap: 'anywhere',
 };
 
+/**
+ * Whether the row's torrent is in the download client right now. The api hands the item to the hub
+ * and marks it `published` — nothing in the queue ever writes the separate `downloading` state — so
+ * gating the bar on `downloading` alone leaves the screen mute for every real download.
+ */
+const isInFlight = (state: QueueItemDTO['state']): boolean =>
+  state === 'published' || state === 'downloading';
+
 export function QueueRow({
   item,
   busy = false,
@@ -106,7 +115,7 @@ export function QueueRow({
           <span style={{ ...metaStyle, fontFamily: 'monospace' }}>{item.id.slice(0, 8)}</span>
         </div>
 
-        {item.state === 'downloading' ? (
+        {isInFlight(item.state) ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <ProgressBar
               value={progress === undefined ? undefined : progress.percent}
