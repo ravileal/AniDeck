@@ -137,6 +137,8 @@ TRANSMISSION_RPC_PORT=$(env_get TRANSMISSION_RPC_PORT 8491)
 API_PORT=$(env_get API_PORT 8481)
 API_BIND=$(env_get API_BIND 127.0.0.1)
 EXECUTOR_IMAGE=$(env_get HUB_EXECUTOR_IMAGE hub-executor:local)
+# The image carries no command: what it can dispatch is the directory the hub mounts at /scripts.
+HUB_SCRIPTS_DIR=$(env_get HUB_EXECUTOR_SCRIPTS "$HOME/projects/media-stack/executor/scripts")
 SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd_storage/anime-tracker-sandbox/downloads)
 SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd_storage/anime-tracker-sandbox/animes)
 
@@ -279,13 +281,18 @@ if missing:
 PY
 ok "hub (/health 200, /topics has download.queued + download.completed)"
 
-# --- 3. executor image --------------------------------------------------------------
+# --- 3. executor image + commands directory -----------------------------------------
 docker image inspect "$EXECUTOR_IMAGE" >/dev/null 2>&1 ||
 	fail executor "image $EXECUTOR_IMAGE does not exist (media-stack T5.1 builds it)"
-commands=$(docker run --rm --entrypoint python3 "$EXECUTOR_IMAGE" /runner.py __e2e_list__ 2>&1 || true)
+[ -d "$HUB_SCRIPTS_DIR" ] ||
+	fail executor "commands dir $HUB_SCRIPTS_DIR does not exist (run scripts/sandbox-up.sh)"
+# An unknown command makes the runner print the names it resolves IN THE MOUNTED DIRECTORY — the
+# same bind mount the hub creates, so this exercises the real dispatch path.
+commands=$(docker run --rm --entrypoint python3 -v "$HUB_SCRIPTS_DIR:/scripts:ro" \
+	"$EXECUTOR_IMAGE" /runner.py __e2e_list__ 2>&1 || true)
 printf '%s\n' "$commands" | grep 'transmission-add' >/dev/null ||
-	fail executor "$EXECUTOR_IMAGE does not list transmission-add"
-ok "executor ($EXECUTOR_IMAGE lists transmission-add)"
+	fail executor "$HUB_SCRIPTS_DIR ($EXECUTOR_IMAGE) does not list transmission-add"
+ok "executor ($EXECUTOR_IMAGE + $HUB_SCRIPTS_DIR list transmission-add)"
 
 # --- 4. local fixture (a real, tiny MKV) --------------------------------------------
 # Two seconds of testsrc, one silent audio track and one embedded English subtitle track. The

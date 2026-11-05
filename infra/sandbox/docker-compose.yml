@@ -49,6 +49,11 @@ services:
       # path would filter nothing — the commands run on the stack network.
       ANIME_DOWNLOAD_DIR: ${ANIME_DOWNLOAD_DIR:-/downloads/anime}
       ANIME_DOWNLOAD_LABEL: ${ANIME_DOWNLOAD_LABEL:-anime-tracker}
+      # the executor image carries no command: the hub mounts this HOST directory read-only at
+      # /scripts in each disposable container, so a new script is a new file — no image rebuild.
+      # It travels as an env var (not a CLI flag) so an older hub image, which does not know the
+      # flag, still boots and simply ignores it.
+      HUB_EXECUTOR_SCRIPTS: ${HUB_EXECUTOR_SCRIPTS:-}
     command:
       - --port
       - '8095'

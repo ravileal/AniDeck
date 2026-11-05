@@ -36,6 +36,22 @@ env_get() {
 
 HUB_PORT=$(env_get HUB_PORT 8495)
 HUB_BIND=$(env_get HUB_BIND 127.0.0.1)
+# --- commands directory of the executor --------------------------------------------
+# The executor image carries no script: the hub mounts this HOST directory read-only at
+# /scripts, so plugging a new command is writing a file. Order: shell env > .env > the
+# media-stack checkout (where the commands live in git).
+MEDIA_STACK_DIR="${MEDIA_STACK_DIR:-$HOME/projects/media-stack}"
+HUB_SCRIPTS_DIR="${HUB_SCRIPTS_DIR:-$(env_get HUB_SCRIPTS_DIR "$MEDIA_STACK_DIR/executor/scripts")}"
+export HUB_SCRIPTS_DIR HUB_EXECUTOR_SCRIPTS="$HUB_SCRIPTS_DIR"
+[ -d "$HUB_SCRIPTS_DIR" ] ||
+	die "executor commands dir '$HUB_SCRIPTS_DIR' does not exist (set MEDIA_STACK_DIR or HUB_SCRIPTS_DIR)"
+# recorded in .env so a bare `docker compose up` in this directory mounts the same directory
+if grep -q '^HUB_EXECUTOR_SCRIPTS=' "$ENV_FILE"; then
+	sed -i "s|^HUB_EXECUTOR_SCRIPTS=.*|HUB_EXECUTOR_SCRIPTS=$HUB_SCRIPTS_DIR|" "$ENV_FILE"
+else
+	printf '\n# host directory with the executor commands (mounted read-only at /scripts)\nHUB_EXECUTOR_SCRIPTS=%s\n' \
+		"$HUB_SCRIPTS_DIR" >>"$ENV_FILE"
+fi
 TRANSMISSION_BIND=$(env_get TRANSMISSION_BIND 127.0.0.1)
 TRANSMISSION_RPC_PORT=$(env_get TRANSMISSION_RPC_PORT 8491)
 API_PORT=$(env_get API_PORT 8481)
@@ -86,11 +102,11 @@ TOPICS=$(curl -fsS --max-time 5 "http://${HUB_BIND}:${HUB_PORT}/topics" | python
 
 log "hub healthy with ${TOPICS} topics"
 
-# --- every `command` the topology declares must exist in the executor image -----------
-# The allowlist of a `command` subscriber is the CONTENT of HUB_EXECUTOR_IMAGE, not the
-# checkout: a script that exists in the media-stack repo but not in the image fails every
-# delivery with exit 64 while the hub looks perfectly healthy. Fail here, before the E2E.
-log "checking the executor image against the topology"
+# --- every `command` the topology declares must exist in the commands directory ------
+# The allowlist of a `command` subscriber is the DIRECTORY the hub mounts at /scripts, not the
+# image: a command declared in events.json with no file in that directory fails every delivery
+# with exit 64 while the hub looks perfectly healthy. Fail here, before the E2E.
+log "checking the executor commands directory against the topology"
 HUB_EXECUTOR_IMAGE=$(env_get HUB_EXECUTOR_IMAGE hub-executor:local)
 docker image inspect "$HUB_EXECUTOR_IMAGE" >/dev/null 2>&1 ||
 	die "executor image '$HUB_EXECUTOR_IMAGE' is missing — run 'bash scripts/sandbox-executor.sh build'"
@@ -106,16 +122,18 @@ for topic in (topology.get("topics") or {}).values():
 PY
 )
 if [ "${#COMMANDS[@]}" -gt 0 ]; then
-	# Ask the image what it dispatches instead of guessing extensions here: the runner's own
-	# resolution is the source of truth, so a bash, python or node command all pass.
-	mapfile -t BAKED < <(docker run --rm --entrypoint python3 "$HUB_EXECUTOR_IMAGE" /runner.py --list 2>/dev/null)
-	[ "${#BAKED[@]}" -gt 0 ] ||
-		die "executor image $HUB_EXECUTOR_IMAGE listed no commands — is the image broken? ('bash scripts/sandbox-executor.sh ls')"
+	# Ask the runner what it dispatches in THAT directory instead of guessing extensions here:
+	# the runner's own resolution is the source of truth, so a bash, python or node command all
+	# pass — and it proves the same bind mount the hub will use.
+	mapfile -t AVAILABLE < <(docker run --rm --entrypoint python3 -v "$HUB_SCRIPTS_DIR:/scripts:ro" \
+		"$HUB_EXECUTOR_IMAGE" /runner.py --list 2>/dev/null)
+	[ "${#AVAILABLE[@]}" -gt 0 ] ||
+		die "no command found in '$HUB_SCRIPTS_DIR' — the hub would dispatch nothing ('bash scripts/sandbox-executor.sh ls')"
 	for command in "${COMMANDS[@]}"; do
-		printf '%s\n' "${BAKED[@]}" | grep -qxF "$command" ||
-			die "command '$command' is declared in events.json but not baked into $HUB_EXECUTOR_IMAGE — run 'bash scripts/sandbox-executor.sh build'"
+		printf '%s\n' "${AVAILABLE[@]}" | grep -qxF "$command" ||
+			die "command '$command' is declared in events.json but there is no file for it in $HUB_SCRIPTS_DIR"
 	done
-	log "executor image carries all ${#COMMANDS[@]} command(s) the topology declares"
+	log "commands dir carries all ${#COMMANDS[@]} command(s) the topology declares"
 fi
 
 # --- Jellyfin: admin, library and API key (the `jellyfin-refresh` command needs the key) -----

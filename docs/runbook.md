@@ -526,8 +526,10 @@ bash scripts/sandbox-executor.sh build
 bash scripts/sandbox-executor.sh ls
 ```
 
-`ls` prints the commands baked into `hub-executor:local`; `transmission-add` must be in the
-list. The hub picks up a rebuilt image on the next delivery; no restart is needed.
+`ls` prints the commands the runner dispatches from the mounted directory
+(`HUB_SCRIPTS_DIR`, default the media-stack `executor/scripts`); `transmission-add` must be in
+the list. The image itself carries **no** command — a new script needs no rebuild at all, and the
+hub picks up a rebuilt image on the next delivery without a restart.
 
 Api + web bundle (single ingress, built together):
 
