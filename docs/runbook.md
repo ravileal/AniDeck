@@ -15,7 +15,7 @@ built web bundle itself.
 - Prod is never touched: 32560/32561 (nginx), 32400 (Plex), 8989 (Sonarr), 9091 (prod
   Transmission), 8095 (prod hub), `/opt/stacks/plex`.
 - State lives in `infra/sandbox/data` (hub DB, transmission config, api DB) and
-  `/mnt/hdd_storage/anime-tracker-sandbox` (downloads, library).
+  `/mnt/hdd/anime-tracker-sandbox` (downloads, library).
 - Every script is idempotent. `sandbox-up.sh` keeps an existing `.env` and live settings.
 
 ## 1. Port map and paths
@@ -36,8 +36,8 @@ built web bundle itself.
 | api SQLite | `infra/sandbox/data/api/anime-tracker.db` |
 | transmission config/resume | `infra/sandbox/data/transmission/` |
 | jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
-| downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` → `/downloads` |
-| library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` → `/animes` |
+| downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` → `/downloads` |
+| library | `/mnt/hdd/anime-tracker-sandbox/animes` → `/animes` |
 | topology | `infra/sandbox/events.json` (14 topics, 2 producers, 7 subscribers, 2 activities) |
 | done hook | `infra/sandbox/transmission/on-torrent-done.sh` → `/config/on-torrent-done.sh` (ro) |
 
@@ -82,8 +82,8 @@ Expected tail of the first run:
   jellyfin      http://127.0.0.1:8496          (library "Animes" -> /animes; admin from .env)
   translator    -                                (container anime-sandbox-translator: en->pt-BR on media.imported)
   web           -                                (single ingress: served by the api; WEB_PORT 8480 is reserved for the Vite dev server)
-  downloads     /mnt/hdd_storage/anime-tracker-sandbox/downloads
-  library       /mnt/hdd_storage/anime-tracker-sandbox/animes
+  downloads     /mnt/hdd/anime-tracker-sandbox/downloads
+  library       /mnt/hdd/anime-tracker-sandbox/animes
   hub db        /…/infra/sandbox/data/hub/event-hub.db
 ```
 
@@ -434,7 +434,7 @@ ok: fixture (64 KiB torrent 433f420bb21601ae357c3add65d937f8fbdfcac1, tracker ht
 ok: seed (series 1 "Yagate Kimi ni Naru", release 1 guid e2e:t8.1:fixture)
 ok: queue (202 queue item 466bcc62-b8ee-43c7-b8b7-5255ea306e23, transmission-add delivered event 6, torrent 433f420bb21601ae357c3add65d937f8fbdfcac1 present)
 ok: completion (torrent 100%, done hook stored download.completed event 8)
-ok: import (queue 466bcc62-b8ee-43c7-b8b7-5255ea306e23 imported, /mnt/hdd_storage/anime-tracker-sandbox/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv sha256 de2f256064a0…, media.imported event 9 accepted)
+ok: import (queue 466bcc62-b8ee-43c7-b8b7-5255ea306e23 imported, /mnt/hdd/anime-tracker-sandbox/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv sha256 de2f256064a0…, media.imported event 9 accepted)
 ok: web (GET / 200 with the app shell, /library 200, library payload contains "Yagate Kimi ni Naru")
 [e2e] cleaned the fixture torrent and its download file (library kept)
 E2E: PASS
@@ -498,7 +498,7 @@ Full reset — hub/transmission/api state plus both storage trees:
 
 ```bash
 rm -rf infra/sandbox/data   # see the root-owned caveat below if this fails
-rm -rf /mnt/hdd_storage/anime-tracker-sandbox/downloads /mnt/hdd_storage/anime-tracker-sandbox/animes
+rm -rf /mnt/hdd/anime-tracker-sandbox/downloads /mnt/hdd/anime-tracker-sandbox/animes
 bash scripts/sandbox-up.sh
 ```
 
@@ -557,7 +557,7 @@ agree. Frontend-only iteration uses the Vite dev server instead:
 | Torrent stuck at 0% with no peers | trackerless local fixture | use §5 (data already on disk → verify to 100%) or add a real tracker |
 | `on-torrent-done: … http=404` | hub has no `download.completed` topic | `curl -s http://127.0.0.1:8495/topics`, fix `events.json`, restart |
 | `on-torrent-done: … http=curl-error` | hub unreachable from the transmission container | `docker exec anime-sandbox-transmission curl -sS http://hub:8095/health`; check both are on `anime-sandbox-net` |
-| Downloads fail with `Permission denied` | `/mnt/hdd_storage` is NTFS `uid=1000,gid=1000` | keep `PUID=1000`/`PGID=1000` in `.env` |
+| Downloads fail with `Permission denied` | the downloads tree on `/mnt/hdd` is owned by the host user | keep `PUID=1000`/`PGID=1000` in `.env` |
 | `E2E: FAIL ports` / `FAIL hub` | stack not up or a sandbox port moved | `bash scripts/sandbox-up.sh`, then `ss` / `curl /topics` |
 | `E2E: FAIL executor` | `hub-executor:local` missing or has no `transmission-add` | `bash scripts/sandbox-executor.sh build`, then `ls` |
 | `E2E: FAIL queue` | hub did not deliver `download.queued` with exit 0 | `curl -s 'http://127.0.0.1:8495/deliveries?limite=5'` and `docker logs anime-sandbox-hub` — a failed attempt carries the command output |
@@ -585,7 +585,8 @@ env), and `ANIME=0` must render a byte-identical compose to the pre-anime state.
    nginx (32560/32561) proxy if the UI must be reachable. Do not expose the Transmission RPC
    without credentials.
 4. **Paths:** point `LIBRARY_PATH` at the prod anime root
-   (`/mnt/hdd_storage/Video/Plex/Anime`) and `DOWNLOADS_PATH` at the prod download root. Do
+   (`/mnt/hdd/animes`, the tree Plex mounts as `/animes`) and `DOWNLOADS_PATH` at the prod
+   download root. Do
    not point them at the sandbox trees; the importer trusts those roots and will copy across
    whatever it finds there.
 5. **Executor:** build `hub-executor:local` from media-stack and confirm `transmission-add` is
@@ -609,7 +610,7 @@ env), and `ANIME=0` must render a byte-identical compose to the pre-anime state.
 | executor image | `hub-executor:local` (`scripts/sandbox-executor.sh build`) |
 | hub DB | `infra/sandbox/data/hub/event-hub.db` |
 | api DB | `infra/sandbox/data/api/anime-tracker.db` |
-| downloads / library | `/mnt/hdd_storage/anime-tracker-sandbox/{downloads,animes}` |
+| downloads / library | `/mnt/hdd/anime-tracker-sandbox/{downloads,animes}` |
 | E2E gate | `scripts/e2e-sandbox.sh` — `E2E: PASS` / `E2E: FAIL <step>` |
 | gate | `node scripts/gate.sh` — `GATE: PASS` / `GATE: FAIL <step>` |
 | web dev port | 8480 (Vite only; no web service in the stack) |

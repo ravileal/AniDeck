@@ -139,8 +139,8 @@ API_BIND=$(env_get API_BIND 127.0.0.1)
 EXECUTOR_IMAGE=$(env_get HUB_EXECUTOR_IMAGE hub-executor:local)
 # The image carries no command: what it can dispatch is the directory the hub mounts at /scripts.
 HUB_SCRIPTS_DIR=$(env_get HUB_EXECUTOR_SCRIPTS "$HOME/projects/media-stack/executor/scripts")
-SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd_storage/anime-tracker-sandbox/downloads)
-SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd_storage/anime-tracker-sandbox/animes)
+SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd/anime-tracker-sandbox/downloads)
+SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd/anime-tracker-sandbox/animes)
 
 HUB_URL="http://$(url_host "$HUB_BIND"):$HUB_PORT"
 API_URL="http://$(url_host "$API_BIND"):$API_PORT"

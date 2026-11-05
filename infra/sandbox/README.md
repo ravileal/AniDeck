@@ -32,8 +32,8 @@ Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex)
 | hub DB + backups | `infra/sandbox/data/hub/` (git-ignored) |
 | transmission config | `infra/sandbox/data/transmission/` (git-ignored) |
 | jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
-| downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` → `/downloads` in the container, `download-dir = /downloads/anime` |
-| library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` → `/animes` |
+| downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` → `/downloads` in the container, `download-dir = /downloads/anime` |
+| library | `/mnt/hdd/anime-tracker-sandbox/animes` → `/animes` |
 
 `rm -rf infra/sandbox/data` returns the stack to a virgin state (the mounted
 download/library trees are removed separately — see the runbook).
@@ -110,8 +110,9 @@ api publishes download.queued ──▶ hub ──▶ transmission-add (executor
   (the documented contract, visible in `docker inspect`) *and* passes the same values as
   `--config` / `--db` / `--executor-image`. Both sides interpolate the same compose
   variables, so they cannot drift.
-- Transmission runs as `PUID/PGID=1000` because `/mnt/hdd_storage` is NTFS mounted with
-  `uid=1000,gid=1000`; any other uid cannot write the downloads tree.
+- Transmission runs as `PUID/PGID=1000` to match the host user that owns the downloads tree
+  on `/mnt/hdd` (ext4); any other uid cannot write it, and downloads + library on the same
+  filesystem also allow a `hardlink` import.
 - `settings.template.json` is seeded to `data/transmission/settings.json` by
   `scripts/sandbox-up.sh` on the first boot only (the linuxserver image copies its own
   defaults when the file is absent). Ratio/idle-seeding limits are intentionally left at

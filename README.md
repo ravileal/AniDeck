@@ -42,7 +42,7 @@ A pnpm + Nx monorepo with one HTTP process and one worker path:
    media-stack.
 3. **Everything runs through compose and `setup.sh`-style scripts.** No host daemon, no
    package install, no sudo, no prod port. State lives under `infra/sandbox/data` and
-   `/mnt/hdd_storage/anime-tracker-sandbox`.
+   `/mnt/hdd/anime-tracker-sandbox`.
 
 ## Architecture
 

@@ -47,7 +47,7 @@ docker exec anime-sandbox-transmission transmission-remote 127.0.0.1:9091 -l
 
 # --- reset / rebuild -----------------------------------------------------------------
 docker run --rm -v "$PWD/infra/sandbox/data:/d" node:26-slim sh -c 'find /d -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
-rm -rf /mnt/hdd_storage/anime-tracker-sandbox/downloads /mnt/hdd_storage/anime-tracker-sandbox/animes
+rm -rf /mnt/hdd/anime-tracker-sandbox/downloads /mnt/hdd/anime-tracker-sandbox/animes
 docker compose -f infra/sandbox/docker-compose.yml build api
 docker compose -f infra/sandbox/docker-compose.yml up -d api
 ```

@@ -202,8 +202,8 @@ Sandbox host paths (all outside the repo except the two `data` roots):
 | hub DB + backups | `infra/sandbox/data/hub/` (root-owned, git-ignored) | `/data` |
 | api SQLite | `infra/sandbox/data/api/anime-tracker.db` | `/data/anime-tracker.db` |
 | Transmission config/resume | `infra/sandbox/data/transmission/` | `/config` |
-| downloads | `/mnt/hdd_storage/anime-tracker-sandbox/downloads` | `/downloads` |
-| library | `/mnt/hdd_storage/anime-tracker-sandbox/animes` | `/animes` |
+| downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` | `/downloads` |
+| library | `/mnt/hdd/anime-tracker-sandbox/animes` | `/animes` |
 | topology + hook | `infra/sandbox/{events.json,transmission/on-torrent-done.sh}` | `/data/events.json`, `/config/on-torrent-done.sh` (ro) |
 
 The dev compose at the repository root is a separate project (`anime-tracker-dev`): one api

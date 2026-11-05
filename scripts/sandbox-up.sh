@@ -58,8 +58,8 @@ API_PORT=$(env_get API_PORT 8481)
 JELLYFIN_BIND=$(env_get JELLYFIN_BIND 127.0.0.1)
 JELLYFIN_PORT=$(env_get JELLYFIN_PORT 8496)
 WEB_PORT=$(env_get WEB_PORT 8480)
-SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd_storage/anime-tracker-sandbox/downloads)
-SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd_storage/anime-tracker-sandbox/animes)
+SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd/anime-tracker-sandbox/downloads)
+SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd/anime-tracker-sandbox/animes)
 
 # --- host directories (created once, outside the repo) ------------------------------
 for dir in "$SANDBOX_DOWNLOADS/anime" "$SANDBOX_DOWNLOADS/complete" "$SANDBOX_DOWNLOADS/incomplete" "$SANDBOX_LIBRARY"; do

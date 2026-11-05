@@ -3,7 +3,7 @@
 # Everything runs inside compose: no host daemons, no host networking, no sudo.
 # Host ports are chosen to collide with nothing on this box and *never* with prod
 # (32560/32561 nginx, 32400 plex, 8989 sonarr, 9091 transmission, 8095 hub).
-# All state lives under /mnt/hdd_storage/anime-tracker-sandbox (BIG disk) except
+# All state lives under /mnt/hdd/anime-tracker-sandbox (BIG disk) except
 # the hub/transmission config, which lives in ./data inside this directory so a
 # `rm -rf infra/sandbox/data` is a complete reset (see docs/runbook.md).
 #
@@ -136,8 +136,8 @@ services:
       - ./data/transmission:/config
       # downloads and library are the same layout the real app will use; both are bind
       # mounts on the big disk, nothing is stored in the repo.
-      - ${SANDBOX_DOWNLOADS:-/mnt/hdd_storage/anime-tracker-sandbox/downloads}:/downloads
-      - ${SANDBOX_LIBRARY:-/mnt/hdd_storage/anime-tracker-sandbox/animes}:/animes
+      - ${SANDBOX_DOWNLOADS:-/mnt/hdd/anime-tracker-sandbox/downloads}:/downloads
+      - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
       # the done hook is versioned here and mounted read-only into /config
       - ./transmission/on-torrent-done.sh:/config/on-torrent-done.sh:ro
     networks:
@@ -171,7 +171,7 @@ services:
       - '${JELLYFIN_BIND:-127.0.0.1}:${JELLYFIN_PORT:-8496}:8096'
     volumes:
       - ./data/jellyfin:/config
-      - ${SANDBOX_LIBRARY:-/mnt/hdd_storage/anime-tracker-sandbox/animes}:/animes
+      - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
     networks:
       - anime_sandbox
     healthcheck:
@@ -203,7 +203,7 @@ services:
       HUB_URL: http://hub:8095
     volumes:
       # the same library mount the api imports into: the translator rewrites the file in place
-      - ${SANDBOX_LIBRARY:-/mnt/hdd_storage/anime-tracker-sandbox/animes}:/animes
+      - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
     networks:
       - anime_sandbox
     healthcheck:
@@ -260,8 +260,8 @@ services:
       - '${API_BIND:-127.0.0.1}:${API_PORT:-8481}:8481'
     volumes:
       - ./data/api:/data
-      - ${SANDBOX_DOWNLOADS:-/mnt/hdd_storage/anime-tracker-sandbox/downloads}:/downloads
-      - ${SANDBOX_LIBRARY:-/mnt/hdd_storage/anime-tracker-sandbox/animes}:/animes
+      - ${SANDBOX_DOWNLOADS:-/mnt/hdd/anime-tracker-sandbox/downloads}:/downloads
+      - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
     networks:
       - anime_sandbox
     healthcheck:

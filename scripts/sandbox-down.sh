@@ -3,7 +3,7 @@
 #
 # `compose down` removes the containers and the network but KEEPS every piece of state:
 # infra/sandbox/data (hub DB + transmission config) and the bind-mounted
-# /mnt/hdd_storage/anime-tracker-sandbox/{downloads,animes}. Deliberately no `-v`,
+# /mnt/hdd/anime-tracker-sandbox/{downloads,animes}. Deliberately no `-v`,
 # no `--volumes`, no `rm -rf`: resetting is a separate, explicit step (docs/runbook.md).
 set -euo pipefail
 
@@ -27,4 +27,4 @@ log "docker compose down (state preserved)"
 
 log "containers:"
 docker ps -a --filter "label=com.docker.compose.project=anime-sandbox" --format '  {{.Names}}\t{{.Status}}' || true
-log "kept: $SANDBOX_DIR/data and /mnt/hdd_storage/anime-tracker-sandbox"
+log "kept: $SANDBOX_DIR/data and /mnt/hdd/anime-tracker-sandbox"
