@@ -129,6 +129,20 @@ export interface QueueRepository {
     episodes: number[],
     options?: { lastError?: string | null },
   ): Promise<QueueItem | null>;
+  /**
+   * Records that the library file of `episodeNumber` was deleted after this row imported it
+   * (T25.1). Appends to `removed_episodes` without touching `state`; returns `null` when the id is
+   * unknown.
+   */
+  markEpisodeRemoved(id: string, episodeNumber: number): Promise<QueueItem | null>;
+  /** Stamps `download_removed_at` once the torrent payload was deleted (T25.1). */
+  markDownloadRemoved(id: string, at: string): Promise<QueueItem | null>;
+  /**
+   * Drops every `target_exists` refusal for a series (T25.1). The conflict means "a different file
+   * already occupies the target path", which a user fixing the conflict by hand (or by deleting the
+   * episode) has resolved — the release must be grabbable again.
+   */
+  unblockSeries(seriesId: number, reason: string): Promise<number>;
   listTransitions(id: string): Promise<QueueTransition[]>;
   /** Transitions of several items at once, so the list never queries per row (no query for `[]`). */
   listTransitionsFor(ids: string[]): Promise<Map<string, QueueTransition[]>>;

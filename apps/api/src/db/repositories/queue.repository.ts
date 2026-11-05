@@ -74,6 +74,8 @@ export class KnexQueueRepository implements QueueRepository {
       state,
       attempts: input.attempts ?? 0,
       last_error: null,
+      removed_episodes: '[]',
+      download_removed_at: null,
       created_at: timestamp,
       updated_at: timestamp,
     };
@@ -195,6 +197,30 @@ export class KnexQueueRepository implements QueueRepository {
 
     await this.db<QueueItemRow>(ITEMS).where('id', id).update(changes);
     return this.findById(id);
+  }
+
+  async markEpisodeRemoved(id: string, episodeNumber: number): Promise<QueueItem | null> {
+    const current = await this.findById(id);
+    if (current === null) return null;
+
+    const episodes = [...new Set([...(current.removedEpisodes ?? []), episodeNumber])].sort(
+      (left, right) => left - right,
+    );
+    await this.db(ITEMS)
+      .where('id', id)
+      .update({ removed_episodes: JSON.stringify(episodes), updated_at: nowIso() });
+    return this.findById(id);
+  }
+
+  async markDownloadRemoved(id: string, at: string): Promise<QueueItem | null> {
+    const updated = await this.db(ITEMS)
+      .where('id', id)
+      .update({ download_removed_at: at, updated_at: at });
+    return updated === 0 ? null : this.findById(id);
+  }
+
+  async unblockSeries(seriesId: number, reason: string): Promise<number> {
+    return this.db('blocklist').where('series_id', seriesId).andWhere('reason', reason).del();
   }
 
   async listTransitions(id: string): Promise<QueueTransition[]> {

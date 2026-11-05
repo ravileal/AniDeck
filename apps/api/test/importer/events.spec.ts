@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { signPayload } from '@ravileal/event-hub';
 import type { AppTopic, PublishOptions, PublishResult } from '@ravileal/anime-tracker-event-hub';
@@ -26,8 +26,8 @@ import {
  *
  * Every assertion is a contract from docs/contracts.md §Import contract: files land under the flat
  * romaji path, `episode_files` / `episodes.has_file` follow, `media.imported` is published once,
- * a repeat delivery is a no-op, a missing directory stays retryable while `target_exists` blocks
- * the infohash, and a bad HMAC is a 401 that imports nothing.
+ * a repeat delivery is a no-op, `download_dir_missing` and `target_exists` stay retryable while
+ * `no_video_files` blocks the infohash, and a bad HMAC is a 401 that imports nothing.
  */
 
 const openApps: ImporterTestApp[] = [];
@@ -219,7 +219,7 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
     expect(await blockedRows(app)).toEqual([]);
   });
 
-  it('blocks the infohash on target_exists and the grab endpoint then answers 409 release_blocked', async () => {
+  it('keeps target_exists retryable: no blocklist row, a re-grab is allowed and the import lands once the clash is gone', async () => {
     const app = await boot();
     const { series, release, item } = await seedImport(app.db);
     const download = await writeDownload(
@@ -239,34 +239,32 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
       state: 'failed',
       lastError: 'target_exists',
     });
+    // Never overwrites, and never turns the clash into a permanent refusal (T25.1): the user
+    // resolves it by deleting the file from the series screen and grabbing the release again.
     expect(await readFile(targetPath, 'utf8')).toBe('different bytes already in the library');
+    expect(await blockedRows(app)).toEqual([]);
 
-    const rows = (await blockedRows(app)) as {
-      info_hash: string;
-      series_id: number;
-      release_id: number | null;
-      reason: string;
-      created_at: string;
-    }[];
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      info_hash: INFO_HASH,
-      series_id: series.id,
-      release_id: release.id,
-      reason: 'target_exists',
-      created_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-    });
-
-    const grab = await request(app.app.getHttpServer())
+    const regrab = await request(app.app.getHttpServer())
       .post('/api/v1/queue')
       .send({ releaseId: release.id })
-      .expect(409);
+      .expect(202);
 
-    expect(grab.body.error).toBe('release_blocked');
-    expect(grab.body.message).toContain('target_exists');
-    expect((await app.db.queue.list()).filter((row) => row.releaseId === release.id)).toHaveLength(
-      1,
-    );
+    expect(regrab.body).toMatchObject({ releaseId: release.id });
+    expect(regrab.body.id).not.toBe(item.id);
+
+    await unlink(targetPath);
+
+    const retried = await postCompletion(
+      app,
+      completion(regrab.body.id, download.directory),
+    ).expect(200);
+
+    expect(retried.body).toEqual({ ok: true, imported: true });
+    expect(await readFile(targetPath, 'utf8')).toBe('incoming bytes');
+    await expect(app.db.queue.findById(regrab.body.id)).resolves.toMatchObject({
+      state: 'imported',
+    });
+    expect(await blockedRows(app)).toEqual([]);
   });
 
   it('blocks no_video_files: an empty torrent directory never becomes a library entry', async () => {

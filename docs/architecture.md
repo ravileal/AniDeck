@@ -181,6 +181,11 @@ Rules encoded around the table:
   queued` transition records the new event id.
 - A hub outage during grab leaves the row `queued` with `lastError='hub_unavailable'`; the
   request still answers 202 so the user does not create a duplicate grab.
+- Deleting a library file never moves the queue row: it appends the episode to the row's
+  `removedEpisodes` marker and drops the series' `target_exists` blocklist rows, because the clash
+  the blocklist recorded is what the delete resolved. Deleting the torrent payload
+  (`DELETE /queue/:id/file`) stamps `downloadRemovedAt` and is legal only from a terminal state, so
+  an `importing` copy is never raced.
 - A repeated completion for an `imported` row is `200 {ok:true,imported:true,
   reason:'already_imported'}`; a completion for a non-eligible state is `200 not_eligible`;
   an unknown torrent is `200 unknown_download`.
@@ -227,7 +232,8 @@ HTTP call failed:
 - resolve by `download_id`, else infohash; unknown → 200 (do not retry forever);
 - already `imported` → no-op;
 - same source content already at the target → skipped, counted as imported;
-- different content at the target → `target_exists`, never overwrite;
+- different content at the target → `target_exists`, never overwrite, no blocklist row (T25.1): the
+  user deletes the file and grabs again;
 - permanent failure → blocklist by infohash; a later grab gets `409 release_blocked`.
 
 ## Scheduled activities
@@ -251,6 +257,9 @@ that publishes to it. There is no host cron and no side channel — the hub owns
 - The activity does not only refresh: each due episode of a monitored series whose
   `auto_download` is on is queued in the same run through `GrabService`, the same writer the
   download button uses.
+- The same clock can be advanced by hand: `POST /api/v1/queue/refresh` runs
+  `download-progress-tick` now, so the queue screen never waits up to 15 s for the next slot. The
+  api only triggers the activity; the sample itself still travels through the hub.
 
 ## When the hub is down
 
@@ -286,7 +295,7 @@ The api treats the hub as best-effort and keeps the local truth in SQLite.
 | Transmission RPC down | `transmission-add` delivery fails with exit code | hub records the command output; retries | start Transmission; retry the queue item |
 | Torrent not ours / unknown hash | `200 unknown_download` | deliberately not an error | nothing to do |
 | Download dir missing | `last_error='download_dir_missing'`; not blocklisted | import fails, hub already got 200 | fix the path/torrent, re-send `download.completed` or retry after the file lands |
-| Target exists, different content | `last_error='target_exists'`, blocklist row | never overwrites | inspect/remove the file, then clear the blocklist row intentionally |
+| Target exists, different content | `last_error='target_exists'`; not blocklisted | import fails, the file on disk is untouched | delete the file from the series screen, then grab the release again |
 | No video files / sample-only | `last_error='no_video_files'` | blocklisted | inspect the release; do not re-grab blindly |
 | Any other import exception | `last_error` = message, blocklist row | treated as non-transient | fix cause; delete the blocklist row to allow a re-grab |
 | AniList down / 429 | metadata/add returns an error (Nest 500) | client retries one 429, then typed error | retry later; cached answers still serve |

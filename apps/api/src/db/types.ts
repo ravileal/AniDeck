@@ -40,6 +40,10 @@ export const isQueueState = (value: unknown): value is QueueState =>
 export const isActiveQueueState = (value: unknown): value is QueueState =>
   typeof value === 'string' && (ACTIVE_QUEUE_STATES as readonly string[]).includes(value);
 
+/** `importing` is neither terminal nor active for the grab idempotency; it is still not deletable. */
+export const isTerminalQueueState = (value: unknown): value is QueueState =>
+  typeof value === 'string' && (TERMINAL_QUEUE_STATES as readonly string[]).includes(value);
+
 /** Scoring verdicts from contracts `ReleaseDTO.verdict`. */
 export const RELEASE_VERDICTS = ['accepted', 'rejected', 'unsure'] as const;
 
@@ -256,6 +260,13 @@ export interface QueueItem {
   state: QueueState;
   attempts: number;
   lastError: string | null;
+  /**
+   * Episode numbers whose library file was deleted after this row imported them (T25.1).
+   * Optional so an older fixture/hand-built row stays valid; the repository always answers `[]`.
+   */
+  removedEpisodes?: number[];
+  /** When the torrent payload under the download dir was deleted from the queue (T25.1). */
+  downloadRemovedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

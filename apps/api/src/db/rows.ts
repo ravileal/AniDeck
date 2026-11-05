@@ -102,6 +102,10 @@ export interface QueueItemRow {
   state: string;
   attempts: number;
   last_error: string | null;
+  /** JSON array of episode numbers whose library file was deleted after this row imported (T25.1). */
+  removed_episodes: string;
+  /** Set when the torrent payload under the download dir was deleted from the queue (T25.1). */
+  download_removed_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -229,6 +233,8 @@ export const mapQueueItem = (row: QueueItemRow): QueueItem => ({
   state: parseQueueState(row.state),
   attempts: row.attempts,
   lastError: row.last_error,
+  removedEpisodes: parseNumberArray(row.removed_episodes),
+  downloadRemovedAt: row.download_removed_at,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });

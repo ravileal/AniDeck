@@ -196,6 +196,15 @@ class FakeQueue implements QueueRepository {
   async listTransitionsFor(): Promise<Map<string, QueueTransition[]>> {
     return new Map();
   }
+  async markEpisodeRemoved(): Promise<QueueItem | null> {
+    return this.item;
+  }
+  async markDownloadRemoved(): Promise<QueueItem | null> {
+    return this.item;
+  }
+  async unblockSeries(): Promise<number> {
+    return 0;
+  }
   async count(): Promise<number> {
     return this.item === null ? 0 : 1;
   }

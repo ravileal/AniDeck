@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { QueueService } from '../../queue/queue.service.js';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import type { ImporterPort } from '../../queue/importer.port.js';
+import type { TransmissionPort } from '../../queue/transmission.port.js';
+import type { AppConfig } from '../../config/config.js';
 import { openDatabase } from '../index.js';
 import type { DatabaseContext } from '../index.js';
 import type { QueueState, Release, Series } from '../types.js';
@@ -36,8 +38,24 @@ const importer: ImporterPort = {
   import: async () => ({ imported: true, files: [] }),
 };
 
+const transmission: TransmissionPort = {
+  listFiles: async () => [],
+  selectFiles: async () => undefined,
+  removeTorrent: async () => undefined,
+};
+
+const config = { hubUrl: 'http://127.0.0.1:8095', importMode: 'copy' } as unknown as AppConfig;
+
 const service = (): QueueService =>
-  new QueueService(context.queue, context.releases, context.series, publisher, importer);
+  new QueueService(
+    context.queue,
+    context.releases,
+    context.series,
+    publisher,
+    importer,
+    transmission,
+    config,
+  );
 
 const countQueries = async (run: () => Promise<unknown>): Promise<number> => {
   let queries = 0;
@@ -178,6 +196,80 @@ describe('KnexQueueRepository.setEpisodes', () => {
     await expect(
       context.queue.setEpisodes('00000000-0000-4000-8000-000000000000', [1]),
     ).resolves.toBeNull();
+  });
+});
+
+describe('KnexQueueRepository removal markers (T25.1)', () => {
+  it('appends the removed episode sorted and de-duplicated, answering null for an unknown id', async () => {
+    const { series } = await seed();
+    const item = await context.queue.create({ seriesId: series.id });
+    expect(item.removedEpisodes).toEqual([]);
+    expect(item.downloadRemovedAt).toBeNull();
+
+    expect((await context.queue.markEpisodeRemoved(item.id, 3))?.removedEpisodes).toEqual([3]);
+    expect((await context.queue.markEpisodeRemoved(item.id, 1))?.removedEpisodes).toEqual([1, 3]);
+    expect((await context.queue.markEpisodeRemoved(item.id, 3))?.removedEpisodes).toEqual([1, 3]);
+    // The marker is not a state: no transition is written.
+    expect(await context.queue.listTransitions(item.id)).toHaveLength(1);
+
+    await expect(
+      context.queue.markEpisodeRemoved('00000000-0000-4000-8000-000000000000', 1),
+    ).resolves.toBeNull();
+  });
+
+  it('stamps download_removed_at and answers null for an unknown id', async () => {
+    const { series } = await seed();
+    const item = await context.queue.create({ seriesId: series.id });
+    const at = '2026-11-05T12:00:00.000Z';
+
+    const removed = await context.queue.markDownloadRemoved(item.id, at);
+    expect(removed?.downloadRemovedAt).toBe(at);
+    // A second stamp overwrites the timestamp without touching the state.
+    expect((await context.queue.markDownloadRemoved(item.id, at))?.state).toBe('queued');
+
+    await expect(
+      context.queue.markDownloadRemoved('00000000-0000-4000-8000-000000000000', at),
+    ).resolves.toBeNull();
+  });
+
+  it('drops only the target_exists refusals of the given series', async () => {
+    const first = await seed();
+    const second = await seed();
+    const created = '2026-11-05T12:00:00.000Z';
+    await context.knex('blocklist').insert([
+      {
+        info_hash: 'aa'.repeat(20),
+        series_id: first.series.id,
+        release_id: first.release.id,
+        reason: 'target_exists',
+        created_at: created,
+      },
+      {
+        info_hash: 'bb'.repeat(20),
+        series_id: first.series.id,
+        release_id: first.release.id,
+        reason: 'no_video_files',
+        created_at: created,
+      },
+      {
+        info_hash: 'cc'.repeat(20),
+        series_id: second.series.id,
+        release_id: second.release.id,
+        reason: 'target_exists',
+        created_at: created,
+      },
+    ]);
+
+    await expect(context.queue.unblockSeries(first.series.id, 'target_exists')).resolves.toBe(1);
+
+    const left = await context.knex('blocklist').select('info_hash', 'reason');
+    expect(left).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: 'no_video_files' }),
+        expect.objectContaining({ reason: 'target_exists', info_hash: 'cc'.repeat(20) }),
+      ]),
+    );
+    expect(left).toHaveLength(2);
   });
 });
 

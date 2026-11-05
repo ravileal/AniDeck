@@ -28,4 +28,9 @@ export interface TransmissionPort {
   listFiles(infoHash: string): Promise<TorrentFile[]>;
   /** `wanted` = indices to download; every other index is marked unwanted. */
   selectFiles(infoHash: string, wanted: readonly number[]): Promise<void>;
+  /**
+   * Removes the torrent from the client, optionally deleting the payload it wrote (T25.1). A
+   * torrent the client no longer has is **not** an error: the payload is gone either way.
+   */
+  removeTorrent(infoHash: string, deleteLocalData: boolean): Promise<void>;
 }

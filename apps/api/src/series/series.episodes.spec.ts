@@ -496,7 +496,12 @@ describe('buildEpisodeList — the six states and the covering download (T20.1)'
     });
 
     expect(list[0]?.status).toBe('downloading');
-    expect(list[0]?.download).toEqual({ queueItemId: 'active-older', state: 'downloading' });
+    // T25.1 carries the torrent hash so the screen can join the live progress sample.
+    expect(list[0]?.download).toEqual({
+      queueItemId: 'active-older',
+      state: 'downloading',
+      infoHash: null,
+    });
   });
 
   it('failed beats ready', () => {
@@ -529,11 +534,11 @@ describe('buildEpisodeList — the six states and the covering download (T20.1)'
   it('carries the covering queue id and state, and null when nothing covers the episode', () => {
     const covered = buildEpisodeList([episodeRow()], [], 1, {
       ...context,
-      downloads: [queueItem({ id: 'covering', state: 'published' })],
+      downloads: [queueItem({ id: 'covering', state: 'published', infoHash: 'ABC123def456' })],
     });
     expect(covered[0]).toMatchObject({
       status: 'downloading',
-      download: { queueItemId: 'covering', state: 'published' },
+      download: { queueItemId: 'covering', state: 'published', infoHash: 'ABC123def456' },
     });
 
     const uncovered = buildEpisodeList([episodeRow()], [], 1, context);

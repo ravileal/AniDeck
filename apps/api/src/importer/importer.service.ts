@@ -57,9 +57,16 @@ export const IMPORT_ERRORS = {
 
 export type ImportErrorCode = (typeof IMPORT_ERRORS)[keyof typeof IMPORT_ERRORS];
 
-/** Failures that a later delivery can still fix; everything else gets a blocklist row. */
+/**
+ * Failures that a later attempt can still fix; everything else gets a blocklist row.
+ *
+ * `target_exists` belongs here (T25.1): it means a *different* file already occupies the target
+ * path, which the user resolves by deleting that file from the series screen. Blocking the infohash
+ * for it turned "excluir e baixar de novo" into a permanent `409 release_blocked`.
+ */
 export const RETRYABLE_IMPORT_ERRORS: ReadonlySet<string> = new Set([
   IMPORT_ERRORS.downloadDirMissing,
+  IMPORT_ERRORS.targetExists,
 ]);
 
 /** One error type so the code survives the throw up to `QueueService.complete`. */
