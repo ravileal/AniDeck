@@ -3,12 +3,15 @@ import type {
   Episode,
   EpisodeFile,
   EpisodeFilter,
+  ImportedFileEpisode,
   NewEpisode,
   NewEpisodeFile,
   NewQueueItem,
   NewRelease,
   NewSeries,
+  QueueFileInfo,
   QueueItem,
+  QueueItemTranslation,
   QueueItemWithContext,
   QueueItemWithTransitions,
   QueueState,
@@ -75,9 +78,10 @@ export interface ReleaseRepository {
   upsertMany(inputs: NewRelease[]): Promise<Release[]>;
   /**
    * Persisted releases for a series, ordered exactly as the endpoint must return them:
-   * accepted → unsure → rejected, then score desc, then seeders desc, with a row whose indexer
-   * reported no count (`null`) behind every measured one (T23.1). Note that the **served** list
-   * additionally drops the dead rows (`seeders = 0`) — this repository method keeps them.
+   * accepted → unsure → rejected, then the subtitle tier (`ptbr` → `multi` → `eng` → anything
+   * else), then score desc, then seeders desc, with a row whose indexer reported no count (`null`)
+   * behind every measured one (T23.1, T26.1). Note that the **served** list additionally drops the
+   * dead rows (`seeders = 0`) — this repository method keeps them.
    */
   listBySeries(seriesId: number): Promise<Release[]>;
   findById(id: number): Promise<Release | null>;
@@ -146,6 +150,37 @@ export interface QueueRepository {
   listTransitions(id: string): Promise<QueueTransition[]>;
   /** Transitions of several items at once, so the list never queries per row (no query for `[]`). */
   listTransitionsFor(ids: string[]): Promise<Map<string, QueueTransition[]>>;
+  /**
+   * The imported library files of several rows in one query (T26.1). The queue list is polled
+   * every 3 s, so resolving files per row would add a round trip per row to every poll. Keyed by
+   * queue item id; a row with nothing imported is absent, and the DTO answers `[]` for it.
+   */
+  listImportedFiles(
+    items: readonly Pick<QueueItem, 'id' | 'seriesId' | 'season' | 'episodes'>[],
+  ): Promise<Map<string, QueueFileInfo[]>>;
+  /**
+   * The episode an imported library file belongs to (T26.1): the exact path when it matches, else
+   * the one file whose basename does. `null` when the tracker never imported that file — which the
+   * translation subscriber answers with a 200 instead of an error.
+   */
+  findEpisodeByFile(file: string): Promise<ImportedFileEpisode | null>;
+  /**
+   * Upserts one `subtitle.status` delivery (T26.1), keyed by `(download_id, file)`: a re-delivery
+   * of the same file rewrites its status instead of inserting a second row.
+   */
+  recordTranslation(input: {
+    downloadId: string;
+    status: string;
+    reason: string | null;
+    file: string;
+    at: string;
+  }): Promise<void>;
+  /**
+   * The newest translation of each row in one query (T26.1). A pack translates several files and
+   * the row carries one status, so the most recent delivery is the one the screen shows. No query
+   * for `[]`.
+   */
+  findTranslations(downloadIds: string[]): Promise<Map<string, QueueItemTranslation>>;
   count(): Promise<number>;
 }
 
