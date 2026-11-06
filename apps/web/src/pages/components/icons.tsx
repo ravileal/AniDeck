@@ -90,6 +90,88 @@ export function CloseIcon(): ReactElement {
   );
 }
 
+/** Download: the arrow into a tray. Row action for "baixar este episódio". */
+export function DownloadIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <path d="M12 3v12" />
+      <path d="M7.5 10.5L12 15l4.5-4.5" />
+      <path d="M4 18.5h16" />
+    </svg>
+  );
+}
+
+/** Follow / watchlist: the play badge the "baixar e acompanhar" option carries. */
+export function EyeIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+/** "Apenas adicionar": a plus inside a shelf, the option that downloads and follows nothing. */
+export function BookmarkPlusIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <path d="M6.5 3.5h11v17l-5.5-3.6-5.5 3.6Z" />
+      <path d="M12 8v4M10 10h4" />
+    </svg>
+  );
+}
+
+/** Retry: the circular arrow, the row's "tentar novamente". */
+export function RefreshIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+      <path d="M20 4v5h-5" />
+    </svg>
+  );
+}
+
+/** Cancel: the slashed circle, quieter than a trash can for a download that never finished. */
+export function StopIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.2 8.2l7.6 7.6" />
+    </svg>
+  );
+}
+
+/** Clock: the airing countdown and the "lançamento futuro" tag. */
+export function ClockIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  );
+}
+
+/** External page: the torrent's tracker page, opened in a new tab. */
+export function LinkIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7l-1 1" />
+      <path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.3 2.3a4 4 0 0 0 5.7 5.7l1-1" />
+    </svg>
+  );
+}
+
+/** Details: the "i" that opens the download/file modal from a status tag. */
+export function InfoIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5.5" />
+      <path d="M12 7.8v.4" />
+    </svg>
+  );
+}
+
 /**
  * The accordion chevron: points right while the group is closed and turns down when it opens, so
  * the icon states the same thing `aria-expanded` does.

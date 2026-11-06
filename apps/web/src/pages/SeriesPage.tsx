@@ -434,6 +434,8 @@ const movieRow = (series: SeriesDetailDTO): EpisodeDTO => ({
   airDate: null,
   monitored: series.monitored,
   hasFile: false,
+  // A film is one released item: there is no "future" side to tell apart, so it counts as aired.
+  aired: true,
   file: null,
   status: series.monitored ? 'ready' : 'untracked',
   download: null,

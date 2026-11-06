@@ -18,6 +18,7 @@ const episode: EpisodeDTO = {
   airDate: '2018-10-19T15:30:00.000Z',
   monitored: true,
   hasFile: true,
+  aired: true,
   file: null,
   status: 'imported',
   pack: null,

@@ -16,6 +16,7 @@ const episode: EpisodeDTO = {
   airDate: null,
   monitored: false,
   hasFile: false,
+  aired: true,
   file: null,
   status: 'untracked',
   download: null,

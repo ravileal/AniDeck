@@ -95,6 +95,16 @@ export interface SeriesDTO {
   monitored: boolean;
   /** Queue the best release of every missing episode when the series is added (T9.18). */
   autoDownload: boolean;
+  /**
+   * AniList `status` verbatim: `RELEASING`, `FINISHED`, `NOT_YET_RELEASED`, `CANCELLED`,
+   * `HIATUS`; `null` for a row stored before the column existed. The library uses it to stop
+   * offering "follow future episodes" on a finished show.
+   */
+  airingStatus: string | null;
+  /** The first episode AniList reports as not yet aired; `null` when none is known. */
+  nextEpisodeNumber: number | null;
+  /** That episode's ISO-8601 UTC airing time — the countdown's only source; `null` with the number. */
+  nextEpisodeAt: string | null;
   coverImage: string | null;
   createdAt: string;
 }
@@ -139,6 +149,11 @@ export interface EpisodeDTO {
   airDate: string | null;
   monitored: boolean;
   hasFile: boolean;
+  /**
+   * `true` when the episode's air date is known and has passed (api `isAired`). Independent of
+   * `monitored`: an unmonitored series must still tell a released episode from a future one.
+   */
+  aired: boolean;
   file?: EpisodeFileDTO | null;
   status: EpisodeStatus;
   /** The queue row covering this episode (active, or the newest in any state); `null` when none. */

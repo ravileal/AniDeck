@@ -27,6 +27,9 @@ const yagateSeries: SeriesDTO = {
   rootFolder: '/animes',
   monitored: true,
   autoDownload: true,
+  airingStatus: null,
+  nextEpisodeNumber: null,
+  nextEpisodeAt: null,
   coverImage: null,
   createdAt: '2026-10-30T03:00:00.000Z',
 };
