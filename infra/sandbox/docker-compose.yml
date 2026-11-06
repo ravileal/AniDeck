@@ -199,6 +199,9 @@ services:
         condition: service_healthy
     environment:
       TRADUZ_NOME: PT-BR
+      # The name the hub knows this publisher by (`?origem=`): the `translator` producer in
+      # events.json routes `event=translation` to `subtitle.status`.
+      HUB_PRODUCER: ${TRANSLATOR_PRODUCER:-translator}
       TZ: ${TZ:-America/Sao_Paulo}
       HUB_URL: http://hub:8095
     volumes:
