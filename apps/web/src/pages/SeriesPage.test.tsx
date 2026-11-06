@@ -308,11 +308,15 @@ describe('SeriesPage — episodes', () => {
     expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
     const table = await screen.findByRole('table', { name: 'Episódios' });
     expect(within(table).getAllByRole('row')).toHaveLength(14);
+    // T26.3: the picker moved to a leading glyph column and `Título` is gone — the api never fills
+    // `episode.title`, so it printed `Episódio N` beside `E0N`.
     expect(
       within(table)
         .getAllByRole('columnheader')
         .map((cell) => cell.textContent),
-    ).toEqual(['Episódio', 'Título', 'Lançamento', 'Status', 'Ação']);
+    ).toEqual(['', 'Episódio', 'Lançamento', 'Status', 'Ação']);
+    expect(within(table).queryByRole('columnheader', { name: 'Título' })).toBeNull();
+    expect(within(table).queryByText('Episódio 1')).toBeNull();
 
     const firstRow = within(table)
       .getByRole('button', { name: 'Opções de download de E01' })
@@ -320,6 +324,12 @@ describe('SeriesPage — episodes', () => {
     expect(firstRow).not.toBeNull();
     expect(within(firstRow as HTMLElement).getByText('05/10/2018')).toBeTruthy();
     expect(within(firstRow as HTMLElement).getByText('Baixado')).toBeTruthy();
+    // The number is plain text now: only the leading glyph is a button in that cell.
+    expect(
+      within(firstRow as HTMLElement)
+        .getByText('E01')
+        .closest('button'),
+    ).toBeNull();
 
     const secondRow = within(table)
       .getByRole('button', { name: 'Opções de download de E02' })
@@ -725,8 +735,10 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
       download: { queueItemId: 'queue-retry', state: 'failed' },
     }),
     realEpisode(4, { status: 'ready' }),
-    realEpisode(5, { status: 'upcoming', airDate: '2099-12-05T12:00:00.000Z' }),
-    realEpisode(6, { status: 'untracked', monitored: false }),
+    // The two `waiting` rows are ahead of us: an aired row would offer `Baixar`, not a monitor
+    // toggle (T26.3), and these two exist to keep that toggle covered.
+    realEpisode(5, { status: 'upcoming', aired: false, airDate: '2099-12-05T12:00:00.000Z' }),
+    realEpisode(6, { status: 'untracked', monitored: false, aired: false }),
   ];
 
   const detail: SeriesDetailDTO = { ...series, episodes: stateRows };
@@ -742,8 +754,9 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
       [2, 'Baixando'],
       [3, 'Falhou'],
       [4, 'Pronto para baixar'],
-      [5, 'Aguardando lançamento'],
-      [6, 'Não monitorado'],
+      // T26.3: neither row is released, so neither claims to wait for a release it cannot have.
+      [5, 'Lançamento futuro'],
+      [6, 'Lançamento futuro'],
     ] as const) {
       const row = within(table)
         .getByRole('button', { name: `Opções de download de E0${number}` })
@@ -870,5 +883,180 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     expect(within(table).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
     expect(within(table).queryByRole('button', { name: 'Monitorar E01' })).toBeNull();
     expect(within(table).queryByRole('button', { name: 'Não monitorar E01' })).toBeNull();
+  });
+});
+
+/**
+ * T26.3 — the series screen tells airing from finished, and stops offering to monitor what has
+ * already aired.
+ *
+ * `airingStatus` is the header's fact; `episode.aired` is the row's. A finished show has nothing
+ * left to follow, and an aired episode of an unmonitored series is something to download, not
+ * something to watch for.
+ */
+describe('SeriesPage — airing status and released episodes (T26.3)', () => {
+  it('shows Finalizado and drops the monitor switch on a finished series', async () => {
+    stubApi(pageHandler({ ...series, airingStatus: 'FINISHED' }));
+
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+    expect(screen.getByText('Finalizado')).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeNull();
+    // Airing is not releases: the auto-download switch and the backlog download stay.
+    expect(screen.getByRole('switch', { name: 'Download automático' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Baixar todos os episódios' })).toBeTruthy();
+  });
+
+  it('shows Em exibição with the next episode line for a releasing series', async () => {
+    stubApi(
+      pageHandler({
+        ...series,
+        airingStatus: 'RELEASING',
+        nextEpisodeNumber: 3,
+        nextEpisodeAt: '2026-11-12T21:00:00.000Z',
+      }),
+    );
+
+    renderPage();
+
+    expect(await screen.findByText('Em exibição')).toBeTruthy();
+    expect(screen.getByText('Temporada 1 · Próximo: E03 em 12/11 21:00')).toBeTruthy();
+  });
+
+  it('draws no badge and keeps the monitor switch when the airing status is unknown', async () => {
+    stubApi(pageHandler(series));
+
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+    expect(screen.queryByText('Finalizado')).toBeNull();
+    expect(screen.queryByText('Em exibição')).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeTruthy();
+  });
+
+  it('offers Baixar instead of Monitorar on an aired row of an unmonitored series', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      monitored: false,
+      episodes: [
+        realEpisode(1, {
+          status: 'untracked',
+          monitored: false,
+          aired: true,
+          airDate: '2018-10-05T15:30:00.000Z',
+        }),
+      ],
+    };
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    // `untracked` used to mean "offer Monitorar" even for an episode that aired in 2018.
+    expect(within(table).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Monitorar E01' })).toBeNull();
+    expect(within(table).queryByRole('button', { name: 'Não monitorar E01' })).toBeNull();
+    expect(within(table).getByText('Lançado')).toBeTruthy();
+  });
+
+  it('keeps the monitor toggle and the clock tag on an episode that has not aired yet', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      episodes: [
+        realEpisode(1, {
+          status: 'untracked',
+          monitored: false,
+          aired: false,
+          airDate: '2099-12-05T12:00:00.000Z',
+        }),
+      ],
+    };
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    expect(within(table).getByRole('button', { name: 'Monitorar E01' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Baixar E01' })).toBeNull();
+    expect(within(table).getByText('Lançamento futuro')).toBeTruthy();
+    expect(within(table).queryByText('Aguardando lançamento')).toBeNull();
+  });
+
+  it('opens the picker from the leading glyph in every row state', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      episodes: [
+        realEpisode(1, { status: 'imported', hasFile: true }),
+        realEpisode(2, {
+          status: 'failed',
+          download: { queueItemId: 'queue-retry', state: 'failed' },
+        }),
+      ],
+    };
+    const fetchMock = stubApi(
+      pageHandler(detail, (episode) => [release({ id: 90 + Number(episode) })]),
+    );
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    // First column, not a button on the number: the picker is one glyph for every state.
+    const firstCell = within(table)
+      .getByRole('button', { name: 'Opções de download de E01' })
+      .closest('td');
+    expect(firstCell?.getAttribute('data-label')).toBe('Opções');
+    expect(within(table).getByRole('button', { name: 'Opções de download de E02' })).toBeTruthy();
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Opções de download de E02' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('E02 · Opções de download')).toBeTruthy();
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/v1/series/7/releases?season=1&episode=2')).toBe(1),
+    );
+  });
+
+  it('opens the download details from the status badge and never draws the ⋯ button', async () => {
+    stubApi(pageHandler(series, () => [release()]));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const badge = await within(table).findByRole('button', {
+      name: 'Detalhes do download de E01',
+    });
+    // The trigger is the badge itself, in the Status column, and it is a real button: the row is
+    // keyboard reachable without a second entry point.
+    expect(badge.closest('td')?.getAttribute('data-label')).toBe('Status');
+    expect(badge.tagName).toBe('BUTTON');
+    expect(within(table).queryByText('⋯')).toBeNull();
+
+    fireEvent.click(badge);
+
+    expect(await screen.findByText('0123456789abcdef0123456789abcdef01234567')).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Detalhes do download de E02' })).toBeNull();
+  });
+
+  it('keeps Regras de pontuação in the right-hand action block, above Baixar todos', async () => {
+    stubApi(pageHandler(series));
+
+    renderPage();
+
+    const rules = await screen.findByRole('link', { name: 'Regras de pontuação' });
+    expect(rules.getAttribute('href')).toBe('/series/7/scoring');
+    const actions = screen.getByRole('button', { name: 'Excluir série' })
+      .parentElement as HTMLElement;
+    expect(actions.contains(rules)).toBe(true);
+    const children = Array.from(actions.children);
+    const downloadAll = screen.getByRole('button', { name: 'Baixar todos os episódios' });
+    expect(children.indexOf(rules)).toBeLessThan(children.indexOf(downloadAll));
+
+    // The left row keeps the back link alone, and its glyph is centred on the label's box.
+    const back = screen.getByRole('link', { name: '← Voltar para a biblioteca' });
+    expect(back.parentElement?.contains(rules)).toBe(false);
+    expect((back as HTMLElement).style.display).toBe('inline-flex');
+    expect((back as HTMLElement).style.alignItems).toBe('center');
+    expect((back as HTMLElement).style.gap).toBe('6px');
   });
 });
