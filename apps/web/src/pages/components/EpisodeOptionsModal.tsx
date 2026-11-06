@@ -43,6 +43,11 @@ const rowStyle: CSSProperties = {
   gridTemplateColumns: 'minmax(0, 1fr) auto',
   alignItems: 'baseline',
   gap: 12,
+  // The row is a flex child of `ListRow`, so without `flex: 1` the grid shrinks to its text and
+  // `justifySelf: 'end'` ends the button at the text, not at the row's right edge: measured on
+  // 5 Nov, short titles left the button 36–277px short of the edge while long ones sat flush.
+  flex: 1,
+  minWidth: 0,
 };
 
 const textStyle: CSSProperties = {
