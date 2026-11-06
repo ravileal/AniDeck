@@ -39,6 +39,12 @@ export interface EpisodeDtoContext {
   /** `publishedAt` of the release behind the episode's covering download, when there is one. */
   publishedAt?: string | null;
   status?: EpisodeStatus;
+  /**
+   * Whether the episode has aired (T26.1), computed by the list builder — the only place that owns
+   * the clock. Absent answers `false`, the same answer `isAired` gives for an unknown date: a caller
+   * that never dated the row must not claim the episode went out.
+   */
+  aired?: boolean;
   /** The covering queue row, already selected by the episode-list builder (T20.1). */
   download?: EpisodeDto['download'];
   pack?: EpisodePackDto | null;
@@ -58,6 +64,7 @@ export const toEpisodeDto = (episode: Episode, context: EpisodeDtoContext = {}):
   file: episode.file === null ? null : toEpisodeFileDto(episode.file),
   status:
     context.status ?? (episode.hasFile ? 'imported' : episode.monitored ? 'ready' : 'untracked'),
+  aired: context.aired ?? false,
   download: context.download ?? null,
   pack: context.pack ?? null,
   synthetic: false,

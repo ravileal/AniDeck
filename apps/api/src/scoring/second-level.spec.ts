@@ -116,7 +116,9 @@ const rank = rankSecondLevel;
 const MULTI_S10 = '[Group] Show - 01 [1080p][Multi-Sub]';
 const MULTI_S50 = '[Group] Show - 01 [1080p][Multi-Sub]';
 const UNKNOWN_S50 = '[Group] Show - 01 [1080p]';
+const UNKNOWN_S10 = '[Group] Show - 01 [1080p]';
 const ENG_S10 = '[Group] Show - 01 [1080p][English Sub]';
+const ENG_S1 = '[Group] Show - 01 [1080p][English Sub]';
 /**
  * One seeder: enough to be a candidate at all. A zero-seeder row is dead and never reaches the walk
  * (T23.1), which the pool test below pins; these fixtures are about prices, not liveness.
@@ -127,14 +129,16 @@ const WITH_PTBR = 'Legendas: PT-BR';
 
 describe('walkSecondLevel: what one page does to its row', () => {
   it('halves the multi price when the page shows no PT-BR track, and the order changes', async () => {
-    // 65 (multi, 10 seeders) vs 57 (ptbr, no seeders): the multi row leads by 8.
-    const multi = row(MULTI_S10, 'a', 10);
-    const ptbr = row(PTBR_SEEDED, 'b', 1);
-    expect(multi.scored.score).toBeGreaterThan(ptbr.scored.score);
+    // 75 (multi, 50 seeders) vs 65 (multi, 10 seeders): the first row leads by 10. Language is the
+    // first key now (T26.1), so the row that can overtake a halved multi has to be a multi itself —
+    // a `ptbr` one already leads, and an `eng` one could never catch up whatever its price.
+    const multi = row(MULTI_S50, 'a', 50);
+    const other = row(MULTI_S10, 'b', 10);
+    expect(multi.scored.score).toBeGreaterThan(other.scored.score);
 
     const { readPage, asked } = scripted({ a: page('a', NO_PTBR) });
     const walk = await walkSecondLevel({
-      candidates: [multi, ptbr],
+      candidates: [multi, other],
       rank,
       readPage,
       budget: 5,
@@ -148,7 +152,9 @@ describe('walkSecondLevel: what one page does to its row', () => {
     // The class itself is untouched: the halving is a per-row price, never a new value.
     expect(after.parsed.subs).toBe('multi');
     expect(walk.rows[0]?.key).toBe('b');
-    expect(asked).toEqual(['a']);
+    // The leader's page moved the price, so the walk goes on and buys the row that now leads too;
+    // its page is not in the table, which is *no evidence*, never a penalty.
+    expect(asked).toEqual(['a', 'b']);
   });
 
   it('promotes a multi row to ptbr, at the full ptbr weight, and it stays leader', async () => {
@@ -204,13 +210,14 @@ describe('walkSecondLevel: what one page does to its row', () => {
   });
 
   it('settles an unknown title from the page and never punishes it for a silent page', async () => {
-    // The walk reads the leader (unknown, 49) which sits just above the English row (45).
+    // The walk reads the leader (unknown, 49) which sits just above the second unknown row (39).
+    // Both are `unknown`, so the language tier (T26.1) does not decide between them: the price does.
     const unknown = row(UNKNOWN_S50, 'a', 50);
-    const eng = row(ENG_S10, 'b', 10);
+    const other = row(UNKNOWN_S10, 'b', 10);
 
     const { readPage, asked } = scripted({ a: page('a', 'Subtitles: French') });
     const walk = await walkSecondLevel({
-      candidates: [unknown, eng],
+      candidates: [unknown, other],
       rank,
       readPage,
       budget: 5,
@@ -266,18 +273,20 @@ describe('walkSecondLevel: the walk orders itself around the leader', () => {
 
   it('cuts on the ceiling before buying a page that cannot reach the leader', async () => {
     const multi = row(MULTI_S50, 'a', 50); // 75 → 62 after its page
-    const ptbr = row(PTBR_SEEDED, 'b', 1); // 57, and nothing a page could add
+    // 37 (eng, one seeder): even the best subtitle class it could be promoted to (24 more, the
+    // distance from `eng` to `ptbr`) ends at 61, below the halved 62 — so the page is not bought.
+    const eng = row(ENG_S1, 'b', 1);
 
     const { readPage, asked } = scripted({ a: page('a', NO_PTBR) });
     const walk = await walkSecondLevel({
-      candidates: [multi, ptbr],
+      candidates: [multi, eng],
       rank,
       readPage,
       budget: 5,
       evidence: EVIDENCE,
     });
 
-    expect(maxPossibleGain(ptbr, EVIDENCE)).toBe(0);
+    expect(maxPossibleGain(eng, EVIDENCE)).toBe(24);
     expect(asked).toEqual(['a']);
     expect(walk.stoppedBy).toBe('ceiling');
     expect(walk.rows.find((entry) => entry.key === 'b')?.evidenced).toBe(false);
@@ -419,35 +428,41 @@ describe('walkSecondLevel: any description criterion buys the page', () => {
 describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () => {
   /**
    * The user's rule: when the walk ends and nothing in the ranking is PT-BR, the `multi`-titled
-   * torrents the ceiling rule skipped are still worth a page read — `[Multi-Sub]` says "two or more
+   * torrents the walk did not read are still worth a page read — `[Multi-Sub]` says "two or more
    * tracks", not which ones, and only the page names Portuguese.
+   *
+   * T26.1 moved the subtitle tier ahead of the points, so a `multi` row now leads every `eng`
+   * one and the walk itself reaches the multi rows first. What leaves one unread is therefore the
+   * walk's own page budget — which is what these fixtures spend: the walk buys the leader's page,
+   * stops on `budget`, and the sweep takes the multi rows it never got to.
    */
   const AUDIO_ONLY = 'Audio: Japanese, 1080p, no subtitle information';
   const MULTI_SEEDED = '[Group] Show - 01 [1080p][Multi-Sub]';
-  // eng50 = 58 (the codec keeps it ahead of a one-seeder multi), multi1 = 57: the English row leads
-  // and its page cannot change its class, so the walk stops at `unchanged` with the multi row below
-  // it never read. Both are seeded — a zero-seeder row is dead and never a candidate (T23.1).
-  const LEADER = '[Group] Show - 01 [1080p][x264][English Sub]';
+  // multi50 = 75, multi10 = 65, multi1 = 57: three rows of the same class, so the tier never
+  // decides between them and the prices do. All are seeded — a zero-seeder row is dead and never a
+  // candidate (T23.1).
+  const LEADER = MULTI_SEEDED;
 
   it('reads the multi page the ceiling skipped and promotes it to ptbr', async () => {
-    const eng = row(LEADER, 'a', 50);
-    const multi = row(MULTI_SEEDED, 'b', 1);
-    expect([...[eng, multi]].sort(rank)[0]?.key).toBe('a');
+    const leader = row(LEADER, 'a', 50);
+    const multi = row(MULTI_SEEDED, 'b', 10);
+    expect([...[leader, multi]].sort(rank)[0]?.key).toBe('a');
 
     const { readPage, asked } = scripted({
       a: page('a', AUDIO_ONLY),
       b: page('b', WITH_PTBR),
     });
     const walk = await walkSecondLevel({
-      candidates: [eng, multi],
+      candidates: [leader, multi],
       rank,
       readPage,
-      budget: 5,
+      budget: 1,
       evidence: EVIDENCE,
     });
 
-    // The walk itself stopped on the leader's page; the sweep bought the one row it had left.
-    expect(walk.stoppedBy).toBe('unchanged');
+    // The walk spent its one page on the leader (which halved it, 75 → 62); the sweep then bought
+    // the multi row the budget left unread, and its page named Portuguese.
+    expect(walk.stoppedBy).toBe('budget');
     expect(asked).toEqual(['a', 'b']);
     expect(walk.pageReads).toBe(2);
     expect(walk.multiSweep).toEqual({ keys: ['b'], stoppedBy: 'found_ptbr' });
@@ -464,7 +479,7 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
   });
 
   it('leaves the ranking alone when the multi pages name no Portuguese either', async () => {
-    const eng = row(LEADER, 'a', 50);
+    const leader = row(LEADER, 'a', 50);
     const multi = row(MULTI_SEEDED, 'b', 1);
 
     const { readPage, asked } = scripted({
@@ -472,10 +487,10 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
       b: page('b', NO_PTBR),
     });
     const walk = await walkSecondLevel({
-      candidates: [eng, multi],
+      candidates: [leader, multi],
       rank,
       readPage,
-      budget: 5,
+      budget: 1,
       evidence: EVIDENCE,
     });
 
@@ -488,7 +503,7 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
   });
 
   it('does not sweep when a PT-BR row is already in the ranking', async () => {
-    const eng = row(LEADER, 'a', 50);
+    const leader = row(LEADER, 'a', 50);
     const ptbr = row(PTBR_SEEDED, 'b', 1);
     const multi = row(MULTI_SEEDED, 'c', 1);
 
@@ -498,7 +513,7 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
       c: page('c', WITH_PTBR),
     });
     const walk = await walkSecondLevel({
-      candidates: [eng, ptbr, multi],
+      candidates: [leader, ptbr, multi],
       rank,
       readPage,
       budget: 5,
@@ -512,8 +527,8 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
   it('does not let a rejected PT-BR row stand in for the ones it is looking for', async () => {
     // The gate that rejected this row (`title_mismatch`) is exactly why it was never a candidate, so
     // the sweep must still run and still find the multi row's Portuguese page.
-    const eng = row(LEADER, 'a', 50);
-    const multi = row(MULTI_SEEDED, 'b', 1);
+    const leader = row(LEADER, 'a', 50);
+    const multi = row(MULTI_SEEDED, 'b', 10);
     const rejectedPtbr = row('[Group] Different Title - 01 [1080p][PT-BR]', 'r', 1);
     expect(rejectedPtbr.scored.verdict).toBe('rejected');
 
@@ -523,10 +538,10 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
       r: page('r', WITH_PTBR),
     });
     const walk = await walkSecondLevel({
-      candidates: [eng, multi, rejectedPtbr],
+      candidates: [leader, multi, rejectedPtbr],
       rank,
       readPage,
-      budget: 5,
+      budget: 1,
       evidence: EVIDENCE,
     });
 
@@ -536,12 +551,12 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
   });
 
   it('does not sweep when the caller asked for no page reads at all', async () => {
-    const eng = row(LEADER, 'a', 50);
+    const leader = row(LEADER, 'a', 50);
     const multi = row(MULTI_SEEDED, 'b', 1);
 
     const { readPage, asked } = scripted({ a: page('a', AUDIO_ONLY), b: page('b', WITH_PTBR) });
     const walk = await walkSecondLevel({
-      candidates: [eng, multi],
+      candidates: [leader, multi],
       rank,
       readPage,
       budget: 0,
@@ -553,8 +568,8 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
   });
 
   it('caps the sweep with its own budget and stops on the first promotion', async () => {
-    const eng = row(LEADER, 'a', 50);
-    const first = row(MULTI_SEEDED, 'b', 1);
+    const leader = row(LEADER, 'a', 50);
+    const first = row(MULTI_SEEDED, 'b', 10);
     const second = row(MULTI_SEEDED, 'c', 1);
 
     const capped = scripted({
@@ -563,10 +578,10 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
       c: page('c', WITH_PTBR),
     });
     const cappedWalk = await walkSecondLevel({
-      candidates: [eng, first, second],
+      candidates: [leader, first, second],
       rank,
       readPage: capped.readPage,
-      budget: 5,
+      budget: 1,
       multiSweepBudget: 1,
       evidence: EVIDENCE,
     });
@@ -580,10 +595,10 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
       c: page('c', WITH_PTBR),
     });
     const foundWalk = await walkSecondLevel({
-      candidates: [eng, first, second],
+      candidates: [leader, first, second],
       rank,
       readPage: found.readPage,
-      budget: 5,
+      budget: 1,
       evidence: EVIDENCE,
     });
     // One Portuguese release is the answer; the remaining multi rows are not bought.
@@ -593,9 +608,9 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
   });
 
   it('treats a failed sweep page as no evidence and goes on to the next multi row', async () => {
-    const eng = row(LEADER, 'a', 50);
-    const failing = row(MULTI_SEEDED, 'b', 1);
-    const promoting = row(MULTI_SEEDED, 'c', 1);
+    const leader = row(LEADER, 'a', 50);
+    const failing = row(MULTI_SEEDED, 'b', 50);
+    const promoting = row(MULTI_SEEDED, 'c', 10);
 
     const { readPage, asked } = scripted({
       a: page('a', AUDIO_ONLY),
@@ -603,10 +618,10 @@ describe('walkSecondLevel: the multi sweep when the ranking has no PT-BR', () =>
       c: page('c', WITH_PTBR),
     });
     const walk = await walkSecondLevel({
-      candidates: [eng, failing, promoting],
+      candidates: [leader, failing, promoting],
       rank,
       readPage,
-      budget: 5,
+      budget: 1,
       evidence: EVIDENCE,
     });
 

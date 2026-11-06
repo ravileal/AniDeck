@@ -9,8 +9,11 @@ import { describe, expect, it } from 'vitest';
 import type { DatabaseContext } from '../db/index.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type {
+  ImportedFileEpisode,
   NewQueueItem,
+  QueueFileInfo,
   QueueItem,
+  QueueItemTranslation,
   QueueState,
   QueueTransition,
   Release,
@@ -204,6 +207,18 @@ class FakeQueue implements QueueRepository {
   }
   async unblockSeries(): Promise<number> {
     return 0;
+  }
+  async listImportedFiles(): Promise<Map<string, QueueFileInfo[]>> {
+    return new Map();
+  }
+  async findEpisodeByFile(): Promise<ImportedFileEpisode | null> {
+    return null;
+  }
+  async recordTranslation(): Promise<void> {
+    return undefined;
+  }
+  async findTranslations(): Promise<Map<string, QueueItemTranslation>> {
+    return new Map();
   }
   async count(): Promise<number> {
     return this.item === null ? 0 : 1;

@@ -18,6 +18,7 @@ import { QueueFilesService } from './queue/queue.files.service.js';
 import { QueueService } from './queue/queue.service.js';
 import { QueueStreamController } from './queue/queue.stream.controller.js';
 import { QueueStreamService } from './queue/queue.stream.service.js';
+import { SubtitleStatusController } from './queue/subtitle-status.controller.js';
 import { TRANSMISSION_PORT } from './queue/transmission.port.js';
 import { TransmissionClient } from './queue/transmission.client.js';
 import { ReleasesModule } from './releases/releases.module.js';
@@ -66,6 +67,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     ...QUEUE_HTTP_CONTROLLERS,
     QueueFilesController,
     DownloadCompletedController,
+    SubtitleStatusController,
   ],
   providers: [
     GrabService,

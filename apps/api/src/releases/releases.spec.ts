@@ -1410,16 +1410,19 @@ describe('ReleasesService.ensureStored — fill an empty series once (T14.3)', (
  */
 describe('GET /api/v1/series/:id/releases — the refresh and the preview walk together (T17.2)', () => {
   const MULTI = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Multi-Sub]';
-  const PTBR = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]';
+  // A second `multi` row, seeded less: the only kind of row that can overtake a halved multi once
+  // the language tier leads the ranking (T26.1) — a `PT-BR` title would already be the leader and
+  // its page could add nothing, so the walk would never buy one.
+  const SECOND = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Multi-Sub]';
   const MULTI_URL = 'https://nyaa.si/view/7001';
-  const PTBR_URL = 'https://nyaa.si/view/7002';
+  const SECOND_URL = 'https://nyaa.si/view/7002';
   const NO_PTBR = 'Subtitles: French, Spanish';
 
   const rowsOf = () => [
     rawRelease({ title: MULTI, guid: MULTI_URL, seeders: 10, infoHash: '1'.repeat(40) }),
     // Seeded, because a zero-seeder row is no longer served at all (T23.1): the subject here is the
     // page's halving, not a dead torrent.
-    rawRelease({ title: PTBR, guid: PTBR_URL, seeders: 1, infoHash: '2'.repeat(40) }),
+    rawRelease({ title: SECOND, guid: SECOND_URL, seeders: 1, infoHash: '2'.repeat(40) }),
   ];
 
   it('persists the halved multi row and the preview answers the same number and order', async () => {
@@ -1431,22 +1434,23 @@ describe('GET /api/v1/series/:id/releases — the refresh and the preview walk t
     await getReleases(app, '?episode=1').expect(200);
 
     // The walk read the leader (multi, 65) and bought nothing else: its page showed no PT-BR, its
-    // price halved to 52, and the PT-BR row (61, one seeder) is now the leader with its title-only
-    // parse. Both rows are seeded: a 0-seeder row is never served at all (T23.1).
-    expect(descriptions.asked).toEqual([MULTI_URL]);
+    // price halved to 52, and the second multi row (57, one seeder) is now the leader with its
+    // title-only parse. Both rows are seeded: a 0-seeder row is never served at all (T23.1).
+    // The walk read the leader's page, then bought the row that overtook it — whose page this
+    // fixture does not serve, which is no evidence and leaves the title's own price.
+    expect(descriptions.asked).toEqual([MULTI_URL, SECOND_URL]);
     const stored = releases.rows;
     const multiRow = stored.find((row) => row.guid === MULTI_URL)!;
-    const ptbrRow = stored.find((row) => row.guid === PTBR_URL)!;
+    const secondRow = stored.find((row) => row.guid === SECOND_URL)!;
     expect(multiRow.score).toBe(52);
     expect(multiRow.reasons).toContain('page_no_ptbr:multi_half');
-    expect(ptbrRow.score).toBe(61);
-    expect(multiRow.score).toBeLessThan(ptbrRow.score);
+    expect(secondRow.score).toBe(57);
+    expect(multiRow.score).toBeLessThan(secondRow.score);
 
-    // The same stored rows + the same pages through the preview give the same order and numbers.
+    // The same stored rows + the same readable page through the preview give the same order and
+    // numbers.
     const profile = scoringProfile({ scoreProfile: null }, searchAliases(seriesRow()));
-    const pages = new Map(
-      descriptions.asked.map((url) => [url, { url, text: NO_PTBR, files: [] }]),
-    );
+    const pages = new Map([[MULTI_URL, { url: MULTI_URL, text: NO_PTBR, files: [] }]]);
     const preview = buildPreview(stored, profile, { season: 1, episode: 1 }, pages);
     const top = [...stored]
       .filter((row) => row.verdict === 'accepted')
@@ -1456,7 +1460,7 @@ describe('GET /api/v1/series/:id/releases — the refresh and the preview walk t
 
     expect(preview.rows[0]?.id).toBe(top.id);
     expect(preview.rows[0]?.score).toBe(top.score);
-    expect(preview.rows.slice(0, 2).map((row) => row.id)).toEqual([ptbrRow.id, multiRow.id]);
+    expect(preview.rows.slice(0, 2).map((row) => row.id)).toEqual([secondRow.id, multiRow.id]);
   });
 });
 

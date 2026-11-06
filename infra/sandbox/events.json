@@ -47,7 +47,15 @@
     },
     "subtitle.status": {
       "description": "Subtitle translation result (translator)",
-      "subscribers": []
+      "subscribers": [
+        {
+          "name": "api-subtitle-status",
+          "kind": "webhook",
+          "url": "http://api:8481/api/v1/events/subtitle.status",
+          "secret": "sandbox-secret",
+          "timeout_ms": 30000
+        }
+      ]
     },
     "unclassified": {
       "description": "Event received on /ingest with no route in the table",

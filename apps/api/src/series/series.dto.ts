@@ -94,6 +94,13 @@ export interface EpisodeDto {
   /** Derived server-side, in the order the contract pins (T9.17, T20.1). */
   status: EpisodeStatus;
   /**
+   * Whether the episode has already aired (T26.1), the same fact that splits `ready` from
+   * `upcoming`: the row's air date when it is known, else the series' announced next episode.
+   * `false` when neither is known — an unknown date is not a claim that the episode aired, and this
+   * field never invents a second rule beside `isAired`.
+   */
+  aired: boolean;
+  /**
    * The queue row covering this episode (active, or the newest in any state); `null` when none.
    * `infoHash` is the torrent actually added to the client — the key the series screen joins the
    * live `download.progress` sample against (T25.1).

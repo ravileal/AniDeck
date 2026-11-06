@@ -9,7 +9,7 @@ import type { TransmissionPort } from '../../queue/transmission.port.js';
 import type { AppConfig } from '../../config/config.js';
 import { openDatabase } from '../index.js';
 import type { DatabaseContext } from '../index.js';
-import type { QueueState, Release, Series } from '../types.js';
+import type { QueueItem, QueueState, Release, Series } from '../types.js';
 
 /**
  * T9.12: `QueueService.list` costs exactly two queries — the joined rows and one grouped
@@ -297,14 +297,17 @@ describe('QueueService.list query budget', () => {
   it('runs exactly two queries for one item and for three items', async () => {
     await seed();
 
+    // T26.1 added two batched reads to the two the list already cost (the joined rows and the
+    // transitions): the imported files and the translations. Four is still a constant — the point of
+    // the test — and neither new read is per row.
     const one = await countQueries(() => service().list());
-    expect(one).toBe(2);
+    expect(one).toBe(4);
 
     await seed();
     await seed();
 
     const three = await countQueries(() => service().list());
-    expect(three).toBe(2);
+    expect(three).toBe(4);
   });
 
   it('still fills the timeline from the grouped transitions', async () => {
@@ -317,5 +320,112 @@ describe('QueueService.list query budget', () => {
 
     expect(dto?.series).toEqual({ id: series.id, title: series.titleRomaji });
     expect(dto?.timeline.map((entry) => entry.state)).toEqual(['queued', 'published']);
+  });
+});
+
+/**
+ * T26.1 — the files join and the translation table.
+ *
+ * The queue screen needs the library file of every episode a row covers and the last
+ * `subtitle.status` delivery for that row. Both are read for the whole list in one query each, and
+ * both are keyed by the row itself: a translated pack updates the row it produced, and an episode
+ * imported by two rows shows its file on both (the file is a fact about the episode, not the row).
+ */
+describe('KnexQueueRepository files and translations (T26.1)', () => {
+  const PATH = '/library/Show/Show - S01E03.mkv';
+
+  const seedWithFile = async (): Promise<{ item: QueueItem; seriesId: number }> => {
+    const { series } = await seed();
+    const episodes = await context.episodes.createMany(series.id, [
+      { season: 1, number: 1 },
+      { season: 1, number: 3 },
+    ]);
+    const third = episodes.find((episode) => episode.number === 3);
+    if (third === undefined) throw new Error('episode was not materialised');
+    await context.episodes.saveFile({
+      episodeId: third.id,
+      path: PATH,
+      size: 900_000_000,
+      quality: '1080p',
+    });
+    const item = await context.queue.create({ seriesId: series.id, episodes: [1, 3] });
+    return { item, seriesId: series.id };
+  };
+
+  it('answers the imported files of every row in one query, ordered by episode', async () => {
+    const { item } = await seedWithFile();
+
+    const files = await context.queue.listImportedFiles([item]);
+
+    expect(files.get(item.id)).toEqual([{ episode: 3, path: PATH, size: 900_000_000 }]);
+    // One query for the whole list: the second read is the assertion below, not a per-row loop.
+    const queries = await countQueries(() => context.queue.listImportedFiles([item, item]));
+    expect(queries).toBe(1);
+  });
+
+  it('answers an empty map for an empty list without touching the database', async () => {
+    expect(await context.queue.listImportedFiles([])).toEqual(new Map());
+    const queries = await countQueries(() => context.queue.listImportedFiles([]));
+    expect(queries).toBe(0);
+  });
+
+  it('resolves a file to its episode by the exact path, then by basename', async () => {
+    const { seriesId } = await seedWithFile();
+
+    expect(await context.queue.findEpisodeByFile(PATH)).toEqual({
+      seriesId,
+      season: 1,
+      number: 3,
+    });
+    // The translator may see the library under another mount: the name is the common key.
+    expect(await context.queue.findEpisodeByFile('/animes/Show/Show - S01E03.mkv')).toEqual({
+      seriesId,
+      season: 1,
+      number: 3,
+    });
+    expect(await context.queue.findEpisodeByFile('/animes/Show/Show - S01E09.mkv')).toBeNull();
+    expect(await context.queue.findEpisodeByFile('   ')).toBeNull();
+  });
+
+  it('upserts a delivery on (download_id, file) and reads the newest one per row', async () => {
+    const { item } = await seedWithFile();
+    const at = '2026-11-05T12:00:00.000Z';
+
+    await context.queue.recordTranslation({
+      downloadId: item.id,
+      status: 'ok',
+      reason: null,
+      file: PATH,
+      at,
+    });
+    await context.queue.recordTranslation({
+      downloadId: item.id,
+      status: 'failure',
+      reason: 'ffmpeg_exit_1',
+      file: PATH,
+      at: '2026-11-05T13:00:00.000Z',
+    });
+
+    const rows = await context.knex('queue_item_translations').select('*');
+    expect(rows).toHaveLength(1);
+    expect(await context.queue.findTranslations([item.id])).toEqual(
+      new Map([
+        [
+          item.id,
+          {
+            downloadId: item.id,
+            status: 'failure',
+            reason: 'ffmpeg_exit_1',
+            file: PATH,
+            at: '2026-11-05T13:00:00.000Z',
+          },
+        ],
+      ]),
+    );
+    // An empty batch is not a query; an unknown id is simply absent.
+    expect(await countQueries(() => context.queue.findTranslations([]))).toBe(0);
+    expect(await context.queue.findTranslations(['00000000-0000-4000-8000-000000000000'])).toEqual(
+      new Map(),
+    );
   });
 });

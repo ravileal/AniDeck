@@ -218,3 +218,104 @@ describe('KnexReleaseRepository', () => {
     expect(await temp.context.releases.findById(999)).toBeNull();
   });
 });
+
+/**
+ * T26.1 — the repository's comparator leads with the subtitle tier too.
+ *
+ * The options list reads `listBySeries`, and the grab ranks with `series.selection.compareReleases`;
+ * if only one of them knew about the language, the row the screen shows first would not be the row
+ * the download takes. These tests keep the verdict group first (a rejected row stays last whatever it
+ * says) and pin the tier inside the accepted group.
+ */
+describe('KnexReleaseRepository — the language tier leads the score (T26.1)', () => {
+  let temp: TempDatabase;
+  let series: Series;
+
+  beforeEach(async () => {
+    temp = await createTempDatabase();
+    series = await temp.context.series.create({
+      anilistId: 104105,
+      titleRomaji: 'Yagate Kimi ni Naru',
+      format: 'TV',
+      rootFolder: './data/animes/Yagate Kimi ni Naru',
+    });
+  });
+
+  afterEach(async () => {
+    await temp.cleanup();
+  });
+
+  const withSubs = (
+    guid: string,
+    subs: string,
+    score: number,
+    verdict: 'accepted' | 'unsure' | 'rejected' = 'accepted',
+  ): NewRelease => release({ guid, seriesId: series.id, parsed: { subs }, score, verdict });
+
+  it('orders accepted rows by ptbr → multi → eng → unknown, whatever their points', async () => {
+    await temp.context.releases.insertMany([
+      withSubs('unknown', 'unknown', 99),
+      withSubs('eng', 'eng', 80),
+      withSubs('multi', 'multi', 40),
+      withSubs('ptbr', 'ptbr', 10),
+    ]);
+
+    const listed = await temp.context.releases.listBySeries(series.id);
+
+    expect(listed.map((item) => item.guid)).toEqual(['ptbr', 'multi', 'eng', 'unknown']);
+    // The points are untouched: the tier reorders, it never re-prices.
+    expect(listed.map((item) => item.score)).toEqual([10, 40, 80, 99]);
+  });
+
+  it('keeps the verdict group first: a rejected ptbr row still sorts last', async () => {
+    await temp.context.releases.insertMany([
+      withSubs('rejected-ptbr', 'ptbr', 99, 'rejected'),
+      withSubs('unsure-multi', 'multi', 50, 'unsure'),
+      withSubs('accepted-unknown', 'unknown', 5),
+    ]);
+
+    const listed = await temp.context.releases.listBySeries(series.id);
+
+    expect(listed.map((item) => item.guid)).toEqual([
+      'accepted-unknown',
+      'unsure-multi',
+      'rejected-ptbr',
+    ]);
+  });
+
+  it('breaks a same-tier tie on the score, then on the seeders', async () => {
+    await temp.context.releases.insertMany([
+      withSubs('low', 'multi', 10),
+      withSubs('high', 'multi', 90),
+      release({
+        guid: 'tie-many',
+        seriesId: series.id,
+        parsed: { subs: 'multi' },
+        score: 90,
+        seeders: 30,
+        verdict: 'accepted',
+      }),
+    ]);
+
+    const listed = await temp.context.releases.listBySeries(series.id);
+
+    expect(listed.map((item) => item.guid)).toEqual(['tie-many', 'high', 'low']);
+  });
+
+  it('treats a malformed parsed.subs as the last tier instead of throwing', async () => {
+    await temp.context.releases.insertMany([
+      release({
+        guid: 'garbage',
+        seriesId: series.id,
+        parsed: { subs: 7 },
+        score: 99,
+        verdict: 'accepted',
+      }),
+      withSubs('eng', 'eng', 1),
+    ]);
+
+    const listed = await temp.context.releases.listBySeries(series.id);
+
+    expect(listed.map((item) => item.guid)).toEqual(['eng', 'garbage']);
+  });
+});
