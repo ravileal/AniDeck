@@ -80,12 +80,23 @@ const EPISODE_STATUS_TONES: Record<
 
 /**
  * `aired` is the only thing that separates a released episode from a future one on an unmonitored
- * series (every row of one is `untracked`, aired or not), so the two statuses that describe
- * *waiting* read differently once the episode is out (T26.3).
+ * series (every row of one is `untracked`, aired or not). An aired row is not a fact to read, it is
+ * a promise the user can act on — the download — so it says the same thing a `ready` row says, and
+ * the airing axis only decides the *future* label (T27).
  */
 const AIRED_STATUS_LABELS: Partial<Record<EpisodeStatus, string>> = {
-  upcoming: 'Lançado',
-  untracked: 'Lançado',
+  upcoming: 'Pronto para baixar',
+  untracked: 'Pronto para baixar',
+};
+
+/** An aired row that is waiting for a download wears the same warning tone as `ready`. */
+export const episodeStatusTone = (
+  episode: EpisodeDTO,
+): 'success' | 'info' | 'warning' | 'neutral' | 'danger' => {
+  const tone = EPISODE_STATUS_TONES[episode.status];
+  // Only the two waiting statuses are neutral; an aired one is waiting for a download, not for the
+  // calendar, so it takes the warning tone `ready` wears.
+  return episode.aired === true && tone === 'neutral' ? 'warning' : tone;
 };
 
 /** `true` while the episode is still ahead of us: the status column shows a clock, not a promise. */
@@ -312,7 +323,7 @@ const buildEpisodeColumns = ({
     render: (episode) => {
       const code = episodeCode(episode, movie);
       const badge = (
-        <Badge variant="soft" tone={EPISODE_STATUS_TONES[episode.status]}>
+        <Badge variant="soft" tone={episodeStatusTone(episode)}>
           {isFutureEpisode(episode) ? <ClockIcon /> : null}
           {episodeStatusLabel(episode)}
         </Badge>

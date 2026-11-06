@@ -957,7 +957,10 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
     expect(within(table).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
     expect(within(table).queryByRole('button', { name: 'Monitorar E01' })).toBeNull();
     expect(within(table).queryByRole('button', { name: 'Não monitorar E01' })).toBeNull();
-    expect(within(table).getByText('Lançado')).toBeTruthy();
+    // The airing axis only decides the *future* label: an aired row promises the download (T27),
+    // exactly like a `ready` row, instead of printing the bare fact that it was released.
+    expect(within(table).getByText('Pronto para baixar')).toBeTruthy();
+    expect(within(table).queryByText('Lançado')).toBeNull();
   });
 
   it('keeps the monitor toggle and the clock tag on an episode that has not aired yet', async () => {
