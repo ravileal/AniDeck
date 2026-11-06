@@ -32,10 +32,16 @@ export interface EpisodeOptionsModalProps {
   onGrabbed: () => void;
 }
 
+/**
+ * The row is a two-column grid (T26.3): the text block keeps the left column and `Baixar` sits in
+ * the right one, baseline-aligned with the row's title line. A flex row with `space-between`
+ * centred the button on the whole block instead, so it drifted down to the meta line as soon as
+ * the title wrapped; a grid row whose baseline is the title's keeps it on the first line.
+ */
 const rowStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr) auto',
+  alignItems: 'baseline',
   gap: 12,
 };
 
@@ -46,6 +52,9 @@ const textStyle: CSSProperties = {
   minWidth: 0,
   flex: 1,
 };
+
+/** Right-aligned, and `flexShrink: 0` so a long title can never compress the label. */
+const grabButtonStyle: CSSProperties = { justifySelf: 'end', flexShrink: 0 };
 
 const titleStyle: CSSProperties = { fontWeight: 500, overflowWrap: 'anywhere' };
 
@@ -185,6 +194,7 @@ export function EpisodeOptionsModal({
                   </div>
                   <Button
                     size="sm"
+                    style={grabButtonStyle}
                     loading={grabbingId === release.id}
                     loadingLabel="Enviando"
                     disabled={grabbingId !== null && grabbingId !== release.id}

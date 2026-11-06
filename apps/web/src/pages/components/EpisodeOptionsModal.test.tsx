@@ -346,3 +346,28 @@ describe('EpisodeOptionsModal — the pack file (T20.1)', () => {
     );
   });
 });
+
+/**
+ * T26.3 — the row's `Baixar` sits on the title's line.
+ *
+ * The row is a two-column grid whose baseline is the title: a wrapped title grows the left column
+ * and the button stays where it was, instead of drifting down to the meta line.
+ */
+describe('EpisodeOptionsModal — the release row layout (T26.3)', () => {
+  it('aligns Baixar with the title line and keeps it from shrinking', async () => {
+    stubApi(releasesHandler([release({ id: 1, title: 'Melhor lançamento' })]));
+
+    renderModal();
+
+    const grab = await screen.findByRole('button', { name: 'Baixar Melhor lançamento' });
+    const row = grab.parentElement as HTMLElement;
+    expect(row.style.display).toBe('grid');
+    expect(row.style.alignItems).toBe('baseline');
+    expect(row.style.gridTemplateColumns).toContain('1fr');
+    expect(grab.style.flexShrink).toBe('0');
+
+    // The text block keeps the flexible column, so a long title wraps inside it.
+    const text = row.firstElementChild as HTMLElement;
+    expect(['0', '0px']).toContain(text.style.minWidth);
+  });
+});

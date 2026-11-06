@@ -36,6 +36,7 @@ import type {
 import { useApi } from '../state/useApi';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
 import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
+import { ClockIcon, DownloadIcon } from './components/icons';
 import { useGrabRelease } from './components/useGrabRelease';
 
 /**
@@ -45,8 +46,9 @@ import { useGrabRelease } from './components/useGrabRelease';
  * the episodes of `series.season`; a film (`format === 'MOVIE'`) shows exactly one row and asks for
  * its release with no season/episode context, because the scorer must not treat it as a pack.
  *
- * Each row owns its picker (T22.1): the episode number opens the approved-release modal, which is
- * the only thing on the page that reads `GET …/releases`, so the screen fetches no release on mount.
+ * Each row owns its picker (T22.1, T26.3): the leading download glyph opens the approved-release
+ * modal, which is the only thing on the page that reads `GET …/releases`, so the screen fetches no
+ * release on mount. The status badge is the row's entry to the download details.
  */
 
 /** Status column labels (tasks T9.17, T20.1), PT-BR because they are user-facing. */
@@ -55,7 +57,12 @@ export const EPISODE_STATUS_LABELS: Record<EpisodeStatus, string> = {
   downloading: 'Baixando',
   failed: 'Falhou',
   ready: 'Pronto para baixar',
-  upcoming: 'Aguardando lançamento',
+  // `upcoming` is only the *not yet aired* half of the truth (T26.3): the label now says what the
+  // row is, and an aired row overrides it with `Lançado` instead of promising a release.
+  upcoming: 'Lançamento futuro',
+  // Kept as the record's honest name for the status; `episodeStatusLabel` reads it through the
+  // airing axis instead (`Lançado` / `Lançamento futuro`), because a row no longer says
+  // "not monitored" about an episode that already aired (T26.3).
   untracked: 'Não monitorado',
 };
 
@@ -69,6 +76,77 @@ const EPISODE_STATUS_TONES: Record<
   ready: 'warning',
   upcoming: 'neutral',
   untracked: 'neutral',
+};
+
+/**
+ * `aired` is the only thing that separates a released episode from a future one on an unmonitored
+ * series (every row of one is `untracked`, aired or not), so the two statuses that describe
+ * *waiting* read differently once the episode is out (T26.3).
+ */
+const AIRED_STATUS_LABELS: Partial<Record<EpisodeStatus, string>> = {
+  upcoming: 'Lançado',
+  untracked: 'Lançado',
+};
+
+/** `true` while the episode is still ahead of us: the status column shows a clock, not a promise. */
+export const isFutureEpisode = (episode: EpisodeDTO): boolean =>
+  episode.aired !== true && (episode.status === 'upcoming' || episode.status === 'untracked');
+
+/** AniList airing status as the header badge prints it; `null` (unknown) draws no badge (T26.3). */
+export const AIRING_STATUS_LABELS: Record<string, string> = {
+  RELEASING: 'Em exibição',
+  FINISHED: 'Finalizado',
+  HIATUS: 'Em hiato',
+  CANCELLED: 'Cancelado',
+  NOT_YET_RELEASED: 'Ainda não lançado',
+};
+
+const AIRING_STATUS_TONES: Record<string, 'success' | 'neutral' | 'warning' | 'danger' | 'info'> = {
+  RELEASING: 'success',
+  FINISHED: 'neutral',
+  HIATUS: 'warning',
+  CANCELLED: 'danger',
+  NOT_YET_RELEASED: 'info',
+};
+
+/**
+ * A finished or cancelled show has nothing left to monitor (T26.3). `null` is "unknown", not
+ * "finished": a row stored before the column existed keeps its switch.
+ */
+export const isFinishedAiring = (airingStatus: string | null): boolean =>
+  airingStatus === 'FINISHED' || airingStatus === 'CANCELLED';
+
+/**
+ * `dd/MM HH:mm` in UTC — every timestamp the api sends is ISO-8601 UTC, and the episode table's
+ * `Lançamento` column already reads the same clock. Built from parts because pt-BR inserts a comma
+ * between the date and the time and this line has no room for it.
+ */
+export const formatNextEpisodeAt = (value: string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'UTC',
+  }).formatToParts(date);
+  const part = (type: string): string =>
+    parts.find((candidate) => candidate.type === type)?.value ?? '';
+  return `${part('day')}/${part('month')} ${part('hour')}:${part('minute')}`;
+};
+
+/**
+ * `Próximo: E03 em 12/11 21:00` for a releasing show the api scheduled (T26.3); `null` for every
+ * other status and for a schedule the api does not know — an arrow without a date is a lie.
+ */
+export const nextEpisodeLabel = (series: SeriesDetailDTO): string | null => {
+  if (series.airingStatus !== 'RELEASING') return null;
+  if (series.nextEpisodeNumber === null || series.nextEpisodeAt === null) return null;
+  const when = formatNextEpisodeAt(series.nextEpisodeAt);
+  if (when === '') return null;
+  return `Próximo: E${String(series.nextEpisodeNumber).padStart(2, '0')} em ${when}`;
 };
 
 /**
@@ -89,24 +167,57 @@ export const formatAirDate = (value: string | null): string => {
 
 /**
  * A pack replaces `Baixando` with the position of this episode inside it (`2 de 3`), which tells
- * the user where the torrent is without opening the modal (T9.17).
+ * the user where the torrent is without opening the modal (T9.17). The pack override runs first:
+ * an aired episode inside a pack is still downloading, so it keeps its position (T26.3).
  */
 export const episodeStatusLabel = (episode: EpisodeDTO): string => {
   const pack = episode.pack ?? null;
   if (episode.status === 'downloading' && pack !== null) {
     return `${pack.position} de ${pack.total}`;
   }
+  if (episode.aired === true) {
+    return AIRED_STATUS_LABELS[episode.status] ?? EPISODE_STATUS_LABELS[episode.status];
+  }
+  // Not aired yet: whatever the tracker did with the row, the episode is ahead of us, and neither
+  // `upcoming` nor `untracked` should read as a state the user can act on today (T26.3).
+  if (episode.status === 'upcoming' || episode.status === 'untracked') {
+    return EPISODE_STATUS_LABELS.upcoming;
+  }
   return EPISODE_STATUS_LABELS[episode.status];
 };
 
-const episodeButtonStyle = {
+/** The episode number: plain text since T26.3 — the picker moved to its own leading column. */
+const episodeCodeStyle = {
+  fontWeight: 600,
+  fontVariantNumeric: 'tabular-nums',
+} as const;
+
+/** A badge that opens the download details keeps the badge's look and adds no layout on focus. */
+const statusTriggerStyle = {
+  display: 'inline-flex',
   background: 'none',
   border: 0,
   padding: 0,
   font: 'inherit',
-  color: 'var(--link, #4f8cff)',
+  color: 'inherit',
   cursor: 'pointer',
-  textDecoration: 'underline',
+  textDecoration: 'none',
+  borderRadius: 999,
+} as const;
+
+/**
+ * `← Voltar…` carries a glyph: inline-flex centres the arrow on the label's box instead of letting
+ * its baseline sit below it (T26.3).
+ */
+const glyphLinkStyle = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 6,
+} as const;
+
+/** The scoring link wears the kit's secondary small button; an anchor keeps it a real link. */
+const secondaryLinkStyle = {
+  textDecoration: 'none',
 } as const;
 
 const episodeCode = (episode: EpisodeDTO, movie: boolean): string =>
@@ -148,31 +259,41 @@ const buildEpisodeColumns = ({
   movie,
 }: EpisodeActionHandlers): DataTableColumn<EpisodeDTO>[] => [
   {
-    key: 'number',
-    header: 'Episódio',
-    width: 110,
-    // A real button keeps the row keyboard-reachable, and it is the row's only entry to the
-    // approved-release picker (T22.1) — present in every state, so an imported or failed row can
-    // still choose another release. A film is one row: `E01` would claim an episode number it does
-    // not have (T9.15).
+    key: 'options',
+    // A leading icon column, not a repeated `Episódio` header: the glyph is the row's entry to the
+    // approved-release picker in every state (T26.3), while the trailing `Ação` column keeps the
+    // state-dependent buttons. An imported or failed row may still choose another release.
+    header: '',
+    label: 'Opções',
+    width: 44,
+    align: 'center',
     render: (episode) => {
       const code = episodeCode(episode, movie);
       return (
-        <button
-          type="button"
-          style={episodeButtonStyle}
+        <IconButton
+          size="sm"
+          variant="ghost"
           aria-label={`Opções de download de ${code}`}
-          onClick={() => onOptions(episode)}
+          title={`Opções de download de ${code}`}
+          disabled={busyKey !== null && busyKey !== rowKey(episode)}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOptions(episode);
+          }}
         >
-          {code}
-        </button>
+          <DownloadIcon />
+        </IconButton>
       );
     },
   },
   {
-    key: 'title',
-    header: 'Título',
-    render: (episode) => (movie ? 'Filme' : (episode.title ?? `Episódio ${episode.number}`)),
+    key: 'number',
+    header: 'Episódio',
+    width: 90,
+    // The api never fills `title`, so the old `Título` column printed `Episódio N` beside `E0N`:
+    // two columns of the same number. The number is plain emphasised text now (T26.3). A film is
+    // one row: `E01` would claim an episode number it does not have (T9.15).
+    render: (episode) => <span style={episodeCodeStyle}>{episodeCode(episode, movie)}</span>,
   },
   {
     key: 'airDate',
@@ -188,11 +309,35 @@ const buildEpisodeColumns = ({
     header: 'Status',
     width: 170,
     align: 'center',
-    render: (episode) => (
-      <Badge variant="soft" tone={EPISODE_STATUS_TONES[episode.status]}>
-        {episodeStatusLabel(episode)}
-      </Badge>
-    ),
+    render: (episode) => {
+      const code = episodeCode(episode, movie);
+      const badge = (
+        <Badge variant="soft" tone={EPISODE_STATUS_TONES[episode.status]}>
+          {isFutureEpisode(episode) ? <ClockIcon /> : null}
+          {episodeStatusLabel(episode)}
+        </Badge>
+      );
+      // A row with a file or a queue item carries its download behind the badge (T26.3): the `⋯`
+      // button is gone, so one fact has one entry point, and the badge stays a real button so the
+      // row is still keyboard reachable.
+      const hasDetails =
+        episode.hasFile || (episode.download !== null && episode.download !== undefined);
+      if (!hasDetails) return badge;
+      return (
+        <button
+          type="button"
+          style={statusTriggerStyle}
+          aria-label={`Detalhes do download de ${code}`}
+          title={`Detalhes do download de ${code}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDetails(episode);
+          }}
+        >
+          {badge}
+        </button>
+      );
+    },
   },
   {
     key: 'action',
@@ -203,23 +348,14 @@ const buildEpisodeColumns = ({
       const code = episodeCode(episode, movie);
       const busy = busyKey === rowKey(episode);
       const disabled = busyKey !== null && !busy;
-      // A row that has a file or a queue row keeps its details beside the primary action (T20.1).
-      const hasDetails =
-        episode.hasFile || (episode.download !== null && episode.download !== undefined);
-      const details = hasDetails ? (
-        <IconButton
-          size="sm"
-          variant="ghost"
-          aria-label={`Detalhes do download de ${code}`}
-          disabled={busyKey !== null}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDetails(episode);
-          }}
-        >
-          ⋯
-        </IconButton>
-      ) : null;
+      // A released episode with no file is something to download, not something to monitor: an
+      // unmonitored series has every row `untracked`, aired or not, so `status` alone cannot
+      // decide it (T26.3). A future row keeps its monitor toggles exactly as before.
+      const aired = episode.aired === true;
+      const noFile =
+        episode.status === 'ready' ||
+        episode.status === 'untracked' ||
+        episode.status === 'upcoming';
       const grab = (
         <Button
           size="sm"
@@ -238,11 +374,8 @@ const buildEpisodeColumns = ({
       );
 
       // A synthetic row has no id: its primary action is never a monitor write, so it keeps the
-      // grab only (T20.1).
-      if (
-        episode.id === null &&
-        (episode.status === 'upcoming' || episode.status === 'untracked')
-      ) {
+      // grab only (T20.1). Same for any aired row without a file (T26.3).
+      if (noFile && (episode.id === null || aired)) {
         return <div style={actionGroupStyle}>{grab}</div>;
       }
 
@@ -264,7 +397,6 @@ const buildEpisodeColumns = ({
               >
                 Excluir
               </Button>
-              {details}
             </div>
           );
         case 'downloading':
@@ -284,7 +416,6 @@ const buildEpisodeColumns = ({
               >
                 Cancelar
               </Button>
-              {details}
             </div>
           );
         case 'failed':
@@ -304,16 +435,10 @@ const buildEpisodeColumns = ({
               >
                 Tentar novamente
               </Button>
-              {details}
             </div>
           );
         case 'ready':
-          return (
-            <div style={actionGroupStyle}>
-              {grab}
-              {details}
-            </div>
-          );
+          return <div style={actionGroupStyle}>{grab}</div>;
         case 'upcoming':
           return (
             <div style={actionGroupStyle}>
@@ -331,7 +456,6 @@ const buildEpisodeColumns = ({
               >
                 Não monitorar
               </Button>
-              {details}
             </div>
           );
         case 'untracked':
@@ -351,7 +475,6 @@ const buildEpisodeColumns = ({
               >
                 Monitorar
               </Button>
-              {details}
             </div>
           );
       }
@@ -809,6 +932,16 @@ export function SeriesPage(): ReactElement {
   const synonyms = series.synonyms.filter((synonym) => synonym.trim() !== '');
   const relations = orderedRelations(series.relations);
   const seasonLabel = series.format === 'MOVIE' ? 'Filme' : `Temporada ${series.season}`;
+  // One badge for the airing status, next to the title: printing it again beside `Temporada N`
+  // would say the same fact twice in the same card (T26.3). `null` is "unknown", so nothing renders.
+  const airingLabel =
+    series.airingStatus === null ? null : (AIRING_STATUS_LABELS[series.airingStatus] ?? null);
+  const airingTone =
+    series.airingStatus === null
+      ? 'neutral'
+      : (AIRING_STATUS_TONES[series.airingStatus] ?? 'neutral');
+  const nextEpisode = nextEpisodeLabel(series);
+  const finished = isFinishedAiring(series.airingStatus);
 
   return (
     <section className="series-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -823,15 +956,21 @@ export function SeriesPage(): ReactElement {
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 240 }}>
+            {/* The left row keeps only the back link (T26.3): the scoring rules moved to the
+                right-hand action column, where the screen's commands live. */}
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-              <Link className="app-link" to="/">
+              <Link className="app-link" to="/" style={glyphLinkStyle}>
                 ← Voltar para a biblioteca
               </Link>
-              <Link className="app-link" to={`/series/${series.id}/scoring`}>
-                Regras de pontuação
-              </Link>
             </div>
-            <h2 style={{ margin: 0, fontSize: 24 }}>{series.titleRomaji}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0, fontSize: 24 }}>{series.titleRomaji}</h2>
+              {airingLabel !== null ? (
+                <Badge variant="soft" tone={airingTone}>
+                  {airingLabel}
+                </Badge>
+              ) : null}
+            </div>
             {synonyms.length > 0 ? (
               <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
                 Também conhecido como: {synonyms.join(' · ')}
@@ -840,7 +979,10 @@ export function SeriesPage(): ReactElement {
             <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
               {titleMetaLabel(series)}
             </p>
-            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>{seasonLabel}</p>
+            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
+              {seasonLabel}
+              {nextEpisode !== null ? ` · ${nextEpisode}` : ''}
+            </p>
             {relations.length > 0 ? (
               <ul aria-label="Sequências e predecessoras" style={relationListStyle}>
                 {relations.map((relation) => {
@@ -882,13 +1024,27 @@ export function SeriesPage(): ReactElement {
               marginLeft: 'auto',
             }}
           >
-            <Switch
-              size="sm"
-              checked={series.monitored}
-              onChange={handleToggleMonitored}
-              label="Monitorado"
-              ariaLabel={`Monitorar ${series.titleRomaji}`}
-            />
+            {/* The scoring rules sit above `Baixar todos` and are styled as the secondary small
+                button they read as; the anchor keeps the route machine-readable (T26.3). */}
+            <Link
+              className="ui-button ui-button--secondary ui-button--sm"
+              style={secondaryLinkStyle}
+              to={`/series/${series.id}/scoring`}
+            >
+              Regras de pontuação
+            </Link>
+            {/* A finished or cancelled show has no future episodes to monitor, so the switch is
+                not drawn at all; the header carries the badge instead (T26.3). `Download
+                automático` stays: it is about releases, not about airing. */}
+            {finished ? null : (
+              <Switch
+                size="sm"
+                checked={series.monitored}
+                onChange={handleToggleMonitored}
+                label="Monitorado"
+                ariaLabel={`Monitorar ${series.titleRomaji}`}
+              />
+            )}
             <Switch
               size="sm"
               checked={series.autoDownload}
