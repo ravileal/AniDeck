@@ -6,6 +6,7 @@ import type {
   DownloadAllResultDTO,
   EpisodeDTO,
   SeriesDTO,
+  SeriesDetailDTO,
 } from './types';
 
 /**
@@ -67,6 +68,37 @@ export const setSeriesMonitored = (
   monitored: boolean,
   options: RequestOptions = {},
 ): Promise<SeriesDTO> => api.updateSeries(id, { monitored }, options);
+
+/**
+ * `GET /api/v1/series/:id` — the season's episodes plus the series row (T26.4). The mode modal
+ * owns this read: only the episode list can tell "nothing downloaded yet" from "some downloaded",
+ * which is what decides between `download-all` and `download-rest`.
+ */
+export const fetchSeriesDetail = (
+  id: number,
+  options: RequestOptions = {},
+): Promise<SeriesDetailDTO> => api.getSeries(id, options);
+
+/**
+ * `PATCH /api/v1/series/:id` with both mode flags at once (T26.4). `monitored` decides whether the
+ * airing scan keeps looking for new episodes, `autoDownload` whether a found one is queued; the
+ * library's mode modal always sets both, because the api's `future` mode is exactly the pair
+ * `true/true` and `none` is `false/false`.
+ */
+export const setSeriesTracking = (
+  id: number,
+  flags: { monitored: boolean; autoDownload: boolean },
+  options: RequestOptions = {},
+): Promise<SeriesDTO> => api.updateSeries(id, { ...flags }, options);
+
+/**
+ * `DELETE /api/v1/series/:id?deleteFiles=false` (T26.4) — removes the tracked row and its queue
+ * bookkeeping and never unlinks a file: removing a series from the library is a decision about the
+ * list, not about the user's disk. `deleteFiles` is spelled out instead of relying on the api
+ * default so the contract is visible at the call site.
+ */
+export const removeSeries = (id: number, options: RequestOptions = {}): Promise<void> =>
+  api.deleteSeries(id, { deleteFiles: false }, options);
 
 const episodePath = (seriesId: number, season: number, number: number): string =>
   `/api/v1/series/${encodeURIComponent(String(seriesId))}/episodes/${encodeURIComponent(
