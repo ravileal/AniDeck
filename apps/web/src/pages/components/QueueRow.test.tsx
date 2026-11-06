@@ -113,16 +113,30 @@ describe('QueueRow context', () => {
 
     cleanup();
     renderRow({
-      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null },
+      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null, progress: 100 },
     });
     expect(
       screen.getByText(`Traduzido ${queueTimelineTime('2026-10-30T03:25:00.000Z')}`),
     ).toBeTruthy();
   });
 
+  it('carries the translation share on hover and reads a pass in flight as a percent (T27)', () => {
+    renderRow({
+      translation: {
+        status: 'translating',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: null,
+        progress: 62,
+      },
+    });
+
+    const chip = screen.getByText('Traduzindo 62%');
+    expect(chip.getAttribute('title')).toBe('2026-10-30T03:25:00.000Z · 62%');
+  });
+
   it('sits the translation verdict beside the state chips, not in its own line', () => {
     renderRow({
-      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null },
+      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null, progress: 100 },
     });
 
     const chip = screen.getByText(/^Traduzido \d{2}:\d{2}$/);
@@ -131,8 +145,8 @@ describe('QueueRow context', () => {
 
     if (line === null) throw new Error('translation chip rendered outside the history line');
     expect(line.contains(chip)).toBe(true);
-    // The chip carries the moment, so a hover explains when without widening the row.
-    expect(chip.getAttribute('title')).toBe('2026-10-30T03:25:00.000Z');
+    // The chip carries the moment; since T27 the hover also carries the measured share.
+    expect(chip.getAttribute('title')).toBe('2026-10-30T03:25:00.000Z · 100%');
   });
 
   it('omits the torrent page link when pageUrl is null', () => {

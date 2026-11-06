@@ -176,7 +176,7 @@ describe('QueuePage', () => {
         body: [
           queueItem({
             id: '11111111-2222-3333-4444-555555555551',
-            translation: { status: 'skipped', at: TIMESTAMP, reason: 'not_ptbr' },
+            translation: { status: 'skipped', at: TIMESTAMP, reason: 'not_ptbr', progress: null },
           }),
           queueItem({ id: '11111111-2222-3333-4444-555555555552' }),
         ],

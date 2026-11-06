@@ -329,8 +329,8 @@ export interface QueueFileInfoDTO {
   path: string;
 }
 
-/** How the subtitle pass ended for one download (task T26.2). */
-export type QueueTranslationStatus = 'ok' | 'skipped' | 'failure';
+/** How the subtitle pass ended for one download (task T26.2); `translating` is the pass in flight. */
+export type QueueTranslationStatus = 'translating' | 'ok' | 'skipped' | 'failure';
 
 /**
  * What the subtitle pipeline did with the downloaded file. `null` until it has run, or when the
@@ -341,6 +341,8 @@ export interface QueueTranslationDTO {
   /** ISO-8601 UTC of the delivery. */
   at: string;
   reason: string | null;
+  /** Share of the subtitle cues already translated, 0–100 (T27); `null` when the pass did not say. */
+  progress: number | null;
 }
 
 /** `QueueItemDTO`; `id` doubles as `download_id` in hub events. */

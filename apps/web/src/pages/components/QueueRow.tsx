@@ -9,6 +9,7 @@ import {
   queueStateTone,
   queueTimelineTime,
   queueTranslationLabel,
+  queueTranslationTitle,
   torrentFileName,
 } from '../../api/queue';
 import { progressLabel } from '../../api/queueStream';
@@ -294,14 +295,7 @@ export function QueueRow({
             ) : null}
 
             {item.translation !== null ? (
-              <span
-                style={metaStyle}
-                title={
-                  item.translation.reason === null
-                    ? item.translation.at
-                    : `${item.translation.at} · ${item.translation.reason}`
-                }
-              >
+              <span style={metaStyle} title={queueTranslationTitle(item.translation)}>
                 {queueTranslationLabel(item.translation)}
               </span>
             ) : null}

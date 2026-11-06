@@ -11,6 +11,7 @@ import {
   queueStateTone,
   queueTimelineTime,
   queueTranslationLabel,
+  queueTranslationTitle,
   selectQueueFiles,
   torrentFileName,
 } from './queue';
@@ -59,20 +60,69 @@ describe('queueTranslationLabel (T26.2)', () => {
       date.getMinutes(),
     ).padStart(2, '0')}`;
 
-    expect(queueTranslationLabel({ status: 'ok', at, reason: null })).toBe(expected);
+    expect(queueTranslationLabel({ status: 'ok', at, reason: null, progress: 100 })).toBe(expected);
   });
 
   it('states a skip and a failure without a time, because neither is a moment', () => {
     expect(
-      queueTranslationLabel({ status: 'skipped', at: '2026-10-30T03:25:00.000Z', reason: null }),
+      queueTranslationLabel({
+        status: 'skipped',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: null,
+        progress: null,
+      }),
     ).toBe('Tradução pulada');
     expect(
       queueTranslationLabel({
         status: 'failure',
         at: '2026-10-30T03:25:00.000Z',
         reason: 'ffmpeg_exit_1',
+        progress: null,
       }),
     ).toBe('Tradução falhou');
+  });
+
+  it('reads a pass in flight as its own progress, so the row is not silent (T27)', () => {
+    expect(
+      queueTranslationLabel({
+        status: 'translating',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: null,
+        progress: 45,
+      }),
+    ).toBe('Traduzindo 45%');
+  });
+});
+
+describe('queueTranslationTitle (T27)', () => {
+  it('puts the delivery moment, the measured share and the reason on the hover line', () => {
+    expect(
+      queueTranslationTitle({
+        status: 'ok',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: null,
+        progress: 100,
+      }),
+    ).toBe('2026-10-30T03:25:00.000Z · 100%');
+    expect(
+      queueTranslationTitle({
+        status: 'failure',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: 'ffmpeg_exit_1',
+        progress: 45,
+      }),
+    ).toBe('2026-10-30T03:25:00.000Z · 45% · ffmpeg_exit_1');
+  });
+
+  it('omits the share the api did not measure instead of printing a zero', () => {
+    expect(
+      queueTranslationTitle({
+        status: 'skipped',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: null,
+        progress: null,
+      }),
+    ).toBe('2026-10-30T03:25:00.000Z');
   });
 });
 
