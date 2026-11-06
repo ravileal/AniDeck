@@ -276,6 +276,39 @@ export interface QueueItem {
   updatedAt: string;
 }
 
+/** One imported library file of a queue row, as the queue screen lists it (T26.1). */
+export interface QueueFileInfo {
+  /** Episode number the file belongs to, inside the row's own season. */
+  episode: number;
+  /** Absolute library path, as `episode_files.path` stores it. */
+  path: string;
+  size: number;
+}
+
+/**
+ * One `subtitle.status` delivery the translator published for a file of a queue row (T26.1).
+ *
+ * Stored verbatim and keyed by `(download_id, file)`: a re-delivery of the same file updates the
+ * row, because the hub retries and a translation of one file happens once. `status` stays a plain
+ * string here — the api records what the translator said instead of rejecting a value it does not
+ * know — and the DTO narrows it to the three the translator publishes.
+ */
+export interface QueueItemTranslation {
+  downloadId: string;
+  status: string;
+  reason: string | null;
+  file: string;
+  /** ISO-8601 instant of the delivery, not of the translation. */
+  at: string;
+}
+
+/** The episode an imported library file belongs to; the translation subscriber's lookup (T26.1). */
+export interface ImportedFileEpisode {
+  seriesId: number;
+  season: number;
+  number: number;
+}
+
 export interface QueueTransition {
   from: QueueState | null;
   to: QueueState;

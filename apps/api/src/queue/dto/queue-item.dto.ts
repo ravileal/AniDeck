@@ -1,4 +1,12 @@
-import type { QueueItem, QueueState, QueueTransition, Release } from '../../db/types.js';
+import { basename } from 'node:path';
+import type {
+  QueueFileInfo,
+  QueueItem,
+  QueueItemTranslation,
+  QueueState,
+  QueueTransition,
+  Release,
+} from '../../db/types.js';
 
 /**
  * Response shape of the queue endpoints. Mirrors `QueueItemDTO` in docs/contracts.md field for
@@ -7,8 +15,10 @@ import type { QueueItem, QueueState, QueueTransition, Release } from '../../db/t
  *
  * T9.12 adds the three fields that make a row readable: `series` (the romanised title the FK
  * guarantees), `source` (the release provenance, `null` only after `ON DELETE SET NULL`) and
- * `timeline` (the first transition into each state). `translation` is reserved for the subtitle
- * pipeline and stays `null` in v1: nothing tracks a translation yet, so the API never invents one.
+ * `timeline` (the first transition into each state). T26.1 adds the two the screen was missing:
+ * `files`, the imported library file of every episode the row covers (empty, never `null`, while
+ * nothing imported), and `translation`, the latest `subtitle.status` the hub delivered for that row
+ * (`null` until one arrives).
  *
  * `transitions` is optional in the contract and included here: the POST response doubles as the
  * audit trail, and each row carries the hub event id that caused it.
@@ -40,6 +50,27 @@ export interface QueueTimelineEntryDto {
   at: string;
 }
 
+/** One imported library file of a row, ordered by episode (T26.1). */
+export interface QueueFileInfoDto {
+  episode: number;
+  /** `basename(path)` — the name the screen prints, without the library root. */
+  name: string;
+  /** Bytes of the library file, not of the torrent. */
+  size: number;
+  path: string;
+}
+
+/**
+ * The latest translation the hub reported for the row (T26.1). `status` is the translator's own
+ * vocabulary; `at` is when the delivery arrived, and `reason` is its message when it did not
+ * translate (`skipped`, `failure`).
+ */
+export interface QueueTranslationDto {
+  status: 'ok' | 'skipped' | 'failure';
+  at: string;
+  reason: string | null;
+}
+
 export interface QueueItemDto {
   id: string;
   seriesId: number;
@@ -58,7 +89,9 @@ export interface QueueItemDto {
   series: QueueSeriesDto;
   source: QueueSourceDto | null;
   timeline: QueueTimelineEntryDto[];
-  translation: null;
+  /** Imported library files of the row's episodes, ascending; `[]` while nothing imported. */
+  files: QueueFileInfoDto[];
+  translation: QueueTranslationDto | null;
   transitions?: QueueTransitionDto[];
 }
 
@@ -67,6 +100,13 @@ export interface QueueItemContext {
   seriesTitle: string;
   release: Release | null;
   transitions: QueueTransition[];
+  /**
+   * The files join of the row (T26.1), read once for the whole list by the service. Absent means
+   * nothing imported yet — a freshly grabbed row and the grab response both leave it out.
+   */
+  files?: readonly QueueFileInfo[];
+  /** The latest delivery for this row (T26.1); absent or `null` when nothing arrived. */
+  translation?: QueueItemTranslation | null;
 }
 
 export const toQueueTransitionDto = (transition: QueueTransition): QueueTransitionDto => ({
@@ -105,6 +145,39 @@ export const toQueueTimeline = (transitions: QueueTransition[]): QueueTimelineEn
   return timeline;
 };
 
+/**
+ * Files in episode order, named by their basename (T26.1).
+ *
+ * The sort is repeated here even though the query already answers in that order: the DTO is the
+ * contract (`files` ascending), and a caller that builds the context by hand must not be able to
+ * hand the screen a shuffled list.
+ */
+export const toQueueFiles = (files: readonly QueueFileInfo[]): QueueFileInfoDto[] =>
+  [...files]
+    .sort((left, right) => left.episode - right.episode)
+    .map((file) => ({
+      episode: file.episode,
+      name: basename(file.path),
+      size: file.size,
+      path: file.path,
+    }));
+
+/**
+ * The delivery as the contract spells it, or `null` (T26.1). `status` is passed through verbatim:
+ * the translator is the only producer and its vocabulary is `ok|skipped|failure`, so the api
+ * records what it was told instead of inventing a status for a value it does not know.
+ */
+export const toQueueTranslation = (
+  translation: QueueItemTranslation | null,
+): QueueTranslationDto | null =>
+  translation === null
+    ? null
+    : {
+        status: translation.status as QueueTranslationDto['status'],
+        at: translation.at,
+        reason: translation.reason,
+      };
+
 /** Domain queue item + context → HTTP shape; `transitions` is attached when the caller has it. */
 export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): QueueItemDto => ({
   id: item.id,
@@ -132,5 +205,6 @@ export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): Queu
           category: context.release.category,
         },
   timeline: toQueueTimeline(context.transitions),
-  translation: null,
+  files: toQueueFiles(context.files ?? []),
+  translation: toQueueTranslation(context.translation ?? null),
 });

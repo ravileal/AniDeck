@@ -1127,3 +1127,60 @@ describe('SeriesService — pack-aware torrent removal (T25.3)', () => {
     }
   });
 });
+
+/**
+ * T26.1 — `EpisodeDTO.aired`, the fact that was missing from the row.
+ *
+ * `EpisodeStatus` already splits `ready` from `upcoming`, but that answer mixes files, downloads and
+ * the monitor flag: the screen cannot ask it "has this episode aired?". The field is `isAired` with
+ * the series' stored airing state, computed by the list builder — the date wins when there is one,
+ * and an episode with no date falls back to the announced next episode.
+ */
+describe('SeriesService.get — aired on the episode rows (T26.1)', () => {
+  it('answers aired from the date, and from the next-episode anchor when there is no date', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-04T12:00:00.000Z'));
+      const row = seriesRow({
+        id: 1,
+        episodesTotal: 3,
+        airingStatus: 'RELEASING',
+        nextEpisodeNumber: 3,
+      });
+      const { service } = buildEpisodeHarness(row, [
+        episode({ id: 11, number: 1, airDate: '2020-10-03T12:00:00.000Z' }),
+        episode({ id: 12, number: 2, airDate: null }),
+        episode({ id: 13, number: 3, airDate: '2099-12-05T12:00:00.000Z' }),
+      ]);
+
+      const dto = await service.get(1);
+
+      expect(dto.episodes.map((entry) => [entry.number, entry.aired])).toEqual([
+        // Its own air date is in the past.
+        [1, true],
+        // No date of its own, but it sits before the announced next episode.
+        [2, true],
+        // Its date is still in the future.
+        [3, false],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers false for an episode with no date and no announced next episode', async () => {
+    const row = seriesRow({
+      id: 1,
+      episodesTotal: 1,
+      airingStatus: 'FINISHED',
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
+    const { service } = buildEpisodeHarness(row, [episode({ id: 11, number: 1, airDate: null })]);
+
+    const dto = await service.get(1);
+
+    // An unknown date is not a claim that the episode aired.
+    expect(dto.episodes[0]).toMatchObject({ number: 1, aired: false });
+  });
+});

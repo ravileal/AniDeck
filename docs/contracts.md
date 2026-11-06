@@ -58,6 +58,7 @@ interface EpisodeDTO {
   title: string | null; airDate: string | null; monitored: boolean; hasFile: boolean;
   file?: EpisodeFileDTO | null;
   status: 'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
+  aired: boolean;             // has the episode already aired (T26.1)
   download: { queueItemId: string; state: QueueState; infoHash: string | null } | null;
   pack: { position: number; total: number } | null;
   synthetic: boolean;
@@ -116,6 +117,13 @@ interface QueueTimelineEntryDTO {
   at: string;                 // ISO-8601 UTC with milliseconds
 }
 
+interface QueueFileInfoDTO {
+  episode: number;            // episode number inside the row's own season
+  name: string;               // basename of the library path
+  size: number;               // bytes of the library file, not of the torrent
+  path: string;               // episode_files.path
+}
+
 interface QueueItemDTO {
   id: string;                 // uuid, doubles as download_id in events
   seriesId: number; releaseId: number | null;
@@ -128,7 +136,12 @@ interface QueueItemDTO {
   series: QueueSeriesDTO;
   source: QueueSourceDTO | null;  // null only when release_id was nulled by ON DELETE SET NULL
   timeline: QueueTimelineEntryDTO[];  // first transition into each state, chronological
-  translation: null;          // reserved for the subtitle pipeline; null in v1
+  files: QueueFileInfoDTO[];  // imported files of the row's episodes, ascending; [] while none (T26.1)
+  translation: {              // the last subtitle.status the hub delivered; null until one arrives (T26.1)
+    status: 'ok' | 'skipped' | 'failure';
+    at: string;               // when the delivery arrived
+    reason: string | null;    // the translator's message when it did not translate
+  } | null;
   transitions?: { from: string | null; to: string; eventId: number | null; at: string }[];
 }
 ```
@@ -235,7 +248,12 @@ Persisted rows always carry `synthetic: false`, so the client never has to infer
 
 `EpisodeDTO.airDate` (T9.17) is the persisted `episodes.air_date`, else the AniList airing schedule
 for that episode, else the `publishedAt` of the release behind the episode's covering download, else
-`null`; the table formats it as `dd/MM/yyyy`. `status` is derived in this order (T20.1):
+`null`; the table formats it as `dd/MM/yyyy`. `aired` (T26.1) answers the question `status` cannot,
+because it mixes files and downloads: whether the episode has already gone out. It is the `isAired`
+rule read against the same clock — a known `airDate` at or before now is aired, an episode before the
+series' `nextEpisodeNumber` is aired, and an episode with neither a date nor an anchor is **not**
+aired: an unknown date is never a claim that the episode aired. `status` is derived in this order
+(T20.1):
 `hasFile` → `imported`; an active queue item (`published|downloading|importing`) whose `season`
 matches and whose `episodes` contains the number → `downloading`; a covering queue item in `failed`
 → `failed`; `monitored === false` → `untracked`; an `airDate` later than the read clock →
@@ -274,7 +292,7 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | PATCH | `/api/v1/series/:id/episodes/:season/:number` | `{monitored:boolean}` | 200 `EpisodeDto` | writes the episode's monitor flag and answers the re-read row; 400 when `monitored` is not a boolean, 404 `{error:'not_found'}` for an unknown series or a number outside the series' season, 409 `{error:'synthetic'}` when the row has no persisted id (the api never invents one) |
 | DELETE | `/api/v1/series/:id/episodes/:season/:number/file` | – | 204 | unlinks the file only when it is inside `LIBRARY_PATH` (a missing file still counts as removed), deletes the `episode_files` row, writes `episodes.has_file=0`, publishes `file.removed` with the series delete's payload and key — including the `info_hash` and `download_id` of the torrent that produced the file, its `torrent_path` (the client's own name for it, read from `episode_files.source_path`), and the pack-aware `torrent_action` (T25.3): `'keep'` while another episode the producing queue row names still has a file, `'remove'` when this was the last one or no queue row covers the episode — stamps the episode on `removedEpisodes` of the queue rows that imported it and drops the series' `target_exists` blocklist rows (T25.1); 404 `{error:'not_found'}` when the episode has no file, 409 `{error:'outside_library'}` when the path is outside the library and nothing is deleted |
 | GET | `/api/v1/series/:id/episodes/:season/:number/download` | – | 200 `EpisodeDownloadDTO` | the newest active (`published\|downloading\|importing`) queue row covering `(season, number)`, else the newest in any state so an imported episode still shows its torrent; `pack` is `episodes.length > 1`; `torrent` joins `release_id` and is `null` when that FK was nulled; `transitions` has `{from,to,at}`; `file` is the episode's `EpisodeFileDTO`; 404 `{error:'no_download'}` when no queue row covers it, 404 `{error:'not_found'}` for an unknown series |
-| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers with the effective profile's `categories` and parses/scores with its `values`, persists `releases`, sorts accepted→unsure, score desc, seeders desc; with `episode` in the query `file` names the episode file a season pack or multi-episode row would fetch (read from the release page through the description cache, at most five uncached pages per request, `null` when the page was not read or names no single file); without `episode` every `file` is `null`; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
+| GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers with the effective profile's `categories` and parses/scores with its `values`, persists `releases`, sorts accepted→unsure, then the subtitle tier (`ptbr` → `multi` → `eng` → anything else, T26.1), then score desc, then seeders desc; with `episode` in the query `file` names the episode file a season pack or multi-episode row would fetch (read from the release page through the description cache, at most five uncached pages per request, `null` when the page was not read or names no single file); without `episode` every `file` is `null`; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing) |
 | GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; prices the stored rows with the running rule and the series-level context (T18.7, cache-only page read, no network) so a profile change reaches the counts without a feed read; `season` defaults to the series' season and another season answers an empty episode list; `episodes` lists that season's complete episode list (synthetic rows included; a still-releasing season whose count AniList does not know may list fewer rows here than the detail screen, because this endpoint never asks AniList for the airing schedule) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered`; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
 | GET | `/api/v1/series/:id/scoring` | – | 200 `ScoringDTO` | database only; `profile` is the stored series patch over the one global profile over the app defaults (`source` names the last layer that contributed) and `weights` is always complete; `attributes` counts the stored releases over the effective value sets, one group per scorer signal; `stored:false` means the column is `NULL`; 404 `{error:'not_found'}` |
 | PATCH | `/api/v1/series/:id/scoring` | `Partial<SeriesScoreProfile>` (`weights`/`values` may be partial) | 200 `ScoringDTO` | validated with `validateScoreProfile`; 400 `{error:'invalid_score_profile',errors:[...]}` and nothing stored; **persists only the keys the body names**, merged over what the series already had, so every other key keeps inheriting the global profile; a patch that changes nothing over the global layer stores `NULL` (`stored:false`) |
@@ -296,6 +314,7 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | POST | `/api/v1/airing/scan` | – | 200 `AiringScanResultDTO` | one sweep: selection (`RELEASING`, next episode null or due, capped at 25), sequential AniList refresh, then the automatic download of `due` for monitored series with `auto_download` on (max 5 per run, through `GrabService`); 200 even when every candidate failed (`failed` carries the reasons); no query string, no body |
 | POST | `/api/v1/events/airing.scan` | hub payload `{"reason":"schedule"}` (ignored) | 200 `AiringScanResultDTO` | the hub activity `airing-scan` (every 30 min) delivers here; same HMAC contract as `download.completed`; 200 even when individual series failed, because the hub retries any non-2xx forever |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
+| POST | `/api/v1/events/subtitle.status` | hub payload `{status, file?, path?, reason?, seconds?}` | 200 `{ok:true,recorded:boolean}` | the translator's per-file subtitle result (T26.1); HMAC-verified like `download.completed`; `file ?? path` resolved to the `episode_files` row (exact, else basename), then to the newest queue row covering that episode, and upserted on `(download_id, file)`; 200 `recorded:false` for a file the tracker never imported or a delivery naming no file — the hub retries any non-2xx forever |
 | GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent |
 
 Every queue response carries the same enriched `QueueItemDTO`: `GET /api/v1/queue`, the detail
@@ -305,8 +324,11 @@ all fill `series`, `source` and `timeline`; only `GET /api/v1/queue/:id` also in
 when `download.completed` arrives — so a row can walk `published → importing` without ever showing
 `Baixando`. A user cancel is its own terminal state, `cancelled` (with `lastError='cancelled_by_user'`),
 not a failure: it can never be retried and the release becomes grabbable again because `cancelled`
-is not an active state. `translation` stays `null` in v1 and until the `subtitle.status` wiring lands:
-nothing tracks whether a download was translated, so the UI says so once instead of implying it per row.
+is not an active state. `translation` (T26.1) is the last `subtitle.status` the hub delivered for the
+row's files — `null` until one arrives, and never `null` for a row whose file was translated (see
+"Subtitle translations" below). `files` (T26.1) is the imported library file of every episode the row
+covers, ascending: `[]` while nothing imported, never `null`, and filled from one query per list read
+— the list is polled every 3 s, so a file lookup per row would be a measurable regression.
 
 **Removal markers (T25.1).** Two distinct deletions exist and neither changes `state`:
 
@@ -339,6 +361,26 @@ The verdict is deliberately read from the episode roster the *producing* queue r
 pack alive. A series delete publishes one event per unlinked file; when two of those files share an
 `info_hash`, the earlier events are `keep` and only the last is `remove`, so a shared torrent is
 dropped exactly once.
+
+**Subtitle translations (T26.1).** The translator publishes one `subtitle.status` per file it handled;
+`infra/sandbox/events.json` subscribes `POST /api/v1/events/subtitle.status` to that topic, and the api
+records the answer against the queue row that produced the file. The delivery names a *file*, not a
+download, so the route resolves it in three steps: the `episode_files` row whose `path` matches
+(exact, else by basename — the translator may see the library under another mount), the episode that
+row belongs to, and the newest queue row covering that episode (the same rule
+`GET …/episodes/:season/:number/download` uses, so the screen and the subscriber always agree).
+
+The outcome lives in `queue_item_translations`, keyed by `(download_id, file)`: a re-delivery of the
+same file rewrites its status instead of appending a second row, which matters because the hub retries
+and a translation of one file happens once. There is deliberately no foreign key to `queue_items` — a
+queue row is pruned with its release, while the translation is a fact about a file that stays in the
+library. `status` is stored verbatim (`ok` / `skipped` / `failure`), `reason` is the translator's
+message when it did not translate, and `translated_at` is when the delivery arrived.
+
+A delivery that resolves to nothing is still a `200 {ok:true,recorded:false}`: the hub retries any
+non-2xx forever, and a file the tracker never imported is not an error that a retry could fix. A pack
+translates one file at a time, so `QueueItemDTO.translation` shows the **most recent** delivery of the
+row's files.
 
 ### Queue progress stream
 
@@ -531,6 +573,14 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 // airing.scan (hub activity `airing-scan`, every 30 min; consumed by the webhook subscriber
 // `anime-tracker-airing` at http://api:8481/api/v1/events/airing.scan)
 {"reason":"schedule"}
+
+// subtitle.status (produced by the translator, one event per file it handled; consumed by the
+// webhook subscriber `api-subtitle-status` at http://api:8481/api/v1/events/subtitle.status).
+// `file` is the library path the translator worked on; `path` is the same fact under the name the
+// translator's mount uses, and the api accepts either. `seconds` is informational.
+{"source":"translator","event":"translation","status":"ok|skipped|failure",
+ "file":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv",
+ "reason":null,"seconds":12.3}
 
 // download.progress (produced by the hub command `anime-download-progress`, one event per 15 s tick
 // while a torrent is in flight — the hub samples the client only while this topic has a consumer:

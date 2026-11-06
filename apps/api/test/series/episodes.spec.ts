@@ -142,6 +142,8 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
         hasFile: false,
         file: null,
         status: 'ready',
+        // T26.1: no date and no announced next episode is an unknown date, never "aired".
+        aired: false,
         download: null,
         pack: null,
         synthetic: true,

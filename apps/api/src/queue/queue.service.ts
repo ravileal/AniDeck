@@ -27,6 +27,7 @@ import type { DownloadQueuedPayload } from './dto/grab.events.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
 import { HUB_UNAVAILABLE, narrowsToEpisodes } from './grab.service.js';
+import { findEpisodeDownload } from '../series/series.episodes.js';
 import { IMPORT_PORT } from './importer.port.js';
 import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
 import { APP_CONFIG } from '../config/config.module.js';
@@ -43,6 +44,29 @@ export const PROGRESS_TICK_SLUG = 'download-progress-tick';
 
 /** Budget for the "run the sampler now" call; the sampler itself answers at once. */
 export const PROGRESS_TICK_TIMEOUT_MS = 5_000;
+
+/**
+ * Payload of `POST /api/v1/events/subtitle.status` — what the translator publishes to the hub
+ * (T26.1). `file` and `path` are the same fact under two names (the translator grew the second
+ * one), and `seconds` is informational: the queue screen does not show how long a translation took.
+ */
+export interface SubtitleStatusPayload {
+  status: string;
+  file?: string;
+  path?: string;
+  reason?: string | null;
+  seconds?: number | null;
+}
+
+/**
+ * Answer of that subscriber. `recorded:false` covers both "the tracker never imported this file"
+ * and "a malformed delivery" — the hub retries any non-2xx forever, and neither is an error the
+ * retry could fix.
+ */
+export interface SubtitleStatusOutcome extends Record<string, unknown> {
+  ok: true;
+  recorded: boolean;
+}
 
 /**
  * Answer of `POST /api/v1/events/download.completed` (docs/contracts.md). `reason` is only present
@@ -86,19 +110,28 @@ export class QueueService {
    * `GET /api/v1/queue?state=` — newest first, matching the repository's `created_at DESC, id DESC`
    * order.
    *
-   * Exactly two queries regardless of row count: the joined rows, then every transition for those
-   * ids in one `whereIn`. The empty list skips the second query entirely (the repository returns
-   * an empty map without touching the database).
+   * Four queries regardless of row count: the joined rows, then every transition, every imported
+   * file and every translation for those ids, each in one `whereIn` (T26.1). The last two are what
+   * keeps the 3 s poll flat — a file lookup per row would be N round trips per poll. The empty list
+   * skips the second, third and fourth queries entirely (each repository method answers an empty map
+   * without touching the database).
    */
   async list(state?: string): Promise<QueueItemDto[]> {
     const filter = state === undefined || state === '' ? {} : { state: requireQueueState(state) };
     const items = await this.queue.listWithContext(filter);
-    const transitions = await this.queue.listTransitionsFor(items.map((item) => item.id));
+    const ids = items.map((item) => item.id);
+    const [transitions, files, translations] = await Promise.all([
+      this.queue.listTransitionsFor(ids),
+      this.queue.listImportedFiles(items),
+      this.queue.findTranslations(ids),
+    ]);
     return items.map((item) =>
       toQueueItemDto(item, {
         seriesTitle: item.seriesTitle,
         release: item.release,
         transitions: transitions.get(item.id) ?? [],
+        files: files.get(item.id) ?? [],
+        translation: translations.get(item.id) ?? null,
       }),
     );
   }
@@ -110,13 +143,19 @@ export class QueueService {
 
     const series = await this.series.findById(item.seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
-    const release = item.releaseId === null ? null : await this.releases.findById(item.releaseId);
+    const [release, files, translations] = await Promise.all([
+      item.releaseId === null ? null : this.releases.findById(item.releaseId),
+      this.queue.listImportedFiles([item]),
+      this.queue.findTranslations([item.id]),
+    ]);
 
     return {
       ...toQueueItemDto(item, {
         seriesTitle: series.titleRomaji,
         release,
         transitions: item.transitions,
+        files: files.get(item.id) ?? [],
+        translation: translations.get(item.id) ?? null,
       }),
       transitions: item.transitions.map(toQueueTransitionDto),
     };
@@ -282,6 +321,49 @@ export class QueueService {
       });
       return { ok: true, imported: false, reason: 'import_failed' };
     }
+  }
+
+  /**
+   * Domain work of `POST /api/v1/events/subtitle.status` (T26.1).
+   *
+   * The delivery names a file, never a download: the translator only knows the path it worked on.
+   * The path is resolved to the `episode_files` row (exact, else by basename — the translator may
+   * see the library under another mount), that row names the episode, and the newest queue row
+   * covering that episode is the one the queue screen shows (the same rule
+   * `GET …/episodes/:season/:number/download` uses, so the two can never disagree).
+   *
+   * Everything that does not resolve still answers 200 with `recorded:false`: the hub retries a
+   * non-2xx forever, and a file the tracker never imported is not an error it could fix by trying
+   * again.
+   */
+  async recordSubtitleStatus(payload: SubtitleStatusPayload): Promise<SubtitleStatusOutcome> {
+    if (payload === null || typeof payload !== 'object') return { ok: true, recorded: false };
+
+    const status = typeof payload.status === 'string' ? payload.status.trim() : '';
+    const file = (
+      typeof payload.file === 'string'
+        ? payload.file
+        : typeof payload.path === 'string'
+          ? payload.path
+          : ''
+    ).trim();
+    if (status === '' || file === '') return { ok: true, recorded: false };
+
+    const episode = await this.queue.findEpisodeByFile(file);
+    if (episode === null) return { ok: true, recorded: false };
+
+    const downloads = await this.queue.listBySeriesWithContext(episode.seriesId);
+    const match = findEpisodeDownload(downloads, episode.season, episode.number);
+    if (match === null) return { ok: true, recorded: false };
+
+    await this.queue.recordTranslation({
+      downloadId: match.item.id,
+      status,
+      reason: payload.reason ?? null,
+      file,
+      at: new Date().toISOString(),
+    });
+    return { ok: true, recorded: true };
   }
 
   /**

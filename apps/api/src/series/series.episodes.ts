@@ -1,5 +1,6 @@
 import type { Episode, QueueItemWithContext, Release } from '../db/types.js';
 import { parsedEpisodes, parsedSeason } from '../releases/releases.coverage.js';
+import { isAired } from './series.airing.js';
 import type { EpisodeDto, EpisodePackDto, EpisodeStatus } from './series.dto.js';
 import { toEpisodeDto } from './series.mapper.js';
 
@@ -38,6 +39,10 @@ import { toEpisodeDto } from './series.mapper.js';
  * release published date), `status` (file → active download → monitor flag) and `pack` (where the
  * episode sits inside a multi-episode torrent). The queue rows are passed in once, so the list
  * never queries per row.
+ *
+ * T26.1 adds `aired`, the same fact `status` reads but answered on its own: an episode whose date
+ * already passed (or that sits before the announced next episode) has aired, and the screen can
+ * say so without re-deriving it from `status`, which mixes in files and downloads.
  *
  * Nothing here writes, searches or reads a clock, and `parsed` is read defensively through the same
  * helpers `releases.coverage.ts` uses, so a garbage JSON column can never throw or invent an episode.
@@ -358,6 +363,9 @@ const syntheticRow = (
     hasFile: false,
     file: null,
     status: episodeStatus(false, context.monitored, match, airDate, now, unaired),
+    // T26.1: an announced episode that has not aired yet answers `false`; a row with no date and no
+    // anchor also answers `false`, because that is what `isAired` says about an unknown date.
+    aired: isAired(number, airDate, { nextEpisodeNumber: context.nextEpisodeNumber ?? null }, now),
     download: downloadOf(match),
     pack: match?.pack ?? null,
     synthetic: true,
@@ -453,6 +461,12 @@ export const buildEpisodeList = (
         airDates: schedule,
         publishedAt: match?.publishedAt ?? null,
         status: episodeStatus(row.hasFile, row.monitored, match, airDate, now, unaired),
+        aired: isAired(
+          number,
+          airDate,
+          { nextEpisodeNumber: seriesContext.nextEpisodeNumber ?? null },
+          now,
+        ),
         download: downloadOf(match),
         pack: match?.pack ?? null,
       });

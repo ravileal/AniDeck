@@ -112,6 +112,8 @@ describe('buildEpisodeList — one complete season', () => {
         hasFile: false,
         file: null,
         status: 'ready',
+        // T26.1: no date and no announced next episode is an unknown date, never "aired".
+        aired: false,
         download: null,
         pack: null,
         synthetic: true,
@@ -161,6 +163,8 @@ describe('buildEpisodeList — one complete season', () => {
         hasFile: true,
         file,
         status: 'imported',
+        // T26.1: the row's own air date is in the past, so the episode has aired.
+        aired: true,
         download: null,
         pack: null,
         synthetic: false,
@@ -601,6 +605,8 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         hasFile: false,
         file: null,
         status: 'upcoming',
+        // T26.1: the projected date is still in the future, so the episode has not aired.
+        aired: false,
         download: null,
         pack: null,
         synthetic: true,
@@ -616,6 +622,7 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         hasFile: false,
         file: null,
         status: 'upcoming',
+        aired: false,
         download: null,
         pack: null,
         synthetic: true,
