@@ -1,14 +1,16 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ItemGridLayout } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeriesCard } from './SeriesCard';
 import type { SeriesDTO } from '../../api/types';
 
 /**
- * T9.4 acceptance for the library card: the cover and the title are one link to the detail screen
- * (so clicking the artwork navigates) and the monitor switch never sits inside that anchor. Both
- * facts now come from the kit's `Item`, whose footer renders as a sibling of the lead link.
+ * T9.4 acceptance for the library card, updated by T26.4: the cover and the title are one link to
+ * the detail screen (so clicking the artwork navigates) and the mode marker is never inside that
+ * anchor. The marker used to toggle `monitored` on the spot — a boolean could not express the five
+ * modes the api now offers — so it opens the mode dialog instead; it still reports the current state
+ * through `aria-pressed` and it never navigates.
  */
 
 const series: SeriesDTO = {
@@ -35,16 +37,26 @@ const series: SeriesDTO = {
 
 const renderCard = (
   overrides: Partial<SeriesDTO> = {},
-  onToggleMonitored: (series: SeriesDTO, monitored: boolean) => void = vi.fn(),
+  onOpenMode: (target: SeriesDTO) => void = vi.fn(),
   layout?: ItemGridLayout,
+  now?: number,
 ): ReturnType<typeof render> =>
   render(
-    <MemoryRouter>
-      <SeriesCard
-        series={{ ...series, ...overrides }}
-        onToggleMonitored={onToggleMonitored}
-        layout={layout}
-      />
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <SeriesCard
+              series={{ ...series, ...overrides }}
+              onOpenMode={onOpenMode}
+              layout={layout}
+              now={now}
+            />
+          }
+        />
+        <Route path="/series/:id" element={<div>detalhe da série</div>} />
+      </Routes>
     </MemoryRouter>,
   );
 
@@ -82,23 +94,23 @@ describe('SeriesCard', () => {
   });
 
   it('puts the monitor control on the cover corner, outside the anchor', () => {
-    const onToggleMonitored = vi.fn();
-    const { container } = renderCard({}, onToggleMonitored);
+    const onOpenMode = vi.fn();
+    const { container } = renderCard({}, onOpenMode);
 
-    const toggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    const marker = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
     // The kit's coverAction slot is a sibling of the lead, so the control never nests in the link
     // and clicking it cannot navigate.
-    expect(toggle.closest('a')).toBeNull();
-    expect(toggle.closest('.ui-item-cover-action')).not.toBeNull();
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    // The poster shape has no footer switch any more: one field, one control.
-    expect(container.querySelector('.ui-item-footer')).toBeNull();
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(marker.closest('a')).toBeNull();
+    expect(marker.closest('.ui-item-cover-action')).not.toBeNull();
+    expect(marker.getAttribute('aria-pressed')).toBe('true');
 
-    fireEvent.click(toggle);
-    // The card is presentational: the page owns the PATCH, the card only reports the intent.
-    expect(onToggleMonitored).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), false);
-    expect(toggle.closest('a')).toBeNull();
+    fireEvent.click(marker);
+    // The card is presentational: the page owns the dialog and the write, the card only reports
+    // which series was opened.
+    expect(onOpenMode).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }));
+    expect(marker.closest('a')).toBeNull();
+    // Clicking the marker opens a dialog; it must not have navigated to the detail route.
+    expect(container.textContent).not.toContain('detalhe da série');
   });
 
   it('reports the monitored state on the cover corner and ships no presentational badge', () => {
@@ -106,10 +118,12 @@ describe('SeriesCard', () => {
 
     const onToggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
     expect(onToggle.getAttribute('aria-pressed')).toBe('true');
-    // The corner glyph is the bookmark the card always drew, filled while monitored.
+    // The corner glyph is the bookmark the card always drew, filled while monitored, and the
+    // colour states the same fact the fill does.
     const glyph = onToggle.querySelector('svg');
     expect(glyph).not.toBeNull();
     expect(glyph?.getAttribute('fill')).toBe('currentColor');
+    expect(onToggle.getAttribute('style')).toContain('--ui-accent');
     // A second, decorative marker next to the button would read as two states.
     expect(monitored.querySelector('.series-card-badge')).toBeNull();
 
@@ -119,13 +133,18 @@ describe('SeriesCard', () => {
     const offToggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
     expect(offToggle.getAttribute('aria-pressed')).toBe('false');
     expect(offToggle.querySelector('svg')?.getAttribute('fill')).toBe('none');
+    expect(offToggle.getAttribute('style')).toContain('--ui-text-3');
 
     cleanup();
 
-    // The list row has no cover corner to overlay, so it keeps the switch instead.
+    // The list row has no cover corner to overlay, so the same button rides its action slot: one
+    // mechanism in both shapes, and no `Switch` left anywhere on the card.
     const { container: list } = renderCard({}, vi.fn(), 'list');
     expect(list.querySelector('.ui-item-cover-action')).toBeNull();
-    expect(screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeTruthy();
+    const listMarker = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(listMarker.getAttribute('aria-pressed')).toBe('true');
+    expect(listMarker.closest('.ui-item-actions')).not.toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 
   it('spells the episode count short on the card line', () => {
@@ -136,17 +155,21 @@ describe('SeriesCard', () => {
     expect(meta?.querySelectorAll('.ui-item-meta-sep')).toHaveLength(2);
   });
 
-  it('renders layout="list" as a horizontal row with the switch in the actions slot', () => {
-    const { container } = renderCard({}, vi.fn(), 'list');
+  it('renders layout="list" as a horizontal row with the mode marker in the actions slot', () => {
+    const onOpenMode = vi.fn();
+    const { container } = renderCard({}, onOpenMode, 'list');
 
     const root = container.querySelector('.ui-item');
     expect(root?.classList.contains('ui-item--start')).toBe(true);
     // A list row has no bordered footer band.
     expect(root?.querySelector('.ui-item-footer')).toBeNull();
 
-    const toggle = screen.getByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
-    expect(toggle.closest('.ui-item-actions')).not.toBeNull();
-    expect(toggle.closest('a')).toBeNull();
+    const marker = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(marker.closest('.ui-item-actions')).not.toBeNull();
+    expect(marker.closest('a')).toBeNull();
+
+    fireEvent.click(marker);
+    expect(onOpenMode).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }));
   });
 
   it('treats any non-list layout as the poster card', () => {
@@ -160,5 +183,58 @@ describe('SeriesCard', () => {
     const toggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
     expect(toggle.closest('.ui-item-cover-action')).not.toBeNull();
     expect(toggle.closest('a')).toBeNull();
+  });
+
+  it('shows the countdown beside the meta line on an airing series', () => {
+    // Fixed clock: the airing is three days, four hours and twelve minutes away.
+    const now = Date.parse('2026-11-05T12:00:00.000Z');
+    const nextEpisodeAt = new Date(now + (3 * 24 * 60 + 4 * 60 + 12) * 60_000).toISOString();
+
+    const { container } = renderCard(
+      { airingStatus: 'RELEASING', nextEpisodeNumber: 7, nextEpisodeAt },
+      vi.fn(),
+      'grid',
+      now,
+    );
+
+    const countdown = container.querySelector('.series-card-countdown');
+    expect(countdown).not.toBeNull();
+    expect(countdown?.textContent).toBe('E07 em 3d 4h 12min');
+    // The `title` is the raw airing time, so the exact minute is one hover away.
+    expect(countdown?.getAttribute('title')).toBe(nextEpisodeAt);
+    // The meta label is untouched: the countdown is a sibling inside the same line.
+    expect(container.querySelector('.ui-item-meta')?.textContent).toContain('TV · 2018 · 13 eps');
+  });
+
+  it('shows nothing to count down to on a finished series', () => {
+    const { container } = renderCard(
+      {
+        airingStatus: 'FINISHED',
+        nextEpisodeNumber: 7,
+        nextEpisodeAt: '2026-12-01T12:00:00.000Z',
+      },
+      vi.fn(),
+      'grid',
+      Date.parse('2026-11-05T12:00:00.000Z'),
+    );
+
+    expect(container.querySelector('.series-card-countdown')).toBeNull();
+  });
+
+  it('clamps the countdown at zero with "agora" once the airing time passed', () => {
+    const now = Date.parse('2026-11-05T12:00:00.000Z');
+
+    const { container } = renderCard(
+      {
+        airingStatus: 'RELEASING',
+        nextEpisodeNumber: 7,
+        nextEpisodeAt: '2026-11-05T11:59:30.000Z',
+      },
+      vi.fn(),
+      'grid',
+      now,
+    );
+
+    expect(container.querySelector('.series-card-countdown')?.textContent).toBe('E07 agora');
   });
 });

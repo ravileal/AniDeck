@@ -118,3 +118,75 @@ body {
 /* The monitored marker is a control now (`SeriesCard` passes it through the kit's `coverAction`
    slot), so its glass surface and its hover come from `@ravileal/ui` — no `ui-` rule is patched
    here and there is no app class to keep. */
+
+/*
+ * T26.4 — the library toolbar (search + layout switcher).
+ *
+ * The row is the page header's only action group; the search keeps its 300px measure on a desktop
+ * and takes the whole row on a phone, with the switcher flowing under it instead of being squeezed
+ * beside a shrinking input.
+ */
+.library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.library-search {
+  width: 300px;
+}
+
+/*
+ * One control height below 640px.
+ *
+ * The kit's mobile block raises every `.ui-input-wrap` to `min-height: 44px` (iOS font zoom and the
+ * 44px touch target) but only raises `.ui-button` with it — `.ui-segmented` keeps the `md` height of
+ * 36px. Measured in the app: the search field painted 44px tall next to a 36px switcher, so the two
+ * boxes did not share a baseline and the row jumped when it wrapped.
+ *
+ * Both are pinned to the 44px the kit already enforces on the input instead of dropping the field
+ * back to 36px: 44 is the package's own touch-target floor, and shrinking the field would trade a
+ * visual nit for a worse tap target. One custom property states the height once; no `ui-` rule is
+ * overridden, the class is only re-measured from the app side.
+ */
+@media (max-width: 640px) {
+  .library-page {
+    --library-control-height: 44px;
+  }
+
+  .library-search {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .library-page .library-search .ui-input-wrap,
+  .library-page .ui-segmented--md {
+    min-height: var(--library-control-height);
+  }
+
+  .library-page .ui-segmented--md {
+    height: var(--library-control-height);
+  }
+}
+
+/*
+ * T26.4 — the white border the list rows flash on grid → list.
+ *
+ * The kit's poster card resets its chrome with `border: 0` (`.ui-item--poster.ui-card`), which puts
+ * `border-color` back to its initial `currentColor` — and the card's colour is the inherited body
+ * text, `#eaf0f8`, a near-white. React keeps the same DOM node when the layout changes (same key,
+ * same component), so the row only swaps `ui-item--poster` for `ui-item--surface`: the 1px border
+ * appears at once while `.ui-card--interactive`'s `transition: … border-color 0.15s` still animates
+ * the colour that was left behind. Measured on the swap: `border-color` reads `rgb(234, 240, 248)`
+ * at the first frame and fades to `rgb(36, 56, 79)` over 150ms — a white outline for ~9 frames.
+ *
+ * Cancelling `border-color` in the transition (and restating the token) makes the first paint the
+ * surface border the row is supposed to have. Scoped to the app's library rows so no global `ui-`
+ * rule changes for anyone else, and the hover lift/shadow transitions survive untouched.
+ */
+.library-page .ui-item--surface.ui-card--interactive {
+  border-color: var(--ui-border);
+  transition-property: transform, box-shadow;
+}

@@ -12,15 +12,18 @@ import {
   Modal,
   Section,
 } from '@ravileal/ui';
+import { Link } from 'react-router-dom';
 import type { ApiError } from '../../api/client';
 import { toApiError } from '../../api/client';
 import { searchAnime, titleInitials, titleMetaLabel } from '../../api/series';
 import type { AddMode } from '../../api/series';
 import type { AnimeMetadataDTO } from '../../api/types';
-import { PlusIcon } from './icons';
+import { ToneChip } from './SeriesModeModal';
+import type { SeriesModeTone } from './SeriesModeModal';
+import { BookmarkPlusIcon, DownloadIcon, EyeIcon, PlusIcon } from './icons';
 
 /**
- * The AniList search block that lives inside the library (task T20.2, reworked by T21.1).
+ * The AniList search block that lives inside the library (task T20.2, reworked by T21.1 and T26.4).
  *
  * Behaviour carried over from the old add dialog:
  * - typing searches after a 400 ms pause; the page's search form calls `submitNow()` on Enter, so
@@ -31,10 +34,13 @@ import { PlusIcon } from './icons';
  * - `409 already_tracked` is *not* a toast: it is an inline message on the panel, because the series
  *   is already in the library and there is nothing to retry.
  *
- * T21.1 turns every result into the library's own poster card: the AniList entry has no series id
- * yet, so nothing navigates, and the cover's top-right corner carries the `+` that opens the mode
- * selector. The row the user picks *is* the mode, so the dialog has no confirm button and the panel
- * only reports the pair `(anime, mode)` to the page.
+ * T26.4 gives the add dialog the library's own vocabulary: the three rows are the same verbs, icons
+ * and tones as the mode dialog, and the rows themselves know what a finished show cannot promise —
+ * "seguir futuros episódios" is not offered for a `FINISHED`/`CANCELLED` entry, and "baixar tudo"
+ * spells out that it also follows when the entry is `RELEASING`. A result card now opens its
+ * preview (`/anilist/:id`, which offers "Abrir na biblioteca" once tracked) — the panel would
+ * otherwise know the local id only after a failed add; the `+` stays outside the lead anchor so
+ * adding never navigates.
  */
 
 export const SEARCH_DEBOUNCE_MS = 400;
@@ -46,25 +52,56 @@ interface AddModeRow {
   mode: AddMode;
   label: string;
   description: string;
+  tone: SeriesModeTone;
+  icon: ReactElement;
 }
 
-const MODE_ROWS: AddModeRow[] = [
-  {
-    mode: 'all',
-    label: 'Baixar tudo',
-    description: 'Baixa também os episódios que já saíram',
-  },
-  {
-    mode: 'future',
-    label: 'Baixar futuros episódios',
-    description: 'Segue o que ainda vai ao ar, sem baixar o que já saiu',
-  },
-  {
+/**
+ * The add rows for one entry (T26.4). `all` is the sweep, `future` the follow, `none` the plain
+ * bookmark — and the two exceptions are the point of the function:
+ *
+ * - `future` is meaningless once AniList says the show ended (`FINISHED`, `CANCELLED`): there is no
+ *   next episode to follow, so offering it only produces a series that will never queue anything;
+ * - a `RELEASING` show with a known episode count makes `all` do two things at once, and the label
+ *   says so instead of letting the user discover the follow later.
+ */
+export function addModeRows(anime: AnimeMetadataDTO): AddModeRow[] {
+  const status = anime.status ?? null;
+  const canFollow = status !== 'FINISHED' && status !== 'CANCELLED';
+  const sweepsAndFollows = status === 'RELEASING' && anime.episodesTotal !== null;
+
+  const rows: AddModeRow[] = [
+    {
+      mode: 'all',
+      label: sweepsAndFollows ? 'Baixar tudo e acompanhar' : 'Baixar tudo',
+      description: sweepsAndFollows
+        ? 'Baixa o que já saiu e continua acompanhando os próximos episódios'
+        : 'Baixa também os episódios que já saíram',
+      tone: 'accent',
+      icon: <DownloadIcon />,
+    },
+  ];
+
+  if (canFollow) {
+    rows.push({
+      mode: 'future',
+      label: 'Baixar e acompanhar',
+      description: 'Segue o que ainda vai ao ar, sem baixar o que já saiu',
+      tone: 'info',
+      icon: <EyeIcon />,
+    });
+  }
+
+  rows.push({
     mode: 'none',
-    label: 'Não monitorar',
+    label: 'Apenas adicionar',
     description: 'Entra na biblioteca sem baixar nada',
-  },
-];
+    tone: 'neutral',
+    icon: <BookmarkPlusIcon />,
+  });
+
+  return rows;
+}
 
 /** The English title when AniList has one, else the native one; omitted when neither exists. */
 function resultSubtitle(anime: AnimeMetadataDTO): string | undefined {
@@ -86,6 +123,8 @@ function AddModeDialog({
   onClose: () => void;
   onPick: (anime: AnimeMetadataDTO, mode: AddMode) => void;
 }): ReactElement {
+  const rows = anime === null ? [] : addModeRows(anime);
+
   return (
     <Modal
       open={anime !== null}
@@ -93,15 +132,16 @@ function AddModeDialog({
       onClose={onClose}
     >
       <ListCard>
-        {MODE_ROWS.map((row, index) => (
+        {rows.map((row, index) => (
           <ListRow
             key={row.mode}
-            borderBottom={index < MODE_ROWS.length - 1}
+            borderBottom={index < rows.length - 1}
             ariaLabel={row.label}
             onClick={() => {
               if (anime !== null) onPick(anime, row.mode);
             }}
           >
+            <ToneChip tone={row.tone}>{row.icon}</ToneChip>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span style={{ fontWeight: 600 }}>{row.label}</span>
               <span style={{ fontSize: 12, color: 'var(--muted)' }}>{row.description}</span>
@@ -242,6 +282,16 @@ export const AnimeSearchPanel = forwardRef<AnimeSearchPanelHandle, AnimeSearchPa
         title={anime.titleRomaji}
         subtitle={resultSubtitle(anime)}
         meta={titleMetaLabel(anime)}
+        // The card opens the preview: `/anilist/:id` resolves the tracked series itself (it shows
+        // "Abrir na biblioteca" when the entry is already tracked), so the panel does not need the
+        // local id before adding. The `+` is a sibling of this lead anchor, and it also stops the
+        // click from bubbling, so adding never navigates.
+        href={`/anilist/${anime.anilistId}`}
+        renderLink={({ href, className, children }) => (
+          <Link to={href} className={className}>
+            {children}
+          </Link>
+        )}
         coverAction={
           <IconButton
             variant="glass"
@@ -249,7 +299,10 @@ export const AnimeSearchPanel = forwardRef<AnimeSearchPanelHandle, AnimeSearchPa
             aria-label={`Adicionar ${anime.titleRomaji}`}
             disabled={addingId !== null}
             loading={addingId === anime.anilistId}
-            onClick={() => setPending(anime)}
+            onClick={(event) => {
+              event.stopPropagation();
+              setPending(anime);
+            }}
           >
             <PlusIcon />
           </IconButton>

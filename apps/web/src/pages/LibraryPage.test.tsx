@@ -3,13 +3,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryPage } from './LibraryPage';
-import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
+import type { AnimeMetadataDTO, EpisodeDTO, SeriesDTO } from '../api/types';
 
 /**
- * T7.2 acceptance, end to end through the page and the real client, updated by T20.2 and T21.1: the
- * AniList search is inline in the header, each result is a poster card whose cover `+` asks for the
- * monitoring mode, adding collapses the panel and reloads the library, `409 already_tracked` stays
- * inline, and the monitor switch is optimistic with a rollback.
+ * T7.2 acceptance, end to end through the page and the real client, updated by T20.2, T21.1 and
+ * T26.4: the AniList search is inline in the header, each result is a poster card whose cover `+`
+ * asks for the monitoring mode, adding collapses the panel and reloads the library, `409
+ * already_tracked` stays inline, and the card's marker opens the mode dialog (it toggled a boolean
+ * before T26.4, which could not express the five modes).
  */
 
 const yagateSeries: SeriesDTO = {
@@ -44,8 +45,38 @@ const yagateMetadata: AnimeMetadataDTO = {
   format: 'TV',
   year: 2018,
   episodesTotal: 13,
-  status: 'FINISHED',
+  status: 'RELEASING',
   coverImage: null,
+};
+
+const episode = (
+  number: number,
+  { aired, hasFile }: { aired: boolean; hasFile: boolean },
+): EpisodeDTO => ({
+  id: number,
+  seriesId: 7,
+  season: 1,
+  number,
+  title: null,
+  airDate: null,
+  monitored: true,
+  hasFile,
+  aired,
+  file: null,
+  status: hasFile ? 'imported' : aired ? 'ready' : 'upcoming',
+  download: null,
+  pack: null,
+  synthetic: false,
+});
+
+/** The detail read the mode dialog makes when it opens. */
+const yagateDetail = {
+  ...yagateSeries,
+  episodes: [
+    episode(1, { aired: true, hasFile: false }),
+    episode(2, { aired: false, hasFile: false }),
+  ],
+  relations: [],
 };
 
 interface FakeResponseInit {
@@ -94,7 +125,7 @@ const searchFor = (value: string): void => {
 const searchInput = (): HTMLInputElement =>
   screen.getByRole('textbox', { name: 'Buscar anime no AniList' }) as HTMLInputElement;
 
-const addFromResults = async (label = 'Baixar tudo'): Promise<void> => {
+const addFromResults = async (label = 'Baixar tudo e acompanhar'): Promise<void> => {
   fireEvent.click(await screen.findByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' }));
   const dialog = await screen.findByRole('dialog', { name: 'Adicionar Yagate Kimi ni Naru' });
   fireEvent.click(within(dialog).getByRole('button', { name: label }));
@@ -104,6 +135,14 @@ const addCall = (fetchMock: ReturnType<typeof vi.fn>): RequestInit | undefined =
   fetchMock.mock.calls.find(
     ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
   )?.[1];
+
+/** Clicks the card's marker and waits for the mode dialog with its rows. */
+const openModeDialog = async (): Promise<HTMLElement> => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yagate Kimi ni Naru' });
+  await within(dialog).findByRole('button', { name: 'Apenas adicionar' });
+  return dialog;
+};
 
 afterEach(() => {
   cleanup();
@@ -171,9 +210,9 @@ describe('LibraryPage', () => {
   });
 
   it.each([
-    ['Baixar tudo', 'all'],
-    ['Baixar futuros episódios', 'future'],
-    ['Não monitorar', 'none'],
+    ['Baixar tudo e acompanhar', 'all'],
+    ['Baixar e acompanhar', 'future'],
+    ['Apenas adicionar', 'none'],
   ])(
     'adds from a search result with %s, posting {anilistId, mode: %s}, clearing the term and reloading',
     async (label, mode) => {
@@ -247,11 +286,12 @@ describe('LibraryPage', () => {
     expect(await screen.findByText('Adicionado')).toBeTruthy();
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
 
-    // The poster card carries its monitored control on the cover corner: an `aria-pressed` button,
-    // not a switch (the switch only survives in the list row).
+    // The card carries its mode marker on the cover corner: an `aria-pressed` button, not a switch
+    // (T26.4 removed the list row's switch too, so both shapes offer the same control).
     expect(
       await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' }),
     ).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
 
     // The kit's ItemGrid is the list; the layout menu is the PageHeader's leading action.
     expect(screen.getByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
@@ -318,62 +358,110 @@ describe('LibraryPage', () => {
     expect(screen.queryByRole('status', { name: 'Carregando biblioteca' })).toBeNull();
   });
 
-  it('flips the monitor switch optimistically and rolls back with a toast on failure', async () => {
-    let resolvePatch: (response: Response) => void = () => undefined;
-    const patchResponse = new Promise<Response>((resolve) => {
-      resolvePatch = resolve;
-    });
-
-    const fetchMock = stubApi((url, init) => {
-      const method = methodOf(init);
-      if (url === '/api/v1/series' && method === 'GET') {
+  it('opens the mode dialog from the card marker in both shapes, without navigating', async () => {
+    const detailCalls: string[] = [];
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
         return jsonResponse({ body: [yagateSeries] });
       }
-      if (url === '/api/v1/series/7' && method === 'PATCH') {
-        return patchResponse;
+      if (url === '/api/v1/series/7' && methodOf(init) === 'GET') {
+        detailCalls.push(url);
+        return jsonResponse({ body: yagateDetail });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+
+    const marker = await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    // The marker reports the state before the dialog opens; it no longer writes on click.
+    expect(marker.getAttribute('aria-pressed')).toBe('true');
+    expect(marker.closest('a')).toBeNull();
+
+    fireEvent.click(marker);
+    const gridDialog = await screen.findByRole('dialog', { name: 'Yagate Kimi ni Naru' });
+    expect(await within(gridDialog).findByRole('button', { name: 'Baixar tudo' })).toBeTruthy();
+    expect(detailCalls).toHaveLength(1);
+
+    fireEvent.click(within(gridDialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // The same marker, now in the list row's action slot.
+    const switcher = screen.getByRole('radiogroup', { name: 'Formato da biblioteca' });
+    fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
+    await waitFor(() => expect(document.querySelector('.ui-item-grid--list')).not.toBeNull());
+
+    const listMarker = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    expect(listMarker.closest('.ui-item-actions')).not.toBeNull();
+    fireEvent.click(listMarker);
+
+    expect(await screen.findByRole('dialog', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
+    // Still on the library: the dialog is the whole click, and neither marker navigated.
+    expect(screen.getByRole('heading', { name: '1 série' })).toBeTruthy();
+  });
+
+  it('removes a series from the dialog, empties the list and toasts "Série removida"', async () => {
+    let library: SeriesDTO[] = [yagateSeries];
+    let deleteCalls = 0;
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: library });
+      }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({ body: yagateDetail });
+      }
+      if (url.startsWith('/api/v1/series/7?') && method === 'DELETE') {
+        deleteCalls += 1;
+        library = [];
+        return jsonResponse({ status: 204 });
       }
       throw new Error(`unexpected request: ${method} ${url}`);
     });
 
     renderPage();
+    const dialog = await openModeDialog();
 
-    const toggle = await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remover da lista' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar remoção' }));
 
-    fireEvent.click(toggle);
-
+    expect(await screen.findByText('Série removida')).toBeTruthy();
+    expect(deleteCalls).toBe(1);
     await waitFor(() =>
-      expect(
-        screen
-          .getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })
-          .getAttribute('aria-pressed'),
-      ).toBe('false'),
+      expect(screen.queryByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeNull(),
     );
+    expect(await screen.findByText('Nenhuma série na biblioteca')).toBeTruthy();
+  });
 
-    const patch = fetchMock.mock.calls.find(
-      ([input, init]) => String(input) === '/api/v1/series/7' && methodOf(init) === 'PATCH',
-    );
-    expect(patch?.[1]?.body).toBe(JSON.stringify({ monitored: false }));
+  it('shows the next-episode countdown on an airing card, from the page clock', async () => {
+    // Two hours from the page's own clock: the ticker is page-level, so the test drives a relative
+    // time and pins the exact label text in SeriesCard.test with a fixed `now`.
+    const nextEpisodeAt = new Date(Date.now() + 2 * 60 * 60 * 1000 + 30_000).toISOString();
 
-    resolvePatch(
-      jsonResponse({
-        status: 500,
-        body: {
-          statusCode: 500,
-          error: 'Internal Server Error',
-          message: 'falha ao salvar o monitoramento',
-        },
-      }),
-    );
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({
+          body: [
+            {
+              ...yagateSeries,
+              airingStatus: 'RELEASING',
+              nextEpisodeNumber: 5,
+              nextEpisodeAt,
+            },
+          ],
+        });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
 
-    expect(await screen.findByText('Não foi possível atualizar')).toBeTruthy();
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })
-          .getAttribute('aria-pressed'),
-      ).toBe('true'),
-    );
+    const { container } = renderPage();
+
+    await screen.findByRole('group', { name: 'Séries acompanhadas' });
+    const countdown = container.querySelector('.series-card-countdown');
+    expect(countdown).not.toBeNull();
+    expect(countdown?.textContent).toMatch(/^E05 em 2h \d+min$/);
+    expect(countdown?.getAttribute('title')).toBe(nextEpisodeAt);
   });
 
   it('offers Grade and Lista and applies the chosen layout to the grid', async () => {

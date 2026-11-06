@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addAnime, deleteEpisodeFile, setEpisodeMonitored } from './series';
+import {
+  addAnime,
+  deleteEpisodeFile,
+  fetchSeriesDetail,
+  removeSeries,
+  setEpisodeMonitored,
+  setSeriesTracking,
+} from './series';
 import type { EpisodeDTO } from './types';
 
 /**
- * T20.1 — the two write calls the episode row owns. The client already normalises errors; these
- * tests pin the method, the path and the body the api contract names.
+ * T20.1 — the two write calls the episode row owns; T26.4 adds the three calls the library's mode
+ * dialog makes (the detail read, the two-flag PATCH and the delete that never touches files). The
+ * client already normalises errors; these tests pin the method, the path and the body the api
+ * contract names.
  */
 
 const episode: EpisodeDTO = {
@@ -93,5 +102,53 @@ describe('deleteEpisodeFile', () => {
     expect(String(input)).toBe('/api/v1/series/7/episodes/1/3/file');
     expect((init?.method ?? '').toUpperCase()).toBe('DELETE');
     expect(init?.body).toBeUndefined();
+  });
+});
+
+describe('fetchSeriesDetail', () => {
+  it('GETs the series path and answers the rows the mode dialog reads', async () => {
+    const detail = { id: 7, episodes: [episode], relations: [] };
+    const fetchMock = stubApi(() => jsonResponse(detail));
+
+    const result = await fetchSeriesDetail(7);
+
+    expect(result).toEqual(detail);
+    const [input, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(input)).toBe('/api/v1/series/7');
+    expect((init?.method ?? 'GET').toUpperCase()).toBe('GET');
+    expect(init?.body).toBeUndefined();
+  });
+});
+
+describe('setSeriesTracking', () => {
+  it('PATCHes both mode flags in one body, because one mode is a pair', async () => {
+    const fetchMock = stubApi(() => jsonResponse(episode));
+
+    await setSeriesTracking(7, { monitored: true, autoDownload: false });
+
+    const [input, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(input)).toBe('/api/v1/series/7');
+    expect((init?.method ?? '').toUpperCase()).toBe('PATCH');
+    expect(init?.body).toBe(JSON.stringify({ monitored: true, autoDownload: false }));
+  });
+});
+
+describe('removeSeries', () => {
+  it('DELETEs with deleteFiles=false so the tracked row goes and the files stay', async () => {
+    const fetchMock = stubApi(
+      () =>
+        ({
+          ok: true,
+          status: 204,
+          headers: new Headers(),
+          text: async () => '',
+        }) as unknown as Response,
+    );
+
+    await expect(removeSeries(7)).resolves.toBeUndefined();
+
+    const [input, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(input)).toBe('/api/v1/series/7?deleteFiles=false');
+    expect((init?.method ?? '').toUpperCase()).toBe('DELETE');
   });
 });
