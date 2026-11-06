@@ -317,11 +317,30 @@ export interface QueueFilesResultDTO {
 }
 
 /**
- * Reserved for the subtitle pipeline. Nothing produces it in v1, so the api sends `null` and the
- * queue screen says so once instead of guessing per row.
+ * One library file the importer placed for a queue item (task T26.2). `size` is that single file,
+ * not the torrent: a 12-episode pack placed as 12 files arrives as 12 entries.
+ */
+export interface QueueFileInfoDTO {
+  episode: number;
+  /** `basename(path)` of the library file. */
+  name: string;
+  /** Bytes of that one file. */
+  size: number;
+  path: string;
+}
+
+/** How the subtitle pass ended for one download (task T26.2). */
+export type QueueTranslationStatus = 'ok' | 'skipped' | 'failure';
+
+/**
+ * What the subtitle pipeline did with the downloaded file. `null` until it has run, or when the
+ * api does not track it — the row then says nothing instead of guessing.
  */
 export interface QueueTranslationDTO {
-  status: string;
+  status: QueueTranslationStatus;
+  /** ISO-8601 UTC of the delivery. */
+  at: string;
+  reason: string | null;
 }
 
 /** `QueueItemDTO`; `id` doubles as `download_id` in hub events. */
@@ -339,6 +358,8 @@ export interface QueueItemDTO {
   series: QueueSeriesDTO;
   source: QueueSourceDTO | null;
   timeline: QueueTimelineEntryDTO[];
+  /** Library files the importer placed; `[]` until it placed one. */
+  files: QueueFileInfoDTO[];
   translation: QueueTranslationDTO | null;
   transitions?: QueueTransitionDTO[];
 }

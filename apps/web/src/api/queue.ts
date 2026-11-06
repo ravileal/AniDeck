@@ -1,6 +1,12 @@
 import { api, request } from './client';
 import type { RequestOptions } from './client';
-import type { QueueFilesResultDTO, QueueItemDTO, QueueState, TorrentFileDTO } from './types';
+import type {
+  QueueFilesResultDTO,
+  QueueItemDTO,
+  QueueState,
+  QueueTranslationDTO,
+  TorrentFileDTO,
+} from './types';
 
 /**
  * Queue data access, state predicates and labels (task T7.3).
@@ -119,21 +125,42 @@ export const queueStateTone = (
   }
 };
 
+const pad2 = (value: number): string => String(value).padStart(2, '0');
+
 /**
- * `T1 · E1, E2` for the queue row. An empty episode list means the whole season, so the row still
- * says `T1` instead of printing a dangling separator.
+ * `S01E03` for one episode, `S01E01-E03` for a pack (task T26.2). The row leads with this instead
+ * of the title, because the download is one episode first and a series second — and because a pack
+ * must say which span it covers before the user opens it. An empty episode list means the whole
+ * season, so the row says `S01` rather than printing a dangling separator.
  */
 export const queueEpisodesLabel = (season: number, episodes: number[]): string => {
   const sorted = [...episodes].sort((left, right) => left - right);
-  if (sorted.length === 0) return `T${season}`;
-  return `T${season} · E${sorted.join(', E')}`;
+  const seasonLabel = `S${pad2(season)}`;
+  if (sorted.length === 0) return seasonLabel;
+
+  const first = `${seasonLabel}E${pad2(sorted[0] ?? 0)}`;
+  if (sorted.length === 1) return first;
+  return `${first}-E${pad2(sorted[sorted.length - 1] ?? 0)}`;
+};
+
+/**
+ * The subtitle chip's text, in the same weight as the timeline entries it sits beside (T26.2).
+ * Only the delivered case carries a time: a skip or a failure is a verdict, not a moment.
+ */
+export const queueTranslationLabel = (translation: QueueTranslationDTO): string => {
+  switch (translation.status) {
+    case 'ok':
+      return `Traduzido ${queueTimelineTime(translation.at)}`;
+    case 'skipped':
+      return 'Tradução pulada';
+    case 'failure':
+      return 'Tradução falhou';
+  }
 };
 
 /** Indexer name as the row shows it: the feed's `nyaa` becomes `Nyaa`. */
 export const queueIndexerLabel = (indexer: string): string =>
   indexer === '' ? indexer : indexer.charAt(0).toUpperCase() + indexer.slice(1);
-
-const pad2 = (value: number): string => String(value).padStart(2, '0');
 
 /**
  * `HH:MM` in the viewer's local timezone for a timeline entry. An unparsable timestamp falls back

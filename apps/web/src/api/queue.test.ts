@@ -5,10 +5,12 @@ import {
   fetchQueueFiles,
   grabRelease,
   isTerminalQueueState,
+  queueEpisodesLabel,
   queueIndexerLabel,
   queueStateLabel,
   queueStateTone,
   queueTimelineTime,
+  queueTranslationLabel,
   selectQueueFiles,
   torrentFileName,
 } from './queue';
@@ -31,6 +33,46 @@ describe('queue state predicates and labels', () => {
     expect(canCancel('cancelled')).toBe(false);
     expect(canRetry('failed')).toBe(true);
     expect(canCancel('downloading')).toBe(true);
+  });
+});
+
+describe('queueEpisodesLabel (T26.2)', () => {
+  it('leads with the season and the episode number', () => {
+    expect(queueEpisodesLabel(1, [3])).toBe('S01E03');
+  });
+
+  it('names the span of a pack from its first to its last episode', () => {
+    expect(queueEpisodesLabel(1, [3, 1, 2])).toBe('S01E01-E03');
+    expect(queueEpisodesLabel(2, [12])).toBe('S02E12');
+  });
+
+  it('says only the season when the whole season was grabbed', () => {
+    expect(queueEpisodesLabel(1, [])).toBe('S01');
+  });
+});
+
+describe('queueTranslationLabel (T26.2)', () => {
+  it('stamps the delivery time when the subtitles arrived', () => {
+    const at = '2026-10-30T03:25:00.000Z';
+    const date = new Date(at);
+    const expected = `Traduzido ${String(date.getHours()).padStart(2, '0')}:${String(
+      date.getMinutes(),
+    ).padStart(2, '0')}`;
+
+    expect(queueTranslationLabel({ status: 'ok', at, reason: null })).toBe(expected);
+  });
+
+  it('states a skip and a failure without a time, because neither is a moment', () => {
+    expect(
+      queueTranslationLabel({ status: 'skipped', at: '2026-10-30T03:25:00.000Z', reason: null }),
+    ).toBe('Tradução pulada');
+    expect(
+      queueTranslationLabel({
+        status: 'failure',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: 'ffmpeg_exit_1',
+      }),
+    ).toBe('Tradução falhou');
   });
 });
 

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueuePage } from './QueuePage';
+import { formatBytes } from '../api/releases';
 import type { QueueItemDTO } from '../api/types';
 
 /**
@@ -33,6 +34,7 @@ const queueItem = (overrides: Partial<QueueItemDTO>): QueueItemDTO => ({
     category: 'Anime - English-translated',
   },
   timeline: [{ state: 'queued', at: TIMESTAMP }],
+  files: [],
   translation: null,
   ...overrides,
 });
@@ -172,7 +174,10 @@ describe('QueuePage', () => {
     stubApi(() =>
       jsonResponse({
         body: [
-          queueItem({ id: '11111111-2222-3333-4444-555555555551' }),
+          queueItem({
+            id: '11111111-2222-3333-4444-555555555551',
+            translation: { status: 'skipped', at: TIMESTAMP, reason: 'not_ptbr' },
+          }),
           queueItem({ id: '11111111-2222-3333-4444-555555555552' }),
         ],
       }),
@@ -181,13 +186,15 @@ describe('QueuePage', () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
 
-    const notes = screen.getAllByText(
-      'Tradução automática: ainda não rastreada — o pipeline de legendas entra em uma fase posterior.',
-    );
-    expect(notes).toHaveLength(1);
-    const note = notes[0];
-    if (note === undefined) throw new Error('translation note missing');
-    expect(note.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    /*
+     * T26.2: the screen-wide "not tracked yet" paragraph was a lie once the api reported the
+     * verdict per row, so it is gone. The truth now lives in the row that has one and stays absent
+     * in the row that does not — nothing above the list claims anything about translation.
+     */
+    expect(screen.queryByText(/Tradução automática/)).toBeNull();
+    const rows = within(list).getAllByRole('listitem');
+    expect(within(rows[0] as HTMLElement).getByText('Tradução pulada')).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).queryByText(/Tradução pulada/)).toBeNull();
   });
 
   it('calls retry/cancel on the right endpoints and disables them for wrong states', async () => {
@@ -245,33 +252,18 @@ describe('QueuePage', () => {
     const importedRow = within(rows[2] as HTMLElement);
     const cancelledRow = within(rows[3] as HTMLElement);
 
-    expect(
-      (failedRow.getByRole('button', { name: 'Tentar novamente' }) as HTMLButtonElement).disabled,
-    ).toBe(false);
-    expect(
-      (failedRow.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(
-      (downloadingRow.getByRole('button', { name: 'Tentar novamente' }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    expect(
-      (downloadingRow.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled,
-    ).toBe(false);
-    expect(
-      (importedRow.getByRole('button', { name: 'Tentar novamente' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(
-      (importedRow.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(failedRow.getByRole('button', { name: 'Tentar novamente' })).toBeTruthy();
+    expect(failedRow.queryByRole('button', { name: 'Cancelar' })).toBeNull();
+    expect(downloadingRow.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    expect(downloadingRow.getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    // T26.2: a settled row does not draw the action at all instead of drawing it disabled.
+    expect(importedRow.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    expect(importedRow.queryByRole('button', { name: 'Cancelar' })).toBeNull();
+    // The file list stays reachable: it is information, not an action.
+    expect(importedRow.getByRole('button', { name: 'Arquivos' })).toBeTruthy();
     expect(cancelledRow.getByText('Cancelado')).toBeTruthy();
-    expect(
-      (cancelledRow.getByRole('button', { name: 'Tentar novamente' }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    expect(
-      (cancelledRow.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(cancelledRow.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    expect(cancelledRow.queryByRole('button', { name: 'Cancelar' })).toBeNull();
     expect(failedRow.getByText('target_exists')).toBeTruthy();
     expect(cancelledRow.getByText('cancelled_by_user')).toBeTruthy();
 
@@ -296,6 +288,35 @@ describe('QueuePage', () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it('renders the episode chip and the saved file names from the payload (T26.2)', async () => {
+    vi.useRealTimers();
+    const row = queueItem({
+      state: 'imported',
+      episodes: [1, 2, 3],
+      files: [
+        { episode: 1, name: 'Ep 01.mkv', size: 1_000, path: '/library/Ep 01.mkv' },
+        { episode: 2, name: 'Ep 02.mkv', size: 2_000, path: '/library/Ep 02.mkv' },
+        { episode: 3, name: 'Ep 03.mkv', size: 3_000, path: '/library/Ep 03.mkv' },
+      ],
+    });
+    stubApi((url, init) => {
+      if (url === '/api/v1/queue' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [row] });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+
+    expect(within(list).getByText('S01E01-E03')).toBeTruthy();
+    expect(within(list).getByText('Ep 01.mkv')).toBeTruthy();
+    expect(within(list).getByText('Ep 03.mkv')).toBeTruthy();
+    // Three placed files read as 6 kB, not as the 1.2 GB the pack was announced at.
+    expect(within(list).getByText(formatBytes(6_000))).toBeTruthy();
+    expect(within(list).queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
   });
 
   it('lists the pack files, toggles a switch and publishes the selection', async () => {

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactElement } from 'react';
-import { Badge, Button, Card, ProgressBar } from '@ravileal/ui';
+import { Badge, Card, IconButton, ProgressBar } from '@ravileal/ui';
 import {
   canCancel,
   canRetry,
@@ -8,29 +8,40 @@ import {
   queueStateLabel,
   queueStateTone,
   queueTimelineTime,
+  queueTranslationLabel,
+  torrentFileName,
 } from '../../api/queue';
 import { progressLabel } from '../../api/queueStream';
 import { formatBytes } from '../../api/releases';
 import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
+import { InfoIcon, LinkIcon, RefreshIcon, StopIcon } from './icons';
 
 /**
- * One queue row (task T7.3, context added in T9.12, live numbers in T24.1).
+ * One queue row (task T7.3, context in T9.12, live numbers in T24.1, read as one download in T26.2).
  *
- * Top line: state, the anime by name (linked to its series page), the episode label, the size,
- * attempts and the short id. Second line: the release provenance — indexer, verbatim release
- * title, the torrent page when the guid is an absolute URL, and the infohash. Third line: the
- * states the item actually walked, each with its local time; a state with no transition is absent
- * rather than printed with a placeholder. `lastError` closes the row as before.
+ * The row reads top-down as the lifecycle of a single file, left to right as "what / which / how
+ * much / what can I do":
+ *
+ * 1. state, infohash (left, quiet, truncated), the episode in emphasis, then the series title;
+ *    the size is the placed file's own size, the retry count only exists after a retry, and the
+ *    actions live on the far right as icon-only buttons;
+ * 2. the release provenance — indexer, verbatim release title (the link to the torrent page when
+ *    one exists), no separate link text;
+ * 3. the names of the files the importer actually saved, one per line, each with its own size;
+ * 4. the states the item walked, each with its local time, plus the subtitle verdict when the
+ *    pipeline reported one — a state with no transition is absent rather than printed with a
+ *    placeholder. `lastError` closes the row as before.
  *
  * A row whose torrent the client is carrying (`published`, or the legacy `downloading`) shows the
  * live sample of its torrent, joined by infohash: a bar plus one line of numbers, painted `warning`
  * when the sample is old or the upstream is not live. With no sample yet it shows an indeterminate
  * bar and `aguardando amostra`, so "no data" never looks like "0 %". Every other state renders
- * exactly what it rendered before — no bar, no placeholder.
+ * no bar and no placeholder.
  *
- * Both actions are always rendered and disabled when the current state does not allow them, so the
- * user can see that the action exists and understand it is unavailable instead of guessing where
- * the button went. The predicates come from `api/queue.ts`, the same ones the page uses.
+ * Retry and Cancel are rendered only while the state allows them: a disabled button on a settled
+ * row is a button the user keeps pressing. Arquivos stays (disabled) because the file list is
+ * information, not an action, and it disappears when the page does not pass `onFiles`. The
+ * predicates come from `api/queue.ts`, the same ones the page uses.
  */
 
 export interface QueueRowProps {
@@ -50,9 +61,48 @@ const metaStyle: CSSProperties = { color: 'var(--ui-text-3)', fontSize: 12 };
 
 const titleLinkStyle: CSSProperties = { fontWeight: 600 };
 
+const lineStyle: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: 10,
+};
+
 const releaseTitleStyle: CSSProperties = {
   ...metaStyle,
   flex: '1 1 240px',
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+};
+
+/** Same slot as the plain title, but a flex box so the link glyph keeps its own width. */
+const releaseLinkStyle: CSSProperties = {
+  ...metaStyle,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  flex: '1 1 240px',
+  minWidth: 0,
+};
+
+const releaseTitleTextStyle: CSSProperties = {
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+};
+
+const fileLineStyle: CSSProperties = {
+  ...metaStyle,
+  display: 'flex',
+  alignItems: 'baseline',
+  gap: 8,
+};
+
+const fileNameStyle: CSSProperties = {
+  fontFamily: 'monospace',
   minWidth: 0,
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -69,6 +119,8 @@ const errorStyle: CSSProperties = {
   fontSize: 12,
   overflowWrap: 'anywhere',
 };
+
+const actionGroupStyle: CSSProperties = { display: 'flex', gap: 6, marginLeft: 'auto' };
 
 /**
  * Whether the row's torrent is in the download client right now. The api hands the item to the hub
@@ -90,29 +142,88 @@ export function QueueRow({
   const retryable = canRetry(item.state);
   const cancellable = canCancel(item.state);
 
+  /*
+   * The api lane ships `files` last, so a row can be answered without the field at runtime. An
+   * older api must leave the row quiet, never throw: the queue is the screen the user watches
+   * while a download runs, and it cannot go blank because one field arrived `undefined`.
+   */
+  const files = item.files ?? [];
+
+  /*
+   * A file's size is what the importer placed, so the row adds up what it saved instead of
+   * repeating the torrent total. Before that, `source.size` is the only number there is, and it is
+   * labelled `(pacote)` so a pack total never reads as one episode's file.
+   */
+  const size =
+    files.length > 0 ? files.reduce((sum, file) => sum + file.size, 0) : (item.source?.size ?? 0);
+
   return (
     <Card padding="sm">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 10,
-          }}
-        >
+        <div style={lineStyle}>
           <Badge tone={queueStateTone(item.state)} variant="soft" dot>
             {queueStateLabel(item.state)}
+          </Badge>
+          {item.source !== null && item.source.infoHash !== null ? (
+            <span style={hashStyle} title={item.source.infoHash}>
+              {item.source.infoHash.slice(0, 12)}
+            </span>
+          ) : null}
+          <Badge tone="accent" variant="soft" style={{ fontWeight: 600 }}>
+            {queueEpisodesLabel(item.season, item.episodes)}
           </Badge>
           <a className="app-link" href={`/series/${item.series.id}`} style={titleLinkStyle}>
             {item.series.title}
           </a>
-          <span style={metaStyle}>{queueEpisodesLabel(item.season, item.episodes)}</span>
           {item.source !== null ? (
-            <span style={metaStyle}>{formatBytes(item.source.size)}</span>
+            <span style={metaStyle}>
+              {files.length > 0 ? formatBytes(size) : `${formatBytes(size)} (pacote)`}
+            </span>
           ) : null}
-          <span style={metaStyle}>Tentativas: {item.attempts}</span>
+          {item.attempts > 1 ? (
+            <span style={metaStyle}>Retentativas: {item.attempts - 1}</span>
+          ) : null}
           <span style={{ ...metaStyle, fontFamily: 'monospace' }}>{item.id.slice(0, 8)}</span>
+
+          <div style={actionGroupStyle}>
+            {retryable ? (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Tentar novamente"
+                title="Tentar novamente"
+                disabled={busy}
+                onClick={() => onRetry(item)}
+              >
+                <RefreshIcon />
+              </IconButton>
+            ) : null}
+            {onFiles !== undefined ? (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Arquivos"
+                title="Arquivos"
+                disabled={busy || item.source?.infoHash == null}
+                onClick={() => onFiles(item)}
+              >
+                <InfoIcon />
+              </IconButton>
+            ) : null}
+            {cancellable ? (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Cancelar"
+                title="Cancelar"
+                style={{ color: 'var(--ui-red)' }}
+                disabled={busy}
+                onClick={() => onCancel(item)}
+              >
+                <StopIcon />
+              </IconButton>
+            ) : null}
+          </div>
         </div>
 
         {isInFlight(item.state) ? (
@@ -131,84 +242,75 @@ export function QueueRow({
         ) : null}
 
         {item.source !== null ? (
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 10,
-            }}
-          >
+          <div style={lineStyle}>
             <Badge tone="neutral" variant="outline">
               {queueIndexerLabel(item.source.indexer)}
             </Badge>
-            <span style={releaseTitleStyle} title={item.source.title}>
-              {item.source.title}
-            </span>
             {item.source.pageUrl !== null ? (
               <a
                 className="app-link"
                 href={item.source.pageUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                title={item.source.title}
+                style={releaseLinkStyle}
               >
-                Página do torrent
+                <span style={releaseTitleTextStyle}>{item.source.title}</span>
+                <LinkIcon />
               </a>
-            ) : null}
-            {item.source.infoHash !== null ? (
-              <span style={hashStyle} title={item.source.infoHash}>
-                {item.source.infoHash.slice(0, 12)}
+            ) : (
+              <span style={releaseTitleStyle} title={item.source.title}>
+                {item.source.title}
               </span>
-            ) : null}
+            )}
           </div>
         ) : null}
 
-        {item.timeline.length > 0 ? (
-          <div aria-label="Linha do tempo" style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-            {item.timeline.map((entry) => (
-              <span key={`${entry.state}-${entry.at}`} style={metaStyle} title={entry.at}>
-                {queueStateLabel(entry.state)} {queueTimelineTime(entry.at)}
+        {files.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {files.map((file) => (
+              <span key={`${file.episode}-${file.path}`} style={fileLineStyle} title={file.path}>
+                {/*
+                 * Documented as a basename; running it through the helper the pack modal already
+                 * uses also keeps an api that ships the whole library path readable here.
+                 */}
+                <span style={fileNameStyle}>{torrentFileName(file.name)}</span>
+                <span>{formatBytes(file.size)}</span>
               </span>
             ))}
           </div>
         ) : null}
 
-        {item.translation !== null ? (
-          <span style={metaStyle}>Tradução: {item.translation.status}</span>
+        {item.timeline.length > 0 || item.translation !== null ? (
+          <div style={{ ...lineStyle, gap: 10 }}>
+            {item.timeline.length > 0 ? (
+              <div aria-label="Linha do tempo" style={{ ...lineStyle, gap: 10 }}>
+                {item.timeline.map((entry) => (
+                  <span key={`${entry.state}-${entry.at}`} style={metaStyle} title={entry.at}>
+                    {queueStateLabel(entry.state)} {queueTimelineTime(entry.at)}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            {item.translation !== null ? (
+              <span
+                style={metaStyle}
+                title={
+                  item.translation.reason === null
+                    ? item.translation.at
+                    : `${item.translation.at} · ${item.translation.reason}`
+                }
+              >
+                {queueTranslationLabel(item.translation)}
+              </span>
+            ) : null}
+          </div>
         ) : null}
 
         {item.lastError !== null && item.lastError !== '' ? (
           <span style={errorStyle}>{item.lastError}</span>
         ) : null}
-
-        <div style={{ display: 'flex', gap: 8 }}>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!retryable || busy}
-            onClick={() => onRetry(item)}
-          >
-            Tentar novamente
-          </Button>
-          {onFiles !== undefined ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy || item.source?.infoHash == null}
-              onClick={() => onFiles(item)}
-            >
-              Arquivos
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="danger"
-            disabled={!cancellable || busy}
-            onClick={() => onCancel(item)}
-          >
-            Cancelar
-          </Button>
-        </div>
       </div>
     </Card>
   );

@@ -1,14 +1,19 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { queueTimelineTime } from '../../api/queue';
 import { formatBytes } from '../../api/releases';
 import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
 import { QueueRow } from './QueueRow';
 
 /**
- * T9.12 acceptance for the queue row: the anime is a name linked to its series page, the release
+ * Acceptance for the queue row: the anime is a name linked to its series page, the release
  * provenance names the indexer and the torrent page, the size is humanised and the timeline shows
- * only the states the item walked. The translation line is absent while `translation` is `null`.
+ * only the states the item walked. T26.2 made the row read as one download: the episode leads, the
+ * placed files are named with their own sizes, the subtitle verdict is a chip in the history line,
+ * and the actions are icons on the right that exist only while the state allows them.
  */
+
+const RELEASE_TITLE = '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [ABCD1234].mkv';
 
 const item = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   id: '11111111-2222-3333-4444-555555555555',
@@ -24,7 +29,7 @@ const item = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   series: { id: 7, title: 'Yagate Kimi ni Naru' },
   source: {
     indexer: 'nyaa',
-    title: '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [ABCD1234].mkv',
+    title: RELEASE_TITLE,
     pageUrl: 'https://nyaa.si/view/1998395',
     infoHash: '0123456789abcdef0123456789abcdef01234567',
     size: 1_234_567_890,
@@ -35,6 +40,7 @@ const item = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
     { state: 'published', at: '2026-10-30T03:05:00.000Z' },
     { state: 'importing', at: '2026-10-30T03:15:00.000Z' },
   ],
+  files: [],
   translation: null,
   ...overrides,
 });
@@ -57,23 +63,32 @@ describe('QueueRow context', () => {
     expect(screen.getByText('11111111')).toBeTruthy();
   });
 
+  it('leads with the episode chip before the series title', () => {
+    renderRow();
+
+    const chip = screen.getByText('S01E01');
+    const title = screen.getByRole('link', { name: 'Yagate Kimi ni Naru' });
+    expect(chip.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('shows the indexer, release title, torrent page, infohash and size', () => {
     renderRow({ translation: null });
 
     expect(screen.getByText('Nyaa')).toBeTruthy();
-    expect(
-      screen.getByText('[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [ABCD1234].mkv'),
-    ).toBeTruthy();
+    expect(screen.getByText(RELEASE_TITLE)).toBeTruthy();
 
-    const pageLink = screen.getByRole('link', { name: 'Página do torrent' });
+    // T26.2: the release title itself is the link now; the separate `Página do torrent` is gone.
+    const pageLink = screen.getByRole('link', { name: RELEASE_TITLE });
     expect(pageLink.getAttribute('href')).toBe('https://nyaa.si/view/1998395');
     expect(pageLink.getAttribute('target')).toBe('_blank');
     expect(pageLink.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.queryByText('Página do torrent')).toBeNull();
 
     expect(screen.getByTitle('0123456789abcdef0123456789abcdef01234567').textContent).toBe(
       '0123456789ab',
     );
-    expect(screen.getByText(formatBytes(1_234_567_890))).toBeTruthy();
+    // No file placed yet, so the number is the whole torrent and says so.
+    expect(screen.getByText(`${formatBytes(1_234_567_890)} (pacote)`)).toBeTruthy();
   });
 
   it('renders the three timeline entries in order with their local time and ISO title', () => {
@@ -93,11 +108,31 @@ describe('QueueRow context', () => {
 
   it('omits the translation line while translation is null and shows it when present', () => {
     renderRow({ translation: null });
-    expect(screen.queryByText(/Tradução:/)).toBeNull();
+    expect(screen.queryByText(/Traduzid/)).toBeNull();
+    expect(screen.queryByText(/Tradução/)).toBeNull();
 
     cleanup();
-    renderRow({ translation: { status: 'traduzido' } });
-    expect(screen.getByText('Tradução: traduzido')).toBeTruthy();
+    renderRow({
+      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null },
+    });
+    expect(
+      screen.getByText(`Traduzido ${queueTimelineTime('2026-10-30T03:25:00.000Z')}`),
+    ).toBeTruthy();
+  });
+
+  it('sits the translation verdict beside the state chips, not in its own line', () => {
+    renderRow({
+      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null },
+    });
+
+    const chip = screen.getByText(/^Traduzido \d{2}:\d{2}$/);
+    const timeline = screen.getByLabelText('Linha do tempo');
+    const line = timeline.parentElement;
+
+    if (line === null) throw new Error('translation chip rendered outside the history line');
+    expect(line.contains(chip)).toBe(true);
+    // The chip carries the moment, so a hover explains when without widening the row.
+    expect(chip.getAttribute('title')).toBe('2026-10-30T03:25:00.000Z');
   });
 
   it('omits the torrent page link when pageUrl is null', () => {
@@ -113,7 +148,65 @@ describe('QueueRow context', () => {
     });
 
     expect(screen.getByText('Tokyotosho')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Página do torrent' })).toBeNull();
+    expect(screen.getByText('Yagate Kimi ni Naru - 01')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Yagate Kimi ni Naru - 01' })).toBeNull();
+  });
+});
+
+describe('QueueRow files and size (T26.2)', () => {
+  it('names the file the importer saved with its own size', () => {
+    renderRow({
+      files: [
+        {
+          episode: 1,
+          name: 'Yagate Kimi ni Naru - 01.mkv',
+          size: 1_300_000_000,
+          path: '/library/Yagate Kimi ni Naru/Season 1/Yagate Kimi ni Naru - 01.mkv',
+        },
+      ],
+    });
+
+    // The line carries the full library path as its tooltip, which makes it addressable while the
+    // row's own size prints the same number.
+    const line = screen.getByTitle(
+      '/library/Yagate Kimi ni Naru/Season 1/Yagate Kimi ni Naru - 01.mkv',
+    );
+    expect(line.textContent).toContain('Yagate Kimi ni Naru - 01.mkv');
+    expect(line.textContent).toContain(formatBytes(1_300_000_000));
+  });
+
+  it('sums the size of every placed file and drops the pack label', () => {
+    renderRow({
+      files: [
+        { episode: 1, name: 'Ep 01.mkv', size: 1_000, path: '/library/Ep 01.mkv' },
+        { episode: 2, name: 'Ep 02.mkv', size: 2_000, path: '/library/Ep 02.mkv' },
+      ],
+    });
+
+    expect(screen.getByText(formatBytes(3_000))).toBeTruthy();
+    expect(screen.queryByText(/\(pacote\)/)).toBeNull();
+  });
+
+  it('falls back to the torrent size, labelled as the pack, while nothing is placed', () => {
+    renderRow();
+
+    expect(screen.getByText(`${formatBytes(1_234_567_890)} (pacote)`)).toBeTruthy();
+    expect(screen.queryByText(formatBytes(1_234_567_890))).toBeNull();
+  });
+});
+
+describe('QueueRow retry count (T26.2)', () => {
+  it('counts retries, not attempts', () => {
+    renderRow({ attempts: 3 });
+
+    expect(screen.getByText('Retentativas: 2')).toBeTruthy();
+  });
+
+  it('says nothing before the first retry', () => {
+    renderRow({ attempts: 1 });
+
+    expect(screen.queryByText(/Retentativas/)).toBeNull();
+    expect(screen.queryByText(/Tentativas/)).toBeNull();
   });
 });
 
@@ -123,12 +216,46 @@ describe('QueueRow cancelled state', () => {
 
     expect(screen.getByText('Cancelado')).toBeTruthy();
     expect(screen.getByText('cancelled_by_user')).toBeTruthy();
-    expect(
-      (screen.getByRole('button', { name: 'Tentar novamente' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect((screen.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled).toBe(
-      true,
+    // Nothing can move a cancelled row, so neither action is rendered — a disabled button would
+    // only invite the click.
+    expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull();
+  });
+
+  it('renders neither retry nor cancel for an imported row', () => {
+    renderRow({ state: 'imported' });
+
+    expect(screen.getByText('Importado')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull();
+  });
+});
+
+describe('QueueRow action icons (T26.2)', () => {
+  it('exposes each icon-only action by aria-label and title', () => {
+    render(<QueueRow item={item({ state: 'failed' })} onRetry={vi.fn()} onCancel={vi.fn()} />);
+
+    // A failed row can only be retried, so that is the only action it draws.
+    const retry = screen.getByRole('button', { name: 'Tentar novamente' });
+    expect(retry.getAttribute('title')).toBe('Tentar novamente');
+    expect(retry.textContent).toBe('');
+
+    cleanup();
+    render(
+      <QueueRow
+        item={item({ state: 'downloading' })}
+        onRetry={vi.fn()}
+        onCancel={vi.fn()}
+        onFiles={vi.fn()}
+      />,
     );
+
+    const labels = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+    expect(labels).toEqual(['Arquivos', 'Cancelar']);
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.getAttribute('title')).toBe(button.getAttribute('aria-label'));
+      expect(button.textContent).toBe('');
+    }
   });
 });
 
@@ -141,14 +268,14 @@ describe('QueueRow pack files (T9.20)', () => {
 
   it('renders Arquivos before Cancelar and calls onFiles with the item', () => {
     const onFiles = vi.fn();
-    const row = item();
+    const row = item({ state: 'downloading' });
     render(<QueueRow item={row} onRetry={vi.fn()} onCancel={vi.fn()} onFiles={onFiles} />);
 
     const button = screen.getByRole('button', { name: 'Arquivos' });
     expect(button).toBeTruthy();
 
-    const labels = screen.getAllByRole('button').map((entry) => entry.textContent);
-    expect(labels.indexOf('Arquivos')).toBeLessThan(labels.indexOf('Cancelar'));
+    const cancel = screen.getByRole('button', { name: 'Cancelar' });
+    expect(button.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(button);
     expect(onFiles).toHaveBeenCalledWith(row);
