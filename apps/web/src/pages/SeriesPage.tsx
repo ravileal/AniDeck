@@ -57,12 +57,12 @@ export const EPISODE_STATUS_LABELS: Record<EpisodeStatus, string> = {
   downloading: 'Baixando',
   failed: 'Falhou',
   ready: 'Pronto para baixar',
-  // `upcoming` is only the *not yet aired* half of the truth (T26.3): the label now says what the
-  // row is, and an aired row overrides it with `Lançado` instead of promising a release.
+  // `upcoming` is only the *not yet aired* half of the truth (T26.3): the label says what the row
+  // is, and an aired row overrides it with a label the user can act on (T27).
   upcoming: 'Lançamento futuro',
   // Kept as the record's honest name for the status; `episodeStatusLabel` reads it through the
-  // airing axis instead (`Lançado` / `Lançamento futuro`), because a row no longer says
-  // "not monitored" about an episode that already aired (T26.3).
+  // airing axis instead (`Lançado` on a closed series / `Lançamento futuro`), because a row no
+  // longer says "not monitored" about an episode that already aired (T26.3, T27).
   untracked: 'Não monitorado',
 };
 
@@ -82,7 +82,8 @@ const EPISODE_STATUS_TONES: Record<
  * `aired` is the only thing that separates a released episode from a future one on an unmonitored
  * series (every row of one is `untracked`, aired or not). An aired row is not a fact to read, it is
  * a promise the user can act on — the download — so it says the same thing a `ready` row says, and
- * the airing axis only decides the *future* label (T27).
+ * the airing axis only decides the *future* label (T27). A closed series has no future row at all,
+ * so every one of its rows reads through this table too.
  */
 const AIRED_STATUS_LABELS: Partial<Record<EpisodeStatus, string>> = {
   upcoming: 'Pronto para baixar',
@@ -92,16 +93,20 @@ const AIRED_STATUS_LABELS: Partial<Record<EpisodeStatus, string>> = {
 /** An aired row that is waiting for a download wears the same warning tone as `ready`. */
 export const episodeStatusTone = (
   episode: EpisodeDTO,
+  finished = false,
 ): 'success' | 'info' | 'warning' | 'neutral' | 'danger' => {
   const tone = EPISODE_STATUS_TONES[episode.status];
   // Only the two waiting statuses are neutral; an aired one is waiting for a download, not for the
-  // calendar, so it takes the warning tone `ready` wears.
-  return episode.aired === true && tone === 'neutral' ? 'warning' : tone;
+  // calendar, so it takes the warning tone `ready` wears. A closed series (T27) has no future row,
+  // so nothing of it waits for the calendar either.
+  return (episode.aired === true || finished) && tone === 'neutral' ? 'warning' : tone;
 };
 
 /** `true` while the episode is still ahead of us: the status column shows a clock, not a promise. */
-export const isFutureEpisode = (episode: EpisodeDTO): boolean =>
-  episode.aired !== true && (episode.status === 'upcoming' || episode.status === 'untracked');
+export const isFutureEpisode = (episode: EpisodeDTO, finished = false): boolean =>
+  !finished &&
+  episode.aired !== true &&
+  (episode.status === 'upcoming' || episode.status === 'untracked');
 
 /** AniList airing status as the header badge prints it; `null` (unknown) draws no badge (T26.3). */
 export const AIRING_STATUS_LABELS: Record<string, string> = {
@@ -181,12 +186,15 @@ export const formatAirDate = (value: string | null): string => {
  * the user where the torrent is without opening the modal (T9.17). The pack override runs first:
  * an aired episode inside a pack is still downloading, so it keeps its position (T26.3).
  */
-export const episodeStatusLabel = (episode: EpisodeDTO): string => {
+export const episodeStatusLabel = (episode: EpisodeDTO, finished = false): string => {
   const pack = episode.pack ?? null;
   if (episode.status === 'downloading' && pack !== null) {
     return `${pack.position} de ${pack.total}`;
   }
-  if (episode.aired === true) {
+  // An aired row — and every row of a closed series (T27), which has nothing ahead of it — is a
+  // download to make, not a date to read: `Pronto para baixar`, while `Baixado`/`Baixando` keep
+  // their own names.
+  if (finished || episode.aired === true) {
     return AIRED_STATUS_LABELS[episode.status] ?? EPISODE_STATUS_LABELS[episode.status];
   }
   // Not aired yet: whatever the tracker did with the row, the episode is ahead of us, and neither
@@ -256,6 +264,8 @@ interface EpisodeActionHandlers {
   onRetry: (episode: EpisodeDTO) => void;
   busyKey: string | null;
   movie: boolean;
+  /** The series already ended: no row of it is ahead of the user (T27). */
+  finished: boolean;
 }
 
 const buildEpisodeColumns = ({
@@ -268,6 +278,7 @@ const buildEpisodeColumns = ({
   onRetry,
   busyKey,
   movie,
+  finished,
 }: EpisodeActionHandlers): DataTableColumn<EpisodeDTO>[] => [
   {
     key: 'options',
@@ -323,9 +334,9 @@ const buildEpisodeColumns = ({
     render: (episode) => {
       const code = episodeCode(episode, movie);
       const badge = (
-        <Badge variant="soft" tone={episodeStatusTone(episode)}>
-          {isFutureEpisode(episode) ? <ClockIcon /> : null}
-          {episodeStatusLabel(episode)}
+        <Badge variant="soft" tone={episodeStatusTone(episode, finished)}>
+          {isFutureEpisode(episode, finished) ? <ClockIcon /> : null}
+          {episodeStatusLabel(episode, finished)}
         </Badge>
       );
       // A row with a file or a queue item carries its download behind the badge (T26.3): the `⋯`
@@ -362,7 +373,9 @@ const buildEpisodeColumns = ({
       // A released episode with no file is something to download, not something to monitor: an
       // unmonitored series has every row `untracked`, aired or not, so `status` alone cannot
       // decide it (T26.3). A future row keeps its monitor toggles exactly as before.
-      const aired = episode.aired === true;
+      // A closed series (T27) has no episode left to come, so every row without a file offers the
+      // download instead of a monitor toggle AniList can no longer answer.
+      const aired = episode.aired === true || finished;
       const noFile =
         episode.status === 'ready' ||
         episode.status === 'untracked' ||
@@ -772,6 +785,7 @@ export function SeriesPage(): ReactElement {
         onRetry: handleRetryEpisode,
         busyKey,
         movie: isMovie ?? false,
+        finished: isFinishedAiring(series?.airingStatus ?? null),
       }),
     [
       handleOpenDownload,
@@ -782,6 +796,7 @@ export function SeriesPage(): ReactElement {
       handleRetryEpisode,
       busyKey,
       isMovie,
+      series?.airingStatus,
     ],
   );
 

@@ -208,3 +208,32 @@ describe('isAired — nothing known', () => {
     expect(isAired(3, '', { nextEpisodeNumber: null }, NOW)).toBe(false);
   });
 });
+
+describe('isAired — a closed series (T27)', () => {
+  it('is aired for a finished series even with no date and no anchor', () => {
+    // AniList dates the premiere of a finished season and leaves the rest empty: the undated rows
+    // are still out, and the badge must not promise them.
+    expect(isAired(9, null, { nextEpisodeNumber: null, airingStatus: 'FINISHED' }, NOW)).toBe(true);
+    expect(isAired(9, '', { nextEpisodeNumber: null, airingStatus: 'FINISHED' }, NOW)).toBe(true);
+  });
+
+  it('is aired for a cancelled series, even on a date still in the future', () => {
+    expect(
+      isAired(
+        3,
+        '2099-01-01T00:00:00.000Z',
+        { nextEpisodeNumber: null, airingStatus: 'CANCELLED' },
+        NOW,
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps reading dates and the anchor while the series is releasing or unknown', () => {
+    expect(isAired(3, null, { nextEpisodeNumber: null, airingStatus: 'RELEASING' }, NOW)).toBe(
+      false,
+    );
+    expect(isAired(3, null, { nextEpisodeNumber: null, airingStatus: null }, NOW)).toBe(false);
+    expect(isAired(3, null, { nextEpisodeNumber: null, airingStatus: 'HIATUS' }, NOW)).toBe(false);
+    expect(isAired(3, null, { nextEpisodeNumber: 5, airingStatus: 'RELEASING' }, NOW)).toBe(true);
+  });
+});

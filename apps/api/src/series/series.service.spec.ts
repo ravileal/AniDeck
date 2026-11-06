@@ -1168,7 +1168,7 @@ describe('SeriesService.get — aired on the episode rows (T26.1)', () => {
     }
   });
 
-  it('answers false for an episode with no date and no announced next episode', async () => {
+  it('answers true on a finished series even with no date and no next episode', async () => {
     const row = seriesRow({
       id: 1,
       episodesTotal: 1,
@@ -1180,7 +1180,24 @@ describe('SeriesService.get — aired on the episode rows (T26.1)', () => {
 
     const dto = await service.get(1);
 
-    // An unknown date is not a claim that the episode aired.
+    // A closed series has no future episode: AniList dates the premiere and leaves the rest of the
+    // schedule empty, and those rows still aired (T27).
+    expect(dto.episodes[0]).toMatchObject({ number: 1, aired: true });
+  });
+
+  it('answers false for an unknown status with no date and no next episode', async () => {
+    const row = seriesRow({
+      id: 1,
+      episodesTotal: 1,
+      airingStatus: null,
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
+    const { service } = buildEpisodeHarness(row, [episode({ id: 11, number: 1, airDate: null })]);
+
+    const dto = await service.get(1);
+
+    // An unknown date is not a claim that the episode aired, and an unknown status is not "closed".
     expect(dto.episodes[0]).toMatchObject({ number: 1, aired: false });
   });
 });

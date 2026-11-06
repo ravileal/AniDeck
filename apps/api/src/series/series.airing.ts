@@ -56,16 +56,30 @@ export const deriveAiring = (media: AnimeMetadata, now: Date = new Date()): Airi
   return { airingStatus, nextEpisodeNumber, nextEpisodeAt };
 };
 
+/** AniList statuses that are over: nothing of the series is still ahead of the user. */
+const CLOSED = ['FINISHED', 'CANCELLED'] as const;
+
+/**
+ * `true` when the series is over, so no episode of it is still to come. `null` (unknown) is not
+ * "over": an unknown status is not a claim that the show ended.
+ */
+export const isClosedStatus = (airingStatus: string | null | undefined): boolean =>
+  CLOSED.some((status) => status === airingStatus);
+
 /**
  * `true` when episode `number` has already aired: its known air date is at or before `now`, or it sits
- * before `airing.nextEpisodeNumber`. An episode with no date and no next-episode anchor is NOT aired.
+ * before `airing.nextEpisodeNumber`. An episode with no date and no next-episode anchor is NOT aired —
+ * unless the series is closed (T27), where nothing is left to come: AniList dates the premiere of a
+ * finished season and leaves the rest empty, and those rows still aired.
  */
 export const isAired = (
   number: number,
   airDate: string | null,
-  airing: Pick<AiringState, 'nextEpisodeNumber'>,
+  airing: Pick<AiringState, 'nextEpisodeNumber'> & Pick<Partial<AiringState>, 'airingStatus'>,
   now: Date = new Date(),
 ): boolean => {
+  if (isClosedStatus(airing.airingStatus)) return true;
+
   if (typeof airDate === 'string' && airDate.trim() !== '') {
     const time = instantOf(airDate);
     // An unparsable date is unknown, never aired: fall through to the next-episode anchor.

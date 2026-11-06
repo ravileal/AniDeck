@@ -364,8 +364,17 @@ const syntheticRow = (
     file: null,
     status: episodeStatus(false, context.monitored, match, airDate, now, unaired),
     // T26.1: an announced episode that has not aired yet answers `false`; a row with no date and no
-    // anchor also answers `false`, because that is what `isAired` says about an unknown date.
-    aired: isAired(number, airDate, { nextEpisodeNumber: context.nextEpisodeNumber ?? null }, now),
+    // anchor also answers `false`, because that is what `isAired` says about an unknown date. A
+    // closed series answers `true` for every number (T27), dates or not.
+    aired: isAired(
+      number,
+      airDate,
+      {
+        nextEpisodeNumber: context.nextEpisodeNumber ?? null,
+        airingStatus: context.airingStatus ?? null,
+      },
+      now,
+    ),
     download: downloadOf(match),
     pack: match?.pack ?? null,
     synthetic: true,
@@ -464,7 +473,10 @@ export const buildEpisodeList = (
         aired: isAired(
           number,
           airDate,
-          { nextEpisodeNumber: seriesContext.nextEpisodeNumber ?? null },
+          {
+            nextEpisodeNumber: seriesContext.nextEpisodeNumber ?? null,
+            airingStatus: seriesContext.airingStatus ?? null,
+          },
           now,
         ),
         download: downloadOf(match),

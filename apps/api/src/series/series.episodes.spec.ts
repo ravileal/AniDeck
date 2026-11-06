@@ -908,3 +908,25 @@ describe('projectAirDates (T23.2)', () => {
     expect(projectAirDates({ 1: 'not a date' }, 2, 'RELEASING', 4)).toEqual({ 1: 'not a date' });
   });
 });
+
+describe('buildEpisodeList — a closed series (T27)', () => {
+  it('marks every row of a finished season as aired, dated or not', () => {
+    const list = buildEpisodeList(persistedRows(3), [], 3, {
+      ...context,
+      airingStatus: 'FINISHED',
+      airDates: { 1: '2012-04-08T00:00:00.000Z' },
+    });
+
+    expect(list.map((episode) => episode.number)).toEqual([1, 2, 3]);
+    expect(list.every((episode) => episode.aired === true)).toBe(true);
+  });
+
+  it('keeps the date rule on a season that is still releasing', () => {
+    const list = buildEpisodeList(persistedRows(2), [], 2, {
+      ...context,
+      airingStatus: 'RELEASING',
+    });
+
+    expect(list.map((episode) => episode.aired)).toEqual([false, false]);
+  });
+});

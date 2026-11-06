@@ -963,6 +963,32 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
     expect(within(table).queryByText('Lançado')).toBeNull();
   });
 
+  it('reads Pronto para baixar on every row of a finished series that has no download', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      airingStatus: 'FINISHED',
+      episodes: [
+        // AniList dates the premiere of a finished season and leaves the rest empty: this row has
+        // no `airDate` and arrives `aired: false`, exactly like the 24 undated rows of a 2012 show.
+        realEpisode(1, { status: 'untracked', monitored: false, aired: false }),
+        realEpisode(2, { status: 'imported', hasFile: true, aired: true }),
+      ],
+    };
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    // Nothing of a closed series is still to come, so the undated row is a released episode to grab
+    // (T27): it promises the download, never `Lançamento futuro` with a clock and a monitor toggle.
+    expect(within(table).getAllByText('Pronto para baixar').length).toBeGreaterThan(0);
+    expect(within(table).queryByText('Lançamento futuro')).toBeNull();
+    expect(within(table).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Monitorar E01' })).toBeNull();
+    // The download states keep their own names beside it.
+    expect(within(table).getByText('Baixado')).toBeTruthy();
+  });
+
   it('keeps the monitor toggle and the clock tag on an episode that has not aired yet', async () => {
     const detail: SeriesDetailDTO = {
       ...series,
