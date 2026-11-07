@@ -209,6 +209,46 @@ queue_len() {
 	python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'
 }
 
+# T29.1: reads a captured SSE file and prints one line — `<queue frames> <first count>
+# <first frame carries the given download: yes|no> <revisions,comma-separated>`. A frame is the
+# blank-line-delimited block the api writes (`event: <name>` + one `data:` line).
+queue_frame_report() {
+	python3 - "$1" "$2" <<'PY'
+import json, sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+frames = []
+for block in text.split("\n\n"):
+    event = data = None
+    for line in block.splitlines():
+        if line.startswith("event: "):
+            event = line[len("event: "):].strip()
+        elif line.startswith("data: "):
+            data = line[len("data: "):]
+    if event != "queue" or not data:
+        continue
+    try:
+        frames.append(json.loads(data))
+    except ValueError:
+        continue
+
+first = frames[0] if frames else {}
+items = first.get("items") or []
+carries = any(
+    item.get("id") == sys.argv[2] and (item.get("series") or {}).get("title") for item in items
+)
+print(
+    "%d %d %s %s"
+    % (
+        len(frames),
+        first.get("count", -1),
+        "yes" if carries else "no",
+        ",".join(str(frame.get("revision")) for frame in frames),
+    )
+)
+PY
+}
+
 # --- reset --------------------------------------------------------------------------
 if [ "$RESET" -eq 1 ]; then
 	printf '[e2e] --reset: stopping the stack and wiping sandbox state\n'
@@ -604,9 +644,52 @@ done
 [ -n "$stream_second" ] ||
 	fail "queue stream" "a second client did not print 'event: snapshot' (before any progress) carrying percent 42.7"
 
+# T29.1: the same stream carries the rows, and the screen reads nothing else. A connect reads the
+# list, so the frame has to agree with GET /api/v1/queue and name the download this run queued.
+deadline=$((SECONDS + 15))
+queue_report=
+while [ "$SECONDS" -lt "$deadline" ]; do
+	queue_report=$(queue_frame_report "$STREAM_FIRST" "$QUEUE_ID" || true)
+	if [ -n "$queue_report" ]; then
+		set -- $queue_report
+		[ "$1" -ge 1 ] && break
+	fi
+	sleep 1
+done
+[ -n "$queue_report" ] ||
+	fail "queue stream" "the connected client printed no 'event: queue' within 15s"
+read -r queue_frames queue_items queue_row queue_revisions <<<"$queue_report"
+rest_rows=$(curl -fsS "$API_URL/api/v1/queue" | queue_len)
+[ "$queue_items" = "$rest_rows" ] ||
+	fail "queue stream" "the queue frame carries $queue_items rows but GET /api/v1/queue answers $rest_rows"
+[ "$queue_row" = yes ] ||
+	fail "queue stream" "the queue frame does not carry download $QUEUE_ID with its series title"
+
+# A write pushes to a client that is already connected: the on-demand progress tick announces the
+# rebuilt list, so a second frame arrives with a higher revision and no reload.
+refresh_code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API_URL/api/v1/queue/refresh")
+[ "$refresh_code" = 202 ] ||
+	fail "queue stream" "POST /api/v1/queue/refresh answered $refresh_code (expected 202)"
+deadline=$((SECONDS + 10))
+while [ "$SECONDS" -lt "$deadline" ]; do
+	queue_report=$(queue_frame_report "$STREAM_FIRST" "$QUEUE_ID" || true)
+	if [ -n "$queue_report" ]; then
+		set -- $queue_report
+		[ "$1" -ge 2 ] && break
+	fi
+	sleep 1
+done
+read -r queue_frames queue_items queue_row queue_revisions <<<"$queue_report"
+[ "$queue_frames" -ge 2 ] ||
+	fail "queue stream" "a write did not push a second 'event: queue' to the connected client (frames: $queue_frames)"
+first_revision=${queue_revisions%%,*}
+last_revision=${queue_revisions##*,}
+[ "$last_revision" -gt "$first_revision" ] ||
+	fail "queue stream" "the pushed frame did not raise the revision ($queue_revisions)"
+
 kill "$STREAM_PID" 2>/dev/null || true
 STREAM_PID=
-ok "queue stream (200 text/event-stream + x-accel-buffering: no, ready, hub live, publish 202 -> connected client got progress 42.7, late client got snapshot 42.7 before any progress)"
+ok "queue stream (200 text/event-stream + x-accel-buffering: no, ready, hub live, publish 202 -> connected client got progress 42.7, late client got snapshot 42.7 before any progress; rows: $queue_frames queue frames, first with $queue_items rows (== GET /api/v1/queue) carrying download $QUEUE_ID, a write pushed revision $last_revision)"
 
 # --- 7. real completion (local data + verify, done hook fires) ----------------------
 # The hub added the magnet first (title == infohash, no metainfo). Re-adding the same
@@ -737,6 +820,45 @@ PY
 [ -n "$imported_event" ] ||
 	fail import "the hub has no media.imported event for download $QUEUE_ID"
 ok "import (queue $QUEUE_ID imported, $EXPECTED_PATH $IMPORT_PROOF, media.imported event $imported_event accepted)"
+
+# --- 8b. the queue stream carries state (T29.1) --------------------------------------
+# A connect reads the list, and the screen has no GET /api/v1/queue to fall back on: the row this
+# run imported has to arrive inside a `queue` frame, with its series title and the file it placed.
+STREAM_AFTER_IMPORT="$TMP_DIR/queue-stream-imported.txt"
+curl -sN --max-time 8 "$API_URL/api/v1/queue/stream" >"$STREAM_AFTER_IMPORT" 2>/dev/null || true
+imported_series=$(python3 - "$STREAM_AFTER_IMPORT" "$QUEUE_ID" <<'PY'
+import json, sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+frames = []
+for block in text.split("\n\n"):
+    event = data = None
+    for line in block.splitlines():
+        if line.startswith("event: "):
+            event = line[len("event: "):].strip()
+        elif line.startswith("data: "):
+            data = line[len("data: "):]
+    if event == "queue" and data:
+        try:
+            frames.append(json.loads(data))
+        except ValueError:
+            pass
+if not frames:
+    raise SystemExit("no 'event: queue' on a fresh connect")
+row = next((item for item in frames[0].get("items") or [] if item.get("id") == sys.argv[2]), None)
+if row is None:
+    raise SystemExit("the queue frame does not carry download %s" % sys.argv[2])
+if row.get("state") != "imported":
+    raise SystemExit("the streamed row is %r, not 'imported'" % row.get("state"))
+title = (row.get("series") or {}).get("title")
+if not title:
+    raise SystemExit("the streamed row carries no series title")
+if not (row.get("files") or []):
+    raise SystemExit("the streamed row carries no imported file")
+print(title)
+PY
+) || fail "queue stream" "a fresh connect did not stream download $QUEUE_ID as an imported row"
+ok "queue state (a fresh connect streamed download $QUEUE_ID as 'imported' for $imported_series, with its library file — no GET /api/v1/queue involved)"
 
 # --- 9. jellyfin refresh (T13.4) ----------------------------------------------------
 # media.imported is the trigger: the hub runs the `jellyfin-refresh` command, which POSTs
@@ -882,10 +1004,17 @@ case "$(printf '%s' "$PT_TEXT" | tr '[:upper:]' '[:lower:]')" in
 esac
 PT_SAMPLE=$(awk 'NF && $0 !~ /^[0-9]+$/ && $0 !~ /-->/ && $0 !~ /^[0-9]{2}:/ {print; exit}' <<<"$PT_TEXT")
 
-translator_logs=$(docker logs --since "$RUN_STARTED_AT" anime-sandbox-translator 2>&1) ||
-	fail translate "docker logs anime-sandbox-translator failed (is the translator service running?)"
-printf '%s\n' "$translator_logs" >"$TMP_DIR/translator.log"
-TRANSLATE_LINE=$(python3 - "$TMP_DIR/translator.log" "$FIXTURE_IMPORTED_NAME" <<'PY'
+# The track lands in the file before the translator finishes its own bookkeeping (it prints
+# `TRADUZINDO`, publishes `translating`, then says `OK`), so the first ffprobe hit can be a few
+# seconds ahead of the log line. Wait for the line instead of failing on that race: every other hop
+# in this script waits, and the OK is the proof the run happened rather than a leftover track.
+deadline=$((SECONDS + 30))
+TRANSLATE_LINE=
+while [ -z "$TRANSLATE_LINE" ] && [ "$SECONDS" -lt "$deadline" ]; do
+	translator_logs=$(docker logs --since "$RUN_STARTED_AT" anime-sandbox-translator 2>&1) ||
+		fail translate "docker logs anime-sandbox-translator failed (is the translator service running?)"
+	printf '%s\n' "$translator_logs" >"$TMP_DIR/translator.log"
+	TRANSLATE_LINE=$(python3 - "$TMP_DIR/translator.log" "$FIXTURE_IMPORTED_NAME" <<'PY'
 import re, sys
 name = sys.argv[2]
 lines = [line for line in open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
@@ -897,7 +1026,14 @@ if not ok_lines:
     sys.exit(1)
 print(ok_lines[-1].strip())
 PY
-) || fail translate "the translator never reported OK for $FIXTURE_IMPORTED_NAME in this run's log window"
+	) || TRANSLATE_LINE=
+	if [ -n "$TRANSLATE_LINE" ]; then
+		break
+	fi
+	sleep 2
+done
+[ -n "$TRANSLATE_LINE" ] ||
+	fail translate "the translator never reported OK for $FIXTURE_IMPORTED_NAME in this run's log window"
 ok "translate (media.imported event $imported_event -> translator delivered in ${TRANSLATE_ATTEMPTS:-1} attempt(s); $EXPECTED_PATH subtitle s:$PT_INDEX language '$PT_LANG' title '$PT_TITLE' reads in Portuguese ('$PT_SAMPLE'); translator said: $TRANSLATE_LINE)"
 
 # --- 11. web ------------------------------------------------------------------------
