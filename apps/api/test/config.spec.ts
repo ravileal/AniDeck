@@ -94,7 +94,6 @@ describe('loadConfig', () => {
   it('parses the watchdog knobs and lists every malformed one (T28.3)', () => {
     const config = loadConfig({
       TORRENT_WATCHDOG: '0',
-      TORRENT_WATCHDOG_INTERVAL_MS: '15000',
       TORRENT_WATCHDOG_MIN_AGE_SECONDS: '0',
       TORRENT_WATCHDOG_STRIKES: '3',
       TORRENT_WATCHDOG_MAX_SWAPS: '0',
@@ -103,7 +102,6 @@ describe('loadConfig', () => {
 
     expect(config).toMatchObject({
       torrentWatchdog: false,
-      torrentWatchdogIntervalMs: 15_000,
       torrentWatchdogMinAgeSeconds: 0,
       torrentWatchdogStrikes: 3,
       torrentWatchdogMaxSwaps: 0,
@@ -115,7 +113,7 @@ describe('loadConfig', () => {
     try {
       loadConfig({
         TORRENT_WATCHDOG: 'yes',
-        TORRENT_WATCHDOG_INTERVAL_MS: 'fast',
+        TORRENT_WATCHDOG_MIN_AGE_SECONDS: 'soon',
         TORRENT_WATCHDOG_STRIKES: '0',
       });
       expect.unreachable('malformed watchdog values must fail');
@@ -123,7 +121,7 @@ describe('loadConfig', () => {
       const failure = error as ConfigError;
       expect(failure.problems).toHaveLength(3);
       expect(failure.message).toContain('TORRENT_WATCHDOG must be 0 or 1');
-      expect(failure.message).toContain('TORRENT_WATCHDOG_INTERVAL_MS must be an integer');
+      expect(failure.message).toContain('TORRENT_WATCHDOG_MIN_AGE_SECONDS must be an integer');
       expect(failure.message).toContain('TORRENT_WATCHDOG_STRIKES must be an integer');
     }
   });

@@ -6,6 +6,7 @@ import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../config/config.js';
+import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import { openDatabase } from '../db/index.js';
 import type { DatabaseContext } from '../db/index.js';
 import type { Series } from '../db/types.js';
@@ -44,6 +45,12 @@ const transmission: TransmissionPort = {
 };
 
 const config = { hubUrl: 'http://127.0.0.1:8095', importMode: 'copy' } as unknown as AppConfig;
+
+/** The watchdog's hub clock is not what these tests are about (T28.5); it is a no-op here. */
+const noClock = {
+  wake: async () => undefined,
+  sleep: async () => undefined,
+} as unknown as TorrentWatchdogClock;
 
 /** One tracked series with an imported episode and the queue row that produced the file. */
 const seed = async (): Promise<{ series: Series; downloadId: string }> => {
@@ -91,6 +98,7 @@ beforeEach(async () => {
     importer,
     transmission,
     config,
+    noClock,
   );
   const moduleRef = await Test.createTestingModule({
     controllers: [SubtitleStatusController],

@@ -41,6 +41,7 @@ import type { AppConfig } from '../config/config.js';
 import { TransmissionUnavailableError } from './transmission.client.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
 import type { TransmissionPort } from './transmission.port.js';
+import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 
 /** `last_error` written when the importer returns/produces a failure without a usable message. */
 export const IMPORT_FAILED = 'import_failed';
@@ -110,6 +111,7 @@ export class QueueService {
     @Inject(IMPORT_PORT) private readonly importer: ImporterPort,
     @Inject(TRANSMISSION_PORT) private readonly transmission: TransmissionPort,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(TorrentWatchdogClock) private readonly clock: TorrentWatchdogClock,
   ) {}
 
   /**
@@ -231,6 +233,8 @@ export class QueueService {
       eventId: published.eventId,
       lastError: published.eventId === null ? HUB_UNAVAILABLE : null,
     });
+    // A retried row is a download in flight again, and the watchdog's clock may be paused (T28.5).
+    if (published.eventId !== null) void this.clock.wake();
 
     return this.detail(id);
   }

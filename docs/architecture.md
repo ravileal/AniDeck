@@ -196,11 +196,14 @@ Rules encoded around the table:
 
 ## Torrent watchdog
 
-A torrent that nobody seeds sits at 3 % forever, so the api probes it instead of waiting. One
-interval (`TORRENT_WATCHDOG_INTERVAL_MS`, one pass at a time) reads the `published`/`downloading`
-rows older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, asks the hub's synchronous `POST /run` for the
-`torrent-health` of each infohash, and records the verdict snapshot plus a strike count. A hub
-failure is a failed probe, not a failure: strikes stay untouched and nothing is swapped.
+A torrent that nobody seeds sits at 3 % forever, so the api probes it instead of waiting. The clock
+lives in the hub: the `torrent-watchdog-tick` activity publishes `torrent.watchdog.tick` every 60 s
+and delivers it to the api, which runs one pass at a time over the `published`/`downloading` rows
+older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, asks the hub's synchronous `POST /run` for the
+`torrent-health` of each infohash, and records the verdict snapshot plus a strike count. With nothing
+in `queued`/`published`/`downloading` a pass pauses the activity, and a grab or a retry resumes it;
+the boot reconciles the state so a restart never leaves the clock frozen. A hub failure is a failed
+probe, not a failure: strikes stay untouched and nothing is swapped.
 
 `healthy`/`complete`/`stopped` reset the strikes; `no_peers`/`idle`/`missing` add one. At
 `TORRENT_WATCHDOG_STRIKES` the api removes the torrent, blocks its infohash, picks the best remaining

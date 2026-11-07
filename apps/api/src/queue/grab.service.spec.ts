@@ -23,6 +23,13 @@ import type {
   Series,
 } from '../db/types.js';
 import { GrabService } from './grab.service.js';
+import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
+
+/** The watchdog's hub clock is not what these tests are about (T28.5); it is a no-op here. */
+const noClock = {
+  wake: async () => undefined,
+  sleep: async () => undefined,
+} as unknown as TorrentWatchdogClock;
 
 /**
  * T19.3 acceptance for the grab service: an episode grab records the caller's intent (never the
@@ -292,7 +299,7 @@ const createHarness = (
   const series = { findById: async () => seriesRow() } as unknown as SeriesRepository;
   const queue = new FakeQueue(options.active ?? null);
   const publisher = new FakePublisher(options.publish);
-  const service = new GrabService(releases, series, queue, publisher, database);
+  const service = new GrabService(releases, series, queue, publisher, database, noClock);
   return { service, queue, publisher, release };
 };
 

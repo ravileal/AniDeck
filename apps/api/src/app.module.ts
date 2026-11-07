@@ -25,6 +25,8 @@ import { TorrentHealthAdapter } from './queue/torrent-health.adapter.js';
 import { TORRENT_HEALTH_PORT } from './queue/torrent-health.port.js';
 import { TorrentSwapService } from './queue/torrent-swap.service.js';
 import { TorrentWatchdogService } from './queue/torrent-watchdog.service.js';
+import { TorrentWatchdogSubscriber } from './queue/torrent-watchdog.subscriber.js';
+import { WatchdogClockModule } from './queue/watchdog-clock.module.js';
 import { TRANSMISSION_PORT } from './queue/transmission.port.js';
 import { TransmissionClient } from './queue/transmission.client.js';
 import { ReleasesModule } from './releases/releases.module.js';
@@ -65,6 +67,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     DownloadsModule,
     AiringModule,
     ScoringModule,
+    WatchdogClockModule,
   ],
   controllers: [
     HealthController,
@@ -74,6 +77,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     QueueFilesController,
     DownloadCompletedController,
     SubtitleStatusController,
+    TorrentWatchdogSubscriber,
   ],
   providers: [
     GrabService,
@@ -82,7 +86,8 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     QueueStreamService,
     { provide: TRANSMISSION_PORT, useClass: TransmissionClient },
     // T28.3: the synchronous hub command, its torrent-health adapter, the swap writer and the
-    // interval that decides when to use them.
+    // pass that decides when to use them. T28.5 moved the cadence into the hub: the pass is driven
+    // by `torrent.watchdog.tick` and `TorrentWatchdogClock` is the only writer of that activity.
     { provide: HUB_COMMAND_PORT, useClass: HubCommandClient },
     { provide: TORRENT_HEALTH_PORT, useClass: TorrentHealthAdapter },
     TorrentSwapService,

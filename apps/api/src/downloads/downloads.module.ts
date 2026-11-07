@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
 import { GrabService } from '../queue/grab.service.js';
+import { WatchdogClockModule } from '../queue/watchdog-clock.module.js';
 import { ReleasesModule } from '../releases/releases.module.js';
 import { DownloadAllController } from './download-all.controller.js';
 import { DownloadAllService } from './download-all.service.js';
@@ -16,7 +17,7 @@ import { DownloadAllService } from './download-all.service.js';
  * through the shared repositories and publisher, so a second instance is not a second publish path.
  */
 @Module({
-  imports: [DatabaseModule, ReleasesModule],
+  imports: [DatabaseModule, ReleasesModule, WatchdogClockModule],
   controllers: [DownloadAllController],
   providers: [DownloadAllService, GrabService],
   exports: [DownloadAllService],

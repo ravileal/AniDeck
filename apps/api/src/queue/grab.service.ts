@@ -29,6 +29,7 @@ import type {
   EpisodeGrabbedPayload,
 } from './dto/grab.events.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
+import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
 
 /**
@@ -115,6 +116,7 @@ export class GrabService {
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
+    @Inject(TorrentWatchdogClock) private readonly clock: TorrentWatchdogClock,
   ) {}
 
   async grab(input: CreateGrabDto, chain?: GrabChainOptions): Promise<GrabOutcome> {
@@ -156,6 +158,9 @@ export class GrabService {
       swapReason: chain?.swapReason ?? null,
     });
     this.logger.log(`queued download ${item.id} for release ${release.id}`);
+    // The watchdog's clock lives in the hub and is paused while nothing is in flight: this row is
+    // the reason to wake it. Not awaited — a slow hub must not delay the grab (T28.5).
+    void this.clock.wake();
 
     const queued = await this.publish(
       'download.queued',

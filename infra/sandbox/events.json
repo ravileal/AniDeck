@@ -118,6 +118,20 @@
         }
       ]
     },
+    "torrent.watchdog.tick": {
+      "description": "Relogio do vigia de torrent: a atividade `torrent-watchdog-tick` publica aqui a cada 60 s enquanto ha download em voo; com a fila vazia a api pausa a atividade e o hub para de bater",
+      "subscribers": [
+        {
+          "name": "anime-tracker-watchdog",
+          "kind": "webhook",
+          "url": "http://api:8481/api/v1/events/torrent.watchdog.tick",
+          "secret": "sandbox-secret",
+          "max_attempts": 3,
+          "backoff_ms": 5000,
+          "timeout_ms": 120000
+        }
+      ]
+    },
     "airing.scan": {
       "description": "Scheduled airing scan: the hub asks the api to refresh airing state and the next episode",
       "subscribers": [
@@ -146,6 +160,21 @@
       "schedule": {
         "kind": "interval",
         "interval_minutes": 30
+      }
+    },
+    {
+      "slug": "torrent-watchdog-tick",
+      "name": "Torrent watchdog tick",
+      "topic": "torrent.watchdog.tick",
+      "description": "A cada 60 s, enquanto ha download em voo, a api sonda os peers de cada torrent e troca o que ninguem semeia; a propria api pausa esta atividade com a fila vazia e o grab a retoma",
+      "action": "publish_event",
+      "payload": {
+        "reason": "schedule"
+      },
+      "tags": ["download", "watchdog"],
+      "schedule": {
+        "kind": "interval",
+        "interval_seconds": 60
       }
     },
     {

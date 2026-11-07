@@ -18,8 +18,7 @@ change this file in the same branch and say so in the commit body — never dive
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
 | `IMPORT_MODE` | `copy` | `copy` \| `hardlink` \| `auto` (auto = hardlink only on the same device) |
 | `LOG_LEVEL` | `info` | pino-style level strings |
-| `TORRENT_WATCHDOG` | `1` | `0` disables the peer-health probe (and therefore every swap) |
-| `TORRENT_WATCHDOG_INTERVAL_MS` | `60000` | probe cadence; one pass at a time |
+| `TORRENT_WATCHDOG` | `1` | `0` disables the peer-health probe (and therefore every swap), and pauses the hub activity |
 | `TORRENT_WATCHDOG_MIN_AGE_SECONDS` | `180` | a queue row younger than this is never judged |
 | `TORRENT_WATCHDOG_STRIKES` | `2` | consecutive bad verdicts before a swap |
 | `TORRENT_WATCHDOG_MAX_SWAPS` | `2` | swaps allowed per chain; past it the row fails |
@@ -427,9 +426,16 @@ non-2xx forever, and a file the tracker never imported is not an error that a re
 translates one file at a time, so `QueueItemDTO.translation` shows the **most recent** delivery of the
 row's files.
 
-**Torrent watchdog and swaps (T28.3).** The api probes the peer health of every in-flight
-(`published`/`downloading`) row older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, once every
-`TORRENT_WATCHDOG_INTERVAL_MS`, one pass at a time. The probe is the hub's synchronous `POST /run`
+**Torrent watchdog and swaps (T28.3, clock moved to the hub in T28.5).** The api probes the peer
+health of every in-flight (`published`/`downloading`) row older than
+`TORRENT_WATCHDOG_MIN_AGE_SECONDS`, one pass at a time, and the **hub owns the clock**: the activity
+`torrent-watchdog-tick` publishes `torrent.watchdog.tick` every 60 s and delivers it to
+`POST /api/v1/events/torrent.watchdog.tick`, which runs one pass and answers its counters
+(`{ok, skipped, inFlight, probed, swaps}`). The api pauses the activity when a pass finds no row in
+`queued`/`published`/`downloading` and resumes it when a grab (or a retry) enqueues one; the boot
+reconciles the same state, because a paused activity survives a hub restart. A delivery that arrives
+while a pass is still probing answers `200 {skipped:true}` — a hub retry never double-counts strikes.
+The probe is the hub's synchronous `POST /run`
 with the `torrent-health` command (T28.1/T28.2):
 
 ```json

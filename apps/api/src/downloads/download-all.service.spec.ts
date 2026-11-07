@@ -404,7 +404,6 @@ const config = {
   importMode: 'copy',
   logLevel: 'info',
   torrentWatchdog: true,
-  torrentWatchdogIntervalMs: 60_000,
   torrentWatchdogMinAgeSeconds: 180,
   torrentWatchdogStrikes: 2,
   torrentWatchdogMaxSwaps: 2,

@@ -31,7 +31,6 @@ export const CONFIG_DEFAULTS = Object.freeze({
   importMode: 'copy' as ImportMode,
   logLevel: 'info' as LogLevel,
   torrentWatchdog: true,
-  torrentWatchdogIntervalMs: 60_000,
   torrentWatchdogMinAgeSeconds: 180,
   torrentWatchdogStrikes: 2,
   torrentWatchdogMaxSwaps: 2,
@@ -55,8 +54,6 @@ export interface AppConfig {
   readonly logLevel: LogLevel;
   /** `TORRENT_WATCHDOG=0` disables the probe/swap loop entirely (T28.3). */
   readonly torrentWatchdog: boolean;
-  /** Probe cadence of the watchdog. */
-  readonly torrentWatchdogIntervalMs: number;
   /** A queue row younger than this is never judged (a torrent needs time to find peers). */
   readonly torrentWatchdogMinAgeSeconds: number;
   /** Consecutive bad verdicts before a swap. */
@@ -150,12 +147,6 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   if (torrentWatchdogRaw !== '0' && torrentWatchdogRaw !== '1') {
     problems.push(`TORRENT_WATCHDOG must be 0 or 1 (got "${torrentWatchdogRaw}")`);
   }
-  const torrentWatchdogIntervalMs = readInteger(
-    'TORRENT_WATCHDOG_INTERVAL_MS',
-    CONFIG_DEFAULTS.torrentWatchdogIntervalMs,
-    1_000,
-    3_600_000,
-  );
   const torrentWatchdogMinAgeSeconds = readInteger(
     'TORRENT_WATCHDOG_MIN_AGE_SECONDS',
     CONFIG_DEFAULTS.torrentWatchdogMinAgeSeconds,
@@ -210,7 +201,6 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     importMode: importModeRaw as ImportMode,
     logLevel: logLevelRaw as LogLevel,
     torrentWatchdog: torrentWatchdogRaw !== '0',
-    torrentWatchdogIntervalMs,
     torrentWatchdogMinAgeSeconds,
     torrentWatchdogStrikes,
     torrentWatchdogMaxSwaps,

@@ -323,9 +323,11 @@ stable fields:
 
 ### 3.7 The torrent watchdog (T28.3)
 
-The api probes every in-flight torrent older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS` on the
-`TORRENT_WATCHDOG_INTERVAL_MS` cadence and swaps it when the hub's `torrent-health` keeps answering
-`no_peers`/`idle`/`missing` for `TORRENT_WATCHDOG_STRIKES` probes. Watch one chain and the feed:
+The hub's `torrent-watchdog-tick` activity (60 s) delivers `torrent.watchdog.tick` to the api, which
+probes every in-flight torrent older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS` and swaps it when the
+hub's `torrent-health` keeps answering `no_peers`/`idle`/`missing` for `TORRENT_WATCHDOG_STRIKES`
+probes. The api pauses the activity when nothing is in flight, so a paused activity with an empty
+queue is the expected state — not a fault; a grab resumes it. Watch the clock, one chain and the feed:
 
 ```bash
 curl -s 'http://127.0.0.1:8481/api/v1/queue/swaps?sinceHours=24' | python3 -m json.tool
@@ -335,6 +337,7 @@ sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
 sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
   "select download_id, next_download_id, reason, created_at from download_swaps order by created_at desc limit 10;"
 docker compose -f infra/sandbox/docker-compose.yml logs --tail 100 api | grep -i watchdog
+curl -s 'http://127.0.0.1:8495/activities/torrent-watchdog-tick' | python3 -m json.tool
 ```
 
 `TORRENT_WATCHDOG=0` disables the loop without a rebuild; the two read endpoints keep answering

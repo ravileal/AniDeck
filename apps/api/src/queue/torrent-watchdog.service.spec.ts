@@ -6,13 +6,16 @@ import type { QueueHealthUpdate, QueueItem } from '../db/types.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
 import { NO_HEALTHY_PEERS } from './torrent-swap.service.js';
 import type { TorrentHealthPort } from './torrent-health.port.js';
+import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import { TorrentWatchdogService } from './torrent-watchdog.service.js';
 
 /**
  * T28.3 — the watchdog's behaviour: no probe while a row is young, a broken probe never touches the
  * strikes, bad verdicts accrue and reset, the swap happens exactly at the threshold, the chain cap
- * fails the row instead, and neither an individual row nor a whole run can throw out of the
- * interval.
+ * fails the row instead, and neither an individual row nor a whole run can throw out of the pass.
+ *
+ * T28.5 — the clock it is delivered by: the boot decides the activity's state from the database, a
+ * pass pauses the activity when nothing is in flight, and a pass that threw never pauses it.
  */
 
 const NOW = new Date('2026-11-06T10:10:00.000Z');
@@ -22,7 +25,6 @@ const HASH = 'abcdef0123456789abcdef0123456789abcdef01';
 const config = (overrides: Partial<AppConfig> = {}): AppConfig =>
   ({
     torrentWatchdog: true,
-    torrentWatchdogIntervalMs: 60_000,
     torrentWatchdogMinAgeSeconds: 180,
     torrentWatchdogStrikes: 2,
     torrentWatchdogMaxSwaps: 2,
@@ -78,6 +80,8 @@ interface Harness {
   transition: ReturnType<typeof vi.fn>;
   countSwaps: ReturnType<typeof vi.fn>;
   list: ReturnType<typeof vi.fn>;
+  wake: ReturnType<typeof vi.fn>;
+  sleep: ReturnType<typeof vi.fn>;
 }
 
 const build = (
@@ -121,8 +125,23 @@ const build = (
   const swap = vi.fn(async () => ({ id: 'swap-1' }));
   const swaps = { swap } as unknown as import('./torrent-swap.service.js').TorrentSwapService;
 
-  const service = new TorrentWatchdogService(queue, port, swaps, options.config ?? config());
-  return { service, rows: stateRows, probe, swap, updateHealth, transition, countSwaps, list };
+  const wake = vi.fn(async () => undefined);
+  const sleep = vi.fn(async () => undefined);
+  const clock = { wake, sleep } as unknown as TorrentWatchdogClock;
+
+  const service = new TorrentWatchdogService(queue, port, swaps, clock, options.config ?? config());
+  return {
+    service,
+    rows: stateRows,
+    probe,
+    swap,
+    updateHealth,
+    transition,
+    countSwaps,
+    list,
+    wake,
+    sleep,
+  };
 };
 
 afterEach(() => {
@@ -133,10 +152,11 @@ describe('TorrentWatchdogService.runOnce', () => {
   it('does nothing at all when TORRENT_WATCHDOG=0', async () => {
     const harness = build([row()], { config: config({ torrentWatchdog: false }) });
 
-    await harness.service.runOnce(NOW);
+    const tick = await harness.service.runOnce(NOW);
 
     expect(harness.list).not.toHaveBeenCalled();
     expect(harness.probe).not.toHaveBeenCalled();
+    expect(tick).toMatchObject({ ok: true, inFlight: 0, probed: 0 });
   });
 
   it('never probes a row younger than the minimum age', async () => {
@@ -155,7 +175,7 @@ describe('TorrentWatchdogService.runOnce', () => {
       healths: health({ verdict: 'healthy', peersConnected: 4, rateDownload: 1000 }),
     });
 
-    await harness.service.runOnce(NOW);
+    const tick = await harness.service.runOnce(NOW);
 
     expect(harness.probe).toHaveBeenCalledWith({ infoHash: HASH, downloadId: 'queue-1' });
     expect(harness.updateHealth).toHaveBeenCalledWith(
@@ -163,6 +183,7 @@ describe('TorrentWatchdogService.runOnce', () => {
       expect.objectContaining({ verdict: 'healthy', strikes: 0 }),
     );
     expect(harness.swap).not.toHaveBeenCalled();
+    expect(tick).toMatchObject({ inFlight: 1, probed: 1, swaps: 0 });
   });
 
   it('accrues a strike on the first bad verdict without swapping', async () => {
@@ -180,35 +201,38 @@ describe('TorrentWatchdogService.runOnce', () => {
   it('swaps exactly at the threshold, with the updated row', async () => {
     const harness = build([row({ strikes: 1, chainId: 'root' })], { healths: health() });
 
-    await harness.service.runOnce(NOW);
+    const tick = await harness.service.runOnce(NOW);
 
     expect(harness.swap).toHaveBeenCalledTimes(1);
     const [item, answer] = harness.swap.mock.calls[0] as [QueueItem, TorrentHealth];
     expect(item.strikes).toBe(2);
     expect(item.chainId).toBe('root');
     expect(answer.verdict).toBe('no_peers');
+    expect(tick).toMatchObject({ probed: 1, swaps: 1 });
   });
 
   it('fails the row with no_healthy_peers when the chain exhausted its swaps', async () => {
     const harness = build([row({ strikes: 1 })], { healths: health() });
     harness.countSwaps.mockResolvedValue(2);
 
-    await harness.service.runOnce(NOW);
+    const tick = await harness.service.runOnce(NOW);
 
     expect(harness.swap).not.toHaveBeenCalled();
     expect(harness.transition).toHaveBeenCalledWith('queue-1', 'failed', {
       lastError: NO_HEALTHY_PEERS,
     });
+    expect(tick).toMatchObject({ probed: 1, swaps: 1 });
   });
 
   it('leaves the strikes untouched when the probe answers nothing', async () => {
     const harness = build([row({ strikes: 1 })], { healths: null });
 
-    await harness.service.runOnce(NOW);
+    const tick = await harness.service.runOnce(NOW);
 
     expect(harness.updateHealth).not.toHaveBeenCalled();
     expect(harness.transition).not.toHaveBeenCalled();
     expect(harness.swap).not.toHaveBeenCalled();
+    expect(tick).toMatchObject({ inFlight: 1, probed: 0 });
   });
 
   it('leaves the strikes untouched when the probe throws', async () => {
@@ -254,25 +278,71 @@ describe('TorrentWatchdogService.runOnce', () => {
   });
 });
 
-describe('TorrentWatchdogService interval', () => {
-  it('starts an unref-ed interval and clears it on destroy', () => {
-    const timer = { unref: vi.fn() } as unknown as NodeJS.Timeout;
-    const setIntervalSpy = vi.spyOn(global, 'setInterval').mockReturnValue(timer);
-    const clearIntervalSpy = vi.spyOn(global, 'clearInterval').mockImplementation(() => undefined);
-    const harness = build([]);
+describe('TorrentWatchdogService clock (T28.5)', () => {
+  it('wakes the hub activity on boot when the queue has a row in flight', async () => {
+    const harness = build([row({ state: 'queued' })]);
 
-    harness.service.onModuleInit();
-    expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 60_000);
-    expect(timer.unref).toHaveBeenCalledTimes(1);
+    await harness.service.reconcile();
 
-    harness.service.onModuleDestroy();
-    expect(clearIntervalSpy).toHaveBeenCalledWith(timer);
-
-    harness.service.onModuleDestroy();
-    expect(clearIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(harness.wake).toHaveBeenCalledTimes(1);
+    expect(harness.sleep).not.toHaveBeenCalled();
   });
 
-  it('runs one pass at a time and never rejects', async () => {
+  it('ignores a row with no infohash: it can never be probed', async () => {
+    const harness = build([row({ state: 'downloading', infoHash: null })]);
+
+    await harness.service.reconcile();
+    const tick = await harness.service.tick();
+
+    expect(harness.wake).not.toHaveBeenCalled();
+    expect(harness.sleep).toHaveBeenCalledTimes(2);
+    expect(tick.inFlight).toBe(0);
+  });
+
+  it('pauses the hub activity on boot when nothing is in flight', async () => {
+    const harness = build([row({ state: 'imported' })]);
+
+    await harness.service.reconcile();
+
+    expect(harness.sleep).toHaveBeenCalledTimes(1);
+    expect(harness.wake).not.toHaveBeenCalled();
+  });
+
+  it('pauses and never wakes when TORRENT_WATCHDOG=0', async () => {
+    const harness = build([row()], { config: config({ torrentWatchdog: false }) });
+
+    await harness.service.reconcile();
+
+    expect(harness.sleep).toHaveBeenCalledTimes(1);
+    expect(harness.wake).not.toHaveBeenCalled();
+  });
+
+  it('does not throw out of the boot when the database is unavailable', async () => {
+    const harness = build([]);
+    harness.list.mockRejectedValue(new Error('database is locked'));
+
+    await expect(harness.service.reconcile()).resolves.toBeUndefined();
+    expect(harness.sleep).not.toHaveBeenCalled();
+  });
+
+  it('pauses the activity after a pass that found nothing in flight', async () => {
+    const harness = build([row({ state: 'imported' })]);
+
+    const tick = await harness.service.tick();
+
+    expect(tick).toMatchObject({ inFlight: 0, probed: 0 });
+    expect(harness.sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the activity awake while a row is in flight', async () => {
+    const harness = build([row({ createdAt: '2026-11-06T10:09:30.000Z' })]);
+
+    await harness.service.tick();
+
+    expect(harness.sleep).not.toHaveBeenCalled();
+  });
+
+  it('answers skipped instead of running a second overlapping pass', async () => {
     let release: (value: QueueItem[]) => void = () => undefined;
     const pending = new Promise<QueueItem[]>((resolve) => {
       release = resolve;
@@ -281,18 +351,20 @@ describe('TorrentWatchdogService interval', () => {
     harness.list.mockReturnValueOnce(pending);
 
     const first = harness.service.tick();
-    const second = harness.service.tick();
-    await second;
+    const second = await harness.service.tick();
 
-    expect(harness.list).toHaveBeenCalledTimes(2);
+    expect(second.skipped).toBe(true);
     release([]);
-    await expect(first).resolves.toBeUndefined();
+    await expect(first).resolves.toMatchObject({ skipped: false });
   });
 
-  it('swallows a database failure instead of killing the interval', async () => {
+  it('reports a failed pass and never pauses the clock because of it', async () => {
     const harness = build([]);
     harness.list.mockRejectedValue(new Error('database is locked'));
 
-    await expect(harness.service.tick()).resolves.toBeUndefined();
+    const tick = await harness.service.tick();
+
+    expect(tick.ok).toBe(false);
+    expect(harness.sleep).not.toHaveBeenCalled();
   });
 });

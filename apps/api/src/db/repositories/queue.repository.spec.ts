@@ -7,6 +7,7 @@ import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import type { ImporterPort } from '../../queue/importer.port.js';
 import type { TransmissionPort } from '../../queue/transmission.port.js';
 import type { AppConfig } from '../../config/config.js';
+import type { TorrentWatchdogClock } from '../../queue/torrent-watchdog.clock.js';
 import { openDatabase } from '../index.js';
 import type { DatabaseContext } from '../index.js';
 import type { QueueItem, QueueState, Release, Series } from '../types.js';
@@ -46,6 +47,12 @@ const transmission: TransmissionPort = {
 
 const config = { hubUrl: 'http://127.0.0.1:8095', importMode: 'copy' } as unknown as AppConfig;
 
+/** The watchdog's hub clock is not what these tests are about (T28.5); it is a no-op here. */
+const noClock = {
+  wake: async () => undefined,
+  sleep: async () => undefined,
+} as unknown as TorrentWatchdogClock;
+
 const service = (): QueueService =>
   new QueueService(
     context.queue,
@@ -55,6 +62,7 @@ const service = (): QueueService =>
     importer,
     transmission,
     config,
+    noClock,
   );
 
 const countQueries = async (run: () => Promise<unknown>): Promise<number> => {

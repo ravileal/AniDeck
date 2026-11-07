@@ -2,6 +2,13 @@ import 'reflect-metadata';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../config/config.js';
+import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
+
+/** The watchdog's hub clock is not what these tests are about (T28.5); it is a no-op here. */
+const noClock = {
+  wake: async () => undefined,
+  sleep: async () => undefined,
+} as unknown as TorrentWatchdogClock;
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { QueueItem, QueueState } from '../db/types.js';
 import type { ImporterPort } from './importer.port.js';
@@ -71,6 +78,7 @@ const build = (item: QueueItem | null, importMode = 'copy'): Harness => {
     {} as unknown as ImporterPort,
     transmission as unknown as TransmissionPort,
     { hubUrl: 'http://127.0.0.1:8495/', importMode } as unknown as AppConfig,
+    noClock,
   );
   return { service, transmission, marked };
 };
