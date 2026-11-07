@@ -242,7 +242,20 @@ export class QueueService {
   /**
    * `POST /api/v1/queue/:id/cancel` — `queued|published|downloading → cancelled` with
    * `lastError='cancelled_by_user'`; terminal states (`imported`, `failed`, `cancelled`) and
-   * `importing` answer 409.
+   * `importing` answer 409 (T31.1).
+   *
+   * The transition is written **before** the download client is called, so a dead or slow
+   * Transmission can never leave an active row behind. Once the row is durable in `cancelled` the
+   * torrent and the bytes it already wrote are removed from the client and `downloadRemovedAt` is
+   * stamped.
+   *
+   * A removal failure is logged once and swallowed: the request did what it promised (the row is
+   * cancelled), and returning 502 after the state changed would report a failure that did not
+   * happen. The payload can still be cleaned later through `DELETE /api/v1/queue/:id/file`, which
+   * accepts a `cancelled` row precisely because it is terminal.
+   *
+   * The library is not touched: `episode_files` is written only by the importer, which runs after
+   * the row left the active states, so cancelling an active row can never own a library file.
    */
   async cancel(id: string): Promise<QueueItemDto> {
     const item = await this.findOrThrow(id);
@@ -254,6 +267,17 @@ export class QueueService {
       lastError: CANCELLED_BY_USER,
     });
     if (cancelled === null) throw new NotFoundException({ error: 'not_found' });
+
+    const infoHash = cancelled.infoHash?.trim() ?? '';
+    if (infoHash !== '') {
+      try {
+        await this.transmission.removeTorrent(infoHash, true);
+        await this.queue.markDownloadRemoved(id, new Date().toISOString());
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`could not remove the torrent of download ${id}: ${message}`);
+      }
+    }
 
     return this.detail(id);
   }

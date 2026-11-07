@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { Logger } from '@nestjs/common';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../config/config.js';
@@ -10,7 +11,12 @@ const noClock = {
   sleep: async () => undefined,
 } as unknown as TorrentWatchdogClock;
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
-import type { QueueItem, QueueState } from '../db/types.js';
+import type {
+  QueueItem,
+  QueueState,
+  QueueTransition,
+  QueueTransitionOptions,
+} from '../db/types.js';
 import type { ImporterPort } from './importer.port.js';
 import { PROGRESS_TICK_SLUG, QueueService } from './queue.service.js';
 import { TransmissionUnavailableError } from './transmission.client.js';
@@ -48,6 +54,10 @@ const queueItem = (overrides: Partial<QueueItem> = {}): QueueItem => ({
 
 interface Harness {
   service: QueueService;
+  queue: {
+    transition: ReturnType<typeof vi.fn>;
+    markDownloadRemoved: ReturnType<typeof vi.fn>;
+  };
   transmission: {
     listFiles: ReturnType<typeof vi.fn>;
     selectFiles: ReturnType<typeof vi.fn>;
@@ -57,6 +67,8 @@ interface Harness {
 }
 
 const build = (item: QueueItem | null, importMode = 'copy'): Harness => {
+  let current = item;
+  const transitions: QueueTransition[] = [];
   const transmission = {
     listFiles: vi.fn(async () => []),
     selectFiles: vi.fn(async () => undefined),
@@ -64,23 +76,49 @@ const build = (item: QueueItem | null, importMode = 'copy'): Harness => {
   };
   const marked: { id: string; at: string }[] = [];
   const queue = {
-    findById: vi.fn(async (id: string) => (item !== null && item.id === id ? item : null)),
+    findById: vi.fn(async (id: string) => (current !== null && current.id === id ? current : null)),
+    findByIdWithTransitions: vi.fn(async (id: string) =>
+      current !== null && current.id === id ? { ...current, transitions: [...transitions] } : null,
+    ),
+    transition: vi.fn(async (id: string, to: QueueState, options?: QueueTransitionOptions) => {
+      if (current === null || current.id !== id) return null;
+      const from = current.state;
+      current = {
+        ...current,
+        state: to,
+        lastError: options?.lastError === undefined ? current.lastError : options.lastError,
+      };
+      transitions.push({ from, to, eventId: options?.eventId ?? null, at: NOW });
+      return current;
+    }),
     markDownloadRemoved: vi.fn(async (id: string, at: string) => {
       marked.push({ id, at });
-      return item === null ? null : { ...item, downloadRemovedAt: at };
+      if (current === null || current.id !== id) return null;
+      current = { ...current, downloadRemovedAt: at };
+      return current;
     }),
+    listImportedFiles: vi.fn(async () => new Map()),
+    findTranslations: vi.fn(async () => new Map()),
+    findSwapSummaries: vi.fn(async () => new Map()),
   } as unknown as QueueRepository;
   const service = new QueueService(
     queue,
-    {} as unknown as ReleaseRepository,
-    {} as unknown as SeriesRepository,
+    { findById: vi.fn(async () => null) } as unknown as ReleaseRepository,
+    {
+      findById: vi.fn(async (id: number) => ({ id, titleRomaji: 'Yagate Kimi ni Naru' })),
+    } as unknown as SeriesRepository,
     { publish: vi.fn() } as unknown as EventPublisherPort,
     {} as unknown as ImporterPort,
     transmission as unknown as TransmissionPort,
     { hubUrl: 'http://127.0.0.1:8495/', importMode } as unknown as AppConfig,
     noClock,
   );
-  return { service, transmission, marked };
+  return {
+    service,
+    queue: queue as unknown as Harness['queue'],
+    transmission,
+    marked,
+  };
 };
 
 /** Nest's error body, whatever exception type carried it. */
@@ -96,6 +134,7 @@ const errorBody = async (promise: Promise<unknown>): Promise<unknown> => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('QueueService.refreshProgress — POST /api/v1/queue/refresh (T25.1)', () => {
@@ -210,5 +249,69 @@ describe('QueueService.deleteDownloadFiles — DELETE /api/v1/queue/:id/file (T2
     expect(await errorBody(service.deleteDownloadFiles('missing'))).toEqual({
       error: 'not_found',
     });
+  });
+});
+
+describe('QueueService.cancel — POST /api/v1/queue/:id/cancel (T31.1)', () => {
+  it('cancel removes the torrent with its payload and stamps downloadRemovedAt', async () => {
+    const { service, queue, transmission, marked } = build(queueItem({ state: 'downloading' }));
+
+    const dto = await service.cancel('queue-1');
+
+    expect(queue.transition).toHaveBeenCalledWith('queue-1', 'cancelled', {
+      lastError: 'cancelled_by_user',
+    });
+    expect(transmission.removeTorrent).toHaveBeenCalledTimes(1);
+    expect(transmission.removeTorrent).toHaveBeenCalledWith(
+      'abcdef0123456789abcdef0123456789abcdef01',
+      true,
+    );
+    // The row is durable in `cancelled` before the client is called.
+    expect(queue.transition.mock.invocationCallOrder[0]).toBeLessThan(
+      transmission.removeTorrent.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+    expect(marked).toHaveLength(1);
+    expect(dto.state).toBe('cancelled');
+    expect(dto.lastError).toBe('cancelled_by_user');
+    expect(dto.downloadRemovedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('cancel without an infohash never calls the download client', async () => {
+    const { service, transmission, marked } = build(queueItem({ state: 'queued', infoHash: null }));
+
+    const dto = await service.cancel('queue-1');
+
+    expect(transmission.removeTorrent).not.toHaveBeenCalled();
+    expect(marked).toEqual([]);
+    expect(dto.state).toBe('cancelled');
+    expect(dto.downloadRemovedAt).toBeNull();
+  });
+
+  it('a dead download client leaves the row cancelled instead of failing the request', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service, transmission, marked } = build(queueItem({ state: 'published' }));
+    transmission.removeTorrent.mockImplementation(async () => {
+      throw new TransmissionUnavailableError('down');
+    });
+
+    const dto = await service.cancel('queue-1');
+
+    expect(dto.state).toBe('cancelled');
+    expect(dto.downloadRemovedAt).toBeNull();
+    expect(marked).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('queue-1');
+  });
+
+  it('refuses every non-active state with 409 not_cancellable', async () => {
+    for (const state of ['imported', 'failed', 'cancelled', 'importing'] as QueueState[]) {
+      const { service, queue, transmission } = build(queueItem({ state }));
+
+      expect(await errorBody(service.cancel('queue-1'))).toEqual({
+        error: 'not_cancellable',
+      });
+      expect(queue.transition).not.toHaveBeenCalled();
+      expect(transmission.removeTorrent).not.toHaveBeenCalled();
+    }
   });
 });
