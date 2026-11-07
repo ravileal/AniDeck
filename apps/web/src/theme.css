@@ -190,3 +190,14 @@ body {
   border-color: var(--ui-border);
   transition-property: transform, box-shadow;
 }
+
+/*
+ * T28.4 — a queue row whose torrent was swapped reads as history, not as a failure.
+ *
+ * The state badge already goes neutral; dimming the card itself (never the modal, which is portaled
+ * to `body`) keeps a settled row from competing with the downloads that are actually running. No
+ * `ui-` rule is overridden.
+ */
+.queue-row--swapped {
+  opacity: 0.82;
+}

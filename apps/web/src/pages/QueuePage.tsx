@@ -18,14 +18,23 @@ import {
   cancelQueueItem,
   fetchQueue,
   fetchQueueFiles,
+  fetchQueueSwaps,
   retryQueueItem,
   selectQueueFiles,
   torrentFileName,
 } from '../api/queue';
+import {
+  QUEUE_SWAP_WINDOW_HOURS,
+  dominantSwapReason,
+  newestSwap,
+  queueSwapReasonLabel,
+} from '../api/queueSwap';
 import { isStale } from '../api/queueStream';
 import { formatBytes } from '../api/releases';
-import type { QueueItemDTO, TorrentFileDTO } from '../api/types';
+import type { QueueItemDTO, QueueSwapReportDTO, TorrentFileDTO } from '../api/types';
 import { QueueRow } from './components/QueueRow';
+import { TorrentHistoryModal } from './components/TorrentHistoryModal';
+import type { TorrentHistoryTarget } from './components/TorrentHistoryModal';
 import { useDownloadProgress } from './useDownloadProgress';
 
 /**
@@ -46,6 +55,10 @@ import { useDownloadProgress } from './useDownloadProgress';
  *
  * Actions are disabled for states the api would reject, and the returned row replaces the local
  * one instead of forcing a full reload — the api's answer is the authoritative state.
+ *
+ * Swaps (T28.4) arrive as a second, independent read: `GET /queue/swaps?sinceHours=24` runs on mount
+ * and after every retry/cancel, and a failed read only logs — the queue list never waits for it. The
+ * banner it feeds is dismissible for the session and opens the chain of the newest swap.
  */
 
 type QueueAction = 'retry' | 'cancel';
@@ -65,6 +78,13 @@ export function QueuePage(): ReactElement {
   const [filesError, setFilesError] = useState<string | null>(null);
   const [wantedFiles, setWantedFiles] = useState<ReadonlySet<number>>(new Set());
   const [applying, setApplying] = useState(false);
+  /** Recent swaps, read independently of the list (T28.4). */
+  const [swaps, setSwaps] = useState<QueueSwapReportDTO | null>(null);
+  const [swapsGeneration, setSwapsGeneration] = useState(0);
+  /** Dismissal lasts the session, never localStorage: a reload is a fresh look at the queue. */
+  const [swapsDismissed, setSwapsDismissed] = useState(false);
+  /** The chain the page-level history modal shows; the banner and the rows share the component. */
+  const [historyFor, setHistoryFor] = useState<TorrentHistoryTarget | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -105,6 +125,30 @@ export function QueuePage(): ReactElement {
       controller.abort();
     };
   }, [generation]);
+
+  /**
+   * Recent swaps (T28.4). Independent of the poll on purpose: a slow or failing swaps read must
+   * never hold the list the user is watching, so it only logs and the banner simply stays absent.
+   */
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
+    void fetchQueueSwaps(QUEUE_SWAP_WINDOW_HOURS, { signal: controller.signal }).then(
+      (report) => {
+        if (active) setSwaps(report);
+      },
+      (reason: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        console.warn('Falha ao carregar trocas de torrent:', toApiError(reason).message);
+      },
+    );
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [swapsGeneration]);
 
   /**
    * Live file list of the row whose modal is open. The GET can answer with zero files before
@@ -159,6 +203,9 @@ export function QueuePage(): ReactElement {
               ? current
               : current.map((row) => (row.id === updated.id ? updated : row)),
           );
+          // A retry or a cancel can produce a swap (the tracker re-evaluates the torrent): the
+          // banner is re-read, not guessed.
+          setSwapsGeneration((value) => value + 1);
           toast.showToast({
             title: kind === 'retry' ? 'Tentativa reiniciada' : 'Download cancelado',
             description: `Item ${updated.id.slice(0, 8)}`,
@@ -187,6 +234,34 @@ export function QueuePage(): ReactElement {
     (item: QueueItemDTO): void => runAction('cancel', item),
     [runAction],
   );
+
+  /** "Atualizar" refreshes both reads: the rows and the swap banner. */
+  const refreshQueue = useCallback((): void => {
+    setGeneration((value) => value + 1);
+    setSwapsGeneration((value) => value + 1);
+  }, []);
+
+  /** The banner's button opens the chain of the newest swap, whether or not its row is listed. */
+  const openNewestHistory = useCallback((): void => {
+    const newest = swaps === null ? null : newestSwap(swaps.swaps);
+    if (newest === null) return;
+    const row = items?.find((entry) => entry.id === newest.downloadId) ?? null;
+    setHistoryFor(
+      row !== null
+        ? {
+            queueItemId: row.id,
+            seriesTitle: row.series.title,
+            season: row.season,
+            episodes: row.episodes,
+          }
+        : {
+            queueItemId: newest.downloadId,
+            seriesTitle: newest.seriesTitle,
+            season: newest.season,
+            episodes: newest.episodes,
+          },
+    );
+  }, [items, swaps]);
 
   const handleFiles = useCallback((item: QueueItemDTO): void => {
     setFilesFor(item);
@@ -234,11 +309,27 @@ export function QueuePage(): ReactElement {
     );
   }, [applying, filesFor, toast, wantedFiles]);
 
+  /*
+   * The banner's single line. `count` is the api's total for the window; the dominant reason comes
+   * from the swaps it listed. Zero means nothing is rendered at all — no "0 swaps" placeholder.
+   */
+  const recentSwapCount = swaps?.count ?? 0;
+  const dominantReason = swaps === null ? null : dominantSwapReason(swaps.swaps);
+  const dominantLabel = dominantReason === null ? null : queueSwapReasonLabel(dominantReason);
+  const swapBannerSentence =
+    recentSwapCount === 1
+      ? '1 download trocou de torrent nas últimas 24 h'
+      : `${recentSwapCount} downloads trocaram de torrent nas últimas 24 h`;
+  const swapBannerText =
+    dominantLabel === null ? swapBannerSentence : `${swapBannerSentence} — ${dominantLabel}`;
+  const showSwapBanner =
+    !swapsDismissed && recentSwapCount > 0 && swaps !== null && newestSwap(swaps.swaps) !== null;
+
   return (
     <section className="queue-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <h2 style={{ margin: 0, fontSize: 18 }}>Fila de downloads</h2>
-        <Button variant="secondary" size="sm" onClick={() => setGeneration((value) => value + 1)}>
+        <Button variant="secondary" size="sm" onClick={refreshQueue}>
           Atualizar
         </Button>
       </div>
@@ -248,16 +339,29 @@ export function QueuePage(): ReactElement {
           tone="danger"
           title="Não foi possível carregar a fila"
           action={
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setGeneration((value) => value + 1)}
-            >
+            <Button variant="secondary" size="sm" onClick={refreshQueue}>
               Tentar novamente
             </Button>
           }
         >
           {error.message}
+        </Alert>
+      ) : null}
+
+      {showSwapBanner ? (
+        <Alert
+          tone="info"
+          role="status"
+          title="Troca de torrent"
+          onDismiss={() => setSwapsDismissed(true)}
+          dismissLabel="Dispensar"
+          action={
+            <Button variant="secondary" size="sm" onClick={openNewestHistory}>
+              Ver histórico
+            </Button>
+          }
+        >
+          {swapBannerText}
         </Alert>
       ) : null}
 
@@ -351,6 +455,10 @@ export function QueuePage(): ReactElement {
           </div>
         </div>
       </Modal>
+
+      {historyFor !== null ? (
+        <TorrentHistoryModal target={historyFor} onClose={() => setHistoryFor(null)} />
+      ) : null}
     </section>
   );
 }

@@ -12,9 +12,22 @@
 /** `IMPORT_MODE` (contracts §Runtime configuration). */
 export type ImportMode = 'copy' | 'hardlink' | 'auto';
 
-/** Queue state machine states (contracts §DTOs, `QueueItemDTO.state`). */
+/**
+ * Queue state machine states (contracts §DTOs, `QueueItemDTO.state`). `swapped` is terminal for
+ * one torrent: the tracker dropped it and moved the chain to the next candidate (T28.4).
+ */
 export type QueueState =
-  'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
+  | 'queued'
+  | 'published'
+  | 'downloading'
+  | 'importing'
+  | 'imported'
+  | 'failed'
+  | 'cancelled'
+  | 'swapped';
+
+/** Why the tracker dropped a torrent and asked for the next candidate (T28.4, wire vocabulary). */
+export type QueueSwapReason = 'no_peers' | 'idle' | 'missing' | 'no_candidate' | 'manual';
 
 /** Scorer verdict: `unsure` is surfaced to the user, never auto-grabbed. */
 export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
@@ -345,6 +358,19 @@ export interface QueueTranslationDTO {
   progress: number | null;
 }
 
+/**
+ * The last swap that touched a queue row (T28.4). `swap` is `null` for a row that never swapped;
+ * the row keeps the chain's current torrent, this only carries the reason the previous one was
+ * dropped.
+ */
+export interface QueueSwapDTO {
+  /** How many torrents the chain dropped before the current one; `> 0` enables the history. */
+  count: number;
+  reason: QueueSwapReason;
+  /** ISO-8601 UTC of the last swap. */
+  at: string;
+}
+
 /** `QueueItemDTO`; `id` doubles as `download_id` in hub events. */
 export interface QueueItemDTO {
   id: string;
@@ -364,6 +390,97 @@ export interface QueueItemDTO {
   files: QueueFileInfoDTO[];
   translation: QueueTranslationDTO | null;
   transitions?: QueueTransitionDTO[];
+  /**
+   * Identity of the swap chain (T28.4). Optional so an api deployed before the field leaves the
+   * row quiet instead of throwing; the same defensive reading `files` gets.
+   */
+  chainId?: string | null;
+  /** Last swap of this row's chain; `null`/absent when it never swapped. */
+  swap?: QueueSwapDTO | null;
+}
+
+/** Probe facts the api recorded when it judged one torrent (T28.4). */
+export interface QueueHistoryHealthDTO {
+  verdict: QueueSwapReason;
+  /** ISO-8601 UTC of the probe. */
+  checkedAt: string;
+  /** Connected peers at the probe; `null` when the client did not report it. */
+  peersConnected: number | null;
+  /** The probe's own explanation — it carries tracker seeds when the tracker announced them. */
+  reason: string | null;
+}
+
+/** One torrent the chain consulted (`GET /api/v1/queue/:id/history`, T28.4). */
+export interface QueueHistoryTorrentDTO {
+  id: string;
+  state: QueueState;
+  infoHash: string | null;
+  title: string;
+  indexer: string;
+  season: number;
+  episodes: number[];
+  /** 0-based position in the chain, so the modal can order it the way it happened. */
+  swapIndex: number;
+  /** Why this torrent was dropped; `null` while it is the chain's current one. */
+  swapReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  health: QueueHistoryHealthDTO | null;
+}
+
+/** One side of a swap: the torrent that was dropped or the one that replaced it. */
+export interface QueueSwapSideDTO {
+  downloadId: string | null;
+  infoHash: string | null;
+  title: string;
+  indexer: string;
+}
+
+/** The probe result behind one swap decision. */
+export interface QueueSwapDetailsDTO {
+  verdict: QueueSwapReason;
+  peersConnected: number | null;
+  /** How long the dropped torrent had been idle, in seconds. */
+  ageSeconds: number | null;
+}
+
+/** One swap of the chain, oldest first as the api returns it. */
+export interface QueueHistorySwapDTO {
+  id: string;
+  at: string;
+  reason: string;
+  from: QueueSwapSideDTO;
+  to: QueueSwapSideDTO;
+  details: QueueSwapDetailsDTO | null;
+}
+
+/** `GET /api/v1/queue/:id/history` (T28.4). `chainId` is internal and never rendered. */
+export interface QueueHistoryDTO {
+  chainId: string | null;
+  items: QueueHistoryTorrentDTO[];
+  swaps: QueueHistorySwapDTO[];
+}
+
+/** One row of `GET /api/v1/queue/swaps` — a swap with enough context to open its chain. */
+export interface QueueSwapEntryDTO {
+  id: string;
+  at: string;
+  reason: string;
+  seriesId: number;
+  seriesTitle: string;
+  season: number;
+  episodes: number[];
+  chainId: string;
+  downloadId: string;
+  from: { infoHash: string | null; title: string; indexer: string };
+  to: { infoHash: string | null; title: string; indexer: string };
+}
+
+/** `GET /api/v1/queue/swaps?sinceHours=&limit=` (T28.4). */
+export interface QueueSwapReportDTO {
+  sinceHours: number;
+  count: number;
+  swaps: QueueSwapEntryDTO[];
 }
 
 /** `POST /api/v1/series` body. */

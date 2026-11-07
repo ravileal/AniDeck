@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queueTimelineTime } from '../../api/queue';
+import { queueSwapTitle } from '../../api/queueSwap';
 import { formatBytes } from '../../api/releases';
 import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
 import { QueueRow } from './QueueRow';
@@ -51,6 +52,7 @@ const renderRow = (overrides: Partial<QueueItemDTO> = {}): void => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe('QueueRow context', () => {
@@ -321,6 +323,127 @@ describe('QueueRow pack files (T9.20)', () => {
     );
     expect((screen.getByRole('button', { name: 'Arquivos' }) as HTMLButtonElement).disabled).toBe(
       true,
+    );
+  });
+});
+
+/**
+ * T28.4 — the row keeps saying what is downloading now, and when the tracker dropped a previous
+ * torrent it adds the reason and a history button. Both only exist for a row that actually swapped.
+ */
+describe('QueueRow swap (T28.4)', () => {
+  const SWAP_AT = '2026-10-31T18:10:00.000Z';
+
+  const swappedItem = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO =>
+    item({
+      state: 'downloading',
+      chainId: 'chain-1',
+      swap: { count: 1, reason: 'no_peers', at: SWAP_AT },
+      ...overrides,
+    });
+
+  it('shows the reason chip with its explanation and the history button', async () => {
+    renderRow({
+      state: 'downloading',
+      chainId: 'chain-1',
+      swap: { count: 1, reason: 'no_peers', at: SWAP_AT },
+    });
+
+    const chip = screen.getByText('sem peers');
+    expect(screen.getByRole('button', { name: 'Histórico de torrents' })).toBeTruthy();
+
+    fireEvent.mouseEnter(chip.parentElement as HTMLElement);
+    expect(await screen.findByText(queueSwapTitle('no_peers', SWAP_AT))).toBeTruthy();
+
+    // The reason does not replace the download state or its bar.
+    expect(screen.getByText('Baixando')).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: 'Progresso do download' })).toBeTruthy();
+  });
+
+  it('renders neither chip nor button when the row never swapped', () => {
+    renderRow({ state: 'downloading', swap: null });
+
+    expect(screen.queryByText('sem peers')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Histórico de torrents' })).toBeNull();
+  });
+
+  it('treats a zero count as no swap at all', () => {
+    renderRow({
+      state: 'downloading',
+      swap: { count: 0, reason: 'idle', at: SWAP_AT },
+    });
+
+    expect(screen.queryByText('parado')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Histórico de torrents' })).toBeNull();
+  });
+
+  it('reads a swapped row as history, muted and without the failure styling', () => {
+    const onRetry = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <QueueRow
+        item={swappedItem({ state: 'swapped' })}
+        onRetry={onRetry}
+        onCancel={onCancel}
+        onFiles={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Trocado')).toBeTruthy();
+    expect(screen.queryByText('Falhou')).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull();
+
+    // Muted styling: neutral badge and the row's own `swapped` class, never the active tone.
+    const badge = screen.getByText('Trocado').closest('.ui-badge');
+    expect(badge?.className).toContain('ui-badge--neutral');
+    expect(screen.getByText('Trocado').closest('.queue-row--swapped')).not.toBeNull();
+
+    // It still names its own torrent and the reason the previous one was dropped.
+    expect(screen.getByText(RELEASE_TITLE)).toBeTruthy();
+    expect(screen.getByText('sem peers')).toBeTruthy();
+    expect(screen.getByText('Nyaa')).toBeTruthy();
+  });
+
+  it('opens the history modal from the row button', async () => {
+    const history = {
+      chainId: 'chain-1',
+      items: [
+        {
+          id: '11111111-2222-3333-4444-555555555555',
+          state: 'downloading',
+          infoHash: '0123456789abcdef0123456789abcdef01234567',
+          title: RELEASE_TITLE,
+          indexer: 'nyaa',
+          season: 1,
+          episodes: [1],
+          swapIndex: 1,
+          swapReason: null,
+          createdAt: '2026-10-31T18:10:00.000Z',
+          updatedAt: '2026-10-31T18:20:00.000Z',
+          health: null,
+        },
+      ],
+      swaps: [],
+    };
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: async () => JSON.stringify(history),
+      } as unknown as Response),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<QueueRow item={swappedItem()} onRetry={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Histórico de torrents' }));
+
+    expect(await screen.findByText('Histórico de torrents')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/queue/11111111-2222-3333-4444-555555555555/history',
+      expect.anything(),
     );
   });
 });

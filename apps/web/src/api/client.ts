@@ -1,3 +1,4 @@
+import { parseQueueHistory, parseQueueSwaps } from './queueSwap';
 import type {
   AddSeriesInput,
   AnimeMetadataDTO,
@@ -15,7 +16,9 @@ import type {
   ListQueueQuery,
   ListReleasesQuery,
   ListSeriesQuery,
+  QueueHistoryDTO,
   QueueItemDTO,
+  QueueSwapReportDTO,
   ReleaseDTO,
   SeriesDTO,
   SeriesDetailDTO,
@@ -254,6 +257,25 @@ const send = <T>(
 const segment = (value: number | string): string => encodeURIComponent(String(value));
 
 /**
+ * Runs a payload parser and turns its rejection into a stable `ApiError`. A well-formed response
+ * with an unreadable body is not a network failure; the screens distinguish it by `invalid_payload`
+ * and still offer their retry.
+ */
+const parsePayload = <T>(parse: (value: unknown) => T, body: unknown): T => {
+  try {
+    return parse(body);
+  } catch (error) {
+    throw new ApiError(
+      502,
+      'invalid_payload',
+      error instanceof Error && error.message !== ''
+        ? error.message
+        : 'Resposta inesperada do servidor',
+    );
+  }
+};
+
+/**
  * Typed methods for every contract endpoint the web bundle talks to. `/` (static index) is served
  * by the same origin and is not part of the client.
  */
@@ -372,6 +394,27 @@ export const api = {
 
   getQueueItem(id: string, options: RequestOptions = {}): Promise<QueueItemDTO> {
     return get<QueueItemDTO>(`/api/v1/queue/${segment(id)}`, options);
+  },
+
+  /**
+   * `GET /api/v1/queue/:id/history` (T28.4): every torrent the row's swap chain consulted. The body
+   * is parsed before it reaches the modal — an unreadable chain is an error, never a short list.
+   */
+  queueHistory(id: string, options: RequestOptions = {}): Promise<QueueHistoryDTO> {
+    return get<unknown>(`/api/v1/queue/${segment(id)}/history`, options).then((body) =>
+      parsePayload(parseQueueHistory, body),
+    );
+  },
+
+  /** `GET /api/v1/queue/swaps?sinceHours=` (T28.4): the recent swaps the banner announces. */
+  queueSwaps(
+    query: { sinceHours: number; limit?: number },
+    options: RequestOptions = {},
+  ): Promise<QueueSwapReportDTO> {
+    return get<unknown>(
+      withQuery('/api/v1/queue/swaps', { sinceHours: query.sinceHours, limit: query.limit }),
+      options,
+    ).then((body) => parsePayload(parseQueueSwaps, body));
   },
 
   retryQueueItem(id: string, options: RequestOptions = {}): Promise<QueueItemDTO> {

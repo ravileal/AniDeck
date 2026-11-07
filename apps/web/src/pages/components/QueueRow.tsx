@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
-import { Badge, Card, IconButton, ProgressBar } from '@ravileal/ui';
+import { Badge, Card, IconButton, ProgressBar, Tooltip } from '@ravileal/ui';
 import {
   canCancel,
   canRetry,
@@ -13,9 +14,11 @@ import {
   torrentFileName,
 } from '../../api/queue';
 import { progressLabel } from '../../api/queueStream';
+import { queueSwapReasonLabel, queueSwapTitle } from '../../api/queueSwap';
 import { formatBytes } from '../../api/releases';
 import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
-import { InfoIcon, LinkIcon, RefreshIcon, StopIcon } from './icons';
+import { HistoryIcon, InfoIcon, LinkIcon, RefreshIcon, StopIcon } from './icons';
+import { TorrentHistoryModal } from './TorrentHistoryModal';
 
 /**
  * One queue row (task T7.3, context in T9.12, live numbers in T24.1, read as one download in T26.2).
@@ -43,6 +46,11 @@ import { InfoIcon, LinkIcon, RefreshIcon, StopIcon } from './icons';
  * row is a button the user keeps pressing. Arquivos stays (disabled) because the file list is
  * information, not an action, and it disappears when the page does not pass `onFiles`. The
  * predicates come from `api/queue.ts`, the same ones the page uses.
+ *
+ * A swapped chain stays readable (T28.4): the row always tells what is downloading *now*, and when
+ * the tracker dropped a previous torrent it adds a quiet reason chip plus the history button. Both
+ * only exist while `swap.count > 0` — a row that never swapped gets no empty past. The history is a
+ * modal owned by the row, so the chip and the button live beside the torrent they describe.
  */
 
 export interface QueueRowProps {
@@ -142,6 +150,15 @@ export function QueueRow({
 }: QueueRowProps): ReactElement {
   const retryable = canRetry(item.state);
   const cancellable = canCancel(item.state);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  /*
+   * `swap` is optional on the mirror so an api deployed before the field leaves the row quiet. The
+   * count is the only gate for the chip and the button: no swap, no history.
+   */
+  const swap = item.swap ?? null;
+  const swapCount = swap?.count ?? 0;
+  const swapped = swapCount > 0;
 
   /*
    * The api lane ships `files` last, so a row can be answered without the field at runtime. An
@@ -159,12 +176,19 @@ export function QueueRow({
     files.length > 0 ? files.reduce((sum, file) => sum + file.size, 0) : (item.source?.size ?? 0);
 
   return (
-    <Card padding="sm">
+    <Card padding="sm" className={item.state === 'swapped' ? 'queue-row--swapped' : undefined}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={lineStyle}>
           <Badge tone={queueStateTone(item.state)} variant="soft" dot>
             {queueStateLabel(item.state)}
           </Badge>
+          {swapped && swap !== null ? (
+            <Tooltip delay={0} content={queueSwapTitle(swap.reason, swap.at)}>
+              <Badge tone="warning" variant="soft">
+                {queueSwapReasonLabel(swap.reason)}
+              </Badge>
+            </Tooltip>
+          ) : null}
           {item.source !== null && item.source.infoHash !== null ? (
             <span style={hashStyle} title={item.source.infoHash}>
               {item.source.infoHash.slice(0, 12)}
@@ -187,6 +211,17 @@ export function QueueRow({
           <span style={{ ...metaStyle, fontFamily: 'monospace' }}>{item.id.slice(0, 8)}</span>
 
           <div style={actionGroupStyle}>
+            {swapped ? (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Histórico de torrents"
+                title="Histórico de torrents"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <HistoryIcon />
+              </IconButton>
+            ) : null}
             {retryable ? (
               <IconButton
                 size="sm"
@@ -306,6 +341,18 @@ export function QueueRow({
           <span style={errorStyle}>{item.lastError}</span>
         ) : null}
       </div>
+
+      {historyOpen && swapped ? (
+        <TorrentHistoryModal
+          target={{
+            queueItemId: item.id,
+            seriesTitle: item.series.title,
+            season: item.season,
+            episodes: item.episodes,
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      ) : null}
     </Card>
   );
 }

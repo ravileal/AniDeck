@@ -2,8 +2,10 @@ import { api, request } from './client';
 import type { RequestOptions } from './client';
 import type {
   QueueFilesResultDTO,
+  QueueHistoryDTO,
   QueueItemDTO,
   QueueState,
+  QueueSwapReportDTO,
   QueueTranslationDTO,
   TorrentFileDTO,
 } from './types';
@@ -61,6 +63,18 @@ export const selectQueueFiles = (
     body: JSON.stringify({ wanted: [...wanted] }),
   });
 
+/** `GET /api/v1/queue/:id/history` — every torrent of the row's swap chain (T28.4). */
+export const fetchQueueHistory = (
+  id: string,
+  options: RequestOptions = {},
+): Promise<QueueHistoryDTO> => api.queueHistory(id, options);
+
+/** `GET /api/v1/queue/swaps?sinceHours=` — the recent swaps the page announces (T28.4). */
+export const fetchQueueSwaps = (
+  sinceHours: number,
+  options: RequestOptions = {},
+): Promise<QueueSwapReportDTO> => api.queueSwaps({ sinceHours }, options);
+
 /**
  * Last path segment of a Transmission file name. Torrents store paths with `/` (and Windows
  * clients may report `\`), so the helper accepts both and never returns an empty label.
@@ -72,10 +86,11 @@ export const torrentFileName = (path: string): string => {
 
 /**
  * Terminal states never move again; `importing` is non-terminal but not cancellable, and
- * `cancelled` is terminal without the retry edge `failed` has.
+ * `cancelled` is terminal without the retry edge `failed` has. `swapped` is terminal for one
+ * torrent — the chain moved on, so this row neither downloads nor retries (T28.4).
  */
 export const isTerminalQueueState = (state: QueueState): boolean =>
-  state === 'imported' || state === 'failed' || state === 'cancelled';
+  state === 'imported' || state === 'failed' || state === 'cancelled' || state === 'swapped';
 
 /** Retry is only legal from `failed` (contracts §Endpoints); a cancelled item is grabbed again. */
 export const canRetry = (state: QueueState): boolean => state === 'failed';
@@ -101,6 +116,9 @@ export const queueStateLabel = (state: QueueState): string => {
       return 'Falhou';
     case 'cancelled':
       return 'Cancelado';
+    case 'swapped':
+      // A swap is the tracker doing its job, not a failure: the label says "trocado", never "falhou".
+      return 'Trocado';
   }
 };
 
@@ -121,6 +139,9 @@ export const queueStateTone = (
     case 'failed':
       return 'danger';
     case 'cancelled':
+      return 'neutral';
+    case 'swapped':
+      // Muted: history, not an error, and not something in flight either.
       return 'neutral';
   }
 };

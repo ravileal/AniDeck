@@ -15,6 +15,14 @@ import {
   selectQueueFiles,
   torrentFileName,
 } from './queue';
+import {
+  dominantSwapReason,
+  newestSwap,
+  parseQueueHistory,
+  parseQueueSwaps,
+  queueSwapProbeFacts,
+  queueSwapReasonLabel,
+} from './queueSwap';
 
 /**
  * T9.12 presentation helpers used by the queue row: the indexer badge name and the local `HH:MM`
@@ -244,5 +252,139 @@ describe('pack-file endpoints', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/v1/queue/queue-1/files');
     expect(init.method).toBe('POST');
     expect(JSON.parse(String(init.body))).toEqual({ wanted: [2, 0] });
+  });
+});
+
+/**
+ * T28.4 — swap vocabulary and the defensive parsing of the two payloads. A reason the web does not
+ * know keeps its wire token instead of inventing a label; an unreadable chain throws so the modal
+ * can offer its retry.
+ */
+describe('queue swap helpers (T28.4)', () => {
+  it('labels every known reason in PT-BR', () => {
+    expect(queueSwapReasonLabel('no_peers')).toBe('sem peers');
+    expect(queueSwapReasonLabel('idle')).toBe('parado');
+    expect(queueSwapReasonLabel('missing')).toBe('torrent sumiu');
+    expect(queueSwapReasonLabel('no_candidate')).toBe('sem candidato');
+    expect(queueSwapReasonLabel('manual')).toBe('troca manual');
+  });
+
+  it('shows an unknown reason verbatim instead of inventing one', () => {
+    expect(queueSwapReasonLabel('tracker_blocked')).toBe('tracker_blocked');
+  });
+
+  it('reads swapped as a terminal state that reads as a swap, not a failure', () => {
+    expect(queueStateLabel('swapped')).toBe('Trocado');
+    expect(queueStateTone('swapped')).toBe('neutral');
+    expect(isTerminalQueueState('swapped')).toBe(true);
+    expect(canRetry('swapped')).toBe(false);
+    expect(canCancel('swapped')).toBe(false);
+  });
+
+  it('prints only the probe facts the payload carries', () => {
+    expect(queueSwapProbeFacts(0, 540)).toBe('0 peers · 9 min parado');
+    expect(queueSwapProbeFacts(1, 8)).toBe('1 peer · 8 s parado');
+    expect(queueSwapProbeFacts(null, null)).toBe('');
+  });
+
+  it('parses a history payload and throws on an unknown shape', () => {
+    const parsed = parseQueueHistory({
+      chainId: 'chain-1',
+      items: [
+        {
+          id: 'torrent-1',
+          state: 'swapped',
+          infoHash: null,
+          title: 'Release',
+          indexer: 'nyaa',
+          season: 1,
+          episodes: [3],
+          swapIndex: 0,
+          swapReason: 'no_peers',
+          createdAt: '2026-10-31T18:01:00.000Z',
+          updatedAt: '2026-10-31T18:10:00.000Z',
+          health: null,
+        },
+      ],
+      swaps: [],
+    });
+
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]?.swapReason).toBe('no_peers');
+
+    expect(() => parseQueueHistory({ items: [] })).toThrow(/Resposta inesperada/);
+    expect(() =>
+      parseQueueHistory({
+        items: [
+          {
+            id: 'torrent-1',
+            state: 'teleported',
+            title: 'Release',
+            indexer: 'nyaa',
+            season: 1,
+            episodes: [3],
+            swapIndex: 0,
+            swapReason: null,
+            createdAt: '2026-10-31T18:01:00.000Z',
+            updatedAt: '2026-10-31T18:10:00.000Z',
+            health: null,
+          },
+        ],
+        swaps: [],
+      }),
+    ).toThrow(/Resposta inesperada/);
+  });
+
+  it('parses the swaps report and throws when the list is missing', () => {
+    const parsed = parseQueueSwaps({
+      sinceHours: 24,
+      count: 1,
+      swaps: [
+        {
+          id: 'swap-1',
+          at: '2026-10-31T18:10:00.000Z',
+          reason: 'no_peers',
+          seriesId: 7,
+          seriesTitle: 'Yagate Kimi ni Naru',
+          season: 1,
+          episodes: [3],
+          chainId: 'chain-1',
+          downloadId: 'row-1',
+          from: { infoHash: null, title: 'Old', indexer: 'nyaa' },
+          to: { infoHash: null, title: 'New', indexer: 'nyaa' },
+        },
+      ],
+    });
+
+    expect(parsed.count).toBe(1);
+    expect(parsed.swaps[0]?.downloadId).toBe('row-1');
+
+    expect(() => parseQueueSwaps({ sinceHours: 24 })).toThrow(/Resposta inesperada/);
+    expect(() => parseQueueSwaps(null)).toThrow(/Resposta inesperada/);
+  });
+
+  it('picks the dominant reason and the newest swap', () => {
+    const entry = (reason: string, at: string) => ({
+      id: at,
+      at,
+      reason,
+      seriesId: 1,
+      seriesTitle: 'Series',
+      season: 1,
+      episodes: [1],
+      chainId: 'chain',
+      downloadId: 'row',
+      from: { infoHash: null, title: 'Old', indexer: 'nyaa' },
+      to: { infoHash: null, title: 'New', indexer: 'nyaa' },
+    });
+    const swaps = [
+      entry('no_peers', '2026-10-31T18:10:00.000Z'),
+      entry('no_peers', '2026-10-31T17:00:00.000Z'),
+      entry('idle', '2026-10-31T16:00:00.000Z'),
+    ];
+
+    expect(dominantSwapReason(swaps)).toBe('no_peers');
+    expect(newestSwap(swaps)?.id).toBe('2026-10-31T18:10:00.000Z');
+    expect(newestSwap([])).toBeNull();
   });
 });

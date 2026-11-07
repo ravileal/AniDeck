@@ -131,6 +131,20 @@ export function RefreshIcon(): ReactElement {
   );
 }
 
+/**
+ * History: a clock with an arrow turning back on itself, the row's "torrents consultados". It only
+ * appears when the chain actually swapped something, so it never invites a click into an empty past.
+ */
+export function HistoryIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1" />
+      <path d="M3 4v4h4" />
+      <path d="M12 8v4.5l3 1.8" />
+    </svg>
+  );
+}
+
 /** Cancel: the slashed circle, quieter than a trash can for a download that never finished. */
 export function StopIcon(): ReactElement {
   return (

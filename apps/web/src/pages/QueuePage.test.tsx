@@ -116,6 +116,10 @@ describe('QueuePage', () => {
           ],
         });
       }
+      // T28.4: the swap banner has its own read; it must not disturb the poll's cadence.
+      if (url === '/api/v1/queue/swaps?sinceHours=24') {
+        return jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } });
+      }
       throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
     });
 
@@ -131,7 +135,10 @@ describe('QueuePage', () => {
 
     expect(screen.getByText('Baixando')).toBeTruthy();
     expect(queueCalls).toBe(2);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const queueFetches = fetchMock.mock.calls.filter(
+      ([input, init]) => String(input) === '/api/v1/queue' && methodOf(init) === 'GET',
+    );
+    expect(queueFetches).toHaveLength(2);
 
     view.unmount();
     const callsAtUnmount = queueCalls;
@@ -388,6 +395,23 @@ describe('QueuePage', () => {
     await waitFor(() => expect(screen.queryByText('Arquivos do torrent')).toBeNull());
   });
 
+  it('keeps the list on screen when the swap read fails (T28.4)', async () => {
+    vi.useRealTimers();
+    stubApi((url, init) => {
+      if (url === '/api/v1/queue' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [queueItem({})] });
+      }
+      if (url === '/api/v1/queue/swaps?sinceHours=24') {
+        return jsonResponse({ status: 500, body: { error: 'boom', message: 'boom' } });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    expect(await screen.findByRole('list', { name: 'Itens da fila' })).toBeTruthy();
+    expect(screen.queryByText('Troca de torrent')).toBeNull();
+  });
+
   it('shows the empty state when the GET answers before Transmission has the metadata', async () => {
     vi.useRealTimers();
 
@@ -406,5 +430,134 @@ describe('QueuePage', () => {
     fireEvent.click(within(list).getByRole('button', { name: 'Arquivos' }));
 
     expect(await screen.findByText('Nenhum arquivo no torrent')).toBeTruthy();
+  });
+});
+
+/**
+ * T28.4 — the screen announces a recent swap without blocking on that read. The banner is quiet,
+ * says the count and the dominant reason, is dismissible for the session and opens the chain of
+ * the newest swap.
+ */
+describe('QueuePage swap banner (T28.4)', () => {
+  const ROW_ID = 'eeeeeeee-0000-0000-0000-000000000001';
+  const SWAP_AT = '2026-10-31T18:10:00.000Z';
+
+  const swappedRow = (): QueueItemDTO =>
+    queueItem({
+      id: ROW_ID,
+      state: 'downloading',
+      chainId: 'chain-1',
+      swap: { count: 1, reason: 'no_peers', at: SWAP_AT },
+    });
+
+  const swapEntry = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    id: 'swap-1',
+    at: SWAP_AT,
+    reason: 'no_peers',
+    seriesId: 7,
+    seriesTitle: 'Yagate Kimi ni Naru',
+    season: 1,
+    episodes: [3],
+    chainId: 'chain-1',
+    downloadId: ROW_ID,
+    from: { infoHash: 'aaaaaaaaaaaaaaaaaaaa', title: 'Old torrent', indexer: 'nyaa' },
+    to: { infoHash: 'bbbbbbbbbbbbbbbbbbbb', title: 'New torrent', indexer: 'nyaa' },
+    ...overrides,
+  });
+
+  const historyBody = (): Record<string, unknown> => ({
+    chainId: 'chain-1',
+    items: [
+      {
+        id: ROW_ID,
+        state: 'downloading',
+        infoHash: 'bbbbbbbbbbbbbbbbbbbb',
+        title: 'New torrent',
+        indexer: 'nyaa',
+        season: 1,
+        episodes: [3],
+        swapIndex: 1,
+        swapReason: null,
+        createdAt: '2026-10-31T18:10:00.000Z',
+        updatedAt: '2026-10-31T18:20:00.000Z',
+        health: null,
+      },
+    ],
+    swaps: [],
+  });
+
+  const stubQueueWithSwaps = (report: Record<string, unknown>): ReturnType<typeof vi.fn> =>
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/queue' && method === 'GET') {
+        return jsonResponse({ body: [swappedRow()] });
+      }
+      if (url === '/api/v1/queue/swaps?sinceHours=24' && method === 'GET') {
+        return jsonResponse({ body: report });
+      }
+      if (url === `/api/v1/queue/${ROW_ID}/history` && method === 'GET') {
+        return jsonResponse({ body: historyBody() });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+  it('announces one swap and opens the newest chain from the banner', async () => {
+    vi.useRealTimers();
+    stubQueueWithSwaps({ sinceHours: 24, count: 1, swaps: [swapEntry()] });
+
+    renderPage();
+
+    expect(
+      await screen.findByText('1 download trocou de torrent nas últimas 24 h — sem peers'),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver histórico' }));
+
+    expect(await screen.findByText('Histórico de torrents')).toBeTruthy();
+    expect(await screen.findByText('New torrent')).toBeTruthy();
+  });
+
+  it('summarises N swaps with the dominant reason', async () => {
+    vi.useRealTimers();
+    stubQueueWithSwaps({
+      sinceHours: 24,
+      count: 3,
+      swaps: [
+        swapEntry({ id: 'swap-3' }),
+        swapEntry({ id: 'swap-2' }),
+        swapEntry({ id: 'swap-1', reason: 'idle' }),
+      ],
+    });
+
+    renderPage();
+
+    expect(
+      await screen.findByText('3 downloads trocaram de torrent nas últimas 24 h — sem peers'),
+    ).toBeTruthy();
+  });
+
+  it('renders nothing at zero swaps', async () => {
+    vi.useRealTimers();
+    stubQueueWithSwaps({ sinceHours: 24, count: 0, swaps: [] });
+
+    renderPage();
+    await screen.findByRole('list', { name: 'Itens da fila' });
+
+    expect(screen.queryByText('Troca de torrent')).toBeNull();
+    expect(screen.queryByText(/trocou de torrent/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ver histórico' })).toBeNull();
+  });
+
+  it('dismisses the banner for the session', async () => {
+    vi.useRealTimers();
+    stubQueueWithSwaps({ sinceHours: 24, count: 1, swaps: [swapEntry()] });
+
+    renderPage();
+    expect(await screen.findByText('Troca de torrent')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dispensar' }));
+
+    expect(screen.queryByText('Troca de torrent')).toBeNull();
+    expect(screen.queryByText(/trocou de torrent/)).toBeNull();
   });
 });
