@@ -281,6 +281,26 @@ export class KnexQueueRepository implements QueueRepository {
     return updated === 0 ? null : this.findById(id);
   }
 
+  /**
+   * Puts an existing row at the end of a watchdog chain (T28.3), clearing the strikes that belonged
+   * to the torrent it replaces: the new torrent has not been judged yet.
+   */
+  async adoptIntoChain(
+    id: string,
+    chain: { chainId: string; swapIndex: number; swapReason: string },
+  ): Promise<QueueItem | null> {
+    const updated = await this.db<QueueItemRow>(ITEMS).where('id', id).update({
+      chain_id: chain.chainId,
+      swap_index: chain.swapIndex,
+      swap_reason: chain.swapReason,
+      strikes: 0,
+      health_verdict: null,
+      health_checked_at: null,
+      health_details: null,
+    });
+    return updated === 0 ? null : this.findById(id);
+  }
+
   /** Appends the audit row of one swap attempt and answers it with its resolved chain/series. */
   async recordSwap(input: NewDownloadSwap): Promise<DownloadSwap> {
     const id = randomUUID();

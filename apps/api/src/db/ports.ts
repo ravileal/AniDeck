@@ -136,6 +136,17 @@ export interface QueueRepository {
   }): Promise<void>;
   /** Persists one probe snapshot and its strike count, leaving the state alone (T28.3). */
   updateHealth(id: string, update: QueueHealthUpdate): Promise<QueueItem | null>;
+  /**
+   * Puts an existing row at the end of a watchdog chain (T28.3).
+   *
+   * The next candidate of a swap can already be in flight — `GrabService.grab` dedupes by release
+   * and answers the live row instead of creating a second one — and that row then has to become the
+   * chain's continuation, or the history would stop at the torrent that was dropped.
+   */
+  adoptIntoChain(
+    id: string,
+    chain: { chainId: string; swapIndex: number; swapReason: string },
+  ): Promise<QueueItem | null>;
   /** Appends one swap attempt, with the resolved chain and series title (T28.3). */
   recordSwap(input: NewDownloadSwap): Promise<DownloadSwap>;
   /** The notification feed: newest first, within the window, capped by `limit` (T28.3). */

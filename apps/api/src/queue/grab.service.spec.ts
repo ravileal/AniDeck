@@ -148,6 +148,22 @@ class FakeQueue implements QueueRepository {
     return this.item;
   }
 
+  /** The swap's adoption of an already-queued candidate (T28.3); the fake records it in place. */
+  async adoptIntoChain(
+    id: string,
+    chain: { chainId: string; swapIndex: number; swapReason: string },
+  ): Promise<QueueItem | null> {
+    if (this.item === null || this.item.id !== id) return null;
+    this.item = {
+      ...this.item,
+      chainId: chain.chainId,
+      swapIndex: chain.swapIndex,
+      swapReason: chain.swapReason,
+      strikes: 0,
+    };
+    return this.item;
+  }
+
   async transition(
     _id: string,
     to: QueueState,

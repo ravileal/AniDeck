@@ -94,17 +94,27 @@ export class TorrentSwapService {
         },
       );
 
+      // `grab` dedupes by release: the next candidate may already be in flight, and then it answers
+      // that live row instead of creating one. Adopting it keeps the chain whole — the history must
+      // not stop at the torrent that was dropped.
+      const next =
+        (await this.queue.adoptIntoChain(outcome.item.id, {
+          chainId,
+          swapIndex: (item.swapIndex ?? 0) + 1,
+          swapReason: reason,
+        })) ?? outcome.item;
+
       await this.queue.transition(item.id, 'swapped', {
         lastError: `${TORRENT_SWAPPED}:${reason}`,
       });
       this.logger.log(
-        `swapped download ${item.id} (${reason}) for ${outcome.item.id} ` +
+        `swapped download ${item.id} (${reason}) for ${next.id} ` +
           `on release ${candidate.release.id}`,
       );
 
       return this.queue.recordSwap({
         downloadId: item.id,
-        nextDownloadId: outcome.item.id,
+        nextDownloadId: next.id,
         seriesId: item.seriesId,
         season: item.season,
         episodes: [...item.episodes],

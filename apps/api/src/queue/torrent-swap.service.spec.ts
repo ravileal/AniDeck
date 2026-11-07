@@ -179,6 +179,19 @@ const build = (
     };
   });
 
+  const adopt = vi.fn(
+    async (id: string, chain: { chainId: string; swapIndex: number; swapReason: string }) => {
+      events.push('adopt');
+      return {
+        ...item(),
+        id,
+        chainId: chain.chainId,
+        swapIndex: chain.swapIndex,
+        swapReason: chain.swapReason,
+      };
+    },
+  );
+
   const block = vi.fn(async () => {
     events.push('block');
   });
@@ -192,6 +205,7 @@ const build = (
     listBlockedInfoHashes: vi.fn(async () => options.blocked ?? []),
     blockInfoHash: block,
     transition,
+    adoptIntoChain: adopt,
     recordSwap,
   } as unknown as QueueRepository;
 

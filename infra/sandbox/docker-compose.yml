@@ -257,6 +257,15 @@ services:
       WEB_DIST: /web
       IMPORT_MODE: ${IMPORT_MODE:-copy}
       LOG_LEVEL: ${API_LOG_LEVEL:-info}
+      # Torrent watchdog (T28.3): the api probes the peer health of every download in flight through
+      # the hub's synchronous `POST /run` and swaps a torrent that nobody seeds. The defaults are the
+      # api's own; a proof run narrows the cadence in infra/sandbox/.env instead of editing this file.
+      TORRENT_WATCHDOG: ${TORRENT_WATCHDOG:-1}
+      TORRENT_WATCHDOG_INTERVAL_MS: ${TORRENT_WATCHDOG_INTERVAL_MS:-60000}
+      TORRENT_WATCHDOG_MIN_AGE_SECONDS: ${TORRENT_WATCHDOG_MIN_AGE_SECONDS:-180}
+      TORRENT_WATCHDOG_STRIKES: ${TORRENT_WATCHDOG_STRIKES:-2}
+      TORRENT_WATCHDOG_MAX_SWAPS: ${TORRENT_WATCHDOG_MAX_SWAPS:-2}
+      TORRENT_WATCHDOG_PROBE_TIMEOUT_MS: ${TORRENT_WATCHDOG_PROBE_TIMEOUT_MS:-20000}
       # empty = HMAC verification disabled (contracts); set it in infra/sandbox/.env to exercise it
       HUB_SUBSCRIBER_SECRET: ${HUB_SUBSCRIBER_SECRET:-}
     ports:
