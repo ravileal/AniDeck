@@ -3,12 +3,19 @@ import { ToastProvider } from '@ravileal/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueuePage } from './QueuePage';
 import { formatBytes } from '../api/releases';
+import {
+  FakeEventSource,
+  lastSource,
+  resetFakeEventSource,
+  sourceCount,
+} from '../test/fakeEventSource';
 import type { QueueItemDTO } from '../api/types';
 
 /**
- * T7.3 acceptance for the queue screen: the 3 s poll advances a row through the state machine and
- * stops on unmount, polling pauses while the tab is hidden, and retry/cancel hit the right
- * endpoints and are disabled for the states the api would reject.
+ * T7.3 acceptance for the queue screen, reworked for T29.1: the rows arrive on the stream (there is
+ * no `GET /api/v1/queue` at all), a pushed change repaints the row, a backgrounded tab is quiet and
+ * a returning tab reopens the stream, retry/cancel hit the right endpoints and stay disabled for the
+ * states the api would reject, and the pack/swap modals keep their independent reads.
  */
 
 const TIMESTAMP = '2026-10-30T03:00:00.000Z';
@@ -37,6 +44,14 @@ const queueItem = (overrides: Partial<QueueItemDTO>): QueueItemDTO => ({
   files: [],
   translation: null,
   ...overrides,
+});
+
+/** One `event: queue` body, the same shape the api writes (T29.1). */
+const queueFrame = (revision: number, items: QueueItemDTO[]): Record<string, unknown> => ({
+  revision,
+  generatedAt: TIMESTAMP,
+  count: items.length,
+  items,
 });
 
 interface FakeResponseInit {
@@ -82,115 +97,118 @@ const renderPage = (): ReturnType<typeof render> =>
     </ToastProvider>,
   );
 
-const flush = async (): Promise<void> => {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(0);
+/** Delivers the api's greeting plus one list, which is what a connect looks like. */
+const deliverRows = (items: QueueItemDTO[], revision = 1): void => {
+  const source = lastSource();
+  act(() => {
+    source.emit('ready', { subscription: ['download.progress'], hint: 'live rows and numbers' });
+    source.emit('queue', queueFrame(revision, items));
   });
 };
 
+/** Every request the page made to the queue REST route — which must stay empty (T29.1). */
+const queueListRequests = (mock: ReturnType<typeof vi.fn>): unknown[] =>
+  mock.mock.calls.filter(([input]) => {
+    const url = String(input);
+    return url === '/api/v1/queue' || url.startsWith('/api/v1/queue?');
+  });
+
 beforeEach(() => {
   setVisibility('visible');
-  vi.useFakeTimers();
+  resetFakeEventSource();
+  vi.stubGlobal('EventSource', FakeEventSource);
 });
 
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
   setVisibility('visible');
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('QueuePage', () => {
-  it('advances a state on the 3 s poll and stops polling on unmount', async () => {
-    let queueCalls = 0;
-    const fetchMock = stubApi((url, init) => {
-      if (url === '/api/v1/queue' && methodOf(init) === 'GET') {
-        queueCalls += 1;
-        return jsonResponse({
-          body: [
-            queueItem({
-              state: queueCalls === 1 ? 'queued' : 'downloading',
-              attempts: queueCalls === 1 ? 0 : 1,
-            }),
-          ],
-        });
-      }
-      // T28.4: the swap banner has its own read; it must not disturb the poll's cadence.
+  it('paints the rows the stream pushes and never asks for the list', async () => {
+    const fetchMock = stubApi((url) => {
       if (url === '/api/v1/queue/swaps?sinceHours=24') {
         return jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } });
       }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
-    });
-
-    const view = renderPage();
-    await flush();
-
-    expect(screen.getByText('Na fila')).toBeTruthy();
-    expect(queueCalls).toBe(1);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
-    });
-
-    expect(screen.getByText('Baixando')).toBeTruthy();
-    expect(queueCalls).toBe(2);
-    const queueFetches = fetchMock.mock.calls.filter(
-      ([input, init]) => String(input) === '/api/v1/queue' && methodOf(init) === 'GET',
-    );
-    expect(queueFetches).toHaveLength(2);
-
-    view.unmount();
-    const callsAtUnmount = queueCalls;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(9000);
-    });
-    expect(queueCalls).toBe(callsAtUnmount);
-  });
-
-  it('pauses polling while the tab is hidden and refreshes when it becomes visible', async () => {
-    setVisibility('hidden');
-    let queueCalls = 0;
-    stubApi((url, init) => {
-      if (url === '/api/v1/queue' && methodOf(init) === 'GET') {
-        queueCalls += 1;
-        return jsonResponse({ body: [queueItem({})] });
-      }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+      throw new Error(`unexpected request: ${url}`);
     });
 
     renderPage();
-    await flush();
-    expect(queueCalls).toBe(1);
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(9000);
+    expect(lastSource().url).toBe('/api/v1/queue/stream');
+    deliverRows([queueItem({ state: 'queued' })]);
+    expect(await screen.findByText('Na fila')).toBeTruthy();
+
+    act(() => {
+      lastSource().emit('queue', queueFrame(2, [queueItem({ state: 'downloading' })]));
     });
-    expect(queueCalls).toBe(1);
+    expect(await screen.findByText('Baixando')).toBeTruthy();
+    expect(screen.queryByText('Na fila')).toBeNull();
+
+    expect(queueListRequests(fetchMock)).toHaveLength(0);
+  });
+
+  it('stays quiet while the tab is hidden and resyncs the stream when it comes back', async () => {
+    stubApi((url) => {
+      if (url === '/api/v1/queue/swaps?sinceHours=24') {
+        return jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } });
+      }
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    renderPage();
+    deliverRows([queueItem({})]);
+    expect(await screen.findByText('Na fila')).toBeTruthy();
+    expect(sourceCount()).toBe(1);
+
+    setVisibility('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(sourceCount()).toBe(1);
 
     setVisibility('visible');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
-      await vi.advanceTimersByTimeAsync(0);
     });
-    expect(queueCalls).toBe(2);
+    expect(sourceCount()).toBe(2);
+
+    // The reopened stream repaints from the api's fresh list instead of keeping the old one.
+    deliverRows([queueItem({ state: 'imported' })], 3);
+    expect(await screen.findByText('Importado')).toBeTruthy();
+  });
+
+  it('offers a retry when the connection drops before any list arrived', async () => {
+    stubApi((url) => {
+      if (url === '/api/v1/queue/swaps?sinceHours=24') {
+        return jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } });
+      }
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    renderPage();
+
+    act(() => lastSource().emit('error'));
+    expect(await screen.findByText('Não foi possível carregar a fila')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    await waitFor(() => expect(sourceCount()).toBe(2));
   });
 
   it('states the missing translation pipeline once, above the list', async () => {
-    vi.useRealTimers();
-    stubApi(() =>
-      jsonResponse({
-        body: [
-          queueItem({
-            id: '11111111-2222-3333-4444-555555555551',
-            translation: { status: 'skipped', at: TIMESTAMP, reason: 'not_ptbr', progress: null },
-          }),
-          queueItem({ id: '11111111-2222-3333-4444-555555555552' }),
-        ],
-      }),
-    );
+    stubApi(() => jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } }));
 
     renderPage();
+    deliverRows([
+      queueItem({
+        id: '11111111-2222-3333-4444-555555555551',
+        translation: { status: 'skipped', at: TIMESTAMP, reason: 'not_ptbr', progress: null },
+      }),
+      queueItem({ id: '11111111-2222-3333-4444-555555555552' }),
+    ]);
+
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
 
     /*
@@ -204,9 +222,7 @@ describe('QueuePage', () => {
     expect(within(rows[1] as HTMLElement).queryByText(/Tradução pulada/)).toBeNull();
   });
 
-  it('calls retry/cancel on the right endpoints and disables them for wrong states', async () => {
-    vi.useRealTimers();
-
+  it('calls retry/cancel on the right endpoints, disables them for wrong states and waits for the push', async () => {
     const failed = queueItem({
       id: 'aaaaaaaa-0000-0000-0000-000000000001',
       state: 'failed',
@@ -229,8 +245,8 @@ describe('QueuePage', () => {
 
     const fetchMock = stubApi((url, init) => {
       const method = methodOf(init);
-      if (url === '/api/v1/queue' && method === 'GET') {
-        return jsonResponse({ body: [failed, downloading, imported, cancelled] });
+      if (url === '/api/v1/queue/swaps?sinceHours=24') {
+        return jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } });
       }
       if (url === '/api/v1/queue/aaaaaaaa-0000-0000-0000-000000000001/retry' && method === 'POST') {
         return jsonResponse({
@@ -251,6 +267,8 @@ describe('QueuePage', () => {
     });
 
     renderPage();
+    deliverRows([failed, downloading, imported, cancelled]);
+
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
     const rows = within(list).getAllByRole('listitem');
 
@@ -284,8 +302,29 @@ describe('QueuePage', () => {
         ),
       ).toBe(true),
     );
+    expect(await screen.findByText('Tentativa reiniciada')).toBeTruthy();
 
-    fireEvent.click(downloadingRow.getByRole('button', { name: 'Cancelar' }));
+    // T29.1: the POST answer does not repaint the row by hand — the api pushes the new list.
+    expect(screen.getByText('Falhou')).toBeTruthy();
+    act(() => {
+      lastSource().emit(
+        'queue',
+        queueFrame(2, [
+          { ...failed, state: 'queued', attempts: 3, lastError: null },
+          downloading,
+          imported,
+          cancelled,
+        ]),
+      );
+    });
+    expect(await screen.findByText('Na fila')).toBeTruthy();
+
+    // Two rows are cancellable now (the retried one is `queued`), so the click is scoped to the row
+    // that says it is downloading.
+    const refreshing = within(screen.getByRole('list', { name: 'Itens da fila' })).getAllByRole(
+      'listitem',
+    );
+    fireEvent.click(within(refreshing[1] as HTMLElement).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(
@@ -298,7 +337,6 @@ describe('QueuePage', () => {
   });
 
   it('renders the episode chip and the saved file names from the payload (T26.2)', async () => {
-    vi.useRealTimers();
     const row = queueItem({
       state: 'imported',
       episodes: [1, 2, 3],
@@ -308,14 +346,11 @@ describe('QueuePage', () => {
         { episode: 3, name: 'Ep 03.mkv', size: 3_000, path: '/library/Ep 03.mkv' },
       ],
     });
-    stubApi((url, init) => {
-      if (url === '/api/v1/queue' && methodOf(init) === 'GET') {
-        return jsonResponse({ body: [row] });
-      }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
-    });
+    stubApi(() => jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } }));
 
     renderPage();
+    deliverRows([row]);
+
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
 
     expect(within(list).getByText('S01E01-E03')).toBeTruthy();
@@ -327,12 +362,12 @@ describe('QueuePage', () => {
   });
 
   it('lists the pack files, toggles a switch and publishes the selection', async () => {
-    vi.useRealTimers();
-
     const row = queueItem({ state: 'downloading' });
     const fetchMock = stubApi((url, init) => {
       const method = methodOf(init);
-      if (url === '/api/v1/queue' && method === 'GET') return jsonResponse({ body: [row] });
+      if (url === '/api/v1/queue/swaps?sinceHours=24') {
+        return jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } });
+      }
       if (url === `/api/v1/queue/${row.id}/files` && method === 'GET') {
         return jsonResponse({
           body: [
@@ -360,6 +395,8 @@ describe('QueuePage', () => {
     });
 
     renderPage();
+    deliverRows([row]);
+
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
     fireEvent.click(within(list).getByRole('button', { name: 'Arquivos' }));
 
@@ -396,29 +433,27 @@ describe('QueuePage', () => {
   });
 
   it('keeps the list on screen when the swap read fails (T28.4)', async () => {
-    vi.useRealTimers();
-    stubApi((url, init) => {
-      if (url === '/api/v1/queue' && methodOf(init) === 'GET') {
-        return jsonResponse({ body: [queueItem({})] });
-      }
+    stubApi((url) => {
       if (url === '/api/v1/queue/swaps?sinceHours=24') {
         return jsonResponse({ status: 500, body: { error: 'boom', message: 'boom' } });
       }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+      throw new Error(`unexpected request: ${url}`);
     });
 
     renderPage();
+    deliverRows([queueItem({})]);
+
     expect(await screen.findByRole('list', { name: 'Itens da fila' })).toBeTruthy();
     expect(screen.queryByText('Troca de torrent')).toBeNull();
   });
 
-  it('shows the empty state when the GET answers before Transmission has the metadata', async () => {
-    vi.useRealTimers();
-
+  it('shows the empty state when the files GET answers before Transmission has the metadata', async () => {
     const row = queueItem({ state: 'downloading' });
     stubApi((url, init) => {
       const method = methodOf(init);
-      if (url === '/api/v1/queue' && method === 'GET') return jsonResponse({ body: [row] });
+      if (url === '/api/v1/queue/swaps?sinceHours=24') {
+        return jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } });
+      }
       if (url === `/api/v1/queue/${row.id}/files` && method === 'GET') {
         return jsonResponse({ body: [] });
       }
@@ -426,10 +461,21 @@ describe('QueuePage', () => {
     });
 
     renderPage();
+    deliverRows([row]);
+
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
     fireEvent.click(within(list).getByRole('button', { name: 'Arquivos' }));
 
     expect(await screen.findByText('Nenhum arquivo no torrent')).toBeTruthy();
+  });
+
+  it('shows the empty state when the api pushes an empty queue', async () => {
+    stubApi(() => jsonResponse({ body: { sinceHours: 24, count: 0, swaps: [] } }));
+
+    renderPage();
+    deliverRows([]);
+
+    expect(await screen.findByText('Fila vazia')).toBeTruthy();
   });
 });
 
@@ -489,9 +535,6 @@ describe('QueuePage swap banner (T28.4)', () => {
   const stubQueueWithSwaps = (report: Record<string, unknown>): ReturnType<typeof vi.fn> =>
     stubApi((url, init) => {
       const method = methodOf(init);
-      if (url === '/api/v1/queue' && method === 'GET') {
-        return jsonResponse({ body: [swappedRow()] });
-      }
       if (url === '/api/v1/queue/swaps?sinceHours=24' && method === 'GET') {
         return jsonResponse({ body: report });
       }
@@ -502,10 +545,10 @@ describe('QueuePage swap banner (T28.4)', () => {
     });
 
   it('announces one swap and opens the newest chain from the banner', async () => {
-    vi.useRealTimers();
     stubQueueWithSwaps({ sinceHours: 24, count: 1, swaps: [swapEntry()] });
 
     renderPage();
+    deliverRows([swappedRow()]);
 
     expect(
       await screen.findByText('1 download trocou de torrent nas últimas 24 h — sem peers'),
@@ -518,7 +561,6 @@ describe('QueuePage swap banner (T28.4)', () => {
   });
 
   it('summarises N swaps with the dominant reason', async () => {
-    vi.useRealTimers();
     stubQueueWithSwaps({
       sinceHours: 24,
       count: 3,
@@ -530,6 +572,7 @@ describe('QueuePage swap banner (T28.4)', () => {
     });
 
     renderPage();
+    deliverRows([swappedRow()]);
 
     expect(
       await screen.findByText('3 downloads trocaram de torrent nas últimas 24 h — sem peers'),
@@ -537,10 +580,10 @@ describe('QueuePage swap banner (T28.4)', () => {
   });
 
   it('renders nothing at zero swaps', async () => {
-    vi.useRealTimers();
     stubQueueWithSwaps({ sinceHours: 24, count: 0, swaps: [] });
 
     renderPage();
+    deliverRows([swappedRow()]);
     await screen.findByRole('list', { name: 'Itens da fila' });
 
     expect(screen.queryByText('Troca de torrent')).toBeNull();
@@ -549,10 +592,10 @@ describe('QueuePage swap banner (T28.4)', () => {
   });
 
   it('dismisses the banner for the session', async () => {
-    vi.useRealTimers();
     stubQueueWithSwaps({ sinceHours: 24, count: 1, swaps: [swapEntry()] });
 
     renderPage();
+    deliverRows([swappedRow()]);
     expect(await screen.findByText('Troca de torrent')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Dispensar' }));

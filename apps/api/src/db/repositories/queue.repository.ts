@@ -113,7 +113,27 @@ const QUEUE_CONTEXT_COLUMNS = [
  * the full history with the hub event id that caused each step.
  */
 export class KnexQueueRepository implements QueueRepository {
+  private mutationListener: (() => void) | null = null;
+
   constructor(private readonly db: Knex) {}
+
+  /** T29.1: the queue screen is push-only, so the repository reports every DTO-affecting write. */
+  onMutation(listener: () => void): void {
+    this.mutationListener = listener;
+  }
+
+  /**
+   * Reports one write that may have changed the DTO. Called after the row is durable and, where the
+   * method reads the row back, after that read — the list the stream rebuilds must see the committed
+   * value, not the one it replaced. A throwing listener never fails the write it was reporting.
+   */
+  private mutated(): void {
+    try {
+      this.mutationListener?.();
+    } catch {
+      // Reporting is best-effort: the write already happened and must not be rolled back by it.
+    }
+  }
 
   async create(input: NewQueueItem): Promise<QueueItem> {
     const state = input.state ?? 'queued';
@@ -158,6 +178,7 @@ export class KnexQueueRepository implements QueueRepository {
 
     const created = await this.findById(row.id);
     if (!created) throw new Error('queue item insert succeeded but the row cannot be read back');
+    this.mutated();
     return created;
   }
 
@@ -278,7 +299,10 @@ export class KnexQueueRepository implements QueueRepository {
         health_details: JSON.stringify(update.details),
         strikes: update.strikes,
       });
-    return updated === 0 ? null : this.findById(id);
+    if (updated === 0) return null;
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
   }
 
   /**
@@ -298,7 +322,10 @@ export class KnexQueueRepository implements QueueRepository {
       health_checked_at: null,
       health_details: null,
     });
-    return updated === 0 ? null : this.findById(id);
+    if (updated === 0) return null;
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
   }
 
   /** Appends the audit row of one swap attempt and answers it with its resolved chain/series. */
@@ -330,6 +357,7 @@ export class KnexQueueRepository implements QueueRepository {
       this.db<{ title_romaji: string }>(SERIES).where('id', input.seriesId).first('title_romaji'),
     ]);
 
+    this.mutated();
     return {
       id,
       ...input,
@@ -460,7 +488,9 @@ export class KnexQueueRepository implements QueueRepository {
       });
     });
 
-    return this.findById(id);
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
   }
 
   /**
@@ -484,7 +514,9 @@ export class KnexQueueRepository implements QueueRepository {
     if (options.lastError !== undefined) changes.last_error = options.lastError;
 
     await this.db<QueueItemRow>(ITEMS).where('id', id).update(changes);
-    return this.findById(id);
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
   }
 
   async markEpisodeRemoved(id: string, episodeNumber: number): Promise<QueueItem | null> {
@@ -497,14 +529,19 @@ export class KnexQueueRepository implements QueueRepository {
     await this.db(ITEMS)
       .where('id', id)
       .update({ removed_episodes: JSON.stringify(episodes), updated_at: nowIso() });
-    return this.findById(id);
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
   }
 
   async markDownloadRemoved(id: string, at: string): Promise<QueueItem | null> {
     const updated = await this.db(ITEMS)
       .where('id', id)
       .update({ download_removed_at: at, updated_at: at });
-    return updated === 0 ? null : this.findById(id);
+    if (updated === 0) return null;
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
   }
 
   async unblockSeries(seriesId: number, reason: string): Promise<number> {
@@ -658,6 +695,7 @@ export class KnexQueueRepository implements QueueRepository {
       })
       .onConflict(['download_id', 'file'])
       .merge({ status: input.status, reason: input.reason, translated_at: input.at });
+    this.mutated();
   }
 
   /**

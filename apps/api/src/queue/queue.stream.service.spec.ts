@@ -4,7 +4,11 @@ import type { Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/config.js';
-import { QueueStreamService } from './queue.stream.service.js';
+import type { QueueRepository } from '../db/ports.js';
+import type { QueueItemDto } from './dto/queue-item.dto.js';
+import { QueueChangeNotifier } from './queue.change.notifier.js';
+import { QueueService } from './queue.service.js';
+import { QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS, QueueStreamService } from './queue.stream.service.js';
 import type { ProgressEnvelopeDto, QueueStreamFrame } from './queue.stream.service.js';
 
 /**
@@ -126,13 +130,60 @@ afterEach(async () => {
   for (const hub of hubs.splice(0)) await hub.close();
 });
 
-const createService = (hub: FakeHub): QueueStreamService =>
-  new QueueStreamService(loadConfig({ HUB_URL: hub.url }));
+const row = (id: string, state: string): QueueItemDto => ({ id, state }) as unknown as QueueItemDto;
+
+interface QueueHarness {
+  readonly service: QueueStreamService;
+  /** Simulates one write surviving the repository hook. */
+  write(): void;
+  setRows(rows: readonly QueueItemDto[] | Error): void;
+  listCalls(): number;
+}
+
+/**
+ * The row half of the stream, with the repository and the list read replaced by fakes: the hook is
+ * the only thing this spec needs from persistence, and `QueueService.list` is the only read.
+ */
+const createService = (
+  hub: FakeHub,
+  initialRows: readonly QueueItemDto[] | Error = [],
+): QueueHarness => {
+  let rows: readonly QueueItemDto[] | Error = initialRows;
+  let listCalls = 0;
+  let listener: (() => void) | null = null;
+
+  const queue = {
+    onMutation: (next: () => void): void => {
+      listener = next;
+    },
+  } as unknown as QueueRepository;
+
+  const items = {
+    list: async (): Promise<QueueItemDto[]> => {
+      listCalls += 1;
+      if (rows instanceof Error) throw rows;
+      return [...rows];
+    },
+  } as unknown as QueueService;
+
+  return {
+    service: new QueueStreamService(
+      loadConfig({ HUB_URL: hub.url }),
+      items,
+      new QueueChangeNotifier(queue),
+    ),
+    write: () => listener?.(),
+    setRows: (next) => {
+      rows = next;
+    },
+    listCalls: () => listCalls,
+  };
+};
 
 describe('QueueStreamService', () => {
   it('opens one upstream fetch for every viewer and broadcasts the sample to both', async () => {
     const hub = track(await createHub());
-    const service = createService(hub);
+    const { service } = createService(hub);
     const first: QueueStreamFrame[] = [];
     const second: QueueStreamFrame[] = [];
 
@@ -163,9 +214,27 @@ describe('QueueStreamService', () => {
     });
   });
 
+  it('replays the hub state to a viewer that joins an already-live upstream', async () => {
+    const hub = track(await createHub());
+    const { service } = createService(hub);
+    const first: QueueStreamFrame[] = [];
+    unsubscribers.push(service.subscribe((frame) => first.push(frame)));
+
+    await waitFor(() => hub.responses.length === 1);
+    await waitFor(() => first.some((frame) => frame.event === 'hub' && frame.state === 'live'));
+
+    // The second viewer arrives while the shared fetch is up: it must hear `live` at once instead
+    // of sitting on `connecting` until the next transition (there is none while nothing fails).
+    const second: QueueStreamFrame[] = [];
+    unsubscribers.push(service.subscribe((frame) => second.push(frame)));
+
+    expect(second[0]).toEqual({ event: 'hub', state: 'live', attempts: 0 });
+    expect(hub.requests).toBe(1);
+  });
+
   it('keeps the last snapshot after the last unsubscribe and serves a later viewer', async () => {
     const hub = track(await createHub());
-    const service = createService(hub);
+    const { service } = createService(hub);
     const unsubscribe = service.subscribe(() => undefined);
     unsubscribers.push(unsubscribe);
 
@@ -188,7 +257,7 @@ describe('QueueStreamService', () => {
 
   it('drops an unparseable frame and an invalid sample without losing the last good one', async () => {
     const hub = track(await createHub());
-    const service = createService(hub);
+    const { service } = createService(hub);
     const frames: QueueStreamFrame[] = [];
     unsubscribers.push(service.subscribe((frame) => frames.push(frame)));
 
@@ -217,7 +286,7 @@ describe('QueueStreamService', () => {
 
   it('reports hub reconnecting and retries after a transport error', async () => {
     const hub = track(await createHub({ failFirst: 1 }));
-    const service = createService(hub);
+    const { service } = createService(hub);
     const frames: QueueStreamFrame[] = [];
     unsubscribers.push(service.subscribe((frame) => frames.push(frame)));
 
@@ -242,7 +311,7 @@ describe('QueueStreamService', () => {
 
   it('aborts the upstream reader when the last viewer leaves', async () => {
     const hub = track(await createHub());
-    const service = createService(hub);
+    const { service } = createService(hub);
     const unsubscribe = service.subscribe(() => undefined);
     unsubscribers.push(unsubscribe);
 
@@ -253,5 +322,107 @@ describe('QueueStreamService', () => {
     await delay(150);
 
     expect(hub.requests).toBe(1);
+  });
+});
+
+/**
+ * T29.1 — the rows are pushed, not polled. One write burst becomes one frame, the list is only read
+ * while somebody is watching (a connect counts as watching), and no timer survives the last viewer.
+ */
+describe('QueueStreamService queue rows (T29.1)', () => {
+  const isQueue = (
+    frame: QueueStreamFrame,
+  ): frame is Extract<QueueStreamFrame, { event: 'queue' }> => frame.event === 'queue';
+
+  it('coalesces a burst of writes into one frame and bumps the revision per build', async () => {
+    const hub = track(await createHub());
+    const harness = createService(hub, [row('a', 'queued')]);
+    const frames: QueueStreamFrame[] = [];
+    unsubscribers.push(harness.service.subscribe((frame) => frames.push(frame)));
+
+    await waitFor(() => hub.responses.length === 1);
+    const first = await harness.service.currentQueue();
+    expect(first).toMatchObject({ revision: 1, count: 1 });
+    expect(harness.listCalls()).toBe(1);
+
+    harness.setRows([row('a', 'downloading'), row('b', 'queued')]);
+    harness.write();
+    harness.write();
+    harness.write();
+
+    await waitFor(() => frames.filter(isQueue).length === 1);
+    await delay(150);
+    expect(frames.filter(isQueue)).toHaveLength(1);
+    expect(frames.find(isQueue)?.snapshot).toMatchObject({
+      revision: 2,
+      count: 2,
+      items: [
+        { id: 'a', state: 'downloading' },
+        { id: 'b', state: 'queued' },
+      ],
+    });
+
+    harness.setRows([row('a', 'imported')]);
+    harness.write();
+    await waitFor(() => frames.filter(isQueue).length === 2);
+    expect(frames.filter(isQueue)[1]?.snapshot).toMatchObject({ revision: 3, count: 1 });
+  });
+
+  it('reads the list on connect and never while nobody is watching', async () => {
+    const hub = track(await createHub());
+    const harness = createService(hub, [row('a', 'queued')]);
+
+    // No viewer: a write only marks the cache stale.
+    harness.write();
+    await delay(QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS + 100);
+    expect(harness.listCalls()).toBe(0);
+
+    unsubscribers.push(harness.service.subscribe(() => undefined));
+    await waitFor(() => hub.responses.length === 1);
+
+    const snapshot = await harness.service.currentQueue();
+    expect(snapshot).toMatchObject({ revision: 1, count: 1 });
+    expect(harness.listCalls()).toBe(1);
+
+    // A connect is also the page's "Atualizar", so it reads again instead of trusting the cache.
+    const refreshed = await harness.service.currentQueue();
+    expect(refreshed).toMatchObject({ revision: 2 });
+    expect(harness.listCalls()).toBe(2);
+  });
+
+  it('publishes nothing and keeps the flag dirty when the read fails', async () => {
+    const hub = track(await createHub());
+    const harness = createService(hub, new Error('database is locked'));
+    const frames: QueueStreamFrame[] = [];
+    unsubscribers.push(harness.service.subscribe((frame) => frames.push(frame)));
+
+    await waitFor(() => hub.responses.length === 1);
+    harness.write();
+    await delay(QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS + 100);
+
+    expect(frames.filter(isQueue)).toHaveLength(0);
+    expect(await harness.service.currentQueue()).toBeNull();
+
+    harness.setRows([row('a', 'queued')]);
+    const recovered = await harness.service.currentQueue();
+    expect(recovered).toMatchObject({ revision: 1, count: 1 });
+  });
+
+  it('drops the pending rebuild when the last viewer leaves', async () => {
+    const hub = track(await createHub());
+    const harness = createService(hub, [row('a', 'queued')]);
+    const unsubscribe = harness.service.subscribe(() => undefined);
+    unsubscribers.push(unsubscribe);
+
+    await waitFor(() => hub.responses.length === 1);
+    await harness.service.currentQueue();
+    const readsBefore = harness.listCalls();
+
+    harness.write();
+    unsubscribe();
+    await waitFor(() => hub.closedResponses === 1);
+    await delay(QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS + 100);
+
+    expect(harness.listCalls()).toBe(readsBefore);
   });
 });

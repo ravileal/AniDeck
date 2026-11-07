@@ -626,3 +626,74 @@ describe('KnexQueueRepository watchdog chain and swaps (T28.3)', () => {
     expect(feed[0]).toMatchObject({ seriesTitle: series.titleRomaji, chainId: root.id });
   });
 });
+
+/**
+ * T29.1 — the screen stopped polling, so the repository is what tells the api a row moved. Every
+ * DTO-affecting write announces exactly once, a read never does, and a listener that throws cannot
+ * fail the write it was reporting.
+ */
+describe('KnexQueueRepository mutation hook (T29.1)', () => {
+  it('announces each write once and never a read', async () => {
+    const { series, release } = await seed();
+    let notifications = 0;
+    context.queue.onMutation(() => {
+      notifications += 1;
+    });
+
+    await context.queue.list();
+    await context.queue.listWithContext();
+    await context.queue.listTransitions((await context.queue.list())[0]?.id ?? 'unknown');
+    expect(notifications).toBe(0);
+
+    const item = await context.queue.create({ seriesId: series.id, releaseId: release.id });
+    expect(notifications).toBe(1);
+
+    await context.queue.transition(item.id, 'published', {});
+    expect(notifications).toBe(2);
+
+    await context.queue.updateHealth(item.id, {
+      verdict: 'no_peers',
+      checkedAt: '2026-11-06T10:00:00.000Z',
+      details: { peersConnected: 0 },
+      strikes: 1,
+    });
+    expect(notifications).toBe(3);
+
+    await context.queue.recordTranslation({
+      downloadId: item.id,
+      status: 'ok',
+      reason: null,
+      file: '/library/Ep 01.mkv',
+      at: '2026-11-06T10:00:00.000Z',
+    });
+    expect(notifications).toBe(4);
+  });
+
+  it('announces nothing for a write that matched no row', async () => {
+    let notifications = 0;
+    context.queue.onMutation(() => {
+      notifications += 1;
+    });
+
+    await context.queue.transition('00000000-0000-4000-8000-000000000004', 'published', {});
+    await context.queue.updateHealth('00000000-0000-4000-8000-000000000005', {
+      verdict: 'no_peers',
+      checkedAt: '2026-11-06T10:00:00.000Z',
+      details: {},
+      strikes: 1,
+    });
+
+    expect(notifications).toBe(0);
+  });
+
+  it('keeps the write when the listener throws', async () => {
+    const { series, release } = await seed();
+    context.queue.onMutation(() => {
+      throw new Error('listener boom');
+    });
+
+    const item = await context.queue.create({ seriesId: series.id, releaseId: release.id });
+
+    await expect(context.queue.findById(item.id)).resolves.toMatchObject({ state: 'queued' });
+  });
+});

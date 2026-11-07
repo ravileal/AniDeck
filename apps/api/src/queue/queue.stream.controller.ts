@@ -4,19 +4,27 @@ import { QUEUE_STREAM_TOPIC, QueueStreamService } from './queue.stream.service.j
 import type { ProgressEnvelopeDto, QueueStreamFrame } from './queue.stream.service.js';
 
 /**
- * `GET /api/v1/queue/stream` (task T24.1): the browser-facing SSE relay of the hub's live
- * `download.progress` samples.
+ * `GET /api/v1/queue/stream` (tasks T24.1 and T29.1): the browser-facing SSE feed of `/queue`.
  *
- * The browser cannot reach the hub, and `EventSource` only needs one same-origin endpoint, so this
- * route writes the frames by hand (`@Res()`, never serialized by Nest): `ready` tells the client
- * what it subscribed to, `snapshot` replays the last sample the api saw so a late tab paints at
- * once, and every service frame follows as `progress`/`lag`/`hub`. A 15 s `: ping` keeps proxies
- * and idle stacks from closing the connection and keeps `EventSource` from firing `error` for
- * silence. The ping, the subscription and the response are released exactly once on close.
+ * This is the screen's only source of data now — no `GET /api/v1/queue` poll, no timer in the tab.
+ * `EventSource` needs one same-origin endpoint, so the route writes the frames by hand (`@Res()`,
+ * never serialized by Nest):
+ *
+ * - `ready` — the client is accepted and knows what it subscribed to;
+ * - `snapshot` — the last `download.progress` sample the api saw, so a late tab paints its bars at
+ *   once instead of waiting for the next tick;
+ * - `queue` — the rows, on connect and again after every change (T29.1);
+ * - `progress`/`lag`/`hub` — everything that follows from the hub.
+ *
+ * The subscription is taken **before** the rows are read and written, so a change that lands while
+ * the read is in flight is delivered instead of lost; the client orders two snapshots by their
+ * `revision`. A 15 s `: ping` keeps proxies and idle stacks from closing the connection and keeps
+ * `EventSource` from firing `error` for silence. The ping, the subscription and the response are
+ * released exactly once on close.
  */
 
 export const QUEUE_STREAM_PING_MS = 15_000;
-export const QUEUE_STREAM_HINT = 'live only — numbers; queue state comes from GET /api/v1/queue';
+export const QUEUE_STREAM_HINT = 'live rows and numbers — no polling';
 
 const writeFrame = (response: Response, event: string, data: unknown): void => {
   response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -24,6 +32,9 @@ const writeFrame = (response: Response, event: string, data: unknown): void => {
 
 const writeServiceFrame = (response: Response, frame: QueueStreamFrame): void => {
   switch (frame.event) {
+    case 'queue':
+      writeFrame(response, 'queue', frame.snapshot);
+      break;
     case 'progress':
       writeFrame(response, 'progress', frame.envelope);
       break;
@@ -41,7 +52,7 @@ export class QueueStreamController {
   constructor(@Inject(QueueStreamService) private readonly stream: QueueStreamService) {}
 
   @Get('api/v1/queue/stream')
-  open(@Req() request: Request, @Res() response: Response): void {
+  async open(@Req() request: Request, @Res() response: Response): Promise<void> {
     response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     response.setHeader('Cache-Control', 'no-cache, no-transform');
     response.setHeader('Connection', 'keep-alive');
@@ -84,5 +95,11 @@ export class QueueStreamController {
       if (closed) return;
       writeServiceFrame(response, frame);
     });
+
+    // Subscribed first, then read: a row that changes during the read produces a frame that may
+    // arrive before this one, and the client keeps the higher `revision` instead of painting the
+    // older list over it.
+    const queue = await this.stream.currentQueue();
+    if (queue !== null && !closed) writeFrame(response, 'queue', queue);
   }
 }

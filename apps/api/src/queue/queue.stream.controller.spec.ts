@@ -7,10 +7,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { QUEUE_HTTP_CONTROLLERS } from '../app.module.js';
 import { createSseParser } from '../common/sse.js';
 import type { SseFrame } from '../common/sse.js';
+import { QueueChangeNotifier } from './queue.change.notifier.js';
 import { QueueService } from './queue.service.js';
 import { QUEUE_STREAM_HINT, QueueStreamController } from './queue.stream.controller.js';
 import { QueueStreamService } from './queue.stream.service.js';
-import type { ProgressEnvelopeDto, QueueStreamFrame } from './queue.stream.service.js';
+import type {
+  ProgressEnvelopeDto,
+  QueueSnapshotDto,
+  QueueStreamFrame,
+} from './queue.stream.service.js';
 
 /**
  * T24.1 route coverage over a real HTTP socket (the Nest app listens on port 0 and the client uses
@@ -46,17 +51,38 @@ const envelope = (seq: number): ProgressEnvelopeDto => ({
   },
 });
 
+const queueSnapshot = (revision: number): QueueSnapshotDto => ({
+  revision,
+  generatedAt: '2026-11-04T00:00:00.000Z',
+  count: 1,
+  items: [
+    {
+      id: '11111111-2222-3333-4444-555555555555',
+      state: 'downloading',
+      series: { id: 7, title: 'Yagate Kimi ni Naru' },
+    } as unknown as QueueSnapshotDto['items'][number],
+  ],
+});
+
 class FakeQueueStream {
   private sink: ((frame: QueueStreamFrame) => void) | null = null;
   private snapshot: ProgressEnvelopeDto | null;
+  private rows: QueueSnapshotDto | null;
   unsubscribeCalls = 0;
+  queueReads = 0;
 
-  constructor(snapshot: ProgressEnvelopeDto | null) {
+  constructor(snapshot: ProgressEnvelopeDto | null, rows: QueueSnapshotDto | null = null) {
     this.snapshot = snapshot;
+    this.rows = rows;
   }
 
   lastSnapshot(): ProgressEnvelopeDto | null {
     return this.snapshot;
+  }
+
+  async currentQueue(): Promise<QueueSnapshotDto | null> {
+    this.queueReads += 1;
+    return this.rows;
   }
 
   subscribe(sink: (frame: QueueStreamFrame) => void): () => void {
@@ -134,8 +160,11 @@ afterEach(async () => {
   await Promise.all(openApps.splice(0).map((app) => app.close()));
 });
 
-const boot = async (snapshot: ProgressEnvelopeDto | null): Promise<Harness> => {
-  const fake = new FakeQueueStream(snapshot);
+const boot = async (
+  snapshot: ProgressEnvelopeDto | null,
+  rows: QueueSnapshotDto | null = null,
+): Promise<Harness> => {
+  const fake = new FakeQueueStream(snapshot, rows);
   const moduleRef = await Test.createTestingModule({
     controllers: [QueueStreamController],
     providers: [{ provide: QueueStreamService, useValue: fake as unknown as QueueStreamService }],
@@ -153,9 +182,15 @@ const boot = async (snapshot: ProgressEnvelopeDto | null): Promise<Harness> => {
  * Boots the same controllers AppModule registers, in the same order (`QUEUE_HTTP_CONTROLLERS`).
  * Stubbing `QueueService` makes every id unknown, so a request that reaches `:id` can only 404.
  */
-const bootQueueRoutes = async (): Promise<{ fake: FakeQueueStream; origin: string }> => {
+const bootQueueRoutes = async (): Promise<{
+  fake: FakeQueueStream;
+  origin: string;
+  notified: () => number;
+}> => {
   const fake = new FakeQueueStream(null);
+  let notified = 0;
   const queueStub = {
+    refreshProgress: async (): Promise<{ requested: true }> => ({ requested: true }),
     list: async (): Promise<never[]> => [],
     detail: async (): Promise<never> => {
       throw new NotFoundException({ error: 'not_found' });
@@ -173,6 +208,14 @@ const bootQueueRoutes = async (): Promise<{ fake: FakeQueueStream; origin: strin
     providers: [
       { provide: QueueStreamService, useValue: fake as unknown as QueueStreamService },
       { provide: QueueService, useValue: queueStub as unknown as QueueService },
+      {
+        provide: QueueChangeNotifier,
+        useValue: {
+          notify: (): void => {
+            notified += 1;
+          },
+        },
+      },
     ],
   }).compile();
 
@@ -181,7 +224,7 @@ const bootQueueRoutes = async (): Promise<{ fake: FakeQueueStream; origin: strin
   openApps.push(app);
 
   const address = app.getHttpServer().address() as AddressInfo;
-  return { fake, origin: `http://127.0.0.1:${address.port}` };
+  return { fake, origin: `http://127.0.0.1:${address.port}`, notified: () => notified };
 };
 
 describe('GET /api/v1/queue/stream', () => {
@@ -218,6 +261,61 @@ describe('GET /api/v1/queue/stream', () => {
     await client.done;
     await waitFor(() => fake.unsubscribeCalls === 1);
     expect(fake.connected).toBe(false);
+  });
+
+  it('writes the queue rows on connect, after ready, and reads them once', async () => {
+    const rows = queueSnapshot(3);
+    const { fake, url } = await boot(envelope(41), rows);
+    const client = await openStream(url);
+
+    await waitFor(() => client.frames.some((frame) => frame.event === 'queue'));
+
+    const ready = client.frames.find((frame) => frame.event === 'ready');
+    const queueFrame = client.frames.find((frame) => frame.event === 'queue');
+    expect(JSON.parse(queueFrame?.data ?? '')).toEqual(rows);
+    expect(client.frames.indexOf(ready as SseFrame)).toBeLessThan(
+      client.frames.indexOf(queueFrame as SseFrame),
+    );
+    expect(fake.queueReads).toBe(1);
+    // Subscribed before the rows were read, so a change during the read is not lost.
+    expect(fake.connected).toBe(true);
+
+    client.abort();
+    await client.done;
+    await waitFor(() => fake.unsubscribeCalls === 1);
+  });
+
+  it('writes no queue frame when the list cannot be built', async () => {
+    const { fake, url } = await boot(envelope(41), null);
+    const client = await openStream(url);
+
+    await waitFor(() => client.frames.some((frame) => frame.event === 'snapshot'));
+    await waitFor(() => fake.connected);
+    await delay(100);
+
+    expect(client.frames.some((frame) => frame.event === 'queue')).toBe(false);
+
+    client.abort();
+    await client.done;
+    await waitFor(() => fake.unsubscribeCalls === 1);
+  });
+
+  it('forwards a queue service frame as one queue event', async () => {
+    const { fake, url } = await boot(null, null);
+    const client = await openStream(url);
+    await waitFor(() => fake.connected);
+
+    const updated = queueSnapshot(9);
+    fake.broadcast({ event: 'queue', snapshot: updated });
+    await waitFor(() => client.frames.some((frame) => frame.event === 'queue'));
+
+    expect(JSON.parse(client.frames.find((frame) => frame.event === 'queue')?.data ?? '')).toEqual(
+      updated,
+    );
+
+    client.abort();
+    await client.done;
+    await waitFor(() => fake.unsubscribeCalls === 1);
   });
 
   it('forwards one service frame as one progress event and unsubscribes exactly once on close', async () => {
@@ -283,6 +381,15 @@ describe('queue route registration order', () => {
 
     client.abort();
     await client.done;
+  });
+
+  it('announces the rows after an on-demand progress tick (T29.1)', async () => {
+    const { origin, notified } = await bootQueueRoutes();
+    const response = await fetch(`${origin}/api/v1/queue/refresh`, { method: 'POST' });
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ requested: true });
+    expect(notified()).toBe(1);
   });
 
   it('still answers GET /api/v1/queue/:id with 404 for an unknown id', async () => {

@@ -306,6 +306,19 @@ export interface DownloadProgressDTO {
   torrents: TorrentProgressDTO[];
 }
 
+/**
+ * `event: queue` body (T29.1): the queue screen's only source of rows.
+ *
+ * `revision` grows by one per build on the api, so a client that receives a frame from an older
+ * read (it can happen around a connect) keeps the newer one instead of painting backwards.
+ */
+export interface QueueSnapshotDTO {
+  revision: number;
+  generatedAt: string;
+  count: number;
+  items: QueueItemDTO[];
+}
+
 /** `event: snapshot|progress` body: the api's envelope around one hub sample. */
 export interface ProgressEnvelopeDTO {
   topic: string;

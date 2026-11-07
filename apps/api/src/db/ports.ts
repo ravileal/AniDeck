@@ -229,6 +229,15 @@ export interface QueueRepository {
    */
   findTranslations(downloadIds: string[]): Promise<Map<string, QueueItemTranslation>>;
   count(): Promise<number>;
+  /**
+   * Registers the ONE listener called after every write that can change a `QueueItemDTO` (T29.1).
+   *
+   * The queue screen stopped polling, so the api has to know when a row changed without asking the
+   * database on a timer. Hooking the repository — instead of each service that writes — means a new
+   * mutation path is covered the day it is written, and the listener runs after the row is durable,
+   * never before. A second call replaces the first: one app, one listener.
+   */
+  onMutation(listener: () => void): void;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import {
   Alert,
@@ -11,12 +11,9 @@ import {
   Switch,
   useToast,
 } from '@ravileal/ui';
-import { toApiError } from '../api/client';
-import type { ApiError } from '../api/client';
+import { ApiError, toApiError } from '../api/client';
 import {
-  QUEUE_POLL_INTERVAL_MS,
   cancelQueueItem,
-  fetchQueue,
   fetchQueueFiles,
   fetchQueueSwaps,
   retryQueueItem,
@@ -35,41 +32,50 @@ import type { QueueItemDTO, QueueSwapReportDTO, TorrentFileDTO } from '../api/ty
 import { QueueRow } from './components/QueueRow';
 import { TorrentHistoryModal } from './components/TorrentHistoryModal';
 import type { TorrentHistoryTarget } from './components/TorrentHistoryModal';
-import { useDownloadProgress } from './useDownloadProgress';
+import { useQueueStream } from './useQueueStream';
 
 /**
- * `/queue` — live download queue (task T7.3, live numbers in T24.1).
+ * `/queue` — live download queue (task T7.3, live rows and numbers in T29.1).
  *
- * Polling contract:
- * - `GET /api/v1/queue` runs immediately on mount and then every 3 s while the tab is visible;
- * - the interval is cleared and the in-flight request is aborted on unmount;
- * - `visibilitychange` refreshes as soon as the tab becomes visible again, so a backgrounded tab
- *   never shows a stale state for a whole interval;
- * - a background failure keeps the last list on screen (the user loses nothing); only the initial
- *   load surfaces an error with a Retry.
+ * Live contract:
+ * - the rows and the numbers both arrive on the one SSE connection `useQueueStream` opens; there is
+ *   no `GET /api/v1/queue` poll and no timer in the tab;
+ * - the api pushes a fresh list after every change, so a row moves when the tracker says it moved —
+ *   not up to three seconds later;
+ * - a lost connection keeps the last list on screen (`EventSource` retries by itself); only a
+ *   connection that never delivers a list surfaces an error with a Retry;
+ * - `visibilitychange` resyncs a tab that comes back to the foreground, so a backgrounded tab never
+ *   shows a state the tracker already left.
  *
- * The SSE stream opened once by `useDownloadProgress` adds numbers only: state, actions and the
- * timeline still come from the poll, so a missed frame can never freeze a row mid-state. Staleness
- * is judged here once, against the sample's own timestamp and the upstream state, and passed to
- * every row.
+ * Actions are disabled for states the api would reject. The row's new state is not patched in by
+ * hand: the write itself produces a `queue` frame, and the row follows it — one source of truth for
+ * what the api believes.
  *
- * Actions are disabled for states the api would reject, and the returned row replaces the local
- * one instead of forcing a full reload — the api's answer is the authoritative state.
- *
- * Swaps (T28.4) arrive as a second, independent read: `GET /queue/swaps?sinceHours=24` runs on mount
- * and after every retry/cancel, and a failed read only logs — the queue list never waits for it. The
- * banner it feeds is dismissible for the session and opens the chain of the newest swap.
+ * Swaps (T28.4) arrive as an independent read: `GET /queue/swaps?sinceHours=24` runs on mount, after
+ * every retry/cancel and on a resync, and a failed read only logs — the queue list never waits for
+ * it. The banner it feeds is dismissible for the session and opens the chain of the newest swap.
  */
 
 type QueueAction = 'retry' | 'cancel';
 
 export function QueuePage(): ReactElement {
   const toast = useToast();
-  const progress = useDownloadProgress();
-  const progressStale = progress.state !== 'live' || isStale(progress.sampledAt);
-  const [items, setItems] = useState<QueueItemDTO[] | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
+  /** Bumped to reopen the stream: that is the resync and the "Atualizar" button (T29.1). */
   const [generation, setGeneration] = useState(0);
+  const stream = useQueueStream(generation);
+  const progressStale = stream.hub !== 'live' || isStale(stream.sampledAt);
+  const items = stream.items;
+  /*
+   * Only a connection that never delivered a list is an error: once rows are on screen a dropped
+   * connection is a pause, not a failure, and `EventSource` is already retrying behind it.
+   */
+  const error = useMemo<ApiError | null>(
+    () =>
+      stream.connection === 'closed' && stream.items === null
+        ? new ApiError(0, 'stream_closed', 'A conexão com a fila caiu. Tentando novamente…')
+        : null,
+    [stream.connection, stream.items],
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   /** The row whose pack modal is open; `null` closes it (task T9.20). */
   const [filesFor, setFilesFor] = useState<QueueItemDTO | null>(null);
@@ -86,45 +92,19 @@ export function QueuePage(): ReactElement {
   /** The chain the page-level history modal shows; the banner and the rows share the component. */
   const [historyFor, setHistoryFor] = useState<TorrentHistoryTarget | null>(null);
 
+  /**
+   * A tab that comes back to the foreground resyncs: it reopens the stream, and the api answers a
+   * connect with a fresh list (T29.1). Nothing polls while the tab sits in the background.
+   */
   useEffect(() => {
-    let active = true;
-    let inFlight = false;
-    const controller = new AbortController();
-
-    const load = async (initial: boolean): Promise<void> => {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const data = await fetchQueue({ signal: controller.signal });
-        if (!active) return;
-        setItems(data);
-        setError(null);
-      } catch (reason) {
-        if (!active || controller.signal.aborted) return;
-        if (initial) setError(toApiError(reason));
-      } finally {
-        inFlight = false;
-      }
-    };
-
-    void load(true);
-
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void load(false);
-    }, QUEUE_POLL_INTERVAL_MS);
-
     const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'visible') void load(false);
+      if (document.visibilityState !== 'visible') return;
+      setGeneration((value) => value + 1);
+      setSwapsGeneration((value) => value + 1);
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      controller.abort();
-    };
-  }, [generation]);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
 
   /**
    * Recent swaps (T28.4). Independent of the poll on purpose: a slow or failing swaps read must
@@ -198,13 +178,9 @@ export function QueuePage(): ReactElement {
       void request.then(
         (updated) => {
           setBusyId(null);
-          setItems((current) =>
-            current === null
-              ? current
-              : current.map((row) => (row.id === updated.id ? updated : row)),
-          );
-          // A retry or a cancel can produce a swap (the tracker re-evaluates the torrent): the
-          // banner is re-read, not guessed.
+          // The row's new state is not patched in by hand: the write announced itself and the api
+          // is already pushing the rebuilt list. A retry or a cancel can also produce a swap (the
+          // tracker re-evaluates the torrent), so the banner is re-read, not guessed.
           setSwapsGeneration((value) => value + 1);
           toast.showToast({
             title: kind === 'retry' ? 'Tentativa reiniciada' : 'Download cancelado',
@@ -235,7 +211,7 @@ export function QueuePage(): ReactElement {
     [runAction],
   );
 
-  /** "Atualizar" refreshes both reads: the rows and the swap banner. */
+  /** "Atualizar" resyncs both reads: it reopens the stream (fresh rows) and re-reads the banner. */
   const refreshQueue = useCallback((): void => {
     setGeneration((value) => value + 1);
     setSwapsGeneration((value) => value + 1);
@@ -393,7 +369,7 @@ export function QueuePage(): ReactElement {
                 onFiles={handleFiles}
                 progress={
                   item.source?.infoHash
-                    ? progress.torrents.get(item.source.infoHash.toLowerCase())
+                    ? stream.torrents.get(item.source.infoHash.toLowerCase())
                     : undefined
                 }
                 progressStale={progressStale}

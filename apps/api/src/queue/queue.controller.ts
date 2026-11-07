@@ -2,6 +2,7 @@ import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Res } fr
 import type { Response } from 'express';
 import type { QueueHistoryDto, QueueSwapFeedDto } from './dto/queue-history.dto.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
+import { QueueChangeNotifier } from './queue.change.notifier.js';
 import { QueueService } from './queue.service.js';
 
 /**
@@ -14,7 +15,10 @@ import { QueueService } from './queue.service.js';
  */
 @Controller('api/v1/queue')
 export class QueueController {
-  constructor(@Inject(QueueService) private readonly service: QueueService) {}
+  constructor(
+    @Inject(QueueService) private readonly service: QueueService,
+    @Inject(QueueChangeNotifier) private readonly changes: QueueChangeNotifier,
+  ) {}
 
   @Get()
   async list(
@@ -62,13 +66,20 @@ export class QueueController {
   }
 
   /**
-   * `POST /api/v1/queue/refresh` (T25.1): asks the hub to take a download-progress sample now.
-   * Declared **before** the `:id` routes so a literal path never reaches a param route.
+   * `POST /api/v1/queue/refresh` (T25.1, announced since T29.1): asks the hub to take a
+   * download-progress sample now. Declared **before** the `:id` routes so a literal path never
+   * reaches a param route.
+   *
+   * The tick itself only produces numbers, so the rows are announced after it: every tab watching
+   * the stream gets a rebuilt list instead of waiting for the next write. The answering tab gets its
+   * own frame from the same subscription.
    */
   @Post('refresh')
   @HttpCode(202)
-  refresh(): Promise<{ requested: true }> {
-    return this.service.refreshProgress();
+  async refresh(): Promise<{ requested: true }> {
+    const answer = await this.service.refreshProgress();
+    this.changes.notify();
+    return answer;
   }
 
   /** `DELETE /api/v1/queue/:id/file` (T25.1): removes the torrent and the payload it downloaded. */

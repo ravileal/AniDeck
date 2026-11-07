@@ -2,19 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatBytes } from './releases';
 import {
   QUEUE_PROGRESS_STALE_MS,
-  openQueueProgressStream,
+  openQueueStream,
   indexProgress,
   isStale,
   parseProgressEnvelope,
+  parseQueueSnapshot,
   progressLabel,
 } from './queueStream';
-import type { ProgressEnvelopeDTO, TorrentProgressDTO } from './types';
+import type { ProgressEnvelopeDTO, QueueSnapshotDTO, TorrentProgressDTO } from './types';
 
 /**
- * T24.1 acceptance for the browser side of the stream: frames arrive in order (snapshot before
- * progress), a malformed frame is ignored instead of breaking the screen, `close()` stops every
- * handler, hub frames become the three states the row paints, and the pure helpers (join,
- * freshness, label) agree with the contract. jsdom has no `EventSource`, so the test owns one.
+ * Acceptance for the browser side of the stream (T24.1 numbers, T29.1 rows): frames arrive in
+ * order, a malformed frame is ignored instead of breaking the screen, `close()` stops every
+ * handler, hub frames become the three states the row paints, the connection is reported apart from
+ * the hub, and the pure helpers (row parsing, join, freshness, label) agree with the contract.
+ * jsdom has no `EventSource`, so the test owns one.
  */
 
 type Listener = (event: Event) => void;
@@ -99,10 +101,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('openQueueProgressStream', () => {
+describe('openQueueStream', () => {
   it('opens the contract URL and delivers snapshot before progress in frame order', () => {
     const seen: string[] = [];
-    openQueueProgressStream({
+    openQueueStream({
       onProgress: (body, kind) =>
         seen.push(`${kind}:${body.seq}:${body.payload.torrents[0]?.percent}`),
     });
@@ -119,7 +121,7 @@ describe('openQueueProgressStream', () => {
 
   it('ignores malformed JSON and structurally invalid samples without stopping the stream', () => {
     const onProgress = vi.fn();
-    openQueueProgressStream({ onProgress });
+    openQueueStream({ onProgress });
     const source = onlySource();
 
     source.emitRaw('snapshot', '{not json');
@@ -135,7 +137,7 @@ describe('openQueueProgressStream', () => {
   it('stops calling handlers and closes the socket after close()', () => {
     const onProgress = vi.fn();
     const onState = vi.fn();
-    const close = openQueueProgressStream({ onProgress, onState });
+    const close = openQueueStream({ onProgress, onState });
     const source = onlySource();
 
     source.emit('progress', envelope(7));
@@ -156,7 +158,7 @@ describe('openQueueProgressStream', () => {
   it('maps ready, hub frames and transport errors to the declared states', () => {
     const onReady = vi.fn();
     const states: string[] = [];
-    openQueueProgressStream({ onReady, onState: (state) => states.push(state) });
+    openQueueStream({ onReady, onState: (state) => states.push(state) });
     const source = onlySource();
 
     source.emit('ready', { subscription: ['download.progress'], hint: 'live only' });
@@ -171,7 +173,7 @@ describe('openQueueProgressStream', () => {
 
   it('reports the skipped count of a lag frame and drops a malformed one', () => {
     const onLag = vi.fn();
-    openQueueProgressStream({ onLag });
+    openQueueStream({ onLag });
     const source = onlySource();
 
     source.emit('lag', { skipped: 3 });
@@ -184,11 +186,57 @@ describe('openQueueProgressStream', () => {
   it('degrades to a closed stream when the environment has no EventSource', () => {
     vi.stubGlobal('EventSource', undefined);
     const onState = vi.fn();
+    const onConnection = vi.fn();
 
-    const close = openQueueProgressStream({ onState });
+    const close = openQueueStream({ onState, onConnection });
     close();
 
     expect(onState).toHaveBeenCalledWith('down');
+    expect(onConnection).toHaveBeenCalledWith('closed');
+  });
+
+  it('delivers queue rows and reports the connection apart from the hub', () => {
+    const rows: QueueSnapshotDTO[] = [];
+    const connections: string[] = [];
+    openQueueStream({
+      onQueue: (snapshot) => rows.push(snapshot),
+      onConnection: (state) => connections.push(state),
+    });
+    const source = onlySource();
+
+    source.emit('ready', { subscription: ['download.progress'], hint: 'live rows and numbers' });
+    source.emit('queue', {
+      revision: 2,
+      generatedAt: '2026-11-04T12:00:00.000Z',
+      count: 1,
+      items: [{ id: 'a', state: 'queued' }],
+    });
+    source.emitRaw('queue', '{not json');
+    source.emit('queue', { revision: 3, count: 0, items: [] });
+    source.emitRaw('error', undefined);
+
+    expect(connections).toEqual(['open', 'closed']);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ revision: 2, count: 1, items: [{ id: 'a', state: 'queued' }] });
+  });
+
+  it('forwards every queue frame in arrival order and leaves the ordering to the caller', () => {
+    // The wrapper is a pipe: two frames can cross around a connect, and choosing between them is
+    // the hook's job (it owns the state). Here both arrive, in order, unchanged.
+    const revisions: number[] = [];
+    openQueueStream({ onQueue: (snapshot) => revisions.push(snapshot.revision) });
+    const source = onlySource();
+    const frame = (revision: number): Record<string, unknown> => ({
+      revision,
+      generatedAt: '2026-11-04T12:00:00.000Z',
+      count: 0,
+      items: [],
+    });
+
+    source.emit('queue', frame(4));
+    source.emit('queue', frame(3));
+
+    expect(revisions).toEqual([4, 3]);
   });
 });
 
@@ -317,5 +365,44 @@ describe('progressLabel', () => {
     expect(progressLabel(torrent({ etaSeconds: 3600 }))).toContain('faltam 1 h');
     expect(progressLabel(torrent({ etaSeconds: 3900 }))).toContain('faltam 1 h 5 min');
     expect(progressLabel(torrent({ percent: 100 }))).toContain('100%');
+  });
+});
+
+describe('parseQueueSnapshot', () => {
+  it('accepts the contract body and keeps the rows as they came', () => {
+    const snapshot = parseQueueSnapshot(
+      JSON.stringify({
+        revision: 7,
+        generatedAt: '2026-11-04T12:00:00.000Z',
+        count: 2,
+        items: [
+          { id: '11111111-2222-3333-4444-555555555555', state: 'downloading', episodes: [1] },
+          { id: '22222222-3333-4444-5555-666666666666', state: 'imported' },
+        ],
+      }),
+    );
+
+    expect(snapshot).toMatchObject({ revision: 7, count: 2 });
+    expect(snapshot?.items.map((item) => item.state)).toEqual(['downloading', 'imported']);
+  });
+
+  it('drops the whole frame when the bookkeeping or one row is unusable', () => {
+    const base = { generatedAt: '2026-11-04T12:00:00.000Z', count: 1 };
+
+    expect(parseQueueSnapshot('{not json')).toBeNull();
+    expect(parseQueueSnapshot('[]')).toBeNull();
+    expect(parseQueueSnapshot(JSON.stringify({ ...base, items: [] }))).toBeNull();
+    expect(
+      parseQueueSnapshot(JSON.stringify({ ...base, revision: 1, items: [{ id: 'a' }] })),
+    ).toBeNull();
+    expect(
+      parseQueueSnapshot(JSON.stringify({ ...base, revision: 1, items: [{ state: 'queued' }] })),
+    ).toBeNull();
+    // One bad row drops the list: a partial list would silently lose a download.
+    expect(
+      parseQueueSnapshot(
+        JSON.stringify({ ...base, revision: 1, items: [{ id: 'a', state: 'queued' }, { id: '' }] }),
+      ),
+    ).toBeNull();
   });
 });

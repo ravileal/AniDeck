@@ -1,14 +1,15 @@
 import { formatBytes } from './releases';
-import type { ProgressEnvelopeDTO, TorrentProgressDTO } from './types';
+import type { ProgressEnvelopeDTO, QueueSnapshotDTO, TorrentProgressDTO } from './types';
 
 /**
- * Live download numbers for `/queue` (task T24.1).
+ * The live feed of `/queue` (tasks T24.1 and T29.1).
  *
- * Queue *state* keeps coming from the 3 s poll of `GET /api/v1/queue`; this stream only carries
- * the numbers that change faster than a row can move state. The browser cannot reach the hub, so
- * the api relays one shared upstream: `EventSource` reconnects by itself, and every frame is
- * treated as optional data — a malformed frame is dropped instead of throwing, a stale sample is
- * painted as a warning, and no handler may run after `close()` (unmount must not set state).
+ * The screen has no poll and no timer: the api pushes the rows (`event: queue`) whenever they
+ * change and the download numbers (`event: snapshot|progress`) as the hub samples them. The browser
+ * cannot reach the hub, so the api relays one shared upstream: `EventSource` reconnects by itself,
+ * and every frame is treated as optional data — a malformed frame is dropped instead of throwing, a
+ * stale sample is painted as a warning, and no handler may run after `close()` (unmount must not set
+ * state).
  */
 
 /** A sample older than this is shown as stale, never as a live rate. */
@@ -20,13 +21,26 @@ export const QUEUE_STREAM_URL = '/api/v1/queue/stream';
 /** What the row's tone cares about: the relay is up, the upstream is live, or neither. */
 export type QueueProgressState = 'connecting' | 'live' | 'down';
 
-export interface QueueProgressStreamHandlers {
-  /** `event: ready` — the api accepted this client; the hub may still be reconnecting. */
+/**
+ * Whether the tab is connected to the api at all. `EventSource` retries on its own, so `closed` is
+ * a moment in time, not a verdict: the browser fires `error` and then re-`ready` when it is back.
+ */
+export type QueueConnection = 'connecting' | 'open' | 'closed';
+
+export interface QueueStreamHandlers {
+  /** `event: ready` — the api accepted (or re-accepted) this client. */
   onReady?: () => void;
+  /**
+   * The rows, on connect and after every change (T29.1). The caller keeps the highest `revision`:
+   * the frame that arrives first is not always the one read last.
+   */
+  onQueue?: (snapshot: QueueSnapshotDTO) => void;
   /** `snapshot` (last sample the api saw) or `progress` (a fresh one), in arrival order. */
   onProgress?: (envelope: ProgressEnvelopeDTO, kind: 'snapshot' | 'progress') => void;
   /** `hub` frames and transport errors, collapsed into the three states the screen renders. */
   onState?: (state: QueueProgressState) => void;
+  /** The link to the api itself, independent of whether the hub upstream is live. */
+  onConnection?: (state: QueueConnection) => void;
   /** `event: lag` — the api dropped this many upstream samples for this client. */
   onLag?: (skipped: number) => void;
 }
@@ -104,6 +118,36 @@ export const parseProgressEnvelope = (data: string): ProgressEnvelopeDTO | null 
   };
 };
 
+/**
+ * Parses an `event: queue` frame body, or `null` when it cannot be trusted.
+ *
+ * The api and the browser are the same application, so the check is deliberately narrow: the frame
+ * must carry the bookkeeping the client orders and counts by, and every row must be an object with
+ * an `id` and a `state` — the two fields the list keys and renders on. A frame with one unusable row
+ * is dropped whole, because a partial list would silently lose a download.
+ */
+export const parseQueueSnapshot = (data: string): QueueSnapshotDTO | null => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+
+  const { revision, generatedAt, count, items } = parsed;
+  if (!isFiniteNumber(revision) || typeof generatedAt !== 'string') return null;
+  if (!isFiniteNumber(count) || !Array.isArray(items)) return null;
+
+  for (const item of items) {
+    if (!isRecord(item)) return null;
+    if (typeof item.id !== 'string' || item.id === '') return null;
+    if (typeof item.state !== 'string' || item.state === '') return null;
+  }
+
+  return { revision, generatedAt, count, items: items as QueueSnapshotDTO['items'] };
+};
+
 /** Maps an api `hub` frame to the screen state: only `live` counts as live. */
 const hubState = (data: string): QueueProgressState | null => {
   let parsed: unknown;
@@ -125,9 +169,10 @@ const hubState = (data: string): QueueProgressState | null => {
  * reports transport failures as `down`. The absence of `EventSource` (SSR, jsdom) degrades to a
  * closed stream instead of a thrown render.
  */
-export const openQueueProgressStream = (handlers: QueueProgressStreamHandlers): (() => void) => {
+export const openQueueStream = (handlers: QueueStreamHandlers): (() => void) => {
   if (typeof EventSource === 'undefined') {
     handlers.onState?.('down');
+    handlers.onConnection?.('closed');
     return () => {};
   }
 
@@ -149,7 +194,14 @@ export const openQueueProgressStream = (handlers: QueueProgressStreamHandlers): 
     });
   };
 
-  onEvent('ready', () => handlers.onReady?.());
+  onEvent('ready', () => {
+    handlers.onConnection?.('open');
+    handlers.onReady?.();
+  });
+  on('queue', (data) => {
+    const snapshot = parseQueueSnapshot(data);
+    if (snapshot !== null) handlers.onQueue?.(snapshot);
+  });
   on('snapshot', (data) => {
     const envelope = parseProgressEnvelope(data);
     if (envelope !== null) handlers.onProgress?.(envelope, 'snapshot');
@@ -170,7 +222,12 @@ export const openQueueProgressStream = (handlers: QueueProgressStreamHandlers): 
       // A keep-alive comment or a truncated frame is not an error worth surfacing.
     }
   });
-  onEvent('error', () => handlers.onState?.('down'));
+  // A transport failure is not a hub verdict: the rows stop arriving, the numbers were already
+  // behind. `EventSource` retries, so the client reports the moment and waits.
+  onEvent('error', () => {
+    handlers.onConnection?.('closed');
+    handlers.onState?.('down');
+  });
 
   return () => {
     if (closed) return;

@@ -14,6 +14,7 @@ import { DownloadCompletedController } from './queue/download-completed.controll
 import { GrabController } from './queue/grab.controller.js';
 import { GrabService } from './queue/grab.service.js';
 import { IMPORT_PORT } from './queue/importer.port.js';
+import { QueueChangeNotifier } from './queue/queue.change.notifier.js';
 import { QueueController } from './queue/queue.controller.js';
 import { QueueFilesController } from './queue/queue.files.controller.js';
 import { QueueFilesService } from './queue/queue.files.service.js';
@@ -83,6 +84,8 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     GrabService,
     QueueService,
     QueueFilesService,
+    // T29.1: the "queue changed" bus, self-wired to the repository's mutation hook.
+    QueueChangeNotifier,
     QueueStreamService,
     { provide: TRANSMISSION_PORT, useClass: TransmissionClient },
     // T28.3: the synchronous hub command, its torrent-health adapter, the swap writer and the

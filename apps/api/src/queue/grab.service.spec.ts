@@ -124,6 +124,8 @@ class FakePublisher implements EventPublisherPort {
 
 class FakeQueue implements QueueRepository {
   item: QueueItem | null;
+  /** T29.1: the grab writes a row, so the port carries the mutation hook; nothing listens here. */
+  onMutation(): void {}
   readonly created: NewQueueItem[] = [];
   readonly setEpisodeCalls: {
     id: string;

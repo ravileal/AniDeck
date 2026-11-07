@@ -5,24 +5,44 @@ import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { toDownloadProgressDto } from './dto/download-progress.dto.js';
 import type { DownloadProgressDto } from './dto/download-progress.dto.js';
+import type { QueueItemDto } from './dto/queue-item.dto.js';
+import { QueueChangeNotifier } from './queue.change.notifier.js';
+import { QueueService } from './queue.service.js';
 
 /**
- * One shared subscription to the hub's live `download.progress` topic (task T24.1).
+ * The one live feed of `/queue` (tasks T24.1 and T29.1).
  *
- * The hub is not reachable from a browser (it lives on the stack network) and its stream has no
- * replay and no retry, so a browser that connects late sees nothing until the next tick. The api
- * therefore holds exactly one upstream `GET /stream?topic=download.progress` for every viewer,
- * remembers the last sample and re-emits it from the controller: N tabs cost one hub connection,
- * and a late tab still gets a picture at once.
+ * Two sources, one subscription per viewer:
  *
- * The first viewer opens the fetch; the last unsubscribe aborts it and cancels the reader, so no
- * timer or socket survives an empty viewer set (there is no shutdown hook to get wrong). A
- * transport error, a non-2xx answer or an unexpected close is reported as `hub reconnecting` and
- * retried with the declared backoff while anyone is still watching; the loop never throws out.
+ * - **rows** — the queue itself. The screen no longer polls `GET /api/v1/queue`, so a state change
+ *   has to arrive as a frame. The signal comes from `QueueRepository.onMutation` (through
+ *   `QueueChangeNotifier`), the service rebuilds the same list the REST route answers, remembers it
+ *   with a monotonic `revision` and broadcasts it. Notifications are coalesced over
+ *   `QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS`, because one user action can write several rows (a swap
+ *   writes a transition, a swap row and adopts the next download) and the browser needs one frame,
+ *   not four. Nothing is rebuilt while nobody is watching: the flag stays dirty and the next viewer
+ *   gets a fresh list on connect.
+ * - **numbers** — the hub's live `download.progress` samples. The hub is not reachable from a
+ *   browser (it lives on the stack network) and its stream has no replay and no retry, so the api
+ *   holds exactly one upstream `GET /stream?topic=download.progress` for every viewer, remembers the
+ *   last sample and re-emits it from the controller: N tabs cost one hub connection, and a late tab
+ *   still gets a picture at once.
+ *
+ * The first viewer opens the fetch; the last unsubscribe aborts it, cancels the reader, cancels the
+ * pending snapshot timer and marks the rows dirty, so no timer or socket survives an empty viewer
+ * set (there is no shutdown hook to get wrong). A transport error, a non-2xx answer or an unexpected
+ * close is reported as `hub reconnecting` and retried with the declared backoff while anyone is
+ * still watching; the loop never throws out.
  */
 
 export const QUEUE_STREAM_TOPIC = 'download.progress';
 export const QUEUE_STREAM_BACKOFF_MS = [1000, 2000, 5000] as const;
+
+/**
+ * How long a change waits for its neighbours before the list is rebuilt and sent. Short enough to
+ * feel immediate, long enough to collapse the writes of one action into a single frame.
+ */
+export const QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS = 100;
 
 export interface ProgressEnvelopeDto {
   topic: string;
@@ -31,7 +51,21 @@ export interface ProgressEnvelopeDto {
   payload: DownloadProgressDto;
 }
 
+/**
+ * The queue as the browser paints it: the same rows the REST route answers, plus the bookkeeping
+ * that makes a late frame harmless. `revision` grows by one per build, so a client can drop a frame
+ * that lost the race with the one it already applied; `generatedAt` is when the read happened, not
+ * when a row changed.
+ */
+export interface QueueSnapshotDto {
+  revision: number;
+  generatedAt: string;
+  count: number;
+  items: QueueItemDto[];
+}
+
 export type QueueStreamFrame =
+  | { event: 'queue'; snapshot: QueueSnapshotDto }
   | { event: 'progress'; envelope: ProgressEnvelopeDto }
   | { event: 'lag'; skipped: number }
   | { event: 'hub'; state: 'live' | 'reconnecting' | 'down'; attempts: number };
@@ -110,12 +144,35 @@ export class QueueStreamService {
   private state: 'idle' | HubState = 'idle';
   private failures = 0;
 
-  constructor(@Inject(APP_CONFIG) config: AppConfig) {
+  /** Last list the row stream built, with the revision the browser uses to order frames. */
+  private queueSnapshot: QueueSnapshotDto | null = null;
+  private queueRevision = 0;
+  private queueDirty = true;
+  private queueTimer: ReturnType<typeof setTimeout> | null = null;
+  private queueInFlight: Promise<QueueSnapshotDto | null> | null = null;
+
+  constructor(
+    @Inject(APP_CONFIG) config: AppConfig,
+    @Inject(QueueService) private readonly items: QueueService,
+    @Inject(QueueChangeNotifier) private readonly changes: QueueChangeNotifier,
+  ) {
     this.hubUrl = config.hubUrl.replace(/\/+$/, '');
+    this.changes.onChange(() => this.onQueueMutation());
   }
 
   subscribe(sink: Sink): () => void {
     this.sinks.add(sink);
+    // A viewer that joins while the upstream is already connected missed the transition that said
+    // so, and would sit on `connecting` while samples arrived. The state is replayed to the new
+    // sink only — the same rule the controller follows for the last sample (T24.1).
+    if (this.state !== 'idle') {
+      const attempts = this.state === 'live' ? 0 : this.failures;
+      try {
+        sink({ event: 'hub', state: this.state, attempts });
+      } catch {
+        // A sink that throws on its first frame is dropped by the caller's own write path.
+      }
+    }
     this.ensureRunning();
 
     let active = true;
@@ -129,6 +186,19 @@ export class QueueStreamService {
 
   lastSnapshot(): ProgressEnvelopeDto | null {
     return this.snapshot;
+  }
+
+  /**
+   * The list a connecting client paints with.
+   *
+   * A connect is also the user's "Atualizar" (the page reopens the stream instead of polling), so it
+   * always reads: the cache only spares the second viewer of the same second, through
+   * `queueInFlight`. Never broadcasts — the caller writes the frame to its own client, and every
+   * other viewer already has a list (or gets one when it subscribes).
+   */
+  currentQueue(): Promise<QueueSnapshotDto | null> {
+    this.queueDirty = true;
+    return this.buildQueue();
   }
 
   private ensureRunning(): void {
@@ -148,6 +218,75 @@ export class QueueStreamService {
     this.failures = 0;
     this.state = 'idle';
     this.controller?.abort();
+    if (this.queueTimer !== null) {
+      clearTimeout(this.queueTimer);
+      this.queueTimer = null;
+    }
+    // Nobody is watching, so nothing is rebuilt now. The flag is what makes the next viewer's
+    // snapshot fresh instead of a list frozen at the moment the last tab closed.
+    this.queueDirty = true;
+  }
+
+  /**
+   * A row changed. Without viewers the only thing worth doing is remembering that the cache is
+   * stale; with viewers the rebuild waits `QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS` so the writes of one
+   * action become one frame.
+   */
+  private onQueueMutation(): void {
+    this.queueDirty = true;
+    if (this.sinks.size === 0) return;
+
+    if (this.queueTimer !== null) return;
+    this.queueTimer = setTimeout(() => {
+      this.queueTimer = null;
+      void this.broadcastQueue();
+    }, QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS);
+    this.queueTimer.unref();
+  }
+
+  private async broadcastQueue(): Promise<void> {
+    const snapshot = await this.buildQueue();
+    if (snapshot === null || this.sinks.size === 0) return;
+    this.broadcast({ event: 'queue', snapshot });
+  }
+
+  /**
+   * Builds the snapshot unless the cached one is still valid, and shares one read between viewers
+   * that ask while it runs (a page reload is not a reason to query four times).
+   */
+  private async buildQueue(): Promise<QueueSnapshotDto | null> {
+    if (!this.queueDirty && this.queueSnapshot !== null) return this.queueSnapshot;
+    if (this.queueInFlight !== null) return this.queueInFlight;
+
+    // Cleared before the read: a write that lands while the query runs must schedule another build,
+    // otherwise the frame would carry the state that write replaced.
+    this.queueDirty = false;
+    this.queueInFlight = this.readQueue().finally(() => {
+      this.queueInFlight = null;
+      // A write that landed during the read left the flag set. Without this, its frame would wait
+      // for the next change — the one case where "coalesce" could mean "forget".
+      if (this.queueDirty && this.sinks.size > 0) this.onQueueMutation();
+    });
+    return this.queueInFlight;
+  }
+
+  private async readQueue(): Promise<QueueSnapshotDto | null> {
+    try {
+      const items = await this.items.list();
+      this.queueRevision += 1;
+      this.queueSnapshot = {
+        revision: this.queueRevision,
+        generatedAt: new Date().toISOString(),
+        count: items.length,
+        items,
+      };
+      return this.queueSnapshot;
+    } catch (error) {
+      // A failed read is not a fresh list: keep the flag set so the next attempt really queries.
+      this.queueDirty = true;
+      this.logger.warn(`queue snapshot failed: ${String(error)}`);
+      return null;
+    }
   }
 
   private async run(signal: AbortSignal): Promise<void> {

@@ -18,12 +18,11 @@ import type {
  * agree on one definition of "retryable" and "cancellable".
  */
 
-/** Polling cadence required by the task spec: 3 s while the tab is visible. */
-export const QUEUE_POLL_INTERVAL_MS = 3000;
-
-/** `GET /api/v1/queue` — newest first, exactly as the api orders `created_at DESC, id DESC`. */
-export const fetchQueue = (options: RequestOptions = {}): Promise<QueueItemDTO[]> =>
-  api.listQueue({}, options);
+/*
+ * There is no `fetchQueue` here on purpose (T29.1): the queue screen reads its rows from
+ * `/api/v1/queue/stream`, and `api.listQueue` stays available for a caller that needs a one-shot
+ * read outside the live screen.
+ */
 
 /** What a click asked for: an episode (or a few) inside the release. Omitted = the whole release. */
 export interface GrabSelection {
