@@ -50,12 +50,14 @@ type Judgement = 'swap' | 'fail' | 'probed' | 'none';
  * One run at a time: a delivery that arrives while a pass is still probing answers `skipped`, so a
  * hub retry cannot double-count strikes. A run lists the rows in flight, ignores anything younger
  * than `TORRENT_WATCHDOG_MIN_AGE_SECONDS` (a torrent needs time to find peers) and asks the hub for
- * the peer health of each remaining infohash:
+ * the peer health of **all** remaining infohashes in one command: the probe is batched (T30.1), so a
+ * pass costs one disposable container no matter how many rows it judges.
  *
  * - `healthy` / `complete` / `stopped` → strikes reset to 0;
  * - `no_peers` / `idle` / `missing` → strikes += 1;
  * - `null` / a thrown probe (hub down, unusable answer) → nothing changes, a warning is logged and
- *   the probe can never cause a swap.
+ *   the probe can never cause a swap;
+ * - a hash the batch answered nothing about → that row alone keeps its strikes.
  *
  * At the threshold the row is swapped while the chain is under `TORRENT_WATCHDOG_MAX_SWAPS`; past it
  * the row fails with `no_healthy_peers` once and leaves the two probed states. Every row and every
@@ -146,9 +148,39 @@ export class TorrentWatchdogService implements OnModuleInit {
     let probed = 0;
     let swaps = 0;
 
+    if (due.length === 0) {
+      return { ok: true, skipped: false, inFlight: rows.length, probed, swaps };
+    }
+
+    // One probe for the whole pass: N rows cost one container, not N. A hub problem (null) leaves
+    // every strike untouched; a hash the answer skips is that row's failed probe only.
+    const hashes = [...new Set(due.map((row) => (row.infoHash ?? '').trim().toLowerCase()))];
+    let batch: Awaited<ReturnType<TorrentHealthPort['probe']>> = null;
+    try {
+      batch = await this.health.probe(hashes);
+    } catch (error) {
+      this.logger.warn(
+        `torrent health probe failed for ${hashes.length} hash(es): ${describe(error)}`,
+      );
+    }
+
+    if (batch === null) {
+      this.logger.warn(
+        `torrent health probe answered nothing for ${hashes.length} hash(es); leaving strikes untouched`,
+      );
+      return { ok: true, skipped: false, inFlight: rows.length, probed, swaps };
+    }
+
     for (const row of due) {
+      const health = batch.byHash.get((row.infoHash ?? '').trim().toLowerCase());
+      if (health === undefined) {
+        this.logger.warn(
+          `torrent health probe answered no verdict for ${row.id}; leaving strikes untouched`,
+        );
+        continue;
+      }
       try {
-        const outcome = await this.judge(row, now);
+        const outcome = await this.judge(row, health, now);
         if (outcome !== 'none') probed += 1;
         if (outcome === 'swap' || outcome === 'fail') swaps += 1;
       } catch (error) {
@@ -170,24 +202,8 @@ export class TorrentWatchdogService implements OnModuleInit {
     return lists.flat().filter((row) => row.infoHash !== null && row.infoHash.trim() !== '');
   }
 
-  /** One probe and its bookkeeping: persist, reset/accrue strikes, swap or fail at the threshold. */
-  private async judge(row: QueueItem, now: Date): Promise<Judgement> {
-    const infoHash = row.infoHash ?? '';
-    let health: TorrentHealth | null;
-    try {
-      health = await this.health.probe({ infoHash, downloadId: row.id });
-    } catch (error) {
-      this.logger.warn(`torrent health probe failed for ${row.id}: ${describe(error)}`);
-      return 'none';
-    }
-
-    if (health === null || health === undefined) {
-      this.logger.warn(
-        `torrent health probe answered nothing for ${row.id}; leaving strikes untouched`,
-      );
-      return 'none';
-    }
-
+  /** One verdict and its bookkeeping: persist, reset/accrue strikes, swap or fail at the threshold. */
+  private async judge(row: QueueItem, health: TorrentHealth, now: Date): Promise<Judgement> {
     const bad = isBadTorrentHealthVerdict(health.verdict);
     const strikes = bad ? (row.strikes ?? 0) + 1 : 0;
     const updated = await this.queue.updateHealth(row.id, {

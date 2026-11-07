@@ -4,6 +4,7 @@ import {
   isBadTorrentHealthVerdict,
   parseTorrentHealthSnapshot,
   toTorrentHealth,
+  toTorrentHealthBatch,
 } from './torrent-health.dto.js';
 
 /**
@@ -160,5 +161,58 @@ describe('parseTorrentHealthSnapshot', () => {
     expect(parseTorrentHealthSnapshot(null)).toBeNull();
     expect(parseTorrentHealthSnapshot({ verdict: 'no_peers' })).toBeNull();
     expect(parseTorrentHealthSnapshot('{}')).toBeNull();
+  });
+});
+
+describe('toTorrentHealthBatch', () => {
+  const batchOf = (torrents: unknown[], checkedAt: unknown = '2026-10-31T18:04:22Z') => ({
+    event: 'torrent.health.batch',
+    checked_at: checkedAt,
+    count: Array.isArray(torrents) ? torrents.length : 0,
+    torrents,
+  });
+
+  it('keys every entry by its normalised infohash', () => {
+    const other = '89ABCDEF0123456789ABCDEF0123456789ABCDEF';
+    const batch = toTorrentHealthBatch(
+      batchOf([rawHealth(), rawHealth({ info_hash: other, verdict: 'healthy' })]),
+    );
+
+    expect(batch).not.toBeNull();
+    expect(batch?.checkedAt).toBe('2026-10-31T18:04:22Z');
+    expect([...(batch?.byHash.keys() ?? [])]).toEqual([
+      'abcdef0123456789abcdef0123456789abcdef01',
+      '89abcdef0123456789abcdef0123456789abcdef',
+    ]);
+    expect(batch?.byHash.get('89abcdef0123456789abcdef0123456789abcdef')?.verdict).toBe('healthy');
+  });
+
+  it('drops a malformed entry instead of failing the whole batch', () => {
+    const batch = toTorrentHealthBatch(
+      batchOf([
+        rawHealth(),
+        rawHealth({ peers_connected: undefined }),
+        rawHealth({ info_hash: 'not-a-hash' }),
+        'nonsense',
+      ]),
+    );
+
+    expect(batch?.byHash.size).toBe(1);
+    expect(batch?.byHash.get('abcdef0123456789abcdef0123456789abcdef01')?.verdict).toBe('no_peers');
+  });
+
+  it('accepts an empty batch instead of inventing verdicts', () => {
+    const batch = toTorrentHealthBatch(batchOf([]));
+
+    expect(batch).not.toBeNull();
+    expect(batch?.byHash.size).toBe(0);
+  });
+
+  it('refuses a document without a torrents array', () => {
+    expect(toTorrentHealthBatch(null)).toBeNull();
+    expect(toTorrentHealthBatch({ checked_at: '2026-10-31T18:04:22Z' })).toBeNull();
+    expect(toTorrentHealthBatch({ torrents: 'nope' })).toBeNull();
+    // The single-torrent shape of the old command is not a batch.
+    expect(toTorrentHealthBatch(rawHealth())).toBeNull();
   });
 });

@@ -202,10 +202,11 @@ A torrent that nobody seeds sits at 3 % forever, so the api probes it instead of
 lives in the hub: the `torrent-watchdog-tick` activity publishes `torrent.watchdog.tick` every 60 s
 and delivers it to the api, which runs one pass at a time over the `published`/`downloading` rows
 older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, asks the hub's synchronous `POST /run` for the
-`torrent-health` of each infohash, and records the verdict snapshot plus a strike count. With nothing
-in `queued`/`published`/`downloading` a pass pauses the activity, and a grab or a retry resumes it;
-the boot reconciles the state so a restart never leaves the clock frozen. A hub failure is a failed
-probe, not a failure: strikes stay untouched and nothing is swapped.
+`torrent-health` of **all** their infohashes in one command (one disposable container per pass), and
+records each verdict snapshot plus a strike count. With nothing in `queued`/`published`/`downloading`
+a pass pauses the activity, and a grab or a retry resumes it; the boot reconciles the state so a
+restart never leaves the clock frozen. A hub failure is a failed probe, not a failure: strikes stay
+untouched and nothing is swapped — and only the rows a partial answer left out keep their strikes.
 
 `healthy`/`complete`/`stopped` reset the strikes; `no_peers`/`idle`/`missing` add one. At
 `TORRENT_WATCHDOG_STRIKES` the api removes the torrent, blocks its infohash, picks the best remaining

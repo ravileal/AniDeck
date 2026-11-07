@@ -437,17 +437,22 @@ health of every in-flight (`published`/`downloading`) row older than
 reconciles the same state, because a paused activity survives a hub restart. A delivery that arrives
 while a pass is still probing answers `200 {skipped:true}` — a hub retry never double-counts strikes.
 The probe is the hub's synchronous `POST /run`
-with the `torrent-health` command (T28.1/T28.2):
+with the `torrent-health` command (T28.1/T28.2), **batched per pass since T30.1**: one event carries
+every infohash the pass has to judge, so N due rows cost one disposable container instead of N.
 
 ```json
-{ "command": "torrent-health", "event": { "info_hash": "…", "download_id": "uuid" }, "timeout_ms": 20000 }
+{ "command": "torrent-health", "event": { "info_hashes": ["…", "…"] }, "timeout_ms": 20000 }
 ```
 
 The command answers `{ok, exit_code, timed_out, ms, stdout, result}`; the api reads `result` as the
-documented `torrent-health` JSON and validates it (`verdict` ∈ `healthy|no_peers|idle|complete|stopped|missing`,
-plus `found`, `peers_connected`, `status`, `status_name`, `percent`, `rate_download`, `age_seconds`,
-`idle_seconds`, `trackers[]`, `reason`). Anything else is a failed probe: the strikes stay untouched
-and no swap can follow. Tracker `seeds`/`leechers` of `-1` stay unknown, never `0`.
+documented batch — `{event, checked_at, count, torrents[]}` — and validates it entry by entry
+(`verdict` ∈ `healthy|no_peers|idle|complete|stopped|missing`, plus `found`, `peers_connected`,
+`status`, `status_name`, `percent`, `rate_download`, `age_seconds`, `idle_seconds`, `trackers[]`,
+`reason`), keyed by the normalised `info_hash`. There is exactly one entry per requested hash, in the
+requested order, and a hash the client does not have is `missing` in its own slot. A malformed entry
+is dropped on its own; a document with no `torrents` array is a failed probe for the whole pass. In
+both cases the affected rows keep their strikes untouched and no swap can follow. Tracker
+`seeds`/`leechers` of `-1` stay unknown, never `0`.
 
 `healthy`/`complete`/`stopped` reset the row's `strikes` to 0; `no_peers`/`idle`/`missing` add one.
 At `TORRENT_WATCHDOG_STRIKES` the watchdog drops the torrent (Transmission removal, best effort),

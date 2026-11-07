@@ -170,3 +170,54 @@ export const parseTorrentHealthSnapshot = (value: unknown): TorrentHealth | null
     reason: value.reason,
   });
 };
+
+/**
+ * One `torrent-health` batch answer, keyed by the infohash the api asked about.
+ *
+ * The command probes a whole pass in one container (`info_hashes[]` → one `torrent-get`), so the
+ * answer carries one entry per requested hash. `checkedAt` is the probe's own clock (informational
+ * — the watchdog stamps the rows with the pass time), and `byHash` holds only the entries that
+ * validated: a row whose hash is missing from the map keeps its strikes, exactly like a null
+ * single-torrent answer did. `null` means the whole answer was unusable (no `torrents` array), which
+ * is a failed probe, not a batch of bad verdicts.
+ */
+export interface TorrentHealthBatch {
+  checkedAt: string | null;
+  /** Key: normalised (trimmed, lower-case) infohash. */
+  byHash: ReadonlyMap<string, TorrentHealth>;
+}
+
+const NORMALISED_HASH = /^[0-9a-f]{40}$/;
+
+/**
+ * Validates a `torrent-health` batch document. Each entry goes through `toTorrentHealth` on its own:
+ * a malformed entry is dropped instead of failing the pass, because the other rows' verdicts are
+ * still facts and a swap must never follow a guessed one. An entry that carries no usable
+ * `info_hash` is dropped too — nothing could attribute it to a row.
+ */
+export const toTorrentHealthBatch = (payload: unknown): TorrentHealthBatch | null => {
+  if (!isRecord(payload)) return null;
+  if (!Array.isArray(payload.torrents)) return null;
+
+  const byHash = new Map<string, TorrentHealth>();
+  for (const entry of payload.torrents) {
+    if (!isRecord(entry)) continue;
+    const hash = normaliseHash(entry.info_hash);
+    if (hash === null) continue;
+    const health = toTorrentHealth(entry);
+    if (health === null) continue;
+    byHash.set(hash, health);
+  }
+
+  return {
+    checkedAt: typeof payload.checked_at === 'string' ? payload.checked_at : null,
+    byHash,
+  };
+};
+
+/** The same key the command and the queue agree on: trimmed, lower-case, 40 hex. */
+export const normaliseHash = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const hash = value.trim().toLowerCase();
+  return NORMALISED_HASH.test(hash) ? hash : null;
+};

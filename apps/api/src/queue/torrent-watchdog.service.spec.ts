@@ -21,6 +21,7 @@ import { TorrentWatchdogService } from './torrent-watchdog.service.js';
 const NOW = new Date('2026-11-06T10:10:00.000Z');
 const CREATED = '2026-11-06T09:00:00.000Z';
 const HASH = 'abcdef0123456789abcdef0123456789abcdef01';
+const OTHER = '89abcdef0123456789abcdef0123456789abcdef';
 
 const config = (overrides: Partial<AppConfig> = {}): AppConfig =>
   ({
@@ -119,8 +120,16 @@ const build = (
     countSwapsInChain: countSwaps,
   } as unknown as QueueRepository;
 
-  const answer = options.healths;
-  const probe = vi.fn(async () => answer);
+  const answer = options.healths as TorrentHealth | null | undefined;
+  // The batch answers the same verdict for every requested hash, which is what the per-row tests
+  // need; a test that wants a partial batch replaces the mock itself.
+  const probe = vi.fn(async (hashes: readonly string[]) => {
+    if (answer === null || answer === undefined) return null;
+    return {
+      checkedAt: NOW.toISOString(),
+      byHash: new Map(hashes.map((hash) => [hash, answer])),
+    };
+  });
   const port = { probe } as unknown as TorrentHealthPort;
   const swap = vi.fn(async () => ({ id: 'swap-1' }));
   const swaps = { swap } as unknown as import('./torrent-swap.service.js').TorrentSwapService;
@@ -177,7 +186,7 @@ describe('TorrentWatchdogService.runOnce', () => {
 
     const tick = await harness.service.runOnce(NOW);
 
-    expect(harness.probe).toHaveBeenCalledWith({ infoHash: HASH, downloadId: 'queue-1' });
+    expect(harness.probe).toHaveBeenCalledWith([HASH]);
     expect(harness.updateHealth).toHaveBeenCalledWith(
       'queue-1',
       expect.objectContaining({ verdict: 'healthy', strikes: 0 }),
@@ -258,20 +267,60 @@ describe('TorrentWatchdogService.runOnce', () => {
     await harness.service.runOnce(NOW);
 
     expect(harness.probe).toHaveBeenCalledTimes(1);
-    expect(harness.probe).toHaveBeenCalledWith({ infoHash: HASH, downloadId: 'live' });
+    expect(harness.probe).toHaveBeenCalledWith([HASH]);
+  });
+
+  it('probes the whole pass in one batch and judges every row from it', async () => {
+    const harness = build([row({ id: 'a' }), row({ id: 'b', infoHash: OTHER })], {
+      healths: health(),
+    });
+
+    const tick = await harness.service.runOnce(NOW);
+
+    expect(harness.probe).toHaveBeenCalledTimes(1);
+    expect(harness.probe).toHaveBeenCalledWith([HASH, OTHER]);
+    expect(harness.updateHealth).toHaveBeenCalledTimes(2);
+    expect(tick).toMatchObject({ inFlight: 2, probed: 2 });
+  });
+
+  it('asks for each hash once when two rows share it', async () => {
+    const harness = build([row({ id: 'a' }), row({ id: 'b' })], { healths: health() });
+
+    await harness.service.runOnce(NOW);
+
+    expect(harness.probe).toHaveBeenCalledWith([HASH]);
+  });
+
+  it('keeps the strikes of a row the batch answered nothing about', async () => {
+    const harness = build(
+      [row({ id: 'answered' }), row({ id: 'skipped', infoHash: OTHER, strikes: 1 })],
+      { healths: health() },
+    );
+    harness.probe.mockResolvedValue({
+      checkedAt: NOW.toISOString(),
+      byHash: new Map([[HASH, health()]]),
+    });
+
+    const tick = await harness.service.runOnce(NOW);
+
+    expect(harness.updateHealth).toHaveBeenCalledTimes(1);
+    expect(harness.updateHealth).toHaveBeenCalledWith(
+      'answered',
+      expect.objectContaining({ strikes: 1 }),
+    );
+    expect(tick).toMatchObject({ inFlight: 2, probed: 1 });
   });
 
   it('does not let one broken row abort the rest of the pass', async () => {
     const harness = build([row({ id: 'bad' }), row({ id: 'good' })], { healths: health() });
-    harness.probe.mockImplementationOnce(async () => {
-      throw new Error('container died');
+    harness.updateHealth.mockImplementationOnce(async () => {
+      throw new Error('database is locked');
     });
 
     await harness.service.runOnce(NOW);
 
-    expect(harness.probe).toHaveBeenCalledTimes(2);
-    expect(harness.updateHealth).toHaveBeenCalledTimes(1);
-    expect(harness.updateHealth).toHaveBeenCalledWith(
+    expect(harness.updateHealth).toHaveBeenCalledTimes(2);
+    expect(harness.updateHealth).toHaveBeenLastCalledWith(
       'good',
       expect.objectContaining({ strikes: 1 }),
     );
