@@ -18,6 +18,12 @@ change this file in the same branch and say so in the commit body — never dive
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
 | `IMPORT_MODE` | `copy` | `copy` \| `hardlink` \| `auto` (auto = hardlink only on the same device) |
 | `LOG_LEVEL` | `info` | pino-style level strings |
+| `TORRENT_WATCHDOG` | `1` | `0` disables the peer-health probe (and therefore every swap) |
+| `TORRENT_WATCHDOG_INTERVAL_MS` | `60000` | probe cadence; one pass at a time |
+| `TORRENT_WATCHDOG_MIN_AGE_SECONDS` | `180` | a queue row younger than this is never judged |
+| `TORRENT_WATCHDOG_STRIKES` | `2` | consecutive bad verdicts before a swap |
+| `TORRENT_WATCHDOG_MAX_SWAPS` | `2` | swaps allowed per chain; past it the row fails |
+| `TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` | `20000` | budget of one synchronous `POST /run` |
 
 ## HTTP conventions
 
@@ -113,7 +119,7 @@ interface QueueSourceDTO {
 }
 
 interface QueueTimelineEntryDTO {
-  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled' | 'swapped';
   at: string;                 // ISO-8601 UTC with milliseconds
 }
 
@@ -128,10 +134,16 @@ interface QueueItemDTO {
   id: string;                 // uuid, doubles as download_id in events
   seriesId: number; releaseId: number | null;
   season: number; episodes: number[];
-  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled' | 'swapped';
   attempts: number; lastError: string | null;
   removedEpisodes: number[];      // episodes whose library file was deleted after this row imported them (T25.1)
   downloadRemovedAt: string | null;  // set when the torrent payload was deleted from the queue (T25.1)
+  chainId: string;            // root download id of the watchdog chain; the row's own id when root (T28.3)
+  swap: {                     // watchdog swaps at or after this row; null when none (T28.3)
+    count: number;            // swaps whose dropped row is in the chain with swap_index >= this row's
+    reason: string;           // no_peers | idle | missing | no_candidate (newest of them)
+    at: string;               // ISO-8601 of the newest of them
+  } | null;
   createdAt: string; updatedAt: string;
   series: QueueSeriesDTO;
   source: QueueSourceDTO | null;  // null only when release_id was nulled by ON DELETE SET NULL
@@ -154,9 +166,40 @@ never `null`. `pageUrl` is validated, not trusted: a guid that is not an absolut
 queue row's `magnet`, `torrent_url` and `info_hash` stay internal.
 
 ```ts
+interface QueueHistoryDTO {
+  chainId: string;              // root download id
+  items: {
+    id: string; state: string; infoHash: string | null;
+    title: string; indexer: string | null;   // release provenance, else the series title and null
+    season: number; episodes: number[];
+    swapIndex: number; swapReason: string | null;
+    createdAt: string; updatedAt: string;
+    health: { verdict: string; checkedAt: string; peersConnected: number; reason: string } | null;
+  }[];
+  swaps: {
+    id: string; at: string; reason: string;
+    from: { downloadId: string; infoHash: string | null; title: string; indexer: string | null };
+    to: { downloadId: string | null; infoHash: string | null; title: string; indexer: string | null } | null;
+    details: { verdict: string; peersConnected: number; ageSeconds: number } | null;
+  }[];
+}
+
+interface QueueSwapFeedDTO {
+  sinceHours: number; count: number;
+  swaps: {
+    id: string; at: string; reason: string;
+    seriesId: number; seriesTitle: string; season: number; episodes: number[];
+    chainId: string; downloadId: string;
+    from: { infoHash: string | null; title: string; indexer: string | null };
+    to: { infoHash: string | null; title: string; indexer: string | null } | null;
+  }[];
+}
+```
+
+```ts
 interface EpisodeDownloadDTO {
   queueItemId: string;
-  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled';
+  state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled' | 'swapped';
   createdAt: string; updatedAt: string;
   pack: boolean;                        // episodes.length > 1
   season: number; episodes: number[];
@@ -305,6 +348,8 @@ categories, season and episode remains the only coalescing, and no extra cache i
 | POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | `episodes` is the caller's intent, never a re-read of the title: **omitted** is a season/pack grab (the row keeps what the parser read and the whole torrent downloads), **present** records exactly those numbers and the executor narrows the torrent to their files (the payload's narrowing flag). A second POST for an active (`queued\|published\|downloading`) release **unions** the requested episodes onto the row and publishes `download.files-selected` with only the episodes that were new (200); a request that names nothing new writes and publishes nothing. Fresh grabs publish `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
 | GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | newest first (`created_at DESC, id DESC`), so the most recent row is on top; `?state=` filters with the same order |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
+| GET | `/api/v1/queue/:id/history` | – | 200 `QueueHistoryDTO` | the watchdog chain of any row in it: `chainId` is the root download id, `items` ascending by `swapIndex` (state, infohash, title/indexer from the release or the series, `health` snapshot or `null`), `swaps` ascending by `at` (`from`/`to` provenance, `to:null` for `no_candidate`, `details:{verdict,peersConnected,ageSeconds}`); 404 `{error:'queue_item_not_found'}` for an unknown id |
+| GET | `/api/v1/queue/swaps` | `?sinceHours=24&limit=50` | 200 `QueueSwapFeedDTO` | the notification feed, newest first; `sinceHours` clamped 1..168, `limit` clamped 1..200, non-numeric values fall back to the defaults; each entry carries the series, season, episodes, chain/download ids and both torrents' provenance |
 | POST | `/api/v1/queue/:id/retry` | – | 202 `QueueItemDTO` | only from `failed`; republishes `download.queued`; 409 otherwise |
 | POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `cancelled` + `lastError='cancelled_by_user'`; 409 from terminal states (`imported`, `failed`, `cancelled`) and from `importing` |
 | POST | `/api/v1/queue/refresh` | – | 202 `{requested:true}` | runs the hub activity `download-progress-tick` now (`POST ${HUB_URL}/activities/download-progress-tick/run`, 5 s budget) instead of waiting for the 15 s slot; the sample travels the normal `download.progress` path, so the screen updates without a second route; 502 `{error:'hub_unavailable'}` when the hub refuses or does not answer |
@@ -381,6 +426,40 @@ A delivery that resolves to nothing is still a `200 {ok:true,recorded:false}`: t
 non-2xx forever, and a file the tracker never imported is not an error that a retry could fix. A pack
 translates one file at a time, so `QueueItemDTO.translation` shows the **most recent** delivery of the
 row's files.
+
+**Torrent watchdog and swaps (T28.3).** The api probes the peer health of every in-flight
+(`published`/`downloading`) row older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, once every
+`TORRENT_WATCHDOG_INTERVAL_MS`, one pass at a time. The probe is the hub's synchronous `POST /run`
+with the `torrent-health` command (T28.1/T28.2):
+
+```json
+{ "command": "torrent-health", "event": { "info_hash": "…", "download_id": "uuid" }, "timeout_ms": 20000 }
+```
+
+The command answers `{ok, exit_code, timed_out, ms, stdout, result}`; the api reads `result` as the
+documented `torrent-health` JSON and validates it (`verdict` ∈ `healthy|no_peers|idle|complete|stopped|missing`,
+plus `found`, `peers_connected`, `status`, `status_name`, `percent`, `rate_download`, `age_seconds`,
+`idle_seconds`, `trackers[]`, `reason`). Anything else is a failed probe: the strikes stay untouched
+and no swap can follow. Tracker `seeds`/`leechers` of `-1` stay unknown, never `0`.
+
+`healthy`/`complete`/`stopped` reset the row's `strikes` to 0; `no_peers`/`idle`/`missing` add one.
+At `TORRENT_WATCHDOG_STRIKES` the watchdog drops the torrent (Transmission removal, best effort),
+blocks its infohash (`no_healthy_peers`, the same `blocklist` table the importer uses), picks the best
+remaining candidate for the row's episodes (the one selection rule, excluding the current and every
+blocked hash; one refresh only when nothing usable is stored) and queues it through `GrabService`.
+The replacement row carries `chain_id` (root download id), `swap_index` (previous + 1) and
+`swap_reason`; the dropped row becomes `swapped` with `last_error='torrent_swapped:<verdict>'`.
+When the chain already performed `TORRENT_WATCHDOG_MAX_SWAPS` swaps, or no candidate can be grabbed,
+the dropped row becomes `failed` with `last_error='no_healthy_peers'` and the episodes stay due for
+the airing scan. Every attempt appends a `download_swaps` row, including `reason='no_candidate'` with
+`next_download_id=NULL`.
+
+`swapped` is terminal, not retryable and not active: it means "this row was replaced by the next
+candidate", distinct from `failed`. `QueueItemDTO.chainId` is always present (the row's own id when it
+is the root). `QueueItemDTO.swap` counts the swaps whose dropped row belongs to the same chain with
+`swap_index >= this row's`, and names the newest one (`reason`/`at`); a row with none answers `null`.
+`GET /api/v1/queue/:id/history` returns the whole chain and its swaps; `GET /api/v1/queue/swaps` is the
+newest-first notification feed.
 
 ### Queue progress stream
 

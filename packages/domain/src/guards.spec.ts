@@ -73,7 +73,14 @@ describe('shouldImport', () => {
     const ineligible: QueueState[] = QUEUE_STATES.filter(
       (state) => !IMPORT_ELIGIBLE_STATES.includes(state),
     );
-    expect(ineligible).toEqual(['queued', 'importing', 'imported', 'failed', 'cancelled']);
+    expect(ineligible).toEqual([
+      'queued',
+      'importing',
+      'imported',
+      'failed',
+      'cancelled',
+      'swapped',
+    ]);
 
     for (const state of ineligible) {
       expect(shouldImport(makeItem({ state }), HASH)).toBe(false);

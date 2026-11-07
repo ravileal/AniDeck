@@ -64,6 +64,19 @@ export interface GrabOutcome {
 }
 
 /**
+ * Watchdog chain fields of a replacement row (T28.3). Deliberately a second argument instead of
+ * widening `CreateGrabDto`: the HTTP body never sets a chain, only `TorrentSwapService` does.
+ */
+export interface GrabChainOptions {
+  /** Root download id of the chain. */
+  chainId: string;
+  /** Position of the new row in the chain (previous row's `swapIndex` + 1). */
+  swapIndex: number;
+  /** Verdict that caused the replacement (`no_peers` | `idle` | `missing`). */
+  swapReason: string;
+}
+
+/**
  * Business logic of `POST /api/v1/queue` (task T4.2).
  *
  * The sequence is the plan §8 one and the order matters:
@@ -104,7 +117,7 @@ export class GrabService {
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
   ) {}
 
-  async grab(input: CreateGrabDto): Promise<GrabOutcome> {
+  async grab(input: CreateGrabDto, chain?: GrabChainOptions): Promise<GrabOutcome> {
     const releaseId = requirePositiveInteger('releaseId', input?.releaseId);
     const seasonOverride = optionalPositiveInteger('season', input?.season);
     const episodesOverride = optionalEpisodes(input?.episodes);
@@ -138,6 +151,9 @@ export class GrabService {
       magnet,
       torrentUrl,
       infoHash: release.infoHash,
+      chainId: chain?.chainId ?? null,
+      swapIndex: chain?.swapIndex ?? 0,
+      swapReason: chain?.swapReason ?? null,
     });
     this.logger.log(`queued download ${item.id} for release ${release.id}`);
 

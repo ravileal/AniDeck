@@ -9,12 +9,15 @@ import { describe, expect, it } from 'vitest';
 import type { DatabaseContext } from '../db/index.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type {
+  DownloadSwap,
   ImportedFileEpisode,
   NewQueueItem,
   QueueFileInfo,
+  QueueHealthUpdate,
   QueueItem,
   QueueItemTranslation,
   QueueState,
+  QueueSwapSummary,
   QueueTransition,
   Release,
   Series,
@@ -222,6 +225,42 @@ class FakeQueue implements QueueRepository {
   }
   async count(): Promise<number> {
     return this.item === null ? 0 : 1;
+  }
+  // T28.3 watchdog ports: also unreachable from the grab, total for the interface.
+  async listByChainWithContext(): Promise<[]> {
+    return [];
+  }
+  async countSwapsInChain(): Promise<number> {
+    return 0;
+  }
+  async listBlockedInfoHashes(): Promise<string[]> {
+    return [];
+  }
+  async blockInfoHash(): Promise<void> {
+    return undefined;
+  }
+  async updateHealth(_id: string, update: QueueHealthUpdate): Promise<QueueItem | null> {
+    if (this.item === null) return null;
+    this.item = {
+      ...this.item,
+      healthVerdict: update.verdict,
+      healthCheckedAt: update.checkedAt,
+      healthDetails: update.details,
+      strikes: update.strikes,
+    };
+    return this.item;
+  }
+  async recordSwap(): Promise<DownloadSwap> {
+    throw new Error('recordSwap is not exercised by the grab spec');
+  }
+  async listSwapsSince(): Promise<DownloadSwap[]> {
+    return [];
+  }
+  async listSwapsByChain(): Promise<DownloadSwap[]> {
+    return [];
+  }
+  async findSwapSummaries(): Promise<Map<string, QueueSwapSummary>> {
+    return new Map();
   }
 }
 

@@ -2,6 +2,8 @@ import { Module, RequestMethod } from '@nestjs/common';
 import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { EventHubModule } from '@ravileal/anime-tracker-event-hub';
 import { AiringModule } from './airing/airing.module.js';
+import { HubCommandClient } from './common/hub-command.client.js';
+import { HUB_COMMAND_PORT } from './common/hub-command.port.js';
 import { ConfigController } from './config/config.controller.js';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
@@ -19,6 +21,10 @@ import { QueueService } from './queue/queue.service.js';
 import { QueueStreamController } from './queue/queue.stream.controller.js';
 import { QueueStreamService } from './queue/queue.stream.service.js';
 import { SubtitleStatusController } from './queue/subtitle-status.controller.js';
+import { TorrentHealthAdapter } from './queue/torrent-health.adapter.js';
+import { TORRENT_HEALTH_PORT } from './queue/torrent-health.port.js';
+import { TorrentSwapService } from './queue/torrent-swap.service.js';
+import { TorrentWatchdogService } from './queue/torrent-watchdog.service.js';
 import { TRANSMISSION_PORT } from './queue/transmission.port.js';
 import { TransmissionClient } from './queue/transmission.client.js';
 import { ReleasesModule } from './releases/releases.module.js';
@@ -75,6 +81,12 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     QueueFilesService,
     QueueStreamService,
     { provide: TRANSMISSION_PORT, useClass: TransmissionClient },
+    // T28.3: the synchronous hub command, its torrent-health adapter, the swap writer and the
+    // interval that decides when to use them.
+    { provide: HUB_COMMAND_PORT, useClass: HubCommandClient },
+    { provide: TORRENT_HEALTH_PORT, useClass: TorrentHealthAdapter },
+    TorrentSwapService,
+    TorrentWatchdogService,
     // T6.2: the real importer (T4.3 shipped `StubImporter` behind the same port).
     { provide: IMPORT_PORT, useClass: ImporterService },
   ],

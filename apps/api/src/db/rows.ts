@@ -10,6 +10,7 @@ import {
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type {
+  DownloadSwap,
   Episode,
   EpisodeFile,
   ParsedReleaseData,
@@ -108,8 +109,39 @@ export interface QueueItemRow {
   removed_episodes: string;
   /** Set when the torrent payload under the download dir was deleted from the queue (T25.1). */
   download_removed_at: string | null;
+  /** Root of the watchdog's swap chain (T28.3); `NULL` means this row is the root. */
+  chain_id: string | null;
+  swap_index: number;
+  swap_reason: string | null;
+  health_verdict: string | null;
+  health_checked_at: string | null;
+  /** JSON `TorrentHealth` snapshot of the last probe; `NULL` until a probe answers. */
+  health_details: string | null;
+  strikes: number;
   created_at: string;
   updated_at: string;
+}
+
+/** One row of `download_swaps` (T28.3). */
+export interface DownloadSwapRow {
+  id: string;
+  download_id: string;
+  next_download_id: string | null;
+  series_id: number;
+  season: number;
+  episodes: string;
+  from_info_hash: string | null;
+  from_title: string;
+  from_indexer: string | null;
+  to_info_hash: string | null;
+  to_title: string | null;
+  to_indexer: string | null;
+  reason: string;
+  details: string | null;
+  created_at: string;
+  /** `COALESCE(queue_items.chain_id, queue_items.id)` from the join; `NULL` when the row is gone. */
+  chain_id: string | null;
+  series_title: string;
 }
 
 /**
@@ -238,8 +270,48 @@ export const mapQueueItem = (row: QueueItemRow): QueueItem => ({
   lastError: row.last_error,
   removedEpisodes: parseNumberArray(row.removed_episodes),
   downloadRemovedAt: row.download_removed_at,
+  chainId: row.chain_id ?? null,
+  swapIndex: row.swap_index ?? 0,
+  swapReason: row.swap_reason ?? null,
+  healthVerdict: row.health_verdict ?? null,
+  healthCheckedAt: row.health_checked_at ?? null,
+  healthDetails: parseNullableObject(row.health_details),
+  strikes: row.strikes ?? 0,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+});
+
+/** A JSON object column, or `null` when the column is empty/malformed (never `{}` by accident). */
+const parseNullableObject = (raw: unknown): Record<string, unknown> | null => {
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+export const mapDownloadSwap = (row: DownloadSwapRow): DownloadSwap => ({
+  id: row.id,
+  downloadId: row.download_id,
+  nextDownloadId: row.next_download_id,
+  seriesId: row.series_id,
+  seriesTitle: row.series_title,
+  season: row.season,
+  episodes: parseNumberArray(row.episodes),
+  fromInfoHash: row.from_info_hash,
+  fromTitle: row.from_title,
+  fromIndexer: row.from_indexer,
+  toInfoHash: row.to_info_hash,
+  toTitle: row.to_title,
+  toIndexer: row.to_indexer,
+  reason: row.reason,
+  details: parseNullableObject(row.details),
+  createdAt: row.created_at,
+  chainId: row.chain_id ?? row.download_id,
 });
 
 export const mapQueueItemWithContext = (row: QueueItemContextRow): QueueItemWithContext => ({

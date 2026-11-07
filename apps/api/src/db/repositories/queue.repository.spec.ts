@@ -298,16 +298,16 @@ describe('QueueService.list query budget', () => {
     await seed();
 
     // T26.1 added two batched reads to the two the list already cost (the joined rows and the
-    // transitions): the imported files and the translations. Four is still a constant — the point of
-    // the test — and neither new read is per row.
+    // transitions): the imported files and the translations. T28.3 adds the swap summaries. Five
+    // is still a constant — the point of the test — and none of the reads is per row.
     const one = await countQueries(() => service().list());
-    expect(one).toBe(4);
+    expect(one).toBe(5);
 
     await seed();
     await seed();
 
     const three = await countQueries(() => service().list());
-    expect(three).toBe(4);
+    expect(three).toBe(5);
   });
 
   it('still fills the timeline from the grouped transitions', async () => {
@@ -427,5 +427,194 @@ describe('KnexQueueRepository files and translations (T26.1)', () => {
     expect(await context.queue.findTranslations(['00000000-0000-4000-8000-000000000000'])).toEqual(
       new Map(),
     );
+  });
+});
+
+describe('KnexQueueRepository watchdog chain and swaps (T28.3)', () => {
+  const chainItem = async (
+    seriesId: number,
+    releaseId: number,
+    overrides: { id: string; chainId?: string | null; swapIndex?: number; swapReason?: string },
+  ): Promise<QueueItem> =>
+    context.queue.create({
+      id: overrides.id,
+      seriesId,
+      releaseId,
+      episodes: [3],
+      infoHash: `hash-${overrides.id}`,
+      chainId: overrides.chainId ?? null,
+      swapIndex: overrides.swapIndex ?? 0,
+      swapReason: overrides.swapReason ?? null,
+    });
+
+  it('persists the chain fields and answers the whole chain ascending by swapIndex', async () => {
+    const { series, release } = await seed();
+    const root = await chainItem(series.id, release.id, {
+      id: '00000000-0000-4000-8000-000000000001',
+    });
+    const second = await chainItem(series.id, release.id, {
+      id: '00000000-0000-4000-8000-000000000002',
+      chainId: root.id,
+      swapIndex: 1,
+      swapReason: 'no_peers',
+    });
+    const third = await chainItem(series.id, release.id, {
+      id: '00000000-0000-4000-8000-000000000003',
+      chainId: root.id,
+      swapIndex: 2,
+      swapReason: 'idle',
+    });
+
+    expect(root.chainId).toBeNull();
+    expect(root.swapIndex).toBe(0);
+    expect(second).toMatchObject({ chainId: root.id, swapIndex: 1, swapReason: 'no_peers' });
+    expect(third.swapIndex).toBe(2);
+
+    const chain = await context.queue.listByChainWithContext(root.id);
+    expect(chain.map((row) => row.id)).toEqual([root.id, second.id, third.id]);
+    expect(chain[1]?.swapReason).toBe('no_peers');
+  });
+
+  it('records a probe snapshot without touching the state', async () => {
+    const { series, release } = await seed();
+    const row = await chainItem(series.id, release.id, {
+      id: '00000000-0000-4000-8000-000000000010',
+    });
+    const details = { verdict: 'no_peers', peersConnected: 0, reason: '0 peers' };
+
+    const updated = await context.queue.updateHealth(row.id, {
+      verdict: 'no_peers',
+      checkedAt: '2026-11-06T10:00:00.000Z',
+      details,
+      strikes: 2,
+    });
+
+    expect(updated).toMatchObject({
+      state: 'queued',
+      healthVerdict: 'no_peers',
+      healthCheckedAt: '2026-11-06T10:00:00.000Z',
+      healthDetails: details,
+      strikes: 2,
+    });
+    await expect(
+      context.queue.updateHealth('00000000-0000-4000-8000-000000000099', {
+        verdict: 'no_peers',
+        checkedAt: '2026-11-06T10:00:00.000Z',
+        details,
+        strikes: 1,
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it('blocks an infohash once per series and lists only that series', async () => {
+    const first = await seed();
+    const second = await seed();
+
+    await context.queue.blockInfoHash({
+      infoHash: 'AA'.repeat(20),
+      seriesId: first.series.id,
+      releaseId: first.release.id,
+      reason: 'no_healthy_peers',
+      at: '2026-11-06T10:00:00.000Z',
+    });
+    // Same hash again: one row, no error.
+    await context.queue.blockInfoHash({
+      infoHash: 'aa'.repeat(20),
+      seriesId: first.series.id,
+      releaseId: first.release.id,
+      reason: 'no_healthy_peers',
+      at: '2026-11-06T10:01:00.000Z',
+    });
+    await context.queue.blockInfoHash({
+      infoHash: 'bb'.repeat(20),
+      seriesId: second.series.id,
+      releaseId: second.release.id,
+      reason: 'no_healthy_peers',
+      at: '2026-11-06T10:00:00.000Z',
+    });
+
+    expect(await context.queue.listBlockedInfoHashes(first.series.id)).toEqual(['aa'.repeat(20)]);
+    expect(await context.queue.listBlockedInfoHashes(second.series.id)).toEqual(['bb'.repeat(20)]);
+  });
+
+  it('records swaps, counts them per chain and summarizes each row', async () => {
+    const { series, release } = await seed();
+    const root = await chainItem(series.id, release.id, {
+      id: '00000000-0000-4000-8000-000000000021',
+    });
+    const second = await chainItem(series.id, release.id, {
+      id: '00000000-0000-4000-8000-000000000022',
+      chainId: root.id,
+      swapIndex: 1,
+      swapReason: 'no_peers',
+    });
+    const third = await chainItem(series.id, release.id, {
+      id: '00000000-0000-4000-8000-000000000023',
+      chainId: root.id,
+      swapIndex: 2,
+      swapReason: 'idle',
+    });
+
+    const firstSwap = await context.queue.recordSwap({
+      downloadId: root.id,
+      nextDownloadId: second.id,
+      seriesId: series.id,
+      season: 1,
+      episodes: [3],
+      fromInfoHash: 'aaaa',
+      fromTitle: 'root title',
+      fromIndexer: 'nyaa',
+      toInfoHash: 'bbbb',
+      toTitle: 'second title',
+      toIndexer: 'nyaa',
+      reason: 'no_peers',
+      details: { verdict: 'no_peers', peersConnected: 0, ageSeconds: 540 },
+      createdAt: '2026-11-06T09:00:00.000Z',
+    });
+    expect(firstSwap).toMatchObject({
+      downloadId: root.id,
+      nextDownloadId: second.id,
+      reason: 'no_peers',
+      seriesTitle: series.titleRomaji,
+      chainId: root.id,
+    });
+
+    await context.queue.recordSwap({
+      downloadId: second.id,
+      nextDownloadId: third.id,
+      seriesId: series.id,
+      season: 1,
+      episodes: [3],
+      fromInfoHash: 'bbbb',
+      fromTitle: 'second title',
+      fromIndexer: 'nyaa',
+      toInfoHash: 'cccc',
+      toTitle: 'third title',
+      toIndexer: 'nyaa',
+      reason: 'idle',
+      details: { verdict: 'idle', peersConnected: 1, ageSeconds: 900 },
+      createdAt: '2026-11-06T09:30:00.000Z',
+    });
+
+    expect(await context.queue.countSwapsInChain(root.id)).toBe(2);
+    const chainSwaps = await context.queue.listSwapsByChain(root.id);
+    expect(chainSwaps.map((row) => row.reason)).toEqual(['no_peers', 'idle']);
+
+    const summaries = await context.queue.findSwapSummaries([root, second, third]);
+    expect(summaries.get(root.id)).toEqual({
+      count: 2,
+      reason: 'idle',
+      at: '2026-11-06T09:30:00.000Z',
+    });
+    expect(summaries.get(second.id)).toEqual({
+      count: 1,
+      reason: 'idle',
+      at: '2026-11-06T09:30:00.000Z',
+    });
+    expect(summaries.has(third.id)).toBe(false);
+
+    const feed = await context.queue.listSwapsSince('2026-11-06T08:00:00.000Z', 10);
+    expect(feed.map((row) => row.reason)).toEqual(['idle', 'no_peers']);
+    expect(feed[0]).toMatchObject({ seriesTitle: series.titleRomaji, chainId: root.id });
   });
 });

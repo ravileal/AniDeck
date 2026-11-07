@@ -1,5 +1,6 @@
 import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import type { QueueHistoryDto, QueueSwapFeedDto } from './dto/queue-history.dto.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { QueueService } from './queue.service.js';
 
@@ -25,9 +26,27 @@ export class QueueController {
     return items;
   }
 
+  /**
+   * `GET /api/v1/queue/swaps` (T28.3): the notification feed. Declared before `:id` so the literal
+   * segment never reaches the param route (the same rule `stream` and `refresh` follow).
+   */
+  @Get('swaps')
+  swaps(
+    @Query('sinceHours') sinceHours?: string,
+    @Query('limit') limit?: string,
+  ): Promise<QueueSwapFeedDto> {
+    return this.service.swaps(sinceHours, limit);
+  }
+
   @Get(':id')
   get(@Param('id') id: string): Promise<QueueItemDto> {
     return this.service.detail(id);
+  }
+
+  /** `GET /api/v1/queue/:id/history` (T28.3): the chain and the swaps behind one download. */
+  @Get(':id/history')
+  history(@Param('id') id: string): Promise<QueueHistoryDto> {
+    return this.service.history(id);
   }
 
   @Post(':id/retry')

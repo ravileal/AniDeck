@@ -4,6 +4,7 @@ import type {
   QueueItem,
   QueueItemTranslation,
   QueueState,
+  QueueSwapSummary,
   QueueTransition,
   Release,
 } from '../../db/types.js';
@@ -84,6 +85,14 @@ export interface QueueItemDto {
   removedEpisodes: number[];
   /** When the torrent payload under the download dir was deleted from the queue (T25.1). */
   downloadRemovedAt: string | null;
+  /** Root download id of the watchdog chain; the row's own id when it is the root (T28.3). */
+  chainId: string;
+  /**
+   * The watchdog swaps this row is still upstream of (T28.3), or `null` when none happened at or
+   * after it. `count` counts swaps whose dropped row is in the same chain with
+   * `swap_index >= this row's`; `reason`/`at` are the newest of them.
+   */
+  swap: { count: number; reason: string; at: string } | null;
   createdAt: string;
   updatedAt: string;
   series: QueueSeriesDto;
@@ -107,6 +116,8 @@ export interface QueueItemContext {
   files?: readonly QueueFileInfo[];
   /** The latest delivery for this row (T26.1); absent or `null` when nothing arrived. */
   translation?: QueueItemTranslation | null;
+  /** The chain's swaps at or after this row (T28.3); absent or `null` when none. */
+  swap?: QueueSwapSummary | null;
 }
 
 export const toQueueTransitionDto = (transition: QueueTransition): QueueTransitionDto => ({
@@ -190,6 +201,15 @@ export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): Queu
   lastError: item.lastError,
   removedEpisodes: [...(item.removedEpisodes ?? [])],
   downloadRemovedAt: item.downloadRemovedAt ?? null,
+  chainId: item.chainId ?? item.id,
+  swap:
+    context.swap === null || context.swap === undefined
+      ? null
+      : {
+          count: context.swap.count,
+          reason: context.swap.reason,
+          at: context.swap.at,
+        },
   createdAt: item.createdAt,
   updatedAt: item.updatedAt,
   series: { id: item.seriesId, title: context.seriesTitle },

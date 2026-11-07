@@ -1,20 +1,24 @@
 import type { AiringState } from '../series/series.airing.js';
 import type {
+  DownloadSwap,
   Episode,
   EpisodeFile,
   EpisodeFilter,
   ImportedFileEpisode,
+  NewDownloadSwap,
   NewEpisode,
   NewEpisodeFile,
   NewQueueItem,
   NewRelease,
   NewSeries,
   QueueFileInfo,
+  QueueHealthUpdate,
   QueueItem,
   QueueItemTranslation,
   QueueItemWithContext,
   QueueItemWithTransitions,
   QueueState,
+  QueueSwapSummary,
   QueueTransition,
   QueueTransitionOptions,
   Release,
@@ -113,6 +117,38 @@ export interface QueueRepository {
   listBySeriesWithContext(seriesId: number): Promise<QueueItemWithContext[]>;
   /** Idempotency key for `POST /api/v1/queue`: the live row for a release, if any. */
   findActiveByRelease(releaseId: number): Promise<QueueItem | null>;
+  /**
+   * Every row of one watchdog chain, root included (T28.3), ascending by `swap_index`. The chain id
+   * is the root's `id`; the root row itself stores `chain_id = NULL`.
+   */
+  listByChainWithContext(chainId: string): Promise<QueueItemWithContext[]>;
+  /** Swaps already performed in a chain; the watchdog's `MAX_SWAPS` cap reads it (T28.3). */
+  countSwapsInChain(chainId: string): Promise<number>;
+  /** Infohashes the grab layer refuses for this series (the watchdog excludes them) (T28.3). */
+  listBlockedInfoHashes(seriesId: number): Promise<string[]>;
+  /** Blocks one infohash; an already blocked hash is a no-op (T28.3, same table as T6.2). */
+  blockInfoHash(input: {
+    infoHash: string;
+    seriesId: number;
+    releaseId: number | null;
+    reason: string;
+    at: string;
+  }): Promise<void>;
+  /** Persists one probe snapshot and its strike count, leaving the state alone (T28.3). */
+  updateHealth(id: string, update: QueueHealthUpdate): Promise<QueueItem | null>;
+  /** Appends one swap attempt, with the resolved chain and series title (T28.3). */
+  recordSwap(input: NewDownloadSwap): Promise<DownloadSwap>;
+  /** The notification feed: newest first, within the window, capped by `limit` (T28.3). */
+  listSwapsSince(since: string, limit: number): Promise<DownloadSwap[]>;
+  /** Every swap of one chain, oldest first (T28.3 history endpoint). */
+  listSwapsByChain(chainId: string): Promise<DownloadSwap[]>;
+  /**
+   * The `QueueItemDTO.swap` summary for a batch of rows in one query (T28.3). Keyed by queue item
+   * id; a row with no swap at or after it is absent and the DTO answers `swap: null`.
+   */
+  findSwapSummaries(
+    items: readonly Pick<QueueItem, 'id' | 'chainId' | 'swapIndex'>[],
+  ): Promise<Map<string, QueueSwapSummary>>;
   /**
    * Moves the item to `to`, appends a `queue_item_transitions` row carrying the hub event id that
    * caused it, and returns the updated item (or `null` when the id is unknown). An invalid `to`

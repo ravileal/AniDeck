@@ -234,7 +234,7 @@ describe('cancelQueueItem', () => {
   });
 
   it('refuses to cancel a terminal item', () => {
-    for (const state of ['imported', 'failed', 'cancelled'] as const) {
+    for (const state of ['imported', 'failed', 'cancelled', 'swapped'] as const) {
       expect(() => cancelQueueItem(makeItem({ state }), T1)).toThrow(InvalidTransitionError);
     }
   });

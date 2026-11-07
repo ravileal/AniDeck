@@ -30,6 +30,12 @@ export const CONFIG_DEFAULTS = Object.freeze({
   webDist: '../web/dist',
   importMode: 'copy' as ImportMode,
   logLevel: 'info' as LogLevel,
+  torrentWatchdog: true,
+  torrentWatchdogIntervalMs: 60_000,
+  torrentWatchdogMinAgeSeconds: 180,
+  torrentWatchdogStrikes: 2,
+  torrentWatchdogMaxSwaps: 2,
+  torrentWatchdogProbeTimeoutMs: 20_000,
 });
 
 export interface AppConfig {
@@ -47,6 +53,18 @@ export interface AppConfig {
   readonly webDist: string;
   readonly importMode: ImportMode;
   readonly logLevel: LogLevel;
+  /** `TORRENT_WATCHDOG=0` disables the probe/swap loop entirely (T28.3). */
+  readonly torrentWatchdog: boolean;
+  /** Probe cadence of the watchdog. */
+  readonly torrentWatchdogIntervalMs: number;
+  /** A queue row younger than this is never judged (a torrent needs time to find peers). */
+  readonly torrentWatchdogMinAgeSeconds: number;
+  /** Consecutive bad verdicts before a swap. */
+  readonly torrentWatchdogStrikes: number;
+  /** Swaps allowed per chain; past it the row fails with `no_healthy_peers`. */
+  readonly torrentWatchdogMaxSwaps: number;
+  /** Budget of one synchronous `POST /run` call to the hub. */
+  readonly torrentWatchdogProbeTimeoutMs: number;
   /** Derived from `apps/api/package.json`; never an environment variable. */
   readonly version: string;
 }
@@ -75,6 +93,25 @@ const readText = (env: ConfigEnv, key: string, fallback: string): string => {
 
 export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   const problems: string[] = [];
+
+  /**
+   * Non-negative integer coerced from the env. An empty value is "unset" (compose `${VAR:-}`);
+   * anything else must be plain digits inside the inclusive range, or it is reported and the
+   * default kept so every malformed variable is listed in one `ConfigError`.
+   */
+  const readInteger = (key: string, fallback: number, min: number, max: number): number => {
+    const raw = readText(env, key, String(fallback));
+    if (!/^\d+$/.test(raw)) {
+      problems.push(`${key} must be an integer between ${min} and ${max} (got "${raw}")`);
+      return fallback;
+    }
+    const parsed = Number(raw);
+    if (parsed < min || parsed > max) {
+      problems.push(`${key} must be an integer between ${min} and ${max} (got "${raw}")`);
+      return fallback;
+    }
+    return parsed;
+  };
 
   const apiPortRaw = readText(env, 'API_PORT', String(CONFIG_DEFAULTS.apiPort));
   let apiPort: number = CONFIG_DEFAULTS.apiPort;
@@ -109,6 +146,41 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     problems.push(`HUB_URL must be an absolute http(s) URL (got "${hubUrl}")`);
   }
 
+  const torrentWatchdogRaw = readText(env, 'TORRENT_WATCHDOG', '1');
+  if (torrentWatchdogRaw !== '0' && torrentWatchdogRaw !== '1') {
+    problems.push(`TORRENT_WATCHDOG must be 0 or 1 (got "${torrentWatchdogRaw}")`);
+  }
+  const torrentWatchdogIntervalMs = readInteger(
+    'TORRENT_WATCHDOG_INTERVAL_MS',
+    CONFIG_DEFAULTS.torrentWatchdogIntervalMs,
+    1_000,
+    3_600_000,
+  );
+  const torrentWatchdogMinAgeSeconds = readInteger(
+    'TORRENT_WATCHDOG_MIN_AGE_SECONDS',
+    CONFIG_DEFAULTS.torrentWatchdogMinAgeSeconds,
+    0,
+    86_400,
+  );
+  const torrentWatchdogStrikes = readInteger(
+    'TORRENT_WATCHDOG_STRIKES',
+    CONFIG_DEFAULTS.torrentWatchdogStrikes,
+    1,
+    100,
+  );
+  const torrentWatchdogMaxSwaps = readInteger(
+    'TORRENT_WATCHDOG_MAX_SWAPS',
+    CONFIG_DEFAULTS.torrentWatchdogMaxSwaps,
+    0,
+    100,
+  );
+  const torrentWatchdogProbeTimeoutMs = readInteger(
+    'TORRENT_WATCHDOG_PROBE_TIMEOUT_MS',
+    CONFIG_DEFAULTS.torrentWatchdogProbeTimeoutMs,
+    1_000,
+    120_000,
+  );
+
   const transmissionUrl = readText(env, 'TRANSMISSION_URL', CONFIG_DEFAULTS.transmissionUrl);
   try {
     const parsed = new URL(transmissionUrl);
@@ -137,6 +209,12 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
     importMode: importModeRaw as ImportMode,
     logLevel: logLevelRaw as LogLevel,
+    torrentWatchdog: torrentWatchdogRaw !== '0',
+    torrentWatchdogIntervalMs,
+    torrentWatchdogMinAgeSeconds,
+    torrentWatchdogStrikes,
+    torrentWatchdogMaxSwaps,
+    torrentWatchdogProbeTimeoutMs,
     version: readApiVersion(),
   });
 };

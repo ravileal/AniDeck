@@ -97,6 +97,8 @@ export const createGrabTestApp = async (options: GrabTestOptions = {}): Promise<
     LIBRARY_PATH: '/library',
     WEB_DIST: missingWebDist(),
     HUB_URL: 'http://127.0.0.1:8095',
+    // The watchdog interval is harmless but pointless in a test app: keep it off.
+    TORRENT_WATCHDOG: '0',
   });
   const publisher = options.publisher ?? new GrabPublisher();
 

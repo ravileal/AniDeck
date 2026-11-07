@@ -166,14 +166,15 @@ edge a request uses.
 | `importing` | `failed` | importer rejected/threw; `last_error` carries the code |
 | `queued`/`published`/`downloading` | `cancelled` | `POST /queue/:id/cancel`; `last_error='cancelled_by_user'` |
 | `queued`/`published`/`downloading` | `failed` | explicit failure path |
+| `published`/`downloading` | `swapped` | the torrent watchdog replaced the row with the next candidate (T28.3) |
 | `failed` | `queued` | `POST /queue/:id/retry` (only edge out of `failed`) |
-| `imported`/`cancelled` | — | terminal; retry/cancel answer 409 |
+| `imported`/`cancelled`/`swapped` | — | terminal; retry/cancel answer 409 |
 
 Rules encoded around the table:
 
 - `cancel` is legal only from `queued|published|downloading` and moves the row to `cancelled`;
-  `importing` is past the point and answers 409, as do the terminal states `imported`, `failed`
-  and `cancelled`. A cancelled row never retries; the release can be grabbed again because
+  `importing` is past the point and answers 409, as do the terminal states `imported`, `failed`,
+  `cancelled` and `swapped`. A cancelled row never retries; the release can be grabbed again because
   `cancelled` is not an active state.
 - `retry` is legal only from `failed`; it bumps `attempts`, clears `last_error`, moves the row
   to `queued` **before** republishing `download.queued` with the same idempotency key. The hub
@@ -192,6 +193,21 @@ Rules encoded around the table:
 - A repeated completion for an `imported` row is `200 {ok:true,imported:true,
   reason:'already_imported'}`; a completion for a non-eligible state is `200 not_eligible`;
   an unknown torrent is `200 unknown_download`.
+
+## Torrent watchdog
+
+A torrent that nobody seeds sits at 3 % forever, so the api probes it instead of waiting. One
+interval (`TORRENT_WATCHDOG_INTERVAL_MS`, one pass at a time) reads the `published`/`downloading`
+rows older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, asks the hub's synchronous `POST /run` for the
+`torrent-health` of each infohash, and records the verdict snapshot plus a strike count. A hub
+failure is a failed probe, not a failure: strikes stay untouched and nothing is swapped.
+
+`healthy`/`complete`/`stopped` reset the strikes; `no_peers`/`idle`/`missing` add one. At
+`TORRENT_WATCHDOG_STRIKES` the api removes the torrent, blocks its infohash, picks the best remaining
+candidate through the one selection rule, and queues it through `GrabService` (chain fields on the
+new row, old row `swapped`). Past `TORRENT_WATCHDOG_MAX_SWAPS` (or with no candidate) the old row
+fails with `no_healthy_peers` and the airing scan owns the episodes again. Every attempt lands in
+`download_swaps`, which backs both the chain history and the notification feed.
 
 ## Storage layout
 

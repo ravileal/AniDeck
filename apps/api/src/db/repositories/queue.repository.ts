@@ -4,17 +4,31 @@ import type { Knex } from 'knex';
 import { nowIso, parseQueueState, readCount } from '../codec.js';
 import { InvalidQueueStateError } from '../errors.js';
 import type { QueueRepository } from '../ports.js';
-import { mapQueueItem, mapQueueItemWithContext, mapQueueTransition } from '../rows.js';
-import type { QueueItemContextRow, QueueItemRow, QueueTransitionRow } from '../rows.js';
+import {
+  mapDownloadSwap,
+  mapQueueItem,
+  mapQueueItemWithContext,
+  mapQueueTransition,
+} from '../rows.js';
 import type {
+  DownloadSwapRow,
+  QueueItemContextRow,
+  QueueItemRow,
+  QueueTransitionRow,
+} from '../rows.js';
+import type {
+  DownloadSwap,
   ImportedFileEpisode,
+  NewDownloadSwap,
   NewQueueItem,
   QueueFileInfo,
+  QueueHealthUpdate,
   QueueItem,
   QueueItemTranslation,
   QueueItemWithContext,
   QueueItemWithTransitions,
   QueueState,
+  QueueSwapSummary,
   QueueTransition,
   QueueTransitionOptions,
 } from '../types.js';
@@ -27,6 +41,8 @@ const RELEASES = 'releases';
 const EPISODES = 'episodes';
 const FILES = 'episode_files';
 const TRANSLATIONS = 'queue_item_translations';
+const SWAPS = 'download_swaps';
+const BLOCKLIST = 'blocklist';
 
 /** One row of the files join below: the library file plus the episode it belongs to (T26.1). */
 interface ImportedFileRow {
@@ -44,6 +60,15 @@ interface TranslationRow {
   reason: string | null;
   file: string;
   translated_at: string;
+}
+
+/** One swap joined with the dropped row's chain position (T28.3). */
+interface ChainSwapRow {
+  download_id: string;
+  chain_id: string | null;
+  swap_index: number;
+  reason: string;
+  created_at: string;
 }
 
 const toImportedFileEpisode = (
@@ -109,6 +134,13 @@ export class KnexQueueRepository implements QueueRepository {
       last_error: null,
       removed_episodes: '[]',
       download_removed_at: null,
+      chain_id: input.chainId ?? null,
+      swap_index: input.swapIndex ?? 0,
+      swap_reason: input.swapReason ?? null,
+      health_verdict: null,
+      health_checked_at: null,
+      health_details: null,
+      strikes: 0,
       created_at: timestamp,
       updated_at: timestamp,
     };
@@ -177,6 +209,209 @@ export class KnexQueueRepository implements QueueRepository {
       .orderBy('created_at', 'desc')
       .first();
     return row ? mapQueueItem(row) : null;
+  }
+
+  /**
+   * Every row of one watchdog chain, root included (T28.3): the root is the row whose `id` is the
+   * chain id and whose `chain_id` is `NULL`, its replacements carry `chain_id = <root>`.
+   */
+  async listByChainWithContext(chainId: string): Promise<QueueItemWithContext[]> {
+    const rows = await this.db<QueueItemContextRow>(ITEMS)
+      .innerJoin(SERIES, `${SERIES}.id`, `${ITEMS}.series_id`)
+      .leftJoin(RELEASES, `${RELEASES}.id`, `${ITEMS}.release_id`)
+      .select(QUEUE_CONTEXT_COLUMNS)
+      .where((builder) => {
+        builder.where(`${ITEMS}.chain_id`, chainId).orWhere(`${ITEMS}.id`, chainId);
+      })
+      .orderBy(`${ITEMS}.swap_index`, 'asc')
+      .orderBy(`${ITEMS}.created_at`, 'asc')
+      .orderBy(`${ITEMS}.id`, 'asc');
+    return rows.map(mapQueueItemWithContext);
+  }
+
+  /** Swaps already performed in a chain; the watchdog caps the chain with this number (T28.3). */
+  async countSwapsInChain(chainId: string): Promise<number> {
+    const rows = await this.db(`${SWAPS} as s`)
+      .innerJoin(`${ITEMS} as q`, `q.id`, `s.download_id`)
+      .where((builder) => {
+        builder.where('q.chain_id', chainId).orWhere('q.id', chainId);
+      })
+      .count({ total: '*' });
+    return readCount(rows);
+  }
+
+  /** Every infohash the grab layer refuses for this series (T6.2 / T28.3), as stored. */
+  async listBlockedInfoHashes(seriesId: number): Promise<string[]> {
+    const rows = await this.db(BLOCKLIST).where('series_id', seriesId).pluck('info_hash');
+    return rows.filter((row): row is string => typeof row === 'string' && row.trim() !== '');
+  }
+
+  /** One row per infohash; re-blocking an already refused torrent is a no-op (T28.3). */
+  async blockInfoHash(input: {
+    infoHash: string;
+    seriesId: number;
+    releaseId: number | null;
+    reason: string;
+    at: string;
+  }): Promise<void> {
+    const infoHash = input.infoHash.trim().toLowerCase();
+    if (infoHash === '') return;
+    await this.db(BLOCKLIST)
+      .insert({
+        info_hash: infoHash,
+        series_id: input.seriesId,
+        release_id: input.releaseId,
+        reason: input.reason,
+        created_at: input.at,
+      })
+      .onConflict('info_hash')
+      .ignore();
+  }
+
+  /** Persists one probe snapshot and its strike count without touching the state (T28.3). */
+  async updateHealth(id: string, update: QueueHealthUpdate): Promise<QueueItem | null> {
+    const updated = await this.db<QueueItemRow>(ITEMS)
+      .where('id', id)
+      .update({
+        health_verdict: update.verdict,
+        health_checked_at: update.checkedAt,
+        health_details: JSON.stringify(update.details),
+        strikes: update.strikes,
+      });
+    return updated === 0 ? null : this.findById(id);
+  }
+
+  /** Appends the audit row of one swap attempt and answers it with its resolved chain/series. */
+  async recordSwap(input: NewDownloadSwap): Promise<DownloadSwap> {
+    const id = randomUUID();
+    const details = input.details === null ? null : JSON.stringify(input.details);
+    await this.db(SWAPS).insert({
+      id,
+      download_id: input.downloadId,
+      next_download_id: input.nextDownloadId,
+      series_id: input.seriesId,
+      season: input.season,
+      episodes: JSON.stringify(input.episodes),
+      from_info_hash: input.fromInfoHash,
+      from_title: input.fromTitle,
+      from_indexer: input.fromIndexer,
+      to_info_hash: input.toInfoHash,
+      to_title: input.toTitle,
+      to_indexer: input.toIndexer,
+      reason: input.reason,
+      details,
+      created_at: input.createdAt,
+    });
+
+    const [context, seriesTitle] = await Promise.all([
+      this.db<{ id: string; chain_id: string | null }>(ITEMS)
+        .where('id', input.downloadId)
+        .first('id', 'chain_id'),
+      this.db<{ title_romaji: string }>(SERIES).where('id', input.seriesId).first('title_romaji'),
+    ]);
+
+    return {
+      id,
+      ...input,
+      episodes: [...input.episodes],
+      seriesTitle: seriesTitle?.title_romaji ?? '',
+      chainId: context?.chain_id ?? context?.id ?? input.downloadId,
+    };
+  }
+
+  /** The notification feed: newest first, scoped to a time window and capped by the caller. */
+  async listSwapsSince(since: string, limit: number): Promise<DownloadSwap[]> {
+    const rows = (await this.db(`${SWAPS} as s`)
+      .leftJoin(`${ITEMS} as q`, `q.id`, `s.download_id`)
+      .innerJoin(`${SERIES} as series`, `series.id`, `s.series_id`)
+      .select(
+        's.*',
+        this.db.raw('coalesce(q.chain_id, q.id) as chain_id'),
+        'series.title_romaji as series_title',
+      )
+      .where('s.created_at', '>=', since)
+      .orderBy('s.created_at', 'desc')
+      .orderBy('s.id', 'desc')
+      .limit(limit)) as DownloadSwapRow[];
+    return rows.map(mapDownloadSwap);
+  }
+
+  /** Every swap of one chain, oldest first, for `GET /queue/:id/history` (T28.3). */
+  async listSwapsByChain(chainId: string): Promise<DownloadSwap[]> {
+    const rows = (await this.db(`${SWAPS} as s`)
+      .innerJoin(`${ITEMS} as q`, `q.id`, `s.download_id`)
+      .innerJoin(`${SERIES} as series`, `series.id`, `s.series_id`)
+      .select(
+        's.*',
+        this.db.raw('coalesce(q.chain_id, q.id) as chain_id'),
+        'series.title_romaji as series_title',
+      )
+      .where((builder) => {
+        builder.where('q.chain_id', chainId).orWhere('q.id', chainId);
+      })
+      .orderBy('s.created_at', 'asc')
+      .orderBy('s.id', 'asc')) as DownloadSwapRow[];
+    return rows.map(mapDownloadSwap);
+  }
+
+  /**
+   * The `QueueItemDTO.swap` summary for a batch of rows (T28.3).
+   *
+   * Chosen rule, as the task spec allows: count the swaps whose **dropped** row belongs to the same
+   * chain and has `swap_index >= item.swapIndex` — i.e. the replacements this row is still upstream
+   * of. `reason`/`at` are the newest such swap. A row at the tail of the chain counts 0 and the DTO
+   * answers `swap: null`.
+   */
+  async findSwapSummaries(
+    items: readonly Pick<QueueItem, 'id' | 'chainId' | 'swapIndex'>[],
+  ): Promise<Map<string, QueueSwapSummary>> {
+    const summaries = new Map<string, QueueSwapSummary>();
+    if (items.length === 0) return summaries;
+
+    const chains = [...new Set(items.map((item) => item.chainId ?? item.id))];
+    const rows = await this.db<ChainSwapRow>(`${ITEMS} as q`)
+      .innerJoin(`${SWAPS} as s`, `s.download_id`, `q.id`)
+      .where((builder) => {
+        builder.whereIn('q.chain_id', chains).orWhereIn('q.id', chains);
+      })
+      .select(
+        'q.id as download_id',
+        'q.chain_id as chain_id',
+        'q.swap_index as swap_index',
+        's.reason as reason',
+        's.created_at as created_at',
+      )
+      .orderBy('s.created_at', 'desc')
+      .orderBy('s.id', 'desc');
+
+    const byChain = new Map<string, { swapIndex: number; reason: string; createdAt: string }[]>();
+    for (const row of rows) {
+      const chain = row.chain_id ?? row.download_id;
+      const entry = {
+        swapIndex: row.swap_index,
+        reason: row.reason,
+        createdAt: row.created_at,
+      };
+      const list = byChain.get(chain);
+      if (list === undefined) byChain.set(chain, [entry]);
+      else list.push(entry);
+    }
+
+    for (const item of items) {
+      const chain = item.chainId ?? item.id;
+      const relevant = (byChain.get(chain) ?? []).filter(
+        (row) => row.swapIndex >= (item.swapIndex ?? 0),
+      );
+      const newest = relevant[0];
+      if (newest !== undefined) {
+        summaries.set(item.id, {
+          count: relevant.length,
+          reason: newest.reason,
+          at: newest.createdAt,
+        });
+      }
+    }
+    return summaries;
   }
 
   async transition(

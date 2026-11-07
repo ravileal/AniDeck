@@ -403,6 +403,12 @@ const config = {
   webDist: '/web',
   importMode: 'copy',
   logLevel: 'info',
+  torrentWatchdog: true,
+  torrentWatchdogIntervalMs: 60_000,
+  torrentWatchdogMinAgeSeconds: 180,
+  torrentWatchdogStrikes: 2,
+  torrentWatchdogMaxSwaps: 2,
+  torrentWatchdogProbeTimeoutMs: 20_000,
   version: '0.0.0',
   transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
 } as const satisfies AppConfig;

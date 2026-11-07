@@ -36,7 +36,7 @@ export const createTestApp = async (options: TestAppOptions = {}): Promise<TestA
   const dbPath = options.dbPath ?? ':memory:';
   // The T1.1 database factory reads DB_PATH itself (it does not take APP_CONFIG), so keep both in sync.
   process.env.DB_PATH = dbPath;
-  const config = loadConfig({ ...options.env, DB_PATH: dbPath });
+  const config = loadConfig({ TORRENT_WATCHDOG: '0', ...options.env, DB_PATH: dbPath });
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)

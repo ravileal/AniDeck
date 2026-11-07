@@ -321,6 +321,27 @@ stable fields:
   not in the running image the delivery ends `404` and retries — the topology is right, the
   endpoint is missing.
 
+### 3.7 The torrent watchdog (T28.3)
+
+The api probes every in-flight torrent older than `TORRENT_WATCHDOG_MIN_AGE_SECONDS` on the
+`TORRENT_WATCHDOG_INTERVAL_MS` cadence and swaps it when the hub's `torrent-health` keeps answering
+`no_peers`/`idle`/`missing` for `TORRENT_WATCHDOG_STRIKES` probes. Watch one chain and the feed:
+
+```bash
+curl -s 'http://127.0.0.1:8481/api/v1/queue/swaps?sinceHours=24' | python3 -m json.tool
+curl -s 'http://127.0.0.1:8481/api/v1/queue/<download_id>/history' | python3 -m json.tool
+sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
+  "select id, state, strikes, health_verdict, swap_index, last_error from queue_items order by created_at desc limit 10;"
+sqlite3 -header -column infra/sandbox/data/api/anime-tracker.db \
+  "select download_id, next_download_id, reason, created_at from download_swaps order by created_at desc limit 10;"
+docker compose -f infra/sandbox/docker-compose.yml logs --tail 100 api | grep -i watchdog
+```
+
+`TORRENT_WATCHDOG=0` disables the loop without a rebuild; the two read endpoints keep answering
+the history already stored. A probe that answers nothing (hub down, timeout, bad JSON) only logs a
+warning — it never adds a strike and never swaps.
+
+
 ## 4. Probes
 
 ### 4.1 Indexers (live network)

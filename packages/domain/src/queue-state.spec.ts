@@ -19,18 +19,19 @@ import {
  */
 const LEGAL_EDGES: Record<QueueState, QueueState[]> = {
   queued: ['published', 'failed', 'cancelled'],
-  published: ['downloading', 'failed', 'cancelled'],
-  downloading: ['importing', 'failed', 'cancelled'],
+  published: ['downloading', 'failed', 'cancelled', 'swapped'],
+  downloading: ['importing', 'failed', 'cancelled', 'swapped'],
   importing: ['imported', 'failed'],
   imported: [],
   failed: ['queued'],
   cancelled: [],
+  swapped: [],
 };
 
 const edge = (from: QueueState, to: QueueState): string => `${from}->${to}`;
 
 describe('queue state table', () => {
-  it('declares the seven contract states in pipeline order', () => {
+  it('declares the eight contract states in pipeline order', () => {
     expect(QUEUE_STATES).toEqual([
       'queued',
       'published',
@@ -39,6 +40,7 @@ describe('queue state table', () => {
       'imported',
       'failed',
       'cancelled',
+      'swapped',
     ]);
   });
 
@@ -51,7 +53,7 @@ describe('queue state table', () => {
     ).sort();
 
     expect(fromTable).toEqual(fromMatrix);
-    expect(fromTable).toHaveLength(12);
+    expect(fromTable).toHaveLength(14);
   });
 
   it('accepts every legal edge and rejects every other pair', () => {
@@ -67,14 +69,15 @@ describe('queue state table', () => {
     expect(accepted.sort()).toEqual(
       QUEUE_STATES.flatMap((from) => LEGAL_EDGES[from].map((to) => edge(from, to))).sort(),
     );
-    // 7 states -> 49 ordered pairs, 12 legal, 37 rejected.
-    expect(accepted).toHaveLength(12);
-    expect(rejected).toHaveLength(37);
+    // 8 states -> 64 ordered pairs, 14 legal, 50 rejected.
+    expect(accepted).toHaveLength(14);
+    expect(rejected).toHaveLength(50);
   });
 
-  it('never lets imported or cancelled leave and only lets failed retry', () => {
+  it('never lets imported, cancelled or swapped leave and only lets failed retry', () => {
     expect(nextStates('imported')).toEqual([]);
     expect(nextStates('cancelled')).toEqual([]);
+    expect(nextStates('swapped')).toEqual([]);
     expect(nextStates('failed')).toEqual(['queued']);
     expect(nextStates('queued')).toEqual(['published', 'failed', 'cancelled']);
   });
@@ -85,10 +88,11 @@ describe('queue state table', () => {
 });
 
 describe('isTerminal', () => {
-  it('treats imported, failed and cancelled as terminal', () => {
+  it('treats imported, failed, cancelled and swapped as terminal', () => {
     expect(isTerminal('imported')).toBe(true);
     expect(isTerminal('failed')).toBe(true);
     expect(isTerminal('cancelled')).toBe(true);
+    expect(isTerminal('swapped')).toBe(true);
   });
 
   it('treats every in-flight state as non-terminal', () => {
@@ -98,9 +102,10 @@ describe('isTerminal', () => {
     expect(isTerminal('importing')).toBe(false);
   });
 
-  it('agrees with the table for all seven states', () => {
+  it('agrees with the table for all eight states', () => {
     for (const state of QUEUE_STATES) {
-      const expected = state === 'imported' || state === 'failed' || state === 'cancelled';
+      const expected =
+        state === 'imported' || state === 'failed' || state === 'cancelled' || state === 'swapped';
       expect(isTerminal(state)).toBe(expected);
     }
   });

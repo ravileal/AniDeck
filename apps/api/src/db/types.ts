@@ -9,9 +9,10 @@ import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
  */
 
 /**
- * Pipeline states from plan §4: the happy path in order, plus the two terminal escapes (`failed`,
- * `cancelled`). A cancelled item is terminal but does not occupy the release, so `POST /queue` can
- * grab that release again.
+ * Pipeline states from plan §4: the happy path in order, plus the three terminal escapes (`failed`,
+ * `cancelled`) and the watchdog's `swapped` (T28.3). A cancelled item is terminal but does not
+ * occupy the release, so `POST /queue` can grab that release again. A swapped item is terminal too:
+ * the watchdog replaced it with the next candidate and blocked the dropped infohash.
  */
 export const QUEUE_STATES = [
   'queued',
@@ -21,6 +22,7 @@ export const QUEUE_STATES = [
   'imported',
   'failed',
   'cancelled',
+  'swapped',
 ] as const;
 
 export type QueueState = (typeof QUEUE_STATES)[number];
@@ -30,9 +32,9 @@ export const ACTIVE_QUEUE_STATES = ['queued', 'published', 'downloading'] as con
 
 /**
  * States a queue item never leaves. `failed` climbs back only through an explicit retry
- * (`POST /queue/:id/retry`); `imported` and `cancelled` cannot move at all.
+ * (`POST /queue/:id/retry`); `imported`, `cancelled` and `swapped` cannot move at all.
  */
-export const TERMINAL_QUEUE_STATES = ['imported', 'failed', 'cancelled'] as const;
+export const TERMINAL_QUEUE_STATES = ['imported', 'failed', 'cancelled', 'swapped'] as const;
 
 export const isQueueState = (value: unknown): value is QueueState =>
   typeof value === 'string' && (QUEUE_STATES as readonly string[]).includes(value);
@@ -272,6 +274,23 @@ export interface QueueItem {
   removedEpisodes?: number[];
   /** When the torrent payload under the download dir was deleted from the queue (T25.1). */
   downloadRemovedAt?: string | null;
+  /**
+   * Root download id of the watchdog's swap chain (T28.3). `null` on the root row; reads fall back
+   * to `id`, so rows created before the column existed need no backfill.
+   */
+  chainId?: string | null;
+  /** 0 for the root tornado; one more for every replacement the watchdog grabbed. */
+  swapIndex?: number;
+  /** Why **this** row replaced the previous torrent: `no_peers` | `idle` | `missing`. */
+  swapReason?: string | null;
+  /** Verdict of the last health probe (`TorrentHealth.verdict`), or `null` when never probed. */
+  healthVerdict?: string | null;
+  /** ISO-8601 instant of that probe. */
+  healthCheckedAt?: string | null;
+  /** Validated `TorrentHealth` snapshot of that probe, stored as JSON; `null` when never probed. */
+  healthDetails?: Record<string, unknown> | null;
+  /** Consecutive bad probes; reset to 0 by `healthy`/`complete`/`stopped` (T28.3). */
+  strikes?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -343,6 +362,73 @@ export interface NewQueueItem {
   /** Defaults to `queued`; validated against the plan enum, invalid values persist nothing. */
   state?: QueueState;
   attempts?: number;
+  /** Watchdog chain root (T28.3); omitted/null means this row is the root. */
+  chainId?: string | null;
+  /** Defaults to 0; the swap service writes the previous row's index + 1. */
+  swapIndex?: number;
+  /** Set only on a row the watchdog grabbed to replace a dead torrent. */
+  swapReason?: string | null;
+}
+
+/** One replacement the watchdog performed for an episode chain (T28.3). */
+export interface DownloadSwap {
+  id: string;
+  /** The queue row that was dropped. */
+  downloadId: string;
+  /** The row that replaced it; `null` when no candidate could be grabbed. */
+  nextDownloadId: string | null;
+  seriesId: number;
+  /** `series.title_romaji`, joined for the notification feed (never persisted on the row). */
+  seriesTitle: string;
+  season: number;
+  episodes: number[];
+  fromInfoHash: string | null;
+  fromTitle: string;
+  fromIndexer: string | null;
+  toInfoHash: string | null;
+  toTitle: string | null;
+  toIndexer: string | null;
+  /** `no_peers` | `idle` | `missing` | `no_candidate`. */
+  reason: string;
+  /** Probe facts for the swap (`verdict`, `peersConnected`, `ageSeconds`, `trackers`). */
+  details: Record<string, unknown> | null;
+  createdAt: string;
+  /** Root of the chain the dropped row belonged to; `downloadId` when the row was pruned. */
+  chainId: string;
+}
+
+export interface NewDownloadSwap {
+  downloadId: string;
+  nextDownloadId: string | null;
+  seriesId: number;
+  season: number;
+  episodes: number[];
+  fromInfoHash: string | null;
+  fromTitle: string;
+  fromIndexer: string | null;
+  toInfoHash: string | null;
+  toTitle: string | null;
+  toIndexer: string | null;
+  reason: string;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+/** One row's share of its chain's swaps, for `QueueItemDTO.swap` (T28.3). */
+export interface QueueSwapSummary {
+  /** Swaps whose dropped row belongs to this chain at or after this row's `swapIndex`. */
+  count: number;
+  /** Reason of the newest of those swaps. */
+  reason: string;
+  /** ISO-8601 instant of the newest of those swaps. */
+  at: string;
+}
+
+export interface QueueHealthUpdate {
+  verdict: string;
+  checkedAt: string;
+  details: Record<string, unknown>;
+  strikes: number;
 }
 
 export interface QueueTransitionOptions {

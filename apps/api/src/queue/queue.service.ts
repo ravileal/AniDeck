@@ -26,6 +26,12 @@ import {
 import type { DownloadQueuedPayload } from './dto/grab.events.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
+import {
+  toQueueHistoryItem,
+  toQueueHistorySwap,
+  toQueueSwapFeed,
+} from './dto/queue-history.dto.js';
+import type { QueueHistoryDto, QueueSwapFeedDto } from './dto/queue-history.dto.js';
 import { HUB_UNAVAILABLE, narrowsToEpisodes } from './grab.service.js';
 import { findEpisodeDownload } from '../series/series.episodes.js';
 import { IMPORT_PORT } from './importer.port.js';
@@ -120,10 +126,11 @@ export class QueueService {
     const filter = state === undefined || state === '' ? {} : { state: requireQueueState(state) };
     const items = await this.queue.listWithContext(filter);
     const ids = items.map((item) => item.id);
-    const [transitions, files, translations] = await Promise.all([
+    const [transitions, files, translations, swaps] = await Promise.all([
       this.queue.listTransitionsFor(ids),
       this.queue.listImportedFiles(items),
       this.queue.findTranslations(ids),
+      this.queue.findSwapSummaries(items),
     ]);
     return items.map((item) =>
       toQueueItemDto(item, {
@@ -132,6 +139,7 @@ export class QueueService {
         transitions: transitions.get(item.id) ?? [],
         files: files.get(item.id) ?? [],
         translation: translations.get(item.id) ?? null,
+        swap: swaps.get(item.id) ?? null,
       }),
     );
   }
@@ -143,10 +151,11 @@ export class QueueService {
 
     const series = await this.series.findById(item.seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
-    const [release, files, translations] = await Promise.all([
+    const [release, files, translations, swaps] = await Promise.all([
       item.releaseId === null ? null : this.releases.findById(item.releaseId),
       this.queue.listImportedFiles([item]),
       this.queue.findTranslations([item.id]),
+      this.queue.findSwapSummaries([item]),
     ]);
 
     return {
@@ -156,9 +165,46 @@ export class QueueService {
         transitions: item.transitions,
         files: files.get(item.id) ?? [],
         translation: translations.get(item.id) ?? null,
+        swap: swaps.get(item.id) ?? null,
       }),
       transitions: item.transitions.map(toQueueTransitionDto),
     };
+  }
+
+  /**
+   * `GET /api/v1/queue/:id/history` (T28.3): the whole watchdog chain of one download.
+   *
+   * Any row of the chain answers the same document; the chain id is the root's download id. The
+   * rows are ascending by `swapIndex`, the swaps ascending by `at`, and `health` is the snapshot of
+   * the last probe (`null` for a row that was never probed).
+   */
+  async history(id: string): Promise<QueueHistoryDto> {
+    const item = await this.queue.findById(id);
+    if (item === null) throw new NotFoundException({ error: 'queue_item_not_found' });
+
+    const chainId = item.chainId ?? item.id;
+    const [items, swaps] = await Promise.all([
+      this.queue.listByChainWithContext(chainId),
+      this.queue.listSwapsByChain(chainId),
+    ]);
+    return {
+      chainId,
+      items: items.map(toQueueHistoryItem),
+      swaps: swaps.map(toQueueHistorySwap),
+    };
+  }
+
+  /**
+   * `GET /api/v1/queue/swaps?sinceHours=&limit=` (T28.3): the notification feed, newest first.
+   * `sinceHours` is clamped to 1..168 (one week) and `limit` to 1..200; a non-numeric value falls
+   * back to the default instead of a 400, because a feed URL is not a query language.
+   */
+  async swaps(sinceHoursRaw?: string, limitRaw?: string): Promise<QueueSwapFeedDto> {
+    const sinceHours = clampQuery(sinceHoursRaw, 24, 1, 168);
+    const limit = clampQuery(limitRaw, 50, 1, 200);
+    const since = new Date(Date.now() - sinceHours * 3_600_000).toISOString();
+    const swaps = await this.queue.listSwapsSince(since, limit);
+    return toQueueSwapFeed(sinceHours, swaps);
   }
 
   /**
@@ -457,6 +503,22 @@ const requireQueueState = (value: string): QueueState => {
     throw new BadRequestException(`state must be one of ${QUEUE_STATES.join(', ')}`);
   }
   return value;
+};
+
+/**
+ * A bounded integer query value: missing/non-numeric answers the default, everything else is
+ * clamped into the inclusive range. Used by the swap feed (T28.3).
+ */
+const clampQuery = (
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number => {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
 };
 
 const qualityOf = (parsed: ParsedReleaseData): string | null => {

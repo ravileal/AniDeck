@@ -59,6 +59,8 @@ export const createImporterTestApp = async (
     DOWNLOADS_PATH: downloads,
     WEB_DIST: missingWebDist(),
     HUB_URL: 'http://127.0.0.1:8095',
+    // The watchdog interval is harmless but pointless in a test app: keep it off.
+    TORRENT_WATCHDOG: '0',
     IMPORT_MODE: 'copy',
     ...options.env,
   });

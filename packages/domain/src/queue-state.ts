@@ -9,12 +9,17 @@
  *      ├────────────┴──────────────┴──────────────┴──▶ failed ──▶ queued   (explicit retry only)
  *      └────────────┴──────────────┴──▶ cancelled                     (terminal)
  *
+ *   The watchdog's swap rail is the fourth terminal escape: a `published`/`downloading` row whose
+ *   torrent answered `no_peers`/`idle`/`missing` for long enough becomes `swapped` once another
+ *   candidate replaced it (T28.3). It is not a failure — nothing was imported and the release is
+ *   blocked, but the row was superseded on purpose.
+ *
  *   The cancel rail leaves `queued`, `published` and `downloading`; `importing` is past the point
  *   of a user cancel, so it can only finish or fail.
  */
 import { InvalidQueueStateError } from './errors.js';
 
-/** The seven persisted states, in pipeline order with the terminal escapes after `imported`. */
+/** The eight persisted states, in pipeline order with the terminal escapes after `imported`. */
 export const QUEUE_STATES = [
   'queued',
   'published',
@@ -23,6 +28,7 @@ export const QUEUE_STATES = [
   'imported',
   'failed',
   'cancelled',
+  'swapped',
 ] as const;
 
 export type QueueState = (typeof QUEUE_STATES)[number];
@@ -33,16 +39,18 @@ export const RETRY_STATE: QueueState = 'queued';
 /**
  * Legal edges. Empty array = the state cannot be left at all; `failed` only climbs back to `queued`
  * so a failed grab is retried explicitly instead of silently re-entering the pipeline. `cancelled`
- * is terminal by design: a cancelled grab can be grabbed again, never retried.
+ * is terminal by design: a cancelled grab can be grabbed again, never retried. `swapped` is
+ * terminal for the same reason: the row was replaced by the next candidate, not retried.
  */
 export const TRANSITIONS: Readonly<Record<QueueState, readonly QueueState[]>> = {
   queued: ['published', 'failed', 'cancelled'],
-  published: ['downloading', 'failed', 'cancelled'],
-  downloading: ['importing', 'failed', 'cancelled'],
+  published: ['downloading', 'failed', 'cancelled', 'swapped'],
+  downloading: ['importing', 'failed', 'cancelled', 'swapped'],
   importing: ['imported', 'failed'],
   imported: [],
   failed: ['queued'],
   cancelled: [],
+  swapped: [],
 };
 
 /** True when `from -> to` is an edge of `TRANSITIONS`. */
