@@ -102,9 +102,9 @@ describe('EpisodeDownloadModal', () => {
     renderModal();
 
     expect(await screen.findByText('E03 · O terceiro episódio')).toBeTruthy();
+    expect(await screen.findByText('Indexador')).toBeTruthy();
 
     for (const label of [
-      'Indexador',
       'Título do release',
       'Tamanho',
       'Seeders',
