@@ -372,7 +372,8 @@ is not an active state. `translation` (T26.1) is the last `subtitle.status` the 
 row's files — `null` until one arrives, and never `null` for a row whose file was translated (see
 "Subtitle translations" below). `files` (T26.1) is the imported library file of every episode the row
 covers, ascending: `[]` while nothing imported, never `null`, and filled from one query per list read
-— the list is polled every 3 s, so a file lookup per row would be a measurable regression.
+— every read is followed by an SSE frame to each open tab, so a file lookup per row would be a
+measurable regression.
 
 **Removal markers (T25.1).** Two distinct deletions exist and neither changes `state`:
 
@@ -467,12 +468,13 @@ is the root). `QueueItemDTO.swap` counts the swaps whose dropped row belongs to 
 `GET /api/v1/queue/:id/history` returns the whole chain and its swaps; `GET /api/v1/queue/swaps` is the
 newest-first notification feed.
 
-### Queue progress stream
+### Queue live stream (rows in T29.1, numbers in T24.1)
 
 ```
 GET /api/v1/queue/stream   (text/event-stream, no replay of its own; same-origin, no auth)
 
-event: ready     data: {"subscription":["download.progress"],"hint":"…"}
+event: ready     data: {"subscription":["download.progress"],"hint":"live rows and numbers"}
+event: queue     data: {"revision":7,"generatedAt":"…","count":12,"items":[QueueItemDTO…]}
 event: snapshot  data: {"topic":"download.progress","seq":41,"receivedAt":"…","payload":{…}}
 event: progress  data: {"topic":"download.progress","seq":42,"receivedAt":"…","payload":{…}}
 event: lag       data: {"skipped":3}
@@ -485,9 +487,21 @@ payload = {"source":"transmission","sampledAt":"…","count":1,"torrents":[
    "downloadDir":"/downloads/anime","error":0,"errorString":""}]}
 ```
 
-Join rule: `torrents[].infoHash` = `QueueItemDTO.source.infoHash`, both lowercase. A row without a
-match shows no bar. `snapshot` is the last sample the api saw, not a fresh one: `sampledAt` is the
-truth for freshness, and `hub` frames say whether the upstream is live.
+**Rows.** This route is the queue screen's only source of rows: there is no `GET /api/v1/queue`
+poll. `items` is exactly what `GET /api/v1/queue` answers — same DTO, same order, no `?state=`
+filter — and the api pushes a new frame after every write that can change one (grab, transition,
+health probe, swap, translation delivery, payload removal). The writes of one action are coalesced
+over 100 ms, so a swap is one frame and not four. `revision` grows by one per build: a client that
+receives two frames keeps the higher one, because around a connect the older read can arrive last.
+A connect (including a reconnect) always reads the list again and answers with `queue` after
+`ready`; a client whose read fails simply gets no frame and keeps what it has. `GET /api/v1/queue`
+stays in the contract for a one-shot read outside the live screen.
+
+**Numbers.** Join rule: `torrents[].infoHash` = `QueueItemDTO.source.infoHash`, both lowercase. A
+row without a match shows no bar. `snapshot` is the last sample the api saw, not a fresh one:
+`sampledAt` is the truth for freshness, and `hub` frames say whether the upstream is live. A
+transport error closes the numbers *and* the rows until `EventSource` reconnects; the browser
+reports it as a connection state, not as a hub verdict.
 
 ## Scoring DTOs (T9.11, global profile in T11.2)
 

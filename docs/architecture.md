@@ -9,7 +9,7 @@ are frozen in [`contracts.md`](contracts.md).
 
 | Component | Code | Responsibility |
 |---|---|---|
-| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue polling every 3 s. Served by the api at `/`. |
+| web | `apps/web` | React 18 + Vite UI: library grid, add dialog, series detail, queue fed by one SSE connection (rows and download numbers, no polling). Served by the api at `/`. |
 | api | `apps/api` | NestJS 11 single ingress: `/health`, `/config`, metadata search, series, queue, importer, hub webhook, static bundle. |
 | domain | `packages/domain` | Pure entities, queue state machine, `shouldImport`/infohash guards. No IO. |
 | indexers | `packages/indexers` | `IndexerAdapter` port, Nyaa and TokyoTosho RSS adapters, release parser and scorer, profile validation. |
@@ -126,8 +126,10 @@ This is the complete completion path — torrent → hook → hub → api → li
 
 The web bundle is served by the api itself (single ingress). Static files are tried first,
 then `index.html` for GET/HEAD paths whose last segment has no dot; `/api`, `/health` and
-`/config` are reserved and keep their own routing/404. Queue polling is every 3 s while the
-tab is visible. The library and queue pages read the same contract endpoints the api serves.
+`/config` are reserved and keep their own routing/404. The queue page holds one SSE connection
+(`GET /api/v1/queue/stream`) and has no timer: the api pushes the rows after every write and the
+download numbers as the hub samples them, and a connect answers with a fresh list (that is also the
+"Atualizar" button). The library page reads the same contract endpoints the api serves.
 
 ## Invariants
 
