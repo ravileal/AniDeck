@@ -450,7 +450,8 @@ export interface QueueHistorySwapDTO {
   at: string;
   reason: string;
   from: QueueSwapSideDTO;
-  to: QueueSwapSideDTO;
+  /** `null` when no candidate was left to swap into (the chain ended). */
+  to: QueueSwapSideDTO | null;
   details: QueueSwapDetailsDTO | null;
 }
 
@@ -473,7 +474,8 @@ export interface QueueSwapEntryDTO {
   chainId: string;
   downloadId: string;
   from: { infoHash: string | null; title: string; indexer: string };
-  to: { infoHash: string | null; title: string; indexer: string };
+  /** `null` when the chain ended for lack of a candidate. */
+  to: { infoHash: string | null; title: string; indexer: string } | null;
 }
 
 /** `GET /api/v1/queue/swaps?sinceHours=&limit=` (T28.4). */

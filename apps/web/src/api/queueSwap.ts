@@ -257,6 +257,10 @@ const toSide = (value: unknown, what: string): QueueHistorySwapDTO['from'] => {
   };
 };
 
+/** The destination side is absent when the chain ended without a candidate. */
+const toSideOrNull = (value: unknown, what: string): QueueHistorySwapDTO['from'] | null =>
+  value === null || value === undefined ? null : toSide(value, what);
+
 const toSwapDetails = (value: unknown): QueueHistorySwapDTO['details'] => {
   if (value === null || value === undefined) return null;
   if (!isRecord(value)) return invalid('history.swaps.details');
@@ -274,7 +278,7 @@ const toHistorySwap = (value: unknown): QueueHistorySwapDTO => {
     at: requiredString(value.at, 'history.swaps.at'),
     reason: requiredString(value.reason, 'history.swaps.reason'),
     from: toSide(value.from, 'history.swaps.from'),
-    to: toSide(value.to, 'history.swaps.to'),
+    to: toSideOrNull(value.to, 'history.swaps.to'),
     details: toSwapDetails(value.details),
   };
 };
@@ -299,7 +303,16 @@ const toSwapEntry = (value: unknown): QueueSwapEntryDTO => {
   if (!isRecord(value)) return invalid('queue swaps');
   const from = value.from;
   const to = value.to;
-  if (!isRecord(from) || !isRecord(to)) return invalid('queue swaps');
+  if (!isRecord(from)) return invalid('queue swaps');
+  let toSideEntry: QueueSwapEntryDTO['to'] = null;
+  if (to !== null && to !== undefined) {
+    if (!isRecord(to)) return invalid('queue swaps');
+    toSideEntry = {
+      infoHash: stringOrNull(to.infoHash),
+      title: requiredString(to.title, 'queue swaps.to.title'),
+      indexer: stringOrNull(to.indexer) ?? '',
+    };
+  }
   return {
     id: requiredString(value.id, 'queue swaps.id'),
     at: requiredString(value.at, 'queue swaps.at'),
@@ -315,11 +328,7 @@ const toSwapEntry = (value: unknown): QueueSwapEntryDTO => {
       title: requiredString(from.title, 'queue swaps.from.title'),
       indexer: stringOrNull(from.indexer) ?? '',
     },
-    to: {
-      infoHash: stringOrNull(to.infoHash),
-      title: requiredString(to.title, 'queue swaps.to.title'),
-      indexer: stringOrNull(to.indexer) ?? '',
-    },
+    to: toSideEntry,
   };
 };
 

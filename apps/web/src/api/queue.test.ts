@@ -363,6 +363,52 @@ describe('queue swap helpers (T28.4)', () => {
     expect(() => parseQueueSwaps(null)).toThrow(/Resposta inesperada/);
   });
 
+  it('keeps a swap whose chain ended without a candidate', () => {
+    const entry = (id: string, to: unknown) => ({
+      id,
+      at: '2026-10-31T18:10:00.000Z',
+      reason: id === 'swap-end' ? 'no_candidate' : 'no_peers',
+      seriesId: 2,
+      seriesTitle: 'Tokyo Revengers',
+      season: 4,
+      episodes: [7],
+      chainId: 'chain-1',
+      downloadId: 'row-1',
+      from: { infoHash: 'aa', title: 'Dropped', indexer: 'nyaa' },
+      to,
+    });
+
+    const report = parseQueueSwaps({
+      sinceHours: 24,
+      count: 2,
+      swaps: [
+        entry('swap-end', null),
+        entry('swap-ok', { infoHash: 'bb', title: 'Next', indexer: 'nyaa' }),
+      ],
+    });
+
+    expect(report.count).toBe(2);
+    expect(report.swaps[0]?.to).toBeNull();
+    expect(report.swaps[1]?.to?.title).toBe('Next');
+
+    const history = parseQueueHistory({
+      chainId: 'chain-1',
+      items: [],
+      swaps: [
+        {
+          id: 'swap-end',
+          at: '2026-10-31T18:10:00.000Z',
+          reason: 'no_candidate',
+          from: { downloadId: 'row-1', infoHash: 'aa', title: 'Dropped', indexer: 'nyaa' },
+          to: null,
+          details: { verdict: 'no_peers', peersConnected: 0, ageSeconds: 120 },
+        },
+      ],
+    });
+
+    expect(history.swaps[0]?.to).toBeNull();
+  });
+
   it('picks the dominant reason and the newest swap', () => {
     const entry = (reason: string, at: string) => ({
       id: at,
