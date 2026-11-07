@@ -1,0 +1,43 @@
+sequenceDiagram
+    autonumber
+    participant B as Browser<br/>/queue
+    participant C as QueueStreamController<br/>GET /queue/stream
+    participant S as QueueStreamService<br/>1 assinatura por aba
+    participant R as QueueRepository<br/>onMutation
+    participant H as Event Hub
+
+    Note over B,S: Um só canal SSE: linhas da fila + números do download
+
+    B->>C: EventSource GET /api/v1/queue/stream
+    C->>S: subscribe(aba) — antes de ler as linhas
+    C-->>B: event: ready
+    C-->>B: event: snapshot (último progresso conhecido)
+    S-->>C: lista reconstruída (mesmo DTO do GET /queue)
+    C-->>B: event: queue {revision, generatedAt, count, items}
+
+    B->>R: POST /api/v1/queue {releaseId, season, episodes}
+    R->>R: escrita que muda linha
+    R-->>S: notifier.onChange
+    S->>S: debounce 100 ms (colapsa as escritas de uma ação)
+    S-->>C: snapshot com revision + 1
+    C-->>B: event: queue (a tela não faz polling)
+
+    H-->>S: GET /stream?topic=download.progress (uma conexão p/ todas as abas)
+    H-->>S: amostra
+    S-->>C: frame progress
+    C-->>B: event: progress {topic, seq, receivedAt, payload}
+    H-->>S: salto de sequência
+    C-->>B: event: lag {skipped}
+    H--xS: erro ou queda
+    C-->>B: event: hub {reconnecting, attempts}
+    S->>H: retry 1 s → 2 s → 5 s
+
+    H->>C: POST /api/v1/events/download.completed
+    C->>R: grava o resultado
+    R-->>S: onChange
+    S-->>C: nova lista
+    C-->>B: event: queue
+
+    B--xS: última aba fecha
+    S->>H: abort do upstream, timers cancelados
+    Note over S: linhas ficam sujas, a próxima aba recebe tudo novo no connect

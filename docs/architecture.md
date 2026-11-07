@@ -130,6 +130,8 @@ then `index.html` for GET/HEAD paths whose last segment has no dot; `/api`, `/he
 (`GET /api/v1/queue/stream`) and has no timer: the api pushes the rows after every write and the
 download numbers as the hub samples them, and a connect answers with a fresh list (that is also the
 "Atualizar" button). The library page reads the same contract endpoints the api serves.
+The sequence — connect, write, push, debounce — is drawn in `docs/queue-stream.mmd`
+(render: `docs/evidence/queue-stream.png`).
 
 ## Invariants
 
