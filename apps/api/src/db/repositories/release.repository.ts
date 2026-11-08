@@ -11,7 +11,6 @@ import type { ReleaseRepository } from '../ports.js';
 import { mapRelease } from '../rows.js';
 import type { ReleaseRow } from '../rows.js';
 import type { NewRelease, Release, ReleasePriceUpdate, ReleaseVerdict } from '../types.js';
-import { subsRank } from '../../series/series.selection.js';
 
 const TABLE = 'releases';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -182,9 +181,7 @@ const toRow = (input: NewRelease, fetchedAt: string) => ({
 const compareReleases = (left: Release, right: Release): number => {
   const byVerdict = VERDICT_RANK[left.verdict] - VERDICT_RANK[right.verdict];
   if (byVerdict !== 0) return byVerdict;
-  // Language leads the points (T26.1): the list the options screen reads must agree with the grab.
-  const bySubs = subsRank(right.parsed.subs) - subsRank(left.parsed.subs);
-  if (bySubs !== 0) return bySubs;
+  // The points lead (T34.1), so the options list and the grab agree on the same leader.
   if (left.score !== right.score) return right.score - left.score;
   if (left.seeders !== right.seeders) {
     // Unknown seeders are not "zero": they sort last, behind any measured count (T23.1).

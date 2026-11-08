@@ -220,14 +220,14 @@ describe('KnexReleaseRepository', () => {
 });
 
 /**
- * T26.1 — the repository's comparator leads with the subtitle tier too.
+ * T34.1 — the repository's comparator leads with the score too.
  *
  * The options list reads `listBySeries`, and the grab ranks with `series.selection.compareReleases`;
- * if only one of them knew about the language, the row the screen shows first would not be the row
- * the download takes. These tests keep the verdict group first (a rejected row stays last whatever it
- * says) and pin the tier inside the accepted group.
+ * if only one of them knew the order, the row the screen shows first would not be the row the
+ * download takes. These tests keep the verdict group first (a rejected row stays last whatever its
+ * points) and pin the points inside the accepted group.
  */
-describe('KnexReleaseRepository — the language tier leads the score (T26.1)', () => {
+describe('KnexReleaseRepository — the score leads the order (T34.1)', () => {
   let temp: TempDatabase;
   let series: Series;
 
@@ -252,7 +252,7 @@ describe('KnexReleaseRepository — the language tier leads the score (T26.1)', 
     verdict: 'accepted' | 'unsure' | 'rejected' = 'accepted',
   ): NewRelease => release({ guid, seriesId: series.id, parsed: { subs }, score, verdict });
 
-  it('orders accepted rows by ptbr → multi → eng → unknown, whatever their points', async () => {
+  it('orders accepted rows by score, whatever their subtitle class', async () => {
     await temp.context.releases.insertMany([
       withSubs('unknown', 'unknown', 99),
       withSubs('eng', 'eng', 80),
@@ -262,9 +262,9 @@ describe('KnexReleaseRepository — the language tier leads the score (T26.1)', 
 
     const listed = await temp.context.releases.listBySeries(series.id);
 
-    expect(listed.map((item) => item.guid)).toEqual(['ptbr', 'multi', 'eng', 'unknown']);
-    // The points are untouched: the tier reorders, it never re-prices.
-    expect(listed.map((item) => item.score)).toEqual([10, 40, 80, 99]);
+    expect(listed.map((item) => item.guid)).toEqual(['unknown', 'eng', 'multi', 'ptbr']);
+    // The points are the whole order: the class never reorders and never re-prices.
+    expect(listed.map((item) => item.score)).toEqual([99, 80, 40, 10]);
   });
 
   it('keeps the verdict group first: a rejected ptbr row still sorts last', async () => {
@@ -283,7 +283,7 @@ describe('KnexReleaseRepository — the language tier leads the score (T26.1)', 
     ]);
   });
 
-  it('breaks a same-tier tie on the score, then on the seeders', async () => {
+  it('breaks a score tie on the seeders, then on the id', async () => {
     await temp.context.releases.insertMany([
       withSubs('low', 'multi', 10),
       withSubs('high', 'multi', 90),
@@ -302,7 +302,7 @@ describe('KnexReleaseRepository — the language tier leads the score (T26.1)', 
     expect(listed.map((item) => item.guid)).toEqual(['tie-many', 'high', 'low']);
   });
 
-  it('treats a malformed parsed.subs as the last tier instead of throwing', async () => {
+  it('does not throw on a malformed parsed.subs, and the score still decides', async () => {
     await temp.context.releases.insertMany([
       release({
         guid: 'garbage',
@@ -316,6 +316,6 @@ describe('KnexReleaseRepository — the language tier leads the score (T26.1)', 
 
     const listed = await temp.context.releases.listBySeries(series.id);
 
-    expect(listed.map((item) => item.guid)).toEqual(['eng', 'garbage']);
+    expect(listed.map((item) => item.guid)).toEqual(['garbage', 'eng']);
   });
 });

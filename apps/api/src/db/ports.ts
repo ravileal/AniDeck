@@ -82,10 +82,9 @@ export interface ReleaseRepository {
   upsertMany(inputs: NewRelease[]): Promise<Release[]>;
   /**
    * Persisted releases for a series, ordered exactly as the endpoint must return them:
-   * accepted → unsure → rejected, then the subtitle tier (`ptbr` → `multi` → `eng` → anything
-   * else), then score desc, then seeders desc, with a row whose indexer reported no count (`null`)
-   * behind every measured one (T23.1, T26.1). Note that the **served** list additionally drops the
-   * dead rows (`seeders = 0`) — this repository method keeps them.
+   * accepted → unsure → rejected, then score desc, then seeders desc, with a row whose indexer
+   * reported no count (`null`) behind every measured one (T23.1, T34.1). Note that the **served**
+   * list additionally drops the dead rows (`seeders = 0`) — this repository method keeps them.
    */
   listBySeries(seriesId: number): Promise<Release[]>;
   findById(id: number): Promise<Release | null>;

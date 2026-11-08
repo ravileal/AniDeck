@@ -14,9 +14,8 @@ import type { ReleaseVerdict } from '../db/types.js';
  *
  * The verdict is the scorer's alone: the PT-BR preference is a score signal (T13.2), so an
  * English-only release is `accepted` and selection may take it, just behind a PT-BR one of the
- * same episode. T26.1 keeps language out of the verdict for the same reason, and only moves the
- * subtitle tier ahead of the points in `compareReleases`: an `eng` row is still grabbable, it just
- * never leads a `multi` one.
+ * same episode. The subtitle class stays a price too (T34.1): the PT-BR weight already carries the
+ * language, so `compareReleases` orders by the points instead of reading the class again.
  *
  * One pool, not two: a season pack competes on points with an episode-specific release instead of
  * being held back as a fallback (the pack rule is gone, T16.0).
@@ -41,7 +40,6 @@ interface ParsedShape {
   readonly episodes?: unknown;
   readonly isSeasonPack?: unknown;
   readonly isBatch?: unknown;
-  readonly subs?: unknown;
 }
 
 const asParsed = (parsed: unknown): ParsedShape =>
@@ -53,24 +51,6 @@ const VERDICT_RANK: Record<ReleaseVerdict, number> = {
   unsure: 1,
   rejected: 2,
 };
-
-/** The subtitle tiers the scorer prices, best first; everything else sits below them (T26.1). */
-const SUBS_RANK: Record<string, number> = { ptbr: 3, multi: 2, eng: 1 };
-
-/**
- * How good a release's subtitles are, as a tier instead of points: `ptbr` 3, `multi` 2, `eng` 1,
- * and `unknown`/`raw`/anything else 0.
- *
- * Points alone let a 1080p English release outrank a 720p multi one, which is the opposite of the
- * rule the user stated (Portuguese first, then any translation). The tier is therefore the key the
- * ranking reads before the score; the score itself keeps carrying the points the reader sees, so
- * this function never rewrites a price.
- *
- * `subs` arrives inside the opaque `parsed` JSON, so a missing, null or non-string value is a tier
- * of 0 rather than an exception.
- */
-export const subsRank = (subs: unknown): number =>
-  typeof subs === 'string' ? (SUBS_RANK[subs.trim().toLowerCase()] ?? 0) : 0;
 
 /** `true` when this release can produce the single episode `episode`, whatever its verdict. */
 export const coversEpisode = (release: SelectableRelease, episode: number): boolean => {
@@ -88,13 +68,12 @@ export const isDeadRelease = (release: { seeders: number | null }): boolean =>
   release.seeders === 0;
 
 /**
- * Approved releases first, then the subtitle tier desc, then score desc, seeders desc, fetchedAt
- * desc, id desc.
+ * Approved releases first, then score desc, seeders desc, fetchedAt desc, id desc.
  *
- * The tier leads the points on purpose (T26.1): a `ptbr` release always beats a `multi` one, which
- * beats an `eng` one, which beats an `unknown`/raw one, whatever their score says — the user's rule
- * is language first and quality second, and the scorer's points mix both. The score below the tier
- * is untouched, so the number the reader sees still explains the order inside a tier.
+ * The points lead because the scorer already prices the language (T34.1): the PT-BR weight is above
+ * the multi one, so a higher-scoring row is worth more whether or not its title says PT-BR. Reading
+ * the subtitle class again above the score would let a low-scoring PT-BR title outrank a better
+ * release the user would rather grab.
  *
  * `fetchedAt` is the tiebreak rather than the feed's `publishedAt`: the latter exists only on the
  * raw indexer item and is never persisted, so the refresh that first stored the row is the honest
@@ -115,7 +94,6 @@ export const compareReleases = (left: SelectableRelease, right: SelectableReleas
           : right.seeders - left.seeders;
   return (
     VERDICT_RANK[left.verdict] - VERDICT_RANK[right.verdict] ||
-    subsRank(asParsed(right.parsed).subs) - subsRank(asParsed(left.parsed).subs) ||
     right.score - left.score ||
     bySeeders ||
     right.fetchedAt.localeCompare(left.fetchedAt) ||

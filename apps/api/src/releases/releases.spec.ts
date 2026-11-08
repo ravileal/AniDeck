@@ -1410,9 +1410,9 @@ describe('ReleasesService.ensureStored — fill an empty series once (T14.3)', (
  */
 describe('GET /api/v1/series/:id/releases — the refresh and the preview walk together (T17.2)', () => {
   const MULTI = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Multi-Sub]';
-  // A second `multi` row, seeded less: the only kind of row that can overtake a halved multi once
-  // the language tier leads the ranking (T26.1) — a `PT-BR` title would already be the leader and
-  // its page could add nothing, so the walk would never buy one.
+  // A second `multi` row, seeded less: the score leads the ranking (T34.1), so the only row that can
+  // overtake a halved multi is a lower-scoring one the ceiling still lets through. A `PT-BR` title
+  // would already be the leader and its page could add nothing, so the walk would never buy one.
   const SECOND = '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][Multi-Sub]';
   const MULTI_URL = 'https://nyaa.si/view/7001';
   const SECOND_URL = 'https://nyaa.si/view/7002';

@@ -73,9 +73,10 @@ export interface SecondLevelRow<C = unknown> {
 export type SecondLevelStop = 'exhausted' | 'unchanged' | 'ceiling' | 'budget';
 
 /**
- * How many pages the fallback sweep may read. It is **additional** to the walk's own budget, because
- * the sweep exists for the case the walk's ceiling rule deliberately skips: a `multi`-titled row that
- * cannot beat the leader on points yet whose page says PT-BR, which reclassifies it as `ptbr`.
+ * How many pages the fallback sweep may read. The sweep is not part of the walk (T34.1): it exists
+ * for the case the walk's ceiling rule deliberately skips — a `multi`-titled row that cannot beat the
+ * leader on points yet whose page says PT-BR — and T34.2 calls it when the first choice fails after
+ * the download starts.
  */
 export const MULTI_SWEEP_PAGE_LIMIT = 5;
 
@@ -99,8 +100,6 @@ export interface SecondLevelWalk<C = unknown> {
   /** The keys the walk examined, in the order it examined them. */
   readonly walked: readonly string[];
   readonly stoppedBy: SecondLevelStop;
-  /** The fallback sweep over `multi`-titled rows, when the ranking held no PT-BR row. */
-  readonly multiSweep: MultiSweep | null;
 }
 
 /**
@@ -307,11 +306,6 @@ export interface SecondLevelWalkInput<C = unknown> {
   readonly readPage: (row: SecondLevelRow<C>) => Promise<ReleaseDescription | null>;
   /** Pages this call may read. Zero reads nothing and stops with `stoppedBy: 'budget'`. */
   readonly budget: number;
-  /**
-   * Pages the fallback sweep over `multi`-titled rows may read, on top of `budget`; `0` disables it.
-   * Defaults to `MULTI_SWEEP_PAGE_LIMIT`.
-   */
-  readonly multiSweepBudget?: number;
   readonly evidence: SecondLevelEvidence;
 }
 
@@ -323,17 +317,15 @@ export interface SecondLevelWalkInput<C = unknown> {
  * is still a candidate (its page can promote it), a rejected row is not (its gate never reads the
  * page), so the caller hands over what it believes is grabbable and the walk orders it.
  *
+ * Evidence is bought for the first place only (T34.1): the walk stops as soon as the row that leads
+ * the points cannot be reached, and the sweep over `multi`-titled rows is not part of it; that pass
+ * lives on as `sweepMultiPages` for the fallback of T34.2.
+ *
  * Stops (`stoppedBy`): `unchanged` — the analyzed row's price did not move, so nothing below it can
  * be trusted to matter and the walk stops; `ceiling` — the next row cannot reach the leader even
  * with the best page it could possibly get, so the request is not spent; `budget` — the cap was
  * reached; `exhausted` — every candidate was examined. A page that fails is neutral: the row keeps
  * its level-1 price, the walk does not go back to it, and it never counts as "nothing changed".
- *
- * The walk then hands over to the **fallback sweep** (`sweepMultiRows`): if the ranking ends with no
- * PT-BR row at all, the `multi`-titled rows the ceiling rule skipped get their pages read — within
- * `multiSweepBudget`, additional to the walk's budget — because a `[Multi-Sub]` title does not say
- * which languages it carries. `multiSweep` reports that pass, `null` when it was not needed, and a
- * `budget: 0` caller disables it.
  */
 export const walkSecondLevel = async <C = unknown>(
   input: SecondLevelWalkInput<C>,
@@ -395,31 +387,12 @@ export const walkSecondLevel = async <C = unknown>(
     }
   }
 
-  const multiSweepBudget = Number.isFinite(input.multiSweepBudget)
-    ? Math.max(0, Math.trunc(input.multiSweepBudget as number))
-    : MULTI_SWEEP_PAGE_LIMIT;
-  // A caller that asked for no reads at all (budget 0) asked for no fallback either.
-  const multiSweep = await sweepMultiRows({
-    rows,
-    examined,
-    walked,
-    pages,
-    rank,
-    readPage,
-    evidence,
-    budget: budget <= 0 ? 0 : multiSweepBudget,
-  });
-
-  rows = multiSweep.rows;
-  pageReads += multiSweep.reads;
-
   return {
     rows: [...rows].sort(rank),
     pages,
     pageReads,
     walked,
     stoppedBy,
-    multiSweep: multiSweep.report,
   };
 };
 
@@ -430,11 +403,14 @@ export const walkSecondLevel = async <C = unknown>(
  * Pages are read in ranking order, and the sweep stops on the first promotion: the question it
  * answers is "does this series have a PT-BR release at all", not "which of them is best".
  *
+ * Its own budget, separate from any walk (T34.1): the exported function is the pass T34.2 runs when
+ * the first choice fails after the download starts.
+ *
  * It inherits the walk's stop rules where they still make sense: a row already examined keeps its
  * price (its page was read and said no PT-BR), a rejected row is never read, and a page that fails is
  * no evidence and does not count as a promotion.
  */
-const sweepMultiRows = async <C>(input: {
+export const sweepMultiPages = async <C>(input: {
   rows: readonly SecondLevelRow<C>[];
   examined: Set<string>;
   walked: string[];
@@ -442,13 +418,17 @@ const sweepMultiRows = async <C>(input: {
   rank: (left: SecondLevelRow<C>, right: SecondLevelRow<C>) => number;
   readPage: (row: SecondLevelRow<C>) => Promise<ReleaseDescription | null>;
   evidence: SecondLevelEvidence;
-  budget: number;
+  /** Pages the sweep may read; defaults to `MULTI_SWEEP_PAGE_LIMIT`. */
+  budget?: number;
 }): Promise<{
   rows: SecondLevelRow<C>[];
   reads: number;
   report: MultiSweep | null;
 }> => {
-  const { examined, walked, pages, rank, readPage, evidence, budget } = input;
+  const { examined, walked, pages, rank, readPage, evidence } = input;
+  const budget = Number.isFinite(input.budget)
+    ? Math.max(0, Math.trunc(input.budget as number))
+    : MULTI_SWEEP_PAGE_LIMIT;
   let rows = [...input.rows];
 
   // A rejected PT-BR row is not a Portuguese release this series can grab: its gate (usually
@@ -510,16 +490,13 @@ const sweepMultiRows = async <C>(input: {
   return { rows, reads, report: { keys, stoppedBy } };
 };
 
-/** How a walk's cost reads in one log line (`T17.2`, requirement 5). */
+/**
+ * How a walk's cost reads in one log line (`T17.2`, requirement 5). The sweep is not part of a walk
+ * (T34.1), so the line names only the pages read, the rows walked and the reason it stopped.
+ */
 export const describeWalk = (walk: {
   pageReads: number;
   walked: readonly string[];
   stoppedBy: SecondLevelStop;
-  multiSweep?: MultiSweep | null;
-}): string => {
-  const sweep =
-    walk.multiSweep === null || walk.multiSweep === undefined
-      ? 'no multi sweep'
-      : `multi sweep ${walk.multiSweep.keys.length} page(s) (${walk.multiSweep.stoppedBy})`;
-  return `${walk.pageReads} page(s) read, ${walk.walked.length} walked, stopped by ${walk.stoppedBy}, ${sweep}`;
-};
+}): string =>
+  `${walk.pageReads} page(s) read, ${walk.walked.length} walked, stopped by ${walk.stoppedBy}`;

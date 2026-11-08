@@ -10,7 +10,6 @@ import {
   parsedProvidesEpisode,
   rankReleasesForEpisode,
   selectBestReleaseForEpisode,
-  subsRank,
 } from './series.selection.js';
 
 /**
@@ -379,70 +378,45 @@ describe('T23.1 — a dead release is not an option', () => {
 });
 
 /**
- * T26.1 — the language tier is the first key of the ranking.
+ * T34.1 — the points lead the ranking, not the subtitle class.
  *
- * The scorer already pays for subtitles (`ptbr` +30, `multi` +26, `eng` +6), but points alone let a
- * 1080p English release outrank a 720p multi one — the opposite of the rule the user stated. The
- * tier is therefore read before the score, and these tests pin the order rather than a number: the
- * price of every row stays exactly what the scorer said.
+ * The scorer already prices the language (`ptbr` +30, `multi` +26, `eng` +6), so reading the class
+ * again above the score let a low-scoring PT-BR title outrank a better release. The measured case:
+ * a 52-point PT-BR row with one seeder led a 78-point multi batch with 46. These tests pin the order
+ * rather than a number: the price of every row stays exactly what the scorer said.
  */
-describe('T26.1 — the subtitle tier leads the ranking', () => {
+describe('T34.1 — the score leads the ranking', () => {
   const withSubs = (subs: unknown, overrides: Partial<ReleaseDto> = {}): ReleaseDto =>
     release({ parsed: parsed({ subs: subs as ParsedRelease['subs'] }), ...overrides });
 
-  it('maps the four tiers and answers 0 for anything it cannot read', () => {
-    expect(subsRank('ptbr')).toBe(3);
-    expect(subsRank('multi')).toBe(2);
-    expect(subsRank('eng')).toBe(1);
-    expect(subsRank('unknown')).toBe(0);
-    expect(subsRank('raw')).toBe(0);
-    // `parsed` is opaque JSON, so a garbage column is a tier of zero, never an exception.
-    expect(subsRank(null)).toBe(0);
-    expect(subsRank(undefined)).toBe(0);
-    expect(subsRank(42)).toBe(0);
-    expect(subsRank({ tier: 'ptbr' })).toBe(0);
+  it('ranks a higher-scoring multi above a lower-scoring ptbr', () => {
+    // The measured Inuyasha rows: 52 points and one seeder against 78 points and 46 seeders.
+    const ptbr = withSubs('ptbr', { id: 1, score: 52, seeders: 1 });
+    const multi = withSubs('multi', { id: 2, score: 78, seeders: 46 });
+
+    expect(selectBestReleaseForEpisode([ptbr, multi], 1)).toBe(multi);
+    expect(rankReleasesForEpisode([ptbr, multi], 1).map((row) => row.id)).toEqual([2, 1]);
   });
 
-  it('ranks a multi release above a higher-scoring English one', () => {
-    const eng = withSubs('eng', { id: 1, score: 99, seeders: 50 });
-    const multi = withSubs('multi', { id: 2, score: 40, seeders: 1 });
+  it('ranks a higher-scoring English release above a lower-scoring multi one', () => {
+    const multi = withSubs('multi', { id: 1, score: 40, seeders: 50 });
+    const eng = withSubs('eng', { id: 2, score: 99, seeders: 1 });
 
-    expect(multi.score).toBeLessThan(eng.score);
-    expect(selectBestReleaseForEpisode([eng, multi], 1)).toBe(multi);
-    expect(rankReleasesForEpisode([eng, multi], 1).map((row) => row.id)).toEqual([2, 1]);
+    expect(rankReleasesForEpisode([multi, eng], 1).map((row) => row.id)).toEqual([2, 1]);
   });
 
-  it('ranks ptbr above multi, and multi above eng and unknown', () => {
-    const ptbr = withSubs('ptbr', { id: 1, score: 10 });
-    const multi = withSubs('multi', { id: 2, score: 20 });
-    const eng = withSubs('eng', { id: 3, score: 30 });
-    const unknown = withSubs('unknown', { id: 4, score: 40 });
+  it('ties on the score by seeders, never by the subtitle class', () => {
+    const ptbr = withSubs('ptbr', { id: 1, score: 40, seeders: 1 });
+    const multi = withSubs('multi', { id: 2, score: 40, seeders: 30 });
 
-    expect(rankReleasesForEpisode([unknown, eng, multi, ptbr], 1).map((row) => row.id)).toEqual([
-      1, 2, 3, 4,
-    ]);
+    expect([ptbr, multi].sort(compareReleases)[0]).toBe(multi);
   });
 
-  it('keeps a raw release behind an English one, whatever its points', () => {
-    const raw = withSubs('raw', { id: 1, score: 90 });
-    const eng = withSubs('eng', { id: 2, score: 5 });
-
-    expect(rankReleasesForEpisode([raw, eng], 1).map((row) => row.id)).toEqual([2, 1]);
-  });
-
-  it('scores a malformed parsed.subs as the last tier instead of throwing', () => {
+  it('does not throw on a malformed parsed.subs, and the score still decides', () => {
     // A number where the parse expects a class: the column is opaque JSON, so this must not throw.
     const broken = release({ id: 1, score: 99, parsed: { subs: 7 } as unknown as ParsedRelease });
     const eng = withSubs('eng', { id: 2, score: 5 });
 
-    expect(subsRank((broken.parsed as { subs: unknown }).subs)).toBe(0);
-    expect([broken, eng].sort(compareReleases)[0]).toBe(eng);
-  });
-
-  it('still breaks a same-tier tie on the points, so the score explains the order inside a tier', () => {
-    const low = withSubs('multi', { id: 1, score: 40 });
-    const high = withSubs('multi', { id: 2, score: 90 });
-
-    expect([low, high].sort(compareReleases)[0]).toBe(high);
+    expect([broken, eng].sort(compareReleases)[0]).toBe(broken);
   });
 });
