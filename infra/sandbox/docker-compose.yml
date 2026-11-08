@@ -49,6 +49,11 @@ services:
       # path would filter nothing — the commands run on the stack network.
       ANIME_DOWNLOAD_DIR: ${ANIME_DOWNLOAD_DIR:-/downloads/anime}
       ANIME_DOWNLOAD_LABEL: ${ANIME_DOWNLOAD_LABEL:-anime-tracker}
+      # `transmission-add` reads GET /api/v1/queue/:id before adding and refuses to add a torrent
+      # whose row is `cancelled` (a retry must not bring back what the user cancelled). The api
+      # service listens on 8481 inside the sandbox network; it is forwarded to the executor by
+      # --executor-env below.
+      ANIME_API_URL: ${ANIME_API_URL:-http://api:8481}
       # the executor image carries no command: the hub mounts this HOST directory read-only at
       # /scripts in each disposable container, so a new script is a new file — no image rebuild.
       # It travels as an env var (not a CLI flag) so an older hub image, which does not know the
@@ -96,6 +101,10 @@ services:
       - ANIME_DOWNLOAD_DIR
       - --executor-env
       - ANIME_DOWNLOAD_LABEL
+      # the cancelled-row gate: `transmission-add` asks the api whether the queue row still wants
+      # this torrent. Without the flag pair the variable stops at the hub.
+      - --executor-env
+      - ANIME_API_URL
     ports:
       - '${HUB_BIND:-127.0.0.1}:${HUB_PORT:-8495}:8095'
     volumes:
