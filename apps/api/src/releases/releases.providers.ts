@@ -1,5 +1,5 @@
 import type { Provider } from '@nestjs/common';
-import { getIndexers } from '@ravileal/anime-tracker-indexers';
+import { NYAA_BROWSE_PAGE_LIMIT, getIndexers } from '@ravileal/anime-tracker-indexers';
 import type { IndexerAdapter, IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
 import { CONFIGURED_INDEXERS } from '../config/config.controller.js';
 
@@ -110,10 +110,14 @@ const searchIndexer = async (
   let firstError: Error | null = null;
 
   // Every alias is asked, in order: one alias naming the show is not proof the others are silent.
-  for (const title of titles) {
+  // The seeder-ordered browse pass is bought for the primary alias only (T34.3): it is the one
+  // that found the rows outside the RSS window, while the synonyms are narrower queries whose RSS
+  // is already specific. The adapter clamps the value, so a search costs at most 22 requests.
+  for (const [index, title] of titles.entries()) {
     try {
       const releases = await adapter.search({
         title,
+        ...(index === 0 ? { browsePages: NYAA_BROWSE_PAGE_LIMIT } : {}),
         ...(input.season === undefined ? {} : { season: input.season }),
         ...(input.episode === undefined ? {} : { episode: input.episode }),
         categories: input.categories === undefined ? [] : [...input.categories],

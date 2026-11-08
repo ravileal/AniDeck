@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IndexerUnavailableError } from '@ravileal/anime-tracker-indexers';
+import { IndexerUnavailableError, NYAA_BROWSE_PAGE_LIMIT } from '@ravileal/anime-tracker-indexers';
 import type { IndexerAdapter, RawRelease, TitleQuery } from '@ravileal/anime-tracker-indexers';
 import { MAX_ALIAS_QUERIES, createReleaseSearchPort } from './releases.providers.js';
 
@@ -204,6 +204,23 @@ describe('createReleaseSearchPort', () => {
       rawRelease('B - 01'),
       rawRelease('C - 01'),
     ]);
+  });
+
+  it('buys the browse pass for the primary alias only', async () => {
+    const queries: TitleQuery[] = [];
+    const port = createReleaseSearchPort([
+      adapter(async (query) => {
+        queries.push(query);
+        return [];
+      }),
+    ]);
+
+    await port.search({ aliases: ['Primary', 'English', 'Synonym'], season: 1 });
+
+    expect(queries.map((query) => query.title)).toEqual(['Primary', 'English', 'Synonym']);
+    expect(queries[0]?.browsePages).toBe(NYAA_BROWSE_PAGE_LIMIT);
+    expect(queries[1]?.browsePages).toBeUndefined();
+    expect(queries[2]?.browsePages).toBeUndefined();
   });
 
   it('turns a throwing adapter into an error outcome without losing the other indexer', async () => {

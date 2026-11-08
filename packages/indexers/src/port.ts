@@ -32,6 +32,12 @@ export interface TitleQuery {
    * Defaults per adapter when empty — Nyaa: `1_3` then `1_2` (plan §6), TokyoTosho: unused.
    */
   readonly categories: readonly string[];
+  /**
+   * How many seeder-ordered browse pages the Nyaa adapter reads per category, after its RSS terms.
+   * `undefined`/`0` keeps the RSS-only behaviour; the adapter clamps it to `NYAA_BROWSE_PAGE_LIMIT`
+   * (T34.3). TokyoTosho ignores it.
+   */
+  readonly browsePages?: number;
 }
 
 /** One feed item, typed but unparsed. `raw` keeps every field the feed sent for debugging. */

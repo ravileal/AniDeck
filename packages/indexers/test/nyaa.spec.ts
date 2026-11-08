@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { fakeFetch, fixedFetch, readFixture } from './helpers.js';
 
 import {
+  NYAA_BROWSE_PAGE_LIMIT,
   NYAA_DEFAULT_CATEGORIES,
   NyaaIndexer,
   buildNyaaMultiSubSearchTerm,
   buildNyaaSearchUrl,
   buildNyaaSeasonSearchTerm,
 } from '../src/nyaa.js';
+import { buildNyaaBrowseUrl } from '../src/nyaa-browse.js';
 import { IndexerUnavailableError } from '../src/port.js';
 import type { RawRelease } from '../src/port.js';
 
@@ -365,5 +367,151 @@ describe('NyaaIndexer — the answer order', () => {
       'weak',
       'unknown seeders',
     ]);
+  });
+});
+
+/** One browse `<tr>` in Nyaa's shape; the reader must ignore its comments anchor. */
+function browseRow(id: number, title: string, seeders = 10): string {
+  return `<tr class="default">
+    <td><a href="/?c=1_2" title="Anime - English-translated"><img src="/static/img/icons/nyaa/1_2.png"></a></td>
+    <td colspan="2">
+      <a href="/view/${id}#comments" class="comments" title="1 comment">1</a>
+      <a href="/view/${id}" title="${title}">${title}</a>
+    </td>
+    <td class="text-center">
+      <a href="/download/${id}.torrent">download</a>
+      <a href="magnet:?xt=urn:btih:${'a'.repeat(40)}">magnet</a>
+    </td>
+    <td class="text-center">1.0 GiB</td>
+    <td class="text-center" data-timestamp="1700000000">2024-01-01 00:00</td>
+    <td class="text-center">${seeders}</td>
+    <td class="text-center">1</td>
+    <td class="text-center">10</td>
+  </tr>`;
+}
+
+function browsePage(rows: readonly string[]): string {
+  return `<html><body><table class="table torrent-list"><tbody>
+${rows.join('\n')}
+  </tbody></table></body></html>`;
+}
+
+/** `count` browse rows whose ids start at `start`, so every guid is unique inside the page. */
+function browseRows(start: number, count: number): string[] {
+  return Array.from({ length: count }, (_, index) => {
+    const id = start + index;
+    return browseRow(id, `browse row ${id}`);
+  });
+}
+
+describe('NyaaIndexer — the browse pass (T34.3)', () => {
+  it('reads the seeder-ordered page after the three RSS terms and merges its new rows', async () => {
+    const { fetchImpl, calls } = fakeFetch([
+      { match: 'page=rss', body: FRIEREN_RECENT },
+      {
+        match: 's=seeders',
+        body: browsePage([
+          browseRow(252, 'already in the feed'),
+          browseRow(9_999_999, 'only on the browse page', 142),
+        ]),
+      },
+    ]);
+
+    const releases = await new NyaaIndexer({ fetchImpl }).search({
+      title: FRIEREN_ALIAS,
+      categories: ['1_3'],
+      season: 1,
+      browsePages: 1,
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      buildNyaaSearchUrl(FRIEREN_ALIAS, '1_3'),
+      buildNyaaSearchUrl('Sousou no Frieren S01', '1_3'),
+      buildNyaaSearchUrl('Sousou no Frieren Multi', '1_3'),
+      buildNyaaBrowseUrl(FRIEREN_ALIAS, '1_3', 1),
+    ]);
+    // Two RSS rows plus the one browse-only guid; the browse copy of /view/252 did not duplicate.
+    expect(releases).toHaveLength(3);
+    expect(releases.map((release) => release.guid)).toContain('https://nyaa.si/view/9999999');
+    expect(releases[0]?.title).toBe('only on the browse page');
+  });
+
+  it('clamps the pass to NYAA_BROWSE_PAGE_LIMIT pages per category', async () => {
+    const { fetchImpl, calls } = fakeFetch([
+      { match: 'page=rss', body: rssFeed([{ id: 1, title: 'rss row' }]) },
+      { match: 'o=desc&p=1', body: browsePage(browseRows(1_000, 75)) },
+      { match: 'o=desc&p=2', body: browsePage(browseRows(2_000, 75)) },
+    ]);
+
+    const releases = await new NyaaIndexer({ fetchImpl }).search({
+      title: TITLE,
+      categories: ['1_2'],
+      browsePages: 10,
+    });
+
+    expect(NYAA_BROWSE_PAGE_LIMIT).toBe(2);
+    expect(calls.filter((call) => call.url.includes('s=seeders')).map((call) => call.url)).toEqual([
+      buildNyaaBrowseUrl(TITLE, '1_2', 1),
+      buildNyaaBrowseUrl(TITLE, '1_2', 2),
+    ]);
+    expect(releases).toHaveLength(1 + 75 + 75);
+  });
+
+  it('stops the pass when a full page adds no new guid', async () => {
+    const ids = Array.from({ length: 75 }, (_, index) => index + 1);
+    const { fetchImpl, calls } = fakeFetch([
+      { match: 'page=rss', body: rssFeed(ids.map((id) => ({ id, title: `row ${id}` }))) },
+      { match: 's=seeders', body: browsePage(ids.map((id) => browseRow(id, `row ${id}`))) },
+    ]);
+
+    const releases = await new NyaaIndexer({ fetchImpl }).search({
+      title: TITLE,
+      categories: ['1_2'],
+      browsePages: 2,
+    });
+
+    // Page 1 carried 75 rows but every guid was already in the RSS answer, so page 2 was not asked.
+    expect(calls.filter((call) => call.url.includes('s=seeders'))).toHaveLength(1);
+    expect(releases).toHaveLength(75);
+  });
+
+  it('keeps the RSS rows when the browse page fails, and logs it at debug', async () => {
+    const debug: string[] = [];
+    const { fetchImpl, calls } = fakeFetch([
+      { match: 'page=rss', body: FRIEREN_RECENT },
+      { match: 's=seeders', status: 500 },
+    ]);
+
+    const releases = await new NyaaIndexer({
+      fetchImpl,
+      logger: { debug: (message) => debug.push(message) },
+    }).search({
+      title: FRIEREN_ALIAS,
+      categories: ['1_3'],
+      browsePages: 2,
+    });
+
+    expect(releases.map((release) => release.guid)).toEqual([
+      'https://nyaa.si/view/252',
+      'https://nyaa.si/view/2149491',
+    ]);
+    // fetchText retries a 5xx once; the pass then swallows the failure.
+    expect(calls.filter((call) => call.url.includes('s=seeders'))).toHaveLength(2);
+    expect(debug.some((message) => message.includes('browse'))).toBe(true);
+  });
+
+  it('keeps the RSS-only request count when browsePages is omitted or zero', async () => {
+    for (const browsePages of [undefined, 0]) {
+      const { fetchImpl, calls } = fakeFetch([{ match: 'term=', body: FRIEREN_RECENT }]);
+      await new NyaaIndexer({ fetchImpl }).search({
+        title: FRIEREN_ALIAS,
+        categories: ['1_3'],
+        season: 1,
+        ...(browsePages === undefined ? {} : { browsePages }),
+      });
+
+      expect(calls).toHaveLength(3);
+      expect(calls.every((call) => call.url.includes('page=rss'))).toBe(true);
+    }
   });
 });

@@ -36,12 +36,14 @@ export {
 
 export {
   NYAA_BASE_URL,
+  NYAA_BROWSE_PAGE_LIMIT,
   NYAA_DEFAULT_CATEGORIES,
   NyaaIndexer,
   buildNyaaMultiSubSearchTerm,
   buildNyaaSearchUrl,
   buildNyaaSeasonSearchTerm,
 } from './nyaa.js';
+export { NYAA_BROWSE_PAGE_SIZE, buildNyaaBrowseUrl, parseNyaaBrowsePage } from './nyaa-browse.js';
 export { TOKYOTOSHO_BASE_URL, TokyoToshoIndexer, buildTokyoToshoSearchUrl } from './tokyotosho.js';
 export type { ImplementedIndexerId, ResearchOnlyIndexer } from './registry.js';
 export { IMPLEMENTED_IDS, RESEARCH_ONLY, getIndexers } from './registry.js';
