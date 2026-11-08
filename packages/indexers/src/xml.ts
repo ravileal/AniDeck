@@ -405,6 +405,35 @@ export function normaliseInfoHash(input: string | undefined): string | null {
   return text;
 }
 
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+/** Decode a `btih` value — 32-char base32 (RFC 4648, no padding) or 40 hex — to lowercase hex. */
+export function decodeBtih(input: string | undefined): string | null {
+  if (input === undefined) return null;
+
+  const hex = normaliseInfoHash(input);
+  if (hex !== null) return hex;
+
+  const text = input.trim().toUpperCase();
+  if (!/^[A-Z2-7]{32}$/.test(text)) return null;
+
+  const bytes: number[] = [];
+  let bits = 0;
+  let value = 0;
+  for (const char of text) {
+    value = (value << 5) | BASE32_ALPHABET.indexOf(char);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((value >>> bits) & 0xff);
+      value &= (1 << bits) - 1;
+    }
+  }
+
+  if (bytes.length !== 20) return null;
+  return bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Trimmed value or `null` when empty. */
 export function nonEmpty(input: string | undefined): string | null {
   if (input === undefined) return null;

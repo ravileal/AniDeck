@@ -312,11 +312,14 @@ synonyms, blanks trimmed and the list capped at three (`MAX_ALIAS_QUERIES`) — 
 indexer's answers into a single list that keeps that alias order, so a release naming only the
 english title is not hidden by a romaji feed that already answered. A release seen twice is kept
 once: two items are the same release when they share an infoHash (compared case-insensitively) or a
-guid, and the first occurrence keeps its place. One alias failing is not an indexer failing — the
-remaining aliases are still asked, the outcome carries the first error only when nothing at all was
-found, and an all-empty answer stays `error: null`, so the 502 rule is unchanged. The cost is up to
-three requests per enabled indexer instead of one; the single-flight map keyed by aliases,
-categories, season and episode remains the only coalescing, and no extra cache is layered on top.
+guid, and the first occurrence keeps its place. A TokyoTosho item carries the decoded `btih` of its
+magnet, so the same torrent arriving from both indexers collapses onto the first occurrence — the
+Nyaa row, because Nyaa is first in the configured order. One alias failing is not an indexer
+failing — the remaining aliases are still asked, the outcome carries the first error only when
+nothing at all was found, and an all-empty answer stays `error: null`, so the 502 rule is unchanged.
+The cost is up to three requests per enabled indexer instead of one; the single-flight map keyed by
+aliases, categories, season and episode remains the only coalescing, and no extra cache is layered
+on top.
 
 | Method | Path | Body / query | Success | Notes |
 |---|---|---|---|---|

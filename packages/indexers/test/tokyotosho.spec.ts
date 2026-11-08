@@ -25,7 +25,8 @@ describe('TokyoToshoIndexer', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe(buildTokyoToshoSearchUrl(TITLE));
     expect(releases).toHaveLength(12);
-    expect(releases.every((release) => release.infoHash === null)).toBe(true);
+    expect(releases.every((release) => /^[0-9a-f]{40}$/.test(release.infoHash ?? ''))).toBe(true);
+    expect(new Set(releases.map((release) => release.infoHash)).size).toBe(12);
     expect(releases.every((release) => release.torrentUrl === null)).toBe(true);
     expect(releases.every((release) => release.seeders === null)).toBe(true);
     expect(releases.every((release) => release.leechers === null)).toBe(true);
@@ -36,6 +37,7 @@ describe('TokyoToshoIndexer', () => {
       title: '[Asenshi+Honorifics] Yagate Kimi ni Naru - Volume 4 [BD 720p AAC] Patch.zip',
       guid: 'https://www.tokyotosho.info/details.php?id=1370193',
       link: 'https://nyaa.si/download/1178472.torrent',
+      infoHash: 'a76e9227b424364e13c785fc8698b2fe4673edfd',
       size: 553_050,
       category: 'Anime',
       trusted: false,

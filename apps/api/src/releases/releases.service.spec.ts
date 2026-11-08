@@ -9,7 +9,7 @@ import type {
 } from '../db/ports.js';
 import type { NewRelease, ParsedReleaseData, Release, Series } from '../db/types.js';
 import type { ReleaseSearchOutcome, ReleaseSearchPort } from './releases.providers.js';
-import { PACK_FILE_FETCH_LIMIT, ReleasesService } from './releases.service.js';
+import { PACK_FILE_FETCH_LIMIT, ReleasesService, dedupeReleases } from './releases.service.js';
 import type { ReleaseDescriptionsService } from './release-descriptions.service.js';
 
 /**
@@ -82,6 +82,23 @@ const releaseRow = (overrides: Partial<Release> = {}): Release => ({
   reasons: [],
   publishedAt: null,
   fetchedAt: FETCHED_AT,
+  ...overrides,
+});
+
+const rawRelease = (overrides: Partial<RawRelease> = {}): RawRelease => ({
+  indexer: 'nyaa',
+  title: 'Yagate Kimi ni Naru [BD_SUBS][1080p]',
+  guid: 'https://nyaa.si/view/1',
+  link: '',
+  torrentUrl: null,
+  infoHash: null,
+  size: 1_000_000_000,
+  seeders: 7,
+  leechers: null,
+  category: null,
+  trusted: false,
+  publishedAt: null,
+  raw: {},
   ...overrides,
 });
 
@@ -420,5 +437,32 @@ describe('ReleasesService — a dead row is stored but never served (T23.1)', ()
     expect(rows.some((row) => row.seeders === 0)).toBe(false);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.guid).toBe('https://nyaa.si/view/feed-alive');
+  });
+});
+
+/**
+ * T32.1 — TokyoTosho now carries the torrent's real infohash (decoded from its magnet), so the same
+ * torrent arriving from both indexers dedupes onto the Nyaa row instead of being stored twice.
+ */
+describe('dedupeReleases — a TokyoTosho row collapses onto the Nyaa row (T32.1)', () => {
+  it('keeps the first row when both indexers carry the same infoHash', () => {
+    const infoHash = 'a76e9227b424364e13c785fc8698b2fe4673edfd';
+    const nyaa = rawRelease({
+      indexer: 'nyaa',
+      title: '[Asenshi+Honorifics] Yagate Kimi ni Naru - Volume 4 [BD 720p AAC] Patch.zip',
+      guid: 'https://nyaa.si/view/1178472',
+      infoHash,
+    });
+    const tokyotosho = rawRelease({
+      indexer: 'tokyotosho',
+      title: '[Asenshi+Honorifics] Yagate Kimi ni Naru - Volume 4 [BD 720p AAC] Patch [v2].zip',
+      guid: 'https://www.tokyotosho.info/details.php?id=1370193',
+      infoHash,
+    });
+
+    expect(dedupeReleases([nyaa, tokyotosho])).toEqual([nyaa]);
+
+    const withoutHash = { ...tokyotosho, infoHash: null };
+    expect(dedupeReleases([nyaa, withoutHash])).toEqual([nyaa, withoutHash]);
   });
 });

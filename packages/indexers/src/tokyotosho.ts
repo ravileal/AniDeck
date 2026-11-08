@@ -7,9 +7,10 @@
  * `<pubDate>`, and a CDATA `<description>` holding HTML links plus `Size: 553.05KB<br />`.
  *
  * Deliberate gaps, per docs/contracts.md:
- *  - `infoHash` is always `null`. The description does embed a magnet whose `btih` is **base32**
- *    (`6MAYDJ7WO...`), not the 40-char hex the rest of the pipeline stores, so decoding it here
- *    would mean a second hash format for no gain. Dedupe uses `guid`.
+ *  - `infoHash` is decoded from the description's magnet (its `btih` is base32, `6MAYDJ7WO...`) to
+ *    the 40-char hex the pipeline stores, precisely so `dedupeReleases` matches the Nyaa row for the
+ *    same torrent. A magnet whose `btih` does not decode leaves `null`, and the row then dedupes on
+ *    `guid`, as before.
  *  - `torrentUrl` is always `null` and `link` keeps the feed's own URL: the torrent URL is resolved
  *    lazily on grab (plan §6), which keeps search cheap and avoids trusting third-party download
  *    links that the feed mixes from several hosts.
@@ -23,7 +24,14 @@ import { fetchText } from './http.js';
 import type { IndexerAdapter, IndexerAdapterOptions, RawRelease, TitleQuery } from './port.js';
 import { IndexerUnavailableError } from './port.js';
 import type { Feed, FeedEntry } from './xml.js';
-import { MalformedXmlError, nonEmpty, parseFeed, parseFeedDate, parseHumanSize } from './xml.js';
+import {
+  MalformedXmlError,
+  decodeBtih,
+  nonEmpty,
+  parseFeed,
+  parseFeedDate,
+  parseHumanSize,
+} from './xml.js';
 
 export const TOKYOTOSHO_BASE_URL = 'https://www.tokyotosho.info/rss.php';
 
@@ -86,7 +94,7 @@ function toRawRelease(entry: FeedEntry): RawRelease | null {
     guid: entry.guid,
     link: entry.link,
     torrentUrl: null,
-    infoHash: null,
+    infoHash: extractInfoHash(entry.fields['description'] ?? ''),
     size: extractSize(entry.fields['description'] ?? ''),
     seeders: null,
     leechers: null,
@@ -95,6 +103,12 @@ function toRawRelease(entry: FeedEntry): RawRelease | null {
     publishedAt: parseFeedDate(entry.pubDate),
     raw: entry.fields,
   };
+}
+
+/** First `urn:btih:` value in the description (32–40 alphanumerics); later ones are tracker noise. */
+function extractInfoHash(description: string): string | null {
+  const match = /urn:btih:([A-Za-z0-9]{32,40})/.exec(description);
+  return match === null ? null : decodeBtih(match[1]);
 }
 
 /** Pull `Size: 553.05KB<br />` out of the CDATA description. */

@@ -24,7 +24,7 @@ Derived fixtures (not captures, documented for the edge cases the live feeds do 
 - Nyaa `c=1_2` and `c=1_3` each return 75 items for this title; **`c=1_2,1_3` returns HTTP 400** and
   `c=1_2&c=1_3` is accepted but ignores the second value (byte-identical body to `c=1_2`). Hence the
   adapter issues one request per category — see the docstring in `packages/indexers/src/nyaa.ts`.
-- TokyoTosho's 73 items carry no infohash element; the CDATA description does contain a magnet, but
-  its `btih` is **base32** (`6MAYDJ7WO…`), not the hex the pipeline stores. Per contracts,
-  `infoHash` and `torrentUrl` stay `null`. Sizes come from the `Size: …` line of the description;
-  `seeders`/`leechers` do not exist in the feed.
+- TokyoTosho's 73 items carry no infohash element; the CDATA description does contain a magnet whose
+  `btih` is **base32** (`6MAYDJ7WO…`). The adapter decodes it to the 40-hex hash the pipeline stores,
+  so dedupe matches the Nyaa row; `torrentUrl` stays `null`. Sizes come from the `Size: …` line of
+  the description; `seeders`/`leechers` do not exist in the feed.

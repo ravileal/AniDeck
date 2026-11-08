@@ -4,6 +4,7 @@ import { readFixture } from './helpers.js';
 
 import {
   MalformedXmlError,
+  decodeBtih,
   decodeEntities,
   localName,
   normaliseInfoHash,
@@ -154,6 +155,23 @@ describe('coercions', () => {
     );
     expect(normaliseInfoHash('U5XJEJ5UEQ3E4E6HQX6INGFS7ZDHH3P5')).toBeNull();
     expect(normaliseInfoHash(undefined)).toBeNull();
+  });
+
+  it('decodes a base32 btih to hex', () => {
+    expect(decodeBtih('U5XJEJ5UEQ3E4E6HQX6INGFS7ZDHH3P5')).toBe(
+      'a76e9227b424364e13c785fc8698b2fe4673edfd',
+    );
+    expect(decodeBtih('u5xjej5ueq3e4e6hqx6ingfs7zdhh3p5')).toBe(
+      'a76e9227b424364e13c785fc8698b2fe4673edfd',
+    );
+    expect(decodeBtih('41B07537D65D727884D940EFBE108F9873F286F3')).toBe(
+      '41b07537d65d727884d940efbe108f9873f286f3',
+    );
+    expect(decodeBtih('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toBe('0'.repeat(40));
+    expect(decodeBtih('not-a-hash')).toBeNull();
+    expect(decodeBtih(undefined)).toBeNull();
+    expect(decodeBtih('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toBeNull();
+    expect(decodeBtih('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toBeNull();
   });
 
   it('strips namespace prefixes', () => {
