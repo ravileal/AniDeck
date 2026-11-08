@@ -313,6 +313,41 @@ describe('titleMatchScore — extra words after the alias (T15.1)', () => {
   });
 });
 
+describe('titleMatchScore — edition qualifiers and the native title (T35.1)', () => {
+  const fixd = '[Fixd] NANA 1-47 DVD Original EDs edition v2 (DVD 720x480 h264 AC3-FLAC)';
+  const native = 'NANA (2006) ナナ [Dual Audio] [HEVC] [1080p] [BDRip]';
+
+  it('scores the Fixd edition row 0.9: every remainder token qualifies the alias', () => {
+    expect(titleMatchScore(fixd, ['NANA'])).toEqual({ matchedAlias: 'NANA', score: 0.9 });
+  });
+
+  it('scores the native row 1.0 once the native title is in the alias list', () => {
+    expect(titleMatchScore(native, ['NANA', 'NANA-ナナ-'])).toEqual({
+      matchedAlias: 'NANA-ナナ-',
+      score: 1,
+    });
+  });
+
+  it('scores the native row 0 without the native title in the alias list', () => {
+    expect(titleMatchScore(native, ['NANA'])).toEqual({ matchedAlias: null, score: 0 });
+  });
+
+  it('still rejects a remainder that names another release', () => {
+    // `soundtrack` is not filler, and an edition qualifier does not license it as a group suffix.
+    expect(titleMatchScore('NANA Original Soundtrack', ['NANA'])).toEqual({
+      matchedAlias: null,
+      score: 0,
+    });
+    // The measured spinoff: `marumaru`, `mahou` and `mini` are not filler either.
+    expect(
+      titleMatchScore(
+        '[Piyoko] Sousou no Frieren - Marumaru no Mahou (Mini Anime) - 01 [WEB 1080p YT VP9 AAC 2.0]',
+        ['Sousou no Frieren'],
+      ),
+    ).toEqual({ matchedAlias: null, score: 0 });
+  });
+});
+
 describe('filterTitleAliases', () => {
   const synonyms = [
     'SnK',
@@ -403,6 +438,25 @@ describe('filterTitleAliases', () => {
     ]);
 
     expect(aliases).toEqual(['Shingeki no Kyojin', 'Attack on Titan']);
+  });
+
+  it('pushes the native title right after romaji and english, before the synonyms (T35.1)', () => {
+    expect(
+      filterTitleAliases('Shingeki no Kyojin', 'Attack on Titan', ['SnK'], '進撃の巨人'),
+    ).toEqual(['Shingeki no Kyojin', 'Attack on Titan', '進撃の巨人', 'SnK']);
+  });
+
+  it('adds nothing when the native title is empty or equals the romaji', () => {
+    expect(filterTitleAliases('NANA', null, [], 'NANA')).toEqual(['NANA']);
+    expect(filterTitleAliases('NANA', null, [], '  ')).toEqual(['NANA']);
+    expect(filterTitleAliases('NANA', null, [], null)).toEqual(['NANA']);
+  });
+
+  it('keeps a non-Latin native title while still dropping a non-Latin synonym', () => {
+    expect(filterTitleAliases('NANA', null, ['ナナ'], 'NANA-ナナ-')).toEqual([
+      'NANA',
+      'NANA-ナナ-',
+    ]);
   });
 });
 

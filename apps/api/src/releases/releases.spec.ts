@@ -1016,6 +1016,43 @@ describe('GET /api/v1/series/:id/releases — stored scoring profile (T9.11)', (
   });
 });
 
+describe('searchAliases — romaji, english, native, synonyms, capped (T35.1)', () => {
+  it('passes the native title between the english title and the synonyms', () => {
+    expect(
+      searchAliases(
+        seriesRow({
+          titleRomaji: 'Shingeki no Kyojin',
+          titleEnglish: 'Attack on Titan',
+          titleNative: '進撃の巨人',
+          synonyms: ['Shingeki no Kyojin', 'Attack on Titan', 'SnK'],
+        }),
+      ),
+    ).toEqual(['Shingeki no Kyojin', 'Attack on Titan', '進撃の巨人', 'SnK']);
+  });
+
+  it('caps the search list at four aliases', () => {
+    const aliases = searchAliases(
+      seriesRow({
+        titleRomaji: 'Shingeki no Kyojin',
+        titleEnglish: 'Attack on Titan',
+        titleNative: '進撃の巨人',
+        synonyms: ['SnK', 'AoT'],
+      }),
+    );
+
+    expect(aliases).toHaveLength(4);
+    expect(aliases).toEqual(['Shingeki no Kyojin', 'Attack on Titan', '進撃の巨人', 'SnK']);
+  });
+
+  it('adds nothing when the native title equals the romaji title', () => {
+    expect(
+      searchAliases(
+        seriesRow({ titleRomaji: 'NANA', titleEnglish: null, titleNative: 'NANA', synonyms: [] }),
+      ),
+    ).toEqual(['NANA']);
+  });
+});
+
 describe('GET /api/v1/series/:id/releases — indexer outages', () => {
   it('returns the surviving indexer rows when one adapter fails', async () => {
     const surviving = rawRelease({

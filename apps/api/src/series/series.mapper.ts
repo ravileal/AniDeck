@@ -72,7 +72,7 @@ export const toEpisodeDto = (episode: Episode, context: EpisodeDtoContext = {}):
 
 const titleKeys = (series: Series): Set<string> => {
   const keys = new Set<string>();
-  for (const title of [series.titleRomaji, series.titleEnglish]) {
+  for (const title of [series.titleRomaji, series.titleEnglish, series.titleNative]) {
     const key = title?.trim().toLowerCase() ?? '';
     if (key !== '') keys.add(key);
   }
@@ -88,9 +88,12 @@ export const toSeriesDto = (series: Series): SeriesDto => {
     titleRomaji: series.titleRomaji,
     titleEnglish: series.titleEnglish,
     titleNative: series.titleNative,
-    synonyms: filterTitleAliases(series.titleRomaji, series.titleEnglish, series.synonyms).filter(
-      (alias) => !keys.has(alias.toLowerCase()),
-    ),
+    synonyms: filterTitleAliases(
+      series.titleRomaji,
+      series.titleEnglish,
+      series.synonyms,
+      series.titleNative,
+    ).filter((alias) => !keys.has(alias.toLowerCase())),
     format: series.format,
     year: series.year,
     episodesTotal: series.episodesTotal,

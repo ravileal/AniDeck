@@ -104,12 +104,16 @@ export const ENSURE_SEARCH_COOL_DOWN_MS = 60_000;
  * as `title_mismatch` must not come back `accepted` on the rules screen.
  */
 export const searchAliases = (
-  series: Pick<Series, 'titleRomaji' | 'titleEnglish' | 'synonyms'>,
+  series: Pick<Series, 'titleRomaji' | 'titleEnglish' | 'synonyms'> & {
+    titleNative?: string | null;
+  },
 ): string[] =>
-  filterTitleAliases(series.titleRomaji, series.titleEnglish, series.synonyms).slice(
-    0,
-    MAX_SEARCH_ALIASES,
-  );
+  filterTitleAliases(
+    series.titleRomaji,
+    series.titleEnglish,
+    series.synonyms,
+    series.titleNative,
+  ).slice(0, MAX_SEARCH_ALIASES);
 
 /**
  * The stored rows a screen may serve: those whose title names the series (T19.1).

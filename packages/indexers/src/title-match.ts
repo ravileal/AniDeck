@@ -174,6 +174,24 @@ function containsTokenSequence(
 }
 
 /**
+ * Edition qualifiers (T35.1): words that name the edition of the same release. They are filler in
+ * the remainder, but they are **not** a technical tail, so they never license an unknown trailing
+ * name as a release group — `NANA Original Soundtrack` still names another release.
+ */
+const EDITION_QUALIFIERS: ReadonlySet<string> = new Set([
+  'original',
+  'edition',
+  'editions',
+  'eds',
+  'opening',
+  'openings',
+  'ending',
+  'endings',
+  'remaster',
+  'remastered',
+]);
+
+/**
  * Words that may follow a series alias without naming something else (T15.1): episode/season
  * markers, quality, codec, audio, source, subtitle tags and batch labels. `Sousou no Frieren
  * - Marumaru no Mahou (Mini Anime) - 01` has `marumaru`, `mahou` and `mini` here and is not the
@@ -290,6 +308,9 @@ const FILLER_WORDS: ReadonlySet<string> = new Set([
   'uncensored',
   'repack',
   'proper',
+  // Edition qualifiers (T35.1): `DVD Original EDs edition v2` names the edition, not another show.
+  // They qualify only in the remainder — `NANA Original Soundtrack` still dies on `soundtrack`.
+  ...EDITION_QUALIFIERS,
   // Film markers: a movie entry is released as `<alias> the Movie`, and the marker names the
   // format, not another show. A TV alias carrying one still fails the episode criterion.
   'movie',
@@ -310,6 +331,8 @@ const FILLER_SHAPES: readonly RegExp[] = [
   /^s\d{1,2}e\d{1,4}$/,
   /^s\d{1,2}v\d{1,2}$/,
   /^e\d{1,4}$/,
+  // A bare version tag (`v2`, `v10`) qualifies an edition (T35.1).
+  /^v\d{1,2}$/,
   /^\d{1,4}v\d{1,2}$/,
   /^\d{3,4}[pi]$/,
   /^\d{1,2}bit$/,
@@ -373,9 +396,13 @@ function remainderQualifiesAlias(tokens: readonly string[], aliases: readonly st
     }
 
     // A group suffix: an unknown word is accepted only as the very last token, right after a
-    // technical token (`x265-KAF` → `x265 kaf`). Anything else is the title of another show.
+    // technical token (`x265-KAF` → `x265 kaf`). An edition qualifier is not technical, so it never
+    // licenses the trailing word (`NANA Original Soundtrack`, T35.1). Anything else is another show.
     const isGroupSuffix =
-      index === tokens.length - 1 && index > 0 && isFillerToken(tokens[index - 1]!);
+      index === tokens.length - 1 &&
+      index > 0 &&
+      isFillerToken(tokens[index - 1]!) &&
+      !EDITION_QUALIFIERS.has(tokens[index - 1]!);
     return isGroupSuffix;
   }
   return true;
@@ -523,18 +550,21 @@ function isNearVariant(synonym: string, titleTokens: ReadonlySet<string>): boole
 }
 
 /**
- * The aliases worth searching with: romaji, english, then the AniList synonyms that are either an
- * abbreviation (`SnK`, `AoT`) or a near-variant of a title. Translations and non-Latin scripts are
- * dropped — they never match a release named in romaji/english and only cost search requests.
+ * The aliases worth searching with: romaji, english, the series' own native title, then the AniList
+ * synonyms that are either an abbreviation (`SnK`, `AoT`) or a near-variant of a title. Translations
+ * and non-Latin **synonyms** are dropped — they never match a release named in romaji/english and
+ * only cost search requests — but the native column is the show's own name, so it is kept even in a
+ * non-Latin script (T35.1).
  */
 export function filterTitleAliases(
   titleRomaji: string,
   titleEnglish: string | null,
   synonyms: readonly string[],
+  titleNative?: string | null,
 ): string[] {
   const aliases: string[] = [];
   const seen = new Set<string>();
-  const push = (value: string | null): void => {
+  const push = (value: string | null | undefined): void => {
     const trimmed = value?.trim() ?? '';
     if (trimmed === '') return;
     const key = trimmed.toLowerCase();
@@ -545,6 +575,7 @@ export function filterTitleAliases(
 
   push(titleRomaji);
   push(titleEnglish);
+  push(titleNative);
 
   const titleTokens = new Set(
     [
