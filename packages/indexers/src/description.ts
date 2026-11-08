@@ -38,15 +38,21 @@ export interface ReleaseDescription {
    * cache row written before sizes were extracted.
    */
   readonly fileSizes?: Readonly<Record<string, number>> | null;
+  /**
+   * Absolute URLs the page itself points at, in page order and deduped (max 3), from its reference
+   * rows only. A pointer, never evidence: nothing here is parsed for a language (T18.5).
+   */
+  readonly references?: readonly string[];
 }
 
 /** Cap on the text kept (and cached): a release note is a paragraph, not a blog post. */
 export const MAX_DESCRIPTION_CHARS = 4000;
 
-/** Sites this module knows how to read, and which container each one keeps its release note in. */
-type DescriptionSite = 'nyaa' | 'tokyotosho';
+/** Cap on the pointers kept from one page: a release needs one readable page, not a link farm. */
+const MAX_DESCRIPTION_REFERENCES = 3;
 
-const SUPPORTED_HOSTS: Readonly<Record<string, DescriptionSite>> = {
+/** Sites this module knows how to read, and which container each one keeps its release note in. */
+const SUPPORTED_HOSTS: Readonly<Record<string, IndexerId>> = {
   'nyaa.si': 'nyaa',
   'www.nyaa.si': 'nyaa',
   'tokyotosho.info': 'tokyotosho',
@@ -58,7 +64,12 @@ export function supportsDescription(url: string): boolean {
   return siteOf(url) !== null;
 }
 
-function siteOf(url: string): DescriptionSite | null {
+/** The configured indexer id whose page this URL is, or `null` when this module cannot read it. */
+export function descriptionIndexerFor(url: string): IndexerId | null {
+  return siteOf(url);
+}
+
+function siteOf(url: string): IndexerId | null {
   const match = /^https?:\/\/([^/?#]+)/i.exec(url.trim());
   if (match === null) return null;
   return SUPPORTED_HOSTS[match[1]!.toLowerCase()] ?? null;
@@ -128,9 +139,10 @@ const SIZE_UNITS: Readonly<Record<string, number>> = {
  *
  * Bumped whenever the extractor learns to read a page differently, so a cached row written by an
  * older parser is re-read instead of being trusted forever. T22.2 wrote rows at version 0; version 2
- * is the parser that accepts the parenthesised size Nyaa prints (`(1.0 GiB)`).
+ * is the parser that accepts the parenthesised size Nyaa prints (`(1.0 GiB)`); version 3 reads the
+ * reference rows too (T33.1), so a version-2 row must not be trusted to have no pointer.
  */
-export const DESCRIPTION_PARSER_VERSION = 2;
+export const DESCRIPTION_PARSER_VERSION = 3;
 
 /**
  * `1.3 GiB` → bytes (T22.2). `*iB` units are binary (1024), `B/KB/MB/GB/TB` decimal (1000); a comma
@@ -174,22 +186,59 @@ export function extractFileNames(html: string): string[] {
 }
 
 /**
- * The **Comment** cell of a TokyoTosho details page.
+ * The inner HTML of the `detailsright` cell that follows the `label:` `detailsleft` cell on a
+ * TokyoTosho details page.
  *
- * The page keeps its release note in a two-cell list: `<li class="detailsleft">Comment:</li>`
- * followed by the next `<li class="detailsright">` block. Only that pair is returned — the title
- * row (`… [Multiple Subtitle]`), `Filesize:`, `Website:` and the tracker list sit in the same table
- * and must never become evidence.
+ * One scanner for both callers: the `Comment:` cell is the release note, and the `Website:` cell is
+ * the reference row the hop follows. The title row (`… [Multiple Subtitle]`), `Filesize:` and the
+ * tracker list sit in the same table and must never become evidence.
  */
-function tokyotoshoComment(html: string): string {
-  const label =
-    /<li\b[^>]*\bclass=["'][^"']*\bdetailsleft\b[^"']*["'][^>]*>\s*Comment:\s*<\/li>/i.exec(html);
-  if (label === null) return '';
-  const after = html.slice(label.index + label[0].length);
+function tokyotoshoCell(html: string, label: string): string {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const marker = new RegExp(
+    `<li\\b[^>]*\\bclass=["'][^"']*\\bdetailsleft\\b[^"']*["'][^>]*>\\s*${escaped}:\\s*</li>`,
+    'i',
+  ).exec(html);
+  if (marker === null) return '';
+  const after = html.slice(marker.index + marker[0].length);
   const cell = /<li\b[^>]*\bclass=["'][^"']*\bdetailsright\b[^"']*["'][^>]*>([\s\S]*?)<\/li>/i.exec(
     after,
   );
   return cell?.[1] ?? '';
+}
+
+/** The **Comment** cell of a TokyoTosho details page; the only text the parser reads there. */
+function tokyotoshoComment(html: string): string {
+  return tokyotoshoCell(html, 'Comment');
+}
+
+/** Every absolute `http(s)` href inside `html`, entity-decoded, appended to `into` in page order. */
+function collectHttpHrefs(html: string, into: string[]): void {
+  for (const match of html.matchAll(/\bhref\s*=\s*["'](https?:\/\/[^"']+)["']/gi)) {
+    into.push(decodeEntities(match[1]!).trim());
+  }
+}
+
+/** Dedupe in page order and keep at most {@link MAX_DESCRIPTION_REFERENCES}. */
+function capReferences(urls: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (const url of urls) {
+    if (url === '' || kept.includes(url)) continue;
+    kept.push(url);
+    if (kept.length === MAX_DESCRIPTION_REFERENCES) break;
+  }
+  return kept;
+}
+
+/**
+ * The pages a TokyoTosho row points at: the `Website:` value cell first, then every link the
+ * `Comment:` cell carries. A pointer only — the text still comes from the `Comment:` cell alone.
+ */
+function tokyotoshoReferences(html: string): string[] {
+  const found: string[] = [];
+  collectHttpHrefs(tokyotoshoCell(html, 'Website'), found);
+  collectHttpHrefs(tokyotoshoComment(html), found);
+  return capReferences(found);
 }
 
 /**
@@ -207,7 +256,13 @@ export function parseDescriptionPage(url: string, html: string): ReleaseDescript
   if (site === 'tokyotosho') {
     const text = htmlToText(tokyotoshoComment(html)).slice(0, MAX_DESCRIPTION_CHARS);
     if (text === '') return null;
-    return { url: url.trim(), text, files: [], fileSizes: {} };
+    return {
+      url: url.trim(),
+      text,
+      files: [],
+      fileSizes: {},
+      references: tokyotoshoReferences(html),
+    };
   }
 
   const block = innerBlock(html, 'id="torrent-description"');
@@ -219,7 +274,10 @@ export function parseDescriptionPage(url: string, html: string): ReleaseDescript
   for (const file of extracted) {
     if (file.size !== null) fileSizes[file.name] = file.size;
   }
-  return { url: url.trim(), text, files, fileSizes };
+  // A Nyaa page's only outbound link is the group's own site: it is not a page this module reads,
+  // so the row says `[]` here. A future site adds its own row to `SUPPORTED_HOSTS` instead of
+  // guessing at Nyaa's chrome.
+  return { url: url.trim(), text, files, fileSizes, references: [] };
 }
 
 /**

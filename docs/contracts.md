@@ -572,7 +572,12 @@ gated on the subtitle class any more. What a page does to its row: `multi` + a P
 the full weight; `multi` + anything else → the same class at **half** the multi weight (26 → 13,
 reason `page_no_ptbr:multi_half`, a per-row price from `halveWeightFor`, never a new profile value);
 `unknown` → the class the page names; `ptbr`/`eng`/`raw` → unchanged. A failed page is no evidence:
-the row keeps its level-1 price and is never punished. Both maps share one hard ceiling
+the row keeps its level-1 price and is never punished. When the fetched page states no subtitle class
+at all, the service follows its first readable reference — the `Website:` link a TokyoTosho row points
+at the same torrent's Nyaa page — one hop, never a chain (T33.1). The referenced page becomes the
+release's evidence and is stored under the release's URL, so the refresh and the cache-only reprice
+agree; `fetched` counts both reads. A hop that throws, answers nothing or names a host this module
+cannot read leaves the release's own page exactly as it was. Both maps share one hard ceiling
 (`PREVIEW_DESCRIPTION_FETCHES` here, `DESCRIPTION_FETCH_LIMIT` on a refresh), and each path logs one
 line with the pages read and how the walk stopped.
 

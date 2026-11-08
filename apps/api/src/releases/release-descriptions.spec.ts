@@ -389,6 +389,145 @@ describe('the 1-day page cache (T17.2)', () => {
   });
 });
 
+describe('a page that states nothing hands one read to the page it references (T33.1)', () => {
+  const releaseUrl = 'https://www.tokyotosho.info/details.php?id=2119381';
+  const referencedUrl = 'https://nyaa.si/view/2168765';
+
+  const candidate = (): DescriptionCandidate => ({ url: releaseUrl, indexer: 'tokyotosho' });
+
+  const silentPage = {
+    url: releaseUrl,
+    text: 'Erai release missed by TT',
+    files: [],
+    references: [referencedUrl],
+  };
+
+  const referencedPage = {
+    url: referencedUrl,
+    text: 'Subtitles Info:\n**Portuguese** (DSNP_Portuguese(Brazil)), ASS',
+    files: ['[Erai-raws] Show - 01.mkv'],
+    fileSizes: { '[Erai-raws] Show - 01.mkv': 1_073_741_824 },
+  };
+
+  it('returns the referenced page under the release URL and stores it there', async () => {
+    const cache = new FakeCache();
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(cache, async (url) => {
+      asked.push(url);
+      if (url === releaseUrl) return silentPage;
+      return referencedPage;
+    });
+
+    const batch = await service.describe([candidate()]);
+
+    expect(asked).toEqual([releaseUrl, referencedUrl]);
+    expect(batch.descriptions.get(releaseUrl)).toMatchObject({
+      url: referencedUrl,
+      text: referencedPage.text,
+      files: referencedPage.files,
+    });
+    // `fetched` counts both reads: a hop is a page read.
+    expect(batch.stats).toMatchObject({ fetched: 2, failed: 0, cached: 0 });
+
+    // One row, keyed by the release URL; the referenced URL is provenance, not a key.
+    expect(cache.rows.size).toBe(1);
+    expect(cache.rows.get(releaseUrl)?.text).toBe(referencedPage.text);
+    expect(cache.rows.get(releaseUrl)?.files).toEqual(referencedPage.files);
+    expect(cache.rows.has(referencedUrl)).toBe(false);
+  });
+
+  it('does not hop when the release page states a subtitle class', async () => {
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(new FakeCache(), async (url) => {
+      asked.push(url);
+      return { url: releaseUrl, text: 'Legendas: PT-BR', files: [], references: [referencedUrl] };
+    });
+
+    const batch = await service.describe([candidate()]);
+
+    expect(asked).toEqual([releaseUrl]);
+    expect(batch.stats).toMatchObject({ fetched: 1 });
+  });
+
+  it('does not hop to a host this module cannot read', async () => {
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(new FakeCache(), async (url) => {
+      asked.push(url);
+      return {
+        url: releaseUrl,
+        text: 'Erai release missed by TT',
+        files: [],
+        references: ['https://onalrie.app/torrent/1'],
+      };
+    });
+
+    const batch = await service.describe([candidate()]);
+
+    expect(asked).toEqual([releaseUrl]);
+    expect(batch.descriptions.get(releaseUrl)?.text).toBe('Erai release missed by TT');
+  });
+
+  it('keeps the release page when the referenced page throws, and counts no failure', async () => {
+    const cache = new FakeCache();
+    const service = new ReleaseDescriptionsService(cache, async (url) => {
+      if (url === releaseUrl) return silentPage;
+      throw new Error('HTTP 503');
+    });
+
+    const batch = await service.describe([candidate()]);
+
+    expect(batch.descriptions.get(releaseUrl)?.url).toBe(releaseUrl);
+    expect(cache.rows.get(releaseUrl)?.text).toBe(silentPage.text);
+    // A thrown hop is not a failure of the release's page.
+    expect(batch.stats).toMatchObject({ fetched: 1, failed: 0 });
+  });
+
+  it('keeps the release page when the referenced page answers null', async () => {
+    const cache = new FakeCache();
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(cache, async (url) => {
+      asked.push(url);
+      if (url === releaseUrl) return silentPage;
+      return null;
+    });
+
+    const batch = await service.describe([candidate()]);
+
+    expect(asked).toEqual([releaseUrl, referencedUrl]);
+    expect(batch.descriptions.get(releaseUrl)?.url).toBe(releaseUrl);
+    expect(cache.rows.get(releaseUrl)?.text).toBe(silentPage.text);
+    expect(batch.stats).toMatchObject({ fetched: 1, failed: 0 });
+  });
+
+  it('never hops when maxReferenceFetches leaves no budget', async () => {
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(new FakeCache(), async (url) => {
+      asked.push(url);
+      if (url === releaseUrl) return silentPage;
+      return referencedPage;
+    });
+
+    const batch = await service.describe([candidate()], { maxReferenceFetches: 0 });
+
+    expect(asked).toEqual([releaseUrl]);
+    expect(batch.descriptions.get(releaseUrl)?.text).toBe(silentPage.text);
+  });
+
+  it('never hops on the cache-only reprice path', async () => {
+    const asked: string[] = [];
+    const service = new ReleaseDescriptionsService(new FakeCache(), async (url) => {
+      asked.push(url);
+      if (url === releaseUrl) return silentPage;
+      return referencedPage;
+    });
+
+    const batch = await service.describe([candidate()], { maxFetches: 0 });
+
+    expect(asked).toEqual([]);
+    expect(batch.stats).toMatchObject({ fetched: 0, skipped: 1 });
+  });
+});
+
 describe('mapLimit', () => {
   it('visits every item exactly once', async () => {
     const seen: number[] = [];

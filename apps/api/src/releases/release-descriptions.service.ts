@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   DESCRIPTION_INDEXERS,
   DESCRIPTION_PARSER_VERSION,
+  descriptionIndexerFor,
+  descriptionSubtitleVerdict,
   fetchReleaseDescription,
   supportsDescription,
 } from '@ravileal/anime-tracker-indexers';
@@ -22,6 +24,8 @@ import type { DescriptionCacheRepository } from '../db/ports.js';
  *   LRU clock is touched; an older one is read again;
  * - a fetch failure is **neutral**: the release keeps the title-only parse instead of being punished
  *   for the site being down (a failure must never look like "no subtitles");
+ * - a page that was readable and stated no subtitle class may point at the page that does (T33.1):
+ *   one hop, only after a real fetch and only to a host this module can read;
  * - the per-call cap bounds worst-case latency; whatever is left is reported as `skipped` and comes
  *   back on the next refresh.
  */
@@ -81,6 +85,11 @@ export interface DescriptionBatch {
 export interface DescriptionBatchOptions {
   /** Overrides `DESCRIPTION_FETCH_LIMIT` (the preview uses a smaller budget). */
   readonly maxFetches?: number;
+  /**
+   * Cap on reference pages read by the hop (T33.1), defaulting to `maxFetches`. A caller that asked
+   * for no reads at all (`maxFetches: 0`, the cache-only reprice) therefore never hops.
+   */
+  readonly maxReferenceFetches?: number;
 }
 
 /** `true` when this release's page can be read at all (supported site, implemented indexer). */
@@ -102,6 +111,22 @@ const emptyBatch = (elapsedMs: number): DescriptionBatch => ({
   stats: { fetched: 0, cached: 0, failed: 0, skipped: 0, elapsedMs },
 });
 
+/**
+ * The first pointer of `page` this module can read, skipping the page itself and the release's own
+ * URL (T33.1). `null` when the page points nowhere useful.
+ */
+function firstReadableReference(
+  candidate: DescriptionCandidate,
+  page: ReleaseDescription,
+): string | null {
+  for (const reference of page.references ?? []) {
+    if (reference === page.url || reference === candidate.url) continue;
+    if (descriptionIndexerFor(reference) === null) continue;
+    return reference;
+  }
+  return null;
+}
+
 @Injectable()
 export class ReleaseDescriptionsService {
   private readonly logger = new Logger(ReleaseDescriptionsService.name);
@@ -110,6 +135,28 @@ export class ReleaseDescriptionsService {
     @Inject(DESCRIPTION_REPOSITORY) private readonly cache: DescriptionCacheRepository,
     @Inject(RELEASE_DESCRIPTION_FETCHER) private readonly fetchPage: ReleaseDescriptionFetcher,
   ) {}
+
+  /**
+   * Read the referenced page once. A hop that throws or answers `null` is neutral: it is a bonus
+   * read, not the release's page, so it never increments `failed` and leaves the page as it stands.
+   */
+  private async readReference(
+    candidate: DescriptionCandidate,
+    page: ReleaseDescription,
+    reference: string,
+  ): Promise<ReleaseDescription | null> {
+    this.logger.debug(`description ${candidate.url}: following ${page.url} → ${reference}`);
+    try {
+      return await this.fetchPage(reference);
+    } catch (error) {
+      this.logger.debug(
+        `description ${candidate.url}: reference ${reference} failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return null;
+    }
+  }
 
   /**
    * Resolve the pages of `candidates`, cache first. Duplicate URLs (the same torrent found under two
@@ -155,19 +202,39 @@ export class ReleaseDescriptionsService {
     }
 
     const maxFetches = options.maxFetches ?? DESCRIPTION_FETCH_LIMIT;
+    const maxReferenceFetches = Math.max(0, options.maxReferenceFetches ?? maxFetches);
     const budget = misses.slice(0, Math.max(0, maxFetches));
     const skipped = misses.length - budget.length;
     let fetched = 0;
     let failed = 0;
+    let referenceFetches = 0;
 
     await mapLimit(budget, DESCRIPTION_FETCH_CONCURRENCY, async (candidate) => {
       try {
-        const page = await this.fetchPage(candidate.url);
+        let page = await this.fetchPage(candidate.url);
         if (page === null) return;
-        descriptions.set(candidate.url, page);
         fetched += 1;
+
+        // One hop, only for a page that was really fetched and stated no subtitle class (T33.1).
+        // A cached row is already the resolved evidence and never hops.
+        const reference =
+          descriptionSubtitleVerdict(page).subs === null && referenceFetches < maxReferenceFetches
+            ? firstReadableReference(candidate, page)
+            : null;
+        if (reference !== null) {
+          referenceFetches += 1;
+          const referenced = await this.readReference(candidate, page, reference);
+          if (referenced !== null) {
+            // The referenced page becomes the release's page, but stays under the release's URL in
+            // the map and the cache: the refresh and the cache-only reprice must not disagree.
+            page = referenced;
+            fetched += 1;
+          }
+        }
+
+        descriptions.set(candidate.url, page);
         await this.cache.put({
-          url: page.url,
+          url: candidate.url,
           indexer: candidate.indexer,
           text: page.text,
           files: page.files,

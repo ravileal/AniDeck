@@ -72,6 +72,7 @@ export {
   DESCRIPTION_INDEXERS,
   DESCRIPTION_PARSER_VERSION,
   MAX_DESCRIPTION_CHARS,
+  descriptionIndexerFor,
   extractFileNames,
   fetchReleaseDescription,
   htmlToText,

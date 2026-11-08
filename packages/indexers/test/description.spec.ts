@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  descriptionIndexerFor,
   extractFileNames,
   extractReleaseFiles,
   fetchReleaseDescription,
@@ -425,7 +426,7 @@ describe('every indexer page this module reads (T18.5)', () => {
       <li class="detailsleft">Filesize:</li>
       <li class="detailsright">16.17GB</li>
       <li class="detailsleft shade">Website:</li>
-      <li class="detailsright shade"><a href="https://www.erai-raws.info/anime-list/slime/">https://www.erai-raws.info/anime-list/slime/</a></li>
+      <li class="detailsright shade"><a href="https://nyaa.si/view/2168765">https://nyaa.si/view/2168765</a></li>
       <li class="detailsleft">Comment:</li>
       <li class="detailsright">Subtitles: [ENG][POR-BR][SPA-LA][SPA][ARA][FRE][GER<span class="s"> </span>][ITA][RUS] | Join us in our Discord https://discord.gg/tEeaXzD4KH | irc://irc.rizon.net/Erai.raws | https://www.erai-raws.info</li>
       <li class="detailsleft shade">Tracker:</li>
@@ -448,6 +449,14 @@ describe('every indexer page this module reads (T18.5)', () => {
     expect(description?.text).not.toContain('Filesize:');
     expect(description?.text).not.toContain('Tracker:');
     expect(description?.files).toEqual([]);
+  });
+
+  it('lists the page its Website row points at without reading it as evidence (T33.1)', () => {
+    const description = tokyotosho();
+
+    expect(description?.references).toEqual(['https://nyaa.si/view/2168765']);
+    expect(description?.text).toContain('[POR-BR]');
+    expect(description?.text).not.toContain('nyaa.si');
   });
 
   it('answers null for a details page with no Comment row', () => {
@@ -532,6 +541,99 @@ describe('every indexer page this module reads (T18.5)', () => {
       subs: null,
       reasons: [],
     });
+  });
+});
+
+describe('the pages a release page references (T33.1)', () => {
+  const tokyotoshoHtml = (website: string | null, comment: string) => `<!doctype html><html><body>
+    <div class="details"><ul>
+      <li class="detailsleft">Torrent Name:</li>
+      <li class="detailsright"><a href="https://ddl.erai-raws.info/x.torrent">[Erai-raws] Show - 01 [1080p][Multiple Subtitle]</a></li>
+      <li class="detailsleft">Filesize:</li>
+      <li class="detailsright">16.17GB</li>
+      ${
+        website === null
+          ? ''
+          : `<li class="detailsleft shade">Website:</li>
+      <li class="detailsright shade">${website}</li>`
+      }
+      <li class="detailsleft">Comment:</li>
+      <li class="detailsright">${comment}</li>
+      <li class="detailsleft shade">Tracker:</li>
+      <li class="detailsright shade">http://nyaa.tracker.wf:7777/announce</li>
+    </ul></div>
+  </body></html>`;
+
+  const parsed = (website: string | null, comment: string) =>
+    parseDescriptionPage(
+      'https://www.tokyotosho.info/details.php?id=2119381',
+      tokyotoshoHtml(website, comment),
+    );
+
+  const link = (url: string) => `<a href="${url}">${url}</a>`;
+
+  it('keeps the Website link and every link in the Comment cell, in order and entity-decoded', () => {
+    const description = parsed(
+      link('https://nyaa.si/view/2168765'),
+      'Erai release missed by TT <a href="https://nyaa.si/view/1?x=1&amp;y=2">here</a>',
+    );
+
+    expect(description?.references).toEqual([
+      'https://nyaa.si/view/2168765',
+      'https://nyaa.si/view/1?x=1&y=2',
+    ]);
+    // A pointer is not evidence: `text` still holds the Comment cell alone.
+    expect(description?.text).toBe('Erai release missed by TT here');
+  });
+
+  it('keeps the same URL twice as one entry', () => {
+    const url = 'https://nyaa.si/view/2168765';
+    const description = parsed(link(url), `Also ${link(url)}`);
+
+    expect(description?.references).toEqual([url]);
+  });
+
+  it('says [] when there is no Website row and no link in the comment', () => {
+    const description = parsed(null, 'Erai release missed by TT');
+
+    expect(description).not.toBeNull();
+    expect(description?.references).toEqual([]);
+  });
+
+  it('caps the pointers at three', () => {
+    const description = parsed(
+      link('https://nyaa.si/view/1'),
+      [2, 3, 4].map((id) => link(`https://nyaa.si/view/${id}`)).join(' '),
+    );
+
+    expect(description?.references).toEqual([
+      'https://nyaa.si/view/1',
+      'https://nyaa.si/view/2',
+      'https://nyaa.si/view/3',
+    ]);
+  });
+
+  it('says [] for a Nyaa page whose chrome carries links', () => {
+    const html = `<div class="panel-body"><a href="https://group.example/">Group site</a></div>
+      <div id="torrent-description" class="torrent-description"><p>Sinopse</p></div>`;
+
+    expect(parseDescriptionPage('https://nyaa.si/view/1', html)?.references).toEqual([]);
+  });
+});
+
+describe('descriptionIndexerFor (T33.1)', () => {
+  it.each([
+    ['https://nyaa.si/view/2168765', 'nyaa'],
+    ['https://www.nyaa.si/view/2168765', 'nyaa'],
+    ['https://tokyotosho.info/details.php?id=1', 'tokyotosho'],
+    ['https://www.tokyotosho.info/details.php?id=1', 'tokyotosho'],
+  ] as const)('maps %s to %s', (url, indexer) => {
+    expect(descriptionIndexerFor(url)).toBe(indexer);
+  });
+
+  it('answers null for a host this module cannot read or for garbage', () => {
+    expect(descriptionIndexerFor('https://onalrie.app/torrent/1')).toBeNull();
+    expect(descriptionIndexerFor('not a url')).toBeNull();
   });
 });
 
