@@ -554,3 +554,14 @@ describe('parseRelease — the feed category names a raw upload (T13.5)', () => 
     ).toBe('unknown');
   });
 });
+
+describe('parseRelease — a glued technical tag (T35.2)', () => {
+  it('reads the resolution and the source out of the measured BD1080p row', () => {
+    const parsed = parseRelease(
+      '[DB] Sakura-sou no Pet na Kanojo | The Pet Girl of Sakurasou [Dual Audio 10bit BD1080p][HEVC-x265]',
+    );
+
+    expect(parsed.attributes.resolution).toBe('1080p');
+    expect(parsed.attributes.source).toBe('BD');
+  });
+});

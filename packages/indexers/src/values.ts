@@ -492,25 +492,25 @@ const DEFAULT_RESOLUTION_VALUES: AttributeRule[] = [
   {
     id: '2160p',
     label: '2160p',
-    patterns: ['/\\b2160[pi]\\b|\\b4k\\b|\\buhd\\b/i'],
+    patterns: ['/(?<!\\d)2160[pi]\\b|\\b4k\\b|\\buhd\\b/i'],
     weight: 12,
   },
   {
     id: '1080p',
     label: '1080p',
-    patterns: ['/\\b1080[pi]\\b|\\b1920\\s*[x×]\\s*1080\\b|\\bfhd\\b/i'],
+    patterns: ['/(?<!\\d)1080[pi]\\b|(?<!\\d)1920\\s*[x×]\\s*1080\\b|\\bfhd\\b/i'],
     weight: 10,
   },
   {
     id: '720p',
     label: '720p',
-    patterns: ['/\\b720[pi]\\b|\\b1280\\s*[x×]\\s*720\\b/i'],
+    patterns: ['/(?<!\\d)720[pi]\\b|(?<!\\d)1280\\s*[x×]\\s*720\\b/i'],
     weight: 5,
   },
   {
     id: '480p',
     label: '480p',
-    patterns: ['/\\b480[pi]\\b|\\b(?:854|640|720|852)\\s*[x×]\\s*480\\b/i'],
+    patterns: ['/(?<!\\d)480[pi]\\b|(?<!\\d)(?:854|640|720|852)\\s*[x×]\\s*480\\b/i'],
     weight: -5,
   },
 ];
@@ -530,25 +530,25 @@ const DEFAULT_SOURCE_VALUES: AttributeRule[] = [
   {
     id: 'BD',
     label: 'Blu-ray',
-    patterns: ['/\\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)\\b/i'],
+    patterns: ['/\\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)(?![a-z])/i'],
     weight: 8,
   },
   {
     id: 'WEB',
     label: 'WEB',
-    patterns: ['/\\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)\\b/i'],
+    patterns: ['/\\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)(?![a-z])/i'],
     weight: 5,
   },
   {
     id: 'DVD',
     label: 'DVD',
-    patterns: ['/\\b(?:dvd|dvdrip|dvd5|dvd9)\\b/i'],
+    patterns: ['/\\b(?:dvd|dvdrip|dvd5|dvd9)(?![a-z])/i'],
     weight: 0,
   },
   {
     id: 'TV',
     label: 'TV',
-    patterns: ['/\\b(?:tv|tvrip|hdtv)\\b/i'],
+    patterns: ['/\\b(?:tv|tvrip|hdtv)(?![a-z])/i'],
     weight: 2,
   },
 ];

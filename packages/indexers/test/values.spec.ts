@@ -11,6 +11,7 @@ import {
   createScoringValueSets,
   fallbackValue,
   firstMatchingSeederTier,
+  matchAttributeSet,
   scoringWeightKeys,
   seederTierLabel,
   seederTierMatches,
@@ -315,5 +316,44 @@ describe('scoringWeightKeys(DEFAULT_VALUE_SETS)', () => {
       'preferredGroup',
     ]);
     expect(keys).toHaveLength(32);
+  });
+});
+
+describe('glued technical tags (T35.2)', () => {
+  const valueOf = (setId: string, title: string): string | null =>
+    matchAttributeSet(defaultSet(setId), title)?.id ?? null;
+
+  it.each([
+    [
+      '[DB] Sakura-sou no Pet na Kanojo | The Pet Girl of Sakurasou [Dual Audio 10bit BD1080p][HEVC-x265]',
+      '1080p',
+      'BD',
+    ],
+    [
+      '[smol] The Pet Girl of Sakurasou (Season 1) (BD 1080p HEVC Opus) [Dual Audio] | Sakurasou no Pet na Kanojo',
+      '1080p',
+      'BD',
+    ],
+    ['[DB] Nana [Dual Audio 10bit BD1080p][HEVC-x265]', '1080p', 'BD'],
+    ['[Cleo] InuYasha [Dual Audio 10bit DVD480p][HEVC-x265]', '480p', 'DVD'],
+    ['[IFA1] Inuyasha [m480p] [Triple Audio] [Animax Dub]', '480p', null],
+  ])('%s reads resolution %s and source %s', (title, resolution, source) => {
+    expect(valueOf('resolution', title)).toBe(resolution);
+    expect(valueOf('source', title)).toBe(source);
+  });
+
+  it('keeps a digit in front of the number blocking the resolution', () => {
+    expect(valueOf('resolution', '11080p')).toBeNull();
+    expect(valueOf('resolution', '10bit1080p')).toBe('1080p');
+  });
+
+  it('keeps a letter in front of the source blocking it', () => {
+    expect(valueOf('source', 'subdvd')).toBeNull();
+    expect(valueOf('source', 'subdvd 1080p')).toBeNull();
+  });
+
+  it('keeps the longer alternatives answering first', () => {
+    expect(valueOf('source', 'BDRip 1080p')).toBe('BD');
+    expect(valueOf('source', 'HDTV 1080p')).toBe('TV');
   });
 });

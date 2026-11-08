@@ -140,6 +140,29 @@ describe('scoreRelease — resolution, codec and source weights', () => {
 
     expect(result.reasons).toEqual(['subs:ptbr', 'resolution:1080p', 'codec:h265', 'source:BD']);
   });
+
+  it('prices the measured pair 18 points apart (T35.2)', () => {
+    const separated = scoreRaw(
+      '[smol] The Pet Girl of Sakurasou (Season 1) (BD 1080p HEVC Opus) [Dual Audio] | Sakurasou no Pet na Kanojo',
+      { seeders: 0 },
+    );
+    // The measured row without its glued tag: the codec is the only signal left, so 6 is the
+    // pre-fix price the hole was measured from (10 resolution + 8 source).
+    const codecOnly = scoreRaw(
+      '[DB] Sakura-sou no Pet na Kanojo | The Pet Girl of Sakurasou [Dual Audio 10bit][HEVC-x265]',
+      { seeders: 0 },
+    );
+    const glued = scoreRaw(
+      '[DB] Sakura-sou no Pet na Kanojo | The Pet Girl of Sakurasou [Dual Audio 10bit BD1080p][HEVC-x265]',
+      { seeders: 0 },
+    );
+
+    expect(separated.score).toBe(24);
+    expect(codecOnly.score).toBe(6);
+    expect(separated.score - codecOnly.score).toBe(18);
+    // Both criteria of the glued word are recovered, so the measured row reaches the same 24.
+    expect(glued.score).toBe(24);
+  });
 });
 
 describe('scoreRelease — profile terms', () => {
