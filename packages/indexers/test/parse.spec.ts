@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectGroup, detectSubs, parseRelease } from '../src/parse.js';
+import { parseDescriptionPage } from '../src/description.js';
+import { descriptionSubtitleVerdict, detectGroup, detectSubs, parseRelease } from '../src/parse.js';
 import {
   DEFAULT_VALUE_SETS,
   createScoringValueSets,
@@ -563,5 +564,108 @@ describe('parseRelease — a glued technical tag (T35.2)', () => {
 
     expect(parsed.attributes.resolution).toBe('1080p');
     expect(parsed.attributes.source).toBe('BD');
+  });
+});
+
+describe('a MediaInfo dump states its subtitle tracks at the end (T35.3)', () => {
+  /**
+   * The measured iAHD page (`https://nyaa.si/view/1280496`), 4 410 characters: `Text #1` and
+   * `Text #2` sit after character 4 000, so the page only proves English once the window keeps the
+   * tail. `[test]` is the only filler; the tracks are the page's own.
+   */
+  const dump = (() => {
+    const head = [
+      'General',
+      'Unique ID : 12345678901234567890123456789012',
+      'Complete name : The.Pet.Girl.of.Sakurasou.S01.1080p.Blu-Ray.10-Bit.Dual-Audio.DTS-HD.x265-iAHD.mkv',
+      'Format : Matroska',
+      'File size : 12.4 GiB',
+    ].join('\n');
+    const tracks = [
+      'Video',
+      'ID : 1',
+      'Format : HEVC',
+      'Format/Info : High Efficiency Video Coding',
+      'Width : 1 920 pixels',
+      'Height : 1 080 pixels',
+      'Bit depth : 10 bits',
+      'Writing library : x265',
+      'Audio #1',
+      'ID : 2',
+      'Format : DTS',
+      'Format/Info : Digital Theater Systems',
+      'Language : Japanese',
+      'Default : Yes',
+      'Forced : No',
+      'Text #1',
+      'ID : 3',
+      'Format : ASS',
+      'Title : Signs / Songs',
+      'Language : English',
+      'Default : Yes',
+      'Forced : No',
+      'Text #2',
+      'ID : 4',
+      'Format : ASS',
+      'Title : Dialogue',
+      'Language : English',
+      'Default : No',
+      'Forced : No',
+      'Menu',
+    ].join('\n');
+    const fillerLine = 'Synopsis and release notes for the measured page.';
+    const gap = 4410 - head.length - tracks.length - 2;
+    const filler = fillerLine.repeat(Math.ceil(gap / fillerLine.length)).slice(0, gap);
+    return `${head}\n${filler}\n${tracks}`;
+  })();
+
+  const page = (text: string) => ({
+    url: 'https://nyaa.si/view/1280496',
+    text,
+    files: [],
+  });
+
+  it('reads both English Text blocks as the eng class', () => {
+    const description = parseDescriptionPage(
+      'https://nyaa.si/view/1280496',
+      `<div id="torrent-description">${dump}</div>`,
+    )!;
+
+    expect(descriptionSubtitleVerdict(description)).toEqual({
+      subs: 'eng',
+      reasons: ['page_subs:eng'],
+    });
+    expect(
+      parseRelease(
+        'The.Pet.Girl.of.Sakurasou.S01.1080p.Blu-Ray.10-Bit.Dual-Audio.DTS-HD.x265-iAHD',
+        DEFAULT_VALUE_SETS,
+        'Anime - English-translated',
+        description,
+      ).subs,
+    ).toBe('eng');
+  });
+
+  it('ignores an Audio-only MediaInfo dump that names Japanese', () => {
+    expect(
+      descriptionSubtitleVerdict(
+        page(['Audio', 'Language : Japanese', 'Default : Yes'].join('\n')),
+      ),
+    ).toEqual({ subs: null, reasons: [] });
+  });
+
+  it('keeps a Japanese Text block at unknown', () => {
+    expect(descriptionSubtitleVerdict(page(['Text #1', 'Language : Japanese'].join('\n')))).toEqual(
+      { subs: 'unknown', reasons: ['page_subs:ja'] },
+    );
+  });
+
+  it('reads an English Text #1 plus a Portuguese Text #2 as ptbr', () => {
+    expect(
+      descriptionSubtitleVerdict(
+        page(
+          ['Text #1', 'Language : English', 'Text #2', 'Language : Portuguese (Brazil)'].join('\n'),
+        ),
+      ),
+    ).toEqual({ subs: 'ptbr', reasons: ['page_subs:ptbr'] });
   });
 });

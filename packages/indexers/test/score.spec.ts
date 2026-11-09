@@ -71,6 +71,56 @@ describe('scoreRelease — subtitle weights', () => {
     expect(score('[Group] Show - 01 [1080p][Eng Sub]').score).toBe(10 + 6);
   });
 
+  it('prices the measured MediaInfo page as eng: the eight-point hole is a number (T35.3)', () => {
+    const title = 'The.Pet.Girl.of.Sakurasou.S01.1080p.Blu-Ray.10-Bit.Dual-Audio.DTS-HD.x265-iAHD';
+    const page = {
+      url: 'https://nyaa.si/view/1280496',
+      text: [
+        'Video',
+        'Language : Japanese',
+        'Text #1',
+        'Title : Signs / Songs',
+        'Language : English',
+        'Text #2',
+        'Title : Dialogue',
+        'Language : English',
+      ].join('\n'),
+      files: [],
+    };
+    // The same row, the same raw release: only the class the page states differs.
+    const raw = makeRawRelease({
+      title,
+      seeders: 0,
+      category: 'Anime - English-translated',
+    });
+    const unknown = scoreRelease(parseRelease(title), raw);
+    const english = scoreRelease(
+      parseRelease(title, DEFAULT_VALUE_SETS, 'Anime - English-translated', page),
+      raw,
+    );
+
+    expect(unknown.reasons).toContain('subs:unknown');
+    expect(unknown.score).toBe(24);
+    expect(english.reasons).toContain('subs:eng');
+    expect(english.reasons).toContain('category:english');
+    expect(english.score).toBe(32);
+    expect(english.score - unknown.score).toBe(8);
+
+    // The measured acceptance row: 14 seeders (+12) moves the stored release 36 → 44.
+    const at14 = makeRawRelease({
+      title,
+      seeders: 14,
+      category: 'Anime - English-translated',
+    });
+    expect(scoreRelease(parseRelease(title), at14).score).toBe(36);
+    expect(
+      scoreRelease(
+        parseRelease(title, DEFAULT_VALUE_SETS, 'Anime - English-translated', page),
+        at14,
+      ).score,
+    ).toBe(44);
+  });
+
   it('accepts a CR release (CR alone is eng, F2) with the no_ptbr_signal flag', () => {
     const result = score('[Group] Show - 01 [1080p][CR]');
 

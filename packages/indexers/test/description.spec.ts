@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DESCRIPTION_PARSER_VERSION,
+  MAX_DESCRIPTION_CHARS,
   descriptionIndexerFor,
   extractFileNames,
   extractReleaseFiles,
@@ -220,7 +222,7 @@ describe('a subtitle sentence counts only the languages its clause marks as subt
       page('Dual audio, English subtitles'),
     );
 
-    expect(parsed.subs).toBe('unknown');
+    expect(parsed.subs).toBe('eng');
     expect(parsed.reasons).toEqual(['page_subs:en']);
   });
 
@@ -287,7 +289,7 @@ describe('a subtitle sentence counts only the languages its clause marks as subt
       page('Sinopse do episódio', ['[Group] Show - 01.eng.srt']),
     );
 
-    expect(parsed.subs).toBe('unknown');
+    expect(parsed.subs).toBe('eng');
     expect(parsed.reasons).toEqual(['page_subs:en']);
   });
 });
@@ -955,5 +957,84 @@ describe('release page extraction', () => {
     const description = await fetchReleaseDescription('https://example.com/1', { fetchImpl });
     expect(description).toBeNull();
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('a long description keeps both ends (T35.3)', () => {
+  /**
+   * The measured iAHD page (`https://nyaa.si/view/1280496`). Its MediaInfo dump is 4 410
+   * characters and states `Text #2 / Title : Dialogue` after the old prefix cut, so only a
+   * two-sided window can read the track that matters.
+   */
+  const dump = (() => {
+    const head = [
+      'General',
+      'Unique ID : 12345678901234567890123456789012',
+      'Complete name : The.Pet.Girl.of.Sakurasou.S01.1080p.Blu-Ray.10-Bit.Dual-Audio.DTS-HD.x265-iAHD.mkv',
+      'Format : Matroska',
+      'File size : 12.4 GiB',
+    ].join('\n');
+    const tracks = [
+      'Video',
+      'ID : 1',
+      'Format : HEVC',
+      'Format/Info : High Efficiency Video Coding',
+      'Width : 1 920 pixels',
+      'Height : 1 080 pixels',
+      'Bit depth : 10 bits',
+      'Writing library : x265',
+      'Audio #1',
+      'ID : 2',
+      'Format : DTS',
+      'Format/Info : Digital Theater Systems',
+      'Language : Japanese',
+      'Default : Yes',
+      'Forced : No',
+      'Text #1',
+      'ID : 3',
+      'Format : ASS',
+      'Title : Signs / Songs',
+      'Language : English',
+      'Default : Yes',
+      'Forced : No',
+      'Text #2',
+      'ID : 4',
+      'Format : ASS',
+      'Title : Dialogue',
+      'Language : English',
+      'Default : No',
+      'Forced : No',
+      'Menu',
+    ].join('\n');
+    const fillerLine = 'Synopsis and release notes for the measured page.';
+    const gap = 4410 - head.length - tracks.length - 2;
+    const filler = fillerLine.repeat(Math.ceil(gap / fillerLine.length)).slice(0, gap);
+    return `${head}\n${filler}\n${tracks}`;
+  })();
+
+  const html = `<div id="torrent-description">${dump}</div>`;
+
+  it('keeps the MediaInfo subtitle tracks at the end inside the same cap', () => {
+    const description = parseDescriptionPage('https://nyaa.si/view/1280496', html)!;
+
+    expect(dump).toHaveLength(4410);
+    expect(description.text.length).toBeLessThanOrEqual(MAX_DESCRIPTION_CHARS);
+    expect(description.text).toContain('Text #2');
+    expect(description.text).toContain('Title : Dialogue');
+    expect(description.text).toContain('\n…\n');
+  });
+
+  it('returns a dump shorter than the cap unchanged', () => {
+    const short = ['Text #1', 'Language : English'].join('\n');
+    const description = parseDescriptionPage(
+      'https://nyaa.si/view/1280496',
+      `<div id="torrent-description">${short}</div>`,
+    )!;
+
+    expect(description.text).toBe(short);
+  });
+
+  it('bumps the parser version so a prefix-capped row is re-read', () => {
+    expect(DESCRIPTION_PARSER_VERSION).toBe(4);
   });
 });

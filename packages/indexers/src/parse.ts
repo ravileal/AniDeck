@@ -501,6 +501,21 @@ const SUBTITLE_CONTEXT_RE =
 const SUBTITLE_FILE_RE = /\.(?:ass|ssa|srt|sup|vtt)$/i;
 
 /**
+ * A MediaInfo track header, alone on its line: `Text`, `Text #1`, `Video`, `Audio #2`, `Menu`.
+ *
+ * MediaInfo prints one block per stream, each introduced by its kind (`Video`, `Audio`, `Text`) and
+ * an optional `#<n>`. A `Text` block is a subtitle track; the other kinds must not contribute a
+ * language, because `Language : Japanese` under `Audio` names the audio track.
+ */
+const MEDIAINFO_TRACK_HEADER_RE = /^\s*(Video|Audio|Text|Menu)(?:\s*#\s*\d+)?\s*$/i;
+
+/** A line that closes a MediaInfo dump (`[Mediainfo]`, `Chapters:`). */
+const MEDIAINFO_END_RE = /^\s*(?:\[\s*media\s*info\s*\]|chapters?)\b/i;
+
+/** The `Language : <name>` field inside a MediaInfo track block. */
+const MEDIAINFO_LANGUAGE_RE = /^\s*Language\s*:\s*(.+?)\s*$/i;
+
+/**
  * A line that names another **field** of the release page: `Video Info:`, `Audio Info:`, `Chapters:`,
  * `Duration:`, `Codec Audio :`. Such a line ends a subtitle section (T18.4) — the language lines
  * under `Audio Info:` are audio tracks, never subtitle claims.
@@ -588,8 +603,29 @@ export function descriptionSubtitleVerdict(
   const codes: string[] = [];
   /** `true` once an audio track (or an audio section) names Portuguese. */
   let audioPtbr = false;
+  /** `true` once a MediaInfo `Text` block names English, so the reason names the class. */
+  let mediainfoEnglish = false;
   const add = (code: string): void => {
     if (!codes.includes(code)) codes.push(code);
+  };
+
+  /**
+   * The language a MediaInfo track block states on its own `Language :` line. The field's value is
+   * read through the same {@link SUBTITLE_LANGUAGE_MARKS} vocabulary as every other claim, so
+   * `English` → `en` and `Japanese` → `ja`; a bare ISO marker (`en`, `pt-BR`) is the file-name
+   * vocabulary, which is already anchored for exactly that shape.
+   */
+  const readTrackLanguage = (value: string): void => {
+    const trimmed = value.trim();
+    for (const mark of SUBTITLE_LANGUAGE_MARKS) {
+      if (
+        mark.prose.test(trimmed) ||
+        mark.token.test(trimmed.replace(LANGUAGE_REGION_SUFFIX_RE, ''))
+      ) {
+        if (mark.code === 'en') mediainfoEnglish = true;
+        add(mark.code);
+      }
+    }
   };
 
   /** Every language mark a clause states. */
@@ -710,7 +746,34 @@ export function descriptionSubtitleVerdict(
 
   let subtitleSection = false;
   let audioSection = false;
+  /** The MediaInfo block the current line belongs to (`Text` is the only one read). */
+  type MediaInfoBlock = 'video' | 'audio' | 'text' | 'menu';
+  let trackBlock: MediaInfoBlock | null = null;
   for (const line of description.text.split('\n')) {
+    // A MediaInfo dump is read as blocks, not as a subtitle section: only a `Text` block's own
+    // `Language :` field is subtitle evidence. Track fields (`Title :`, `Format :`, `Default :`, …)
+    // stay inside the block; the next track header or the dump's closing line ends it.
+    const trackHeader = MEDIAINFO_TRACK_HEADER_RE.exec(line);
+    if (trackHeader !== null) {
+      trackBlock = trackHeader[1]!.toLowerCase() as MediaInfoBlock;
+      subtitleSection = false;
+      audioSection = false;
+      continue;
+    }
+    if (MEDIAINFO_END_RE.test(line)) {
+      trackBlock = null;
+      subtitleSection = false;
+      audioSection = false;
+      continue;
+    }
+    if (trackBlock !== null) {
+      if (trackBlock === 'text') {
+        const language = MEDIAINFO_LANGUAGE_RE.exec(line);
+        if (language !== null) readTrackLanguage(language[1]!);
+      }
+      continue;
+    }
+
     const subtitleContext = SUBTITLE_CONTEXT_RE.test(line);
     // Another field's header closes the section. A header that names **audio** (`Audios:`,
     // `Audio Info:`) opens an audio section of its own: its language list names tracks, never
@@ -756,7 +819,7 @@ export function descriptionSubtitleVerdict(
         ? ['page_subs:ptbr']
         : codes.length > 1
           ? [`page_subs:multi:${codes.join('+')}`]
-          : [`page_subs:${codes[0]!}`];
+          : [`page_subs:${codes[0] === 'en' && mediainfoEnglish ? 'eng' : codes[0]!}`];
 
   // Portuguese audio answers the question the subtitle claim answers, so it settles the class as
   // `ptbr` on its own; the subtitle evidence, when the page also lists one, still rides in the
@@ -765,9 +828,10 @@ export function descriptionSubtitleVerdict(
   if (codes.length === 0) return { subs: null, reasons: [] };
   if (codes.includes('pt')) return { subs: 'ptbr', reasons: subtitleReasons };
   if (codes.length > 1) return { subs: 'multi', reasons: subtitleReasons };
-  // One foreign track is not a PT-BR track and not "multi": the title stays `unknown`, and the
-  // reason names the language that settled it.
-  return { subs: 'unknown', reasons: subtitleReasons };
+  // One foreign track is not a PT-BR track and not "multi". English is a class of its own: a page
+  // that names exactly one English subtitle track settles `eng`; any other single language stays
+  // `unknown`, with the reason naming the language that settled it.
+  return { subs: codes[0] === 'en' ? 'eng' : 'unknown', reasons: subtitleReasons };
 }
 
 /**

@@ -45,8 +45,33 @@ export interface ReleaseDescription {
   readonly references?: readonly string[];
 }
 
-/** Cap on the text kept (and cached): a release note is a paragraph, not a blog post. */
+/**
+ * Cap on the text kept (and cached): a release note is a paragraph, not a blog post.
+ *
+ * The window is **two-sided**: a MediaInfo dump states its stream list at the *end* of the release
+ * note, so keeping only the prefix of a long description cuts the subtitle tracks off the page. A
+ * text longer than the cap keeps its first half and its last half, joined by one elision line; a
+ * text that fits is returned unchanged.
+ */
 export const MAX_DESCRIPTION_CHARS = 4000;
+
+/** The line that marks the elided middle of a text longer than {@link MAX_DESCRIPTION_CHARS}. */
+const DESCRIPTION_ELISION = '\n…\n';
+
+/**
+ * Keep at most {@link MAX_DESCRIPTION_CHARS} characters, preserving both ends of a long text.
+ *
+ * A MediaInfo dump grows downward (`General`, `Video`, `Audio`, then `Text`), so a prefix cut hides
+ * exactly the subtitle evidence the page carries. The elision line is counted against the same cap,
+ * so the cache row stays bounded by the constant.
+ */
+function windowDescriptionText(text: string): string {
+  if (text.length <= MAX_DESCRIPTION_CHARS) return text;
+  const half = Math.floor((MAX_DESCRIPTION_CHARS - DESCRIPTION_ELISION.length) / 2);
+  const head = text.slice(0, half);
+  const tail = text.slice(text.length - half);
+  return `${head.trimEnd()}${DESCRIPTION_ELISION}${tail.trimStart()}`;
+}
 
 /** Cap on the pointers kept from one page: a release needs one readable page, not a link farm. */
 const MAX_DESCRIPTION_REFERENCES = 3;
@@ -140,9 +165,11 @@ const SIZE_UNITS: Readonly<Record<string, number>> = {
  * Bumped whenever the extractor learns to read a page differently, so a cached row written by an
  * older parser is re-read instead of being trusted forever. T22.2 wrote rows at version 0; version 2
  * is the parser that accepts the parenthesised size Nyaa prints (`(1.0 GiB)`); version 3 reads the
- * reference rows too (T33.1), so a version-2 row must not be trusted to have no pointer.
+ * reference rows too (T33.1), so a version-2 row must not be trusted to have no pointer. Version 4
+ * keeps a two-sided window instead of a prefix (T35.3), so a row cached by the prefix-capped parser
+ * may be missing the MediaInfo subtitle tracks at its end and must be re-read.
  */
-export const DESCRIPTION_PARSER_VERSION = 3;
+export const DESCRIPTION_PARSER_VERSION = 4;
 
 /**
  * `1.3 GiB` → bytes (T22.2). `*iB` units are binary (1024), `B/KB/MB/GB/TB` decimal (1000); a comma
@@ -254,7 +281,7 @@ export function parseDescriptionPage(url: string, html: string): ReleaseDescript
   if (site === null) return null;
 
   if (site === 'tokyotosho') {
-    const text = htmlToText(tokyotoshoComment(html)).slice(0, MAX_DESCRIPTION_CHARS);
+    const text = windowDescriptionText(htmlToText(tokyotoshoComment(html)));
     if (text === '') return null;
     return {
       url: url.trim(),
@@ -267,7 +294,7 @@ export function parseDescriptionPage(url: string, html: string): ReleaseDescript
 
   const block = innerBlock(html, 'id="torrent-description"');
   if (block === '') return null;
-  const text = htmlToText(block).slice(0, MAX_DESCRIPTION_CHARS);
+  const text = windowDescriptionText(htmlToText(block));
   const extracted = extractReleaseFiles(html);
   const files = extracted.map((file) => file.name);
   const fileSizes: Record<string, number> = {};
