@@ -11,6 +11,7 @@
 #   transmission  -> host 127.0.0.1:8491   (real lscr.io/linuxserver/transmission)
 #   jellyfin      -> host 127.0.0.1:8496   (real lscr.io/linuxserver/jellyfin; reads /animes)
 #   translator    -> no host port          (webhook subscriber of media.imported; en->pt-BR)
+#   player        -> host 0.0.0.0:8498     (liveplay: magnet -> HLS from the partial file, token-gated)
 #   api / web     -> host 127.0.0.1:8481 / 8480  (placeholders, built in P1/P7)
 #
 # Defaults are overridable from infra/sandbox/.env (see .env.example).
@@ -272,6 +273,73 @@ services:
       retries: 5
       start_period: 10s
 
+  # Liveplay player (torrent-play-poc): the sandbox copy of prod's `player`. It reads the torrent
+  # through the SAME Transmission RPC, remuxes the PARTIAL file into fMP4/HLS on the fly and
+  # serves the segments — which is why Transmission runs with incomplete-dir and rename-partial
+  # disabled (scripts/sandbox-up.sh).
+  #
+  # The image is NOT built here: it comes from the torrent-play-poc checkout (PLAYER_BUILD_CONTEXT,
+  # default ../../../torrent-play-poc, the checkout next to anime-tracker). compose only builds
+  # it when `up` runs with --build or the tag is missing — sandbox-up.sh keeps the existing
+  # `torrent-play-poc-app:latest` so a routine boot stays fast.
+  player:
+    build:
+      # three levels up from infra/sandbox: repo root -> projects/ -> torrent-play-poc
+      context: ${PLAYER_BUILD_CONTEXT:-../../../torrent-play-poc}
+      dockerfile: app/Dockerfile
+    image: ${PLAYER_IMAGE:-torrent-play-poc-app:latest}
+    container_name: anime-sandbox-player
+    restart: unless-stopped
+    environment:
+      # the sandbox Transmission, over the sandbox network (never the published 8491 port)
+      TRANSMISSION_URL: http://transmission:9091/transmission/rpc
+      # the torrent's download-dir is resolved against this: /downloads and /animes below
+      DOWNLOAD_DIR: /downloads
+      HLS_DIR: /tmp/hls
+      LISTEN_PORT: 8080
+      # auto = remux only when the browser cannot play the file directly
+      HLS_VIDEO_TRANSCODE: ${PLAYER_TRANSCODE:-auto}
+      # 16+ chars, generated into .env by scripts/sandbox-up.sh; the same value goes to the api,
+      # which sends it as X-Player-Token. Empty would disable the gate — the `:?` forbids that.
+      PLAYER_TOKEN: ${PLAYER_TOKEN:?defina PLAYER_TOKEN no .env}
+      # live subtitle translation lives in the translator service (`POST /cues`), not in this
+      # image: http mode means no Argos model is loaded here.
+      TRANSLATOR_MODE: http
+      TRANSLATOR_URL: http://translator:8080
+      SUB_TRANSLATE: auto
+      ALLOWED_ORIGINS: ${PLAYER_ALLOWED_ORIGINS:-}
+    volumes:
+      # downloads are written by transmission and READ by the player (the partial file lives here)
+      - ${SANDBOX_DOWNLOADS:-/mnt/hdd/anime-tracker-sandbox/downloads}:/downloads
+      # the library is read-only: an in-place torrent (ANIME_INPLACE=1) has its download-dir inside
+      # /animes, so the player resolves that path here and must not be able to write it
+      - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes:ro
+      # disposable HLS scratch: its own volume, never the repo and never the host /tmp
+      - player-hls:/tmp/hls
+    ports:
+      # 0.0.0.0 because the TV/browser embeds the player from the LAN; the token is the gate.
+      - ${PLAYER_BIND:-0.0.0.0}:${PLAYER_PORT:-8498}:8080
+    depends_on:
+      transmission:
+        condition: service_healthy
+      translator:
+        condition: service_healthy
+    networks:
+      - anime_sandbox
+    healthcheck:
+      # this image is python:3.12-slim with no curl; /api/health is the one route outside the token
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3).status==200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
   # NestJS service (task T1.3): metadata/indexers/queue/importer, SQLite under ./data/api, and the
   # same /downloads + /animes mounts as transmission so the importer sees exactly what it imported.
   #
@@ -318,6 +386,15 @@ services:
       TORRENT_WATCHDOG_PROBE_TIMEOUT_MS: ${TORRENT_WATCHDOG_PROBE_TIMEOUT_MS:-20000}
       # empty = HMAC verification disabled (contracts); set it in infra/sandbox/.env to exercise it
       HUB_SUBSCRIBER_SECRET: ${HUB_SUBSCRIBER_SECRET:-}
+      # Liveplay (T36): the playback routes only answer with PLAYER_ENABLED=1. Deliberately NO
+      # depends_on on `player`: the api boots first and the route answers 502 while the player is
+      # still starting, which is the documented contract and keeps the ingress independent.
+      PLAYER_ENABLED: 1
+      # service name on the sandbox network — the api calls the player directly, never via 8498
+      PLAYER_INTERNAL_URL: http://player:8080
+      # what the web receives to build the iframe src (the token is appended by the api)
+      PLAYER_URL: ${PLAYER_PUBLIC_URL:-http://127.0.0.1:8498}
+      PLAYER_TOKEN: ${PLAYER_TOKEN:-}
     ports:
       - '${API_BIND:-127.0.0.1}:${API_PORT:-8481}:8481'
     volumes:
@@ -345,3 +422,9 @@ networks:
   anime_sandbox:
     name: ${SANDBOX_NETWORK:-anime-sandbox-net}
     driver: bridge
+
+volumes:
+  # HLS scratch of the player: remuxed segments are disposable (compose would name it
+  # anime-sandbox_player-hls anyway; the explicit name keeps `docker volume ls` readable).
+  player-hls:
+    name: anime-sandbox-player-hls

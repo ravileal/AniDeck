@@ -19,6 +19,7 @@ Full operational instructions (boot, verify, reset, troubleshooting) live in
 | transmission | `127.0.0.1:8491` | 9091 | RPC, no credentials → localhost only |
 | api | `127.0.0.1:8481` | 8481 | placeholder, phase P1 |
 | jellyfin | `127.0.0.1:8496` | 8096 | library consumer; `JELLYFIN_PORT`, never 8096 on the host (prod owns it) |
+| player | `0.0.0.0:8498` | 8080 | liveplay: plays a torrent while it downloads; token-gated (`X-Player-Token` / `?token=`) |
 | translator | not published | 8080 | webhook subscriber of `media.imported`; en→pt-BR inside the imported file |
 | web | `127.0.0.1:8480` | 8480 | placeholder, phase P7 |
 
@@ -32,6 +33,7 @@ Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex)
 | hub DB + backups | `infra/sandbox/data/hub/` (git-ignored) |
 | transmission config | `infra/sandbox/data/transmission/` (git-ignored) |
 | jellyfin config/db | `infra/sandbox/data/jellyfin/` (git-ignored) |
+| player HLS scratch | named volume `anime-sandbox-player-hls` → `/tmp/hls` (disposable: `docker volume rm`) |
 | downloads | `/mnt/hdd/anime-tracker-sandbox/downloads` → `/downloads` in the container, `download-dir = /downloads/anime` |
 | library | `/mnt/hdd/anime-tracker-sandbox/animes` → `/animes` |
 
@@ -45,6 +47,25 @@ records the file where it already is — no copy, no rename, no `Season 01` fold
 travels as the optional `dir` of `download.queued`. `ANIME_INPLACE=0` restores the old flow
 (download under `/downloads/anime`, then copy/hardlink into `/animes`); Jellyfin and Plex still
 rescan on `media.imported` either way.
+
+## Player (liveplay)
+
+`player` is the sandbox copy of prod's liveplay: it reads the **same** Transmission over the
+sandbox network, remuxes the *partial* file into fMP4/HLS and serves the segments, so an episode
+plays while it is still downloading. Two consequences, both handled by `scripts/sandbox-up.sh`:
+Transmission runs with `incomplete-dir-enabled=false` (the in-flight bytes stay in the torrent's
+own `download-dir`, not in a `/downloads/incomplete` the player does not mount) and
+`rename-partial-files=false` (the partial keeps the final name instead of `<name>.part`) — the same
+pair the media-stack `setup.sh` applies when `PLAYER=1`. The image comes from the
+`torrent-play-poc` checkout (`PLAYER_BUILD_CONTEXT`), never rebuilt by a routine boot.
+
+The player is token-gated: `scripts/sandbox-up.sh` generates `PLAYER_TOKEN` (48 hex chars) into
+`.env` on the first run and never prints it; compose hands the same value to the api, which sends
+it as `X-Player-Token` and appends it as `?token=` in the URL the web receives — so the browser
+never holds the secret. Live subtitle translation is `TRANSLATOR_MODE=http`: the player posts the
+cues to the `translator` service (`POST /cues`), it does not load the Argos model itself. The api
+answers `503 player_disabled` only when `PLAYER_ENABLED=0`; with the player enabled but not yet up
+the playback route answers `502`, never a boot-blocking `depends_on`.
 
 ## Event topology (`events.json`)
 
@@ -130,7 +151,7 @@ api publishes download.queued ──▶ hub ──▶ transmission-add (executor
 
 | Script | Does |
 |---|---|
-| `scripts/sandbox-up.sh` | create `.env` from `.env.example`, create host dirs, seed transmission settings, build the translator image when missing, `compose up -d`, wait for `/health`, provision Jellyfin, wait for the two library consumers, print ports |
+| `scripts/sandbox-up.sh` | create `.env` from `.env.example`, generate `PLAYER_TOKEN`, create host dirs, seed transmission settings, disable incomplete-dir/rename-partial for the player, build the translator image when missing, `compose up -d`, wait for `/health`, provision Jellyfin, wait for the library consumers and the player, print ports |
 | `scripts/sandbox-jellyfin.sh` | provision the sandbox Jellyfin by API: admin (from `.env`), library `Animes` → `/animes`, API key → `JELLYFIN_API_KEY` in `.env`; `--status` is read-only |
 | `scripts/sandbox-translator.sh` | build the translator image from the media-stack checkout (`auto` skips when the tag exists) |
 | `scripts/sandbox-down.sh` | `compose down`, state preserved (no `-v`) |

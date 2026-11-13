@@ -78,6 +78,53 @@ else
 fi
 
 echo
+echo "== player =="
+PLAYER_BIND=$(env_get PLAYER_BIND 0.0.0.0)
+PLAYER_PORT=$(env_get PLAYER_PORT 8498)
+PLAYER_PUBLIC_URL=$(env_get PLAYER_PUBLIC_URL "http://127.0.0.1:$PLAYER_PORT")
+player_state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+	anime-sandbox-player 2>/dev/null || true)
+echo "container: anime-sandbox-player ${player_state:-absent} (${PLAYER_BIND}:${PLAYER_PORT})"
+echo "url: $PLAYER_PUBLIC_URL"
+player_health=$(curl -fsS --max-time 3 "$PLAYER_PUBLIC_URL/api/health" 2>/dev/null || true)
+echo "health: ${player_health:-$PLAYER_PUBLIC_URL/api/health did not answer}"
+# /api/torrents is behind the token gate, so its status code IS the verdict: 200 means the player
+# is running with no token at all (the sandbox-up.sh never leaves it empty), 401 with a token
+# configured, 000 that nothing is listening.
+player_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 \
+	"$PLAYER_PUBLIC_URL/api/torrents" 2>/dev/null || true)
+player_token=$(env_get PLAYER_TOKEN "")
+if [ -z "$player_token" ]; then
+	echo "gate: PLAYER_TOKEN absent in $ENV_FILE -> the player answers 200 to everyone (no auth)"
+elif [ "$player_code" = "401" ]; then
+	echo "gate: PLAYER_TOKEN present, /api/torrents answers 401 without the header (expected)"
+else
+	echo "gate: PLAYER_TOKEN present but /api/torrents answered ${player_code:-nothing}"
+fi
+# /api/session is the descriptor the web reads before embedding: it reports the translator mode the
+# player was started with (http = it asks the translator service, local = model inside the image).
+player_session=$(curl -fsS --max-time 4 -H "X-Player-Token: $player_token" \
+	"$PLAYER_PUBLIC_URL/api/session" 2>/dev/null || true)
+if [ -n "$player_session" ]; then
+	echo "session: $player_session"
+	case "$player_session" in
+	*'"translator_mode": "http"'*) echo "translator: http (POST /cues on the translator service)" ;;
+	*) echo "translator: not http — live translation would not use the translator service" ;;
+	esac
+elif [ -n "$player_token" ]; then
+	echo "session: $PLAYER_PUBLIC_URL/api/session did not answer with the token"
+fi
+# The api is the only thing that talks to the player from the stack, so its own verdict matters
+# more than the raw port: `player_disabled` means the api was booted without PLAYER_ENABLED=1.
+api_player=$(curl -s --max-time 4 "http://127.0.0.1:$(env_get API_PORT 8481)/api/v1/queue/00000000-0000-4000-8000-000000000000/playback" 2>/dev/null || true)
+case "$api_player" in
+*player_disabled*) echo "api: player_disabled (api has PLAYER_ENABLED=0 — restart it after the .env change)" ;;
+*not_found*) echo "api: playback route enabled (answered not_found for a made-up queue id)" ;;
+*player_unavailable* | *502*) echo "api: enabled but the player did not answer (502) — check the container above" ;;
+*) echo "api: ${api_player:-the api did not answer}" ;;
+esac
+
+echo
 echo "== hub $HUB_URL =="
 if health=$(curl -fsS --max-time 3 "$HUB_URL/health" 2>&1); then
 	echo "health: $health"
@@ -165,4 +212,4 @@ fi
 
 echo
 echo "== listening sandbox ports =="
-ss -ltnp 2>/dev/null | grep -E ":(${HUB_PORT}|$(env_get TRANSMISSION_RPC_PORT 8491)|${PLEX_PORT})\\b" || echo "none of the sandbox ports are listening"
+ss -ltnp 2>/dev/null | grep -E ":(${HUB_PORT}|$(env_get TRANSMISSION_RPC_PORT 8491)|${PLEX_PORT}|${PLAYER_PORT})\b" || echo "none of the sandbox ports are listening"
