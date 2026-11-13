@@ -1,0 +1,393 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  TV_BACK_KEY_CODE,
+  clampScroll,
+  columnOf,
+  lineOf,
+  measureColumns,
+  moveVertically,
+  nextInRing,
+  ringIndex,
+  tvActionFor,
+  useTvFocus,
+} from './useTvFocus';
+import type { TvFocus } from './useTvFocus';
+
+/**
+ * T37/F2 acceptance for the focus engine.
+ *
+ * The ring is where a 10-foot UI actually breaks: not in the first card, but in the wrap (the stop
+ * that does not exist), in the column count (a layout measured at 1920 does not answer at 1280) and
+ * in the back key (which arrives as `keyCode 461` and no `key` at all). Every one of those is a
+ * pure function here, so each is asserted directly; the hook is then walked through a real render,
+ * checking `document.activeElement` — the only evidence a remote user's focus moved.
+ */
+
+const ARROWS = ['ArrowLeft', 'ArrowRight'] as const;
+
+const focus = (row: number, index: number): TvFocus => ({ row, index });
+
+/** A shelf screen with the app's markup shape: one track per shelf, one button per card. */
+function Harness({
+  rows,
+  rowIds,
+  columns,
+  onActivate,
+  onBack,
+}: {
+  rows: readonly number[];
+  /** Shelf identities, so a prepended shelf is a new element (the page keys shelves by id). */
+  rowIds?: readonly string[];
+  columns?: number | ((row: number) => number);
+  onActivate?: (target: TvFocus) => void;
+  onBack?: () => void;
+}): ReactElement {
+  const ring = useTvFocus({ rows, columns, onActivate, onBack });
+
+  return (
+    <div>
+      {rows.map((count, row) => (
+        <div key={rowIds?.[row] ?? row} data-tv-shelf data-testid={`shelf-${row}`}>
+          {Array.from({ length: count }, (_unused, index) => (
+            <button
+              key={index}
+              type="button"
+              tabIndex={-1}
+              data-tv-card
+              data-testid={`card-${row}-${index}`}
+              data-focused={ring.isFocused(row, index) ? 'true' : 'false'}
+              ref={ring.registerCard(row, index)}
+            >
+              {`${row}:${index}`}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const cardAt = (row: number, index: number): HTMLElement =>
+  screen.getByTestId(`card-${row}-${index}`);
+
+const press = (key: string, keyCode?: number): void => {
+  fireEvent.keyDown(window, keyCode === undefined ? { key } : { key, keyCode });
+};
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('nextInRing', () => {
+  const items = ['a', 'b', 'c'];
+
+  it('walks forward and wraps from the last card to the first', () => {
+    expect(nextInRing(items, 0, 'ArrowRight')).toBe(1);
+    expect(nextInRing(items, 1, 'ArrowRight')).toBe(2);
+    expect(nextInRing(items, 2, 'ArrowRight')).toBe(0);
+  });
+
+  it('walks backward and wraps from the first card to the last', () => {
+    expect(nextInRing(items, 2, 'ArrowLeft')).toBe(1);
+    expect(nextInRing(items, 0, 'ArrowLeft')).toBe(2);
+  });
+
+  it('re-enters at the near end when the line shrank under the focus', () => {
+    expect(nextInRing(items, 7, 'ArrowRight')).toBe(0);
+    expect(nextInRing(items, 7, 'ArrowLeft')).toBe(2);
+  });
+
+  it('has no stop on an empty line', () => {
+    expect(nextInRing([], 0, 'ArrowRight')).toBeNull();
+    expect(ringIndex(0, 0, 'ArrowLeft')).toBeNull();
+  });
+});
+
+describe('columnOf / lineOf', () => {
+  it('reads the column in a one-column layout (a phone, 390px)', () => {
+    const columns = 1;
+    expect([0, 1, 2, 3].map((index) => columnOf(index, columns))).toEqual([0, 0, 0, 0]);
+    expect([0, 1, 2, 3].map((index) => lineOf(index, columns))).toEqual([0, 1, 2, 3]);
+  });
+
+  it('reads the column in a four-column layout (1280×720)', () => {
+    const columns = 4;
+    expect([0, 1, 2, 3, 4, 5].map((index) => columnOf(index, columns))).toEqual([0, 1, 2, 3, 0, 1]);
+    expect([0, 3, 4, 7].map((index) => lineOf(index, columns))).toEqual([0, 0, 1, 1]);
+  });
+
+  it('reads the column in a six-column layout (1920×1080)', () => {
+    const columns = 6;
+    expect([0, 5, 6, 7, 12].map((index) => columnOf(index, columns))).toEqual([0, 5, 0, 1, 0]);
+    expect([0, 5, 6, 12].map((index) => lineOf(index, columns))).toEqual([0, 0, 1, 2]);
+  });
+
+  it('never divides by zero when the layout has no measured width yet', () => {
+    expect(columnOf(3, 0)).toBe(0);
+    expect(lineOf(3, 0)).toBe(3);
+    expect(columnOf(3, Number.NaN)).toBe(0);
+  });
+});
+
+describe('moveVertically', () => {
+  it('does not leave the grid when ↑ is pressed on the first line', () => {
+    expect(moveVertically(focus(0, 0), 'ArrowUp', [6, 6], 6)).toBeNull();
+    expect(moveVertically(focus(0, 3), 'ArrowUp', [6, 6], 6)).toBeNull();
+  });
+
+  it('does not leave the grid when ↓ is pressed on the last card of the last shelf', () => {
+    expect(moveVertically(focus(1, 5), 'ArrowDown', [6, 6], 6)).toBeNull();
+  });
+
+  it('moves between shelves keeping the column at six columns', () => {
+    expect(moveVertically(focus(0, 2), 'ArrowDown', [6, 6], 6)).toEqual(focus(1, 2));
+    expect(moveVertically(focus(1, 2), 'ArrowUp', [6, 6], 6)).toEqual(focus(0, 2));
+  });
+
+  it('keeps the column at four columns', () => {
+    expect(moveVertically(focus(0, 3), 'ArrowDown', [4, 4], 4)).toEqual(focus(1, 3));
+    expect(moveVertically(focus(1, 1), 'ArrowUp', [4, 4], 4)).toEqual(focus(0, 1));
+  });
+
+  it('walks the second line of a wrapping shelf at four columns before changing shelf', () => {
+    // Eight cards at four columns are two lines: ↓ from the first line lands on the second, and
+    // only the next ↓ leaves the shelf.
+    expect(moveVertically(focus(0, 3), 'ArrowDown', [8, 8], 4)).toEqual(focus(0, 7));
+    expect(moveVertically(focus(0, 7), 'ArrowDown', [8, 8], 4)).toEqual(focus(1, 7));
+  });
+
+  it('clamps into the shorter shelf instead of hanging past its end', () => {
+    expect(moveVertically(focus(0, 5), 'ArrowDown', [6, 2], 6)).toEqual(focus(1, 1));
+  });
+
+  it('walks the line inside a wrapping shelf before changing shelf (one column)', () => {
+    // Five cards in a single-column layout are five lines: ↓ goes down one card at a time.
+    expect(moveVertically(focus(0, 0), 'ArrowDown', [5, 5], 1)).toEqual(focus(0, 1));
+    expect(moveVertically(focus(0, 1), 'ArrowUp', [5, 5], 1)).toEqual(focus(0, 0));
+  });
+
+  it('changes shelf on a horizontally scrolled line, where all cards share one line', () => {
+    // Measured six columns for a twelve-card shelf: the layout is one line, so ↓ is a shelf change.
+    expect(moveVertically(focus(0, 9), 'ArrowDown', [12, 12], 12)).toEqual(focus(1, 9));
+  });
+});
+
+describe('clampScroll', () => {
+  it('leaves the scroll alone while the focused card is already visible', () => {
+    expect(clampScroll(344, 344 + 100, 320, 1000, 2000)).toBe(344);
+  });
+
+  it('scrolls right just enough to bring a card past the edge into view', () => {
+    expect(clampScroll(0, 1200, 320, 1000, 3000)).toBe(520);
+  });
+
+  it('scrolls left when the card is behind the current offset', () => {
+    expect(clampScroll(688, 344, 320, 1000, 3000)).toBe(344);
+  });
+
+  it('never scrolls past the end of the track', () => {
+    // The card sits past the ceiling: the landing the edges ask for is cut at `maxScroll`.
+    expect(clampScroll(0, 1800, 320, 1000, 1000)).toBe(1000);
+    expect(clampScroll(0, 1800, 320, 1000, -20)).toBe(0);
+  });
+
+  it('keeps the track’s safe margin instead of scrolling it away (inset)', () => {
+    // `offsetLeft` includes the 48px padding; without the inset the first card lands flush on the
+    // panel edge and the 1.04 ring spills outside the viewport.
+    expect(clampScroll(0, 48, 320, 1920, 8000, 48)).toBe(0);
+    expect(clampScroll(344, 48, 320, 1920, 8000, 48)).toBe(0);
+  });
+
+  it('leaves the same gap on the right when a card is reached going forward', () => {
+    expect(clampScroll(0, 1768, 320, 1920, 8000, 48)).toBe(216);
+  });
+});
+
+describe('measureColumns', () => {
+  const card = (top: number, offsetTop?: number): Element =>
+    ({
+      offsetTop,
+      getBoundingClientRect: () => ({ top }),
+    }) as unknown as Element;
+
+  it('counts the cards that share the first visual line', () => {
+    expect(measureColumns([card(0), card(0), card(0), card(200), card(200)])).toBe(3);
+  });
+
+  it('treats a single horizontally scrolled line as one line of every card', () => {
+    expect(measureColumns([card(0), card(0), card(0), card(0)])).toBe(4);
+  });
+
+  it('measures the layout offset, so the scaled focused card does not skew the count', () => {
+    // The focused card is drawn at scale(1.04): its rect sits ~4px above its neighbours, while its
+    // layout offset is the line's. Measuring the rect would answer "one column" here.
+    const scaled = card(-4, 0);
+    const plain = [card(0, 0), card(0, 0), card(0, 0)];
+    expect(measureColumns([scaled, ...plain])).toBe(4);
+  });
+
+  it('falls back to one column before anything is painted', () => {
+    expect(measureColumns([])).toBe(1);
+  });
+});
+
+describe('tvActionFor', () => {
+  it('owns the four arrows, OK and Escape', () => {
+    for (const key of ARROWS) expect(tvActionFor({ key })).toBe(key);
+    expect(tvActionFor({ key: 'ArrowUp' })).toBe('ArrowUp');
+    expect(tvActionFor({ key: 'ArrowDown' })).toBe('ArrowDown');
+    expect(tvActionFor({ key: 'Enter' })).toBe('activate');
+    expect(tvActionFor({ key: 'Escape' })).toBe('back');
+  });
+
+  it('reads the webOS back key by its keyCode, where no key name arrives', () => {
+    expect(TV_BACK_KEY_CODE).toBe(461);
+    expect(tvActionFor({ key: 'Unidentified', keyCode: 461 })).toBe('back');
+  });
+
+  it('ignores a key the ring does not own', () => {
+    expect(tvActionFor({ key: 'a', keyCode: 65 })).toBeNull();
+    expect(tvActionFor({ key: 'Tab', keyCode: 9 })).toBeNull();
+    expect(tvActionFor({ key: 'VolumeUp', keyCode: 175 })).toBeNull();
+  });
+});
+
+describe('useTvFocus', () => {
+  it('focuses the first card on mount, without a click', () => {
+    render(<Harness rows={[3, 3]} columns={3} />);
+
+    expect(document.activeElement).toBe(cardAt(0, 0));
+    expect(cardAt(0, 0).getAttribute('data-focused')).toBe('true');
+    expect(cardAt(0, 1).getAttribute('data-focused')).toBe('false');
+  });
+
+  it('walks a whole turn of the ring and wraps back to the first card', () => {
+    render(<Harness rows={[4]} columns={4} />);
+
+    // N+1 presses: the wrap is the stop that goes missing when the ring is off by one.
+    for (const index of [1, 2, 3, 0]) {
+      press('ArrowRight');
+      expect(document.activeElement).toBe(cardAt(0, index));
+    }
+    press('ArrowLeft');
+    expect(document.activeElement).toBe(cardAt(0, 3));
+  });
+
+  it('changes shelf with ↓ and keeps the column, then ↑ climbs back', () => {
+    render(<Harness rows={[4, 4]} columns={4} />);
+
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(document.activeElement).toBe(cardAt(0, 2));
+
+    press('ArrowDown');
+    expect(document.activeElement).toBe(cardAt(1, 2));
+    expect(cardAt(1, 2).getAttribute('data-focused')).toBe('true');
+    expect(cardAt(0, 2).getAttribute('data-focused')).toBe('false');
+
+    press('ArrowUp');
+    expect(document.activeElement).toBe(cardAt(0, 2));
+  });
+
+  it('stays put on ↑ in the first line of the first shelf', () => {
+    render(<Harness rows={[4, 4]} columns={4} />);
+
+    press('ArrowUp');
+    expect(document.activeElement).toBe(cardAt(0, 0));
+  });
+
+  it('changes shelf on a measured single line (the real horizontally scrolled shelf)', () => {
+    // No `columns` override: jsdom puts every card on the same `top`, which is exactly what the
+    // engine reads as "this shelf is one line" — the shelf the page actually renders.
+    render(<Harness rows={[7, 7]} />);
+
+    for (let index = 1; index <= 6; index += 1) press('ArrowRight');
+    expect(document.activeElement).toBe(cardAt(0, 6));
+
+    press('ArrowDown');
+    expect(document.activeElement).toBe(cardAt(1, 6));
+  });
+
+  it('calls onActivate on OK and leaves the focus where it was', () => {
+    const onActivate = vi.fn();
+    render(<Harness rows={[3]} columns={3} onActivate={onActivate} />);
+
+    press('ArrowRight');
+    press('Enter');
+
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(onActivate).toHaveBeenCalledWith(focus(0, 1));
+    expect(document.activeElement).toBe(cardAt(0, 1));
+  });
+
+  it('climbs a level on Escape and on keyCode 461', () => {
+    const onBack = vi.fn();
+    render(<Harness rows={[2]} columns={2} onBack={onBack} />);
+
+    press('Escape');
+    press('Unidentified', TV_BACK_KEY_CODE);
+
+    expect(onBack).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(cardAt(0, 0));
+  });
+
+  it('does nothing at all on a key it does not own', () => {
+    const onActivate = vi.fn();
+    const onBack = vi.fn();
+    render(<Harness rows={[3]} columns={3} onActivate={onActivate} onBack={onBack} />);
+
+    press('a', 65);
+    press('Tab', 9);
+    press('VolumeUp', 175);
+
+    expect(document.activeElement).toBe(cardAt(0, 0));
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('ignores the keys while a text field has them', () => {
+    render(
+      <div>
+        <input aria-label="busca" />
+        <Harness rows={[2]} columns={2} />
+      </div>,
+    );
+
+    const field = screen.getByLabelText('busca');
+    field.focus();
+    fireEvent.keyDown(field, { key: 'ArrowRight' });
+
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('keeps the DOM focus on the ring when a shelf appears above it', () => {
+    // `/tv` is live: "Na fila" shows up after the library already painted, and everything below it
+    // moves down one row. The ring must stay on the same *stop* and take the DOM focus with it,
+    // otherwise the accent border and `document.activeElement` point at two different cards.
+    const { rerender } = render(<Harness rows={[2]} rowIds={['library']} columns={2} />);
+    press('ArrowRight');
+    const before = cardAt(0, 1);
+    expect(document.activeElement).toBe(before);
+
+    rerender(<Harness rows={[2, 2]} rowIds={['queue', 'library']} columns={2} />);
+
+    expect(cardAt(0, 1)).not.toBe(before);
+    expect(document.activeElement).toBe(cardAt(0, 1));
+    expect(cardAt(0, 1).getAttribute('data-focused')).toBe('true');
+  });
+
+  it('pulls the focus back to a live stop when the focused shelf shrinks', () => {
+    const { rerender } = render(<Harness rows={[3]} columns={3} />);
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(document.activeElement).toBe(cardAt(0, 2));
+
+    // The third download finished and its row left the shelf.
+    rerender(<Harness rows={[2]} columns={2} />);
+
+    expect(document.activeElement).toBe(cardAt(0, 1));
+    expect(cardAt(0, 1).getAttribute('data-focused')).toBe('true');
+  });
+});

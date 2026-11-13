@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Anime Tracker</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0b1422;
+        color: #eaf0f8;
+        font:
+          22px/1.45 'Segoe UI',
+          system-ui,
+          sans-serif;
+        overflow: hidden;
+      }
+      #status {
+        display: flex;
+        height: 100%;
+        flex-direction: column;
+        gap: 18px;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 0 90px;
+      }
+      #status .url {
+        color: #00c9a7;
+        font-size: 26px;
+        word-break: break-all;
+      }
+      #status .hint {
+        color: #9fb4cd;
+        font-size: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="status">Conectando…</div>
+    <script src="config.js"></script>
+    <script>
+      (function () {
+        // The app URL may carry ?server=... and ?route=..., which beat config.js.
+        // Nothing else in this shell is configurable: it resolves one URL and hands
+        // the TV browser over to it.
+        var params = new URLSearchParams(location.search);
+        var base = (params.get('server') || window.ANIME_TRACKER_SERVER || '').replace(/\/+$/, '');
+        var route = params.get('route') || window.ANIME_TRACKER_TV_ROUTE || '/tv';
+        if (route.charAt(0) !== '/') route = '/' + route;
+
+        var status = document.getElementById('status');
+
+        if (!base) {
+          status.innerHTML =
+            'Nenhum servidor configurado.<br>' +
+            '<span class="hint">Aponte ANIME_TRACKER_SERVER em config.js para o host do tracker.</span>';
+          return;
+        }
+
+        function beacon(fields) {
+          // Fire-and-forget: the app origin cannot read the response, so the only
+          // channel back from the TV is the request line in the server log.
+          fetch(base + '/__tvdiag?' + fields.join('&'), {
+            mode: 'no-cors',
+            cache: 'no-store',
+          }).catch(function () {});
+        }
+
+        // What this TV engine actually supports, measured instead of assumed.
+        function reportEngine() {
+          var ms = typeof MediaSource !== 'undefined';
+          function sup(type) {
+            try {
+              return ms && MediaSource.isTypeSupported(type) ? 1 : 0;
+            } catch (e) {
+              return 0;
+            }
+          }
+          var probe = document.createElement('video');
+          beacon([
+            'stage=env',
+            'app=animetracker',
+            'ua=' + encodeURIComponent(navigator.userAgent),
+            'screen=' + screen.width + 'x' + screen.height,
+            'ms=' + (ms ? 1 : 0),
+            'h264=' + sup('video/mp4; codecs="avc1.42E01E,mp4a.40.2"'),
+            'h264hi=' + sup('video/mp4; codecs="avc1.4D401F,mp4a.40.2"'),
+            'ts=' + sup('video/mp2t; codecs="avc1.42E01E,mp4a.40.2"'),
+            'hevc=' + sup('video/mp4; codecs="hvc1.1.6.L93.B0"'),
+            'nhls=' + encodeURIComponent(probe.canPlayType('application/vnd.apple.mpegurl') || '-'),
+          ]);
+        }
+
+        function showFailure() {
+          status.innerHTML =
+            'Sem servidor em ' +
+            '<span class="url">' +
+            base +
+            '</span>' +
+            '<span class="hint">Nova tentativa em 5s — confira se o tracker está no ar e na mesma rede.</span>';
+        }
+
+        function probe() {
+          // mode:'no-cors' separates "host answers" (opaque response) from "no route";
+          // a rejection means the TV cannot see the server at all.
+          fetch(base + '/', { mode: 'no-cors', cache: 'no-store' })
+            .then(function () {
+              beacon(['stage=shell', 'app=animetracker', 'route=' + encodeURIComponent(route)]);
+              reportEngine();
+              location.replace(base + route);
+            })
+            .catch(function () {
+              beacon(['stage=shell', 'app=animetracker', 'result=unreachable']);
+              showFailure();
+              setTimeout(probe, 5000);
+            });
+        }
+
+        status.innerHTML = 'Conectando a ' + '<span class="url">' + base + '</span>';
+        probe();
+      })();
+    </script>
+  </body>
+</html>

@@ -94,7 +94,11 @@ export const playerSrc = (playback: PlaybackDTO | null): string | null => {
   if (playback === null) return null;
   const base = playerBaseUrl(playback);
   if (base === null) return null;
-  if (playback.hash === null || playback.hash === '') return null;
+  // A library file (mode:"file", reason:"library_file") has no hash and no index: the api already
+  // built the deep link as `?local=<ref>&autoplay=1`, so it is used verbatim instead of rebuilt.
+  if (playback.hash === null || playback.hash === '') {
+    return /[?&]local=[^&]+/.test(base) ? base : null;
+  }
   if (playback.file_index === null) return null;
 
   const { path, params, fragment } = splitUrl(base);

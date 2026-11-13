@@ -13,6 +13,7 @@ import { api } from './api/client';
 import type { ConfigDTO } from './api/types';
 import { AppRoutes } from './routes';
 import { useApi } from './state/useApi';
+import { detectTvMode } from './tv/tvMode';
 
 /**
  * The three top-level sections, in the order they sit in the header. The value is the route, so the
@@ -94,12 +95,22 @@ export function ConfigLoading(): ReactElement {
  * `ToastProvider` sits above the router so every screen (and the later grab/import feedback) shares
  * one toast stack; `BrowserRouter` owns the URL and the api serves the SPA fallback in production,
  * so deep links work without a server rewrite.
+ *
+ * TV mode (T37) is a class on this same container, never a second shell: `?tv=1` or a webOS user
+ * agent flips `tv-mode` on, and the TV stylesheet drops the mouse-only chrome (the thin section bar
+ * and the config chips) from *every* screen. The URL is read through the router, so appending
+ * `?tv=1` to a deep link keeps the mode while the user moves around.
  */
 function Shell(): ReactElement {
   const config = useApi((signal) => api.config({ signal }));
+  const { search } = useLocation();
+  const tvMode = detectTvMode({ search, userAgent: navigator.userAgent });
 
   return (
-    <div className="app-shell">
+    <div
+      className={tvMode ? 'app-shell tv-mode' : 'app-shell'}
+      data-tv-mode={tvMode ? 'true' : 'false'}
+    >
       <AppHeader
         brand={<Link to="/">anime-tracker</Link>}
         nav={<SectionNav />}

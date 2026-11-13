@@ -1,0 +1,480 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+/**
+ * The TV focus engine (task T37, F2).
+ *
+ * A remote has five keys that matter and no mouse: Chromium does *not* move focus with the arrow
+ * keys, so the ring is ours to run. The model is one flat list of cards per shelf, with the cards of
+ * one shelf laid out in lines of `columns` — and `columns` is measured from the real layout, never
+ * hard-coded, because the same screen has to answer at 1920×1080 (six 320px cards plus gutters), at
+ * 1280×720 (four) and on a phone (one).
+ *
+ * Everything that decides *where focus goes* is a pure, exported function, so the acceptance
+ * (`N+1` keys, a full turn of the ring, per width) is a unit test instead of a television in a
+ * living room. `useTvFocus` is the thin React shell around them: it owns the focused index, wires
+ * the keys, moves DOM focus and scrolls the shelf just enough to keep the card on screen.
+ *
+ * Keys, per the plan (T37 §F2):
+ * - ←/→ walk the line and wrap at its ends (a ring — the wrap is where a missing stop shows up);
+ * - ↑/↓ change line by the *real* column count and never fall off the grid (up on the first line is
+ *   a no-op);
+ * - Enter is OK and activates the card;
+ * - Escape and keyCode 461 (the webOS back key) both climb one level.
+ * Tab is deliberately not part of the model: on a TV it is unreachable, so nothing depends on it.
+ */
+
+/** The four arrows as `KeyboardEvent.key` spells them. */
+export type TvArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
+
+/** What one key press means to the ring. `null` from `tvActionFor` means "not ours". */
+export type TvAction = TvArrowKey | 'activate' | 'back';
+
+/** One stop of the ring: which shelf, which card inside it. */
+export interface TvFocus {
+  row: number;
+  index: number;
+}
+
+/** webOS' back key. It arrives as a raw keyCode and no `key`, so it has to be matched by number. */
+export const TV_BACK_KEY_CODE = 461;
+
+/** Columns the ring assumes when the layout cannot be measured (jsdom, a card not painted yet). */
+export const FALLBACK_COLUMNS = 1;
+
+/** A sane floor for a measured count: a line always holds at least one card. */
+const normaliseColumns = (columns: number): number =>
+  Number.isFinite(columns) && columns >= 1 ? Math.floor(columns) : FALLBACK_COLUMNS;
+
+/**
+ * Translates a raw press into the ring's vocabulary. `null` is the important answer: a key the model
+ * does not own must leave the screen exactly as it was — a stray letter must not move focus or
+ * swallow the browser's own behaviour (Ctrl+R, F5, DevTools on a laptop).
+ */
+export function tvActionFor(event: { key: string; keyCode?: number }): TvAction | null {
+  if (event.keyCode === TV_BACK_KEY_CODE) return 'back';
+  switch (event.key) {
+    case 'ArrowLeft':
+    case 'ArrowRight':
+    case 'ArrowUp':
+    case 'ArrowDown':
+      return event.key;
+    case 'Enter':
+      return 'activate';
+    case 'Escape':
+      return 'back';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The ring itself, over an index space of `length` stops: → from the last stop is the first, ← from
+ * the first is the last. `null` only for an empty line, which is the one case with no stop at all.
+ * A `current` outside the range (a row that shrank under the focus) re-enters at the near end
+ * instead of throwing.
+ */
+export function ringIndex(
+  length: number,
+  current: number,
+  key: 'ArrowLeft' | 'ArrowRight',
+): number | null {
+  if (!Number.isInteger(length) || length <= 0) return null;
+  const inside = Number.isInteger(current) && current >= 0 && current < length;
+  if (!inside) return key === 'ArrowRight' ? 0 : length - 1;
+  return key === 'ArrowRight' ? (current + 1) % length : (current - 1 + length) % length;
+}
+
+/**
+ * `nextInRing(items, current, key)` — the same walk stated over the cards themselves, which is how
+ * the tests read it. The item values never matter: the ring is a position, not a payload.
+ */
+export function nextInRing<T>(
+  items: readonly T[],
+  current: number,
+  key: 'ArrowLeft' | 'ArrowRight',
+): number | null {
+  return ringIndex(items.length, current, key);
+}
+
+/** Where a flat index sits horizontally, in a line that holds `columns` cards. */
+export function columnOf(index: number, columns: number): number {
+  const width = normaliseColumns(columns);
+  if (!Number.isInteger(index) || index < 0) return 0;
+  return index % width;
+}
+
+/** Which visual line a flat index sits on. The inverse of `columnOf` for a whole stop. */
+export function lineOf(index: number, columns: number): number {
+  const width = normaliseColumns(columns);
+  if (!Number.isInteger(index) || index < 0) return 0;
+  return Math.floor(index / width);
+}
+
+/**
+ * ↑/↓ between lines and shelves, using the real column count.
+ *
+ * Two moves wear the same key, in this order: first the line inside the current shelf (a shelf wider
+ * than the screen wraps into several lines at the measured width), then — only at the top/bottom
+ * line — the neighbouring shelf. The target stop keeps the column you were on and clamps to the
+ * shorter shelf, so a vertical walk never teleports to a different column and never leaves the grid:
+ * ↑ on the first line of the first shelf answers `null`, which the caller treats as "swallow the
+ * key, stay put".
+ */
+export function moveVertically(
+  state: TvFocus,
+  key: 'ArrowUp' | 'ArrowDown',
+  rows: readonly number[],
+  columns: number,
+): TvFocus | null {
+  if (rows.length === 0) return null;
+  const currentCount = rows[state.row] ?? 0;
+  if (currentCount <= 0) return null;
+
+  const width = normaliseColumns(columns);
+  const column = columnOf(state.index, width);
+  const line = lineOf(state.index, width);
+  const direction = key === 'ArrowUp' ? -1 : 1;
+
+  const lastLine = lineOf(currentCount - 1, width);
+  if (direction < 0 && line > 0) {
+    return { row: state.row, index: (line - 1) * width + column };
+  }
+  if (direction > 0 && line < lastLine) {
+    return { row: state.row, index: Math.min((line + 1) * width + column, currentCount - 1) };
+  }
+
+  const targetRow = state.row + direction;
+  if (targetRow < 0 || targetRow >= rows.length) return null;
+
+  const targetCount = rows[targetRow] ?? 0;
+  if (targetCount <= 0) return null;
+
+  // Same line and column in the neighbouring shelf, clamped to what that shelf actually holds.
+  const targetLine = Math.min(line, lineOf(targetCount - 1, width));
+  return { row: targetRow, index: Math.min(targetLine * width + column, targetCount - 1) };
+}
+
+/**
+ * The horizontal scroll that keeps the focused card visible, and nothing more.
+ *
+ * `current`, `itemStart` and `viewport` are `scrollLeft`, the card's offset inside the track and
+ * the track's visible width. A card already fully visible returns `current` unchanged — the shelf
+ * must not drift while the ring walks cards that were already on screen. The two edges are landings
+ * on purpose: a card just out of view is placed flush against the edge instead of centred, so the
+ * neighbouring card that comes next is half visible and the ring reads as a direction, not a jump.
+ * `maxScroll` is the hard ceiling (`scrollWidth - clientWidth`), so a short last card cannot push
+ * the shelf past its end.
+ *
+ * `inset` is the track's own horizontal padding. It matters at both ends: `offsetLeft` already
+ * includes the padding, so a plain landing on `itemStart` would scroll the shelf's 48px safe margin
+ * away and leave the first card (and its 1.04 ring) touching the panel edge — measured at 390px
+ * wide, the focused card came out 6px outside the viewport. Subtracting the inset keeps the margin
+ * where the layout put it.
+ */
+export function clampScroll(
+  current: number,
+  itemStart: number,
+  itemSize: number,
+  viewport: number,
+  maxScroll: number,
+  inset = 0,
+): number {
+  const ceiling = Number.isFinite(maxScroll) ? Math.max(0, maxScroll) : 0;
+  const padding = Number.isFinite(inset) ? Math.max(0, inset) : 0;
+  let next = Number.isFinite(current) ? current : 0;
+
+  if (Number.isFinite(itemSize) && Number.isFinite(viewport) && itemSize > 0 && viewport > 0) {
+    const start = itemStart - padding;
+    if (start < next) next = start;
+    else if (itemStart + itemSize + padding > next + viewport) {
+      next = itemStart + itemSize + padding - viewport;
+    }
+  }
+
+  if (next < 0) next = 0;
+  if (next > ceiling) next = ceiling;
+  return next;
+}
+
+/**
+ * How many cards share the first visual line of a shelf — the column count, read from the layout
+ * itself (the same trick the player's `tv.js` used on `grid-template-columns`, and the reason the
+ * ring behaves the same on a 1080p panel, a 720p one and a rotated phone).
+ *
+ * Cards are matched by their `offsetTop`: a wrapped grid puts the second line lower, and a single
+ * horizontally scrolled line leaves every card on the same `offsetTop` — in that case the whole
+ * shelf is one line and the count is the shelf's length, which is exactly what ↑/↓ needs to change
+ * shelf instead of walking a line that does not exist.
+ *
+ * `offsetTop`, not `getBoundingClientRect().top`: the focused card is drawn at `scale(1.04)`, and a
+ * rect includes its transform. Measured that way the focused card sits ~4px above its neighbours and
+ * the count reads 1 — one column, which turns ↑/↓ into a card-by-card walk inside a line that is
+ * actually horizontal. Layout offsets ignore transforms, so the count stays truthful.
+ */
+export function measureColumns(cards: readonly Element[]): number {
+  const first = cards[0];
+  if (first === undefined) return FALLBACK_COLUMNS;
+  const topOf = (card: Element): number => {
+    const offset = (card as HTMLElement).offsetTop;
+    return typeof offset === 'number' ? offset : Math.round(card.getBoundingClientRect().top);
+  };
+  const firstTop = topOf(first);
+  let columns = 0;
+  for (const card of cards) {
+    if (topOf(card) === firstTop) columns += 1;
+  }
+  return normaliseColumns(columns);
+}
+
+/** The bits of an element the ring needs; a narrow type so jsdom's partial layout is not fought. */
+interface FocusableCard {
+  focus: (options?: { preventScroll?: boolean }) => void;
+  closest: (selector: string) => Element | null;
+  offsetLeft: number;
+  offsetWidth: number;
+}
+
+/** Marker the shelf track carries, so a card can find its own scroller without a prop chain. */
+export const TV_SHELF_SELECTOR = '[data-tv-shelf]';
+
+/**
+ * The track's horizontal padding, in px. `getComputedStyle` is the only way to read what the
+ * stylesheet decided (48px at 1080p, 24px below 900px), and jsdom answers `''` — hence the `|| 0`.
+ */
+const horizontalPadding = (element: Element): number => {
+  const value = Number.parseFloat(getComputedStyle(element).paddingLeft);
+  return Number.isFinite(value) ? value : 0;
+};
+
+/** A pressed key that belongs to a text field is the field's, not the ring's. */
+const isTypingTarget = (target: EventTarget | null): boolean => {
+  if (target === null || typeof target !== 'object') return false;
+  const element = target as { tagName?: unknown; isContentEditable?: unknown };
+  const tag = typeof element.tagName === 'string' ? element.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return element.isContentEditable === true;
+};
+
+export interface UseTvFocusOptions {
+  /** Card count per shelf, in the order the shelves are rendered. */
+  rows: readonly number[];
+  /**
+   * Column count per shelf. Omitted (the app's case) means "measure the DOM"; a number or a
+   * per-row function exists so a test can state the layout it is testing instead of faking rects.
+   */
+  columns?: number | ((row: number) => number);
+  /** `false` detaches the keys (a modal, a screen that owns its own input). Default: attached. */
+  enabled?: boolean;
+  /** OK/Enter on a stop. Called once per press, never from a state updater. */
+  onActivate?: (focus: TvFocus) => void;
+  /** Escape or keyCode 461: climb one level. */
+  onBack?: () => void;
+}
+
+export interface TvFocusApi {
+  /** The stop the ring is on; `null` before the first shelf has a card. */
+  focused: TvFocus | null;
+  /** `data-focused` for the card at this stop — the CSS hook the ring paints with. */
+  isFocused: (row: number, index: number) => boolean;
+  /** Ref callback for a card: it is how the ring finds the element to focus and measure. */
+  registerCard: (row: number, index: number) => (element: HTMLElement | null) => void;
+}
+
+/**
+ * React shell around the ring. One instance per screen: the focus is a screen-level fact, not a
+ * per-card one, which is why the cards only receive a ref and a boolean.
+ *
+ * The hook focuses the first card on mount (a remote cannot click, so a screen that starts with no
+ * focus is a dead screen) and keeps the focused card in view as the ring moves. Card elements live
+ * in a registry keyed `row:index` because the ring needs the real element for `focus()`, for the
+ * column measurement and for the scroll — a `useState` per card would re-render all N of them on
+ * every key.
+ */
+export function useTvFocus({
+  rows,
+  columns,
+  enabled = true,
+  onActivate,
+  onBack,
+}: UseTvFocusOptions): TvFocusApi {
+  const [focused, setFocused] = useState<TvFocus | null>(null);
+  const cards = useRef(new Map<string, FocusableCard>());
+  const refCache = useRef(new Map<string, (element: HTMLElement | null) => void>());
+
+  // Callbacks and the current stop are read from refs: the keydown listener is attached once, and
+  // re-attaching it on every render would drop presses that land between the two.
+  const focusedRef = useRef<TvFocus | null>(null);
+  focusedRef.current = focused;
+  const onActivateRef = useRef(onActivate);
+  onActivateRef.current = onActivate;
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  /** Shape of the shelves, as a value the focus effect can depend on (a new array is not one). */
+  const rowsKey = rows.join(',');
+
+  const registerCard = useCallback((row: number, index: number) => {
+    const key = `${row}:${index}`;
+    const cached = refCache.current.get(key);
+    if (cached !== undefined) return cached;
+    // A stable ref per stop: React calls `null` then the element on every re-render, and a fresh
+    // closure each time would empty the registry between the two calls.
+    const assign = (element: HTMLElement | null): void => {
+      if (element === null) cards.current.delete(key);
+      else cards.current.set(key, element);
+    };
+    refCache.current.set(key, assign);
+    return assign;
+  }, []);
+
+  const columnsFor = useCallback(
+    (row: number): number => {
+      if (typeof columns === 'number') return normaliseColumns(columns);
+      if (typeof columns === 'function') return normaliseColumns(columns(row));
+      const shelf: Element[] = [];
+      const count = rows[row] ?? 0;
+      for (let index = 0; index < count; index += 1) {
+        const card = cards.current.get(`${row}:${index}`);
+        if (card !== undefined) shelf.push(card as unknown as Element);
+      }
+      return measureColumns(shelf);
+    },
+    [columns, rows],
+  );
+
+  // A remote has no pointer: a screen with no focus is a screen with no controls. The first card of
+  // the first shelf takes it as soon as there is one.
+  useEffect(() => {
+    if (!enabled || focused !== null) return;
+    if ((rows[0] ?? 0) > 0) setFocused({ row: 0, index: 0 });
+  }, [enabled, focused, rows]);
+
+  /**
+   * The shelves are live — the queue row appears when a download starts and vanishes when it ends —
+   * so the stop the ring is on can stop existing under it. A focus that points past the end of a
+   * shelf (or at a shelf that is gone) would leave the ring with no card to paint and the keys with
+   * nothing to own, so it is pulled back to the nearest live stop instead.
+   */
+  useEffect(() => {
+    if (!enabled || focused === null) return;
+    const count = rows[focused.row] ?? 0;
+    if (count > 0 && focused.index < count) return;
+
+    const start = Math.min(focused.row, rows.length - 1);
+    for (let row = start; row >= 0; row -= 1) {
+      const rowCount = rows[row] ?? 0;
+      if (rowCount > 0) {
+        setFocused({ row, index: Math.min(focused.index, rowCount - 1) });
+        return;
+      }
+    }
+  }, [enabled, focused, rows]);
+
+  const moveTo = useCallback((next: TvFocus | null): void => {
+    if (next === null) return;
+    setFocused((current) =>
+      current !== null && current.row === next.row && current.index === next.index ? current : next,
+    );
+  }, []);
+
+  /**
+   * A viewport change re-runs the paint/scroll pass. The panel of a TV never resizes, but the same
+   * screen is opened in a browser window and on a rotated phone, and the shelf's geometry (48px of
+   * safe margin, how many cards fit) changes with it: without a re-clamp the card that was focused
+   * stays half outside the new track — measured at 390px wide, the ring had a card clipped by 24px
+   * because the old offset was still applied after the margin shrank.
+   */
+  const [layoutTick, setLayoutTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const onResize = (): void => setLayoutTick((value) => value + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [enabled]);
+
+  useEffect(() => {
+    if (!enabled) return;
+
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (isTypingTarget(event.target)) return;
+      const action = tvActionFor(event);
+      // Not our key: no preventDefault, no state change, the browser keeps it.
+      if (action === null) return;
+
+      const state = focusedRef.current;
+      const count = state === null ? 0 : (rowsRef.current[state.row] ?? 0);
+
+      // Every key that *is* ours is swallowed, including OK on a card that cannot open: the arrow
+      // keys would otherwise scroll the page under the shelf, and Enter would reactivate a button
+      // whose default action the ring already decided.
+      event.preventDefault();
+
+      if (action === 'activate') {
+        if (state !== null && count > 0) onActivateRef.current?.(state);
+        return;
+      }
+      if (action === 'back') {
+        onBackRef.current?.();
+        return;
+      }
+      if (state === null) return;
+
+      if (action === 'ArrowLeft' || action === 'ArrowRight') {
+        const index = ringIndex(count, state.index, action);
+        if (index !== null) moveTo({ row: state.row, index });
+        return;
+      }
+
+      moveTo(moveVertically(state, action, rowsRef.current, columnsFor(state.row)));
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [columnsFor, enabled, moveTo]);
+
+  /**
+   * Paint and scroll: the DOM focus has to follow the ring, and the shelf has to follow the card.
+   *
+   * `rowsKey` is a dependency on purpose. Moving a stop is not the only way the focused element can
+   * change: a shelf that appears above the current one shifts every card down a row, and the ring
+   * would then paint `data-focused` on one card while the browser's focus stayed on another (the
+   * Enter key follows the ring, so the two disagreeing is the worst of both). Re-running the effect
+   * whenever the shape of the shelves changes keeps `document.activeElement` and the accent border
+   * on the same card.
+   */
+  useEffect(() => {
+    if (!enabled || focused === null) return;
+    const card = cards.current.get(`${focused.row}:${focused.index}`);
+    if (card === undefined) return;
+
+    card.focus({ preventScroll: true });
+
+    const shelf = card.closest(TV_SHELF_SELECTOR) as
+      | (Element & {
+          scrollLeft: number;
+          clientWidth: number;
+          scrollWidth: number;
+        })
+      | null;
+    if (shelf === null) return;
+
+    const next = clampScroll(
+      shelf.scrollLeft,
+      card.offsetLeft,
+      card.offsetWidth,
+      shelf.clientWidth,
+      shelf.scrollWidth - shelf.clientWidth,
+      horizontalPadding(shelf),
+    );
+    if (next !== shelf.scrollLeft) shelf.scrollLeft = next;
+  }, [enabled, focused, rowsKey, layoutTick]);
+
+  const isFocused = useCallback(
+    (row: number, index: number): boolean =>
+      focused !== null && focused.row === row && focused.index === index,
+    [focused],
+  );
+
+  return { focused, isFocused, registerCard };
+}

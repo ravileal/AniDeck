@@ -295,6 +295,10 @@ services:
       TRANSMISSION_URL: http://transmission:9091/transmission/rpc
       # the torrent's download-dir is resolved against this: /downloads and /animes below
       DOWNLOAD_DIR: /downloads
+      # root of the read-only library the `?local=<ref>` routes may serve: an
+      # episode already on disk plays without a torrent, and a decoded path
+      # outside this root is refused (403) instead of read.
+      LIBRARY_ROOT: ${PLAYER_LIBRARY_ROOT:-/animes}
       HLS_DIR: /tmp/hls
       LISTEN_PORT: 8080
       # auto = remux only when the browser cannot play the file directly

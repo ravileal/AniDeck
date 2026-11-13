@@ -33,18 +33,27 @@ export interface PlaybackDto {
   enabled: boolean;
   /** `live` while the torrent is still downloading, `file` when it is complete, `none` if unknowable. */
   mode: PlaybackMode;
-  /** Lower-case infohash the player keys the torrent by, or `null` when the episode has no torrent. */
+  /**
+   * Lower-case infohash the player keys the torrent by, or `null` when the episode has no torrent —
+   * including a *library file* (`mode:"file"` with `reason:"library_file"`), which the player serves
+   * from the path itself and which therefore carries no hash and no file index.
+   */
   hash: string | null;
   /** Index of the video file inside the torrent, or `null` when nothing playable was resolved. */
   file_index: number | null;
   /** Torrent name the player reports, else the episode title; never `null` (empty when unknown). */
   title: string;
-  /** Public HLS master playlist (absolute, token included when the player needs one), or `null`. */
+  /**
+   * Public HLS master playlist (absolute, token included when the player needs one), or `null`.
+   * For a library file it is `{PLAYER_URL}/hls/local/{ref}/master.m3u8`, where `ref` is the absolute
+   * path in base64url — the same value the local deep link carries.
+   */
   hls_url: string | null;
   subtitle: PlaybackSubtitleDto;
   /**
    * Public player base the web extends into the iframe `src` (`PLAYER_URL`, already carrying
-   * `?token=…` when the api has a `PLAYER_TOKEN`); empty when no public URL is configured.
+   * `?token=…` when the api has a `PLAYER_TOKEN`); empty when no public URL is configured. A library
+   * file comes with `?local=<ref>&autoplay=1` already appended — that answer is used verbatim.
    */
   playerUrl: string | null;
   /** Non-fatal notes (`no_info_hash`, `torrent_not_in_player`, `translation_request_failed`, …). */

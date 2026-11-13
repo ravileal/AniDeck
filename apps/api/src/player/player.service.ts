@@ -6,6 +6,8 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { realpathSync, statSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
@@ -38,6 +40,12 @@ import { PLAYBACK_TRANSLATION_PORT, PLAYER_PORT } from './player.port.js';
  * row still `downloading`), `file` when it is complete, `none` when there is no infohash or no
  * playable file — and in that last case `hls_url` is `null`.
  *
+ * `file` has two flavours, and they are told apart by `hash`: a complete torrent keeps its infohash
+ * and file index, while a *library file* — the episode already on disk, with no torrent in the queue
+ * or in the player — answers `hash:null`, `file_index:null` and a `/hls/local/<ref>/master.m3u8` URL
+ * plus a `?local=<ref>` deep link (`reason:"library_file"`). When the recorded file is gone the
+ * answer is `none` + `reason:"file_missing"`: an absent file is never dressed up as `live`.
+ *
  * Errors are the three the contract names and nothing else: `503 player_disabled` (feature off,
  * checked before any read), `404 not_found` (episode/queue row does not exist) and
  * `502 player_unreachable` (the player did not answer). A raw 500 is never a documented outcome.
@@ -64,7 +72,12 @@ export class PlayerService {
 
     const row = await this.producingRow(episode);
     if (row === null) {
-      return this.unplayable('no_download', episode.title, origin);
+      // No torrent ever produced this episode: it may still be sitting in the library (imported by
+      // an earlier flow or registered by the library scan), which the player serves as a file.
+      return (
+        this.libraryPlayback(episode, episode.title, origin) ??
+        this.unplayable('no_download', episode.title, origin)
+      );
     }
 
     const translation = await this.translationOf(row.id);
@@ -119,7 +132,7 @@ export class PlayerService {
     const title = target.episode?.title ?? '';
 
     if (hash === null) {
-      return this.unplayable('no_info_hash', title);
+      return this.libraryFallback(target, title, origin) ?? this.unplayable('no_info_hash', title);
     }
 
     let torrents: PlayerTorrent[];
@@ -131,17 +144,25 @@ export class PlayerService {
 
     const torrent = torrents.find((candidate) => candidate.hash === hash);
     if (torrent === undefined) {
-      // The torrent finished, was removed, or never reached the player: nothing to stream. That is a
-      // verdict about this episode, not an outage, so it is a `none` answer and not a 502.
-      return {
-        ...this.base('none', hash, null, title, origin),
-        reason: 'torrent_not_in_player',
-      };
+      // The torrent finished, was removed, or never reached the player. That is a verdict about
+      // this episode, not an outage, so it is a `none` answer and not a 502 — unless the library
+      // file is on disk, which is exactly what a finished-and-removed download leaves behind.
+      return (
+        this.libraryFallback(target, title, origin) ?? {
+          ...this.base('none', hash, null, title, origin),
+          reason: 'torrent_not_in_player',
+        }
+      );
     }
 
     const fileIndex = pickIndex(torrent, target.torrentPath);
     if (fileIndex === null) {
-      return { ...this.base('none', hash, null, torrent.name, origin), reason: 'file_unknown' };
+      return (
+        this.libraryFallback(target, torrent.name, origin) ?? {
+          ...this.base('none', hash, null, torrent.name, origin),
+          reason: 'file_unknown',
+        }
+      );
     }
 
     const mode = isLive(target.row, torrent) ? 'live' : 'file';
@@ -253,6 +274,110 @@ export class PlayerService {
   private async importedFiles(row: QueueItem): Promise<{ episode: number; path: string }[]> {
     const files = await this.queue.listImportedFiles([row]);
     return files.get(row.id) ?? [];
+  }
+
+  /**
+   * Fallback of `playbackOf` for the routes that reach it with a queue row: a row still downloading
+   * is left to the torrent branch (a half-copied file must never be served as "complete"), every
+   * other verdict asks the library.
+   */
+  private libraryFallback(
+    target: PlaybackTarget,
+    title: string,
+    origin?: string,
+  ): PlaybackDto | null {
+    if (target.episode === null || target.row.state === 'downloading') return null;
+    return this.libraryPlayback(target.episode, title, origin);
+  }
+
+  /**
+   * The episode as the file it already is: no torrent, no infohash, no file index.
+   *
+   * `episode_files.path` is where the importer put the file, `source_path` the name the torrent gave
+   * it; both are tried, because an in-place download records the same absolute path in each while a
+   * scan may fill only one. A path is only usable when `realpath` lands inside `LIBRARY_PATH` and it
+   * is a regular file — the player repeats that check against its own `LIBRARY_ROOT`, so a stale row
+   * cannot talk either side into reading outside the library.
+   *
+   * `null` means "this episode has no library file to speak of" (the caller keeps its own verdict);
+   * a file that was recorded but is gone answers `mode:"none"` with `reason:"file_missing"` — never
+   * `live`: there is nothing downloading.
+   */
+  private libraryPlayback(
+    episode: Episode | null,
+    title: string | null,
+    origin?: string,
+  ): PlaybackDto | null {
+    if (episode === null) return null;
+    const candidates = [episode.file?.path, episode.file?.sourcePath].filter(
+      (candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '',
+    );
+    if (candidates.length === 0) return null;
+
+    for (const candidate of candidates) {
+      const file = this.libraryFile(candidate);
+      if (file !== null) return this.filePlayback(file, title ?? '', origin);
+    }
+    return { ...this.base('none', null, null, title, origin), reason: 'file_missing' };
+  }
+
+  /** Absolute real path of a library file inside `LIBRARY_PATH`, or `null` when unusable. */
+  private libraryFile(path: string): string | null {
+    try {
+      const root = realpathSync(resolve(this.config.libraryPath));
+      const target = realpathSync(resolve(path));
+      const inside = target === root || target.startsWith(root + sep);
+      if (!inside) return null;
+      return statSync(target).isFile() ? target : null;
+    } catch {
+      // Missing file, dangling symlink, unreadable directory: nothing to play.
+      return null;
+    }
+  }
+
+  /**
+   * `mode:"file"` answer for a library file, with the local deep link.
+   *
+   * The ref is the absolute path in base64url — the player decodes it and validates it against its
+   * own `LIBRARY_ROOT`, so both containers must mount the library at the same path (the stack mounts
+   * `/animes` on the api and the player for exactly this reason).
+   */
+  private filePlayback(path: string, title: string, origin?: string): PlaybackDto {
+    const ref = Buffer.from(path, 'utf8').toString('base64url');
+    const notes = ['library_file'];
+    const hls = this.localHlsUrl(ref, origin);
+    if (hls === null) notes.push('player_url_unset');
+
+    return {
+      enabled: true,
+      mode: 'file',
+      hash: null,
+      file_index: null,
+      title,
+      hls_url: hls,
+      // The player probes and serves the file's own tracks from the same path; the api holds no
+      // verdict about them until it asks, so it promises nothing.
+      subtitle: { state: 'none', source: 'none' },
+      playerUrl: this.localPlayerUrl(ref, origin),
+      reason: notes.join(','),
+    };
+  }
+
+  /** `{PLAYER_URL}/hls/local/{ref}/master.m3u8`, token included when the player needs one. */
+  private localHlsUrl(ref: string, origin?: string): string | null {
+    const base = this.playerBase(origin).replace(/\/+$/, '');
+    if (base === '') return null;
+    const query =
+      this.config.playerToken === '' ? '' : `?token=${encodeURIComponent(this.config.playerToken)}`;
+    return `${base}/hls/local/${ref}/master.m3u8${query}`;
+  }
+
+  /** Public player base plus `local=<ref>&autoplay=1`: the iframe opens straight on the file. */
+  private localPlayerUrl(ref: string, origin?: string): string {
+    const base = this.publicPlayerUrl(origin);
+    if (base === '') return '';
+    const join = base.endsWith('?') || base.endsWith('&') ? '' : base.includes('?') ? '&' : '?';
+    return `${base}${join}local=${ref}&autoplay=1`;
   }
 
   /** `{PLAYER_URL}/hls/{hash}/{index}/master.m3u8`, token included when the player needs one. */

@@ -3,12 +3,16 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type {
   Episode,
+  EpisodeFile,
   QueueItem,
   QueueItemTranslation,
   QueueItemWithContext,
@@ -640,5 +644,189 @@ describe('PlayerService — a loopback PLAYER_URL follows the host the api was r
     const answer = await service.forQueue(QUEUE_ID, '127.0.0.1:8481');
 
     expect(answer.playerUrl).toBe('http://127.0.0.1:8498');
+  });
+});
+
+describe('PlayerService — an episode already on disk plays as a file (library_file)', () => {
+  // A real library on disk: `episode_files` names absolute paths, and the service stats them.
+  const root = mkdtempSync(join(tmpdir(), 'anime-playback-'));
+  const movie = join(
+    root,
+    'Tokyo Revengers',
+    'Season 4',
+    'Tokyo Revengers - S04E06 - Shows Her Color HDTV-1080p.mkv',
+  );
+
+  beforeAll(() => {
+    mkdirSync(join(root, 'Tokyo Revengers', 'Season 4'), { recursive: true });
+    writeFileSync(movie, 'not really a video, but it is a regular file');
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const libraryFile = (path: string): EpisodeFile => ({
+    id: 77,
+    episodeId: 19,
+    path,
+    sourcePath: path,
+    method: 'none',
+    size: 471_345_200,
+    quality: null,
+    releaseGroup: null,
+    importedAt: '2026-11-13T19:27:31.550Z',
+  });
+
+  const libraryEpisode = (path = movie): Episode =>
+    episode({
+      id: 19,
+      season: 4,
+      number: 6,
+      title: 'Shows Her Color',
+      hasFile: true,
+      file: libraryFile(path),
+    });
+
+  /** Config whose library is the temp root, so "inside LIBRARY_PATH" is measurable. */
+  const config = (overrides: Record<string, string> = {}): AppConfig =>
+    enabledConfig({ LIBRARY_PATH: root, ...overrides });
+
+  const refOf = (path: string): string => Buffer.from(path, 'utf8').toString('base64url');
+
+  it('answers mode:file with the local HLS url and the local deep link', async () => {
+    const { service } = build({ rows: [], config: config(), episodes: [libraryEpisode()] });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('file');
+    expect(answer.hash).toBeNull();
+    expect(answer.file_index).toBeNull();
+    expect(answer.hls_url).toContain('/hls/local/');
+    expect(answer.hls_url).toBe(
+      `https://player.example/hls/local/${refOf(movie)}/master.m3u8?token=secret`,
+    );
+    expect(answer.playerUrl).toBe(
+      `https://player.example?token=secret&local=${refOf(movie)}&autoplay=1`,
+    );
+    expect(answer.reason).toBe('library_file');
+  });
+
+  it('encodes the real absolute path in base64url, which the player decodes', async () => {
+    const { service } = build({ rows: [], config: config(), episodes: [libraryEpisode()] });
+
+    const answer = await service.forEpisode('19');
+    const ref = new URL(answer.hls_url ?? '').pathname.split('/')[3] ?? '';
+
+    expect(Buffer.from(ref, 'base64url').toString('utf8')).toBe(realpathSync(movie));
+    expect(answer.hls_url).toContain(refOf(movie));
+  });
+
+  it('answers file_missing (never live) when the recorded file is gone', async () => {
+    const gone = join(root, 'Tokyo Revengers', 'Season 4', 'deleted.mkv');
+    const { service } = build({
+      rows: [],
+      config: config(),
+      episodes: [libraryEpisode(gone)],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer).toMatchObject({ mode: 'none', hash: null, hls_url: null });
+    expect(answer.reason).toBe('file_missing');
+    expect(answer.mode).not.toBe('live');
+  });
+
+  it('never serves a path outside LIBRARY_PATH, even when it exists', async () => {
+    const { service } = build({
+      rows: [],
+      config: config(),
+      episodes: [libraryEpisode('/etc/hostname')],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('none');
+    expect(answer.reason).toBe('file_missing');
+    expect(answer.hls_url).toBeNull();
+  });
+
+  it('keeps the torrent answer when the torrent is still in the player', async () => {
+    const imported = {
+      ...libraryEpisode(),
+      // the torrent's own name for the file, which is the index hint `pickIndex` matches
+      file: {
+        ...libraryFile(movie),
+        sourcePath: '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p).mkv',
+      },
+    };
+    const { service, player } = build({
+      rows: [queueRow({ season: 4, episodes: [6], state: 'imported' })],
+      config: config(),
+      episodes: [imported],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('file');
+    expect(answer.hash).toBe(LOWER_HASH);
+    expect(answer.file_index).toBe(1);
+    expect(answer.hls_url).toBe(
+      `https://player.example/hls/${LOWER_HASH}/1/master.m3u8?token=secret`,
+    );
+    expect(answer.hls_url).not.toContain('/hls/local/');
+    expect(player.translateCalls).toHaveLength(1);
+  });
+
+  it('falls back to the library file when the finished torrent was removed from the player', async () => {
+    const { service } = build({
+      rows: [queueRow({ season: 4, episodes: [6], state: 'imported' })],
+      config: config(),
+      episodes: [libraryEpisode()],
+      torrents: [],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('file');
+    expect(answer.hash).toBeNull();
+    expect(answer.hls_url).toContain('/hls/local/');
+    expect(answer.reason).toBe('library_file');
+  });
+
+  it('leaves a still-downloading row to the torrent branch, even with a file on disk', async () => {
+    const { service } = build({
+      rows: [queueRow({ season: 4, episodes: [6], state: 'downloading' })],
+      config: config(),
+      episodes: [libraryEpisode()],
+      torrents: [],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('none');
+    expect(answer.reason).toBe('torrent_not_in_player');
+    expect(answer.hls_url).toBeNull();
+  });
+
+  it('notes player_url_unset when PLAYER_URL is empty but still names the file', async () => {
+    const { service } = build({
+      rows: [],
+      config: config({ PLAYER_URL: '' }),
+      episodes: [libraryEpisode()],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('file');
+    expect(answer.hls_url).toBeNull();
+    expect(answer.playerUrl).toBe('');
+    expect(answer.reason).toBe('library_file,player_url_unset');
+  });
+
+  it('keeps no_download for an episode with no file and no queue row', async () => {
+    const { service } = build({ rows: [], config: config(), episodes: [episode()] });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.reason).toBe('no_download');
   });
 });
