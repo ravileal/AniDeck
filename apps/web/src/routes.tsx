@@ -8,6 +8,7 @@ import { ScoringGlobalPage } from './pages/ScoringGlobalPage';
 import { ScoringPage } from './pages/ScoringPage';
 import { SeriesPage } from './pages/SeriesPage';
 import { TvShelfPage } from './tv/TvShelfPage';
+import { TvSeriesPage } from './tv/TvSeriesPage';
 
 /**
  * Route table of the shell. T7.1 owns the router and the 404; the library (T7.2), series detail
@@ -46,6 +47,8 @@ export function AppRoutes(): ReactElement {
       <Route path="/anilist/:anilistId" element={<AnimePreviewPage />} />
       <Route path="/queue" element={<QueuePage />} />
       <Route path="/tv" element={<TvShelfPage />} />
+      {/* The TV's own series screen (T37/F3): the desktop's `/series/:id` stays untouched. */}
+      <Route path="/tv/series/:id" element={<TvSeriesPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );

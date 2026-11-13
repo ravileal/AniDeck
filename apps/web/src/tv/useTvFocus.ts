@@ -238,6 +238,18 @@ interface FocusableCard {
 export const TV_SHELF_SELECTOR = '[data-tv-shelf]';
 
 /**
+ * How long the ring keeps re-asserting that its card has the browser's focus, and how often.
+ *
+ * A history navigation (the TV coming back from the player) re-applies the browser's own idea of the
+ * focus once the document is up — measured late enough that a couple of frames were not enough: the
+ * card said `data-focused` and `document.activeElement` said `BODY` two seconds after the return.
+ * Two seconds of checks at 200 ms, plus a re-assert on `pageshow`/`focus`, covers the restore and
+ * costs nothing on a normal move (the first check already passes).
+ */
+const FOCUS_HOLD_MS = 200;
+const FOCUS_HOLD_ATTEMPTS = 10;
+
+/**
  * The track's horizontal padding, in px. `getComputedStyle` is the only way to read what the
  * stylesheet decided (48px at 1080p, 24px below 900px), and jsdom answers `''` — hence the `|| 0`.
  */
@@ -265,6 +277,13 @@ export interface UseTvFocusOptions {
   columns?: number | ((row: number) => number);
   /** `false` detaches the keys (a modal, a screen that owns its own input). Default: attached. */
   enabled?: boolean;
+  /**
+   * Where the ring should start, when the screen knows better than the top-left card: coming back
+   * from the player is a fresh document (F3), so the stop the viewer left is restored from
+   * `tvFocusMemory` and handed here. Ignored when it points past the end of what is rendered — the
+   * shelves are live, and a remembered card may have left the library meanwhile.
+   */
+  initial?: TvFocus | null;
   /** OK/Enter on a stop. Called once per press, never from a state updater. */
   onActivate?: (focus: TvFocus) => void;
   /** Escape or keyCode 461: climb one level. */
@@ -294,6 +313,7 @@ export function useTvFocus({
   rows,
   columns,
   enabled = true,
+  initial = null,
   onActivate,
   onBack,
 }: UseTvFocusOptions): TvFocusApi {
@@ -343,12 +363,51 @@ export function useTvFocus({
     [columns, rows],
   );
 
+  /** Whether a remote has already steered this screen: from then on the ring only moves on a press. */
+  const steered = useRef(false);
+
+  /** `initial` as a stop that exists right now, or `null` when it points nowhere (a shelf shrank). */
+  const liveInitial = useCallback((): TvFocus | null => {
+    if (initial === null) return null;
+    const count = rows[initial.row] ?? 0;
+    const inside =
+      Number.isInteger(initial.index) &&
+      initial.row >= 0 &&
+      initial.index >= 0 &&
+      initial.index < count;
+    return inside ? initial : null;
+  }, [initial, rows]);
+
   // A remote has no pointer: a screen with no focus is a screen with no controls. The first card of
-  // the first shelf takes it as soon as there is one.
+  // the first shelf takes it as soon as there is one — unless the caller brought a remembered stop
+  // back from the player, which wins as long as it still exists (it may not: the queue is live).
   useEffect(() => {
     if (!enabled || focused !== null) return;
+    const start = liveInitial();
+    if (start !== null) {
+      setFocused(start);
+      return;
+    }
     if ((rows[0] ?? 0) > 0) setFocused({ row: 0, index: 0 });
-  }, [enabled, focused, rows]);
+  }, [enabled, focused, liveInitial, rows]);
+
+  /**
+   * The caller's stop is not final: a screen's lists arrive separately (the queue stream is live,
+   * the library is a fetch), so the "first card that can be opened" of the first paint is usually
+   * not the one of a moment later — while the fallback above would already have parked the ring on
+   * the top-left card, which on `/tv` is a queue row the api cannot play.
+   *
+   * Until the first press the ring therefore follows `initial` as it is recomputed, and never
+   * afterwards: the moment the viewer steers, the screen belongs to them, and a progress frame that
+   * re-renders the shelf must not pull the ring back.
+   */
+  useEffect(() => {
+    if (!enabled || steered.current || focused === null) return;
+    const target = liveInitial();
+    if (target === null) return;
+    if (target.row === focused.row && target.index === focused.index) return;
+    setFocused(target);
+  }, [enabled, focused, liveInitial]);
 
   /**
    * The shelves are live — the queue row appears when a download starts and vanishes when it ends —
@@ -409,6 +468,7 @@ export function useTvFocus({
       // keys would otherwise scroll the page under the shelf, and Enter would reactivate a button
       // whose default action the ring already decided.
       event.preventDefault();
+      steered.current = true;
 
       if (action === 'activate') {
         if (state !== null && count > 0) onActivateRef.current?.(state);
@@ -450,6 +510,34 @@ export function useTvFocus({
 
     card.focus({ preventScroll: true });
 
+    /**
+     * Hold the focus, for a moment. A history navigation (the TV coming back from the player, or
+     * the browser's own back) restores *its* idea of the focus after the document is up, and that
+     * idea is the old one — the ring then paints `data-focused` on a card while `activeElement` is
+     * `body`. Measured exactly that way: the card said `4:1` and the document said `BODY`, so the
+     * ring's state was right and the visible focus was nowhere. Re-asserting it for a couple of
+     * seconds, and again whenever the page is shown or the window takes focus back, keeps the accent
+     * border and the browser's focus on the same card — which is what `:focus-visible` and any
+     * assistive device read.
+     */
+    let attempt = 0;
+    let timer = 0;
+    const hold = (): void => {
+      if (document.activeElement !== (card as unknown as Element)) {
+        // Never steal it from a field: a screen with an input owns its own keys (and its own focus).
+        if (isTypingTarget(document.activeElement)) return;
+        card.focus({ preventScroll: true });
+      }
+      attempt += 1;
+      if (attempt < FOCUS_HOLD_ATTEMPTS) timer = window.setTimeout(hold, FOCUS_HOLD_MS);
+    };
+    hold();
+
+    // The two moments the browser restores its own focus: the page coming back from a history
+    // navigation (`pageshow`) and the window regaining focus.
+    window.addEventListener('pageshow', hold);
+    window.addEventListener('focus', hold);
+
     const shelf = card.closest(TV_SHELF_SELECTOR) as
       | (Element & {
           scrollLeft: number;
@@ -457,7 +545,12 @@ export function useTvFocus({
           scrollWidth: number;
         })
       | null;
-    if (shelf === null) return;
+    const cleanup = (): void => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pageshow', hold);
+      window.removeEventListener('focus', hold);
+    };
+    if (shelf === null) return cleanup;
 
     const next = clampScroll(
       shelf.scrollLeft,
@@ -468,6 +561,8 @@ export function useTvFocus({
       horizontalPadding(shelf),
     );
     if (next !== shelf.scrollLeft) shelf.scrollLeft = next;
+
+    return cleanup;
   }, [enabled, focused, rowsKey, layoutTick]);
 
   const isFocused = useCallback(

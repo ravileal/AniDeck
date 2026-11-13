@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toApiError } from '../api/client';
@@ -10,6 +10,7 @@ import { useApi } from '../state/useApi';
 import { useTvFocus } from './useTvFocus';
 import type { TvFocus } from './useTvFocus';
 import { tvNavigation } from './tvNavigation';
+import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
 
 /**
  * `/tv` — the 10-foot shelf (task T37, F1 and F2).
@@ -41,6 +42,31 @@ export const QUEUE_STATE_LABEL: Readonly<Record<QueueState, string>> = {
   cancelled: 'cancelado',
   swapped: 'trocado',
 };
+
+/**
+ * The states that still mean "the tracker is doing something about this row".
+ *
+ * The api answers with its whole history — after a season of testing, the sandbox's queue holds 39
+ * rows, 21 of them `imported`, 8 `swapped`, 7 `cancelled`. On a 10-foot screen that is not a queue,
+ * it is a pile: the shelf named "Na fila" started with 39 cards of finished work and pushed the
+ * library — the thing a viewer actually wants — off the first screen. An imported row is not in the
+ * queue anymore; what it became is a file in the library, which is the shelf right below. A swapped
+ * or cancelled row is a closed chapter of the swap chain (the tracker already moved on). What is
+ * left is the honest reading of "fila": waiting, handed to the hub, downloading, importing, or dead
+ * in a way someone has to look at.
+ */
+export const ACTIVE_QUEUE_STATES: ReadonlySet<QueueState> = new Set<QueueState>([
+  'queued',
+  'published',
+  'downloading',
+  'importing',
+  'failed',
+]);
+
+/** The queue rows the TV shows, in the api's order. */
+export function activeQueueItems(items: readonly QueueItemDTO[]): QueueItemDTO[] {
+  return items.filter((item) => ACTIVE_QUEUE_STATES.has(item.state));
+}
 
 /** What the shelf needs to know about one row's playback, resolved once per queue list. */
 export interface TvPlayback {
@@ -137,8 +163,9 @@ export function queueCard(
 
 /**
  * One series as a card. No playback read here: an episode id is what the player route takes, and
- * only the series screen knows which episode (F3). OK therefore opens the series — a page of the
- * same app, still a whole page — instead of promising a player the shelf cannot address.
+ * only the series screen knows which episode. OK therefore opens the series *of the TV*
+ * (`/tv/series/:id`) — a page of the same app, still a whole page — instead of promising a player
+ * the shelf cannot address, and the desktop's `/series/:id` stays what it was for a mouse.
  */
 export function seriesCard(series: SeriesDTO): TvCard {
   const badge =
@@ -159,10 +186,36 @@ export function seriesCard(series: SeriesDTO): TvCard {
     badge,
     progress: null,
     reason: null,
-    href: `/series/${series.id}`,
+    href: `/tv/series/${series.id}`,
     playerUrl: null,
     cover: series.coverImage,
   };
+}
+
+/**
+ * The first card a press of OK would actually do something on.
+ *
+ * A remote lands on a card and the viewer presses OK; if that card is a queue row the api cannot
+ * play (it says why: `torrent_not_in_player`, `file_unknown`), the press is swallowed and the first
+ * thing the screen taught was that OK does nothing. So the ring opens on the first card that has a
+ * player or a route, and the cards that cannot be opened stay one arrow away, with their reason
+ * still printed. `null` when nothing can be opened at all — the caller then starts at the top-left
+ * card, which is where a dead screen has to show its reasons.
+ *
+ * Deliberately computed from the *current* render: a queue row whose playback read has not answered
+ * yet cannot be opened yet, so it does not steal the first stop from a library card that can.
+ */
+export function firstActionableStop(shelves: readonly TvShelf[]): TvFocus | null {
+  for (let row = 0; row < shelves.length; row += 1) {
+    const cards = shelves[row]?.cards ?? [];
+    for (let index = 0; index < cards.length; index += 1) {
+      const card = cards[index];
+      if (card !== undefined && (card.playerUrl !== null || card.href !== null)) {
+        return { row, index };
+      }
+    }
+  }
+  return null;
 }
 
 export function TvShelfPage(): ReactElement {
@@ -171,7 +224,8 @@ export function TvShelfPage(): ReactElement {
   const queue = useQueueStream();
 
   const series = library.data ?? [];
-  const items = queue.items ?? [];
+  // Only the rows the tracker is still working on: the rest of the api's history is not a queue.
+  const items = useMemo(() => activeQueueItems(queue.items ?? []), [queue.items]);
 
   /**
    * Playback per queue row. Keyed on the *ids*, not on the array: the stream hands a new list on
@@ -236,6 +290,23 @@ export function TvShelfPage(): ReactElement {
   const rows = useMemo(() => shelves.map((shelf) => shelf.cards.length), [shelves]);
 
   /**
+   * The card the viewer left, read once at mount. Coming back from a series (or from the player
+   * behind it) is a fresh document, so the ring's stop is restored from `tvFocusMemory` instead of
+   * starting at the top-left card again — with a remote, finding the same card costs N presses.
+   */
+  const remembered = useRef<string | null>(tvFocusMemory.recall(TV_SHELF_FOCUS));
+  const initial = useMemo<TvFocus | null>(() => {
+    const id = remembered.current;
+    if (id !== null) {
+      for (let row = 0; row < shelves.length; row += 1) {
+        const index = shelves[row]?.cards.findIndex((card) => card.id === id) ?? -1;
+        if (index >= 0) return { row, index };
+      }
+    }
+    return firstActionableStop(shelves);
+  }, [shelves]);
+
+  /**
    * OK. A player URL wins (that is the TV's whole point); otherwise an in-app route; otherwise the
    * card has already said why nothing will happen and the press is simply swallowed.
    */
@@ -247,13 +318,18 @@ export function TvShelfPage(): ReactElement {
         tvNavigation.open(card.playerUrl);
         return;
       }
-      if (card.href !== null) navigate(card.href);
+      if (card.href !== null) {
+        // Remembered before leaving: the series screen hands the same card back on 461.
+        tvFocusMemory.remember(TV_SHELF_FOCUS, card.id);
+        navigate(card.href);
+      }
     },
     [navigate, shelves],
   );
 
   const ring = useTvFocus({
     rows,
+    initial,
     onActivate: activate,
     onBack: () => tvNavigation.back(),
   });

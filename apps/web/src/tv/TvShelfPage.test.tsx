@@ -3,10 +3,12 @@ import type { ReactElement } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigDTO, PlaybackDTO, QueueItemDTO, SeriesDTO } from '../api/types';
+import type { TvCard, TvShelf } from './TvShelfPage';
 import { FakeEventSource, lastSource, resetFakeEventSource } from '../test/fakeEventSource';
 import { App } from '../App';
-import { TvShelfPage, episodeLabel } from './TvShelfPage';
+import { TvShelfPage, activeQueueItems, episodeLabel, firstActionableStop } from './TvShelfPage';
 import { tvNavigation } from './tvNavigation';
+import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
 
 /**
  * T37/F1+F2 acceptance for `/tv`: the shelf renders both rows from the calls the desktop screens
@@ -169,6 +171,50 @@ describe('episodeLabel', () => {
   });
 });
 
+describe('what the shelf shows and where the ring starts', () => {
+  it('keeps only rows the tracker is still working on', () => {
+    const rows = [
+      queueItem({ id: 'a', state: 'downloading' }),
+      queueItem({ id: 'b', state: 'imported' }),
+      queueItem({ id: 'c', state: 'swapped' }),
+      queueItem({ id: 'd', state: 'cancelled' }),
+      queueItem({ id: 'e', state: 'failed' }),
+      queueItem({ id: 'f', state: 'published' }),
+    ];
+
+    expect(activeQueueItems(rows).map((row) => row.id)).toEqual(['a', 'e', 'f']);
+  });
+
+  it('starts on the first card OK can actually open, not on a dead one', () => {
+    const card = (id: string, extra: Partial<TvCard> = {}): TvCard => ({
+      id,
+      title: id,
+      meta: '',
+      badge: '',
+      progress: null,
+      reason: null,
+      href: null,
+      playerUrl: null,
+      cover: null,
+      ...extra,
+    });
+
+    const shelves: TvShelf[] = [
+      { id: 'queue', title: 'Na fila', cards: [card('q1', { reason: 'torrent_not_in_player' })] },
+      { id: 'library', title: 'Biblioteca', cards: [card('s1', { href: '/tv/series/1' })] },
+    ];
+
+    expect(firstActionableStop(shelves)).toEqual({ row: 1, index: 0 });
+    // Nothing openable: the ring still has a stop, so the cards can say why.
+    expect(
+      firstActionableStop([
+        { id: 'queue', title: 'Na fila', cards: [card('q1', { reason: 'x' })] },
+      ]),
+    ).toBeNull();
+    expect(firstActionableStop([])).toBeNull();
+  });
+});
+
 describe('<TvShelfPage />', () => {
   it('renders both shelves with clean titles, badges and the download percentage', async () => {
     stubFetch({
@@ -289,7 +335,7 @@ describe('<TvShelfPage />', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it('keeps the mouse path working: a click on a library card opens the series', async () => {
+  it('keeps the mouse path working: a click on a library card opens the TV series screen', async () => {
     stubFetch({ '/api/v1/series': () => jsonResponse({ body: [series()] }) });
 
     renderPage('/tv');
@@ -299,7 +345,7 @@ describe('<TvShelfPage />', () => {
 
     fireEvent.click(within(shelf('Biblioteca')).getByText('Bloom Into You'));
 
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/9'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/9'));
   });
 
   it('navigates on Enter to the series card it is on when the library card is reached', async () => {
@@ -313,7 +359,75 @@ describe('<TvShelfPage />', () => {
 
     fireEvent.keyDown(window, { key: 'Enter' });
 
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/series/9'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/9'));
+  });
+
+  it('leaves finished rows out of "Na fila" and starts the ring on a card that opens', async () => {
+    stubFetch({ '/api/v1/series': () => jsonResponse({ body: [series()] }) });
+
+    renderPage();
+    // The api's history: one imported row. An imported row is a file in the library, not a download.
+    openQueue([queueItem({ id: 'done', state: 'imported' })]);
+
+    const library = await screen.findByRole('region', { name: 'Biblioteca' });
+    expect(screen.queryByRole('region', { name: 'Na fila' })).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(library.querySelector('[data-tv-card]')),
+    );
+  });
+
+  it('starts on the library when the queue only holds cards that cannot play', async () => {
+    stubFetch({
+      '/api/v1/series': () => jsonResponse({ body: [series()] }),
+      '/api/v1/queue/q1/playback': () =>
+        jsonResponse({ body: { ...playable(), enabled: false, reason: 'torrent_not_in_player' } }),
+    });
+
+    renderPage();
+    openQueue([queueItem()]);
+
+    // The queue card is there — with its reason — but OK would do nothing on it.
+    await waitFor(() => expect(shelf('Na fila')).toBeTruthy());
+    await waitFor(() =>
+      expect(within(shelf('Na fila')).getByText('torrent_not_in_player')).toBeTruthy(),
+    );
+
+    const library = shelf('Biblioteca');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(library.querySelector('[data-card-id="series:9"]')),
+    );
+  });
+
+  it('remembers the card it opened, so the way back lands on it', async () => {
+    stubFetch({ '/api/v1/series': () => jsonResponse({ body: [series()] }) });
+
+    renderPage();
+    openQueue([]);
+
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'Enter' });
+
+    // The series screen is a whole page away from the ring's state; the id is what survives.
+    await waitFor(() => expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('series:9'));
+  });
+
+  it('restores the ring to the remembered card when the shelf comes back', async () => {
+    // Coming back from a series is a fresh document, so the store is the only memory left.
+    tvFocusMemory.remember(TV_SHELF_FOCUS, 'series:9');
+    stubFetch({
+      '/api/v1/series': () =>
+        jsonResponse({
+          body: [series({ id: 9 }), series({ id: 10, titleRomaji: 'Yagate Kimi ni Naru' })],
+        }),
+    });
+
+    renderPage();
+    openQueue([]);
+
+    const library = await screen.findByRole('region', { name: 'Biblioteca' });
+    const target = library.querySelector('[data-card-id="series:9"]');
+    expect(target).not.toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(target));
   });
 });
 

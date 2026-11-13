@@ -1,7 +1,8 @@
 # T37 — Modo TV do front do anime-tracker + pacote webOS
 
-Status: F1+F2 implementadas em `apps/web/src/tv/` (detecção `?tv=1`/UA, rota `/tv`, estante,
-`useTvFocus`, `tv.css`); F3–F5 pendentes. Nada commitado.
+Status: F1+F2+F3 implementadas em `apps/web/src/tv/` (detecção `?tv=1`/UA, rota `/tv`, estante,
+`useTvFocus`, `tv.css`, `/tv/series/:id` com `TvSeriesPage`, `tvFocusMemory`); F4–F5 pendentes. Nada
+commitado.
 
 ## 🎯 Objetivo
 
@@ -68,6 +69,22 @@ Aceite: caminhar o ring por uma volta completa conferindo `document.activeElemen
 Série (lista de episódios com ▶ que navega ao player, selo PT-BR/ao vivo), Fila (andamento por cartão,
 incluindo “aguardando dados” do player), Biblioteca A–Z. Sem modal, sem toast que dependa de hover.
 Aceite: do cartão ao vídeo tocando com 4 teclas; voltar do player cai na série de origem.
+
+Feito. `/tv/series/:id` (`TvSeriesPage`) lê `GET /api/v1/series/:id` uma vez e o playback só dos
+episódios que podem tocar (`hasFile` ou linha na fila); o selo é o veredito do `/playback` em forma
+curta (`PT-BR`, `ao vivo`, `sem legenda`) e o que não toca diz por quê (`file_missing`, `sem
+arquivo`, `ainda não foi ao ar`). OK é página inteira (`location.href`), 461/Escape é
+`tvNavigation.back()`. O foco volta pelo `tvFocusMemory` (sessionStorage por aba), porque a ida ao
+player é uma navegação de documento: voltar do player cai na série com o episódio focado, e mais um
+461 cai na estante com o cartão da série focado. “Na fila” passou a mostrar só o que o tracker ainda
+está fazendo (`queued`, `published`, `downloading`, `importing`, `failed`): no sandbox a fila tinha
+39 cartões, 21 `imported`, 8 `swapped` e 7 `cancelled` — o que já virou arquivo é a Biblioteca, logo
+abaixo, e o cartão morto continua dizendo o motivo (`torrent_not_in_player`, `file_unknown`). O ring
+abre na primeira coisa que o OK consegue abrir, nunca num cartão que engole a tecla.
+Medido em Chromium 1920×1080 no build servido: `→/→/OK/OK` de `/tv` até o vídeo tocando (1920×1080,
+`currentTime` 16,4 → 20,4 s), 461 de volta em `/tv/series/4` com foco em `S01E04`; `/tv/series/2`
+responde 200. No repo do player, 461/Escape em página inteira aberta por link agora volta para a
+origem (`history.back()` → `referrer` → `/tv`) em vez de fechar para a tela preta.
 
 **F4 — Pacote webOS.**
 `webos/` no repo do tracker (appinfo, config.js com a URL do tracker, icon, install.sh), toolchain Node 20

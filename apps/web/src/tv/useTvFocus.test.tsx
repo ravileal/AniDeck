@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -376,6 +376,28 @@ describe('useTvFocus', () => {
     expect(cardAt(0, 1)).not.toBe(before);
     expect(document.activeElement).toBe(cardAt(0, 1));
     expect(cardAt(0, 1).getAttribute('data-focused')).toBe('true');
+  });
+
+  it('takes the focus back when the browser drops it after a history navigation', () => {
+    // Chromium re-applies its own idea of the focus once the document from `history.back()` is up.
+    // The ring paints the right card, so the only symptom is `activeElement` sliding to the body.
+    vi.useFakeTimers();
+    try {
+      render(<Harness rows={[3]} columns={3} />);
+      expect(document.activeElement).toBe(cardAt(0, 0));
+
+      (document.activeElement as HTMLElement).blur();
+      expect(document.activeElement).not.toBe(cardAt(0, 0));
+
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+
+      expect(document.activeElement).toBe(cardAt(0, 0));
+      expect(cardAt(0, 0).getAttribute('data-focused')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('pulls the focus back to a live stop when the focused shelf shrinks', () => {

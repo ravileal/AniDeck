@@ -84,6 +84,14 @@
   font-size: 18px;
 }
 
+/* The series screen's second line: `2026 · 13 episódios`, under the title. */
+.tv-page-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 24px;
+  line-height: 1.2;
+}
+
 .tv-page-status {
   margin: 0;
   padding: 0 48px;
@@ -227,6 +235,50 @@
   left: 0;
   height: 6px;
   background: var(--accent);
+}
+
+/* --- one episode (series screen) -------------------------------------------- */
+
+/*
+ * The episode card is the shelf card with a code on top: same 320×180, same ring. `justify-content:
+ * flex-end` (from `.tv-card`) keeps the text block on the baseline, so a line of episode cards reads
+ * as a track even when the titles are of different lengths.
+ */
+.tv-episode-code {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* An episode with nothing to play is dimmed, not hidden: the viewer should see the whole season. */
+.tv-episode-card[data-playable='false'] {
+  opacity: 0.72;
+}
+
+/* The badge tones: a PT-BR seal, a live translation in amber, a plain reason in grey. */
+.tv-card-badge[data-tone='success'] {
+  background: rgb(38 122 74 / 85%);
+  color: #fff;
+}
+
+.tv-card-badge[data-tone='warning'] {
+  background: rgb(166 106 0 / 85%);
+  color: #fff;
+}
+
+.tv-card-badge[data-tone='neutral'] {
+  background: rgb(0 0 0 / 45%);
+  color: var(--muted);
+}
+
+.tv-card-badge[data-tone='muted'] {
+  background: transparent;
+  padding: 0;
+  color: var(--muted);
+  font-weight: 500;
+  text-transform: none;
 }
 
 @media (max-width: 900px) {
