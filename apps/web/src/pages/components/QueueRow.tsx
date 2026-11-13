@@ -18,6 +18,7 @@ import { queueSwapReasonLabel, queueSwapTitle } from '../../api/queueSwap';
 import { formatBytes } from '../../api/releases';
 import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
 import { HistoryIcon, InfoIcon, LinkIcon, RefreshIcon, StopIcon } from './icons';
+import { PlaybackButton } from './PlaybackButton';
 import { TorrentHistoryModal } from './TorrentHistoryModal';
 
 /**
@@ -46,6 +47,10 @@ import { TorrentHistoryModal } from './TorrentHistoryModal';
  * row is a button the user keeps pressing. Arquivos stays (disabled) because the file list is
  * information, not an action, and it disappears when the page does not pass `onFiles`. The
  * predicates come from `api/queue.ts`, the same ones the page uses.
+ *
+ * `▶ Assistir` (T36) leads that group whenever the row names a torrent, and only after the api
+ * confirmed the player serves it — the button owns that read, so this row never waits for it and
+ * never breaks when the player is off on the stack.
  *
  * A swapped chain stays readable (T28.4): the row always tells what is downloading *now*, and when
  * the tracker dropped a previous torrent it adds a quiet reason chip plus the history button. Both
@@ -168,6 +173,17 @@ export function QueueRow({
   const files = item.files ?? [];
 
   /*
+   * The row names a torrent *and* has video behind it: the client is carrying it (`published`, or
+   * the legacy `downloading`), the importer is placing it, or it already placed the file (T36). A
+   * `queued` row has an infohash but no file yet, so it asks nothing. Whether the player actually
+   * serves the row is the api's answer — the button reads it and stays absent when the stack has no
+   * player (`503 player_disabled`) or the read fails.
+   */
+  const playable =
+    item.source?.infoHash != null &&
+    (isInFlight(item.state) || item.state === 'importing' || item.state === 'imported');
+
+  /*
    * A file's size is what the importer placed, so the row adds up what it saved instead of
    * repeating the torrent total. Before that, `source.size` is the only number there is, and it is
    * labelled `(pacote)` so a pack total never reads as one episode's file.
@@ -211,6 +227,15 @@ export function QueueRow({
           <span style={{ ...metaStyle, fontFamily: 'monospace' }}>{item.id.slice(0, 8)}</span>
 
           <div style={actionGroupStyle}>
+            {playable ? (
+              <PlaybackButton
+                kind="queue"
+                id={item.id}
+                title={`${item.series.title} ${queueEpisodesLabel(item.season, item.episodes)}`}
+                code={queueEpisodesLabel(item.season, item.episodes)}
+                disabled={busy}
+              />
+            ) : null}
             {swapped ? (
               <IconButton
                 size="sm"

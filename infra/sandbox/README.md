@@ -38,6 +38,14 @@ Prod ports are off limits and never used here: 32560/32561 (nginx), 32400 (plex)
 `rm -rf infra/sandbox/data` returns the stack to a virgin state (the mounted
 download/library trees are removed separately — see the runbook).
 
+### In-place downloads (`ANIME_INPLACE`, default `1`)
+
+Torrents are written straight into the series folder (`/animes/<Series>/`) and the import only
+records the file where it already is — no copy, no rename, no `Season 01` folder. The destination
+travels as the optional `dir` of `download.queued`. `ANIME_INPLACE=0` restores the old flow
+(download under `/downloads/anime`, then copy/hardlink into `/animes`); Jellyfin and Plex still
+rescan on `media.imported` either way.
+
 ## Event topology (`events.json`)
 
 Fourteen topics, reconciled into the hub DB on every boot (`--config-prune`, so a subscriber

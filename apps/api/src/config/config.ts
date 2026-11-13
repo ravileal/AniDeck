@@ -29,12 +29,22 @@ export const CONFIG_DEFAULTS = Object.freeze({
   downloadsPath: './data/downloads',
   webDist: '../web/dist',
   importMode: 'copy' as ImportMode,
+  /** `ANIME_INPLACE=1` (the anime-stack default) downloads straight into the library folder. */
+  inPlace: true,
   logLevel: 'info' as LogLevel,
   torrentWatchdog: true,
   torrentWatchdogMinAgeSeconds: 180,
   torrentWatchdogStrikes: 2,
   torrentWatchdogMaxSwaps: 2,
   torrentWatchdogProbeTimeoutMs: 20_000,
+  /** T36: the liveplay player is opt-in per stack; `PLAYER_ENABLED=0` answers 503 on every playback. */
+  playerEnabled: false,
+  /** Public player origin the web embeds; empty means "the bundle has to know it" (VITE_PLAYER_URL). */
+  playerUrl: '',
+  /** In-stack address the api itself calls (compose service name, never the ingress). */
+  playerInternalUrl: 'http://player:8080',
+  /** `X-Player-Token`; empty means the player is running without a token (standalone mode). */
+  playerToken: '',
 });
 
 export interface AppConfig {
@@ -51,6 +61,12 @@ export interface AppConfig {
   /** Directory the api serves at `/` — the built web bundle, single ingress. */
   readonly webDist: string;
   readonly importMode: ImportMode;
+  /**
+   * `ANIME_INPLACE` — on (default) the torrent is downloaded into `<LIBRARY_PATH>/<Series>/` and the
+   * import only records the file where it already is (no copy, no rename). `ANIME_INPLACE=0` keeps
+   * the classic flow: download under `DOWNLOADS_PATH`, then copy/hardlink into the library.
+   */
+  readonly inPlace: boolean;
   readonly logLevel: LogLevel;
   /** `TORRENT_WATCHDOG=0` disables the probe/swap loop entirely (T28.3). */
   readonly torrentWatchdog: boolean;
@@ -62,6 +78,14 @@ export interface AppConfig {
   readonly torrentWatchdogMaxSwaps: number;
   /** Budget of one synchronous `POST /run` call to the hub. */
   readonly torrentWatchdogProbeTimeoutMs: number;
+  /** T36: whether the playback routes answer at all (`PLAYER_ENABLED=1` on a stack with a player). */
+  readonly playerEnabled: boolean;
+  /** Public player origin (`PLAYER_URL`), handed to the web with every playback answer. */
+  readonly playerUrl: string;
+  /** In-stack player address (`PLAYER_INTERNAL_URL`) the api calls. */
+  readonly playerInternalUrl: string;
+  /** `PLAYER_TOKEN`, sent as `X-Player-Token`; empty when the player runs without one. */
+  readonly playerToken: string;
   /** Derived from `apps/api/package.json`; never an environment variable. */
   readonly version: string;
 }
@@ -86,6 +110,16 @@ const readText = (env: ConfigEnv, key: string, fallback: string): string => {
   if (raw === undefined) return fallback;
   const value = raw.trim();
   return value === '' ? fallback : value;
+};
+
+/** Absolute `http(s)` URL — the only shape a service address may take (T36 uses it for the player). */
+const isHttpUrl = (value: string): boolean => {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 };
 
 export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
@@ -143,6 +177,12 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     problems.push(`HUB_URL must be an absolute http(s) URL (got "${hubUrl}")`);
   }
 
+  // In-place is the anime-stack behaviour, so an unset variable means "on"; only `0` opts out.
+  const inPlaceRaw = readText(env, 'ANIME_INPLACE', '1');
+  if (inPlaceRaw !== '0' && inPlaceRaw !== '1') {
+    problems.push(`ANIME_INPLACE must be 0 or 1 (got "${inPlaceRaw}")`);
+  }
+
   const torrentWatchdogRaw = readText(env, 'TORRENT_WATCHDOG', '1');
   if (torrentWatchdogRaw !== '0' && torrentWatchdogRaw !== '1') {
     problems.push(`TORRENT_WATCHDOG must be 0 or 1 (got "${torrentWatchdogRaw}")`);
@@ -182,6 +222,25 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     problems.push(`TRANSMISSION_URL must be an absolute http(s) URL (got "${transmissionUrl}")`);
   }
 
+  // T36: the player is opt-in and only the api's own address is required to be an absolute URL. The
+  // public one may be empty (the bundle then carries it), and the token may be empty in standalone.
+  const playerEnabledRaw = readText(env, 'PLAYER_ENABLED', '0');
+  if (playerEnabledRaw !== '0' && playerEnabledRaw !== '1') {
+    problems.push(`PLAYER_ENABLED must be 0 or 1 (got "${playerEnabledRaw}")`);
+  }
+
+  const playerUrl = readText(env, 'PLAYER_URL', CONFIG_DEFAULTS.playerUrl);
+  if (playerUrl !== '' && !isHttpUrl(playerUrl)) {
+    problems.push(`PLAYER_URL must be an absolute http(s) URL (got "${playerUrl}")`);
+  }
+
+  const playerInternalUrl = readText(env, 'PLAYER_INTERNAL_URL', CONFIG_DEFAULTS.playerInternalUrl);
+  if (!isHttpUrl(playerInternalUrl)) {
+    problems.push(
+      `PLAYER_INTERNAL_URL must be an absolute http(s) URL (got "${playerInternalUrl}")`,
+    );
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return Object.freeze({
@@ -199,12 +258,17 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     downloadsPath: readText(env, 'DOWNLOADS_PATH', CONFIG_DEFAULTS.downloadsPath),
     webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
     importMode: importModeRaw as ImportMode,
+    inPlace: inPlaceRaw !== '0',
     logLevel: logLevelRaw as LogLevel,
     torrentWatchdog: torrentWatchdogRaw !== '0',
     torrentWatchdogMinAgeSeconds,
     torrentWatchdogStrikes,
     torrentWatchdogMaxSwaps,
     torrentWatchdogProbeTimeoutMs,
+    playerEnabled: playerEnabledRaw === '1',
+    playerUrl,
+    playerInternalUrl,
+    playerToken: readText(env, 'PLAYER_TOKEN', CONFIG_DEFAULTS.playerToken),
     version: readApiVersion(),
   });
 };

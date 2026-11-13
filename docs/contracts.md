@@ -17,12 +17,17 @@ change this file in the same branch and say so in the commit body — never dive
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data dir root (sandbox: `/downloads`) |
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
 | `IMPORT_MODE` | `copy` | `copy` \| `hardlink` \| `auto` (auto = hardlink only on the same device) |
+| `ANIME_INPLACE` | `1` | `1` downloads straight into `<LIBRARY_PATH>/<Series>/` and the import only records the file; `0` restores download-then-copy/hardlink from `DOWNLOADS_PATH` |
 | `LOG_LEVEL` | `info` | pino-style level strings |
 | `TORRENT_WATCHDOG` | `1` | `0` disables the peer-health probe (and therefore every swap), and pauses the hub activity |
 | `TORRENT_WATCHDOG_MIN_AGE_SECONDS` | `180` | a queue row younger than this is never judged |
 | `TORRENT_WATCHDOG_STRIKES` | `2` | consecutive bad verdicts before a swap |
 | `TORRENT_WATCHDOG_MAX_SWAPS` | `2` | swaps allowed per chain; past it the row fails |
 | `TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` | `20000` | budget of one synchronous `POST /run` |
+| `PLAYER_ENABLED` | `0` | `1` mounts `/playback` for real; `0` answers `503 player_disabled` on both routes |
+| `PLAYER_URL` | *(empty)* | public player origin the web embeds (also answered as `playerUrl`); empty = the bundle carries it |
+| `PLAYER_INTERNAL_URL` | `http://player:8080` | in-stack player address the api calls (never the ingress) |
+| `PLAYER_TOKEN` | *(empty)* | sent as `X-Player-Token`; empty = the player runs without a token (standalone) |
 
 ## HTTP conventions
 
@@ -511,6 +516,77 @@ row without a match shows no bar. `snapshot` is the last sample the api saw, not
 transport error closes the numbers *and* the rows until `EventSource` reconnects; the browser
 reports it as a connection state, not as a hub verdict.
 
+### Playback (T36)
+
+```
+GET /api/v1/episodes/:id/playback      → 200 PlaybackDTO
+GET /api/v1/queue/:id/playback         → 200 PlaybackDTO
+
+503 {"error":"player_disabled"}        PLAYER_ENABLED=0 (checked before any read)
+404 {"error":"not_found"}              episode/queue row does not exist (also for a malformed episode id)
+502 {"error":"player_unreachable"}     the player did not answer the torrent list or the subtitle probe
+```
+
+```ts
+interface PlaybackDTO {
+  enabled: boolean;                    // true on every 200 (the flag the web caches)
+  mode: "live" | "file" | "none";      // live = torrent still downloading, file = complete, none = unplayable
+  hash: string | null;                 // lower-case infohash the player keys the torrent by
+  file_index: number | null;           // index of the video file inside the torrent (Transmission numbering)
+  title: string;                       // player's torrent name, else the episode title ("" when neither)
+  hls_url: string | null;              // {PLAYER_URL}/hls/{hash}/{index}/master.m3u8 (?token=…), null when unplayable
+  subtitle: { state: "ptbr" | "live" | "none"; source: "embedded" | "translated" | "none" };
+  playerUrl: string | null;            // PLAYER_URL already carrying ?token=…: the web only appends hash/index/autoplay
+  reason?: string;                     // comma-separated notes, never an error code
+}
+```
+
+`file_index` and `hls_url` keep the snake_case spelling the T36 plan freezes; every other field of
+the api stays camelCase. `playerUrl` is the one addition to the frozen shape (the web falls back to
+`VITE_PLAYER_URL` when it is `null`). The api injects its own `PLAYER_TOKEN` into that URL
+(`?token=<url-encoded>`, `&` when `PLAYER_URL` already has a query, nothing when the token is empty),
+so a web deploy needs neither `VITE_PLAYER_TOKEN` nor a rebuild when the token rotates.
+
+**The row behind an episode.** `GET …/episodes/:id/playback` resolves the episode to the queue row
+that produced it with the same rule `GET …/download` and the `subtitle.status` subscriber use: the
+rows of that `(series, season)` that name the episode, an `imported` row winning over a newer re-grab.
+An episode no queue row covers answers `mode:"none", reason:"no_download"`. The queue route uses the
+row as is. Both go through one decision function, so the two routes cannot drift.
+
+**Mode.** `live` while `percentDone < 1` in the player or the row is `downloading`; `file` when the
+torrent is complete; `none` when there is no `info_hash` (`reason:"no_info_hash"`), when the player
+does not carry the torrent (`reason:"torrent_not_in_player"` — removed, or an episode imported before
+this feature existed) or when the torrent has no video file (`reason:"file_unknown"`). `mode:"none"`
+always carries `hls_url: null`.
+
+**File index.** `episode_files.source_path` names the file the import actually kept, so its basename
+is matched against the torrent's file list first; with no such name the largest video file of the
+torrent is played (the fallback the plan allows). Subtitle/`readme` entries are never chosen.
+
+**The subtitle decision, in order:**
+
+1. the player's `GET …/subtitle-info` says `ptbr:true` → `{state:"ptbr",source:"embedded"}`, served
+   as is, nothing translated;
+2. otherwise `queue_item_translations` of the row holds a successful delivery (`ok`) →
+   `{state:"ptbr",source:"translated"}` and the player is not asked for a translation;
+3. otherwise → `{state:"live",source:"none"}`: the api calls `POST …/translate` for that
+   `(hash, index)` (idempotent) **and** asks the permanent path — `media.imported` for the library
+   file, the same event the translator already consumes — so the next play has a stored track. A
+   player that refuses the live pair (409 `no_text_track`, 503 probe pending) turns the answer into
+   `{state:"none"}` with `reason:"live_translation_unavailable"`; playback still works. A refused or
+   failed permanent request is `reason:"translation_request_failed"`, and an episode with no library
+   file yet is `reason:"translation_pending_import"`.
+
+**`reason`** is a comma-separated list of notes, never a status: `no_info_hash`,
+`torrent_not_in_player`, `file_unknown`, `no_download`, `player_url_unset` (`PLAYER_URL` empty, so
+no absolute `hls_url`), `live_translation_unavailable`, `translation_request_failed`,
+`translation_pending_import`. A 200 with a `reason` is a working answer; a 503/404/502 is not.
+
+**The player calls** are bounded by 8 s each (`PLAYER_TIMEOUT_MS`) and carry `X-Player-Token` when
+`PLAYER_TOKEN` is set. The api uses `GET /api/torrents` (percentDone + files), the per-pair
+`subtitle-info` and `translate`; the iframe itself is the player's own `/hls/…` playlist, so no media
+byte passes through the api.
+
 ## Scoring DTOs (T9.11, global profile in T11.2)
 
 ```ts
@@ -638,9 +714,13 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 
 ```jsonc
 // download.queued (the boolean next to episodes: true = download only the files naming
-// those episodes, false = the whole torrent)
+// those episodes, false = the whole torrent). `dir` is optional and present only with
+// ANIME_INPLACE=1: it is the series folder (`<LIBRARY_PATH>/<Series>`) where the client must write
+// the torrent, so the importer later finds the files already at their final path and renames
+// nothing. Omitted when in-place is off, and then the client keeps its configured download dir.
 {"download_id":"<uuid>","title":"<release title>","magnet":"magnet:?xt=...","torrent_url":null,
- "info_hash":"abc...","series_id":12,"series_title":"Yagate Kimi ni Naru","season":1,
+ "info_hash":"abc...","series_id":12,"series_title":"Yagate Kimi ni Naru",
+ "dir":"/animes/Yagate Kimi ni Naru","season":1,
  "episodes":[3],"narrow_to_episodes":true,"indexer":"nyaa","size":1234567890,"quality":"1080p"}
 
 // episode.grabbed (mirrors today's Sonarr shape)
@@ -715,6 +795,14 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 - Target path: `<LIBRARY_PATH>/<titleRomaji>/<titleRomaji> - S{ss}E{ee} - <Episode Title>.<ext>`,
   flat (no `Season 01` folder, plan §7/F13). A missing episode title falls back to
   `Episode {number}`; a missing extension is taken from the source file.
+- In-place (`ANIME_INPLACE=1`, the default): the torrent is downloaded into
+  `<LIBRARY_PATH>/<Series>/` (the `dir` of `download.queued`), so the target path **is** the
+  downloaded file's real path — the import never copies, hardlinks or renames, and `episode_files`
+  records the file where the client left it (`method: none`). `download.completed` may report either
+  the series folder or the torrent's own child folder; both resolve, but a whole series folder is
+  never swept when the payload names a torrent that is not there. With `ANIME_INPLACE=0` the old
+  flow applies: only `DOWNLOADS_PATH` is accepted and the file is copied/hardlinked into the layout
+  above.
 - Existing target with the **same sha256** → no-op (idempotent, counts as imported). Different content
   → `failed` with `last_error='target_exists'`, nothing overwritten, and **no** blocklist row (T25.1).
 - `IMPORT_MODE=copy` by default (NTFS target has no hardlinks); `hardlink` falls back to copy across

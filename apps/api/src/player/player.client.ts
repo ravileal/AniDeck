@@ -1,0 +1,189 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
+import { PlayerUnknownTorrentError, PlayerUnreachableError } from './player.port.js';
+import type {
+  LiveTranslation,
+  PlayerFile,
+  PlayerPort,
+  PlayerSubtitleInfo,
+  PlayerTorrent,
+} from './player.port.js';
+
+/**
+ * HTTP adapter of `PlayerPort` (task T36 frente B).
+ *
+ * Every call is bounded by `PLAYER_TIMEOUT_MS`: the playback route runs on the "Assistir" click, so
+ * a player that accepts the connection and never answers must not hold the request open. The
+ * documented failure split is:
+ *
+ * - transport error, timeout or any non-2xx → `PlayerUnreachableError` (the service answers 502);
+ * - 404 on a `(hash, index)` route → `PlayerUnknownTorrentError` (the service answers `mode:"none"`,
+ *   because an episode the player does not carry is not an outage);
+ * - anything wrong with `POST …/translate` → `null`, never an exception: live subtitles are a
+ *   bonus, and a refused pair must not turn a working playback into an error.
+ *
+ * `X-Player-Token` is sent whenever `PLAYER_TOKEN` is set; the player answers 401 without it.
+ */
+
+/** One player call never costs more than this (a fill is the only slow step, and it is streamed). */
+export const PLAYER_TIMEOUT_MS = 8_000;
+
+/** Both idempotent readers used below, trimmed of their trailing slashes once. */
+const baseUrl = (url: string): string => url.replace(/\/+$/, '');
+
+@Injectable()
+export class PlayerClient implements PlayerPort {
+  private readonly url: string;
+  private readonly token: string;
+
+  constructor(@Inject(APP_CONFIG) config: AppConfig) {
+    this.url = baseUrl(config.playerInternalUrl);
+    this.token = config.playerToken;
+  }
+
+  async listTorrents(): Promise<PlayerTorrent[]> {
+    const body = await this.get('/api/torrents');
+    return parseTorrents(body);
+  }
+
+  async subtitleInfo(hash: string, index: number): Promise<PlayerSubtitleInfo> {
+    let response: Response;
+    try {
+      response = await this.send(this.torrentPath(hash, index, 'subtitle-info'), { method: 'GET' });
+    } catch (error) {
+      throw asUnreachable(error);
+    }
+    if (response.status === 404) throw new PlayerUnknownTorrentError(hash);
+    if (!response.ok) {
+      throw new PlayerUnreachableError(`player answered ${response.status} for subtitle-info`);
+    }
+    return parseSubtitleInfo(await readJson(response, 'subtitle-info'));
+  }
+
+  async enableLiveTranslation(hash: string, index: number): Promise<LiveTranslation | null> {
+    try {
+      const response = await this.send(this.torrentPath(hash, index, 'translate'), {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        // 409 `no_text_track` / `translator_unavailable`, 503 probe pending: the playback still works
+        // without subtitles, so the refusal is a value, not an error.
+        return null;
+      }
+      const body = await readJson(response, 'translate');
+      return parseTranslation(body);
+    } catch {
+      return null;
+    }
+  }
+
+  private torrentPath(hash: string, index: number, action: string): string {
+    return `/api/torrents/${encodeURIComponent(hash)}/${index}/${action}`;
+  }
+
+  /** A GET whose any failure is an outage. */
+  private async get(path: string): Promise<unknown> {
+    try {
+      const response = await this.send(path, { method: 'GET' });
+      if (!response.ok) {
+        throw new PlayerUnreachableError(`player answered ${response.status} for ${path}`);
+      }
+      return await readJson(response, path);
+    } catch (error) {
+      throw asUnreachable(error);
+    }
+  }
+
+  private async send(path: string, init: RequestInit): Promise<Response> {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (this.token !== '') headers['x-player-token'] = this.token;
+    return fetch(`${this.url}${path}`, {
+      ...init,
+      headers,
+      signal: AbortSignal.timeout(PLAYER_TIMEOUT_MS),
+    });
+  }
+}
+
+const asUnreachable = (error: unknown): PlayerUnreachableError =>
+  error instanceof PlayerUnreachableError
+    ? error
+    : new PlayerUnreachableError(error instanceof Error ? error.message : String(error));
+
+const readJson = async (response: Response, what: string): Promise<unknown> => {
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    throw new PlayerUnreachableError(`player answered invalid JSON for ${what}`);
+  }
+};
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+
+const asString = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+const asNumber = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 0;
+
+/**
+ * `{"torrents":[…]}` → the port shape. Index is the position in `files`, which is what every player
+ * route expects; an entry the player cannot name is skipped instead of throwing, because one bad
+ * torrent must not blind the whole playback route.
+ */
+const parseTorrents = (body: unknown): PlayerTorrent[] => {
+  const list = asRecord(body).torrents;
+  if (!Array.isArray(list)) throw new PlayerUnreachableError('player list has no torrents array');
+
+  const torrents: PlayerTorrent[] = [];
+  for (const entry of list) {
+    const record = asRecord(entry);
+    const hash = asString(record.hash).trim().toLowerCase();
+    if (hash === '') continue;
+    const files = Array.isArray(record.files) ? record.files : [];
+    torrents.push({
+      hash,
+      name: asString(record.name),
+      percentDone: asNumber(record.percentDone),
+      files: files.map((file, index) => parseFile(file, index)),
+    });
+  }
+  return torrents;
+};
+
+const parseFile = (file: unknown, index: number): PlayerFile => {
+  const record = asRecord(file);
+  const length = asNumber(record.length);
+  const completed = asNumber(record.bytesCompleted);
+  return {
+    index,
+    name: asString(record.name),
+    length,
+    bytesCompleted: completed > length ? length : completed,
+  };
+};
+
+const parseSubtitleInfo = (body: unknown): PlayerSubtitleInfo => {
+  const record = asRecord(body);
+  const tracks = Array.isArray(record.tracks) ? record.tracks : [];
+  return {
+    ptbr: record.ptbr === true,
+    source: record.source === 'embedded' ? 'embedded' : 'none',
+    tracks: tracks.map((track) => {
+      const entry = asRecord(track);
+      return {
+        index: asNumber(entry.index),
+        lang: asString(entry.lang),
+        title: asString(entry.title),
+        text: entry.text === true,
+      };
+    }),
+  };
+};
+
+const parseTranslation = (body: unknown): LiveTranslation => {
+  const record = asRecord(body);
+  const playlist = asString(record.playlist);
+  return { enabled: record.enabled === true, playlist: playlist === '' ? null : playlist };
+};

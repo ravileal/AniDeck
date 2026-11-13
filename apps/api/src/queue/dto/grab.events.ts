@@ -20,6 +20,12 @@ export interface DownloadQueuedPayload {
   info_hash: string | null;
   series_id: number;
   series_title: string;
+  /**
+   * Destination directory for the torrent when `ANIME_INPLACE=1` (the download client writes the
+   * files there instead of `DOWNLOADS_PATH`). Omitted when in-place is off, so a client that does
+   * not know the field keeps its configured download dir.
+   */
+  dir?: string;
   season: number;
   episodes: number[];
   /**

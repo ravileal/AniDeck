@@ -1,0 +1,611 @@
+import {
+  BadGatewayException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../config/config.js';
+import type { AppConfig } from '../config/config.js';
+import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
+import type {
+  Episode,
+  QueueItem,
+  QueueItemTranslation,
+  QueueItemWithContext,
+} from '../db/types.js';
+import { PlayerUnknownTorrentError, PlayerUnreachableError } from './player.port.js';
+import type {
+  LiveTranslation,
+  PlayerPort,
+  PlayerSubtitleInfo,
+  PlayerTorrent,
+  TranslationDispatcherPort,
+  TranslationRequest,
+} from './player.port.js';
+import { PlayerService } from './player.service.js';
+
+/**
+ * T36 frente B — the subtitle decision, tested where it lives.
+ *
+ * The player (liveplay) and the permanent-translation dispatcher are fakes: these specs are the
+ * proof that the three outcomes are decided by what the player and `queue_item_translations` say,
+ * with no network and no torrent client in the loop. The route-level behaviour (503/404/502 and the
+ * three decisions as HTTP answers) is `player.controller.spec.ts`.
+ */
+
+const INFO_HASH = 'ABCDEF0123456789ABCDEF0123456789ABCDEF01';
+const LOWER_HASH = INFO_HASH.toLowerCase();
+const QUEUE_ID = '11111111-2222-3333-4444-555555555555';
+const LIBRARY_PATH = '/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E03.mkv';
+const TORRENT_PATH = '[SubsPlease] Yagate Kimi ni Naru - 03 (1080p).mkv';
+
+class FakePlayer implements PlayerPort {
+  readonly subtitleCalls: { hash: string; index: number }[] = [];
+  readonly translateCalls: { hash: string; index: number }[] = [];
+
+  constructor(
+    private readonly torrents: PlayerTorrent[] | Error,
+    private readonly info: PlayerSubtitleInfo | Error = { tracks: [], ptbr: false, source: 'none' },
+    private readonly live: LiveTranslation | null = {
+      enabled: true,
+      playlist: 'index_vtt_pt.m3u8',
+    },
+  ) {}
+
+  async listTorrents(): Promise<PlayerTorrent[]> {
+    if (this.torrents instanceof Error) throw this.torrents;
+    return this.torrents;
+  }
+
+  async subtitleInfo(hash: string, index: number): Promise<PlayerSubtitleInfo> {
+    this.subtitleCalls.push({ hash, index });
+    if (this.info instanceof Error) throw this.info;
+    return this.info;
+  }
+
+  async enableLiveTranslation(hash: string, index: number): Promise<LiveTranslation | null> {
+    this.translateCalls.push({ hash, index });
+    return this.live;
+  }
+}
+
+class FakeTranslation implements TranslationDispatcherPort {
+  readonly requests: TranslationRequest[] = [];
+
+  constructor(private readonly answer = true) {}
+
+  async request(request: TranslationRequest): Promise<boolean> {
+    this.requests.push(request);
+    return this.answer;
+  }
+}
+
+class FakeQueue {
+  constructor(
+    private readonly rows: QueueItemWithContext[] = [],
+    private readonly item: QueueItem | null = null,
+    private readonly translations: Map<string, QueueItemTranslation> = new Map(),
+    private readonly files: Map<
+      string,
+      { episode: number; path: string; size: number }[]
+    > = new Map(),
+  ) {}
+
+  readonly translationLookups: string[][] = [];
+
+  async listBySeriesWithContext(): Promise<QueueItemWithContext[]> {
+    return this.rows;
+  }
+
+  async findById(id: string): Promise<QueueItem | null> {
+    return this.item !== null && this.item.id === id ? this.item : null;
+  }
+
+  async findTranslations(ids: string[]): Promise<Map<string, QueueItemTranslation>> {
+    this.translationLookups.push(ids);
+    const found = new Map<string, QueueItemTranslation>();
+    for (const id of ids) {
+      const translation = this.translations.get(id);
+      if (translation !== undefined) found.set(id, translation);
+    }
+    return found;
+  }
+
+  async listImportedFiles(): Promise<
+    Map<string, { episode: number; path: string; size: number }[]>
+  > {
+    return this.files;
+  }
+}
+
+class FakeEpisodes {
+  constructor(private readonly episodes: Map<number, Episode>) {}
+
+  async findById(id: number): Promise<Episode | null> {
+    return this.episodes.get(id) ?? null;
+  }
+}
+
+const enabledConfig = (overrides: Record<string, string> = {}): AppConfig =>
+  loadConfig({
+    PLAYER_ENABLED: '1',
+    PLAYER_URL: 'https://player.example',
+    PLAYER_INTERNAL_URL: 'http://player:8080',
+    PLAYER_TOKEN: 'secret',
+    ...overrides,
+  });
+
+const torrent = (overrides: Partial<PlayerTorrent> = {}): PlayerTorrent => ({
+  hash: LOWER_HASH,
+  name: '[SubsPlease] Yagate Kimi ni Naru (01-12) (1080p)',
+  percentDone: 0.42,
+  files: [
+    { index: 0, name: 'readme.txt', length: 10, bytesCompleted: 10 },
+    {
+      index: 1,
+      name: '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p).mkv',
+      length: 900,
+      bytesCompleted: 900,
+    },
+    { index: 2, name: TORRENT_PATH, length: 1_200, bytesCompleted: 400 },
+    {
+      index: 3,
+      name: '[SubsPlease] Yagate Kimi ni Naru - 03 (1080p).ass',
+      length: 40,
+      bytesCompleted: 0,
+    },
+  ],
+  ...overrides,
+});
+
+const episode = (overrides: Partial<Episode> = {}): Episode => ({
+  id: 3,
+  seriesId: 12,
+  season: 1,
+  number: 3,
+  title: 'Ao vivo',
+  airDate: '2026-11-01T00:00:00.000Z',
+  monitored: true,
+  hasFile: false,
+  file: null,
+  ...overrides,
+});
+
+const queueRow = (overrides: Partial<QueueItemWithContext> = {}): QueueItemWithContext => ({
+  id: QUEUE_ID,
+  seriesId: 12,
+  releaseId: 90,
+  season: 1,
+  episodes: [1, 2, 3],
+  magnet: `magnet:?xt=urn:btih:${INFO_HASH}`,
+  torrentUrl: null,
+  infoHash: INFO_HASH,
+  state: 'downloading',
+  attempts: 0,
+  lastError: null,
+  createdAt: '2026-11-12T10:00:00.000Z',
+  updatedAt: '2026-11-12T10:05:00.000Z',
+  seriesTitle: 'Yagate Kimi ni Naru',
+  release: null,
+  ...overrides,
+});
+
+const delivery = (status: string): QueueItemTranslation => ({
+  downloadId: QUEUE_ID,
+  status,
+  reason: null,
+  file: LIBRARY_PATH,
+  at: '2026-11-12T11:00:00.000Z',
+});
+
+interface Harness {
+  service: PlayerService;
+  player: FakePlayer;
+  translation: FakeTranslation;
+  queue: FakeQueue;
+}
+
+const build = (
+  options: {
+    config?: AppConfig;
+    torrents?: PlayerTorrent[] | Error;
+    info?: PlayerSubtitleInfo | Error;
+    live?: LiveTranslation | null;
+    rows?: QueueItemWithContext[];
+    item?: QueueItem | null;
+    translations?: QueueItemTranslation[];
+    files?: Map<string, { episode: number; path: string; size: number }[]>;
+    episodes?: Episode[];
+    dispatch?: boolean;
+  } = {},
+): Harness => {
+  const player = new FakePlayer(options.torrents ?? [torrent()], options.info, options.live);
+  const dispatcher = new FakeTranslation(options.dispatch);
+  const queue = new FakeQueue(
+    options.rows ?? [queueRow()],
+    options.item === undefined ? queueRow() : options.item,
+    new Map((options.translations ?? []).map((entry) => [entry.downloadId, entry])),
+    options.files ?? new Map(),
+  );
+  const episodes = new FakeEpisodes(
+    new Map((options.episodes ?? [episode()]).map((entry) => [entry.id, entry])),
+  );
+
+  const service = new PlayerService(
+    options.config ?? enabledConfig(),
+    player,
+    dispatcher,
+    episodes as unknown as EpisodeRepository,
+    queue as unknown as QueueRepository,
+  );
+  return { service, player, translation: dispatcher, queue };
+};
+
+describe('PlayerService — config defaults (docs/contracts.md §Runtime configuration)', () => {
+  it('ships the player off, an in-stack internal URL and no public URL/token', () => {
+    const config = loadConfig({});
+
+    expect(config.playerEnabled).toBe(false);
+    expect(config.playerUrl).toBe('');
+    expect(config.playerInternalUrl).toBe('http://player:8080');
+    expect(config.playerToken).toBe('');
+  });
+
+  it('reads PLAYER_ENABLED/URL/INTERNAL_URL/TOKEN and rejects a non-boolean flag', () => {
+    const config = enabledConfig({ PLAYER_TOKEN: 'tok' });
+    expect(config.playerEnabled).toBe(true);
+    expect(config.playerUrl).toBe('https://player.example');
+    expect(config.playerToken).toBe('tok');
+
+    expect(() => loadConfig({ PLAYER_ENABLED: 'yes' })).toThrow(/PLAYER_ENABLED must be 0 or 1/);
+    expect(() => loadConfig({ PLAYER_INTERNAL_URL: 'player:8080' })).toThrow(
+      /PLAYER_INTERNAL_URL must be an absolute http\(s\) URL/,
+    );
+    expect(() => loadConfig({ PLAYER_URL: 'https://player.example' })).not.toThrow();
+  });
+});
+
+describe('PlayerService — the three subtitle decisions', () => {
+  it('1. serves the embedded pt-BR track and never asks for a translation', async () => {
+    const { service, player, translation } = build({
+      info: {
+        tracks: [{ index: 2, lang: 'pt-BR', title: 'Português', text: true }],
+        ptbr: true,
+        source: 'embedded',
+      },
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer).toMatchObject({
+      enabled: true,
+      mode: 'live',
+      hash: LOWER_HASH,
+      file_index: 2,
+      title: '[SubsPlease] Yagate Kimi ni Naru (01-12) (1080p)',
+      hls_url: `https://player.example/hls/${LOWER_HASH}/2/master.m3u8?token=secret`,
+      subtitle: { state: 'ptbr', source: 'embedded' },
+      playerUrl: 'https://player.example?token=secret',
+    });
+    // An embedded track needs nothing translated: no live switch, no permanent request, no note.
+    expect(answer.reason).toBeUndefined();
+    expect(player.translateCalls).toEqual([]);
+    expect(translation.requests).toEqual([]);
+  });
+
+  it('2. serves a stored translation without asking the player again', async () => {
+    const { service, player, translation } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [
+        episode({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 3,
+            path: LIBRARY_PATH,
+            sourcePath: TORRENT_PATH,
+            size: 1_200,
+            quality: '1080p',
+            releaseGroup: 'SubsPlease',
+            importedAt: '2026-11-12T11:00:00.000Z',
+          },
+        }),
+      ],
+      translations: [delivery('ok')],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.mode).toBe('file');
+    expect(answer.subtitle).toEqual({ state: 'ptbr', source: 'translated' });
+    expect(player.translateCalls).toEqual([]);
+    expect(translation.requests).toEqual([]);
+  });
+
+  it('3. turns live translation on for the pair and requests the permanent one', async () => {
+    const { service, player, translation } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [
+        episode({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 3,
+            path: LIBRARY_PATH,
+            sourcePath: TORRENT_PATH,
+            size: 1_200,
+            quality: '1080p',
+            releaseGroup: 'SubsPlease',
+            importedAt: '2026-11-12T11:00:00.000Z',
+          },
+        }),
+      ],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.mode).toBe('file');
+    expect(answer.file_index).toBe(2);
+    expect(answer.subtitle).toEqual({ state: 'live', source: 'none' });
+    expect(answer.reason).toBeUndefined();
+    expect(player.translateCalls).toEqual([{ hash: LOWER_HASH, index: 2 }]);
+    expect(translation.requests).toEqual([
+      {
+        downloadId: QUEUE_ID,
+        seriesId: 12,
+        season: 1,
+        episode: 3,
+        path: LIBRARY_PATH,
+        title: 'Ao vivo',
+      },
+    ]);
+  });
+});
+
+describe('PlayerService — the live path never takes the playback down', () => {
+  it('answers subtitle:none with a reason when the player refuses the live pair', async () => {
+    const { service, player } = build({ live: null });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.subtitle).toEqual({ state: 'none', source: 'none' });
+    expect(answer.reason).toBe('live_translation_unavailable,translation_pending_import');
+    expect(player.translateCalls).toHaveLength(1);
+  });
+
+  it('keeps playing when the permanent request cannot be published', async () => {
+    const { service, translation } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [
+        episode({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 3,
+            path: LIBRARY_PATH,
+            sourcePath: TORRENT_PATH,
+            size: 1_200,
+            quality: '1080p',
+            releaseGroup: 'SubsPlease',
+            importedAt: '2026-11-12T11:00:00.000Z',
+          },
+        }),
+      ],
+      torrents: [torrent({ percentDone: 1 })],
+      dispatch: false,
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.subtitle).toEqual({ state: 'live', source: 'none' });
+    expect(answer.reason).toBe('translation_request_failed');
+    expect(translation.requests).toHaveLength(1);
+  });
+
+  it('notes that a still-downloading episode has no library file to translate yet', async () => {
+    const { service, translation } = build();
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.mode).toBe('live');
+    expect(answer.reason).toBe('translation_pending_import');
+    expect(translation.requests).toEqual([]);
+  });
+
+  it('does not consider a failed translation delivery as a stored track', async () => {
+    const { service, player } = build({ translations: [delivery('failure')] });
+
+    await service.forQueue(QUEUE_ID);
+
+    expect(player.translateCalls).toHaveLength(1);
+  });
+});
+
+describe('PlayerService — index, mode and the unplayable cases', () => {
+  it('plays the episode file named by episode_files.source_path, not the largest video', async () => {
+    const { service } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [
+        episode({
+          hasFile: true,
+          file: {
+            id: 7,
+            episodeId: 3,
+            path: LIBRARY_PATH,
+            sourcePath: '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p).mkv',
+            size: 900,
+            quality: '1080p',
+            releaseGroup: 'SubsPlease',
+            importedAt: '2026-11-12T11:00:00.000Z',
+          },
+        }),
+      ],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.file_index).toBe(1);
+  });
+
+  it('answers mode:none without an infohash and never calls the player', async () => {
+    const { service, player } = build({ item: queueRow({ infoHash: null }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer).toMatchObject({ mode: 'none', hash: null, file_index: null, hls_url: null });
+    expect(answer.reason).toBe('no_info_hash');
+    expect(player.subtitleCalls).toEqual([]);
+  });
+
+  it('answers mode:none when the player does not carry the torrent (removed or never added)', async () => {
+    const { service } = build({ torrents: [] });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer).toMatchObject({
+      mode: 'none',
+      hash: LOWER_HASH,
+      file_index: null,
+      hls_url: null,
+    });
+    expect(answer.reason).toBe('torrent_not_in_player');
+  });
+
+  it('answers mode:none when the torrent carries no video file', async () => {
+    const { service } = build({
+      torrents: [
+        torrent({ files: [{ index: 0, name: 'info.txt', length: 10, bytesCompleted: 10 }] }),
+      ],
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.reason).toBe('file_unknown');
+    expect(answer.hls_url).toBeNull();
+  });
+
+  it('omits hls_url when PLAYER_URL is empty, keeping the rest of the answer', async () => {
+    const { service } = build({ config: enabledConfig({ PLAYER_URL: '' }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.hls_url).toBeNull();
+    expect(answer.playerUrl).toBe('');
+    expect(answer.reason).toBe('player_url_unset,translation_pending_import');
+  });
+
+  it('answers mode:none for an episode no queue row ever produced', async () => {
+    const { service } = build({ rows: [] });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.reason).toBe('no_download');
+    expect(answer.title).toBe('Ao vivo');
+  });
+
+  it('picks an imported row over a newer re-grab for the same episode', async () => {
+    const imported = queueRow({
+      id: 'aaaaaaaa-1111-2222-3333-444444444444',
+      state: 'imported',
+      createdAt: '2026-11-01T00:00:00.000Z',
+    });
+    const regrab = queueRow({
+      id: 'bbbbbbbb-1111-2222-3333-444444444444',
+      state: 'downloading',
+      createdAt: '2026-11-12T00:00:00.000Z',
+    });
+    const { service } = build({
+      rows: [regrab, imported],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.mode).toBe('file');
+  });
+});
+
+describe('PlayerService — the playerUrl handed to the web carries the token (B2)', () => {
+  it('appends ?token=<url-encoded> when PLAYER_TOKEN is set', async () => {
+    const { service } = build({ config: enabledConfig({ PLAYER_TOKEN: 'sekret tok&1' }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.playerUrl).toBe('https://player.example?token=sekret%20tok%261');
+  });
+
+  it('appends nothing when the player runs without a token', async () => {
+    const { service } = build({ config: enabledConfig({ PLAYER_TOKEN: '' }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.playerUrl).toBe('https://player.example');
+    expect(answer.playerUrl).not.toContain('token=');
+  });
+
+  it('joins with & when PLAYER_URL already carries a query', async () => {
+    const { service } = build({
+      config: enabledConfig({
+        PLAYER_URL: 'https://player.example/play?lang=pt',
+        PLAYER_TOKEN: 'secret',
+      }),
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.playerUrl).toBe('https://player.example/play?lang=pt&token=secret');
+  });
+
+  it('keeps the token on an unplayable answer, where the web still needs the base', async () => {
+    const { service } = build({ item: queueRow({ infoHash: null }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.mode).toBe('none');
+    expect(answer.playerUrl).toBe('https://player.example?token=secret');
+  });
+});
+
+describe('PlayerService — the three documented errors', () => {
+  it('503 player_disabled before any read', async () => {
+    const { service, player } = build({ config: loadConfig({}) });
+
+    await expect(service.forQueue(QUEUE_ID)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.forEpisode('3')).rejects.toMatchObject({
+      response: { error: 'player_disabled' },
+    });
+    expect(player.subtitleCalls).toEqual([]);
+  });
+
+  it('404 not_found for an unknown episode, an unknown queue id and a malformed id', async () => {
+    const { service } = build({ rows: [] });
+
+    await expect(service.forEpisode('999')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.forQueue('does-not-exist')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.forEpisode('3abc')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('502 player_unreachable when the player does not answer the torrent list', async () => {
+    const { service } = build({ torrents: new PlayerUnreachableError('timeout') });
+
+    await expect(service.forQueue(QUEUE_ID)).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(service.forQueue(QUEUE_ID)).rejects.toMatchObject({
+      response: { error: 'player_unreachable' },
+    });
+  });
+
+  it('502 player_unreachable when the subtitle probe fails, but not when the pair is gone', async () => {
+    const down = build({ info: new PlayerUnreachableError('boom') });
+    await expect(down.service.forQueue(QUEUE_ID)).rejects.toMatchObject({
+      response: { error: 'player_unreachable' },
+    });
+
+    const gone = build({ info: new PlayerUnknownTorrentError(LOWER_HASH) });
+    const answer = await gone.service.forQueue(QUEUE_ID);
+    expect(answer.subtitle).toEqual({ state: 'none', source: 'none' });
+    expect(answer.reason).toBe('file_unknown');
+  });
+});

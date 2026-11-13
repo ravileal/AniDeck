@@ -57,6 +57,14 @@ describe('loadConfig', () => {
     expect(config.hubSubscriberSecret).toBe('');
   });
 
+  it('defaults in-place on and reads ANIME_INPLACE=0 as the legacy copy flow', () => {
+    expect(loadConfig({}).inPlace).toBe(true);
+    expect(loadConfig({ ANIME_INPLACE: '1' }).inPlace).toBe(true);
+    expect(loadConfig({ ANIME_INPLACE: '0' }).inPlace).toBe(false);
+    expect(loadConfig({ ANIME_INPLACE: '' }).inPlace).toBe(true);
+    expect(() => loadConfig({ ANIME_INPLACE: 'yes' })).toThrow(/ANIME_INPLACE/);
+  });
+
   it('returns a frozen object', () => {
     expect(Object.isFrozen(loadConfig({}))).toBe(true);
   });

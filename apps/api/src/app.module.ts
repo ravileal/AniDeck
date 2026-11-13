@@ -14,6 +14,7 @@ import { DownloadCompletedController } from './queue/download-completed.controll
 import { GrabController } from './queue/grab.controller.js';
 import { GrabService } from './queue/grab.service.js';
 import { IMPORT_PORT } from './queue/importer.port.js';
+import { PlayerModule } from './player/player.module.js';
 import { QueueChangeNotifier } from './queue/queue.change.notifier.js';
 import { QueueController } from './queue/queue.controller.js';
 import { QueueFilesController } from './queue/queue.files.controller.js';
@@ -69,6 +70,9 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     AiringModule,
     ScoringModule,
     WatchdogClockModule,
+    // T36: playback. Always mounted — with `PLAYER_ENABLED=0` both routes answer 503 instead of 404,
+    // so the web can tell "the feature is off on this stack" from "this episode does not exist".
+    PlayerModule,
   ],
   controllers: [
     HealthController,

@@ -598,6 +598,67 @@ export interface ListQueueQuery {
   state?: QueueState;
 }
 
+/**
+ * How the live player serves this file (T36): `live` is an episode still downloading in the
+ * client, `file` an imported file, `none` when there is nothing to stream.
+ */
+export type PlaybackMode = 'live' | 'file' | 'none';
+
+/** Which route answers the read: one episode by its row id, or one queue item by its uuid. */
+export type PlaybackKind = 'episode' | 'queue';
+
+/** What subtitle the player will show, decided by the api at play time (T36). */
+export type PlaybackSubtitleState = 'ptbr' | 'live' | 'none';
+
+/** Where that subtitle comes from: a PT-BR track in the container, a translation, or nothing. */
+export type PlaybackSubtitleSource = 'embedded' | 'translated' | 'none';
+
+/** The subtitle half of the playback answer — the modal's badge reads only `state`. */
+export interface PlaybackSubtitleDTO {
+  state: PlaybackSubtitleState;
+  source: PlaybackSubtitleSource;
+}
+
+/** The three labels the badge can wear, in the kit's tone vocabulary (T36). */
+export interface PlaybackSubtitleBadge {
+  label: string;
+  tone: 'success' | 'warning' | 'neutral';
+}
+
+/**
+ * `GET /api/v1/episodes/:id/playback` and `GET /api/v1/queue/:id/playback` (T36).
+ *
+ * `enabled:false` is the feature flag: the player is not configured on the stack, so the screens
+ * draw no button at all. `503 {error:"player_disabled"}` carries the same verdict as an HTTP error
+ * for the routes that cannot answer a body.
+ *
+ * `hash` + `file_index` are what the iframe needs (the player identifies the torrent itself);
+ * `hls_url` is optional and only informational for now.
+ */
+export interface PlaybackDTO {
+  enabled: boolean;
+  mode: PlaybackMode;
+  hash: string | null;
+  /** 0-based index of the episode's file inside the torrent (Transmission's numbering). */
+  file_index: number | null;
+  title: string;
+  hls_url: string | null;
+  subtitle: PlaybackSubtitleDTO;
+  /** Why there is nothing to play; rendered verbatim by the modal when present. */
+  reason?: string;
+  /**
+   * Public player URL, when the api carries it with the answer (the contract allows it here or in
+   * `GET /config`). Absent means the bundle's `VITE_PLAYER_URL` is the only source (T36).
+   */
+  playerUrl?: string | null;
+}
+
+/**
+ * The playback client lives beside the DTO it mirrors (task T36), and is re-exported here so the
+ * screen has one import for the contract: `import { getPlayback } from '../api/types'`.
+ */
+export { getPlayback, playbackPath } from './playback';
+
 /** Verbatim hub payload accepted by `POST /api/v1/events/download.completed` (snake_case). */
 export interface DownloadCompletedPayload {
   event: 'torrent-done';

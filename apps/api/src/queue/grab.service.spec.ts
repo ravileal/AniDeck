@@ -5,7 +5,10 @@ import type {
   PublishOptions,
   PublishResult,
 } from '@ravileal/anime-tracker-event-hub';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../config/config.js';
+import type { AppConfig } from '../config/config.js';
 import type { DatabaseContext } from '../db/index.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type {
@@ -294,15 +297,22 @@ const database = {
 } as unknown as DatabaseContext;
 
 const createHarness = (
-  options: { active?: QueueItem | null; release?: Release; publish?: PublishResult | Error } = {},
+  options: {
+    active?: QueueItem | null;
+    release?: Release;
+    publish?: PublishResult | Error;
+    config?: AppConfig;
+  } = {},
 ) => {
   const release = options.release ?? releaseRow();
   const releases = { findById: async () => release } as unknown as ReleaseRepository;
   const series = { findById: async () => seriesRow() } as unknown as SeriesRepository;
   const queue = new FakeQueue(options.active ?? null);
   const publisher = new FakePublisher(options.publish);
-  const service = new GrabService(releases, series, queue, publisher, database, noClock);
-  return { service, queue, publisher, release };
+  // In-place is the shipped default; a test that cares passes `ANIME_INPLACE=0` explicitly.
+  const config = options.config ?? loadConfig({ LIBRARY_PATH: '/animes', ANIME_INPLACE: '1' });
+  const service = new GrabService(releases, series, queue, publisher, database, noClock, config);
+  return { service, queue, publisher, release, config };
 };
 
 const queuedPayload = (publisher: FakePublisher): Record<string, unknown> => {
@@ -407,5 +417,27 @@ describe('GrabService — an episode grab narrows the pack (T19.3)', () => {
       episodes: [3, 4],
       options: { lastError: 'hub_unavailable' },
     });
+  });
+});
+
+describe('GrabService — in-place destination (ANIME_INPLACE)', () => {
+  it('points download.queued at <LIBRARY_PATH>/<series> when in-place is on', async () => {
+    const fake = createHarness();
+
+    await fake.service.grab({ releaseId: 5 });
+
+    const payload = queuedPayload(fake.publisher);
+    expect(payload.dir).toBe(path.join('/animes', 'Yagate Kimi ni Naru'));
+    expect(String(payload.dir).endsWith(`${path.sep}Yagate Kimi ni Naru`)).toBe(true);
+  });
+
+  it('omits dir entirely when ANIME_INPLACE=0, leaving the client download dir alone', async () => {
+    const fake = createHarness({
+      config: loadConfig({ LIBRARY_PATH: '/animes', ANIME_INPLACE: '0' }),
+    });
+
+    await fake.service.grab({ releaseId: 5 });
+
+    expect(queuedPayload(fake.publisher)).not.toHaveProperty('dir');
   });
 });

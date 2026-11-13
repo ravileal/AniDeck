@@ -155,6 +155,42 @@ describe('placeFile — idempotency and conflicts', () => {
     expect(second.totalBytes).toBe(0);
   });
 
+  it('keeps a downloaded file in place with method none when the plan is in-place', async () => {
+    const root = await makeTempRoot();
+    const library = path.join(root, 'library');
+    const series = path.join(library, 'Yagate Kimi ni Naru');
+    const source = await writeSource(
+      series,
+      '[Group] Yagate Kimi ni Naru - 03 [1080p].mkv',
+      'already final payload',
+    );
+    const sourceStat = await stat(source);
+    const plan = planImport({
+      files: [{ path: source, size: sourceStat.size }],
+      seriesTitleRomaji: 'Yagate Kimi ni Naru',
+      season: 1,
+      isSeasonPack: false,
+      libraryRoot: library,
+      keepSourceName: true,
+    });
+
+    const result = await placeFile(plan, { mode: 'copy' });
+
+    expect(result.placed).toEqual([]);
+    expect(result.conflicts).toEqual([]);
+    expect(result.skipped).toHaveLength(1);
+    expect(result.skipped[0]).toMatchObject({
+      sourcePath: source,
+      targetPath: source,
+      episodeNumber: 3,
+      method: 'none',
+    });
+    expect(result.totalBytes).toBe(0);
+    // Nothing was renamed into a season layout and the bytes are untouched.
+    expect(await readFile(source, 'utf8')).toBe('already final payload');
+    expect(await readdir(series)).toEqual([path.basename(source)]);
+  });
+
   it('refuses to overwrite a target with different content and keeps the source', async () => {
     const root = await makeTempRoot();
     const source = await writeSource(

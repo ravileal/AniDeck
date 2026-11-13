@@ -32,7 +32,7 @@ import {
   toQueueSwapFeed,
 } from './dto/queue-history.dto.js';
 import type { QueueHistoryDto, QueueSwapFeedDto } from './dto/queue-history.dto.js';
-import { HUB_UNAVAILABLE, narrowsToEpisodes } from './grab.service.js';
+import { HUB_UNAVAILABLE, inPlaceDirectory, narrowsToEpisodes } from './grab.service.js';
 import { findEpisodeDownload } from '../series/series.episodes.js';
 import { IMPORT_PORT } from './importer.port.js';
 import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
@@ -485,6 +485,7 @@ export class QueueService {
     seriesTitle: string,
   ): DownloadQueuedPayload {
     const parsed: ParsedReleaseData = release?.parsed ?? {};
+    const dir = inPlaceDirectory(this.config, seriesTitle);
     return {
       download_id: item.id,
       title: release?.title ?? seriesTitle,
@@ -493,6 +494,7 @@ export class QueueService {
       info_hash: item.infoHash,
       series_id: item.seriesId,
       series_title: seriesTitle,
+      ...(dir === undefined ? {} : { dir }),
       season: item.season,
       episodes: [...item.episodes],
       narrow_to_episodes: narrowsToEpisodes(item.episodes, parsed),

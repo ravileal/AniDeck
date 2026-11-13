@@ -137,6 +137,18 @@ async function placeOne(
 ): Promise<void> {
   const sourceStat = await stat(episode.sourcePath);
 
+  // In-place import (`ANIME_INPLACE=1`): the plan points the target at the downloaded file itself,
+  // so there is nothing to copy or rename. Hash it once as evidence and report `none`.
+  if (path.resolve(episode.sourcePath) === path.resolve(episode.targetPath)) {
+    result.skipped.push({
+      ...episode,
+      size: sourceStat.size,
+      sha256: await sha256File(episode.sourcePath),
+      method: 'none',
+    });
+    return;
+  }
+
   if (await pathExists(episode.targetPath)) {
     const [sourceHash, targetHash] = await Promise.all([
       sha256File(episode.sourcePath),

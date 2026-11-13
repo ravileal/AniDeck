@@ -43,6 +43,11 @@ services:
       # value reaches the disposable executor container.
       JELLYFIN_URL: ${JELLYFIN_URL:-http://jellyfin:8096}
       JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
+      # Plex do sandbox (`plex` service above). The executor runs on the sandbox network, so the
+      # URL is the service name; the token is the PlexOnlineToken written to Preferences.xml when
+      # the server got claimed. Without both, `plex-refresh` fails before touching the library.
+      PLEX_URL: ${PLEX_URL:-http://plex:32400}
+      PLEX_TOKEN: ${PLEX_TOKEN:-}
       # Directory inside the containers where `transmission-add` puts the anime torrent and the
       # label it writes: the progress sampler filters the client's queue by exactly these two,
       # so both are forwarded to the executor (--executor-env below). Pointing them at the host
@@ -96,6 +101,12 @@ services:
       - JELLYFIN_URL
       - --executor-env
       - JELLYFIN_API_KEY
+      # the plex-refresh command reads both from its own environment; same rule as the jellyfin
+      # pair above — what is not forwarded here never reaches the executor.
+      - --executor-env
+      - PLEX_URL
+      - --executor-env
+      - PLEX_TOKEN
       # anime download filter: written by `transmission-add`, read by `anime-download-progress`
       - --executor-env
       - ANIME_DOWNLOAD_DIR
@@ -190,6 +201,36 @@ services:
       timeout: 5s
       retries: 10
       start_period: 45s
+
+  # Plex do sandbox. É o mesmo serviço do flavor `plex` do media-stack (repo vizinho), com config
+  # própria em ./data/plex e porta 8497 no host — a 32400 é do Plex de produção. Sem PLEX_CLAIM no
+  # primeiro boot ele sobe normalmente e pede login em https://app.plex.tv/link (código de 4 letras),
+  # então o sandbox não depende de token para funcionar na LAN.
+  plex:
+    image: ${PLEX_IMAGE:-lscr.io/linuxserver/plex:latest}
+    container_name: anime-sandbox-plex
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-America/Sao_Paulo}
+      VERSION: docker
+      PLEX_CLAIM: ${PLEX_CLAIM:-}
+    ports:
+      - '${PLEX_BIND:-0.0.0.0}:${PLEX_PORT:-8497}:32400'
+    volumes:
+      - ./data/plex:/config
+      - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
+      - ./data/plex-transcode:/transcode
+    networks:
+      - anime_sandbox
+    healthcheck:
+      # /identity is public and answers 200 once the server finished booting.
+      test: ['CMD-SHELL', 'curl -fsS --max-time 4 http://127.0.0.1:32400/identity >/dev/null 2>&1']
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
   # Subtitle translator: webhook subscriber of `media.imported` (prod's shape). It injects a PT-BR
   # track into the imported file when — and only when — the file has an English subtitle and no

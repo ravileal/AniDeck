@@ -37,6 +37,7 @@ import { useApi } from '../state/useApi';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
 import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
 import { ClockIcon, DownloadIcon } from './components/icons';
+import { PlaybackButton } from './components/PlaybackButton';
 import { useGrabRelease } from './components/useGrabRelease';
 
 /**
@@ -49,6 +50,11 @@ import { useGrabRelease } from './components/useGrabRelease';
  * Each row owns its picker (T22.1, T26.3): the leading download glyph opens the approved-release
  * modal, which is the only thing on the page that reads `GET …/releases`, so the screen fetches no
  * release on mount. The status badge is the row's entry to the download details.
+ *
+ * A row with something to play (an imported file, or a download still in flight) also carries
+ * `▶ Assistir` (T36), which opens the stack's live player for that episode. The button asks the api
+ * whether the player is configured before it draws itself, so the screen is identical on a stack
+ * without a player.
  */
 
 /** Status column labels (tasks T9.17, T20.1), PT-BR because they are user-facing. */
@@ -266,6 +272,8 @@ interface EpisodeActionHandlers {
   movie: boolean;
   /** The series already ended: no row of it is ahead of the user (T27). */
   finished: boolean;
+  /** Series title, so `▶ Assistir` names the episode the player will open (T36). */
+  seriesTitle: string;
 }
 
 const buildEpisodeColumns = ({
@@ -279,6 +287,7 @@ const buildEpisodeColumns = ({
   busyKey,
   movie,
   finished,
+  seriesTitle,
 }: EpisodeActionHandlers): DataTableColumn<EpisodeDTO>[] => [
   {
     key: 'options',
@@ -364,12 +373,32 @@ const buildEpisodeColumns = ({
   {
     key: 'action',
     header: 'Ação',
-    width: 220,
+    // Wider than the other cells because the leading `▶ Assistir` (T36) sits beside the state's own
+    // action: the player is a second verb on the row, not a replacement for it.
+    width: 300,
     align: 'center',
     render: (episode) => {
       const code = episodeCode(episode, movie);
       const busy = busyKey === rowKey(episode);
       const disabled = busyKey !== null && !busy;
+
+      /*
+       * `▶ Assistir` (T36) leads the cell for a row that has something to play: an imported file or
+       * a download in flight. A `ready` or future row has no video, so it never asks the api, and a
+       * synthetic row has no id — therefore no playback route. The button reads `enabled` itself
+       * and disappears when the stack has no player, so this gate only decides who may ask.
+       */
+      const watch =
+        episode.id !== null && (episode.hasFile || episode.status === 'downloading') ? (
+          <PlaybackButton
+            kind="episode"
+            id={episode.id}
+            title={`${seriesTitle} ${code}`.trim()}
+            code={code}
+            disabled={disabled}
+          />
+        ) : null;
+
       // A released episode with no file is something to download, not something to monitor: an
       // unmonitored series has every row `untracked`, aired or not, so `status` alone cannot
       // decide it (T26.3). A future row keeps its monitor toggles exactly as before.
@@ -397,16 +426,14 @@ const buildEpisodeColumns = ({
         </Button>
       );
 
-      // A synthetic row has no id: its primary action is never a monitor write, so it keeps the
-      // grab only (T20.1). Same for any aired row without a file (T26.3).
-      if (noFile && (episode.id === null || aired)) {
-        return <div style={actionGroupStyle}>{grab}</div>;
-      }
+      const actions = ((): ReactElement => {
+        // A synthetic row has no id: its primary action is never a monitor write, so it keeps the
+        // grab only (T20.1). Same for any aired row without a file (T26.3).
+        if (noFile && (episode.id === null || aired)) return grab;
 
-      switch (episode.status) {
-        case 'imported':
-          return (
-            <div style={actionGroupStyle}>
+        switch (episode.status) {
+          case 'imported':
+            return (
               <Button
                 size="sm"
                 variant="secondary"
@@ -421,11 +448,9 @@ const buildEpisodeColumns = ({
               >
                 Excluir
               </Button>
-            </div>
-          );
-        case 'downloading':
-          return (
-            <div style={actionGroupStyle}>
+            );
+          case 'downloading':
+            return (
               <Button
                 size="sm"
                 variant="secondary"
@@ -440,11 +465,9 @@ const buildEpisodeColumns = ({
               >
                 Cancelar
               </Button>
-            </div>
-          );
-        case 'failed':
-          return (
-            <div style={actionGroupStyle}>
+            );
+          case 'failed':
+            return (
               <Button
                 size="sm"
                 variant="secondary"
@@ -459,13 +482,11 @@ const buildEpisodeColumns = ({
               >
                 Tentar novamente
               </Button>
-            </div>
-          );
-        case 'ready':
-          return <div style={actionGroupStyle}>{grab}</div>;
-        case 'upcoming':
-          return (
-            <div style={actionGroupStyle}>
+            );
+          case 'ready':
+            return grab;
+          case 'upcoming':
+            return (
               <Button
                 size="sm"
                 variant="secondary"
@@ -480,11 +501,9 @@ const buildEpisodeColumns = ({
               >
                 Não monitorar
               </Button>
-            </div>
-          );
-        case 'untracked':
-          return (
-            <div style={actionGroupStyle}>
+            );
+          case 'untracked':
+            return (
               <Button
                 size="sm"
                 variant="secondary"
@@ -499,9 +518,16 @@ const buildEpisodeColumns = ({
               >
                 Monitorar
               </Button>
-            </div>
-          );
-      }
+            );
+        }
+      })();
+
+      return (
+        <div style={actionGroupStyle}>
+          {watch}
+          {actions}
+        </div>
+      );
     },
   },
 ];
@@ -786,6 +812,7 @@ export function SeriesPage(): ReactElement {
         busyKey,
         movie: isMovie ?? false,
         finished: isFinishedAiring(series?.airingStatus ?? null),
+        seriesTitle: series?.titleRomaji ?? '',
       }),
     [
       handleOpenDownload,
@@ -797,6 +824,7 @@ export function SeriesPage(): ReactElement {
       busyKey,
       isMovie,
       series?.airingStatus,
+      series?.titleRomaji,
     ],
   );
 

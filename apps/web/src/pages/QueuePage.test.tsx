@@ -9,7 +9,7 @@ import {
   resetFakeEventSource,
   sourceCount,
 } from '../test/fakeEventSource';
-import type { QueueItemDTO } from '../api/types';
+import type { PlaybackDTO, QueueItemDTO } from '../api/types';
 
 /**
  * T7.3 acceptance for the queue screen, reworked for T29.1: the rows arrive on the stream (there is
@@ -602,5 +602,223 @@ describe('QueuePage swap banner (T28.4)', () => {
 
     expect(screen.queryByText('Troca de torrent')).toBeNull();
     expect(screen.queryByText(/trocou de torrent/)).toBeNull();
+  });
+});
+
+/**
+ * T36 — the player. Every row that names a torrent asks the api whether the player serves it; the
+ * button only exists on `enabled:true`, the modal is a 16:9 iframe on the player's own origin with
+ * the torrent's own params, and the badge states which subtitle the api decided for this play.
+ *
+ * `fetch` is the only stub here: the modal's URL is built from the `/playback` answer plus the
+ * bundle's `VITE_PLAYER_*` values, and nothing in these tests reaches the network.
+ */
+describe('QueuePage — player (T36)', () => {
+  const ROW_ID = 'ffffffff-0000-0000-0000-000000000001';
+  const SWAPS = { sinceHours: 24, count: 0, swaps: [] };
+  const PLAYBACK_URL = `/api/v1/queue/${ROW_ID}/playback`;
+
+  const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
+    enabled: true,
+    mode: 'live',
+    hash: 'abc123def456',
+    file_index: 2,
+    title: 'Yagate Kimi ni Naru - 04',
+    hls_url: null,
+    subtitle: { state: 'ptbr', source: 'embedded' },
+    ...overrides,
+  });
+
+  const playingRow = (): QueueItemDTO => queueItem({ id: ROW_ID, state: 'downloading' });
+
+  /** Serves the swaps banner (empty) and the playback route from `answers`. */
+  const stubPlayer = (
+    answers: (url: string) => Response | Promise<Response> | null,
+  ): ReturnType<typeof vi.fn> =>
+    stubApi((url, init) => {
+      if (url === '/api/v1/queue/swaps?sinceHours=24') return jsonResponse({ body: SWAPS });
+      if (url === PLAYBACK_URL && methodOf(init) === 'GET') {
+        const answer = answers(url);
+        if (answer !== null) return answer;
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+  /** The class list of a badge, where the kit encodes `soft`/`success`/`warning`/`neutral`. */
+  const badgeClass = (label: string): string =>
+    (screen.getByText(label).closest('.ui-badge') as HTMLElement | null)?.className ?? '';
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('offers ▶ Assistir and opens the player with the torrent in the iframe', async () => {
+    vi.stubEnv('VITE_PLAYER_TOKEN', 'player-token-123');
+    stubPlayer(() => jsonResponse({ body: playback({ playerUrl: 'https://player.lan/play' }) }));
+
+    renderPage();
+    deliverRows([playingRow()]);
+
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
+
+    const iframe = (await screen.findByTitle(
+      'Player — Yagate Kimi ni Naru - 04',
+    )) as HTMLIFrameElement;
+    expect(iframe.tagName).toBe('IFRAME');
+    expect(iframe.getAttribute('src')).toBe(
+      'https://player.lan/play?token=player-token-123&hash=abc123def456&index=2&autoplay=1',
+    );
+    expect(iframe.getAttribute('allow')).toBe('autoplay; fullscreen');
+    expect(iframe.getAttribute('referrerpolicy')).toBe('no-referrer');
+
+    // The subtitle the api decided for this play is the modal's headline.
+    expect(badgeClass('PT-BR')).toContain('ui-badge--success');
+    expect(screen.getByText('assistindo enquanto baixa')).toBeTruthy();
+
+    // Esc closes it: the kit's modal owns the key, the page owns nothing.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('falls back to VITE_PLAYER_URL when the answer carries no player URL', async () => {
+    vi.stubEnv('VITE_PLAYER_URL', 'https://player.lan/bundled');
+    vi.stubEnv('VITE_PLAYER_TOKEN', 'bundle-token');
+    stubPlayer(() => jsonResponse({ body: playback() }));
+
+    renderPage();
+    deliverRows([playingRow()]);
+
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
+
+    const iframe = (await screen.findByTitle(
+      'Player — Yagate Kimi ni Naru - 04',
+    )) as HTMLIFrameElement;
+    expect(iframe.getAttribute('src')).toBe(
+      'https://player.lan/bundled?token=bundle-token&hash=abc123def456&index=2&autoplay=1',
+    );
+  });
+
+  it.each([
+    ['ptbr', 'PT-BR', 'ui-badge--success'],
+    ['live', 'tradução ao vivo', 'ui-badge--warning'],
+    ['none', 'sem legenda', 'ui-badge--neutral'],
+  ] as const)('wears the %s subtitle badge', async (state, label, tone) => {
+    stubPlayer(() =>
+      jsonResponse({
+        body: playback({
+          playerUrl: 'https://player.lan/play',
+          mode: 'file',
+          subtitle: { state, source: state === 'none' ? 'none' : 'embedded' },
+        }),
+      }),
+    );
+
+    renderPage();
+    deliverRows([playingRow()]);
+
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
+
+    await screen.findByTitle('Player — Yagate Kimi ni Naru - 04');
+    expect(badgeClass(label)).toContain(tone);
+    expect(screen.getByText('arquivo completo')).toBeTruthy();
+  });
+
+  it('draws no button when the player is off on this stack', async () => {
+    stubPlayer(() =>
+      jsonResponse({ status: 503, body: { error: 'player_disabled', message: 'player disabled' } }),
+    );
+
+    renderPage();
+    deliverRows([playingRow()]);
+
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    // The row is still fully rendered: the optional feature is absent, not an error banner.
+    expect(within(list).getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    await waitFor(() =>
+      expect(within(list).queryByRole('button', { name: 'Assistir S01E01' })).toBeNull(),
+    );
+  });
+
+  it('draws no button when the answer is enabled:false', async () => {
+    stubPlayer(() =>
+      jsonResponse({ body: playback({ enabled: false, reason: 'player desligado' }) }),
+    );
+
+    renderPage();
+    deliverRows([playingRow()]);
+
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    await waitFor(() =>
+      expect(within(list).queryByRole('button', { name: 'Assistir S01E01' })).toBeNull(),
+    );
+  });
+
+  it('asks nothing for a row that has no video behind it yet', async () => {
+    const fetchMock = stubPlayer(() => jsonResponse({ body: playback() }));
+
+    renderPage();
+    deliverRows([queueItem({ id: ROW_ID, state: 'queued' })]);
+
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    // A queued row names a torrent but the client has not started it: there is nothing to play, so
+    // the row does not even ask (T36).
+    expect(within(list).queryByRole('button', { name: 'Assistir S01E01' })).toBeNull();
+    expect(fetchMock.mock.calls.filter(([input]) => String(input) === PLAYBACK_URL)).toHaveLength(
+      0,
+    );
+  });
+
+  it('spins while the play-time read is in flight, then says why it cannot open', async () => {
+    let calls = 0;
+    let release: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    stubPlayer(async () => {
+      calls += 1;
+      if (calls === 1)
+        return jsonResponse({ body: playback({ playerUrl: 'https://player.lan/play' }) });
+      await gate;
+      return jsonResponse({ status: 503, body: { error: 'player_disabled' } });
+    });
+
+    renderPage();
+    deliverRows([playingRow()]);
+
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
+
+    // The modal is open and honest about the wait: no iframe, no empty box.
+    expect(await screen.findByRole('status', { name: 'Carregando player' })).toBeTruthy();
+    expect(screen.queryByTitle(/^Player — /)).toBeNull();
+
+    await act(async () => {
+      release?.();
+      await gate;
+    });
+
+    expect(await screen.findByText('player não configurado neste stack')).toBeTruthy();
+    expect(screen.queryByTitle(/^Player — /)).toBeNull();
+  });
+
+  it('prints the modal HTML with the iframe src (T36 evidence)', async () => {
+    vi.stubEnv('VITE_PLAYER_TOKEN', 'player-token-123');
+    stubPlayer(() => jsonResponse({ body: playback({ playerUrl: 'https://player.lan/play' }) }));
+
+    renderPage();
+    deliverRows([playingRow()]);
+
+    const list = await screen.findByRole('list', { name: 'Itens da fila' });
+    fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
+    await screen.findByTitle('Player — Yagate Kimi ni Naru - 04');
+
+    const dialog = screen.getByRole('dialog');
+    const iframe = dialog.querySelector('iframe');
+    console.log(`[T36] badge: ${dialog.querySelector('.ui-badge')?.textContent ?? ''}`);
+    console.log(`[T36] iframe: ${iframe?.outerHTML ?? ''}`);
   });
 });

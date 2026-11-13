@@ -35,6 +35,49 @@ docker ps --filter "label=com.docker.compose.project=anime-sandbox" \
 	--format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 
 echo
+echo "== plex =="
+PLEX_BIND=$(env_get PLEX_BIND 0.0.0.0)
+PLEX_PORT=$(env_get PLEX_PORT 8497)
+PLEX_SECTION=$(env_get PLEX_SECTION anime2)
+plex_url="http://127.0.0.1:${PLEX_PORT}"
+plex_state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+	anime-sandbox-plex 2>/dev/null || true)
+echo "container: anime-sandbox-plex ${plex_state:-absent} (${PLEX_BIND}:${PLEX_PORT})"
+# /identity is public; /library/sections is not, so an unclaimed or unlinked server still reports
+# its claim state here and the section line says why it could not be read.
+identity=$(curl -fsS --max-time 3 "$plex_url/identity" 2>/dev/null || true)
+if [ -n "$identity" ]; then
+	# Read both attributes from the MediaContainer line: the XML declaration itself carries a
+	# version="1.0", so an unanchored pattern would report that one instead of the server's.
+	plex_line=$(printf '%s' "$identity" | grep -o '<MediaContainer[^>]*>' | head -1)
+	echo "identity: claimed=$(printf '%s' "$plex_line" | sed -n 's/.*claimed="\([^"]*\)".*/\1/p') version=$(printf '%s' "$plex_line" | sed -n 's/.* version="\([^"]*\)".*/\1/p')"
+else
+	echo "identity: $plex_url/identity did not answer"
+fi
+plex_token=$(env_get PLEX_TOKEN "")
+if [ -n "$plex_token" ]; then
+	echo "token: PLEX_TOKEN present in $ENV_FILE"
+	sections_xml=$(curl -fsS --max-time 5 -H "X-Plex-Token: $plex_token" \
+		"$plex_url/library/sections" 2>/dev/null || true)
+	if [ -z "$sections_xml" ]; then
+		echo "sections: $plex_url/library/sections did not answer"
+	else
+		# One <Directory ... title="..." ...> per library section; title1 on the container is the
+		# server name, not a section, so only Directory lines are read.
+		sections=$(printf '%s' "$sections_xml" | sed -n 's/.*<Directory[^>]*title="\([^"]*\)".*/\1/p')
+		if [ -n "$sections" ]; then
+			echo "sections:"
+			printf '%s\n' "$sections" | sed 's/^/  - /'
+		else
+			echo "sections: none (expected \"$PLEX_SECTION\")"
+		fi
+	fi
+else
+	echo "token: PLEX_TOKEN absent in $ENV_FILE (the local server answers 401 without it)"
+	echo "sections: unknown until the server is claimed (bash scripts/sandbox-up.sh does it)"
+fi
+
+echo
 echo "== hub $HUB_URL =="
 if health=$(curl -fsS --max-time 3 "$HUB_URL/health" 2>&1); then
 	echo "health: $health"
@@ -122,4 +165,4 @@ fi
 
 echo
 echo "== listening sandbox ports =="
-ss -ltnp 2>/dev/null | grep -E ":(${HUB_PORT}|$(env_get TRANSMISSION_RPC_PORT 8491))\\b" || echo "none of the sandbox ports are listening"
+ss -ltnp 2>/dev/null | grep -E ":(${HUB_PORT}|$(env_get TRANSMISSION_RPC_PORT 8491)|${PLEX_PORT})\\b" || echo "none of the sandbox ports are listening"

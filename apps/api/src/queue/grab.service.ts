@@ -13,6 +13,9 @@ import type {
   EventPublisherPort,
   PublishResult,
 } from '@ravileal/anime-tracker-event-hub';
+import path from 'node:path';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
 import {
   DATABASE_CONTEXT,
   QUEUE_REPOSITORY,
@@ -22,6 +25,7 @@ import {
 import type { DatabaseContext } from '../db/index.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { ParsedReleaseData, QueueItem, QueueState, Release } from '../db/types.js';
+import { sanitizeSegment } from '../importer/naming.js';
 import type { CreateGrabDto } from './dto/grab.dto.js';
 import type {
   DownloadEpisodesSelectedPayload,
@@ -44,6 +48,17 @@ export const HUB_UNAVAILABLE = 'hub_unavailable';
  * grab event needs its own derived key to exist at all while staying independently idempotent.
  */
 export const grabbedIdempotencyKey = (downloadId: string): string => `${downloadId}:grabbed`;
+
+/**
+ * In-place destination of a torrent (`ANIME_INPLACE=1`): the series folder inside `LIBRARY_PATH`,
+ * built with the same sanitiser the target-path builder uses, so the downloader writes exactly
+ * where the importer will look. `undefined` keeps the client's configured download dir.
+ */
+export const inPlaceDirectory = (config: AppConfig, seriesTitle: string): string | undefined => {
+  if (!config.inPlace) return undefined;
+  const series = sanitizeSegment(seriesTitle) || 'Unknown Series';
+  return path.join(config.libraryPath, series);
+};
 
 /**
  * `true` when the row asks for fewer episodes than the release names (T19.3): the row's list is the
@@ -117,6 +132,7 @@ export class GrabService {
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
     @Inject(TorrentWatchdogClock) private readonly clock: TorrentWatchdogClock,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   async grab(input: CreateGrabDto, chain?: GrabChainOptions): Promise<GrabOutcome> {
@@ -270,6 +286,7 @@ export class GrabService {
     release: Release,
     seriesTitle: string,
   ): DownloadQueuedPayload {
+    const dir = inPlaceDirectory(this.config, seriesTitle);
     return {
       download_id: item.id,
       title: release.title,
@@ -278,6 +295,8 @@ export class GrabService {
       info_hash: item.infoHash,
       series_id: release.seriesId,
       series_title: seriesTitle,
+      // Only in-place grabs name a destination; otherwise the download dir is the client's own.
+      ...(dir === undefined ? {} : { dir }),
       season: item.season,
       episodes: [...item.episodes],
       narrow_to_episodes: narrowsToEpisodes(item.episodes, release.parsed),

@@ -49,6 +49,11 @@ export interface PlanImportInput {
    * `targetPath` without it; omitted means `.` and therefore a relative `targetPath`.
    */
   readonly libraryRoot?: string;
+  /**
+   * In-place mode (`ANIME_INPLACE=1`): the files were downloaded straight into the library, so
+   * `targetPath` is the source path itself — nothing is renamed and no season folder is invented.
+   */
+  readonly keepSourceName?: boolean;
 }
 
 export interface PlannedEpisode {
@@ -217,14 +222,17 @@ export function planImport(input: PlanImportInput): ImportPlan {
     const extension = normalizeExtension(path.extname(candidate.file.path));
     episodes.push({
       sourcePath: candidate.file.path,
-      targetPath: buildTargetPath({
-        libraryRoot: input.libraryRoot ?? '.',
-        seriesTitleRomaji: input.seriesTitleRomaji,
-        season,
-        episodeNumber,
-        title,
-        extension,
-      }),
+      targetPath:
+        input.keepSourceName === true
+          ? candidate.file.path
+          : buildTargetPath({
+              libraryRoot: input.libraryRoot ?? '.',
+              seriesTitleRomaji: input.seriesTitleRomaji,
+              season,
+              episodeNumber,
+              title,
+              extension,
+            }),
       episodeNumber,
       title,
     });

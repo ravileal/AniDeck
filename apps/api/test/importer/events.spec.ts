@@ -305,6 +305,77 @@ describe('POST /api/v1/events/download.completed — real importer', () => {
   });
 });
 
+/**
+ * In-place mode (`ANIME_INPLACE=1`): the torrent is downloaded into `<LIBRARY_PATH>/<Series>/`, so
+ * the import must only record the path the downloader chose — no copy, no rename, no season folder.
+ * With the flag off the very same payload keeps failing `download_dir_missing`, exactly as before.
+ */
+describe('download.completed — in-place import (ANIME_INPLACE)', () => {
+  const seedTorrentInLibrary = async (app: ImporterTestApp) => {
+    const { series, item } = await seedImport(app.db);
+    const seriesDir = path.join(app.library, series.titleRomaji);
+    const torrentDir = path.join(seriesDir, RELEASE_TITLE);
+    const source = path.join(torrentDir, `${SERIES_TITLE} - 01 [1080p].mkv`);
+    await mkdir(torrentDir, { recursive: true });
+    await writeFile(source, 'in-place payload');
+    return { series, item, seriesDir, source };
+  };
+
+  it('records the downloaded file where it is and publishes media.imported', async () => {
+    const app = await boot({ env: { ANIME_INPLACE: '1' } });
+    const { series, item, seriesDir, source } = await seedTorrentInLibrary(app);
+
+    const response = await postCompletion(app, completion(item.id, seriesDir)).expect(200);
+
+    expect(response.body).toEqual({ ok: true, imported: true });
+    // The library grew by exactly the file the downloader wrote: nothing was renamed or copied.
+    expect(await listFiles(app.library)).toEqual([source]);
+    expect(await readFile(source, 'utf8')).toBe('in-place payload');
+
+    const [episode] = await app.db.episodes.listBySeries(series.id, { season: 1 });
+    expect(episode).toMatchObject({ number: 1, hasFile: true });
+    expect(episode?.file).toMatchObject({
+      path: source,
+      sourcePath: source,
+      size: 'in-place payload'.length,
+      quality: '1080p',
+      releaseGroup: 'SubsPlease',
+    });
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'imported',
+      lastError: null,
+    });
+
+    const importedEvents = app.publisher.calls.filter((call) => call.topic === 'media.imported');
+    expect(importedEvents).toHaveLength(1);
+    expect(importedEvents[0]?.payload).toEqual({
+      event: 'Download',
+      title: series.titleRomaji,
+      series_id: series.id,
+      season: 1,
+      episodes: [1],
+      path: source,
+      download_id: item.id,
+    });
+  });
+
+  it('keeps download_dir_missing when ANIME_INPLACE=0, even though the file is in the library', async () => {
+    const app = await boot({ env: { ANIME_INPLACE: '0' } });
+    const { item, seriesDir, source } = await seedTorrentInLibrary(app);
+
+    const response = await postCompletion(app, completion(item.id, seriesDir)).expect(200);
+
+    expect(response.body).toEqual({ ok: true, imported: false, reason: 'import_failed' });
+    await expect(app.db.queue.findById(item.id)).resolves.toMatchObject({
+      state: 'failed',
+      lastError: 'download_dir_missing',
+    });
+    // Transient: still no blocklist row, and the downloaded file was left alone.
+    expect(await blockedRows(app)).toEqual([]);
+    expect(await listFiles(app.library)).toEqual([source]);
+  });
+});
+
 /** `media.imported` calls only: the subscriber also publishes queue-state events. */
 const mediaImported = (app: ImporterTestApp) =>
   app.publisher.calls.filter((call) => call.topic === 'media.imported');

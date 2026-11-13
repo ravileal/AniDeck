@@ -1,0 +1,119 @@
+/**
+ * Player (liveplay) port — task T36 frente B.
+ *
+ * The api never talks to the torrent client or to ffmpeg: the player service of the media-stack
+ * owns both, and this port is the only surface the tracker needs from it. Keeping it an interface
+ * (with the HTTP adapter in `player.client.ts`) is what lets the playback specs run with fakes and
+ * no network, as the task requires.
+ *
+ * Three player routes are in the contract (docs/contracts.md §Playback):
+ *   GET  /api/torrents                              → the live torrent list (percentDone + files)
+ *   GET  /api/torrents/{hash}/{index}/subtitle-info  → the segmenter's own probe
+ *   POST /api/torrents/{hash}/{index}/translate      → live pt-BR for that pair (idempotent)
+ *
+ * `PLAYBACK_TRANSLATION_PORT` is the second, permanent path: when playback starts on a file with no
+ * PT-BR track, the api also asks the translator (through the hub) to translate it for the next play.
+ */
+
+/** DI token; inject with `@Inject(PLAYER_PORT)`. */
+export const PLAYER_PORT = 'ANIME_TRACKER_PLAYER_PORT';
+
+/** DI token of the permanent-translation dispatcher; inject with `@Inject(PLAYBACK_TRANSLATION_PORT)`. */
+export const PLAYBACK_TRANSLATION_PORT = 'ANIME_TRACKER_PLAYBACK_TRANSLATION_PORT';
+
+/** One file of a played torrent, exactly as the player reports it (Transmission's own field names). */
+export interface PlayerFile {
+  /** 0-based position inside the torrent — the `{index}` every player route takes. */
+  index: number;
+  /** Path inside the torrent (`[SubsPlease] Show - 03 (1080p).mkv`). */
+  name: string;
+  length: number;
+  bytesCompleted: number;
+}
+
+export interface PlayerTorrent {
+  /** Lower-case infohash, as the player keys everything. */
+  hash: string;
+  name: string;
+  /** 0..1; `< 1` is the live-download window the playback route exists for. */
+  percentDone: number;
+  files: PlayerFile[];
+}
+
+export interface PlayerSubtitleTrack {
+  index: number;
+  lang: string;
+  title: string;
+  /** `true` when the track carries text the segmenter can translate (image tracks cannot). */
+  text: boolean;
+}
+
+export interface PlayerSubtitleInfo {
+  tracks: PlayerSubtitleTrack[];
+  /** A pt-BR track already sits in the file — playback serves it as is. */
+  ptbr: boolean;
+  source: 'embedded' | 'none';
+}
+
+/** Answer of `POST …/translate` when the player accepted the pair. */
+export interface LiveTranslation {
+  enabled: boolean;
+  /** e.g. `index_vtt_pt.m3u8`, reported for logs; the api always plays `master.m3u8`. */
+  playlist: string | null;
+}
+
+/**
+ * The player answered 404 for the pair: it does not have that torrent (or file) right now. This is
+ * *not* an outage — it is an episode the player cannot stream, and the playback route says so with
+ * `mode:"none"` instead of failing the request.
+ */
+export class PlayerUnknownTorrentError extends Error {
+  constructor(readonly hash: string) {
+    super(`player does not have torrent ${hash}`);
+    this.name = 'PlayerUnknownTorrentError';
+  }
+}
+
+/** Transport error, timeout or a non-2xx answer: the player is unreachable (→ 502). */
+export class PlayerUnreachableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PlayerUnreachableError';
+  }
+}
+
+export interface PlayerPort {
+  /** `GET /api/torrents`; throws `PlayerUnreachableError`. */
+  listTorrents(): Promise<PlayerTorrent[]>;
+  /** Throws `PlayerUnreachableError`, or `PlayerUnknownTorrentError` on a 404. */
+  subtitleInfo(hash: string, index: number): Promise<PlayerSubtitleInfo>;
+  /**
+   * `POST …/translate`. `null` means the player refused (409 no text track, 503 probe pending, or a
+   * transport error) — a live subtitle that cannot be switched on never fails the playback.
+   */
+  enableLiveTranslation(hash: string, index: number): Promise<LiveTranslation | null>;
+}
+
+/** What the permanent translation path needs to name one library file. */
+export interface TranslationRequest {
+  downloadId: string;
+  seriesId: number;
+  season: number;
+  /** The episode the file sits on; the translator records its answer against it. */
+  episode: number;
+  /** Absolute library path of the file. */
+  path: string;
+  /**
+   * Series title as `media.imported` carries it. Informational: the translator works from `path`,
+   * and the queue route (which has no series join) sends an empty string rather than guessing.
+   */
+  title: string;
+}
+
+/**
+ * The permanent translation path (`media.imported` → translator → `subtitle.status`), best effort:
+ * `false` when the request could not be published. Playback keeps working either way.
+ */
+export interface TranslationDispatcherPort {
+  request(request: TranslationRequest): Promise<boolean>;
+}

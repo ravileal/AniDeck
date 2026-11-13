@@ -57,6 +57,11 @@ TRANSMISSION_RPC_PORT=$(env_get TRANSMISSION_RPC_PORT 8491)
 API_PORT=$(env_get API_PORT 8481)
 JELLYFIN_BIND=$(env_get JELLYFIN_BIND 127.0.0.1)
 JELLYFIN_PORT=$(env_get JELLYFIN_PORT 8496)
+# Plex listens on all interfaces by default: the point of the sandbox Plex is reaching it from
+# the LAN, and 8497 never collides with prod (32400).
+PLEX_BIND=$(env_get PLEX_BIND 0.0.0.0)
+PLEX_PORT=$(env_get PLEX_PORT 8497)
+PLEX_SECTION=$(env_get PLEX_SECTION anime2)
 WEB_PORT=$(env_get WEB_PORT 8480)
 SANDBOX_DOWNLOADS=$(env_get SANDBOX_DOWNLOADS /mnt/hdd/anime-tracker-sandbox/downloads)
 SANDBOX_LIBRARY=$(env_get SANDBOX_LIBRARY /mnt/hdd/anime-tracker-sandbox/animes)
@@ -66,6 +71,9 @@ for dir in "$SANDBOX_DOWNLOADS/anime" "$SANDBOX_DOWNLOADS/complete" "$SANDBOX_DO
 	mkdir -p "$dir"
 done
 mkdir -p "$SANDBOX_DIR/data/hub" "$SANDBOX_DIR/data/transmission" "$SANDBOX_DIR/data/api" "$SANDBOX_DIR/data/jellyfin"
+# Plex and its transcode scratch live next to the other config: `rm -rf infra/sandbox/data` stays
+# a complete reset, and the mount owner exists before the container starts.
+mkdir -p "$SANDBOX_DIR/data/plex" "$SANDBOX_DIR/data/plex-transcode"
 
 # The linuxserver image only copies its defaults when settings.json is absent, so this
 # template must land before the first boot. Later boots keep the live file (transmission
@@ -139,9 +147,30 @@ fi
 # --- Jellyfin: admin, library and API key (the `jellyfin-refresh` command needs the key) -----
 bash "$SCRIPT_DIR/sandbox-jellyfin.sh"
 
-# --- wait for the two library consumers --------------------------------------------
-log "waiting for jellyfin and translator health"
-for service in jellyfin translator; do
+# Plex: o MESMO provisionador do media-stack, parametrizado. Sem script paralelo aqui: o
+# mecanismo (claim, biblioteca, prefs, PLEX_TOKEN -> .env) mora num lugar só.
+PLEX_PROVISION="$MEDIA_STACK_DIR/scripts/plex-provision.sh"
+if [ -f "$PLEX_PROVISION" ]; then
+	PLEX_BIND=$(env_get PLEX_BIND 0.0.0.0)
+	PLEX_PORT=$(env_get PLEX_PORT 8497)
+	PLEX_SECTION=$(env_get PLEX_SECTION anime2)
+	PLEX_CONFIG_DIR="$SANDBOX_DIR/data/plex" PLEX_CONTAINER=anime-sandbox-plex \
+	PLEX_PORT="$PLEX_PORT" PLEX_SECTION="$PLEX_SECTION" \
+	PLEX_URL="http://127.0.0.1:$PLEX_PORT" PLEX_ENV_URL="http://plex:32400" ENV_FILE="$ENV_FILE" \
+	PLEX_COMPOSE="$COMPOSE_FILE" PLEX_SERVICE=plex \
+	bash "$PLEX_PROVISION" || log "Plex pendente (claim?) — veja a mensagem acima"
+	# O Plex lê PLEX_URL/PLEX_TOKEN na criação do container do hub: recria se o token apareceu.
+	if grep -q '^PLEX_TOKEN=.\+' "$ENV_FILE"; then
+		"${COMPOSE[@]}" up -d --force-recreate hub >/dev/null 2>&1 \
+			|| log "aviso: nao recriei o hub (rode: docker compose up -d --force-recreate hub)"
+	fi
+else
+	log "aviso: $PLEX_PROVISION nao encontrado — Plex nao provisionado"
+fi
+
+# --- wait for the library consumers ------------------------------------------------
+log "waiting for jellyfin, plex and translator health"
+for service in jellyfin plex translator; do
 	deadline=$((SECONDS + 180))
 	until [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
 		"anime-sandbox-$service" 2>/dev/null)" = "healthy" ]; do
@@ -158,6 +187,7 @@ cat <<EOF
   transmission  http://${TRANSMISSION_BIND}:${TRANSMISSION_RPC_PORT}  (RPC, no auth)
   api           http://${HUB_BIND}:${API_PORT}           (/health, /config, /api/v1/*, and the web bundle at /)
   jellyfin      http://${JELLYFIN_BIND}:${JELLYFIN_PORT}          (library "Animes" -> /animes; admin from .env)
+  plex          http://${PLEX_BIND}:${PLEX_PORT}          (biblioteca "${PLEX_SECTION}" -> /animes; claim: https://plex.tv/claim)
   translator    -                                (container anime-sandbox-translator: en->pt-BR on media.imported)
   web           -                                (single ingress: served by the api; WEB_PORT ${WEB_PORT} is reserved for the Vite dev server)
   downloads     ${SANDBOX_DOWNLOADS}

@@ -92,6 +92,7 @@ describe('POST /api/v1/queue — fresh grab', () => {
       info_hash: INFO_HASH,
       series_id: series.id,
       series_title: 'Yagate Kimi ni Naru',
+      dir: '/library/Yagate Kimi ni Naru',
       season: 1,
       episodes: [1],
       narrow_to_episodes: false,

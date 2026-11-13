@@ -63,6 +63,20 @@ describe('planImport', () => {
     expect(result.season).toBe(1);
   });
 
+  it('keeps the downloaded file name and folder when the plan is in-place', () => {
+    const result = plan([file('[Group] Natsu no Uta - 07 [1080p].mkv')], {
+      keepSourceName: true,
+      // Neither the season folder nor the rename rule may fire: the file is already final.
+      libraryRoot: '/animes',
+      episodeTitles: { 7: 'A Title That Must Not Reach The Path' },
+    });
+
+    expect(result.episodes).toHaveLength(1);
+    expect(result.episodes[0]!.targetPath).toBe('/downloads/[Group] Natsu no Uta - 07 [1080p].mkv');
+    expect(result.episodes[0]!.targetPath).toBe(result.episodes[0]!.sourcePath);
+    expect(result.episodes[0]!.episodeNumber).toBe(7);
+  });
+
   it('maps an S01E01-E02 range file to its first episode and warns', () => {
     const result = plan([file('[Group] Natsu no Uta - S01E01-E02 [1080p].mkv')]);
 

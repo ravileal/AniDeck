@@ -1,0 +1,52 @@
+/**
+ * Wire shape of the playback routes (task T36, docs/contracts.md §Playback).
+ *
+ * The two route paths and the `{enabled, mode, hash, file_index, title, hls_url, subtitle}` body are
+ * frozen by the plan (`docs/tasks/t36-player-integration.md`) and are consumed by the web in the
+ * same wave, so `file_index` and `hls_url` keep the snake_case spelling the contract shows even
+ * though the rest of the api speaks camelCase. Renaming them here would silently break frente C, so
+ * the exception is deliberate and documented.
+ *
+ * `playerUrl` is the one addition: the web builds the iframe `src` from the player origin plus
+ * `hash`/`file_index`, and carrying the origin with the answer means a deploy that only sets
+ * `PLAYER_URL` on the api needs nothing rebuilt in the bundle. The api also injects its own
+ * `PLAYER_TOKEN` into that URL (`?token=…`, `&` when `PLAYER_URL` already has a query), so the web
+ * never needs `VITE_PLAYER_TOKEN` — the credential stays on the server and rotating it needs no
+ * rebuild.
+ */
+
+export type PlaybackMode = 'live' | 'file' | 'none';
+
+/** `ptbr` = a PT-BR track is available; `live` = being translated while it plays; `none` = no text. */
+export type PlaybackSubtitleState = 'ptbr' | 'live' | 'none';
+
+/** Where a `ptbr` subtitle came from: the file itself, or a translation the translator stored. */
+export type PlaybackSubtitleSource = 'embedded' | 'translated' | 'none';
+
+export interface PlaybackSubtitleDto {
+  state: PlaybackSubtitleState;
+  source: PlaybackSubtitleSource;
+}
+
+export interface PlaybackDto {
+  /** `true` on every 200; the flag exists so the web can cache the "player off" answer shape. */
+  enabled: boolean;
+  /** `live` while the torrent is still downloading, `file` when it is complete, `none` if unknowable. */
+  mode: PlaybackMode;
+  /** Lower-case infohash the player keys the torrent by, or `null` when the episode has no torrent. */
+  hash: string | null;
+  /** Index of the video file inside the torrent, or `null` when nothing playable was resolved. */
+  file_index: number | null;
+  /** Torrent name the player reports, else the episode title; never `null` (empty when unknown). */
+  title: string;
+  /** Public HLS master playlist (absolute, token included when the player needs one), or `null`. */
+  hls_url: string | null;
+  subtitle: PlaybackSubtitleDto;
+  /**
+   * Public player base the web extends into the iframe `src` (`PLAYER_URL`, already carrying
+   * `?token=…` when the api has a `PLAYER_TOKEN`); empty when no public URL is configured.
+   */
+  playerUrl: string | null;
+  /** Non-fatal notes (`no_info_hash`, `torrent_not_in_player`, `translation_request_failed`, …). */
+  reason?: string;
+}

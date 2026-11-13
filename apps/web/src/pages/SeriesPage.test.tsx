@@ -7,6 +7,7 @@ import type {
   EpisodeDownloadDTO,
   EpisodeDTO,
   ParsedReleaseDTO,
+  PlaybackDTO,
   ReleaseDTO,
   SeriesDetailDTO,
   SeriesRelationDTO,
@@ -1087,5 +1088,126 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
     expect((back as HTMLElement).style.display).toBe('inline-flex');
     expect((back as HTMLElement).style.alignItems).toBe('center');
     expect((back as HTMLElement).style.gap).toBe('6px');
+  });
+});
+
+/**
+ * T36 — the player on the series screen. A row with something to play (an imported file, or a
+ * download in flight) asks the api whether the player serves it and only then draws `▶ Assistir`;
+ * a row with no video never asks at all. The modal is the same 16:9 iframe as on the queue.
+ */
+describe('SeriesPage — player (T36)', () => {
+  const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
+    enabled: true,
+    mode: 'file',
+    hash: 'feedfacecafe',
+    file_index: 0,
+    title: 'Yagate Kimi ni Naru - E01',
+    hls_url: null,
+    subtitle: { state: 'ptbr', source: 'embedded' },
+    playerUrl: 'https://player.lan/play',
+    ...overrides,
+  });
+
+  /** Three rows: a file, a download in flight, and one with nothing to play. */
+  const episodesWithVideo = (): EpisodeDTO[] => [
+    realEpisode(1, { id: 100, hasFile: true, status: 'imported' }),
+    realEpisode(2, { id: 101, hasFile: false, status: 'downloading' }),
+    realEpisode(3, { id: 102, hasFile: false, status: 'ready' }),
+  ];
+
+  const detailWith = (list: EpisodeDTO[]): SeriesDetailDTO => ({
+    ...series,
+    episodes: list,
+    episodesTotal: list.length,
+  });
+
+  const playerHandler =
+    (detail: SeriesDetailDTO, answer: (id: string) => Response) =>
+    (url: string, init?: RequestInit): Response => {
+      const match = /^\/api\/v1\/episodes\/(\d+)\/playback$/.exec(url);
+      if (match !== null && methodOf(init) === 'GET') return answer(match[1] ?? '');
+      return pageHandler(detail)(url, init);
+    };
+
+  const rowOf = (table: HTMLElement, episode: string): HTMLElement =>
+    within(table)
+      .getByRole('button', { name: `Opções de download de ${episode}` })
+      .closest('tr') as HTMLElement;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('offers ▶ Assistir on rows with video and opens the player for that episode', async () => {
+    vi.stubEnv('VITE_PLAYER_TOKEN', 'player-token-123');
+    const detail = detailWith(episodesWithVideo());
+    const fetchMock = stubApi(playerHandler(detail, () => jsonResponse({ body: playback() })));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const fileRow = rowOf(table, 'E01');
+    const downloadingRow = rowOf(table, 'E02');
+    const emptyRow = rowOf(table, 'E03');
+
+    // A file and a download in flight both offer the player; a `ready` row has nothing to play.
+    expect(within(fileRow).getByRole('button', { name: 'Assistir E01' })).toBeTruthy();
+    expect(within(downloadingRow).getByRole('button', { name: 'Assistir E02' })).toBeTruthy();
+    expect(within(emptyRow).queryByRole('button', { name: 'Assistir E03' })).toBeNull();
+    expect(callsTo(fetchMock, '/api/v1/episodes/102/playback')).toBe(0);
+
+    fireEvent.click(within(fileRow).getByRole('button', { name: 'Assistir E01' }));
+
+    const iframe = (await screen.findByTitle(
+      'Player — Yagate Kimi ni Naru - E01',
+    )) as HTMLIFrameElement;
+    expect(callsTo(fetchMock, '/api/v1/episodes/100/playback')).toBeGreaterThan(0);
+    expect(iframe.getAttribute('src')).toBe(
+      'https://player.lan/play?token=player-token-123&hash=feedfacecafe&index=0&autoplay=1',
+    );
+    expect(iframe.getAttribute('allow')).toBe('autoplay; fullscreen');
+    expect(iframe.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(screen.getByText('PT-BR')).toBeTruthy();
+    expect(screen.getByText('arquivo completo')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('draws no button when the player is off on this stack', async () => {
+    const detail = detailWith(episodesWithVideo());
+    stubApi(
+      playerHandler(detail, () =>
+        jsonResponse({
+          status: 503,
+          body: { error: 'player_disabled', message: 'player disabled' },
+        }),
+      ),
+    );
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    // The screen is unchanged: the rows, the status and the actions are all still there.
+    expect(within(rowOf(table, 'E01')).getByRole('button', { name: 'Excluir E01' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Assistir / })).toBeNull());
+  });
+
+  it('hides the button when the answer is enabled:false', async () => {
+    const detail = detailWith(episodesWithVideo());
+    stubApi(
+      playerHandler(detail, () =>
+        jsonResponse({ body: playback({ enabled: false, reason: 'player desligado' }) }),
+      ),
+    );
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    await waitFor(() =>
+      expect(within(table).queryByRole('button', { name: 'Assistir E01' })).toBeNull(),
+    );
+    expect(within(table).queryByRole('button', { name: 'Assistir E02' })).toBeNull();
   });
 });
