@@ -1,4 +1,5 @@
-import { Controller, Get, Inject, Param } from '@nestjs/common';
+import { Controller, Get, Inject, Param, Req } from '@nestjs/common';
+import type { IncomingMessage } from 'node:http';
 import type { PlaybackDto } from './dto/playback.dto.js';
 import { PlayerService } from './player.service.js';
 
@@ -19,12 +20,23 @@ export class PlayerController {
   constructor(@Inject(PlayerService) private readonly service: PlayerService) {}
 
   @Get('episodes/:id/playback')
-  episode(@Param('id') id: string): Promise<PlaybackDto> {
-    return this.service.forEpisode(id);
+  episode(@Param('id') id: string, @Req() request: IncomingMessage): Promise<PlaybackDto> {
+    return this.service.forEpisode(id, hostOf(request));
   }
 
   @Get('queue/:id/playback')
-  queue(@Param('id') id: string): Promise<PlaybackDto> {
-    return this.service.forQueue(id);
+  queue(@Param('id') id: string, @Req() request: IncomingMessage): Promise<PlaybackDto> {
+    return this.service.forQueue(id, hostOf(request));
   }
+}
+
+/**
+ * The `Host` the browser used to reach the api. The service needs it to fix a loopback `PLAYER_URL`
+ * (`127.0.0.1` in a stack the operator opens by LAN address), which is exactly what broke the iframe
+ * with "refused to connect" when the player was first wired into the sandbox.
+ */
+function hostOf(request: IncomingMessage): string | undefined {
+  const forwarded = request.headers['x-forwarded-host'];
+  const raw = Array.isArray(forwarded) ? forwarded[0] : (forwarded ?? request.headers.host);
+  return typeof raw === 'string' && raw !== '' ? raw : undefined;
 }

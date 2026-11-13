@@ -609,3 +609,36 @@ describe('PlayerService — the three documented errors', () => {
     expect(answer.reason).toBe('file_unknown');
   });
 });
+
+describe('PlayerService — a loopback PLAYER_URL follows the host the api was reached on', () => {
+  it('rewrites 127.0.0.1 to the request host, keeping scheme and port', async () => {
+    const { service } = build({
+      config: enabledConfig({ PLAYER_URL: 'http://127.0.0.1:8498', PLAYER_TOKEN: 'tok' }),
+    });
+
+    const answer = await service.forQueue(QUEUE_ID, '192.168.1.12:8481');
+
+    expect(answer.playerUrl).toBe('http://192.168.1.12:8498?token=tok');
+    expect(answer.hls_url ?? '').toContain('http://192.168.1.12:8498/hls/');
+  });
+
+  it('leaves a non-loopback base untouched (domain/ingress deploy)', async () => {
+    const { service } = build({
+      config: enabledConfig({ PLAYER_URL: 'https://player.example', PLAYER_TOKEN: 'tok' }),
+    });
+
+    const answer = await service.forQueue(QUEUE_ID, '192.168.1.12:8481');
+
+    expect(answer.playerUrl).toBe('https://player.example?token=tok');
+  });
+
+  it('keeps 127.0.0.1 when the request itself is loopback', async () => {
+    const { service } = build({
+      config: enabledConfig({ PLAYER_URL: 'http://127.0.0.1:8498', PLAYER_TOKEN: '' }),
+    });
+
+    const answer = await service.forQueue(QUEUE_ID, '127.0.0.1:8481');
+
+    expect(answer.playerUrl).toBe('http://127.0.0.1:8498');
+  });
+});

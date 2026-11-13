@@ -55,7 +55,7 @@ export class PlayerService {
   ) {}
 
   /** `GET /api/v1/episodes/:id/playback`. */
-  async forEpisode(rawId: string): Promise<PlaybackDto> {
+  async forEpisode(rawId: string, origin?: string): Promise<PlaybackDto> {
     this.requireEnabled();
     const id = requireEpisodeId(rawId);
 
@@ -64,21 +64,24 @@ export class PlayerService {
 
     const row = await this.producingRow(episode);
     if (row === null) {
-      return this.unplayable('no_download', episode.title);
+      return this.unplayable('no_download', episode.title, origin);
     }
 
     const translation = await this.translationOf(row.id);
-    return this.playbackOf({
-      row,
-      episode,
-      translation,
-      libraryPath: episode.file?.path ?? null,
-      torrentPath: episode.file?.sourcePath ?? null,
-    });
+    return this.playbackOf(
+      {
+        row,
+        episode,
+        translation,
+        libraryPath: episode.file?.path ?? null,
+        torrentPath: episode.file?.sourcePath ?? null,
+      },
+      origin,
+    );
   }
 
   /** `GET /api/v1/queue/:id/playback`. */
-  async forQueue(rawId: string): Promise<PlaybackDto> {
+  async forQueue(rawId: string, origin?: string): Promise<PlaybackDto> {
     this.requireEnabled();
     const id = typeof rawId === 'string' ? rawId.trim() : '';
     if (id === '') throw new NotFoundException({ error: 'not_found' });
@@ -92,22 +95,25 @@ export class PlayerService {
     ]);
     const file = files.at(0) ?? null;
 
-    return this.playbackOf({
-      row,
-      episode: null,
-      translation,
-      libraryPath: file?.path ?? null,
-      // A pack's imported files are keyed by episode, not by torrent path, so the largest video file
-      // of the torrent is the index the row plays (the same fallback `pickIndex` applies).
-      torrentPath: null,
-    });
+    return this.playbackOf(
+      {
+        row,
+        episode: null,
+        translation,
+        libraryPath: file?.path ?? null,
+        // A pack's imported files are keyed by episode, not by torrent path, so the largest video file
+        // of the torrent is the index the row plays (the same fallback `pickIndex` applies).
+        torrentPath: null,
+      },
+      origin,
+    );
   }
 
   /**
    * The whole decision, in one place. `row` is the queue row the playback belongs to; `episode`
    * contributes the title fallback, the library file and the permanent-translation identity.
    */
-  private async playbackOf(target: PlaybackTarget): Promise<PlaybackDto> {
+  private async playbackOf(target: PlaybackTarget, origin?: string): Promise<PlaybackDto> {
     const notes: string[] = [];
     const hash = normalizeHash(target.row.infoHash);
     const title = target.episode?.title ?? '';
@@ -128,18 +134,18 @@ export class PlayerService {
       // The torrent finished, was removed, or never reached the player: nothing to stream. That is a
       // verdict about this episode, not an outage, so it is a `none` answer and not a 502.
       return {
-        ...this.base('none', hash, null, title),
+        ...this.base('none', hash, null, title, origin),
         reason: 'torrent_not_in_player',
       };
     }
 
     const fileIndex = pickIndex(torrent, target.torrentPath);
     if (fileIndex === null) {
-      return { ...this.base('none', hash, null, torrent.name), reason: 'file_unknown' };
+      return { ...this.base('none', hash, null, torrent.name, origin), reason: 'file_unknown' };
     }
 
     const mode = isLive(target.row, torrent) ? 'live' : 'file';
-    const hls = this.hlsUrl(hash, fileIndex);
+    const hls = this.hlsUrl(hash, fileIndex, origin);
     if (hls === null) notes.push('player_url_unset');
 
     const subtitle = await this.decideSubtitle(hash, fileIndex, target, notes);
@@ -152,7 +158,7 @@ export class PlayerService {
       title: torrent.name !== '' ? torrent.name : title,
       hls_url: hls,
       subtitle,
-      playerUrl: this.publicPlayerUrl(),
+      playerUrl: this.publicPlayerUrl(origin),
       ...(notes.length === 0 ? {} : { reason: notes.join(',') }),
     };
   }
@@ -250,12 +256,45 @@ export class PlayerService {
   }
 
   /** `{PLAYER_URL}/hls/{hash}/{index}/master.m3u8`, token included when the player needs one. */
-  private hlsUrl(hash: string, fileIndex: number): string | null {
-    const base = this.config.playerUrl.replace(/\/+$/, '');
+  private hlsUrl(hash: string, fileIndex: number, origin?: string): string | null {
+    const base = this.playerBase(origin).replace(/\/+$/, '');
     if (base === '') return null;
     const query =
       this.config.playerToken === '' ? '' : `?token=${encodeURIComponent(this.config.playerToken)}`;
     return `${base}/hls/${encodeURIComponent(hash)}/${fileIndex}/master.m3u8${query}`;
+  }
+
+  /** Host part of the request's `Host` header; loopback and empty mean "não sei" -> `''`. */
+  private static hostOf(origin?: string): string {
+    if (origin === undefined || origin === '') return '';
+    const first = origin.split(',')[0]?.trim() ?? '';
+    const host = first.split(':')[0] ?? '';
+    if (host === '' || host === '127.0.0.1' || host === 'localhost' || host === '::1') return '';
+    return host;
+  }
+
+  /**
+   * `PLAYER_URL` configured with `127.0.0.1` only works for a browser running on the same host: any
+   * other machine resolves 127.0.0.1 to itself and the iframe answers "refused to connect". When the
+   * base is loopback the request's own host replaces it (same scheme, same port), so the LAN address
+   * the operator is already using for the api is the one the player gets. A non-loopback base is
+   * respected verbatim — that is the deploy with a domain/ingress.
+   */
+  private playerBase(origin?: string): string {
+    const base = this.config.playerUrl;
+    if (base === '') return '';
+    const host = PlayerService.hostOf(origin);
+    if (host === '') return base;
+    try {
+      const url = new URL(base);
+      const loopback =
+        url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '::1';
+      if (!loopback) return base;
+      url.hostname = host;
+      return url.toString().replace(/\/+$/, '');
+    } catch {
+      return base;
+    }
   }
 
   /**
@@ -267,8 +306,8 @@ export class PlayerService {
    * carries a query, and nothing at all when the player runs without a token. The web appends
    * `hash`/`index`/`autoplay` to this base, so the credential never has to exist in the bundle.
    */
-  private publicPlayerUrl(): string {
-    const base = this.config.playerUrl;
+  private publicPlayerUrl(origin?: string): string {
+    const base = this.playerBase(origin);
     if (base === '') return '';
     if (this.config.playerToken === '') return base;
 
@@ -282,6 +321,7 @@ export class PlayerService {
     hash: string | null,
     fileIndex: number | null,
     title: string | null,
+    origin?: string,
   ): PlaybackDto {
     return {
       enabled: true,
@@ -291,13 +331,13 @@ export class PlayerService {
       title: title ?? '',
       hls_url: null,
       subtitle: { state: 'none', source: 'none' },
-      playerUrl: this.publicPlayerUrl(),
+      playerUrl: this.publicPlayerUrl(origin),
     };
   }
 
   /** `mode:"none"` answer: nothing playable, one reason, no subtitle claim. */
-  private unplayable(reason: string, title: string | null): PlaybackDto {
-    return { ...this.base('none', null, null, title), reason };
+  private unplayable(reason: string, title: string | null, origin?: string): PlaybackDto {
+    return { ...this.base('none', null, null, title, origin), reason };
   }
 
   private requireEnabled(): void {
