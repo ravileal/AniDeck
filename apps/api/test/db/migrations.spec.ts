@@ -65,6 +65,7 @@ describe('migrations', () => {
       '20261105000002_episode_file_source_path',
       '20261106000001_queue_item_translations',
       '20261107000001_queue_item_swaps',
+      '20261113000001_episode_file_method',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -108,7 +109,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(18);
+    expect(result.migrations).toHaveLength(19);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -125,7 +126,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(18);
+    expect(result.migrations).toHaveLength(19);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);

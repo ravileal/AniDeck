@@ -352,6 +352,9 @@ export class ImporterService implements ImporterPort {
         // The torrent's own name for this file: `file.removed` needs it to unselect exactly one file
         // inside the pack, because the library path is a renamed copy (T25.3).
         sourcePath: file.sourcePath,
+        // `copy`/`hardlink` here, `none` for an in-place import: the placement is a fact the library
+        // scan has to state the same way, so both writers use the same column (T36 scan).
+        method: file.method,
         size: file.size,
         quality,
         releaseGroup,

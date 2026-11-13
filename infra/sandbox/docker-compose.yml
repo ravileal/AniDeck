@@ -192,7 +192,7 @@ services:
       - '${JELLYFIN_BIND:-127.0.0.1}:${JELLYFIN_PORT:-8496}:8096'
     volumes:
       - ./data/jellyfin:/config
-      - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
+      - ${SANDBOX_MEDIA_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
     networks:
       - anime_sandbox
     healthcheck:
@@ -221,7 +221,7 @@ services:
       - '${PLEX_BIND:-0.0.0.0}:${PLEX_PORT:-8497}:32400'
     volumes:
       - ./data/plex:/config
-      - ${SANDBOX_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
+      - ${SANDBOX_MEDIA_LIBRARY:-/mnt/hdd/anime-tracker-sandbox/animes}:/animes
       - ./data/plex-transcode:/transcode
     networks:
       - anime_sandbox

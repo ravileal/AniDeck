@@ -145,12 +145,24 @@ export interface SeriesFilter {
   monitored?: boolean;
 }
 
+/**
+ * How the file reached the library (docs/contracts.md §Import contract).
+ *
+ * `copy`/`hardlink` mean the importer placed it; `none` means it was already where it belongs — the
+ * in-place import and the library scan, which only records what is on disk. Declared here instead of
+ * importing `PlacementMethod` from the importer because persistence must not depend on the fs layer;
+ * the two unions are kept in step by the compiler at the one place they meet (`ImporterService`).
+ */
+export type EpisodeFileMethod = 'copy' | 'hardlink' | 'none';
+
 export interface EpisodeFile {
   id: number;
   episodeId: number;
   path: string;
   /** The torrent's own name for the file, when the row was imported by the api (T25.3). */
   sourcePath?: string | null;
+  /** `null` for rows written before the column existed; nothing backfills it. */
+  method?: EpisodeFileMethod | null;
   size: number;
   quality: string | null;
   releaseGroup: string | null;
@@ -163,6 +175,8 @@ export interface NewEpisodeFile {
   path: string;
   /** The name the torrent carries for that same file, relative to its download dir (T25.3). */
   sourcePath?: string | null;
+  /** `none` when nothing was moved (in-place import, library scan); omitted keeps it unknown. */
+  method?: EpisodeFileMethod | null;
   size: number;
   quality?: string | null;
   releaseGroup?: string | null;

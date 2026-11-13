@@ -9,6 +9,8 @@ import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { DownloadsModule } from './downloads/downloads.module.js';
 import { HealthController } from './health.controller.js';
+import { LibraryScanController } from './importer/library-scan.controller.js';
+import { LibraryScanService } from './importer/library-scan.service.js';
 import { ImporterService } from './importer/importer.service.js';
 import { DownloadCompletedController } from './queue/download-completed.controller.js';
 import { GrabController } from './queue/grab.controller.js';
@@ -83,6 +85,8 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     DownloadCompletedController,
     SubtitleStatusController,
     TorrentWatchdogSubscriber,
+    // T36: the library scan's only port (`POST /api/v1/library/scan`); see the controller doc.
+    LibraryScanController,
   ],
   providers: [
     GrabService,
@@ -101,6 +105,9 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     TorrentWatchdogService,
     // T6.2: the real importer (T4.3 shipped `StubImporter` behind the same port).
     { provide: IMPORT_PORT, useClass: ImporterService },
+    // T36: registers the files that were already in the library, through the same `episode_files`
+    // write the importer uses.
+    LibraryScanService,
   ],
 })
 export class AppModule implements NestModule {

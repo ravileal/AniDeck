@@ -17,6 +17,7 @@ import * as queueItemRemovals from './20261105000001_queue_item_removals.js';
 import * as episodeFileSourcePath from './20261105000002_episode_file_source_path.js';
 import * as queueItemTranslations from './20261106000001_queue_item_translations.js';
 import * as queueItemSwaps from './20261107000001_queue_item_swaps.js';
+import * as episodeFileMethod from './20261113000001_episode_file_method.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -56,6 +57,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261105000002_episode_file_source_path', ...episodeFileSourcePath },
   { name: '20261106000001_queue_item_translations', ...queueItemTranslations },
   { name: '20261107000001_queue_item_swaps', ...queueItemSwaps },
+  { name: '20261113000001_episode_file_method', ...episodeFileMethod },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

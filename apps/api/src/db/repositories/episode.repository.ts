@@ -85,6 +85,7 @@ export class KnexEpisodeRepository implements EpisodeRepository {
       episode_id: input.episodeId,
       path: input.path,
       source_path: input.sourcePath ?? null,
+      method: input.method ?? null,
       size: input.size,
       quality: input.quality ?? null,
       release_group: input.releaseGroup ?? null,
@@ -93,7 +94,7 @@ export class KnexEpisodeRepository implements EpisodeRepository {
     await this.db(FILES)
       .insert(row)
       .onConflict(['episode_id'])
-      .merge(['path', 'source_path', 'size', 'quality', 'release_group', 'imported_at']);
+      .merge(['path', 'source_path', 'method', 'size', 'quality', 'release_group', 'imported_at']);
 
     const saved = await this.findFile(input.episodeId);
     if (!saved) throw new Error('episode file save succeeded but the row cannot be read back');

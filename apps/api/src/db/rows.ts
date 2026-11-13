@@ -67,6 +67,8 @@ export interface EpisodeFileRow {
   path: string;
   /** Null for rows imported before T25.3, and for files the api never saw as a torrent file. */
   source_path: string | null;
+  /** `copy` / `hardlink` / `none`; null for rows written before the column existed (T36 scan). */
+  method: string | null;
   size: number;
   quality: string | null;
   release_group: string | null;
@@ -219,6 +221,8 @@ export const mapEpisodeFile = (row: EpisodeFileRow): EpisodeFile => ({
   episodeId: row.episode_id,
   path: row.path,
   sourcePath: row.source_path ?? null,
+  method:
+    row.method === 'copy' || row.method === 'hardlink' || row.method === 'none' ? row.method : null,
   size: row.size,
   quality: row.quality,
   releaseGroup: row.release_group,
