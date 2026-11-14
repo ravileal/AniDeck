@@ -115,3 +115,26 @@ limpos (nome de release → nome de exibição), e o `PL` do iframe… (n/a — 
 
 F1+F2 num commit (base + foco), F3 noutro (telas), F4 noutro (pacote). Cada fase com medição headless
 (1920×1080 e 390 de largura) antes de dizer “pronto”, e a F4 só fecha com requisição da TV no log.
+
+## F5 — pedidos de 13/nov (a implementar)
+
+Contrato congelado em `/tmp/t37-f5-contract.md` (progresso por episódio, banner, miniaturas,
+assistir-enquanto-baixa, retorno de progresso pelo player, legenda automática).
+
+| pedido | onde cai |
+|---|---|
+| página da série com banner atrás, estilo Plex | S4 (TvSeriesPage) + `banner_image` na api (S1) |
+| lista de EPS na vertical à direita, infos à esquerda | S4 |
+| lista abre no último EP com progresso; se completo, no seguinte; sem nada, no primeiro | S1 (dado) + S4 (ordem e foco) |
+| 15% restante = assistido, recalculado a cada entrada no EP | S1 (`WATCHED_REMAINING_RATIO`) + report do player (S2) |
+| home com a biblioteca um abaixo do outro | S3 |
+| primeira seção = “Lançando recentemente” | S3 |
+| busca para adicionar à biblioteca | S3 |
+| remover a barra de título do tracker | S3 |
+| remover “sua estante” e subtítulo | S3 |
+| mudar situação da série na página do anime | S4 |
+| thumb dos EPS em vez de caixa vazia | S2 (`/thumb/local`) + S1 (`thumbUrl`) + S4 |
+| assistir enquanto baixa com loading até o player soltar | S1 (`…/watch`) + S4 |
+| opção de legenda traduzida automaticamente | S2 (botão de legenda + `&translate=1`) + S4 (liga por padrão) |
+
+Nada vai para a TV nesta rodada: o `.ipk` atual continua instalado e o front novo é servido pelo sandbox.
