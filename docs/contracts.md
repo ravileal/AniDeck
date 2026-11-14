@@ -25,7 +25,7 @@ change this file in the same branch and say so in the commit body — never dive
 | `TORRENT_WATCHDOG_MAX_SWAPS` | `2` | swaps allowed per chain; past it the row fails |
 | `TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` | `20000` | budget of one synchronous `POST /run` |
 | `PLAYER_ENABLED` | `0` | `1` mounts `/playback` for real; `0` answers `503 player_disabled` on both routes |
-| `PLAYER_URL` | *(empty)* | public player origin the web embeds (also answered as `playerUrl`); empty = the bundle carries it |
+| `PLAYER_URL` | *(empty)* | public player origin the web mounts (answered as `playerBaseUrl` — no token — and as `playerUrl`, which carries it); empty = the bundle carries it |
 | `PLAYER_INTERNAL_URL` | `http://player:8080` | in-stack player address the api calls (never the ingress) |
 | `PLAYER_TOKEN` | *(empty)* | sent as `X-Player-Token`; empty = the player runs without a token (standalone) |
 
@@ -548,7 +548,9 @@ interface PlaybackDTO {
   title: string;                       // player's torrent name, else the episode title ("" when neither)
   hls_url: string | null;              // {PLAYER_URL}/hls/{hash}/{index}/master.m3u8 (?token=…), null when unplayable
   subtitle: { state: "ptbr" | "live" | "none"; source: "embedded" | "translated" | "none" };
-  playerUrl: string | null;            // PLAYER_URL already carrying ?token=…: the web only appends hash/index/autoplay
+  playerUrl: string | null;            // PLAYER_URL already carrying ?token=… (legacy iframe/deep-link consumers)
+  playerBaseUrl: string;               // PLAYER_URL with NO credential: the library's `baseUrl` ("" when unset)
+  playerToken: string;                 // PLAYER_TOKEN verbatim, "" when the player runs without one
   reason?: string;                     // comma-separated notes, never an error code
 }
 ```
@@ -558,6 +560,14 @@ the api stays camelCase. `playerUrl` is the one addition to the frozen shape (th
 `VITE_PLAYER_URL` when it is `null`). The api injects its own `PLAYER_TOKEN` into that URL
 (`?token=<url-encoded>`, `&` when `PLAYER_URL` already has a query, nothing when the token is empty),
 so a web deploy needs neither `VITE_PLAYER_TOKEN` nor a rebuild when the token rotates.
+
+**`playerBaseUrl` + `playerToken` (T38)** are the same pair, *apart*: the player UI library takes
+`mount(el, {baseUrl, token, target})` and appends the credential itself, so a base that already
+carried `?token=` would produce `?token=a&token=b`. Both fields are plain strings — empty means "not
+configured" (no `PLAYER_URL`) or "no token" — and both are present on **every** answer, including
+`mode:"none"` and a library file (`mode:"file"`, `hash:null`), because the screen needs the pair to
+mount before anything is playable. `playerUrl` stays for the old consumers and for a manual
+`curl`; nothing in this repo navigates with it any more.
 
 **The row behind an episode.** `GET …/episodes/:id/playback` resolves the episode to the queue row
 that produced it with the same rule `GET …/download` and the `subtitle.status` subscriber use: the
@@ -596,8 +606,61 @@ no absolute `hls_url`), `live_translation_unavailable`, `translation_request_fai
 
 **The player calls** are bounded by 8 s each (`PLAYER_TIMEOUT_MS`) and carry `X-Player-Token` when
 `PLAYER_TOKEN` is set. The api uses `GET /api/torrents` (percentDone + files), the per-pair
-`subtitle-info` and `translate`; the iframe itself is the player's own `/hls/…` playlist, so no media
-byte passes through the api.
+`subtitle-info` and `translate`; the media never passes through the api — the player's own `/hls/…`
+playlist is fetched by the client (the library, see below), which the player serves with
+`Access-Control-Allow-Origin: *` and `X-Player-Token` in the allowlist.
+
+### Player UI library (T38) — the UI contract
+
+The player's **UI** is consumed as a package, not embedded from another origin:
+
+```
+vendor/liveplay-player-0.1.0.tgz     ← the artifact that ships (copied, never edited)
+  package/dist/player-ui.js          ← ES module: `mount(container, options)`
+  package/dist/player-ui.css         ← everything under `.lp-root`
+apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.1.0.tgz"
+```
+
+`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.1.0.tgz"` is the
+only install step; the CSS is imported once, in `apps/web/src/main.tsx`, for its side effect.
+
+**Updating the player UI is dropping a new tarball in `vendor/`** (new file name, new version in the
+`pnpm add`), never copying code out of the player repository and never patching `player-ui.css`:
+the library is the contract, and a local edit is drift the next `pnpm add` silently deletes. Bump
+the version in the file name so the diff says which artifact is running.
+
+The surface the app relies on (frozen in `apps/web/src/player/liveplay-player.d.ts`):
+
+```ts
+const p = mount(el, {
+  baseUrl,                    // = PlaybackDTO.playerBaseUrl  (never carries ?token=)
+  token,                      // = PlaybackDTO.playerToken    ("" when the player has none)
+  target: { kind: 'torrent', hash, index } | { kind: 'local', ref },
+  autoplay: true,
+  translate: boolean,         // the api's subtitle verdict: on when it said `live`
+  title,                      // release name, cleaned by the bar
+  onClose(),                  // X / Esc: paints no close button when there is no callback
+  onReport({ position, duration }),
+});
+p.handleKey('ArrowRight');    // true = the player consumed it, the host must swallow it too
+p.destroy();                  // removes the subtree, its listeners and its timers
+```
+
+**Where it is mounted.** Two hosts, one library: `/tv/play` (a route of this app, full screen, keys
+routed by `usePlayerKeys`) and the desktop `PlayerModal` (the same mount inside a 16:9 box; the
+modal's own `playerModal.css` re-anchors `.lp-root .pl` with a higher-specificity rule, which is the
+only place the library's CSS is overridden). Both build the target with the same pure helper,
+`playerTarget.ts`, so they cannot disagree about what is playing.
+
+**What the api must keep true for that mount:** `playerBaseUrl` without a query (the library appends
+`?token=` itself), `playerToken` verbatim (`""` allowed), `hash`+`file_index` for a torrent and
+`hls_url`/`playerUrl` carrying `local=<ref>` for a library file. A reload of `/tv/play` has no route
+state, so it paints a sentence and a way back — the route is entered from the series screen.
+
+**Progress.** `onReport` posts `{positionSeconds,durationSeconds}` to
+`POST /api/v1/episodes/:id/progress` with `X-Player-Token`, from the app's own origin: the `&report=`
+deep-link parameter is legacy. The route itself, its 204 and its `503 player_token_unset` are
+unchanged (see §Episode progress).
 
 ## Player image, version and health contract
 

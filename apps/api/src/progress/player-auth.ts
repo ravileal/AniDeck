@@ -5,9 +5,10 @@ import type { AppConfig } from '../config/config.js';
  * The `X-Player-Token` gate of the progress routes (T37 F5, `/tmp/t37-f5-contract.md`
  * §Progresso de episódio).
  *
- * The player is the only client of these routes; the tracker's web app never sends this header, so
- * the credential is the player's own `PLAYER_TOKEN` — the same value the api puts in the HLS and
- * thumbnail URLs and sends as `X-Player-Token` when it calls the player.
+ * The credential is the player's own `PLAYER_TOKEN` — the same value the api puts in the HLS and
+ * thumbnail URLs, sends as `X-Player-Token` when it calls the player, and hands the web inside
+ * `PlaybackDTO.playerToken`. Since T38 the player is mounted *in* the tracker, so the report comes
+ * from the app's own origin; the header is what makes it the player's word and not any visitor's.
  *
  * The two failures are deliberately distinct, because they mean different things to whoever is
  * wiring the stack:

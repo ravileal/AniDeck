@@ -1,0 +1,28 @@
+/**
+ * The player, inside the desktop modal (T38).
+ *
+ * The library's overlay is `position: fixed; inset: 0` because on the TV it *is* the screen. Inside
+ * a modal that would paint over the modal's own title and close button, so the one rule that has to
+ * change is where the fixed box is anchored: a positioned ancestor makes `position: absolute` land
+ * on it, and `.player-modal-surface` is that ancestor.
+ *
+ * Specificity does the work (`.player-modal-surface .lp-root .pl` beats `.lp-root .pl`), so the
+ * library's stylesheet stays untouched — it is a copied artifact from another repository (`vendor/`)
+ * and hand-editing it is exactly the drift this integration exists to avoid.
+ */
+.player-modal-surface .lp-root .pl {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+/* The modal's own chrome still owns the z-stack: the player never paints above the close button. */
+.player-modal-surface .lp-root {
+  position: absolute;
+  inset: 0;
+}

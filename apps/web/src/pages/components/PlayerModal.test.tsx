@@ -1,0 +1,218 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PlaybackDTO } from '../../api/types';
+import { PlayerModal } from './PlayerModal';
+
+/**
+ * T38 acceptance for the desktop player: the modal mounts the **library**, not an iframe.
+ *
+ * What the modal owes the library is the mount (`baseUrl` + `token` + the target the answer names),
+ * and what it owes the viewer is the two ways out it always had — the footer button and Esc — plus
+ * the sentence every failure becomes. The library is replaced by the recorder in
+ * `src/test/fakePlayer.ts`.
+ */
+vi.mock('../../player/playerMount', () => import('../../test/fakePlayer'));
+
+import { lastPlayerMount, resetPlayerMounts } from '../../test/fakePlayer';
+import type { PlayerMountRecord } from '../../test/fakePlayer';
+
+const HASH = 'abcd1234abcd1234abcd1234abcd1234abcd1234';
+const EPISODE_ID = 41;
+
+const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
+  enabled: true,
+  mode: 'live',
+  hash: HASH,
+  file_index: 2,
+  title: 'Yagate Kimi ni Naru - 04',
+  hls_url: null,
+  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerUrl: 'https://player.lan/play?token=tok',
+  playerBaseUrl: 'https://player.lan/play',
+  playerToken: 'tok',
+  ...overrides,
+});
+
+const jsonResponse = (body: unknown, status = 200): Response =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    text: async () => JSON.stringify(body),
+    json: async () => body,
+  }) as unknown as Response;
+
+const stubPlayback = (answer: Response | Promise<Response>): ReturnType<typeof vi.fn> => {
+  const mock = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/playback')) return Promise.resolve(answer);
+    return Promise.reject(new Error(`unexpected request: ${url}`));
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+};
+
+const mounted = async (): Promise<PlayerMountRecord> => {
+  await waitFor(() => expect(lastPlayerMount()).not.toBeNull());
+  const call = lastPlayerMount();
+  if (call === null) throw new Error('the player was never mounted');
+  return call;
+};
+
+const opened = (onClose = vi.fn()): { onClose: ReturnType<typeof vi.fn> } => {
+  render(
+    <PlayerModal
+      target={{ kind: 'episode', id: EPISODE_ID, title: 'Episódio 4' }}
+      onClose={onClose}
+    />,
+  );
+  return { onClose };
+};
+
+beforeEach(() => {
+  resetPlayerMounts();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe('PlayerModal — the library in the modal', () => {
+  it('mounts the player on the answer, with base and token apart and no iframe', async () => {
+    stubPlayback(jsonResponse(playback()));
+
+    opened();
+
+    const mount = await mounted();
+    expect(mount.options.baseUrl).toBe('https://player.lan/play');
+    expect(mount.options.token).toBe('tok');
+    expect(mount.options.target).toEqual({ kind: 'torrent', hash: HASH, index: 2 });
+    expect(mount.options.autoplay).toBe(true);
+    expect(document.querySelector('iframe')).toBeNull();
+    // The 16:9 surface the player paints into is the one the modal always had.
+    expect(document.querySelector('[data-player-surface]')).toBeTruthy();
+    expect(mount.container.closest('[data-player-surface]')).toBeTruthy();
+    expect(screen.getByText('PT-BR')).toBeTruthy();
+    expect(screen.getByText('assistindo enquanto baixa')).toBeTruthy();
+  });
+
+  it('asks the player to translate only when the api said the track is live', async () => {
+    stubPlayback(jsonResponse(playback({ subtitle: { state: 'live', source: 'none' } })));
+
+    opened();
+
+    expect((await mounted()).options.translate).toBe(true);
+  });
+
+  it('mounts a library file as a local target, never as a torrent', async () => {
+    const ref = Buffer.from('/animes/Yagate/S01E04.mkv', 'utf8').toString('base64url');
+    stubPlayback(
+      jsonResponse(
+        playback({
+          hash: null,
+          file_index: null,
+          hls_url: `https://player.lan/hls/local/${ref}/master.m3u8`,
+          playerUrl: `https://player.lan/play?token=tok&local=${ref}&autoplay=1`,
+        }),
+      ),
+    );
+
+    opened();
+
+    expect((await mounted()).options.target).toEqual({ kind: 'local', ref });
+  });
+
+  it('destroys the player when the modal closes', async () => {
+    stubPlayback(jsonResponse(playback()));
+    const onClose = vi.fn();
+    const target = { kind: 'episode' as const, id: EPISODE_ID, title: 'Episódio 4' };
+    const view = render(<PlayerModal target={target} onClose={onClose} />);
+    await mounted();
+
+    // The parent owns `target`: it closes by setting it to `null`, which unmounts the surface.
+    view.rerender(<PlayerModal target={null} onClose={onClose} />);
+
+    await waitFor(() => expect(lastPlayerMount()?.destroyed).toBe(true));
+  });
+});
+
+describe('PlayerModal — the way out', () => {
+  it('closes on Esc through the player, which owns the key while it is up', async () => {
+    stubPlayback(jsonResponse(playback()));
+    const { onClose } = opened();
+    const mount = await mounted();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(mount.keys).toEqual(['Escape']);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('closes on the footer button, with or without a player mounted', async () => {
+    stubPlayback(jsonResponse(playback({ mode: 'none', hash: null, file_index: null })));
+    const { onClose } = opened();
+
+    await screen.findByText('Nada para reproduzir');
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('PlayerModal — the answers that are not a player', () => {
+  it('says the player is not configured on this stack', async () => {
+    stubPlayback(jsonResponse({ error: 'player_disabled' }, 503));
+
+    opened();
+
+    expect(await screen.findByText('player não configurado neste stack')).toBeTruthy();
+    expect(lastPlayerMount()).toBeNull();
+  });
+
+  it('says there is nothing to reproduce instead of painting an empty box', async () => {
+    stubPlayback(jsonResponse(playback({ mode: 'none', hash: null, file_index: null })));
+
+    opened();
+
+    expect(await screen.findByText('Nada para reproduzir')).toBeTruthy();
+    expect(lastPlayerMount()).toBeNull();
+  });
+});
+
+describe('PlayerModal — progress', () => {
+  it('reports to the episode progress route with the token it was answered with', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url.includes('/playback')) return Promise.resolve(jsonResponse(playback()));
+      calls.push({ url, init });
+      return Promise.resolve(jsonResponse({}, 204));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    opened();
+    const mount = await mounted();
+    mount.options.onReport?.({ position: 60, duration: 1440 });
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.url).toBe(`${window.location.origin}/api/v1/episodes/${EPISODE_ID}/progress`);
+    expect((calls[0]?.init.headers as Record<string, string>)['x-player-token']).toBe('tok');
+  });
+
+  it('reports nothing for a queue row, which has no episode of its own', async () => {
+    const fetchMock = stubPlayback(jsonResponse(playback()));
+    render(
+      <PlayerModal
+        target={{ kind: 'queue', id: 'ffffffff-0000-0000-0000-000000000001', title: 'Fila' }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const mount = await mounted();
+    mount.options.onReport?.({ position: 60, duration: 1440 });
+
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/progress'))).toBe(false);
+  });
+});

@@ -651,6 +651,16 @@ export interface PlaybackDTO {
    * `GET /config`). Absent means the bundle's `VITE_PLAYER_URL` is the only source (T36).
    */
   playerUrl?: string | null;
+  /**
+   * Public player origin **without** the credential — the `baseUrl` the player UI library mounts
+   * with (T38). Empty/absent when nothing is configured or the api predates the field.
+   */
+  playerBaseUrl?: string;
+  /**
+   * The player's session token (`PLAYER_TOKEN`), verbatim; **empty** when the player runs without
+   * one. The library's `token`, and the `X-Player-Token` of a progress report (T38).
+   */
+  playerToken?: string;
 }
 
 /**

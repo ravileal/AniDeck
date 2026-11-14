@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackDTO } from '../api/types';
 import { episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
@@ -30,8 +31,8 @@ import {
   WATCH_POLL_TIMEOUT_MS,
 } from './seriesNavigation';
 import type { TvDownloadSnapshot, TvEpisode, TvSeriesDetail } from './tvSeriesApi';
-import { tvNavigation } from './tvNavigation';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
+import type { TvPlayState } from './tvPlayState';
 
 /**
  * T37/F5+S2 acceptance for `/tv/series/:id` (S4).
@@ -176,6 +177,29 @@ const playbackHandlers = (series: TvSeriesDetail): Record<string, Handler> => {
   return handlers;
 };
 
+/**
+ * A probe for `/tv/play` (T38). The player route is *another* route of this app now, so "OK opened
+ * the player" is observable as a navigation — and what matters is the state it received: the target
+ * the mount will use, the episode that reports progress and the subtitle flag.
+ */
+function PlayProbe(): ReactElement {
+  const location = useLocation();
+  const state = location.state as TvPlayState | null;
+  return (
+    <div data-testid="play-route" data-state={JSON.stringify(state)}>
+      player
+    </div>
+  );
+}
+
+/** The state `/tv/play` received, or `null` while the series screen is still up. */
+const playState = (): TvPlayState | null => {
+  const node = screen.queryByTestId('play-route');
+  if (node === null) return null;
+  const raw = node.getAttribute('data-state');
+  return raw === null ? null : (JSON.parse(raw) as TvPlayState);
+};
+
 const renderPage = (series: TvSeriesDetail = detail()): void => {
   stubFetch({
     [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
@@ -185,6 +209,8 @@ const renderPage = (series: TvSeriesDetail = detail()): void => {
     <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
       <Routes>
         <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
+        <Route path="/tv/play" element={<PlayProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -201,6 +227,8 @@ const renderWithShelf = (series: TvSeriesDetail = detail()): void => {
       <Routes>
         <Route path="/tv" element={<p>estante</p>} />
         <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
+        <Route path="/tv/play" element={<PlayProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -1010,8 +1038,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(await screen.findByText('estante')).toBeTruthy();
   });
 
-  it('opens the player with the report URL and the translation flag', async () => {
-    const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
+  it('opens /tv/play inside the app with the torrent target and the translation flag', async () => {
     renderPage();
 
     const region = await episodesRegion();
@@ -1020,18 +1047,26 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     press('Enter');
 
-    const report = encodeURIComponent(`${ORIGIN}/api/v1/episodes/15/progress`);
-    expect(open).toHaveBeenCalledWith(
-      `${PLAYER_BASE}?hash=${HASH}&index=1&autoplay=1&report=${report}&translate=1`,
-    );
-    // The trip back is a fresh document, so the stop is written before leaving.
+    const state = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    // The answer the screen already had travels as route state: nothing is re-read on the way in.
+    expect(state.playback.hash).toBe(HASH);
+    expect(state.playback.file_index).toBe(1);
+    expect(state.episodeId).toBe(15);
+    expect(state.seriesId).toBe(2);
+    expect(state.translate).toBe(true);
+    // The stop is written before leaving: the return is the series route re-entered.
     expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBe('4:2');
+    // No frame, and no trip to another origin: the player is this app's route.
     expect(document.querySelector('iframe')).toBeNull();
+    expect(window.location.href).not.toContain('player.local');
   });
 
   it('leaves the translation flag off when the chip is off', async () => {
     subtitlePreference.write(false);
-    const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
     renderPage();
 
     const region = await episodesRegion();
@@ -1039,10 +1074,13 @@ describe('<TvSeriesPage /> — the screen', () => {
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
     press('Enter');
 
-    const report = encodeURIComponent(`${ORIGIN}/api/v1/episodes/15/progress`);
-    expect(open).toHaveBeenCalledWith(
-      `${PLAYER_BASE}?hash=${HASH}&index=1&autoplay=1&report=${report}`,
-    );
+    const state = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    expect(state.translate).toBe(false);
+    expect(state.playback.hash).toBe(HASH);
   });
 
   it('walks the season with ↑↓ and the chips with ←→', async () => {
@@ -1090,6 +1128,8 @@ describe('<TvSeriesPage /> — the screen', () => {
       <MemoryRouter initialEntries={['/tv/series/2']}>
         <Routes>
           <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
+          <Route path="/tv/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1109,7 +1149,6 @@ describe('<TvSeriesPage /> — the screen', () => {
 
   it('toggles the automatic subtitle and remembers it across visits', async () => {
     subtitlePreference.write(true);
-    const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
     renderPage();
 
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
@@ -1130,7 +1169,12 @@ describe('<TvSeriesPage /> — the screen', () => {
     await waitFor(() => expect(focusedCardId()).not.toBeNull());
     await waitFor(() => expect(document.querySelectorAll('[data-tv-orb]').length).toBe(4));
     press('Enter');
-    expect(open.mock.calls[0]?.[0]).not.toContain('translate=1');
+    const state = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    expect(state.translate).toBe(false);
   });
 
   it('defaults the subtitle off when the player says it cannot translate', async () => {
@@ -1147,6 +1191,8 @@ describe('<TvSeriesPage /> — the screen', () => {
       <MemoryRouter initialEntries={['/tv/series/2']}>
         <Routes>
           <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
+          <Route path="/tv/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1159,7 +1205,6 @@ describe('<TvSeriesPage /> — the screen', () => {
   });
 
   it('queues an episode with POST /watch and opens the player when it answers playable', async () => {
-    const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
     });
@@ -1179,6 +1224,8 @@ describe('<TvSeriesPage /> — the screen', () => {
       <MemoryRouter initialEntries={['/tv/series/2']}>
         <Routes>
           <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
+          <Route path="/tv/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1190,17 +1237,19 @@ describe('<TvSeriesPage /> — the screen', () => {
     press('Enter');
 
     await waitFor(() => expect(watchCalls).toHaveLength(1));
-    const report = encodeURIComponent(`${ORIGIN}/api/v1/episodes/14/progress`);
-    await waitFor(() =>
-      expect(open).toHaveBeenCalledWith(
-        `${PLAYER_BASE}?hash=${HASH}&index=0&autoplay=1&report=${report}&translate=1`,
-      ),
-    );
+    const state = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    // The fresh answer of `POST …/watch` is what travels: index 0 of the new torrent.
+    expect(state.playback.hash).toBe(HASH);
+    expect(state.playback.file_index).toBe(0);
+    expect(state.episodeId).toBe(14);
     expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBe('4:1');
   });
 
   it('enters the download icon with → and downloads with Enter, without leaving the screen', async () => {
-    const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
     });
@@ -1220,6 +1269,8 @@ describe('<TvSeriesPage /> — the screen', () => {
       <MemoryRouter initialEntries={['/tv/series/2']}>
         <Routes>
           <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
+          <Route path="/tv/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -1244,7 +1295,7 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     press('Enter');
     await waitFor(() => expect(watchCalls).toHaveLength(1));
-    expect(open).not.toHaveBeenCalled();
+    expect(playState()).toBeNull();
     expect(window.location.href).toBe(here);
     // A download is not a visit: nothing was written for the way back.
     expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBeNull();
@@ -1273,6 +1324,8 @@ describe('<TvSeriesPage /> — the screen', () => {
       <MemoryRouter initialEntries={['/tv/series/2']}>
         <Routes>
           <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          {/* T38: the player is a route of this app, so "it opened the player" is a navigation. */}
+          <Route path="/tv/play" element={<PlayProbe />} />
         </Routes>
       </MemoryRouter>,
     );

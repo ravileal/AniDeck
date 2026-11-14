@@ -12,6 +12,17 @@ import {
 import type { PlaybackDTO, QueueItemDTO } from '../api/types';
 
 /**
+ * The player is mounted from the library, and the library is replaced by a recorder: the assertions
+ * below are about *what the modal hands it* (base, token, target) and what it does with the keys,
+ * which is the whole integration (T38).
+ */
+vi.mock('../player/playerMount', () => import('../test/fakePlayer'));
+
+// The same module instance the mock returns, so the assertions read what the modal mounted.
+import { lastPlayerMount, resetPlayerMounts } from '../test/fakePlayer';
+import type { PlayerMountRecord } from '../test/fakePlayer';
+
+/**
  * T7.3 acceptance for the queue screen, reworked for T29.1: the rows arrive on the stream (there is
  * no `GET /api/v1/queue` at all), a pushed change repaints the row, a backgrounded tab is quiet and
  * a returning tab reopens the stream, retry/cancel hit the right endpoints and stay disabled for the
@@ -606,12 +617,12 @@ describe('QueuePage swap banner (T28.4)', () => {
 });
 
 /**
- * T36 — the player. Every row that names a torrent asks the api whether the player serves it; the
- * button only exists on `enabled:true`, the modal is a 16:9 iframe on the player's own origin with
- * the torrent's own params, and the badge states which subtitle the api decided for this play.
+ * T36/T38 — the player. Every row that names a torrent asks the api whether the player serves it;
+ * the button only exists on `enabled:true`, the modal mounts the player *library* in a 16:9 box with
+ * the answer's `{baseUrl, token, target}`, and the badge states which subtitle the api decided.
  *
- * `fetch` is the only stub here: the modal's URL is built from the `/playback` answer plus the
- * bundle's `VITE_PLAYER_*` values, and nothing in these tests reaches the network.
+ * `fetch` is the only stub here: the mount options are built from the `/playback` answer plus the
+ * bundle's `VITE_PLAYER_*` fallbacks, and nothing in these tests reaches the network.
  */
 describe('QueuePage — player (T36)', () => {
   const ROW_ID = 'ffffffff-0000-0000-0000-000000000001';
@@ -648,11 +659,23 @@ describe('QueuePage — player (T36)', () => {
   const badgeClass = (label: string): string =>
     (screen.getByText(label).closest('.ui-badge') as HTMLElement | null)?.className ?? '';
 
+  /** The mount the modal performed, once it lands (the read is asynchronous). */
+  const mounted = async (): Promise<PlayerMountRecord> => {
+    await waitFor(() => expect(lastPlayerMount()).not.toBeNull());
+    const call = lastPlayerMount();
+    if (call === null) throw new Error('the player was never mounted');
+    return call;
+  };
+
+  beforeEach(() => {
+    resetPlayerMounts();
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it('offers ▶ Assistir and opens the player with the torrent in the iframe', async () => {
+  it('mounts the player library on the torrent, with the base and the token kept apart', async () => {
     vi.stubEnv('VITE_PLAYER_TOKEN', 'player-token-123');
     stubPlayer(() => jsonResponse({ body: playback({ playerUrl: 'https://player.lan/play' }) }));
 
@@ -662,15 +685,17 @@ describe('QueuePage — player (T36)', () => {
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
     fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
 
-    const iframe = (await screen.findByTitle(
-      'Player — Yagate Kimi ni Naru - 04',
-    )) as HTMLIFrameElement;
-    expect(iframe.tagName).toBe('IFRAME');
-    expect(iframe.getAttribute('src')).toBe(
-      'https://player.lan/play?token=player-token-123&hash=abc123def456&index=2&autoplay=1',
-    );
-    expect(iframe.getAttribute('allow')).toBe('autoplay; fullscreen');
-    expect(iframe.getAttribute('referrerpolicy')).toBe('no-referrer');
+    const mount = await mounted();
+    // A real box in the document, no frame: the player is this app's own subtree now.
+    expect(mount.container.isConnected).toBe(true);
+    expect(screen.getByRole('dialog').querySelector('iframe')).toBeNull();
+    // The token never rides in the base: `mount({baseUrl, token})` takes the two apart.
+    expect(mount.options.baseUrl).toBe('https://player.lan/play');
+    expect(mount.options.token).toBe('player-token-123');
+    expect(mount.options.target).toEqual({ kind: 'torrent', hash: 'abc123def456', index: 2 });
+    expect(mount.options.autoplay).toBe(true);
+    // The api said the file already carries pt-BR: nothing to translate.
+    expect(mount.options.translate).toBe(false);
 
     // The subtitle the api decided for this play is the modal's headline.
     expect(badgeClass('PT-BR')).toContain('ui-badge--success');
@@ -692,12 +717,9 @@ describe('QueuePage — player (T36)', () => {
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
     fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
 
-    const iframe = (await screen.findByTitle(
-      'Player — Yagate Kimi ni Naru - 04',
-    )) as HTMLIFrameElement;
-    expect(iframe.getAttribute('src')).toBe(
-      'https://player.lan/bundled?token=bundle-token&hash=abc123def456&index=2&autoplay=1',
-    );
+    const mount = await mounted();
+    expect(mount.options.baseUrl).toBe('https://player.lan/bundled');
+    expect(mount.options.token).toBe('bundle-token');
   });
 
   it.each([
@@ -721,7 +743,7 @@ describe('QueuePage — player (T36)', () => {
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
     fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
 
-    await screen.findByTitle('Player — Yagate Kimi ni Naru - 04');
+    await mounted();
     expect(badgeClass(label)).toContain(tone);
     expect(screen.getByText('arquivo completo')).toBeTruthy();
   });
@@ -792,9 +814,9 @@ describe('QueuePage — player (T36)', () => {
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
     fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
 
-    // The modal is open and honest about the wait: no iframe, no empty box.
+    // The modal is open and honest about the wait: nothing mounted, no empty box.
     expect(await screen.findByRole('status', { name: 'Carregando player' })).toBeTruthy();
-    expect(screen.queryByTitle(/^Player — /)).toBeNull();
+    expect(lastPlayerMount()).toBeNull();
 
     await act(async () => {
       release?.();
@@ -802,10 +824,10 @@ describe('QueuePage — player (T36)', () => {
     });
 
     expect(await screen.findByText('player não configurado neste stack')).toBeTruthy();
-    expect(screen.queryByTitle(/^Player — /)).toBeNull();
+    expect(lastPlayerMount()).toBeNull();
   });
 
-  it('prints the modal HTML with the iframe src (T36 evidence)', async () => {
+  it('prints the mount the modal performed (T38 evidence)', async () => {
     vi.stubEnv('VITE_PLAYER_TOKEN', 'player-token-123');
     stubPlayer(() => jsonResponse({ body: playback({ playerUrl: 'https://player.lan/play' }) }));
 
@@ -814,11 +836,11 @@ describe('QueuePage — player (T36)', () => {
 
     const list = await screen.findByRole('list', { name: 'Itens da fila' });
     fireEvent.click(await within(list).findByRole('button', { name: 'Assistir S01E01' }));
-    await screen.findByTitle('Player — Yagate Kimi ni Naru - 04');
+    const mount = await mounted();
 
     const dialog = screen.getByRole('dialog');
-    const iframe = dialog.querySelector('iframe');
-    console.log(`[T36] badge: ${dialog.querySelector('.ui-badge')?.textContent ?? ''}`);
-    console.log(`[T36] iframe: ${iframe?.outerHTML ?? ''}`);
+    console.log(`[T38] badge: ${dialog.querySelector('.ui-badge')?.textContent ?? ''}`);
+    console.log(`[T38] mount: ${JSON.stringify(mount.options.target)}`);
+    console.log(`[T38] host: ${mount.container.outerHTML}`);
   });
 });

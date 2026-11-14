@@ -56,6 +56,23 @@ export interface PlaybackDto {
    * file comes with `?local=<ref>&autoplay=1` already appended — that answer is used verbatim.
    */
   playerUrl: string | null;
+  /**
+   * Public player origin **without** the credential: what the player UI library takes as `baseUrl`
+   * (`mount(el, {baseUrl, token, …})`). Empty when no public URL is configured.
+   *
+   * Same host rewrite as `playerUrl` (a loopback `PLAYER_URL` becomes the request's own host) and
+   * no `?token=` — the library sends the token itself, as `?token=` on its own requests and as
+   * `X-Player-Token` on the ones that take a header. A deploy that only sets `PLAYER_URL` on the api
+   * therefore needs nothing rebuilt in the bundle.
+   */
+  playerBaseUrl: string;
+  /**
+   * The player's session token (`PLAYER_TOKEN`), verbatim; **empty** when the player runs without
+   * one. It is the pair of `playerBaseUrl`: the library's `token`, and the same value the web sends
+   * as `X-Player-Token` when it reports progress. It travels in the answer because the credential
+   * must never be a build-time `VITE_*` secret.
+   */
+  playerToken: string;
   /** Non-fatal notes (`no_info_hash`, `torrent_not_in_player`, `translation_request_failed`, …). */
   reason?: string;
 }

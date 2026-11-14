@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { toApiError } from '../api/client';
 import { playerSrc, playerToken } from '../api/playback';
 import type { PlaybackDTO } from '../api/types';
+import { playbackTarget } from '../player/playbackTarget';
 import { useApi } from '../state/useApi';
 import {
   formatLabel,
@@ -19,10 +20,8 @@ import {
   nextEpisodeLabel,
   playerSessionUrl,
   playerSupportsTranslation,
-  playerUrlWith,
   progressLabel,
   progressPercent,
-  progressReportUrl,
   TV_SERIES_LIST_SELECTOR,
   focusScrollDelta,
   scoreBadge,
@@ -39,8 +38,8 @@ import {
 import type { EpisodeOrb, SeriesSituation } from './seriesNavigation';
 import { useTvFocus } from './useTvFocus';
 import type { TvFocus } from './useTvFocus';
-import { tvNavigation } from './tvNavigation';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
+import { tvPlayState } from './tvPlayState';
 import {
   fetchDownloadSnapshot,
   fetchEpisodePlayback,
@@ -326,8 +325,8 @@ export function TvSeriesPage(): ReactElement {
    * on the shelf.
    *
    * `navigate('/tv')` and not `history.back()`: the library is a *route* of this app, and a viewer who
-   * arrived from a deep link (or from the player) has no history entry that leads there. The desktop
-   * keeps `tvNavigation.back()` for its own reasons; on this screen the destination is known.
+   * arrived from a deep link (or from the player) has no history entry that leads there. On this
+   * screen the destination is known.
    */
   const leaveToLibrary = useCallback((): void => {
     navigate('/tv');
@@ -534,23 +533,36 @@ export function TvSeriesPage(): ReactElement {
   );
 
   /**
-   * Leaves for the player, whole page. The stop is written first because the return is a new
-   * document (`tvFocusMemory`), and the report URL is what makes the tracker's progress real.
+   * Opens the player — **in this app**, on its own route (T38).
+   *
+   * What used to be here was `location.href = playerUrlWith(...)`: a whole-page navigation to the
+   * player's own origin, with `&report=`/`&translate=1` appended, and a fresh document on the way
+   * back. The player is now a library the app mounts, so the answer travels through the router as
+   * `state` and the return trip is a route, not a browser gesture. The stop is still written first,
+   * because the series screen is re-entered (and re-reads the season) when the player closes.
+   *
+   * Only a playback whose target is mountable leaves the screen: an answer with neither a hash+index
+   * nor a local ref is not something the library can open.
    */
   const openPlayer = useCallback(
     (row: TvEpisodeRow, playback: PlaybackDTO | null): void => {
-      const base = playback === null ? row.playerUrl : playerSrc(playback);
-      if (base === null) return;
-      const url = playerUrlWith(base, {
-        reportUrl: progressReportUrl(window.location.origin, row.episodeId),
-        translate: subtitleOn,
-      });
+      const answer =
+        playback ?? (row.episodeId === null ? null : (playbacks[row.episodeId] ?? null));
+      if (answer === null || playbackTarget(answer) === null) return;
       stopPolling();
       setPending(null);
       tvFocusMemory.remember(tvSeriesFocus(seriesId), row.key);
-      tvNavigation.open(url);
+      navigate('/tv/play', {
+        state: tvPlayState({
+          playback: answer,
+          title: answer.title,
+          seriesId: Number.isSafeInteger(seriesId) && seriesId > 0 ? seriesId : null,
+          episodeId: row.episodeId,
+          translate: subtitleOn,
+        }),
+      });
     },
-    [seriesId, stopPolling, subtitleOn],
+    [navigate, playbacks, seriesId, stopPolling, subtitleOn],
   );
 
   /** One poll: the download's own verdict first (a failure must stop the spinner), then playback. */

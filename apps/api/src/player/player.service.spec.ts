@@ -593,6 +593,64 @@ describe('PlayerService — the playerUrl handed to the web carries the token (B
   });
 });
 
+describe('PlayerService — playerBaseUrl and playerToken, the pair the player library takes (T38)', () => {
+  it('hands the origin and the credential apart on a playable torrent', async () => {
+    const { service } = build({ config: enabledConfig({ PLAYER_TOKEN: 'sekret' }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.playerBaseUrl).toBe('https://player.example');
+    expect(answer.playerToken).toBe('sekret');
+    // The compatibility fields do not move: `playerUrl` still carries the token for an iframe.
+    expect(answer.playerUrl).toBe('https://player.example?token=sekret');
+    expect(answer.playerBaseUrl).not.toContain('token=');
+  });
+
+  it('answers an empty token when the player runs without one, and keeps the base', async () => {
+    const { service } = build({ config: enabledConfig({ PLAYER_TOKEN: '' }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.playerToken).toBe('');
+    expect(answer.playerBaseUrl).toBe('https://player.example');
+    expect(answer.playerUrl).toBe('https://player.example');
+  });
+
+  it('answers both as empty strings when PLAYER_URL is not configured at all', async () => {
+    const { service } = build({ config: enabledConfig({ PLAYER_URL: '' }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.playerBaseUrl).toBe('');
+    expect(answer.playerUrl).toBe('');
+  });
+
+  it('rewrites a loopback PLAYER_URL with the request host and keeps the token out of it', async () => {
+    const { service } = build({
+      config: enabledConfig({
+        PLAYER_URL: 'http://127.0.0.1:8498',
+        PLAYER_TOKEN: 'tok',
+      }),
+    });
+
+    const answer = await service.forQueue(QUEUE_ID, '192.168.1.12:8481');
+
+    expect(answer.playerBaseUrl).toBe('http://192.168.1.12:8498');
+    expect(answer.playerToken).toBe('tok');
+    expect(answer.playerUrl).toBe('http://192.168.1.12:8498?token=tok');
+  });
+
+  it('carries the pair on an unplayable answer, where the web has nothing else to go on', async () => {
+    const { service } = build({ item: queueRow({ infoHash: null }) });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.mode).toBe('none');
+    expect(answer.playerBaseUrl).toBe('https://player.example');
+    expect(answer.playerToken).toBe('secret');
+  });
+});
+
 describe('PlayerService — the three documented errors', () => {
   it('503 player_disabled before any read', async () => {
     const { service, player } = build({ config: loadConfig({}) });
@@ -727,6 +785,10 @@ describe('PlayerService — an episode already on disk plays as a file (library_
       `https://player.example?token=secret&local=${refOf(movie)}&autoplay=1`,
     );
     expect(answer.reason).toBe('library_file');
+    // T38: the library mounts from a base + token pair, so a library file answers both too — the
+    // local ref itself stays inside `hls_url`/`playerUrl`, which the library-derived target reads.
+    expect(answer.playerBaseUrl).toBe('https://player.example');
+    expect(answer.playerToken).toBe('secret');
   });
 
   it('encodes the real absolute path in base64url, which the player decodes', async () => {

@@ -1,8 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SeriesPage } from './SeriesPage';
+
+/** The player library is a recorder here: the assertions are about the mount options (T38). */
+vi.mock('../player/playerMount', () => import('../test/fakePlayer'));
+
+import { lastPlayerMount, resetPlayerMounts } from '../test/fakePlayer';
 import type {
   EpisodeDownloadDTO,
   EpisodeDTO,
@@ -1135,6 +1140,10 @@ describe('SeriesPage — player (T36)', () => {
       .getByRole('button', { name: `Opções de download de ${episode}` })
       .closest('tr') as HTMLElement;
 
+  beforeEach(() => {
+    resetPlayerMounts();
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });
@@ -1159,15 +1168,17 @@ describe('SeriesPage — player (T36)', () => {
 
     fireEvent.click(within(fileRow).getByRole('button', { name: 'Assistir E01' }));
 
-    const iframe = (await screen.findByTitle(
-      'Player — Yagate Kimi ni Naru - E01',
-    )) as HTMLIFrameElement;
+    await waitFor(() => expect(lastPlayerMount()).not.toBeNull());
+    const mount = lastPlayerMount();
     expect(callsTo(fetchMock, '/api/v1/episodes/100/playback')).toBeGreaterThan(0);
-    expect(iframe.getAttribute('src')).toBe(
-      'https://player.lan/play?token=player-token-123&hash=feedfacecafe&index=0&autoplay=1',
-    );
-    expect(iframe.getAttribute('allow')).toBe('autoplay; fullscreen');
-    expect(iframe.getAttribute('referrerpolicy')).toBe('no-referrer');
+    // The library mount, not a frame: base and token apart, the torrent as the target (T38).
+    expect(mount?.options.baseUrl).toBe('https://player.lan/play');
+    expect(mount?.options.token).toBe('player-token-123');
+    expect(mount?.options.target).toEqual({
+      kind: 'torrent',
+      hash: 'feedfacecafe',
+      index: 0,
+    });
     expect(screen.getByText('PT-BR')).toBeTruthy();
     expect(screen.getByText('arquivo completo')).toBeTruthy();
 

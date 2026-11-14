@@ -181,6 +181,8 @@ export class PlayerService {
       hls_url: hls,
       subtitle,
       playerUrl: this.publicPlayerUrl(origin),
+      playerBaseUrl: this.publicPlayerBase(origin),
+      playerToken: this.config.playerToken,
       ...(notes.length === 0 ? {} : { reason: notes.join(',') }),
     };
   }
@@ -324,6 +326,8 @@ export class PlayerService {
       hls_url: this.hlsUrl(hash, fileIndex, origin),
       subtitle: { state: 'none', source: 'none' },
       playerUrl: this.publicPlayerUrl(origin),
+      playerBaseUrl: this.publicPlayerBase(origin),
+      playerToken: this.config.playerToken,
       reason: 'awaiting_data',
     };
   }
@@ -499,6 +503,8 @@ export class PlayerService {
       // verdict about them until it asks, so it promises nothing.
       subtitle: { state: 'none', source: 'none' },
       playerUrl: this.localPlayerUrl(ref, origin),
+      playerBaseUrl: this.publicPlayerBase(origin),
+      playerToken: this.config.playerToken,
       reason: notes.join(','),
     };
   }
@@ -553,6 +559,19 @@ export class PlayerService {
     return `${base}${base.includes('?') ? '&' : '?'}${token}`;
   }
 
+  /**
+   * The same public origin, **without** the credential (T38).
+   *
+   * `playerUrl` was built for an iframe or a `location.href`, where the token has to travel in the
+   * query string. The player UI library takes the two apart — `mount(el, {baseUrl, token})` — and
+   * appends `?token=` itself where the player wants it, so handing it a base that already carries
+   * one would produce `?token=a&token=b`. Same host rewrite as `playerUrl` (a loopback
+   * `PLAYER_URL` becomes the request's own host), no query rewriting at all.
+   */
+  private publicPlayerBase(origin?: string): string {
+    return this.playerBase(origin);
+  }
+
   private base(
     mode: 'none',
     hash: string | null,
@@ -569,6 +588,8 @@ export class PlayerService {
       hls_url: null,
       subtitle: { state: 'none', source: 'none' },
       playerUrl: this.publicPlayerUrl(origin),
+      playerBaseUrl: this.publicPlayerBase(origin),
+      playerToken: this.config.playerToken,
     };
   }
 

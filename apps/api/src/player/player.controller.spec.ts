@@ -263,6 +263,9 @@ describe('GET /api/v1/*/:id/playback — the three subtitle decisions', () => {
       hls_url: `https://player.example/hls/${LOWER_HASH}/1/master.m3u8?token=secret`,
       subtitle: { state: 'ptbr', source: 'embedded' },
       playerUrl: 'https://player.example?token=secret',
+      // The pair the player library takes (T38): nothing above changed for the old consumers.
+      playerBaseUrl: 'https://player.example',
+      playerToken: 'secret',
     });
     expect(player.translateCalls).toEqual([]);
   });

@@ -11,6 +11,10 @@
  * Kept as an object — not two bare functions — because that is the seam a test can observe: jsdom
  * forbids assigning `window.location.href`, so the assertions replace these two methods instead of
  * pretending a navigation happened.
+ *
+ * **T38: nothing calls `open` any more.** The player is mounted in-app (`/tv/play`), so the TV never
+ * leaves the document; the screens navigate with the router. `back` is still the honest webOS
+ * gesture and stays for the screens that have no destination of their own.
  */
 export const tvNavigation = {
   /** Abre o player em página inteira (nunca o modal/iframe do desktop). */

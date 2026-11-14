@@ -1,5 +1,5 @@
-import { playerSrc } from '../api/playback';
 import type { PlaybackDTO, PlaybackSubtitleState } from '../api/types';
+import { playbackTarget } from '../player/playbackTarget';
 import type { TvDownloadSnapshot, TvEpisodeProgress, TvSeriesDetail } from './tvSeriesApi';
 
 /**
@@ -228,13 +228,15 @@ export function initialEpisodeIndex(
  * Whether the api's answer is something the player can open right now.
  *
  * `enabled` is the feature flag, `mode` the api's verdict on this episode (`none` is \"nothing to
- * stream\"), and `playerSrc` proving a URL can be built at all. All three, because a card that says
- * \"assistir\" and then opens the player's error screen is worse than one that says why.
+ * stream\"), and a mountable target proving the player has something to open. All three, because a
+ * card that says \"assistir\" and then opens the player's error screen is worse than one that says why.
  */
 export function isPlayablePlayback(playback: PlaybackDTO | null): boolean {
   if (playback === null) return false;
   if (playback.enabled !== true || playback.mode === 'none') return false;
-  return playerSrc(playback) !== null;
+  // Since T38 the player is mounted from a `{baseUrl, token, target}` triple, not from a URL: the
+  // answer is playable when a target can be built, which is the same rule the mount itself applies.
+  return playbackTarget(playback) !== null;
 }
 
 /** The short subtitle seal a still can carry: `PT-BR`, `ao vivo`, `sem legenda`. */
@@ -253,7 +255,12 @@ export function subtitleSeal(state: PlaybackSubtitleState | null | undefined): {
 }
 
 /**
- * The player URL, plus the two deep-link params the contract asks for (F5 §Tocar).
+ * The player URL, plus the two deep-link params the contract asked for (F5 §Tocar).
+ *
+ * **No longer used by the screens** (T38): the player is mounted in-app from `{baseUrl, token,
+ * target}` and reports progress through its own callback, so nothing navigates with `&report=` or
+ * `&translate=1` any more. Kept because the deep link is still the contract for a player opened as a
+ * page (another consumer, a manual check), and removing it would make an old bookmark lie.
  *
  * - `report` — the absolute progress URL; the player POSTs to it every 15 s and on pause/ended, so
  *   the tracker learns where the viewer stopped without an iframe listening on its behalf;

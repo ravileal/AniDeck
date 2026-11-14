@@ -7,6 +7,7 @@ import { QueuePage } from './pages/QueuePage';
 import { ScoringGlobalPage } from './pages/ScoringGlobalPage';
 import { ScoringPage } from './pages/ScoringPage';
 import { SeriesPage } from './pages/SeriesPage';
+import { TvPlayPage } from './tv/TvPlayPage';
 import { TvShelfPage } from './tv/TvShelfPage';
 import { TvSeriesPage } from './tv/TvSeriesPage';
 
@@ -49,6 +50,12 @@ export function AppRoutes(): ReactElement {
       <Route path="/tv" element={<TvShelfPage />} />
       {/* The TV's own series screen (T37/F3): the desktop's `/series/:id` stays untouched. */}
       <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+      {/*
+        The player, mounted in this app instead of another origin (T38). Its own route and not an
+        overlay: the player is `position: fixed; inset: 0`, owns the whole remote while it is up,
+        and the series screen must unmount (so its focus ring cannot answer the same keys).
+      */}
+      <Route path="/tv/play" element={<TvPlayPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
