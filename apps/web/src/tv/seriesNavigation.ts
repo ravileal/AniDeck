@@ -1,0 +1,563 @@
+import { playerSrc } from '../api/playback';
+import type { PlaybackDTO, PlaybackSubtitleState } from '../api/types';
+import type { TvDownloadSnapshot, TvEpisodeProgress, TvSeriesDetail } from './tvSeriesApi';
+
+/**
+ * Everything the TV series screen *decides*, as pure functions (T37 F5, S4).
+ *
+ * The screen itself is one render of two columns; what makes it right or wrong is the arithmetic
+ * around it — which episode the list opens on, what a still says, which URL the player is opened
+ * with, when a queued download became playable. None of that needs React, so it lives here and the
+ * tests read it directly: an episode list of 167 rows is the same problem as one of 3, and the
+ * `N+1`-keys style acceptance of the ring already proved how much a 10-foot screen is decided by
+ * small, exact rules.
+ *
+ * Portuguese is the screen's language (the tracker's UI is pt-BR throughout), so every sentence a
+ * viewer reads is written here rather than at the JSX edge.
+ */
+
+/** `S04E01`: the season is part of the code because one tracked item is one season (T9.15). */
+const pad2 = (value: number): string => String(value).padStart(2, '0');
+
+export const episodeCode = (season: number, number: number): string =>
+  `S${pad2(season)}E${pad2(number)}`;
+
+/** Stable identity of an episode across synthetic and persisted rows, same as the desktop's. */
+export const episodeKey = (episode: { season: number; number: number }): string =>
+  `${episode.season}:${episode.number}`;
+
+/** How much of the episode is behind the viewer, 0–100, or `null` when there is nothing to draw. */
+export function progressPercent(progress: TvEpisodeProgress | null): number | null {
+  if (progress === null) return null;
+  const { positionSeconds, durationSeconds } = progress;
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return null;
+  const ratio = positionSeconds / durationSeconds;
+  return Math.min(100, Math.max(0, Math.round(ratio * 100)));
+}
+
+/**
+ * What the still says about progress: `assistido`, `faltam 12 min`, or nothing.
+ *
+ * The verdict is the api's (`watched`, computed at `WATCHED_REMAINING_RATIO`) — the screen never
+ * does the 15% arithmetic itself, because two implementations of the same threshold is exactly how
+ * a TV and a desktop end up disagreeing about whether someone finished an episode.
+ */
+export function progressLabel(progress: TvEpisodeProgress | null): string | null {
+  if (progress === null) return null;
+  if (progress.watched) return 'assistido';
+  if (!Number.isFinite(progress.durationSeconds) || progress.durationSeconds <= 0) return null;
+  const remaining = progress.durationSeconds - progress.positionSeconds;
+  if (!Number.isFinite(remaining) || remaining <= 30) return 'faltam segundos';
+  const minutes = Math.ceil(remaining / 60);
+  return `faltam ${minutes} min`;
+}
+
+/**
+ * Which episode the list opens on (spec pedido 3), over the list *in display order*.
+ *
+ * Three situations, in this order:
+ *
+ * 1. **A started episode** — the last one with progress the api does not call watched. This is the
+ *    \"continuar\" case and the common one: the viewer stopped in the middle, and the next press of
+ *    OK should resume exactly there.
+ * 2. **Everything watched** — the first episode after the last watched one. A finished season opens
+ *    on the episode that is actually next (a mid-season gap in the library is skipped).
+ * 3. **Nothing watched** — the first episode.
+ *
+ * The answer is always a valid index into a non-empty list; an empty list answers `0` and the
+ * screen renders its empty state instead of a ring.
+ */
+export function initialEpisodeIndex(
+  episodes: readonly { progress: TvEpisodeProgress | null }[],
+): number {
+  if (episodes.length === 0) return 0;
+
+  let lastStarted = -1;
+  let lastWatched = -1;
+  let hasProgress = false;
+  for (let index = 0; index < episodes.length; index += 1) {
+    const progress = episodes[index]?.progress ?? null;
+    if (progress === null) continue;
+    hasProgress = true;
+    if (progress.watched) lastWatched = index;
+    else lastStarted = index;
+  }
+
+  if (lastStarted >= 0) return lastStarted;
+  if (!hasProgress) return 0;
+  // Everything with progress is watched: the next episode is the first one after the last of them
+  // that is still unwatched, or the last episode when the season ended there.
+  for (let index = lastWatched + 1; index < episodes.length; index += 1) {
+    if ((episodes[index]?.progress ?? null)?.watched !== true) return index;
+  }
+  return Math.min(lastWatched + 1, episodes.length - 1);
+}
+
+/**
+ * Whether the api's answer is something the player can open right now.
+ *
+ * `enabled` is the feature flag, `mode` the api's verdict on this episode (`none` is \"nothing to
+ * stream\"), and `playerSrc` proving a URL can be built at all. All three, because a card that says
+ * \"assistir\" and then opens the player's error screen is worse than one that says why.
+ */
+export function isPlayablePlayback(playback: PlaybackDTO | null): boolean {
+  if (playback === null) return false;
+  if (playback.enabled !== true || playback.mode === 'none') return false;
+  return playerSrc(playback) !== null;
+}
+
+/** The short subtitle seal a still can carry: `PT-BR`, `ao vivo`, `sem legenda`. */
+export function subtitleSeal(state: PlaybackSubtitleState | null | undefined): {
+  label: string;
+  tone: 'success' | 'warning' | 'neutral';
+} {
+  switch (state) {
+    case 'ptbr':
+      return { label: 'PT-BR', tone: 'success' };
+    case 'live':
+      return { label: 'ao vivo', tone: 'warning' };
+    default:
+      return { label: 'sem legenda', tone: 'neutral' };
+  }
+}
+
+/**
+ * The player URL, plus the two deep-link params the contract asks for (F5 §Tocar).
+ *
+ * - `report` — the absolute progress URL; the player POSTs to it every 15 s and on pause/ended, so
+ *   the tracker learns where the viewer stopped without an iframe listening on its behalf;
+ * - `translate=1` — only when the automatic PT-BR subtitle is on, so turning the chip off is a
+ *   player opened exactly as before.
+ *
+ * The base already carries `?token=…&hash=…&index=…&autoplay=1` (built by `playerSrc`), so the
+ * params are appended instead of re-serialised: the deploy's own encoding survives untouched.
+ */
+export function playerUrlWith(
+  playerUrl: string,
+  additions: { reportUrl?: string | null; translate?: boolean },
+): string {
+  const params: string[] = [];
+  const report = additions.reportUrl ?? null;
+  if (report !== null && report !== '') params.push(`report=${encodeURIComponent(report)}`);
+  if (additions.translate === true) params.push('translate=1');
+  if (params.length === 0) return playerUrl;
+
+  const hashAt = playerUrl.indexOf('#');
+  const head = hashAt === -1 ? playerUrl : playerUrl.slice(0, hashAt);
+  const fragment = hashAt === -1 ? '' : playerUrl.slice(hashAt);
+  const separator = head.includes('?') ? '&' : '?';
+  return `${head}${separator}${params.join('&')}${fragment}`;
+}
+
+/** `http://host/api/v1/episodes/14/progress` — where this episode's progress is written. */
+export function progressReportUrl(origin: string, episodeId: number | null): string | null {
+  if (episodeId === null || !Number.isFinite(episodeId)) return null;
+  const trimmed = origin.replace(/\/+$/, '');
+  if (trimmed === '') return null;
+  return `${trimmed}/api/v1/episodes/${episodeId}/progress`;
+}
+
+/* --- the automatic PT-BR subtitle ------------------------------------------- */
+
+const SUBTITLE_KEY = 'anime-tracker:tv-subtitle-auto';
+
+/**
+ * The subtitle chip's answer, persisted per device.
+ *
+ * `localStorage` and not `sessionStorage`: the choice is about the room, not about this visit — a
+ * viewer who turned the automatic translation off because their TV speakers carry a dub does not
+ * want it back after the app restarts. Every access is guarded; a browser without storage simply
+ * reads `null` and the player's own capability decides the default.
+ */
+export const subtitlePreference = {
+  read(): boolean | null {
+    try {
+      const value = window.localStorage.getItem(SUBTITLE_KEY);
+      return value === 'on' ? true : value === 'off' ? false : null;
+    } catch {
+      return null;
+    }
+  },
+  write(on: boolean): void {
+    try {
+      window.localStorage.setItem(SUBTITLE_KEY, on ? 'on' : 'off');
+    } catch {
+      // No storage: the chip still toggles for this visit, it just forgets on reload.
+    }
+  },
+};
+
+/**
+ * Whether the player on this stack can translate subtitles at all (`GET /api/session` →
+ * `sub_translate`).
+ *
+ * The sandbox answers `auto`; an older player answers nothing, and an absent answer is treated as
+ * \"supported\" because the player this app ships with is the one that implements `&translate=1`.
+ * Only an explicit off (`off`/`none`/`false`/`0`) turns the chip's default off.
+ */
+export function playerSupportsTranslation(session: unknown): boolean {
+  if (typeof session !== 'object' || session === null) return true;
+  const value = (session as Record<string, unknown>)['sub_translate'];
+  if (value === undefined || value === null) return true;
+  if (typeof value === 'boolean') return value;
+  if (typeof value !== 'string') return true;
+  const normalized = value.trim().toLowerCase();
+  return normalized !== '' && !['off', 'none', 'disabled', 'false', '0'].includes(normalized);
+}
+
+/** `GET /api/session` on the player's own origin, carrying the token the deep link already has. */
+export function playerSessionUrl(base: string, token: string | null): string | null {
+  try {
+    const url = new URL(base);
+    const fromBase = new URLSearchParams(url.search).get('token');
+    url.pathname = '/api/session';
+    url.search = '';
+    url.hash = '';
+    const value = fromBase !== null && fromBase !== '' ? fromBase : token;
+    if (value !== null && value !== '') url.searchParams.set('token', value);
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/* --- the situation chips ---------------------------------------------------- */
+
+/** How much the tracker is doing for this series, as the desktop's two flags describe it. */
+export type SeriesSituation = 'downloading' | 'monitoring' | 'paused';
+
+export interface SituationChip {
+  id: SeriesSituation;
+  label: string;
+  /** What pressing it will do, in one line under the chips. */
+  description: string;
+  flags: { monitored: boolean; autoDownload: boolean };
+}
+
+/**
+ * The three situations, spelled as the desktop's `monitored`/`autoDownload` pairs.
+ *
+ * There is no `status` field on the api: `PATCH /api/v1/series/:id` takes the two booleans
+ * (`UpdateSeriesDto`), which is exactly what the desktop's own toggles send. A chip therefore
+ * writes the *pair*, and the active chip is derived from the flags the api answered — so the screen
+ * cannot claim a situation the api does not have.
+ */
+export const SERIES_SITUATIONS: readonly SituationChip[] = Object.freeze([
+  {
+    id: 'downloading',
+    label: 'Baixando',
+    description: 'baixa os episódios que faltam e acompanha os novos',
+    flags: { monitored: true, autoDownload: true },
+  },
+  {
+    id: 'monitoring',
+    label: 'Monitorando',
+    description: 'acompanha os novos episódios sem baixar sozinho',
+    flags: { monitored: true, autoDownload: false },
+  },
+  {
+    id: 'paused',
+    label: 'Pausada',
+    description: 'não baixa nem acompanha nada',
+    flags: { monitored: false, autoDownload: false },
+  },
+] as const);
+
+export const situationOf = (flags: {
+  monitored: boolean;
+  autoDownload: boolean;
+}): SeriesSituation => {
+  if (!flags.monitored && !flags.autoDownload) return 'paused';
+  if (flags.monitored && flags.autoDownload) return 'downloading';
+  return 'monitoring';
+};
+
+export const situationFlags = (
+  id: SeriesSituation,
+): { monitored: boolean; autoDownload: boolean } =>
+  SERIES_SITUATIONS.find((chip) => chip.id === id)?.flags ?? {
+    monitored: false,
+    autoDownload: false,
+  };
+
+/* --- the words on the left column ------------------------------------------- */
+
+const FORMAT_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  TV: 'TV',
+  TV_SHORT: 'TV curta',
+  MOVIE: 'Filme',
+  ONA: 'ONA',
+  OVA: 'OVA',
+  SPECIAL: 'Especial',
+  MUSIC: 'Clipe',
+});
+
+export const formatLabel = (format: string | null): string => {
+  const raw = (format ?? '').trim();
+  if (raw === '') return 'formato desconhecido';
+  return FORMAT_LABELS[raw.toUpperCase()] ?? raw;
+};
+
+const AIRING_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  RELEASING: 'em exibição',
+  FINISHED: 'finalizada',
+  NOT_YET_RELEASED: 'ainda não estreou',
+  CANCELLED: 'cancelada',
+  HIATUS: 'em hiato',
+});
+
+export const airingLabel = (airingStatus: string | null): string | null => {
+  const raw = (airingStatus ?? '').trim().toUpperCase();
+  if (raw === '') return null;
+  return AIRING_LABELS[raw] ?? null;
+};
+
+/**
+ * The facts line under the title: `2026 · TV · 13 episódios · Troyca`.
+ *
+ * The spec asked for `ano · estúdio · nº de EPS`; the studio used to be the one fact the api did not
+ * carry, so the slot held the format instead. Now it does: `studios[0]` is the main studio AniList
+ * flagged, and it joins the line only when it exists — an entry with no studio keeps the three facts
+ * it always had rather than printing a placeholder. The episode count prefers what the season really
+ * holds over AniList's total, because that is the list the viewer is about to walk.
+ */
+export function seriesMetaLine(detail: TvSeriesDetail): string {
+  const total = detail.episodes.length > 0 ? detail.episodes.length : (detail.episodesTotal ?? 0);
+  const year = detail.year === null ? 'ano desconhecido' : String(detail.year);
+  const episodes =
+    total === 0 ? 'nenhum episódio' : `${total} ${total === 1 ? 'episódio' : 'episódios'}`;
+  return [year, formatLabel(detail.format), episodes, mainStudio(detail.studios)]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
+}
+
+/** How many genre chips the screen prints: the row reads as a glance, not as a taxonomy. */
+export const MAX_GENRE_CHIPS = 4;
+
+/**
+ * The studio the metadata line names: the first of `studios`, which the api orders main-first.
+ * Trims and drops blanks so a padded name never leaves a ` · ` with nothing after it.
+ */
+export function mainStudio(studios: readonly string[] | null | undefined): string | null {
+  for (const candidate of studios ?? []) {
+    const name = candidate.trim();
+    if (name !== '') return name;
+  }
+  return null;
+}
+
+/**
+ * The genre chips: AniList's order, blanks and repeats dropped, capped at `MAX_GENRE_CHIPS`.
+ *
+ * The cap is a display rule, not a data rule — the api answers every genre it has, and the tenth one
+ * is what makes the row wrap under the synopsis and lose the "at a glance" reading Plex has. Nothing
+ * is translated: a genre the screen has no Portuguese for is still a better chip than a gap.
+ */
+export function genreChips(genres: readonly string[] | null | undefined): string[] {
+  const seen = new Set<string>();
+  const chips: string[] = [];
+  for (const candidate of genres ?? []) {
+    const genre = candidate.trim();
+    if (genre === '' || seen.has(genre)) continue;
+    seen.add(genre);
+    chips.push(genre);
+    if (chips.length === MAX_GENRE_CHIPS) break;
+  }
+  return chips;
+}
+
+/**
+ * The score badge: `★ 8.2` for AniList's 79, or `null` when the entry is unrated.
+ *
+ * AniList's `averageScore` is 0–100 and the badge shows it on the 0–10 scale a viewer reads at a
+ * glance. `null` (and anything outside 0–100, which is not a score) paints no badge at all: an
+ * unrated show is not a `★ 0.0`.
+ */
+export function scoreBadge(averageScore: number | null | undefined): string | null {
+  if (typeof averageScore !== 'number' || !Number.isFinite(averageScore)) return null;
+  if (averageScore < 0 || averageScore > 100) return null;
+  return `★ ${(averageScore / 10).toFixed(1)}`;
+}
+
+/** One rectangle, in viewport coordinates — the two fields `getBoundingClientRect` gives us. */
+export interface Band {
+  top: number;
+  bottom: number;
+}
+
+/** Breathing room the focused episode keeps from the top and the bottom of its list, in px. */
+export const FOCUS_SCROLL_MARGIN = 20;
+
+/** The season list: the one scroller of the series screen (`data-tv-shelf` in the markup). */
+export const TV_SERIES_LIST_SELECTOR = '[data-tv-shelf]';
+
+/**
+ * How much one scroller has to move so `card` sits fully inside `list`, with a margin at each end.
+ *
+ * The answer is a **delta for `scrollTop`**: negative scrolls the list up (the card was above the
+ * safe band), positive scrolls it down (the card was below it), and `0` means "already whole on
+ * screen — do not move", because a list that re-centres itself on every stop drifts under the
+ * remote. The card is measured by its rect, so the ring's `scale(1.04)` is included: what has to be
+ * inside the band is what the viewer sees.
+ *
+ * `viewportHeight` is the height of the panel (`innerHeight` on the fixed TV screen). It matters
+ * because the list can be taller than the window it lives in — the screen is `position: fixed` with
+ * `overflow: hidden`, so the part below the panel is clipped, not scrollable. Aiming at the list's
+ * own bottom edge would then leave the card "inside the list" and off the television, which is the
+ * exact bug this function exists to prevent.
+ *
+ * `scrollTop`/`maxScroll` keep the answer inside the scroller's own range: the margin is best effort
+ * at the two ends of the list, so the very first episode (already at `scrollTop = 0`, whole on
+ * screen) answers `0` instead of asking for a scroll the browser would clamp away anyway.
+ */
+export function focusScrollDelta(
+  card: Band,
+  list: Band,
+  options: {
+    margin?: number;
+    viewportHeight?: number;
+    scrollTop?: number;
+    maxScroll?: number;
+  } = {},
+): number {
+  const margin = Math.max(0, options.margin ?? FOCUS_SCROLL_MARGIN);
+  if (![card.top, card.bottom, list.top, list.bottom].every(Number.isFinite)) return 0;
+
+  const topLimit = list.top + margin;
+  const viewport = options.viewportHeight;
+  const bottomLimit =
+    typeof viewport === 'number' && Number.isFinite(viewport)
+      ? Math.min(list.bottom, viewport) - margin
+      : list.bottom - margin;
+
+  let delta = 0;
+  if (bottomLimit > topLimit) {
+    if (card.top < topLimit) delta = -(topLimit - card.top);
+    else if (card.bottom > bottomLimit) delta = card.bottom - bottomLimit;
+  } else if (card.top < topLimit) {
+    // A band with no room (a list shorter than two margins) keeps the card whole instead of
+    // squeezing it: the top wins, because a title cut at the top reads as a broken screen.
+    delta = -(topLimit - card.top);
+  }
+
+  const current = options.scrollTop;
+  const ceiling = options.maxScroll;
+  if (typeof current === 'number' && Number.isFinite(current) && delta < -current) delta = -current;
+  if (
+    typeof current === 'number' &&
+    Number.isFinite(current) &&
+    typeof ceiling === 'number' &&
+    Number.isFinite(ceiling) &&
+    delta > ceiling - current
+  ) {
+    delta = ceiling - current;
+  }
+  // `0`, never `-0`: the caller compares the answer with `!== 0`, and a negative zero would be a
+  // scroll of nothing on every stop.
+  return delta === 0 ? 0 : delta;
+}
+
+const kindOf = (format: string | null): string => {
+  switch ((format ?? '').trim().toUpperCase()) {
+    case 'MOVIE':
+      return 'um filme';
+    case 'TV':
+    case 'TV_SHORT':
+      return 'uma série de TV';
+    case 'ONA':
+      return 'uma animação original';
+    case 'OVA':
+      return 'um OVA';
+    case 'SPECIAL':
+      return 'um especial';
+    default:
+      return 'uma série';
+  }
+};
+
+const dateOf = (iso: string): string => {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+};
+
+/**
+ * The paragraph under the title.
+ *
+ * AniList's synopsis is not part of the tracked row, so there are two honest outcomes: the api sends
+ * a `description` (a later version may) and it is shown verbatim, or the paragraph is built from the
+ * facts the api *does* carry — release state, how much of the season is already in the library and
+ * when the next episode airs. Nothing is invented: a screen that describes a plot it was never told
+ * is the one bug a viewer cannot detect from the sofa.
+ */
+export function seriesSynopsis(detail: TvSeriesDetail): string {
+  const description = (detail.description ?? '').trim();
+  if (description !== '') return description;
+
+  const sentences: string[] = [];
+  const year = detail.year === null ? 'ano desconhecido' : String(detail.year);
+  const airing = airingLabel(detail.airingStatus);
+  sentences.push(
+    `${detail.titleRomaji} é ${kindOf(detail.format)} de ${year}${airing === null ? '' : `, ${airing}`}.`,
+  );
+
+  const total = detail.episodes.length > 0 ? detail.episodes.length : (detail.episodesTotal ?? 0);
+  const ready = detail.episodes.filter((episode) => episode.hasFile).length;
+  if (total > 0) {
+    if (ready === total) {
+      sentences.push(
+        total === 1
+          ? 'O episódio está na biblioteca.'
+          : `A temporada inteira está na biblioteca, ${total} episódios.`,
+      );
+    } else if (ready === 0) {
+      sentences.push(`Nenhum dos ${total} episódios está na biblioteca.`);
+    } else {
+      sentences.push(
+        `${ready} de ${total} episódios ${ready === 1 ? 'está' : 'estão'} na biblioteca.`,
+      );
+    }
+  }
+
+  const nextAt = detail.nextEpisodeAt;
+  if (typeof nextAt === 'string' && nextAt !== '') {
+    const day = dateOf(nextAt);
+    if (day !== '') {
+      const subject =
+        detail.nextEpisodeNumber === null
+          ? 'O próximo episódio'
+          : `O episódio ${detail.nextEpisodeNumber}`;
+      sentences.push(`${subject} estreia em ${day}.`);
+    }
+  }
+
+  return sentences.join(' ');
+}
+
+/* --- assistir enquanto baixa ------------------------------------------------ */
+
+/** The polling cadence and budget the contract fixes: every 4 s, at most 2 min. */
+export const WATCH_POLL_INTERVAL_MS = 4_000;
+export const WATCH_POLL_TIMEOUT_MS = 120_000;
+
+export type WatchVerdict = 'wait' | 'ready' | 'failed';
+
+/**
+ * What one poll of `GET …/download` means.
+ *
+ * `ready` is the moment the importer placed the library file (`file` present, state `imported`):
+ * from then on `/playback` answers `mode:"file"` and the player can be opened. `failed` covers both
+ * the terminal queue states and the 2 min budget running out — the item then stops spinning and says
+ * so, instead of a screen that looks broken forever. A `null` snapshot (404 `no_download`, the row
+ * swapped or cancelled between two polls) is not a failure by itself: the budget decides.
+ */
+export function watchPollVerdict(
+  snapshot: TvDownloadSnapshot | null,
+  elapsedMs: number,
+): WatchVerdict {
+  const state = snapshot?.state ?? null;
+  if (snapshot !== null && (snapshot.hasFile || state === 'imported')) return 'ready';
+  if (state === 'failed' || state === 'cancelled' || state === 'swapped') return 'failed';
+  if (Number.isFinite(elapsedMs) && elapsedMs >= WATCH_POLL_TIMEOUT_MS) return 'failed';
+  return 'wait';
+}

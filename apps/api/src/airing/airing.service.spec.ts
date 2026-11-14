@@ -7,7 +7,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
-import type { Episode, Series } from '../db/types.js';
+import type { Episode, Series, SeriesMetadataFacts } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { AiringState } from '../series/series.airing.js';
 import { ANILIST_CLIENT } from '../series/series.providers.js';
@@ -44,6 +44,7 @@ const media = (overrides: Partial<AnimeMetadata> = {}): AnimeMetadata => ({
   episodesTotal: 12,
   status: 'RELEASING',
   coverImage: null,
+  bannerImage: null,
   airDates: {},
   relations: [],
   ...overrides,
@@ -64,6 +65,11 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   monitored: true,
   autoDownload: true,
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  studios: [],
+  averageScore: null,
+  description: null,
   seasonIndex: 1,
   scoreProfile: null,
   airingStatus: 'RELEASING',
@@ -90,6 +96,10 @@ const episodeRow = (overrides: Partial<Episode> = {}): Episode => ({
 class FakeSeriesRepository implements SeriesRepository {
   readonly rows: Series[];
   readonly airingWrites: { id: number; airing: AiringState }[] = [];
+  /** T37 F5 backfills, in call order. */
+  readonly bannerWrites: { id: number; bannerImage: string | null }[] = [];
+  /** Genre/studio/score backfills, in call order (additive, so only non-empty values land). */
+  readonly metadataWrites: { id: number; facts: SeriesMetadataFacts }[] = [];
 
   constructor(rows: Series[]) {
     this.rows = rows;
@@ -123,6 +133,38 @@ class FakeSeriesRepository implements SeriesRepository {
     row.airingStatus = airing.airingStatus;
     row.nextEpisodeNumber = airing.nextEpisodeNumber;
     row.nextEpisodeAt = airing.nextEpisodeAt;
+    return row;
+  }
+
+  /** T37 F5: the same scan backfills `banner_image` when AniList answers one. */
+  async updateBannerImage(id: number, bannerImage: string | null): Promise<Series | null> {
+    this.bannerWrites.push({ id, bannerImage });
+    const row = this.rows.find((candidate) => candidate.id === id);
+    if (row === undefined) return null;
+    row.bannerImage = bannerImage;
+    return row;
+  }
+
+  /** The airing scan never reads the batch work list; empty so the port is satisfied. */
+  async listNeedingMetadata(): Promise<Series[]> {
+    return [];
+  }
+
+  async countNeedingMetadata(): Promise<number> {
+    return 0;
+  }
+
+  /** The same scan backfills genres/studios/score; mirrors the additive rule of the SQL repository. */
+  async updateMetadata(id: number, facts: SeriesMetadataFacts): Promise<Series | null> {
+    this.metadataWrites.push({ id, facts });
+    const row = this.rows.find((candidate) => candidate.id === id);
+    if (row === undefined) return null;
+    if (facts.genres.length > 0) row.genres = facts.genres;
+    if (facts.studios.length > 0) row.studios = facts.studios;
+    if (facts.averageScore !== null) row.averageScore = facts.averageScore;
+    if (facts.description !== undefined && facts.description !== null) {
+      row.description = facts.description;
+    }
     return row;
   }
 
@@ -334,6 +376,42 @@ describe('AiringScanService — selection (the cost rule)', () => {
     expect(result.skipped).toBe(5);
     expect(aniList.asked).toHaveLength(25);
     expect(aniList.asked).toEqual(rows.slice(0, 25).map((row) => row.anilistId));
+  });
+});
+
+describe('AiringScanService — the banner backfill (T37 F5)', () => {
+  const BANNER = 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/1001-x.jpg';
+
+  it('fills banner_image when AniList answers a banner the row does not have', async () => {
+    const answer = media({ anilistId: 1001, bannerImage: BANNER, airDates: {} });
+    const { service, series } = harness(
+      [seriesRow({ id: 1, anilistId: 1001, bannerImage: null })],
+      new Map([[1001, answer]]),
+    );
+
+    // The trio is unchanged, so the only write this run performs is the banner.
+    const result = await service.run(NOW);
+
+    expect(result.unchanged).toBe(1);
+    expect(series.airingWrites).toEqual([]);
+    expect(series.bannerWrites).toEqual([{ id: 1, bannerImage: BANNER }]);
+  });
+
+  it('writes nothing when the row already carries the banner, or AniList has none', async () => {
+    const withBanner = harness(
+      [seriesRow({ id: 1, anilistId: 1001, bannerImage: BANNER })],
+      new Map([[1001, media({ anilistId: 1001, bannerImage: BANNER, airDates: {} })]]),
+    );
+    await withBanner.service.run(NOW);
+    expect(withBanner.series.bannerWrites).toEqual([]);
+
+    const withoutBanner = harness(
+      [seriesRow({ id: 1, anilistId: 1001, bannerImage: BANNER })],
+      new Map([[1001, media({ anilistId: 1001, bannerImage: null, airDates: {} })]]),
+    );
+    await withoutBanner.service.run(NOW);
+    // A `null` answer never clears a stored banner: losing the artwork is not a reason to erase it.
+    expect(withoutBanner.series.bannerWrites).toEqual([]);
   });
 });
 
@@ -752,5 +830,49 @@ describe('AiringModule — the routes', () => {
     });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('automatic download'));
     warn.mockRestore();
+  });
+});
+
+describe('AiringScanService — the genres/studios/score backfill', () => {
+  // `description` rides the same write (the synopsis is part of the appearance block the TV page
+  // reads), so the expected facts object carries it too: `null` means "this payload had none".
+  const FACTS = {
+    genres: ['Drama', 'Romance'],
+    studios: ['Troyca'],
+    averageScore: 79,
+    description: null,
+  };
+
+  it('fills genres, studios and average_score from the payload the scan already asked for', async () => {
+    const answer = media({ anilistId: 1001, ...FACTS, airDates: {} });
+    const { service, series } = harness(
+      [seriesRow({ id: 1, anilistId: 1001, genres: [], studios: [], averageScore: null })],
+      new Map([[1001, answer]]),
+    );
+
+    await service.run(NOW);
+
+    expect(series.metadataWrites).toEqual([{ id: 1, facts: FACTS }]);
+    expect(series.rows[0]).toMatchObject(FACTS);
+  });
+
+  it('never clears a stored value when AniList answers nothing', async () => {
+    const stored = {
+      genres: ['Drama'],
+      studios: ['Troyca'],
+      averageScore: 79,
+    };
+    const { service, series } = harness(
+      [seriesRow({ id: 1, anilistId: 1001, ...stored })],
+      // An entry that lost its genres, and one nobody rated: both must leave the columns alone.
+      new Map([[1001, media({ anilistId: 1001, genres: [], studios: [], averageScore: null })]]),
+    );
+
+    await service.run(NOW);
+
+    expect(series.metadataWrites).toEqual([
+      { id: 1, facts: { genres: [], studios: [], averageScore: null, description: null } },
+    ]);
+    expect(series.rows[0]).toMatchObject(stored);
   });
 });

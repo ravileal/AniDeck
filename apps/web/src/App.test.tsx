@@ -48,6 +48,49 @@ const checked = (name: string): string | null =>
     .getByRole('radio', { name })
     .getAttribute('aria-checked');
 
+/** The desktop chrome, as the DOM presents it: the kit annotates the bar with its own class. */
+const hasDesktopHeader = (): boolean => document.querySelector('.ui-app-header') !== null;
+
+/**
+ * A shelf-sized series summary and the four requests `/tv` makes. The TV screens are rendered by
+ * the real routers here; only the api is stubbed, exactly like the desktop cases above.
+ */
+const tvSeries = {
+  id: 9,
+  anilistId: 104103,
+  malId: 114417,
+  titleRomaji: 'Bloom Into You',
+  titleEnglish: 'Bloom Into You',
+  titleNative: 'やがて君になる',
+  synonyms: [],
+  format: 'TV',
+  year: 2018,
+  episodesTotal: 13,
+  season: 1,
+  rootFolder: '/animes',
+  monitored: true,
+  autoDownload: true,
+  airingStatus: 'FINISHED',
+  nextEpisodeNumber: null,
+  nextEpisodeAt: null,
+  coverImage: null,
+  bannerImage: null,
+  createdAt: '2026-10-30T03:00:00.000Z',
+};
+
+const stubShelfApi = (): ReturnType<typeof vi.fn> =>
+  stubFetch(
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/config') return Promise.resolve(jsonResponse({ body: config }));
+      if (url === '/api/v1/series') return Promise.resolve(jsonResponse({ body: [tvSeries] }));
+      if (/^\/api\/v1\/series\/\d+\/episodes$/.test(url)) {
+        return Promise.resolve(jsonResponse({ body: [] }));
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    }),
+  );
+
 beforeEach(() => {
   window.history.pushState({}, '', '/');
   stubFetch(
@@ -150,5 +193,71 @@ describe('<App /> shell', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(configCalls).toBe(2);
     expect(fetchMock).toHaveBeenCalled();
+  });
+});
+
+/**
+ * The 10-foot chrome belongs to the locator, not to a query string. `/tv` is the shelf: opening it
+ * in a browser must be enough to see what the television sees, and walking from the shelf into a
+ * series keeps it. The desktop routes keep the header they always had.
+ */
+describe('<App /> TV chrome by route', () => {
+  it('drops the desktop header on /tv even without ?tv=1', async () => {
+    window.history.pushState({}, '', '/tv');
+    stubShelfApi();
+
+    render(<App />);
+
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    expect(document.querySelector('.app-shell')?.getAttribute('data-tv-mode')).toBe('true');
+    expect(hasDesktopHeader()).toBe(false);
+    expect(screen.queryByText('anime-tracker')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Seções' })).toBeNull();
+    // the shelf itself is mounted — the mode did not eat the screen
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
+  });
+
+  it('drops it on /tv?tv=1 as well', async () => {
+    window.history.pushState({}, '', '/tv?tv=1');
+    stubShelfApi();
+
+    render(<App />);
+
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    expect(hasDesktopHeader()).toBe(false);
+    expect(screen.queryByText('anime-tracker')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
+  });
+
+  it('keeps the header on the desktop library at / with no query', async () => {
+    stubShelfApi();
+
+    render(<App />);
+
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(false);
+    expect(hasDesktopHeader()).toBe(true);
+    expect(screen.getByText('anime-tracker')).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Seções' })).toBeTruthy();
+    expect(await screen.findByText('Nenhuma série na biblioteca')).toBeTruthy();
+  });
+
+  it('stays in TV mode when opening a series from /tv', async () => {
+    window.history.pushState({}, '', '/tv');
+    stubShelfApi();
+
+    render(<App />);
+
+    const card = await waitFor(() => {
+      const found = document.querySelector('[data-card-id="library:series:9"]');
+      if (found === null) throw new Error('shelf card not rendered yet');
+      return found;
+    });
+
+    fireEvent.click(card);
+
+    await waitFor(() => expect(window.location.pathname).toBe('/tv/series/9'));
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    expect(hasDesktopHeader()).toBe(false);
+    expect(screen.queryByText('anime-tracker')).toBeNull();
   });
 });

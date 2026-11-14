@@ -12,7 +12,13 @@ import { DuplicateAnilistIdError } from '../errors.js';
 import type { SeriesRepository } from '../ports.js';
 import { mapSeries } from '../rows.js';
 import type { SeriesRow } from '../rows.js';
-import type { NewSeries, Series, SeriesFilter, SeriesUpdate } from '../types.js';
+import type {
+  NewSeries,
+  Series,
+  SeriesFilter,
+  SeriesMetadataFacts,
+  SeriesUpdate,
+} from '../types.js';
 
 const TABLE = 'series';
 
@@ -57,6 +63,11 @@ export class KnexSeriesRepository implements SeriesRepository {
       monitored: toBooleanFlag(input.monitored, true),
       auto_download: toBooleanFlag(input.autoDownload, true),
       cover_image: input.coverImage ?? null,
+      banner_image: input.bannerImage ?? null,
+      genres: toStringArrayJson(input.genres),
+      studios: toStringArrayJson(input.studios),
+      average_score: input.averageScore ?? null,
+      description: input.description ?? null,
       season_index: input.seasonIndex ?? 1,
       airing_status: input.airingStatus ?? null,
       next_episode_number: input.nextEpisodeNumber ?? null,
@@ -109,6 +120,71 @@ export class KnexSeriesRepository implements SeriesRepository {
       next_episode_at: airing.nextEpisodeAt,
     });
     return this.findById(id);
+  }
+
+  /** Backfill of the AniList banner (T37 F5); the read-back decides "no row matched", like `update`. */
+  async updateBannerImage(id: number, bannerImage: string | null): Promise<Series | null> {
+    await this.db(TABLE).where('id', id).update({ banner_image: bannerImage });
+    return this.findById(id);
+  }
+
+  /**
+   * Backfills the three AniList appearance facts (genre chips, studios, score badge) plus the
+   * synopsis.
+   *
+   * The write is additive by design: an empty array, a `null` score or a blank synopsis is AniList
+   * saying nothing — not the tracker learning that the show has no genres — so a column whose
+   * incoming value is empty is left exactly as it is. That is what makes this method safe to call
+   * from every metadata refresh without a comparison at the call site, and it is the same rule the
+   * banner backfill follows one field over.
+   */
+  async updateMetadata(id: number, facts: SeriesMetadataFacts): Promise<Series | null> {
+    const changes: Record<string, string | number> = {};
+    if (facts.genres.length > 0) changes.genres = JSON.stringify(facts.genres);
+    if (facts.studios.length > 0) changes.studios = JSON.stringify(facts.studios);
+    if (facts.averageScore !== null) changes.average_score = facts.averageScore;
+    if (facts.description !== undefined && facts.description !== null) {
+      const description = facts.description.trim();
+      if (description !== '') changes.description = description;
+    }
+
+    if (Object.keys(changes).length > 0) {
+      await this.db(TABLE).where('id', id).update(changes);
+    }
+    return this.findById(id);
+  }
+
+  /**
+   * The series whose AniList appearance was never stored, newest id first — the batch backfill's
+   * work list.
+   *
+   * The predicate is the contract: `banner_image IS NULL` **or** `genres` that is `NULL`, `''` or
+   * the empty JSON array `'[]'`. No status filter at all — a `FINISHED` show never airs another
+   * episode, so the airing scan never asks AniList about it, and that is exactly how nine of ten
+   * library rows were left without a banner. Ordered by id so repeated runs walk the library in a
+   * stable order, and capped by `limit` so one call is a bounded number of AniList requests.
+   */
+  async listNeedingMetadata(limit: number): Promise<Series[]> {
+    const rows = await this.db<SeriesRow>(TABLE)
+      .select('*')
+      .whereNull('banner_image')
+      .orWhereNull('genres')
+      .orWhere('genres', '')
+      .orWhere('genres', '[]')
+      .orderBy('id', 'asc')
+      .limit(Math.max(0, Math.trunc(limit)));
+    return rows.map(mapSeries);
+  }
+
+  /** How many rows {@link listNeedingMetadata} would still answer — the backfill's `remaining`. */
+  async countNeedingMetadata(): Promise<number> {
+    const result: unknown = await this.db(TABLE)
+      .count({ total: '*' })
+      .whereNull('banner_image')
+      .orWhereNull('genres')
+      .orWhere('genres', '')
+      .orWhere('genres', '[]');
+    return readCount(result);
   }
 
   async delete(id: number): Promise<boolean> {

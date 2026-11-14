@@ -6,6 +6,7 @@ import { ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
 import { createMigrationSource } from './migrations/index.js';
 import { KnexDescriptionRepository } from './repositories/description.repository.js';
 import { KnexEpisodeRepository } from './repositories/episode.repository.js';
+import { KnexEpisodeProgressRepository } from './repositories/progress.repository.js';
 import { KnexQueueRepository } from './repositories/queue.repository.js';
 import { KnexReleaseRepository } from './repositories/release.repository.js';
 import { KnexSeriesRepository } from './repositories/series.repository.js';
@@ -118,6 +119,7 @@ export const createDatabaseContext = (db: Knex): DatabaseContext => ({
   knex: db,
   series: new KnexSeriesRepository(db),
   episodes: new KnexEpisodeRepository(db),
+  progress: new KnexEpisodeProgressRepository(db),
   releases: new KnexReleaseRepository(db),
   queue: new KnexQueueRepository(db),
   settings: new KnexSettingsRepository(db),
@@ -155,6 +157,7 @@ export { migrations, createMigrationSource } from './migrations/index.js';
 export type { MigrationModule, NamedMigration } from './migrations/index.js';
 export { KnexDescriptionRepository } from './repositories/description.repository.js';
 export { KnexEpisodeRepository } from './repositories/episode.repository.js';
+export { KnexEpisodeProgressRepository } from './repositories/progress.repository.js';
 export { KnexQueueRepository } from './repositories/queue.repository.js';
 export { KnexReleaseRepository } from './repositories/release.repository.js';
 export { KnexSeriesRepository } from './repositories/series.repository.js';

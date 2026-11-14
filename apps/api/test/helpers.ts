@@ -6,6 +6,7 @@ import { ConsoleLogger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../src/app.module.js';
+import { enableCors } from '../src/common/cors.js';
 import { createValidationPipe } from '../src/common/validation.js';
 import { loadConfig } from '../src/config/config.js';
 import type { AppConfig } from '../src/config/config.js';
@@ -45,6 +46,8 @@ export const createTestApp = async (options: TestAppOptions = {}): Promise<TestA
 
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   app.useGlobalPipes(createValidationPipe());
+  // Same call as `main.ts`: the CORS headers a spec asserts must be the ones the container sends.
+  enableCors(app, config);
   await app.init();
 
   return { app, config };

@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { rawBodyOptions } from '@ravileal/anime-tracker-event-hub';
 import { AppModule } from './app.module.js';
+import { enableCors } from './common/cors.js';
 import { createValidationPipe } from './common/validation.js';
 import { APP_CONFIG } from './config/config.module.js';
 import type { AppConfig } from './config/config.js';
@@ -28,13 +29,19 @@ async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
 
   app.useGlobalPipes(createValidationPipe());
+  // The player runs on its own origin and calls `POST …/progress` from its page: without this the
+  // browser's preflight (OPTIONS + `X-Player-Token`) is a 404 and the report never leaves the tab.
+  // Same-origin traffic is untouched (no `Origin` header ⇒ no CORS headers to add) and the SSE feed
+  // is a plain GET, so it keeps its own headers — see `common/cors.ts`.
+  enableCors(app, config);
   // SIGTERM (docker stop) must close the knex pool, so let Nest run the shutdown hooks.
   app.enableShutdownHooks();
 
   await app.listen(config.apiPort, config.apiHost);
   logger.log(
     `api ${config.version} listening on http://${config.apiHost}:${config.apiPort} ` +
-      `(db=${config.dbPath}, hub=${config.hubUrl}, web=${resolveWebDist(config.webDist)})`,
+      `(db=${config.dbPath}, hub=${config.hubUrl}, web=${resolveWebDist(config.webDist)}, ` +
+      `cors=${config.corsOrigins.length === 0 ? 'any origin' : config.corsOrigins.join(' ')})`,
   );
 }
 

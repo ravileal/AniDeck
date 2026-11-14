@@ -147,6 +147,8 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
         download: null,
         pack: null,
         synthetic: true,
+        progress: null,
+        thumbUrl: null,
       },
     ];
     expect(detail.body.episodes).toEqual(expected);

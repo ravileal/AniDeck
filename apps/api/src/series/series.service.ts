@@ -230,6 +230,14 @@ export class SeriesService {
         monitored,
         autoDownload,
         coverImage: media.coverImage,
+        // T37 F5: the wide artwork the TV series page paints, straight from the same payload.
+        bannerImage: media.bannerImage,
+        // The "Plex-like" info block: genre chips, the main studio and the score badge, from the
+        // same AniList answer the add already holds.
+        genres: media.genres ?? [],
+        studios: media.studios ?? [],
+        averageScore: media.averageScore ?? null,
+        description: media.description ?? null,
         seasonIndex,
         airingStatus: airing.airingStatus,
         nextEpisodeNumber: airing.nextEpisodeNumber,

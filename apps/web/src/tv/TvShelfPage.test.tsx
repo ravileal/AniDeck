@@ -1,27 +1,40 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { ReactElement } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConfigDTO, PlaybackDTO, QueueItemDTO, SeriesDTO } from '../api/types';
-import type { TvCard, TvShelf } from './TvShelfPage';
-import { FakeEventSource, lastSource, resetFakeEventSource } from '../test/fakeEventSource';
+import type { AnimeMetadataDTO, ConfigDTO, EpisodeDTO, SeriesDTO } from '../api/types';
 import { App } from '../App';
-import { TvShelfPage, activeQueueItems, episodeLabel, firstActionableStop } from './TvShelfPage';
-import { tvNavigation } from './tvNavigation';
+import {
+  RECENT_FUTURE_DAYS,
+  RECENT_PAST_DAYS,
+  SEARCH_DEBOUNCE_MS,
+  TvShelfPage,
+  buildSections,
+  continueCard,
+  continueEpisodeOf,
+  dayDistanceLabel,
+  episodeCode,
+  libraryCard,
+  recentHitOf,
+  remainingLabel,
+  watchedPercent,
+} from './TvShelfPage';
+import type { TvEpisode, TvSeriesSummary } from './tvSeriesApi';
 import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
 
 /**
- * T37/F1+F2 acceptance for `/tv`: the shelf renders both rows from the calls the desktop screens
- * already make, the cards carry a clean title, the state badge and the download percentage, OK on a
- * playable card navigates to the player on a *whole page*, a card without a player says why instead
- * of navigating, and a mouse click still works — that last one is the desktop regression the plan
- * asks to keep an eye on, because `/tv` is a route of the same app whose other screens must not
- * change at all.
+ * T37/F5 acceptance for `/tv` (S3 — the home as a vertical list).
+ *
+ * The screen the viewer asked for: a column of cards, «Lançando recentemente» above «Continuar
+ * assistindo» above the whole library, a search field on top that adds through the api's own
+ * `POST /api/v1/series`, and no app title bar nor «Sua estante» heading. The remote path is tested
+ * as keys pressed on `window` — the same events the TV sends — because the ring is the page's own
+ * code and `document.activeElement` is what a viewer actually sees move.
  */
 
-const PLAYER_BASE = 'http://player.local:8482/watch';
-
-const config: ConfigDTO = {
+const CONFIG: ConfigDTO = {
   libraryPath: '/animes',
   downloadsPath: '/downloads',
   hubUrl: 'http://127.0.0.1:8095',
@@ -30,7 +43,17 @@ const config: ConfigDTO = {
   indexers: ['nyaa'],
 };
 
-const series = (overrides: Partial<SeriesDTO> = {}): SeriesDTO => ({
+const HOUR_MS = 3_600_000;
+
+/** An ISO instant `hours` away from now (negative is the past). */
+const hoursFromNow = (hours: number): string =>
+  new Date(Date.now() + hours * HOUR_MS).toISOString();
+
+/** The same, anchored on an explicit instant: the pure tests state their own clock. */
+const hoursFrom = (now: number, hours: number): string =>
+  new Date(now + hours * HOUR_MS).toISOString();
+
+const series = (overrides: Partial<TvSeriesSummary> = {}): TvSeriesSummary => ({
   id: 9,
   anilistId: 104103,
   malId: 114417,
@@ -45,420 +68,1015 @@ const series = (overrides: Partial<SeriesDTO> = {}): SeriesDTO => ({
   rootFolder: '/animes',
   monitored: true,
   autoDownload: true,
-  airingStatus: 'RELEASING',
+  airingStatus: 'FINISHED',
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
-  coverImage: null,
+  coverImage: 'https://img.invalid/cover-9.jpg',
+  bannerImage: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });
 
-const queueItem = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
-  id: 'q1',
-  seriesId: 7,
-  releaseId: 42,
+const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
+  id: 100,
+  seriesId: 9,
   season: 1,
-  episodes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-  state: 'downloading',
-  attempts: 1,
-  lastError: null,
-  createdAt: '2026-10-30T03:00:00.000Z',
-  updatedAt: '2026-10-30T03:20:00.000Z',
-  series: { id: 7, title: 'Yagate Kimi ni Naru' },
-  source: {
-    indexer: 'nyaa',
-    // A release name: the card must never print this, only the series title.
-    title: '[SubsPlease] Yagate Kimi ni Naru S01 (1080p) [ABCD1234]',
-    pageUrl: 'https://nyaa.si/view/1998395',
-    infoHash: '0123456789ABCDEF0123456789ABCDEF01234567',
-    size: 1_234_567_890,
-    category: 'Anime - English-translated',
-  },
-  timeline: [],
-  files: [],
-  translation: null,
+  number: 1,
+  title: null,
+  airDate: null,
+  monitored: true,
+  hasFile: true,
+  aired: true,
+  status: 'imported',
+  pack: null,
+  synthetic: false,
+  progress: null,
+  thumbUrl: null,
   ...overrides,
 });
 
-const playable = (): PlaybackDTO => ({
-  enabled: true,
-  mode: 'live',
-  hash: '0123456789abcdef0123456789abcdef01234567',
-  file_index: 2,
-  title: 'Yagate Kimi ni Naru · E03',
-  hls_url: null,
-  subtitle: { state: 'ptbr', source: 'embedded' },
-  playerUrl: PLAYER_BASE,
+const anime = (overrides: Partial<AnimeMetadataDTO> = {}): AnimeMetadataDTO => ({
+  anilistId: 101573,
+  malId: 37786,
+  titleRomaji: 'Yagate Kimi ni Naru',
+  titleEnglish: 'Bloom Into You',
+  titleNative: null,
+  synonyms: [],
+  format: 'TV',
+  year: 2018,
+  episodesTotal: 13,
+  status: 'FINISHED',
+  coverImage: 'https://img.invalid/search-cover.jpg',
+  ...overrides,
 });
 
-interface FakeResponseInit {
-  status?: number;
-  body?: unknown;
+interface RequestRecord {
+  url: string;
+  method: string;
+  body: string | null;
 }
 
-const jsonResponse = ({ status = 200, body }: FakeResponseInit = {}): Response => {
-  const text = body === undefined ? '' : JSON.stringify(body);
-  return {
+const jsonResponse = (body: unknown, status = 200): Response =>
+  ({
     ok: status >= 200 && status < 300,
     status,
     headers: new Headers({ 'content-type': 'application/json' }),
-    text: async () => text,
-  } as unknown as Response;
-};
+    text: async () => (body === undefined ? '' : JSON.stringify(body)),
+  }) as unknown as Response;
 
-type Handler = () => Response;
+interface ApiStub {
+  series?: SeriesDTO[] | TvSeriesSummary[];
+  episodes?: Readonly<Record<number, readonly EpisodeDTO[]>>;
+  search?: readonly AnimeMetadataDTO[];
+  add?: () => Response;
+  config?: ConfigDTO;
+}
 
-/** Stubs `fetch` per URL; an unlisted URL fails loudly so a stray request is never silent. */
-const stubFetch = (handlers: Record<string, Handler>): ReturnType<typeof vi.fn> => {
-  const mock = vi.fn((input: RequestInfo | URL) => {
+/**
+ * One `fetch` for the whole page: every URL the home is allowed to call is listed here, and an
+ * unlisted one fails loudly — a request the screen makes by accident must not be silent.
+ */
+const stubApi = (stub: ApiStub): { calls: RequestRecord[] } => {
+  const calls: RequestRecord[] = [];
+  const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    const handler = handlers[url];
-    if (handler === undefined) return Promise.reject(new Error(`unexpected request: ${url}`));
-    return Promise.resolve(handler());
+    const method = init?.method ?? 'GET';
+    calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : null });
+
+    if (url === '/config') return Promise.resolve(jsonResponse(stub.config ?? CONFIG));
+    if (url === '/api/v1/series' && method === 'GET') {
+      return Promise.resolve(jsonResponse(stub.series ?? []));
+    }
+    if (url === '/api/v1/series' && method === 'POST') {
+      return Promise.resolve(stub.add?.() ?? jsonResponse({}, 201));
+    }
+    const episodes = /^\/api\/v1\/series\/(\d+)\/episodes$/.exec(url);
+    if (episodes !== null) {
+      const id = Number(episodes[1]);
+      return Promise.resolve(jsonResponse(stub.episodes?.[id] ?? []));
+    }
+    if (url.startsWith('/api/v1/metadata/search')) {
+      return Promise.resolve(jsonResponse(stub.search ?? []));
+    }
+    return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
   });
   vi.stubGlobal('fetch', mock);
-  return mock;
-};
-
-/** The queue rows only exist in a frame: `useQueueStream` is the real hook the page calls. */
-const openQueue = (items: readonly QueueItemDTO[]): void => {
-  const source = lastSource();
-  act(() => {
-    source.emit('ready');
-    source.emit('queue', {
-      revision: 1,
-      generatedAt: '2026-10-30T03:21:00.000Z',
-      count: items.length,
-      items,
-    });
-  });
+  return { calls };
 };
 
 const LocationProbe = (): ReactElement => {
   const location = useLocation();
-  return <span data-testid="location">{location.pathname}</span>;
+  return <span data-testid="location">{`${location.pathname}${location.search}`}</span>;
 };
 
-const renderPage = (entry = '/tv?tv=1'): void => {
+const renderHome = (gridColumns?: number): void => {
   render(
-    <MemoryRouter initialEntries={[entry]}>
-      <TvShelfPage />
+    <MemoryRouter initialEntries={['/tv?tv=1']}>
+      <TvShelfPage gridColumns={gridColumns} />
       <LocationProbe />
     </MemoryRouter>,
   );
 };
 
-const shelf = (name: string): HTMLElement => screen.getByRole('region', { name });
+/** The section names in the order the page painted them. */
+const sectionNames = (): string[] =>
+  Array.from(document.querySelectorAll<HTMLElement>('.tv-home-section')).map(
+    (element) => element.getAttribute('aria-label') ?? '',
+  );
+
+const section = (name: string): HTMLElement => screen.getByRole('region', { name });
+
+const cards = (name: string): HTMLElement[] =>
+  Array.from(section(name).querySelectorAll<HTMLElement>('[data-tv-card]'));
+
+const focusedCard = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
+
+/** Waits for the page to reach its final shape — the sections arrive after the library does. */
+const settled = async (names: readonly string[]): Promise<void> => {
+  await waitFor(() => expect(sectionNames()).toEqual([...names]));
+};
+
+const key = (name: string): void => {
+  fireEvent.keyDown(window, { key: name });
+};
 
 beforeEach(() => {
-  // jsdom ships no EventSource; the fake is the repo's own double for the stream.
-  vi.stubGlobal('EventSource', FakeEventSource);
-  resetFakeEventSource();
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // Storage off: nothing to clear and nothing the screen depends on.
+  }
 });
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  // A stylesheet a test injected lives in `head`, which `cleanup()` does not touch.
+  for (const injected of Array.from(document.head.querySelectorAll('style[data-test-css]'))) {
+    injected.remove();
+  }
 });
 
-describe('episodeLabel', () => {
-  it('names one episode, a contiguous pack and a scattered list', () => {
-    expect(episodeLabel(1, [3])).toBe('S01E03');
-    expect(episodeLabel(1, [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])).toBe('S01E01–E12');
-    expect(episodeLabel(2, [5, 7, 9])).toBe('S02E05+2');
-    expect(episodeLabel(1, [])).toBe('S01');
+/**
+ * The 10-foot sheet as written, for the assertions that are about the paint, not about the DOM.
+ *
+ * `import.meta.url` is the vite dev URL under jsdom, not a `file:` one, so the path is resolved from
+ * the test's working directory (`apps/web` when vitest runs, or the repo root if it is invoked by
+ * hand) and the first one that exists wins.
+ */
+const CSS_PATH = ['src/tv/tv.css', 'apps/web/src/tv/tv.css']
+  .map((relative) => resolve(process.cwd(), relative))
+  .find((candidate) => existsSync(candidate));
+
+const tvCss = (): string => (CSS_PATH === undefined ? '' : readFileSync(CSS_PATH, 'utf8'));
+
+/** One CSS block starting at the `{` at `open`, braces balanced. */
+const blockAt = (source: string, open: number): string => {
+  let depth = 0;
+  for (let at = open; at < source.length; at += 1) {
+    if (source[at] === '{') depth += 1;
+    else if (source[at] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, at + 1);
+    }
+  }
+  return '';
+};
+
+/** The declarations of one top-level rule: `.tv-home-grid { … }`. */
+const cssRule = (selector: string): string => {
+  const source = tvCss();
+  const start = source.indexOf(`${selector} {`);
+  if (start < 0) return '';
+  return blockAt(source, source.indexOf('{', start));
+};
+
+/** The `@media (max-width: Npx)` block that carries `selector` — the sheet has more than one. */
+const mediaBlockFor = (width: number, selector: string): string => {
+  const source = tvCss();
+  const needle = `@media (max-width: ${width}px)`;
+  for (let from = source.indexOf(needle); from >= 0; from = source.indexOf(needle, from + 1)) {
+    const block = blockAt(source, source.indexOf('{', from));
+    if (block.includes(selector)) return block;
+  }
+  return '';
+};
+
+/** A stylesheet injected for one test, tagged so `afterEach` can take it back out. */
+const injectCss = (text: string): void => {
+  const style = document.createElement('style');
+  style.setAttribute('data-test-css', 'true');
+  style.textContent = text;
+  document.head.append(style);
+};
+
+// ---------------------------------------------------------------------------
+// the pure model
+// ---------------------------------------------------------------------------
+
+describe('episodeCode / labels', () => {
+  it('writes the code the card prints and the two numbers a card is worth', () => {
+    expect(episodeCode(1, 7)).toBe('S01E07');
+    expect(episodeCode(12, 3)).toBe('S12E03');
+
+    expect(remainingLabel({ positionSeconds: 300, durationSeconds: 1440, watched: false })).toBe(
+      'faltam 19 min',
+    );
+    expect(remainingLabel({ positionSeconds: 1439, durationSeconds: 1440, watched: false })).toBe(
+      'faltam segundos',
+    );
+    expect(watchedPercent({ positionSeconds: 720, durationSeconds: 1440, watched: false })).toBe(
+      50,
+    );
+    // A duration nobody reported is 0%, never NaN painted as a broken bar.
+    expect(watchedPercent({ positionSeconds: 30, durationSeconds: 0, watched: false })).toBe(0);
+  });
+
+  it('says how far an airdate is from now', () => {
+    const now = Date.parse('2026-11-13T12:00:00.000Z');
+    expect(dayDistanceLabel(now, now)).toBe('hoje');
+    expect(dayDistanceLabel(now - 24 * HOUR_MS, now)).toBe('ontem');
+    expect(dayDistanceLabel(now - 5 * 24 * HOUR_MS, now)).toBe('há 5 dias');
+    expect(dayDistanceLabel(now + 24 * HOUR_MS, now)).toBe('amanhã');
+    expect(dayDistanceLabel(now + 6 * 24 * HOUR_MS, now)).toBe('em 6 dias');
   });
 });
 
-describe('what the shelf shows and where the ring starts', () => {
-  it('keeps only rows the tracker is still working on', () => {
-    const rows = [
-      queueItem({ id: 'a', state: 'downloading' }),
-      queueItem({ id: 'b', state: 'imported' }),
-      queueItem({ id: 'c', state: 'swapped' }),
-      queueItem({ id: 'd', state: 'cancelled' }),
-      queueItem({ id: 'e', state: 'failed' }),
-      queueItem({ id: 'f', state: 'published' }),
-    ];
+describe('recentHitOf', () => {
+  const now = Date.parse('2026-11-13T12:00:00.000Z');
+  const subject = series({ id: 2 });
 
-    expect(activeQueueItems(rows).map((row) => row.id)).toEqual(['a', 'e', 'f']);
+  it('takes the last episode that aired inside the past window', () => {
+    const hit = recentHitOf(
+      subject,
+      [
+        episode({ id: 1, number: 1, airDate: hoursFrom(now, -24 * 20) }),
+        episode({ id: 2, number: 2, airDate: hoursFrom(now, -24 * 2) }),
+        episode({ id: 3, number: 3, airDate: hoursFrom(now, -24 * 4) }),
+      ],
+      now,
+    );
+    expect(hit?.number).toBe(2);
+    expect(hit?.upcoming).toBe(false);
   });
 
-  it('starts on the first card OK can actually open, not on a dead one', () => {
-    const card = (id: string, extra: Partial<TvCard> = {}): TvCard => ({
-      id,
-      title: id,
-      meta: '',
-      badge: '',
-      progress: null,
-      reason: null,
-      href: null,
-      playerUrl: null,
-      cover: null,
-      ...extra,
-    });
+  it('ignores an episode older than the window and falls forward to the schedule', () => {
+    const stale = recentHitOf(
+      series({ id: 3 }),
+      [episode({ number: 1, airDate: hoursFrom(now, -24 * (RECENT_PAST_DAYS + 1)) })],
+      now,
+    );
+    expect(stale).toBeNull();
 
-    const shelves: TvShelf[] = [
-      { id: 'queue', title: 'Na fila', cards: [card('q1', { reason: 'torrent_not_in_player' })] },
-      { id: 'library', title: 'Biblioteca', cards: [card('s1', { href: '/tv/series/1' })] },
-    ];
+    const scheduled = recentHitOf(
+      series({ id: 3, nextEpisodeNumber: 8, nextEpisodeAt: hoursFrom(now, 24 * 6) }),
+      [],
+      now,
+    );
+    expect(scheduled?.number).toBe(8);
+    expect(scheduled?.upcoming).toBe(true);
+  });
 
-    expect(firstActionableStop(shelves)).toEqual({ row: 1, index: 0 });
-    // Nothing openable: the ring still has a stop, so the cards can say why.
+  it('does not reach past the future window', () => {
     expect(
-      firstActionableStop([
-        { id: 'queue', title: 'Na fila', cards: [card('q1', { reason: 'x' })] },
-      ]),
+      recentHitOf(
+        series({
+          id: 4,
+          nextEpisodeNumber: 8,
+          nextEpisodeAt: hoursFrom(now, 24 * (RECENT_FUTURE_DAYS + 1)),
+        }),
+        [],
+        now,
+      ),
     ).toBeNull();
-    expect(firstActionableStop([])).toBeNull();
   });
 });
 
-describe('<TvShelfPage />', () => {
-  it('renders both shelves with clean titles, badges and the download percentage', async () => {
-    stubFetch({
-      '/api/v1/series': () => jsonResponse({ body: [series()] }),
-      '/api/v1/queue/q1/playback': () => jsonResponse({ body: playable() }),
+describe('continueEpisodeOf', () => {
+  it('resumes the last episode with progress that is not watched yet', () => {
+    const watching = continueEpisodeOf([
+      episode({
+        id: 1,
+        number: 1,
+        progress: { positionSeconds: 900, durationSeconds: 1440, watched: false },
+      }),
+      episode({
+        id: 2,
+        number: 2,
+        progress: { positionSeconds: 1400, durationSeconds: 1440, watched: true },
+      }),
+      episode({
+        id: 3,
+        number: 3,
+        progress: { positionSeconds: 120, durationSeconds: 1440, watched: false },
+      }),
+      episode({ id: 4, number: 4 }),
+    ]);
+    expect(watching?.number).toBe(3);
+    expect(continueEpisodeOf([episode({ number: 1 })])).toBeNull();
+  });
+});
+
+describe('buildSections', () => {
+  const now = Date.parse('2026-11-13T12:00:00.000Z');
+
+  it('orders recent → continue → library and leaves empty sections out', () => {
+    const alpha = series({ id: 1, titleRomaji: 'Zeta no Uta' });
+    const beta = series({ id: 2, titleRomaji: 'Alfa' });
+
+    const full = buildSections({
+      series: [alpha, beta],
+      now,
+      episodesById: {
+        1: [episode({ seriesId: 1, number: 3, airDate: hoursFromNow(-24) })],
+        2: [
+          episode({
+            seriesId: 2,
+            number: 4,
+            progress: { positionSeconds: 600, durationSeconds: 1440, watched: false },
+          }),
+        ],
+      },
     });
 
-    renderPage();
-    openQueue([queueItem()]);
+    expect(full.map((item) => item.id)).toEqual(['recent', 'continue', 'library']);
+    expect(full.map((item) => item.title)).toEqual([
+      'Lançando recentemente',
+      'Continuar assistindo',
+      'Biblioteca',
+    ]);
 
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Na fila' })).toBeTruthy());
-    expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy();
+    // Nothing recent and nothing half-watched: only the library, which is never duplicated.
+    const bare = buildSections({ series: [alpha, beta], episodesById: {}, now });
+    expect(bare.map((item) => item.id)).toEqual(['library']);
 
-    const queue = shelf('Na fila');
-    // The series' display name, never the release name the torrent carries.
-    expect(within(queue).getByText('Yagate Kimi ni Naru')).toBeTruthy();
-    expect(within(queue).queryByText(/SubsPlease/)).toBeNull();
-    expect(within(queue).getByText('S01E01–E12')).toBeTruthy();
-    expect(within(queue).getByText(/^baixando/)).toBeTruthy();
-
-    const library = shelf('Biblioteca');
-    expect(within(library).getByText('Bloom Into You')).toBeTruthy();
-    expect(within(library).getByText('TV · 2018 · 13 eps')).toBeTruthy();
-    expect(within(library).getByText('em exibição')).toBeTruthy();
+    expect(buildSections({ series: [], episodesById: {}, now })).toEqual([]);
   });
 
-  it('prints the live percentage from the queue stream, not from a second poll', async () => {
-    stubFetch({
-      '/api/v1/series': () => jsonResponse({ body: [] }),
-      '/api/v1/queue/q1/playback': () => jsonResponse({ body: playable() }),
+  it('alphabetises the library and keeps a series only once per section', () => {
+    const sections = buildSections({
+      series: [
+        series({ id: 1, titleRomaji: 'Zeta' }),
+        series({ id: 2, titleRomaji: 'alfa' }),
+        series({ id: 3, titleRomaji: 'Beta' }),
+      ],
+      episodesById: {},
+      now,
     });
 
-    renderPage();
-    openQueue([queueItem()]);
+    expect(sections).toHaveLength(1);
+    expect(sections[0]?.cards.map((card) => card.title)).toEqual(['alfa', 'Beta', 'Zeta']);
+    expect(sections[0]?.cards).toHaveLength(3);
+  });
+
+  it('puts the aired episode above the one that is still to come', () => {
+    const sections = buildSections({
+      series: [
+        series({
+          id: 1,
+          titleRomaji: 'Ainda vem',
+          nextEpisodeNumber: 2,
+          nextEpisodeAt: hoursFrom(now, 24 * 3),
+        }),
+        series({ id: 2, titleRomaji: 'Saiu ontem' }),
+      ],
+      episodesById: { 2: [episode({ seriesId: 2, number: 5, airDate: hoursFrom(now, -20) })] },
+      now,
+    });
+
+    const recent = sections.find((item) => item.id === 'recent');
+    expect(recent?.cards.map((card) => card.title)).toEqual(['Saiu ontem', 'Ainda vem']);
+    expect(recent?.cards[0]?.episode).toBe('S01E05');
+    expect(recent?.cards[1]?.badge).toBe('em 3 dias');
+  });
+
+  it('prefers the banner and falls back to the cover', () => {
+    const withBanner = series({
+      id: 1,
+      bannerImage: 'https://img.invalid/banner.jpg',
+      coverImage: 'https://img.invalid/cover.jpg',
+    });
+    expect(libraryCard(withBanner).cover).toBe('https://img.invalid/banner.jpg');
+    expect(libraryCard(series({ id: 2, bannerImage: null })).cover).toBe(
+      'https://img.invalid/cover-9.jpg',
+    );
+
+    const watching = continueCard(
+      withBanner,
+      episode({
+        progress: { positionSeconds: 720, durationSeconds: 1440, watched: false },
+      }),
+    );
+    expect(watching.badge).toBe('faltam 12 min');
+    expect(watching.progress).toBe(50);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the screen
+// ---------------------------------------------------------------------------
+
+describe('<TvShelfPage /> — the vertical home', () => {
+  /** Two sections with cards, plus a library: the shape of a real library. */
+  const seed = (): ApiStub => ({
+    series: [
+      series({
+        id: 4,
+        titleRomaji: 'Yagate Kimi ni Naru',
+        bannerImage: 'https://img.invalid/b4.jpg',
+      }),
+      series({ id: 9, titleRomaji: 'Bloom Into You' }),
+      series({ id: 11, titleRomaji: 'Death Note' }),
+    ],
+    episodes: {
+      4: [
+        episode({ seriesId: 4, id: 40, number: 2, airDate: hoursFromNow(-48) }),
+        episode({
+          seriesId: 4,
+          id: 41,
+          number: 3,
+          airDate: hoursFromNow(-24 * 30),
+          progress: { positionSeconds: 1200, durationSeconds: 1440, watched: false },
+        }),
+      ],
+    },
+  });
+
+  it('renders the three sections, in order, as one card under the other', async () => {
+    stubApi(seed());
+    renderHome();
+
+    await waitFor(() =>
+      expect(sectionNames()).toEqual([
+        'Lançando recentemente',
+        'Continuar assistindo',
+        'Biblioteca',
+      ]),
+    );
+
+    const recent = cards('Lançando recentemente');
+    expect(recent).toHaveLength(1);
+    expect(within(recent[0] as HTMLElement).getByText('Yagate Kimi ni Naru')).toBeTruthy();
+    expect(within(recent[0] as HTMLElement).getByText('S01E02')).toBeTruthy();
+    expect(within(recent[0] as HTMLElement).getByText('há 2 dias')).toBeTruthy();
+
+    const watching = cards('Continuar assistindo');
+    expect(within(watching[0] as HTMLElement).getByText('S01E03')).toBeTruthy();
+    expect(within(watching[0] as HTMLElement).getByText('faltam 4 min')).toBeTruthy();
+    expect(
+      within(watching[0] as HTMLElement)
+        .getByRole('progressbar', { name: 'Progresso do episódio' })
+        .getAttribute('aria-valuenow'),
+    ).toBe('83');
+
+    // A–Z, and every series exactly once.
+    expect(cards('Biblioteca').map((card) => card.getAttribute('data-card-id'))).toEqual([
+      'library:series:9',
+      'library:series:11',
+      'library:series:4',
+    ]);
+    // The banner wins over the cover on the card the viewer asked for.
+    const cover = cards('Lançando recentemente')[0]?.querySelector('img');
+    expect(cover?.getAttribute('src')).toBe('https://img.invalid/b4.jpg');
+  });
+
+  it('hides the two sections nothing feeds, so no empty heading is painted', async () => {
+    stubApi({ series: [series({ id: 9, titleRomaji: 'Bloom Into You' })] });
+    renderHome();
+
+    await waitFor(() => expect(sectionNames()).toEqual(['Biblioteca']));
+    expect(screen.queryByRole('region', { name: 'Lançando recentemente' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Continuar assistindo' })).toBeNull();
+  });
+
+  it('drops the title bar and the «Sua estante» heading with its subtitle', async () => {
+    stubApi(seed());
+    renderHome();
+
+    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+
+    expect(screen.queryByText('Sua estante')).toBeNull();
+    expect(screen.queryByText(/Setas para navegar/)).toBeNull();
+    // The search field is the whole of the chrome: it is the first thing in the page.
+    const firstChild = document.querySelector('.tv-home')?.firstElementChild;
+    expect(firstChild?.classList.contains('tv-home-search')).toBe(true);
+    // Any heading the page owns is a section name, never the app's name.
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      'Lançando recentemente',
+      'Continuar assistindo',
+      'Biblioteca',
+    ]);
+  });
+
+  it('starts the ring on the first card of «Lançando recentemente»', async () => {
+    stubApi(seed());
+    renderHome();
+
+    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('recent:series:4');
+    await waitFor(() => expect(document.activeElement).toBe(focusedCard()));
+  });
+
+  it('walks the column with ↑/↓ and climbs to the search field from the first card', async () => {
+    stubApi(seed());
+    renderHome();
+    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
+
+    // 1 → 2 → 3 (continue) → 4,5,6 (library) and back up.
+    key('ArrowDown');
+    expect(focusedCard()?.querySelector('.tv-row-episode')?.textContent).toBe('S01E03');
+    key('ArrowDown');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9');
+    key('ArrowDown');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:11');
+    key('ArrowUp');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9');
+    key('ArrowUp');
+    key('ArrowUp');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('recent:series:4');
+
+    // ↑ from the first card is the field — and the field is not the input (no keyboard yet).
+    key('ArrowUp');
+    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
+    expect(document.activeElement).not.toBe(screen.getByLabelText('Buscar anime no AniList'));
+    expect(focusedCard()).toBeNull();
+
+    // ↓ comes back down; ↑ on the field is the top of the page and does nothing.
+    key('ArrowUp');
+    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
+    key('ArrowDown');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('recent:series:4');
+  });
+
+  it('jumps between sections with ←/→ keeping the row, clamped to what the section holds', async () => {
+    stubApi(seed());
+    // The third library card: the ring comes back on it, so ←/→ starts from a known row.
+    tvFocusMemory.remember(TV_SHELF_FOCUS, 'library:series:4');
+    renderHome();
+    await waitFor(() =>
+      expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:4'),
+    );
+
+    // Library row 2 → continue row 2 does not exist (one card), so it clamps onto it.
+    key('ArrowLeft');
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
+    expect(focusedCard()?.querySelector('.tv-row-episode')?.textContent).toBe('S01E03');
+
+    // Continue → recent (one card): clamps again.
+    key('ArrowLeft');
+    expect(section('Lançando recentemente').contains(focusedCard())).toBe(true);
+
+    // Nothing to the left of the first section: the ring stays where it was.
+    const before = focusedCard();
+    key('ArrowLeft');
+    expect(focusedCard()).toBe(before);
+
+    key('ArrowRight');
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
+    key('ArrowRight');
+    expect(section('Biblioteca').contains(focusedCard())).toBe(true);
+    key('ArrowRight');
+    expect(section('Biblioteca').contains(focusedCard())).toBe(true);
+  });
+
+  it('opens the series with OK and remembers the card for the way back', async () => {
+    stubApi(seed());
+    renderHome();
+    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
+
+    key('Enter');
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/tv/series/4?tv=1'),
+    );
+    expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('recent:series:4');
+  });
+
+  it('a mouse click still opens the same route', async () => {
+    stubApi(seed());
+    renderHome();
+    await waitFor(() => expect(cards('Biblioteca')).toHaveLength(3));
+
+    fireEvent.click(within(section('Biblioteca')).getByText('Death Note'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/tv/series/11?tv=1'),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the library grid
+// ---------------------------------------------------------------------------
+
+/** `N` plain series, already in A–Z order, so card `library:series:k` is the k-th tile. */
+const plainLibrary = (count: number): ApiStub => ({
+  series: Array.from({ length: count }, (_, index) =>
+    series({ id: index + 1, titleRomaji: `Anime ${String(index + 1).padStart(2, '0')}` }),
+  ),
+});
+
+/** The shape of a real library: one release, one half-watched, then the poster wall. */
+const threeSections = (): ApiStub => ({
+  series: [
+    series({
+      id: 4,
+      titleRomaji: 'Yagate Kimi ni Naru',
+      bannerImage: 'https://img.invalid/b4.jpg',
+    }),
+    series({ id: 9, titleRomaji: 'Bloom Into You' }),
+    series({ id: 11, titleRomaji: 'Death Note' }),
+    series({ id: 12, titleRomaji: 'Ergo Proxy' }),
+    series({ id: 13, titleRomaji: 'Flip Flappers' }),
+    series({ id: 14, titleRomaji: 'Ghost Hound' }),
+    series({ id: 15, titleRomaji: 'Haibane Renmei' }),
+  ],
+  episodes: {
+    4: [
+      episode({ seriesId: 4, id: 40, number: 2, airDate: hoursFromNow(-48) }),
+      episode({
+        seriesId: 4,
+        id: 41,
+        number: 3,
+        airDate: hoursFromNow(-24 * 30),
+        progress: { positionSeconds: 1200, durationSeconds: 1440, watched: false },
+      }),
+    ],
+  },
+});
+
+describe('<TvShelfPage /> — a Biblioteca em grade', () => {
+  it('pinta a Biblioteca como grade de capas e mantém as duas seções vivas em lista', async () => {
+    stubApi(threeSections());
+    renderHome(6);
+    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+
+    const library = section('Biblioteca');
+    const grid = library.querySelector('.tv-home-grid');
+    expect(grid).not.toBeNull();
+    expect(library.querySelector('.tv-home-list')).toBeNull();
+
+    const tiles = cards('Biblioteca');
+    expect(tiles).toHaveLength(7);
+    for (const tile of tiles) {
+      expect(tile.classList.contains('tv-tile')).toBe(true);
+      // The cover is the tile's first box and the title its second: the list's body is gone.
+      expect(tile.querySelector('.tv-tile-thumb')).not.toBeNull();
+      expect(tile.querySelector('.tv-tile-title')).not.toBeNull();
+      expect(tile.querySelector('.tv-row')).toBeNull();
+    }
+    expect(within(tiles[0] as HTMLElement).getByText('Bloom Into You')).toBeTruthy();
+
+    // The two live sections are still one card per line.
+    for (const name of ['Lançando recentemente', 'Continuar assistindo']) {
+      const live = section(name);
+      expect(live.querySelector('.tv-home-list')).not.toBeNull();
+      expect(live.querySelector('.tv-home-grid')).toBeNull();
+      for (const row of cards(name)) expect(row.classList.contains('tv-row')).toBe(true);
+    }
+  });
+
+  it('declara 6 colunas a 1920, 4 a 1280 e 3 a 900, com calha de 24 px e capa 2:3', () => {
+    // The ring reads the count back out of `grid-template-columns`, so the breakpoints live here
+    // and nowhere else — this is the test that says which numbers the wall was specified with.
+    const base = cssRule('.tv-home-grid');
+    expect(base).toMatch(/grid-template-columns: repeat\(6,/);
+    expect(base).toMatch(/gap: 24px/);
+    expect(mediaBlockFor(1280, '.tv-home-grid')).toMatch(/grid-template-columns: repeat\(4,/);
+    expect(mediaBlockFor(900, '.tv-home-grid')).toMatch(/grid-template-columns: repeat\(3,/);
+
+    expect(cssRule('.tv-tile-thumb')).toMatch(/aspect-ratio: 2 \/ 3/);
+    // The title is clamped to two lines, and reserves the height of two, so the covers line up.
+    expect(cssRule('.tv-tile-title')).toMatch(/-webkit-line-clamp: 2/);
+    expect(cssRule('.tv-tile-title')).toMatch(/min-height/);
+  });
+
+  it('walka a linha com ←/→ e troca de linha com ↑/↓, na contagem de colunas medida', async () => {
+    stubApi(plainLibrary(8));
+    // jsdom has no layout, so the count is stated: three tracks, eight covers → 3 + 3 + 2.
+    renderHome(3);
+    await settled(['Biblioteca']);
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
+    const id = (): string | null | undefined => focusedCard()?.getAttribute('data-card-id');
+
+    expect(id()).toBe('library:series:1');
+    key('ArrowRight');
+    expect(id()).toBe('library:series:2');
+    key('ArrowRight');
+    expect(id()).toBe('library:series:3');
+    // ↓ keeps the column: 3rd of the line → 3rd of the next line.
+    key('ArrowDown');
+    expect(id()).toBe('library:series:6');
+    // The last line holds two: the same column clamps onto the last tile instead of leaving.
+    key('ArrowDown');
+    expect(id()).toBe('library:series:8');
+    key('ArrowUp');
+    expect(id()).toBe('library:series:5');
+    key('ArrowRight');
+    expect(id()).toBe('library:series:6');
+    key('ArrowLeft');
+    expect(id()).toBe('library:series:5');
+    // ← on the first column of a line is a *section* move, not a wrap inside the line.
+    key('ArrowLeft');
+    expect(id()).toBe('library:series:4');
+    key('ArrowDown');
+    expect(id()).toBe('library:series:7');
+    key('ArrowUp');
+    expect(id()).toBe('library:series:4');
+  });
+
+  it('nas bordas da linha e da grade, ←/→ e ↑/↓ trocam de seção', async () => {
+    stubApi(threeSections());
+    renderHome(3);
+    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
+
+    // Down the two lists into the wall.
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('recent:series:4');
+    key('ArrowDown');
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
+    key('ArrowDown');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9');
+
+    // ↓ changes line inside the grid: same column, next line (9, 11, 12 → 13, 14, 15).
+    key('ArrowDown');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:13');
+
+    // …and ← on the first column leaves for the section on the left, keeping the position clamped.
+    key('ArrowLeft');
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
+
+    // → comes back into the grid at the top-left, the only card of a one-card list's row.
+    key('ArrowRight');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9');
+
+    // ↑ on the first line of the grid is the previous section, exactly like ↑ from a list.
+    key('ArrowUp');
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
+    key('ArrowUp');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('recent:series:4');
+    // ↑ on the first card of the page is the field, not a section.
+    key('ArrowUp');
+    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
+
+    // ↓ walks back in and settles on the first tile.
+    key('ArrowDown');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('recent:series:4');
+    key('ArrowDown');
+    key('ArrowDown');
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the focus ring
+// ---------------------------------------------------------------------------
+
+describe('<TvShelfPage /> — o anel de foco', () => {
+  /**
+   * The browser paints its own focus rectangle on any focus-visible element, and a remote focus is
+   * always a script focus — Chromium counts it as focus-visible. This is that rectangle, drawn in
+   * the only colour the mode must never show on a card, so the test can prove the sheet wins.
+   */
+  const paintBrowserFocusRing = (): void =>
+    injectCss('button:focus, div:focus { outline: 3px solid #fff; }');
+
+  it('o cartão focado não tem outline branco: só o anel verde do app', async () => {
+    paintBrowserFocusRing();
+    injectCss(tvCss());
+    stubApi({ series: [series({ id: 9 }), series({ id: 11, titleRomaji: 'Death Note' })] });
+    renderHome(2);
+    await settled(['Biblioteca']);
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
+
+    const card = focusedCard() as HTMLElement;
+    await waitFor(() => expect(document.activeElement).toBe(card));
+
+    const style = getComputedStyle(card);
+    // Computed, not "the file says so": the browser's white rectangle loses against the sheet.
+    // (jsdom expands no `outline` shorthand, so the shorthand is what it answers.)
+    expect(style.outline).toBe('none');
+    expect(`${style.outline}${style.outlineColor}`).not.toMatch(/255,\s*255,\s*255|#fff|white/i);
+    expect(style.boxShadow).not.toMatch(/255,\s*255,\s*255|#fff|white/i);
+  });
+
+  it('a barra de busca foca sem retângulo branco e mantém o anel verde', async () => {
+    paintBrowserFocusRing();
+    injectCss(tvCss());
+    stubApi({ series: [series({ id: 9 })] });
+    renderHome();
+    await settled(['Biblioteca']);
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
+
+    key('Escape');
+    const bar = document.querySelector('.tv-home-search') as HTMLElement;
+    expect(document.activeElement).toBe(bar);
+
+    const style = getComputedStyle(bar);
+    expect(style.outline).toBe('none');
+    expect(`${style.outline}${style.outlineColor}`).not.toMatch(/255,\s*255,\s*255|#fff|white/i);
+    // Nothing in the sheet asks for a white frame on anything.
+    expect(tvCss()).not.toMatch(/outline:[^;\n]*(#fff|white|255,\s*255,\s*255)/i);
+    // The ring itself is still the app's: `data-focused` is what paints the accent border.
+    expect(bar.getAttribute('data-focused')).toBe('true');
+    expect(cssRule(".tv-home-search[data-focused='true']")).toMatch(
+      /border-color: var\(--accent\)/,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the search
+// ---------------------------------------------------------------------------
+
+describe('<TvShelfPage /> — search and add', () => {
+  const input = (): HTMLInputElement =>
+    screen.getByLabelText('Buscar anime no AniList') as HTMLInputElement;
+
+  const searchCalls = (calls: readonly RequestRecord[]): RequestRecord[] =>
+    calls.filter((call) => call.url.startsWith('/api/v1/metadata/search'));
+
+  it('focuses the field on OK and only asks AniList after 350 ms of silence', async () => {
+    const { calls } = stubApi({
+      series: [series({ id: 9 })],
+      search: [anime()],
+    });
+    renderHome();
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
+
+    // Escape climbs to the bar, OK hands the field the focus — the system keyboard's trigger.
+    key('Escape');
+    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
+    key('Enter');
+    expect(document.activeElement).toBe(input());
+
+    vi.useFakeTimers();
+    fireEvent.change(input(), { target: { value: 'yagate' } });
+    expect(searchCalls(calls)).toHaveLength(0);
 
     await act(async () => {
-      lastSource().emit('progress', {
-        topic: 'download.progress',
-        seq: 4,
-        receivedAt: '2026-10-30T03:21:05.000Z',
-        payload: {
-          source: 'transmission',
-          sampledAt: '2026-10-30T03:21:04.000Z',
-          count: 1,
-          torrents: [
-            {
-              infoHash: '0123456789abcdef0123456789abcdef01234567',
-              name: 'Yagate Kimi ni Naru S01',
-              percent: 42.7,
-              rateDownload: 1_250_000,
-              rateUpload: 0,
-              etaSeconds: 300,
-              status: 4,
-              leftBytes: 10,
-              totalBytes: 20,
-              downloadedBytes: 10,
-              downloadDir: '/downloads',
-              error: 0,
-              errorString: '',
-            },
-          ],
-        },
-      });
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS - 1);
     });
+    expect(searchCalls(calls)).toHaveLength(0);
 
-    await waitFor(() => expect(screen.getByText('baixando · 43%')).toBeTruthy());
-    expect(screen.getByRole('progressbar', { name: 'Progresso do download' })).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(searchCalls(calls)).toHaveLength(1);
+    expect(searchCalls(calls)[0]?.url).toBe('/api/v1/metadata/search?q=yagate');
   });
 
-  it('opens the player on a whole page when OK hits a playable card', async () => {
-    const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
-    stubFetch({
-      '/api/v1/series': () => jsonResponse({ body: [] }),
-      '/api/v1/queue/q1/playback': () => jsonResponse({ body: playable() }),
+  it('shows the results as cards below the field and adds the series with OK', async () => {
+    const { calls } = stubApi({
+      series: [series({ id: 9 })],
+      search: [anime(), anime({ anilistId: 999, titleRomaji: 'Outro' })],
     });
+    renderHome();
+    await waitFor(() => expect(focusedCard()).not.toBeNull());
 
-    renderPage();
-    openQueue([queueItem()]);
-    await act(async () => {});
+    key('Escape');
+    key('Enter');
+    fireEvent.change(input(), { target: { value: 'yagate' } });
 
-    // The ring focuses the first card by itself: a remote has no pointer to do it.
-    expect(document.activeElement).toBe(shelf('Na fila').querySelector('[data-tv-card]'));
+    const results = await screen.findByRole('region', { name: 'Resultados' });
+    await waitFor(() => expect(within(results).getAllByText('Adicionar')).toHaveLength(2));
+    // The results are the first section while they exist: ↓ from the field walks straight in.
+    expect(sectionNames()[0]).toBe('Resultados');
 
-    fireEvent.keyDown(window, { key: 'Enter' });
+    key('ArrowDown');
+    expect(within(results).getAllByRole('button')[0]?.getAttribute('data-focused')).toBe('true');
 
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith(
-      `${PLAYER_BASE}?hash=0123456789abcdef0123456789abcdef01234567&index=2&autoplay=1`,
-    );
-    // No modal, no iframe: the desktop's `PlayerModal` is not mounted on this screen at all.
-    expect(document.querySelector('iframe')).toBeNull();
+    key('Enter');
+
+    await waitFor(() => expect(within(results).getByText('Adicionado')).toBeTruthy());
+    const posted = calls.filter((call) => call.method === 'POST');
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.url).toBe('/api/v1/series');
+    expect(posted[0]?.body).toBe(JSON.stringify({ anilistId: 101573, mode: 'none' }));
+    // The library is re-read, because the series it just added belongs in the column below.
+    expect(
+      calls.filter((call) => call.url === '/api/v1/series' && call.method === 'GET').length,
+    ).toBeGreaterThan(1);
   });
 
-  it('shows the reason and does not navigate when the card has no player', async () => {
-    const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
-    stubFetch({
-      '/api/v1/series': () => jsonResponse({ body: [] }),
-      '/api/v1/queue/q1/playback': () =>
-        jsonResponse({
-          status: 503,
-          body: {
-            statusCode: 503,
-            error: 'player_disabled',
-            message: 'player_disabled',
-          },
-        }),
-    });
-
-    renderPage();
-    openQueue([queueItem()]);
-    await act(async () => {});
-
+  it('hands the ring back to the card it came from when Escape closes the results', async () => {
+    stubApi({ series: [series({ id: 9 })], search: [anime()] });
+    renderHome();
+    await settled(['Biblioteca']);
     await waitFor(() =>
-      expect(within(shelf('Na fila')).getByText('player não configurado neste stack')).toBeTruthy(),
+      expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9'),
     );
 
-    fireEvent.keyDown(window, { key: 'Enter' });
-    expect(open).not.toHaveBeenCalled();
+    key('Escape');
+    key('Enter');
+    fireEvent.change(input(), { target: { value: 'yagate' } });
+    await screen.findByRole('region', { name: 'Resultados' });
+
+    key('Escape');
+
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Resultados' })).toBeNull());
+    expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9');
+    expect(input().value).toBe('');
+    // A second Escape has nowhere left to climb: it must not throw or leave the page.
+    key('Escape');
+    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
   });
 
-  it('keeps the mouse path working: a click on a library card opens the TV series screen', async () => {
-    stubFetch({ '/api/v1/series': () => jsonResponse({ body: [series()] }) });
-
-    renderPage('/tv');
-    openQueue([]);
-
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
-
-    fireEvent.click(within(shelf('Biblioteca')).getByText('Bloom Into You'));
-
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/9'));
-  });
-
-  it('navigates on Enter to the series card it is on when the library card is reached', async () => {
-    stubFetch({ '/api/v1/series': () => jsonResponse({ body: [series()] }) });
-
-    renderPage();
-    openQueue([]);
-
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
-    expect(document.activeElement).toBe(shelf('Biblioteca').querySelector('[data-tv-card]'));
-
-    fireEvent.keyDown(window, { key: 'Enter' });
-
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tv/series/9'));
-  });
-
-  it('leaves finished rows out of "Na fila" and starts the ring on a card that opens', async () => {
-    stubFetch({ '/api/v1/series': () => jsonResponse({ body: [series()] }) });
-
-    renderPage();
-    // The api's history: one imported row. An imported row is a file in the library, not a download.
-    openQueue([queueItem({ id: 'done', state: 'imported' })]);
-
-    const library = await screen.findByRole('region', { name: 'Biblioteca' });
-    expect(screen.queryByRole('region', { name: 'Na fila' })).toBeNull();
-    await waitFor(() =>
-      expect(document.activeElement).toBe(library.querySelector('[data-tv-card]')),
-    );
-  });
-
-  it('starts on the library when the queue only holds cards that cannot play', async () => {
-    stubFetch({
-      '/api/v1/series': () => jsonResponse({ body: [series()] }),
-      '/api/v1/queue/q1/playback': () =>
-        jsonResponse({ body: { ...playable(), enabled: false, reason: 'torrent_not_in_player' } }),
+  it('mantém o foco no campo enquanto os resultados chegam, e ↓ desce ao primeiro', async () => {
+    stubApi({
+      series: [series({ id: 9 })],
+      search: [anime(), anime({ anilistId: 999, titleRomaji: 'Outro' })],
     });
-
-    renderPage();
-    openQueue([queueItem()]);
-
-    // The queue card is there — with its reason — but OK would do nothing on it.
-    await waitFor(() => expect(shelf('Na fila')).toBeTruthy());
+    renderHome();
+    await settled(['Biblioteca']);
     await waitFor(() =>
-      expect(within(shelf('Na fila')).getByText('torrent_not_in_player')).toBeTruthy(),
+      expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9'),
     );
 
-    const library = shelf('Biblioteca');
+    key('Escape');
+    key('Enter');
+    expect(document.activeElement).toBe(input());
+
+    fireEvent.change(input(), { target: { value: 'yagate' } });
+    const results = await screen.findByRole('region', { name: 'Resultados' });
+    await waitFor(() => expect(within(results).getAllByRole('button')).toHaveLength(2));
+
+    // The field is the top of the screen: the answers arriving do not pull the ring down.
+    expect(document.activeElement).toBe(input());
+    expect(focusedCard()).toBeNull();
+    expect(document.querySelector('.tv-home-search')?.getAttribute('data-focused')).toBe('true');
+
+    // ↓ is the one key that goes down, and it lands on the first answer.
+    key('ArrowDown');
+    const first = within(results).getAllByRole('button')[0] as HTMLElement | undefined;
+    expect(first?.getAttribute('data-focused')).toBe('true');
+    await waitFor(() => expect(document.activeElement).toBe(first));
+  });
+
+  it('um clique no campo também fica no topo, e fechar devolve ao cartão de antes', async () => {
+    stubApi({ series: [series({ id: 9 })], search: [anime()] });
+    renderHome();
+    await settled(['Biblioteca']);
     await waitFor(() =>
-      expect(document.activeElement).toBe(library.querySelector('[data-card-id="series:9"]')),
+      expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9'),
     );
-  });
 
-  it('remembers the card it opened, so the way back lands on it', async () => {
-    stubFetch({ '/api/v1/series': () => jsonResponse({ body: [series()] }) });
+    // A laptop preview reaches the field with the mouse, so no key ever "steered" the screen: the
+    // answers used to arrive and take the ring with them.
+    fireEvent.click(document.querySelector('.tv-home-search') as HTMLElement);
+    expect(document.activeElement).toBe(input());
 
-    renderPage();
-    openQueue([]);
+    fireEvent.change(input(), { target: { value: 'yagate' } });
+    await screen.findByRole('region', { name: 'Resultados' });
+    expect(document.activeElement).toBe(input());
+    expect(focusedCard()).toBeNull();
 
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
-    fireEvent.keyDown(window, { key: 'Enter' });
-
-    // The series screen is a whole page away from the ring's state; the id is what survives.
-    await waitFor(() => expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('series:9'));
-  });
-
-  it('restores the ring to the remembered card when the shelf comes back', async () => {
-    // Coming back from a series is a fresh document, so the store is the only memory left.
-    tvFocusMemory.remember(TV_SHELF_FOCUS, 'series:9');
-    stubFetch({
-      '/api/v1/series': () =>
-        jsonResponse({
-          body: [series({ id: 9 }), series({ id: 10, titleRomaji: 'Yagate Kimi ni Naru' })],
-        }),
-    });
-
-    renderPage();
-    openQueue([]);
-
-    const library = await screen.findByRole('region', { name: 'Biblioteca' });
-    const target = library.querySelector('[data-card-id="series:9"]');
-    expect(target).not.toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(target));
+    // Closing the search hands the ring — and the browser focus — back to where it came from.
+    key('Escape');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Resultados' })).toBeNull());
+    await waitFor(() =>
+      expect(focusedCard()?.getAttribute('data-card-id')).toBe('library:series:9'),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(focusedCard()));
+    expect(input().value).toBe('');
   });
 });
 
+// ---------------------------------------------------------------------------
+// the shell
+// ---------------------------------------------------------------------------
+
 describe('<App /> in TV mode', () => {
-  it('turns the shell into tv-mode for ?tv=1 and mounts the shelf on /tv', async () => {
+  it('renders no title bar at all and mounts the home on /tv', async () => {
     window.history.pushState({}, '', '/tv?tv=1');
-    stubFetch({
-      '/config': () => jsonResponse({ body: config }),
-      '/api/v1/series': () => jsonResponse({ body: [series()] }),
-    });
+    stubApi({ series: [series({ id: 9 })] });
 
     render(<App />);
 
-    const shellElement = document.querySelector('.app-shell');
-    expect(shellElement?.classList.contains('tv-mode')).toBe(true);
-    expect(shellElement?.getAttribute('data-tv-mode')).toBe('true');
-    expect(await screen.findByText('anime-tracker')).toBeTruthy();
-    expect(await screen.findByRole('region', { name: 'Biblioteca' })).toBeTruthy();
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    expect(document.querySelector('.ui-app-header')).toBeNull();
+    expect(screen.queryByText('anime-tracker')).toBeNull();
+    expect(screen.queryByText('Sua estante')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
   });
 
-  it('serves /tv for a mouse client too, without the tv-mode class', async () => {
+  it('takes the mode from the route: /tv needs no ?tv=1', async () => {
     window.history.pushState({}, '', '/tv');
-    stubFetch({
-      '/config': () => jsonResponse({ body: config }),
-      '/api/v1/series': () => jsonResponse({ body: [series()] }),
-    });
+    stubApi({ series: [series({ id: 9 })] });
 
     render(<App />);
 
-    const shellElement = document.querySelector('.app-shell');
-    expect(shellElement?.classList.contains('tv-mode')).toBe(false);
-    expect(await screen.findByRole('region', { name: 'Biblioteca' })).toBeTruthy();
+    // The route *is* the signal: a browser preview of /tv shows what the television shows, and the
+    // desktop library keeps its bar because it lives somewhere else.
+    expect(document.querySelector('.app-shell')?.classList.contains('tv-mode')).toBe(true);
+    expect(document.querySelector('.ui-app-header')).toBeNull();
+    expect(screen.queryByText('anime-tracker')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
   });
 });

@@ -22,6 +22,8 @@ import type { DatabaseContext } from '../../src/db/index.js';
 import { parseMediaResponse, parseSearchResponse } from '../../src/metadata/index.js';
 import type { AnimeMetadata } from '../../src/metadata/index.js';
 import { RELEASE_DESCRIPTION_FETCHER } from '../../src/releases/release-descriptions.service.js';
+import { PLAYER_PORT } from '../../src/player/player.port.js';
+import type { PlayerPort } from '../../src/player/player.port.js';
 import { RELEASES_SEARCH_PORT } from '../../src/releases/releases.providers.js';
 import type {
   ReleaseSearchInput,
@@ -145,6 +147,16 @@ export interface SeriesTestOptions {
    * error, so a stray fetch fails loudly instead of reaching the network.
    */
   descriptions?: Readonly<Record<string, string>>;
+  /**
+   * T37 F5: the player token the progress routes require, and the public player origin the
+   * playback/thumbnail URLs are built from. Both empty by default, which is a stack with no player.
+   */
+  playerToken?: string;
+  playerUrl?: string;
+  /** `PLAYER_ENABLED=1`. Absent keeps the playback routes answering 503, as the sandbox does not. */
+  playerEnabled?: boolean;
+  /** Replacement for `PLAYER_PORT`; absent means the real HTTP client (never used by these specs). */
+  player?: PlayerPort;
 }
 
 export const createSeriesTestApp = async (
@@ -163,6 +175,9 @@ export const createSeriesTestApp = async (
     HUB_URL: 'http://127.0.0.1:8095',
     // The watchdog interval is harmless but pointless in a test app: keep it off.
     TORRENT_WATCHDOG: '0',
+    PLAYER_ENABLED: options.playerEnabled === true ? '1' : '0',
+    PLAYER_URL: options.playerUrl ?? '',
+    PLAYER_TOKEN: options.playerToken ?? '',
   });
 
   const anilist = options.anilist ?? new AniListStub();
@@ -175,7 +190,7 @@ export const createSeriesTestApp = async (
     return { url, text, files: [] };
   };
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)
     .useValue(config)
     .overrideProvider(ANILIST_CLIENT)
@@ -185,8 +200,11 @@ export const createSeriesTestApp = async (
     .overrideProvider(RELEASE_DESCRIPTION_FETCHER)
     .useValue(reader)
     .overrideProvider(RELEASES_SEARCH_PORT)
-    .useValue(releaseSearch)
-    .compile();
+    .useValue(releaseSearch);
+  if (options.player !== undefined) {
+    builder.overrideProvider(PLAYER_PORT).useValue(options.player);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   app.useGlobalPipes(createValidationPipe());

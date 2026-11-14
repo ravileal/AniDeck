@@ -11,11 +11,17 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
+import type { IncomingMessage } from 'node:http';
 import type { Response } from 'express';
+import { requestHost } from '../common/request-host.js';
+import { EpisodeListEnricher } from '../progress/episode-list.enricher.js';
 import { CreateSeriesDto, UpdateSeriesDto } from './series.dto.js';
 import type { EpisodeDownloadDto, EpisodeDto, SeriesWithEpisodesDto } from './series.dto.js';
+import type { MetadataBackfillDto, SeriesRefreshDto } from './series.refresh.dto.js';
+import { DEFAULT_REFRESH_LIMIT, SeriesRefreshService } from './series.refresh.js';
 import type { ScoringDto, ScoringPreviewDto } from './series.scoring.dto.js';
 import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
@@ -31,6 +37,11 @@ export class SeriesController {
   constructor(
     @Inject(SeriesService) private readonly service: SeriesService,
     @Inject(SeriesScoringService) private readonly scoring: SeriesScoringService,
+    // T37 F5: `progress` and `thumbUrl` are per-episode facts the episode list has to carry; the
+    // enricher adds them once per request, here, so the service stays free of the player.
+    @Inject(EpisodeListEnricher) private readonly episodes: EpisodeListEnricher,
+    // The metadata refresh (banner, genres, studios, score, synopsis) on demand, one row or a batch.
+    @Inject(SeriesRefreshService) private readonly refreshService: SeriesRefreshService,
   ) {}
 
   @Get()
@@ -50,9 +61,44 @@ export class SeriesController {
     return this.service.create(body);
   }
 
+  /**
+   * `POST /api/v1/series/refresh-metadata?limit=N` — the batch metadata backfill.
+   *
+   * Declared before `:id` routes on purpose: `refresh-metadata` is a single segment and would
+   * otherwise be a candidate for a param route on another verb (`GET /series/:id`), and a reader
+   * should see the literal path first. Idempotent: the same call twice writes nothing the second
+   * time (`updated: 0`), and `remaining` says how much of the library is still incomplete.
+   */
+  @Post('refresh-metadata')
+  @HttpCode(200)
+  refreshMetadata(@Query('limit') limit: string | undefined): Promise<MetadataBackfillDto> {
+    return this.refreshService.backfill(
+      parseOptionalInteger('limit', limit) ?? DEFAULT_REFRESH_LIMIT,
+    );
+  }
+
+  /**
+   * `POST /api/v1/series/:id/refresh` — re-read one series from AniList, additively.
+   *
+   * 404 `not_found` (unknown id) / `anilist_not_found` (AniList lost the entry), 503
+   * `anilist_unavailable` when AniList is down; 200 with the stored series otherwise.
+   */
+  @Post(':id/refresh')
+  @HttpCode(200)
+  refreshOne(@Param('id', ParseIntPipe) id: number): Promise<SeriesRefreshDto> {
+    return this.refreshService.refresh(id);
+  }
+
   @Get(':id')
-  get(@Param('id', ParseIntPipe) id: number): Promise<SeriesWithEpisodesDto> {
-    return this.service.get(id);
+  async get(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() request: IncomingMessage,
+  ): Promise<SeriesWithEpisodesDto> {
+    const series = await this.service.get(id);
+    return {
+      ...series,
+      episodes: await this.episodes.enrich(id, series.episodes, requestHost(request)),
+    };
   }
 
   @Patch(':id')
@@ -105,10 +151,12 @@ export class SeriesController {
     @Param('id', ParseIntPipe) id: number,
     @Query('season') season: string | undefined,
     @Res({ passthrough: true }) response: Response,
+    @Req() request: IncomingMessage,
   ) {
     const episodes = await this.service.listEpisodes(id, parseOptionalInteger('season', season));
-    response.setHeader('X-Total-Count', String(episodes.length));
-    return episodes;
+    const enriched = await this.episodes.enrich(id, episodes, requestHost(request));
+    response.setHeader('X-Total-Count', String(enriched.length));
+    return enriched;
   }
 
   /** The episode's monitor flag (task T20.1). */

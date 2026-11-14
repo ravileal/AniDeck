@@ -17,6 +17,7 @@ import { GrabController } from './queue/grab.controller.js';
 import { GrabService } from './queue/grab.service.js';
 import { IMPORT_PORT } from './queue/importer.port.js';
 import { PlayerModule } from './player/player.module.js';
+import { ProgressModule } from './progress/progress.module.js';
 import { QueueChangeNotifier } from './queue/queue.change.notifier.js';
 import { QueueController } from './queue/queue.controller.js';
 import { QueueFilesController } from './queue/queue.files.controller.js';
@@ -36,6 +37,7 @@ import { TransmissionClient } from './queue/transmission.client.js';
 import { ReleasesModule } from './releases/releases.module.js';
 import { ScoringModule } from './scoring/scoring.module.js';
 import { SeriesModule } from './series/series.module.js';
+import { WatchModule } from './watch/watch.module.js';
 import { StaticIngressMiddleware } from './static.js';
 
 /**
@@ -75,6 +77,10 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     // T36: playback. Always mounted — with `PLAYER_ENABLED=0` both routes answer 503 instead of 404,
     // so the web can tell "the feature is off on this stack" from "this episode does not exist".
     PlayerModule,
+    // T37 F5: episode progress, the banner backfill's read side and the thumbnail URLs.
+    ProgressModule,
+    // T37 F5: "assistir enquanto baixa" (POST …/watch).
+    WatchModule,
   ],
   controllers: [
     HealthController,

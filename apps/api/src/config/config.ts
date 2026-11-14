@@ -45,6 +45,12 @@ export const CONFIG_DEFAULTS = Object.freeze({
   playerInternalUrl: 'http://player:8080',
   /** `X-Player-Token`; empty means the player is running without a token (standalone mode). */
   playerToken: '',
+  /**
+   * `CORS_ORIGINS`, comma separated. Empty (or `*`) means "echo any origin": the player lives on
+   * another origin and the api authenticates it with `X-Player-Token`, never with a cookie, so the
+   * safe default is the one that cannot break the TV on a new LAN address (see `common/cors.ts`).
+   */
+  corsOrigins: Object.freeze([]) as readonly string[],
 });
 
 export interface AppConfig {
@@ -86,6 +92,11 @@ export interface AppConfig {
   readonly playerInternalUrl: string;
   /** `PLAYER_TOKEN`, sent as `X-Player-Token`; empty when the player runs without one. */
   readonly playerToken: string;
+  /**
+   * `CORS_ORIGINS` as normalized origins (`scheme://host[:port]`, no path, no trailing slash).
+   * Empty means "reflect any origin" — the browser-facing default documented in `common/cors.ts`.
+   */
+  readonly corsOrigins: readonly string[];
   /** Derived from `apps/api/package.json`; never an environment variable. */
   readonly version: string;
 }
@@ -120,6 +131,50 @@ const isHttpUrl = (value: string): boolean => {
   } catch {
     return false;
   }
+};
+
+/**
+ * One `CORS_ORIGINS` entry as a normalized origin, or `null` when it is not one.
+ *
+ * Only an origin is accepted — scheme, host and optional port, no path, query or fragment. A
+ * browser sends `Origin: scheme://host[:port]` and nothing else, so an entry with a trailing `/path`
+ * would never match and would silently allow nobody; failing at boot is cheaper to find.
+ * Normalization goes through `URL.origin`, which lowercases the host, drops a trailing slash and
+ * keeps the port exactly as written.
+ */
+const parseCorsOrigin = (value: string): string | null => {
+  if (value === '' || value === '*' || !isHttpUrl(value)) return null;
+  const parsed = new URL(value);
+  if (parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '') return null;
+  if (parsed.hostname === '') return null;
+  return parsed.origin;
+};
+
+/**
+ * `CORS_ORIGINS` → normalized, de-duplicated origin list.
+ *
+ * An unset/empty value and the single token `*` both mean "echo any origin" (`[]`, see
+ * `common/cors.ts`); `*` is accepted because operators reach for it, but it is never emitted as a
+ * literal header — the caller's origin is echoed instead.
+ */
+const readCorsOrigins = (env: ConfigEnv, problems: string[]): readonly string[] => {
+  const raw = readText(env, 'CORS_ORIGINS', '');
+  if (raw === '' || raw === '*') return Object.freeze([]);
+
+  const origins: string[] = [];
+  for (const chunk of raw.split(',')) {
+    const entry = chunk.trim();
+    if (entry === '') continue;
+    const origin = parseCorsOrigin(entry);
+    if (origin === null) {
+      problems.push(
+        `CORS_ORIGINS entries must be origins like "http://192.168.1.12:8498" (got "${entry}")`,
+      );
+      continue;
+    }
+    if (!origins.includes(origin)) origins.push(origin);
+  }
+  return Object.freeze(origins);
 };
 
 export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
@@ -241,6 +296,10 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     );
   }
 
+  // Read before the throw below: a malformed origin is a boot error, and the list is derived from
+  // the same env read as every other variable.
+  const corsOrigins = readCorsOrigins(env, problems);
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return Object.freeze({
@@ -269,6 +328,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     playerUrl,
     playerInternalUrl,
     playerToken: readText(env, 'PLAYER_TOKEN', CONFIG_DEFAULTS.playerToken),
+    corsOrigins,
     version: readApiVersion(),
   });
 };

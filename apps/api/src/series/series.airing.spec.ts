@@ -25,6 +25,7 @@ const media = (overrides: Partial<AnimeMetadata> = {}): AnimeMetadata => ({
   episodesTotal: 12,
   status: 'RELEASING',
   coverImage: null,
+  bannerImage: null,
   airDates: {},
   relations: [],
   ...overrides,

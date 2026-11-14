@@ -1,6 +1,7 @@
 import { filterTitleAliases } from '@ravileal/anime-tracker-indexers';
 import type { Episode, EpisodeFile, Series } from '../db/types.js';
 import type { AnimeRelation } from '../metadata/index.js';
+import type { EpisodeProgressDto } from '../progress/progress.dto.js';
 import type {
   EpisodeDto,
   EpisodeFileDto,
@@ -48,6 +49,10 @@ export interface EpisodeDtoContext {
   /** The covering queue row, already selected by the episode-list builder (T20.1). */
   download?: EpisodeDto['download'];
   pack?: EpisodePackDto | null;
+  /** Stored playback progress, already derived by the progress layer (T37 F5). */
+  progress?: EpisodeProgressDto | null;
+  /** Absolute player thumbnail URL, resolved by the progress layer (T37 F5). */
+  thumbUrl?: string | null;
 }
 
 export const toEpisodeDto = (episode: Episode, context: EpisodeDtoContext = {}): EpisodeDto => ({
@@ -68,6 +73,8 @@ export const toEpisodeDto = (episode: Episode, context: EpisodeDtoContext = {}):
   download: context.download ?? null,
   pack: context.pack ?? null,
   synthetic: false,
+  progress: context.progress ?? null,
+  thumbUrl: context.thumbUrl ?? null,
 });
 
 const titleKeys = (series: Series): Set<string> => {
@@ -102,6 +109,11 @@ export const toSeriesDto = (series: Series): SeriesDto => {
     monitored: series.monitored,
     autoDownload: series.autoDownload,
     coverImage: series.coverImage,
+    bannerImage: series.bannerImage ?? null,
+    genres: series.genres ?? [],
+    description: series.description ?? null,
+    studios: series.studios ?? [],
+    averageScore: series.averageScore ?? null,
     airingStatus: series.airingStatus,
     nextEpisodeNumber: series.nextEpisodeNumber,
     nextEpisodeAt: series.nextEpisodeAt,

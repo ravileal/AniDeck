@@ -211,6 +211,26 @@ class FakeSeriesRepository implements SeriesRepository {
     throw new Error('FakeSeriesRepository.updateAiring is not used by the releases pipeline');
   }
 
+  async updateBannerImage(): Promise<Series | null> {
+    throw new Error('FakeSeriesRepository.updateBannerImage is not used by the releases pipeline');
+  }
+
+  async updateMetadata(): Promise<Series | null> {
+    throw new Error('FakeSeriesRepository.updateMetadata is not used by the releases pipeline');
+  }
+
+  async listNeedingMetadata(): Promise<Series[]> {
+    throw new Error(
+      'FakeSeriesRepository.listNeedingMetadata is not used by the releases pipeline',
+    );
+  }
+
+  async countNeedingMetadata(): Promise<number> {
+    throw new Error(
+      'FakeSeriesRepository.countNeedingMetadata is not used by the releases pipeline',
+    );
+  }
+
   async delete(): Promise<boolean> {
     return false;
   }

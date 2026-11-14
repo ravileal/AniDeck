@@ -25,5 +25,9 @@ import { HubTranslationDispatcher } from './player.translation.js';
     { provide: PLAYER_PORT, useClass: PlayerClient },
     { provide: PLAYBACK_TRANSLATION_PORT, useClass: HubTranslationDispatcher },
   ],
+  // T37 F5: the episode list resolves thumbnail file indexes through `PLAYER_PORT`, and the
+  // "assistir enquanto baixa" route answers with `PlayerService`'s playback. Exporting the same
+  // instances is what keeps one player client per process.
+  exports: [PlayerService, PLAYER_PORT],
 })
 export class PlayerModule {}

@@ -50,6 +50,11 @@ interface SeriesDTO {
   season: number;
   rootFolder: string; monitored: boolean; autoDownload: boolean;
   coverImage: string | null;
+  bannerImage: string | null;        // AniList bannerImage (T37 F5): the TV page's wide artwork; null when AniList has none
+  genres: string[];                  // AniList genres, AniList order; [] when the entry has none (never null)
+  description: string | null;        // AniList description as plain text (tags stripped, capped at 2000 chars); null when none
+  studios: string[];                 // studio names, MAIN studio first: studios[0] is the one the facts line names
+  averageScore: number | null;       // AniList averageScore 0–100; null when unrated (no badge, never 0)
   airingStatus: string | null;       // AniList status verbatim: RELEASING | FINISHED | NOT_YET_RELEASED | CANCELLED | HIATUS
   nextEpisodeNumber: number | null;  // first episode AniList reports as not yet aired
   nextEpisodeAt: string | null;      // its ISO-8601 UTC airing time
@@ -72,6 +77,8 @@ interface EpisodeDTO {
   download: { queueItemId: string; state: QueueState; infoHash: string | null } | null;
   pack: { position: number; total: number } | null;
   synthetic: boolean;
+  progress: { positionSeconds: number; durationSeconds: number; watched: boolean } | null;  // T37 F5
+  thumbUrl: string | null;   // absolute player URL of one frame (T37 F5); null when nothing is playable
 }
 
 interface EpisodeFileDTO {
@@ -251,7 +258,8 @@ episode AniList reports as not yet aired; all three are `null` until the series 
 and refreshed by the scan. They are derived facts: no request body accepts them and `PATCH` cannot
 change them.
 
-`POST /api/v1/airing/scan` (T10.2) is the only writer of those three columns after the add. It reads
+`POST /api/v1/airing/scan` (T10.2) is the only writer of those three columns after the add (the
+metadata refresh below writes appearance facts, never the airing state). It reads
 `list()` once and keeps a series as a **candidate** only while `airingStatus === 'RELEASING'` **and**
 (`nextEpisodeAt` is `null` or already in the past) — an unknown state is worth one question, a
 finished show is never asked again. Candidates are ordered by `nextEpisodeAt` ascending with `null`
@@ -334,11 +342,14 @@ on top.
 | GET | `/api/v1/metadata/anilist/:id` | – | 200 `AnimeMetadata & {trackedSeriesId:number\|null}` | one AniList entry plus the local series id when tracked; 400 `{error:'invalid_id'}` for anything but a positive integer, 404 `{error:'anilist_not_found'}` when AniList has no such entry, 502 `{error:'anilist_unavailable'}` on an AniList failure |
 | GET | `/api/v1/series` | `?monitored=` | 200 `SeriesDTO[]` | |
 | POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, autoDownload?:boolean, rootFolder?:string, mode?:'all'\|'future'\|'none'}` | 201 `SeriesDTO` | fetches AniList, resolves `season` from its `PREQUEL` chain, materialises that season's `episodes`, publishes `media.added`; `autoDownload` defaults to `true` and, when on, launches the bulk download in the background (`201` never waits for the indexers; a failure is logged, never a failed add); `mode` wins over `monitored`/`autoDownload` — `all` monitors, enables `autoDownload` and sweeps the missing backlog now, `future` monitors and follows the airing scan without sweeping the backlog, `none` leaves it unmonitored and never sweeps (an unknown value is a 400 from the DTO); 409 `{error:'already_tracked'}` when `anilist_id` exists |
+| POST | `/api/v1/series/refresh-metadata` | `?limit=` | 200 `MetadataBackfillDTO` | the status-agnostic metadata backfill: candidates are the series with `banner_image IS NULL` **or** empty `genres`, in **any** `airingStatus` (a `FINISHED` show is never visited by the airing scan, which is why it kept a `null` banner), ordered by `id` and capped by `limit` (default 10, max 50; anything else is a 400); each candidate is one paced AniList read and two additive writes (banner only when AniList answered one; `genres`/`studios`/`averageScore`/`description` only when the answer is non-empty), failures land in `failed` (`metadata_unavailable`\|`metadata_missing`\|`write_failed`) and never abort the run; `remaining` re-counts the predicate after the writes, so `updated:0, remaining:0` proves the library is complete and a second call is a no-op |
+| POST | `/api/v1/series/:id/refresh` | – | 200 `SeriesRefreshDTO` | re-reads that series from AniList by `anilist_id` and applies the same two additive writes, answering `{series, changed, unchanged}` with the re-read row (`changed` names the fields this run actually moved, empty when the row was already complete); 404 `{error:'not_found'}` for an unknown series, 404 `{error:'anilist_not_found'}` when AniList no longer answers that entry, 503 `{error:'anilist_unavailable'}` when the AniList call fails (down, rate-limited, malformed); never deletes and never asks for a body |
 | GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[], relations: SeriesRelationDTO[]}` | 404 `{error:'not_found'}`; `relations` is `[]` when AniList is unavailable; `episodes` is the complete list of the series' one season, synthetic rows included (same list as `/episodes`) |
 | PATCH | `/api/v1/series/:id` | `{monitored?:boolean, autoDownload?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
 | POST | `/api/v1/series/:id/download-all` | – | 200 `DownloadAllResultDTO` | one release refresh for the whole series, then the best accepted release of every episode without a file is queued sequentially; episodes already `queued\|published\|downloading` count as skipped, so a second call is idempotent; 404 `{error:'not_found'}`; 502 `{error:'indexers_unavailable',indexers}` propagates from the refresh |
 | DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file); when several files of the same `info_hash` go, every one of their events is `torrent_action:'keep'` except the last, which is `'remove'`, so the client drops a shared torrent once (T25.3) |
-| GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status`, `download` and `pack` are derived as described above |
+| GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status`, `download`, `pack`, `progress` and `thumbUrl` are derived as described above |
+| POST | `/api/v1/series/:id/episodes/:season/:number/watch` | – | 202 `{queueItemId, playback}` / 200 same body | "assistir enquanto baixa" (T37 F5): guarantees a queue item for the episode through the same selection rule and grab path the bulk download uses, narrowed to that episode; an episode that already plays (library file) or already has a live queue row answers 200 and **queues nothing**; 404 `{error:'not_found'}` for a number/season the series does not have, 404 `{error:'no_release'}` when no accepted release covers it, 409 `{error:'release_blocked'}` from the grab; `playback` is the `GET …/playback` body |
 | PATCH | `/api/v1/series/:id/episodes/:season/:number` | `{monitored:boolean}` | 200 `EpisodeDto` | writes the episode's monitor flag and answers the re-read row; 400 when `monitored` is not a boolean, 404 `{error:'not_found'}` for an unknown series or a number outside the series' season, 409 `{error:'synthetic'}` when the row has no persisted id (the api never invents one) |
 | DELETE | `/api/v1/series/:id/episodes/:season/:number/file` | – | 204 | unlinks the file only when it is inside `LIBRARY_PATH` (a missing file still counts as removed), deletes the `episode_files` row, writes `episodes.has_file=0`, publishes `file.removed` with the series delete's payload and key — including the `info_hash` and `download_id` of the torrent that produced the file, its `torrent_path` (the client's own name for it, read from `episode_files.source_path`), and the pack-aware `torrent_action` (T25.3): `'keep'` while another episode the producing queue row names still has a file, `'remove'` when this was the last one or no queue row covers the episode — stamps the episode on `removedEpisodes` of the queue rows that imported it and drops the series' `target_exists` blocklist rows (T25.1); 404 `{error:'not_found'}` when the episode has no file, 409 `{error:'outside_library'}` when the path is outside the library and nothing is deleted |
 | GET | `/api/v1/series/:id/episodes/:season/:number/download` | – | 200 `EpisodeDownloadDTO` | the newest active (`published\|downloading\|importing`) queue row covering `(season, number)`, else the newest in any state so an imported episode still shows its torrent; `pack` is `episodes.length > 1`; `torrent` joins `release_id` and is `null` when that FK was nulled; `transitions` has `{from,to,at}`; `file` is the episode's `EpisodeFileDTO`; 404 `{error:'no_download'}` when no queue row covers it, 404 `{error:'not_found'}` for an unknown series |
@@ -587,6 +598,81 @@ no absolute `hls_url`), `live_translation_unavailable`, `translation_request_fai
 `PLAYER_TOKEN` is set. The api uses `GET /api/torrents` (percentDone + files), the per-pair
 `subtitle-info` and `translate`; the iframe itself is the player's own `/hls/…` playlist, so no media
 byte passes through the api.
+
+## Episode progress, banner and thumbnails (T37 F5)
+
+```
+POST /api/v1/episodes/:id/progress   {positionSeconds:number, durationSeconds:number}  → 204
+GET  /api/v1/episodes/:id/progress                                                     → 200 {positionSeconds, durationSeconds, watched, updatedAt}
+                                     404 {"error":"not_found"}   episode unknown, or never played
+                                     400 {"error":"invalid_body"} non-finite/negative position, or duration <= 0
+                                     401 {"error":"unauthorized"}        X-Player-Token missing or wrong
+                                     503 {"error":"player_token_unset"}  this api has no PLAYER_TOKEN
+```
+
+**Who writes it.** Only the player: it POSTs the report every 15 s of playback and on
+`pause`/`ended`/`pagehide`. Both routes therefore require `X-Player-Token` equal to this api's
+`PLAYER_TOKEN`, checked **before** the id and the body — a client without the token learns nothing
+about the request it just sent. A `503` means the variable is unset (nothing to compare against), a
+`401` means it is set and the header did not match. The write has no side effect anywhere else: no
+queue row, no file, no hub event.
+
+**The watched verdict is derived, never stored.** `episode_progress` holds
+`(episode_id, position_seconds, duration_seconds, updated_at)` and one row per episode, so a rewatch
+overwrites the position instead of growing a history. `watched = duration > 0 && (duration -
+position)/duration <= WATCHED_REMAINING_RATIO` (`0.15` by default, read from the environment in
+`apps/api/src/db/config.ts`), which is the contract's `1 - position/duration <= ratio` written so the
+exact 15% boundary stays inclusive; a position at or past the end is watched by the same expression.
+Changing the variable re-judges the whole library without a migration.
+
+**`EpisodeDTO.progress`** is that same verdict per episode, `null` when nobody played it (and always
+`null` on a synthetic row, which has no id to store anything against). The contract's list order is
+built from it by the screen: the last episode with progress that is not watched, else the first
+unwatched episode after it, else the first episode of the season.
+
+**`EpisodeDTO.thumbUrl`** is an absolute player URL — `PLAYER_URL` with its `?token=` — naming one
+frame of the episode:
+
+- `/thumb/<hash>/<index>?t=…` while the player still carries the torrent (a download in flight has no
+  library file yet). `index` is the video of that torrent, resolved with the same rule the playback
+  route uses (`episode_files.source_path`, else the largest video);
+- `/thumb/local/<ref>?t=…` for an episode already in the library, `ref` being the absolute path in
+  base64url — the same value `/hls/local/…` takes, so the player validates it against its own
+  `LIBRARY_ROOT`;
+- `null` when there is nothing to grab a frame from, when `PLAYER_URL` is unset, or when the player
+  is off/unreachable — a thumbnail is decoration and never fails the episode list.
+
+`t` is 10% of the duration the progress row knows, else 30 s.
+
+**`SeriesDTO.bannerImage`** is AniList's `bannerImage`, stored in `series.banner_image` and answered by
+the detail and the list. `null` when AniList has none; the screen falls back to `coverImage`. Rows
+created before the column existed are backfilled by the existing metadata refresh — the airing scan
+writes it when AniList answers a banner the row does not carry (a `null` answer never clears a stored
+one). Nothing invents a URL.
+
+**`SeriesDTO.genres`, `studios` and `averageScore`** are AniList's `genres`, `studios.edges` (the
+`isMain` flag lives on the edge, the name on the node — main studios are ordered first) and
+`averageScore`, stored as `series.genres` / `series.studios` (JSON arrays, `'[]'` by default) and
+`series.average_score` (`INTEGER NULL`). The add writes them from the payload it already fetches, and
+the same metadata refresh as the banner backfills them for older rows, additively: an empty array or
+a `null` score never clears a stored value. `averageScore` is `null` for an unrated entry, never `0`.
+
+**`SeriesDTO.description`** is AniList's `description` reduced to plain text — tags stripped, entities
+decoded, whitespace collapsed, capped at 2000 characters — stored in `series.description` (`TEXT
+NULL`). AniList ships the synopsis as HTML and every consumer prints it as text, so normalising it
+once at the mapper keeps the HTML out of the database and out of the web app. `null` when the entry
+has no synopsis; the refresh never clears a stored one.
+
+**Who backfills it.** Two writers, both additive and both reusing the payload's already-fetched
+fields: the airing scan (for the `RELEASING` series it visits anyway) and the explicit metadata
+refresh — `POST /api/v1/series/:id/refresh` for one row, `POST /api/v1/series/refresh-metadata` for
+the batch. The batch exists because the scan's selection rule (`RELEASING` only) is the right cost
+rule for airing state and the wrong one for appearance data: a `FINISHED` show is never asked again,
+so its banner would stay `null` forever and the TV page would keep falling back to the cover. The
+batch walks `banner_image IS NULL` or empty `genres` in every status, paced by the AniList client's
+own queue (700 ms, `X-RateLimit-*`, 30 min cache), so `limit` is also the request budget of one run.
+The banner is the one field with an overwrite rule: AniList answering a *different* URL replaces the
+stored one (artwork can be replaced), while a `null` answer never does.
 
 ## Scoring DTOs (T9.11, global profile in T11.2)
 

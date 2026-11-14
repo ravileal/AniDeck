@@ -43,6 +43,31 @@ export interface AnimeMetadata {
   /** `coverImage.large`, `null` when AniList has no artwork. */
   coverImage: string | null;
   /**
+   * AniList `bannerImage` (T37 F5): the wide artwork the TV series page paints behind the title.
+   * `null` for the many entries AniList has no banner for — nothing is derived or substituted.
+   */
+  bannerImage: string | null;
+  /**
+   * AniList `genres` in AniList's own order, blanks dropped (`[]` when the entry has none).
+   *
+   * Optional not because AniList may omit it but so a hand-built `AnimeMetadata` literal written
+   * before the field existed (specs, fixtures) stays valid; `mapAnimeMetadata` always sets it.
+   */
+  genres?: string[];
+  /**
+   * Studio names, **main studio first**, deduped — `studios[0]` is what the metadata line calls
+   * "the studio". Empty when AniList lists no studio. Same optionality rule as `genres`.
+   */
+  studios?: string[];
+  /** AniList `averageScore` 0–100; `null` while the entry is unrated. */
+  averageScore?: number | null;
+  /**
+   * AniList `description`, normalised to plain text (tags stripped, entities decoded, whitespace
+   * collapsed, capped at 2000 chars). `null` when AniList has no synopsis. Optional for the same
+   * reason as `genres`: hand-built literals written before the field existed stay valid.
+   */
+  description?: string | null;
+  /**
    * Airing schedule by episode number (task T9.17): `episode → ISO-8601 UTC` of `airingAt`.
    * Unusable nodes are dropped and an absent schedule is `{}`, never `null`.
    */
@@ -69,6 +94,14 @@ export interface AniListMediaNode {
   episodes?: number | null;
   status?: string | null;
   coverImage?: { large?: string | null } | null;
+  bannerImage?: string | null;
+  genres?: (string | null)[] | null;
+  studios?: {
+    edges?: (AniListStudioEdge | null)[] | null;
+  } | null;
+  averageScore?: number | null;
+  /** HTML-ish synopsis, exactly as AniList ships it; `plainText()` normalises it. */
+  description?: string | null;
   airingSchedule?: {
     nodes?: (AniListAiringNode | null)[] | null;
   } | null;
@@ -81,6 +114,15 @@ export interface AniListMediaNode {
 export interface AniListAiringNode {
   episode?: number | null;
   airingAt?: number | null;
+}
+
+/**
+ * One `Media.studios.edges` entry: `isMain` lives on the **edge** (AniList's `StudioConnection`),
+ * not on the `Studio` node, and `node.name` is the studio itself.
+ */
+export interface AniListStudioEdge {
+  isMain?: boolean | null;
+  node?: { name?: string | null } | null;
 }
 
 export interface AniListRelationEdge {

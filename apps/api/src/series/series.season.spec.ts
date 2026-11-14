@@ -44,6 +44,7 @@ const entry = (
   episodesTotal: 12,
   status: 'FINISHED',
   coverImage: null,
+  bannerImage: null,
   airDates: {},
   relations,
 });

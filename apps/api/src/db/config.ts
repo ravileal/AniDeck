@@ -23,3 +23,33 @@ export const ensureDatabaseDirectory = (dbPath: string): string | null => {
   mkdirSync(directory, { recursive: true });
   return directory;
 };
+
+/**
+ * Remaining fraction of the file below which an episode counts as watched (T37 F5,
+ * `/tmp/t37-f5-contract.md` §Progresso de episódio): the last 15% is credits and a preview, so
+ * stopping there means the episode is done — `watched = duration > 0 && (1 - position/duration)
+ * <= ratio`.
+ */
+export const DEFAULT_WATCHED_REMAINING_RATIO = 0.15;
+
+/**
+ * The threshold, read from `WATCHED_REMAINING_RATIO` at call time.
+ *
+ * The contract puts the number in this file (env with a default) instead of the typed `AppConfig`,
+ * because it is a storage-adjacent judging rule — the same family as the DB path these functions
+ * already own. Garbage (an unparseable value, a negative one, anything above `1`) falls back to the
+ * default instead of throwing: a typo must not keep the whole api from booting, and the derivation
+ * stays the documented one. Values are clamped into `[0, 1]` when readable, so an operator can say
+ * `0` (never watched) or `1` (anything watched) on purpose.
+ */
+export const resolveWatchedRemainingRatio = (
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number => {
+  const raw = env.WATCHED_REMAINING_RATIO;
+  if (raw === undefined || raw.trim() === '') return DEFAULT_WATCHED_REMAINING_RATIO;
+  const parsed = Number(raw.trim());
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+    return DEFAULT_WATCHED_REMAINING_RATIO;
+  }
+  return parsed;
+};

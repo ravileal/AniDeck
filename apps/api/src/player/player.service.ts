@@ -6,17 +6,18 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { realpathSync, statSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';
 import type { PlaybackDto, PlaybackSubtitleDto } from './dto/playback.dto.js';
+import { libraryRef, resolveLibraryFile } from './library-file.js';
 import { PlayerUnknownTorrentError } from './player.port.js';
 import type { PlayerPort, PlayerTorrent, TranslationDispatcherPort } from './player.port.js';
+import { resolvePlayerBase } from './player-base.js';
 import { PLAYBACK_TRANSLATION_PORT, PLAYER_PORT } from './player.port.js';
+import { pickVideoIndex } from './thumb.js';
 
 /**
  * `GET /api/v1/episodes/:id/playback` and `GET /api/v1/queue/:id/playback` (task T36 frente B).
@@ -115,7 +116,7 @@ export class PlayerService {
         translation,
         libraryPath: file?.path ?? null,
         // A pack's imported files are keyed by episode, not by torrent path, so the largest video file
-        // of the torrent is the index the row plays (the same fallback `pickIndex` applies).
+        // of the torrent is the index the row plays (the same fallback `pickVideoIndex` applies).
         torrentPath: null,
       },
       origin,
@@ -155,7 +156,7 @@ export class PlayerService {
       );
     }
 
-    const fileIndex = pickIndex(torrent, target.torrentPath);
+    const fileIndex = pickVideoIndex(torrent, target.torrentPath);
     if (fileIndex === null) {
       return (
         this.libraryFallback(target, torrent.name, origin) ?? {
@@ -323,16 +324,7 @@ export class PlayerService {
 
   /** Absolute real path of a library file inside `LIBRARY_PATH`, or `null` when unusable. */
   private libraryFile(path: string): string | null {
-    try {
-      const root = realpathSync(resolve(this.config.libraryPath));
-      const target = realpathSync(resolve(path));
-      const inside = target === root || target.startsWith(root + sep);
-      if (!inside) return null;
-      return statSync(target).isFile() ? target : null;
-    } catch {
-      // Missing file, dangling symlink, unreadable directory: nothing to play.
-      return null;
-    }
+    return resolveLibraryFile(this.config.libraryPath, path);
   }
 
   /**
@@ -343,7 +335,7 @@ export class PlayerService {
    * `/animes` on the api and the player for exactly this reason).
    */
   private filePlayback(path: string, title: string, origin?: string): PlaybackDto {
-    const ref = Buffer.from(path, 'utf8').toString('base64url');
+    const ref = libraryRef(path);
     const notes = ['library_file'];
     const hls = this.localHlsUrl(ref, origin);
     if (hls === null) notes.push('player_url_unset');
@@ -389,37 +381,9 @@ export class PlayerService {
     return `${base}/hls/${encodeURIComponent(hash)}/${fileIndex}/master.m3u8${query}`;
   }
 
-  /** Host part of the request's `Host` header; loopback and empty mean "não sei" -> `''`. */
-  private static hostOf(origin?: string): string {
-    if (origin === undefined || origin === '') return '';
-    const first = origin.split(',')[0]?.trim() ?? '';
-    const host = first.split(':')[0] ?? '';
-    if (host === '' || host === '127.0.0.1' || host === 'localhost' || host === '::1') return '';
-    return host;
-  }
-
-  /**
-   * `PLAYER_URL` configured with `127.0.0.1` only works for a browser running on the same host: any
-   * other machine resolves 127.0.0.1 to itself and the iframe answers "refused to connect". When the
-   * base is loopback the request's own host replaces it (same scheme, same port), so the LAN address
-   * the operator is already using for the api is the one the player gets. A non-loopback base is
-   * respected verbatim — that is the deploy with a domain/ingress.
-   */
+  /** `PLAYER_URL`, with a loopback base rewritten to the host the client actually used. */
   private playerBase(origin?: string): string {
-    const base = this.config.playerUrl;
-    if (base === '') return '';
-    const host = PlayerService.hostOf(origin);
-    if (host === '') return base;
-    try {
-      const url = new URL(base);
-      const loopback =
-        url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '::1';
-      if (!loopback) return base;
-      url.hostname = host;
-      return url.toString().replace(/\/+$/, '');
-    } catch {
-      return base;
-    }
+    return resolvePlayerBase(this.config.playerUrl, origin);
   }
 
   /**
@@ -514,21 +478,3 @@ const isTranslationDone = (translation: { status: string } | null): boolean => {
   const status = translation?.status.trim().toLowerCase() ?? '';
   return status === 'ok' || status === 'done';
 };
-
-const VIDEO_EXTENSIONS = /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts)$/i;
-
-/** The only files a player can stream: the biggest video of the torrent unless a name is known. */
-const pickIndex = (torrent: PlayerTorrent, torrentPath: string | null): number | null => {
-  const videos = torrent.files.filter((file) => VIDEO_EXTENSIONS.test(file.name));
-  if (videos.length === 0) return null;
-
-  if (torrentPath !== null && torrentPath !== '') {
-    const wanted = basename(torrentPath);
-    const match = videos.find((file) => basename(file.name) === wanted);
-    if (match !== undefined) return match.index;
-  }
-
-  return videos.reduce((best, file) => (file.length > best.length ? file : best)).index;
-};
-
-const basename = (path: string): string => path.replace(/\\/g, '/').split('/').pop()?.trim() ?? '';

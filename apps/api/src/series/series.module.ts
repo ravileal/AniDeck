@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
 import { DownloadsModule } from '../downloads/downloads.module.js';
+import { ProgressModule } from '../progress/progress.module.js';
 import { ReleaseDescriptionsModule } from '../releases/release-descriptions.module.js';
 import { ReleasesModule } from '../releases/releases.module.js';
 import { MetadataController } from './metadata.controller.js';
 import { SeriesController } from './series.controller.js';
 import { aniListClientProvider, ANILIST_CLIENT } from './series.providers.js';
+import { SeriesRefreshService } from './series.refresh.js';
 import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
 
@@ -20,9 +22,15 @@ import { SeriesService } from './series.service.js';
  * same cache and cap, never a second client behind the same table (T14.1/T15.2).
  */
 @Module({
-  imports: [DatabaseModule, DownloadsModule, ReleaseDescriptionsModule, ReleasesModule],
+  imports: [
+    DatabaseModule,
+    DownloadsModule,
+    ProgressModule,
+    ReleaseDescriptionsModule,
+    ReleasesModule,
+  ],
   controllers: [SeriesController, MetadataController],
-  providers: [SeriesService, SeriesScoringService, aniListClientProvider],
+  providers: [SeriesService, SeriesRefreshService, SeriesScoringService, aniListClientProvider],
   exports: [SeriesService, ANILIST_CLIENT],
 })
 export class SeriesModule {}

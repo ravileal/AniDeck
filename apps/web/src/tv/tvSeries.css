@@ -1,0 +1,542 @@
+/*
+ * `/tv/series/:id` — the series screen on the television (task T37, F5/S4).
+ *
+ * Plex's grammar, measured at 1920×1080: the series' own art fills the panel, blurred and dimmed
+ * behind a gradient scrim; the facts sit on the left third of the panel and the season scrolls on
+ * the right. Nothing here is a web page: the screen owns the viewport (`position: fixed; inset: 0`),
+ * so the shell's column, its header and its padding cannot push the layout around, and the only
+ * scroller on the screen is the episode list — `scrollWidth === clientWidth` is then a property of
+ * the layout rather than something to test for.
+ *
+ * Two rules of the TV mode are inherited from `tv.css` and repeated here because this stylesheet is
+ * loaded by the screen itself (the other subagent owns `tv.css`): no `:hover` exists on a card, and
+ * the ring is drawn from `data-focused` — the engine's state — not from `:focus`.
+ */
+
+.tv-series {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 52fr) minmax(0, 44fr);
+  /*
+   * One row, exactly the panel's height. Without it the row is `auto` and the taller column (the
+   * info side) sizes it, so the season column can grow past the window and its list ends up clipped
+   * by the panel instead of scrolled — the focused episode then sits outside the visible area.
+   */
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: 4%;
+  padding: 56px 64px 48px;
+  overflow: hidden;
+  background: var(--bg, #0b0d12);
+  color: var(--text, #f5f7fa);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* --- the art behind everything ---------------------------------------------- */
+
+.tv-series-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--bg, #0b0d12);
+}
+
+.tv-series-backdrop-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Scaled up so the blur's soft edge never shows at the panel's borders. */
+  transform: scale(1.08);
+  filter: blur(18px) brightness(0.45);
+}
+
+/*
+ * The scrim. Two layers: a horizontal one that buys the left column its contrast, and a vertical one
+ * that keeps the list's text readable over a bright still. Without them the banner wins and the
+ * synopsis becomes grey-on-grey.
+ */
+.tv-series-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgb(6 8 12 / 94%) 0%,
+      rgb(6 8 12 / 88%) 38%,
+      rgb(6 8 12 / 58%) 68%,
+      rgb(6 8 12 / 42%) 100%
+    ),
+    linear-gradient(180deg, rgb(6 8 12 / 55%) 0%, rgb(6 8 12 / 20%) 42%, rgb(6 8 12 / 82%) 100%);
+}
+
+/* --- the left column: title, facts, paragraph, chips ------------------------ */
+
+.tv-series-info {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tv-series-eyebrow {
+  margin: 0;
+  color: var(--accent, #63a4ff);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tv-series-title {
+  margin: 0;
+  font-size: clamp(40px, 3.2vw, 60px);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  /* A long romaji title gets two lines; the third would run into the chips. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.tv-series-meta {
+  margin: 0;
+  color: var(--muted, #a7b0be);
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+/* --- the info block: genre chips and the score badge ------------------------ */
+
+.tv-series-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0 0;
+}
+
+.tv-series-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * Read-only facts, not controls: no border on focus because these never take focus — the remote
+ * walks the situation chips below, and a genre that looked focusable would be a dead stop.
+ */
+.tv-series-genre {
+  padding: 6px 16px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: rgb(232 238 246 / 92%);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.tv-series-score {
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--accent, #63a4ff);
+  color: #0b0d12;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* The paragraph the spec calls the synopsis: 4–5 lines, ellipsis, never a wall of text. */
+.tv-series-synopsis {
+  margin: 0;
+  max-width: 92%;
+  color: rgb(232 238 246 / 88%);
+  font-size: 22px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+
+/* --- the chips -------------------------------------------------------------- */
+
+.tv-series-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.tv-series-chip {
+  flex: 0 0 auto;
+  padding: 10px 22px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 10%);
+  color: var(--text, #f5f7fa);
+  font: inherit;
+  font-size: 21px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The situation the api answered for: filled, so the screen never claims a state it does not have. */
+.tv-series-chip[data-active='true'] {
+  background: var(--accent, #63a4ff);
+  color: #0b0d12;
+}
+
+/*
+ * The only ring of the screen: the accent border, painted from the engine's state. It used to be
+ * `#fff`, which put a white line outside the green fill of the active chip — the two borders the
+ * viewer saw. No `:hover` and no `:focus` rule re-adds a frame here: the outline is killed once,
+ * below, so nothing white can sit against the accent.
+ */
+.tv-series-chip[data-focused='true'] {
+  z-index: 1;
+  border-color: var(--accent, #63a4ff);
+  transform: scale(1.05);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 55%);
+  outline: none;
+}
+
+/*
+ * Every focus state of the screen, killed once — the same doctrine as `tv.css`.
+ *
+ * Chromium counts a script focus (the only kind a remote has) as focus-visible, so
+ * `:focus:not(:focus-visible)` never matched and the user agent's two-tone rectangle could still
+ * paint over the accent border. Killing it in both states leaves the accent ring as the only frame
+ * on the focused chip and on the focused episode.
+ */
+.tv-series-chip:focus,
+.tv-series-chip:focus-visible,
+.tv-series-item:focus,
+.tv-series-item:focus-visible {
+  outline: none;
+}
+
+.tv-series-chip-hint {
+  margin: 0;
+  min-height: 28px;
+  color: var(--muted, #a7b0be);
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.tv-series-notice {
+  margin: 0;
+  color: var(--danger, #ff6b6b);
+  font-size: 19px;
+}
+
+.tv-series-hint {
+  margin: 4px 0 0;
+  color: rgb(167 176 190 / 70%);
+  font-size: 17px;
+}
+
+/* --- the right column: the season ------------------------------------------- */
+
+.tv-series-episodes {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* `min-height: 0` is what lets the list scroll instead of pushing the column past the panel. */
+  min-height: 0;
+}
+
+.tv-series-episodes-heading {
+  margin: 0 0 14px;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgb(232 238 246 / 78%);
+}
+
+/*
+ * The one scroller of the screen. `data-tv-shelf` is the marker the focus engine looks for, and the
+ * list's own top padding is the inset its scroll clamp respects (the ring's landing keeps the safe
+ * margin instead of gluing the focused still to the heading).
+ */
+.tv-series-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 8px 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  /*
+   * The browser's own scrolls (a `scrollIntoView` from a descendant, a focus restore) land inside
+   * this band instead of gluing the card to the edge; the ring's own pass uses the same 20px margin.
+   */
+  scroll-padding-block: 20px 24px;
+  list-style: none;
+}
+
+.tv-series-list::-webkit-scrollbar {
+  display: none;
+}
+
+.tv-series-item-wrap {
+  flex: 0 0 auto;
+  list-style: none;
+}
+
+/* --- one episode ------------------------------------------------------------ */
+
+.tv-series-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  /* ~120px per row, per the spec: the still is 176×99 plus 10px of padding on each side. */
+  min-height: 120px;
+  padding: 10px;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 7%);
+  color: var(--text, #f5f7fa);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* An episode with nothing to play is dimmed, not hidden — and never hidden from the ring. */
+.tv-series-item[data-playable='false'] {
+  background: rgb(255 255 255 / 4%);
+}
+
+/* The same ring for an episode row: the accent border, no outline (killed above), no white frame. */
+.tv-series-item[data-focused='true'] {
+  z-index: 1;
+  border-color: var(--accent, #63a4ff);
+  background: rgb(255 255 255 / 16%);
+  transform: scale(1.012);
+  box-shadow: 0 12px 30px rgb(0 0 0 / 55%);
+  outline: none;
+}
+
+.tv-series-thumb {
+  position: relative;
+  flex: 0 0 176px;
+  width: 176px;
+  height: 99px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 8%);
+}
+
+.tv-series-thumb-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* No still (nothing playable behind it): the episode number, so the row is never an empty box. */
+.tv-series-thumb-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: rgb(232 238 246 / 45%);
+  font-size: 32px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The 15% rule is the api's; this bar only shows the number it answered. */
+.tv-series-thumb-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: var(--accent, #63a4ff);
+}
+
+.tv-series-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tv-series-item-code {
+  color: rgb(167 176 190 / 85%);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-series-item-title {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.tv-series-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  font-size: 17px;
+}
+
+.tv-series-seal {
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 45%);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tv-series-seal[data-tone='success'] {
+  background: rgb(38 122 74 / 88%);
+  color: #fff;
+}
+
+.tv-series-seal[data-tone='warning'] {
+  background: rgb(166 106 0 / 88%);
+  color: #fff;
+}
+
+.tv-series-seal[data-tone='neutral'] {
+  color: var(--muted, #a7b0be);
+}
+
+.tv-series-item-state {
+  color: var(--muted, #a7b0be);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tv-series-item-state[data-tone='progress'] {
+  color: rgb(232 238 246 / 78%);
+}
+
+/* What OK will do on an episode with no playback: the screen's one actionable line. */
+.tv-series-item-state[data-tone='action'] {
+  color: var(--accent, #63a4ff);
+  font-weight: 600;
+}
+
+.tv-series-item-state[data-tone='danger'] {
+  color: var(--danger, #ff6b6b);
+  font-weight: 600;
+}
+
+/* --- the spinner of \"Preparando o player…\" --------------------------------- */
+
+.tv-series-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgb(255 255 255 / 30%);
+  border-top-color: var(--accent, #63a4ff);
+  border-radius: 50%;
+  animation: tv-series-spin 700ms linear infinite;
+}
+
+@keyframes tv-series-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-series-spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+/* --- status lines (loading, empty, error) ----------------------------------- */
+
+.tv-series-status {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 2;
+  margin: 0;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 62%);
+  color: var(--muted, #a7b0be);
+  font-size: 20px;
+  transform: translateX(-50%);
+}
+
+/* --- a narrow window: the same screen, stacked --------------------------------- */
+/*
+ * The TV panel never rotates, but the app is also opened in a browser window: under 900px the two
+ * columns stack, the screen scrolls vertically, and the episode list stops trying to own the height.
+ */
+@media (max-width: 900px) {
+  .tv-series {
+    position: absolute;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 24px;
+    padding: 28px 24px 32px;
+    overflow-y: auto;
+  }
+
+  .tv-series-info {
+    justify-content: flex-start;
+    gap: 12px;
+  }
+
+  .tv-series-synopsis {
+    max-width: 100%;
+    -webkit-line-clamp: 4;
+  }
+
+  .tv-series-list {
+    overflow-y: visible;
+    padding: 0;
+  }
+
+  .tv-series-item {
+    min-height: 96px;
+  }
+
+  .tv-series-thumb {
+    flex-basis: 128px;
+    width: 128px;
+    height: 72px;
+  }
+}

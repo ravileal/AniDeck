@@ -378,6 +378,10 @@ const syntheticRow = (
     download: downloadOf(match),
     pack: match?.pack ?? null,
     synthetic: true,
+    // A synthetic row has no id, so no progress row can name it (T37 F5); the hub-wide layer that
+    // answers `thumbUrl` reads the same persisted rows and therefore skips it too.
+    progress: null,
+    thumbUrl: null,
   };
 };
 

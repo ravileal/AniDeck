@@ -93,6 +93,7 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   monitored: true,
   autoDownload: true,
   coverImage: null,
+  bannerImage: null,
   seasonIndex: 1,
   scoreProfile: null,
   airingStatus: 'FINISHED',
@@ -415,6 +416,7 @@ const config = {
   playerToken: '',
   version: '0.0.0',
   transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
+  corsOrigins: [],
 } as const satisfies AppConfig;
 
 const metadata = (anilistId: number): AnimeMetadata => ({
@@ -429,6 +431,7 @@ const metadata = (anilistId: number): AnimeMetadata => ({
   episodesTotal: 2,
   status: 'FINISHED',
   coverImage: null,
+  bannerImage: null,
   airDates: {},
   relations: [],
 });

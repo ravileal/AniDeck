@@ -117,6 +117,8 @@ describe('buildEpisodeList — one complete season', () => {
         download: null,
         pack: null,
         synthetic: true,
+        progress: null,
+        thumbUrl: null,
       },
     ]);
   });
@@ -168,6 +170,8 @@ describe('buildEpisodeList — one complete season', () => {
         download: null,
         pack: null,
         synthetic: false,
+        progress: null,
+        thumbUrl: null,
       },
     ]);
   });
@@ -464,6 +468,8 @@ describe('buildEpisodeList — status and pack (T9.17)', () => {
       pack: null,
       monitored: true,
       synthetic: true,
+      progress: null,
+      thumbUrl: null,
     });
   });
 });
@@ -610,6 +616,8 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         download: null,
         pack: null,
         synthetic: true,
+        progress: null,
+        thumbUrl: null,
       },
       {
         id: null,
@@ -626,6 +634,8 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         download: null,
         pack: null,
         synthetic: true,
+        progress: null,
+        thumbUrl: null,
       },
     ]);
   });
@@ -752,6 +762,8 @@ describe('buildEpisodeList — an unaired episode of a releasing season (T23.2)'
       status: 'upcoming',
       airDate: '2026-12-25T16:53:00.000Z',
       synthetic: false,
+      progress: null,
+      thumbUrl: null,
     });
   });
 

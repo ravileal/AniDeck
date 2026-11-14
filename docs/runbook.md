@@ -388,6 +388,26 @@ it runs against the current code instead of a stale tree. The route below is the
 check when you do not want a build; `pnpm -s test` and the recorded fixtures cover the client
 itself.
 
+### 4.3 Series metadata backfill (banner, genres, studios, score, synopsis)
+
+The airing scan only visits `RELEASING` series, so a finished show keeps whatever it was added with.
+These two routes read AniList and fill the gap, additively (an empty answer never clears a stored
+value):
+
+```bash
+# one series: 200 {series, changed, unchanged} | 404 not_found | 404 anilist_not_found | 503 anilist_unavailable
+curl -fsS -X POST 'http://127.0.0.1:8481/api/v1/series/3/refresh' | python3 -m json.tool
+
+# the whole library, 10 at a time, any status; remaining=0 means nothing is left to backfill
+curl -fsS -X POST 'http://127.0.0.1:8481/api/v1/series/refresh-metadata?limit=10' | python3 -m json.tool
+```
+
+`limit` is the run's AniList request budget too (the client paces at 700 ms and caches each id for
+30 min), so a full library is a few calls of ~7 s. The route is idempotent: a second run answers
+`updated: 0`. `remaining` stays above zero only for entries AniList genuinely has no banner for —
+measured: 9 of 10 sandbox series carry one, `Tokyo Revengers: Santen Sensou-hen` has none upstream,
+so that row keeps `bannerImage: null` and the screen keeps its cover fallback.
+
 ## 5. The completion loop by hand
 
 Optional, but useful when debugging the producer half. The torrent is built **inside** the

@@ -77,6 +77,32 @@ export interface Series {
   autoDownload: boolean;
   coverImage: string | null;
   /**
+   * AniList `bannerImage` (T37 F5): the wide artwork the TV series page paints behind the title.
+   * `null` when AniList has none, and for a row created before the column existed — the airing scan
+   * fills it on the next refresh that reads the entry. Optional only so a hand-built fixture written
+   * before the column existed stays valid; the repository always answers a value (or `null`).
+   */
+  bannerImage?: string | null;
+  /**
+   * AniList `genres` in AniList's own order (genre chips on the TV series page). Optional only so a
+   * hand-built fixture written before the column existed stays valid; the repository always answers
+   * an array (`[]` for a row written before the migration).
+   */
+  genres?: string[];
+  /**
+   * Studio names, main studio first — the TV screen prints `studios[0]` as "the studio". Same
+   * optionality rule as `genres`.
+   */
+  studios?: string[];
+  /** AniList `averageScore` 0–100; `null` for an unrated entry or a row older than the column. */
+  averageScore?: number | null;
+  /**
+   * AniList `description` normalised to plain text (tags stripped, whitespace collapsed, capped).
+   * `null` for an entry with no synopsis and for a row written before the column existed. Optional
+   * only so a hand-built fixture written before the column stays valid, like `bannerImage`.
+   */
+  description?: string | null;
+  /**
    * The season of the franchise this item is (task T9.15): `1` for an entry with no AniList
    * prequel, `2` for its sequel, etc. Episodes, search and coverage are scoped to it.
    */
@@ -114,6 +140,16 @@ export interface NewSeries {
   /** Defaults to `true` (the column default): the add queues the missing episodes (T9.18). */
   autoDownload?: boolean;
   coverImage?: string | null;
+  /** AniList `bannerImage` (T37 F5); omitted stores `null`, exactly like `coverImage`. */
+  bannerImage?: string | null;
+  /** AniList `genres`; omitted stores `'[]'`. */
+  genres?: string[];
+  /** Studio names, main studio first; omitted stores `'[]'`. */
+  studios?: string[];
+  /** AniList `averageScore`; omitted stores `NULL` (unrated, never `0`). */
+  averageScore?: number | null;
+  /** Normalised AniList synopsis; omitted stores `NULL` (an entry with no synopsis). */
+  description?: string | null;
   /** Resolved by `resolveSeasonIndex` at add time; the column default is `1`. */
   seasonIndex?: number;
   /**
@@ -139,6 +175,24 @@ export interface SeriesUpdate {
   scoreProfile?: SeriesScoreProfile | null;
   /** The identity fact is stable, but the column is patchable like every other scalar. */
   seasonIndex?: number;
+}
+
+/**
+ * The three AniList appearance facts the TV series page reads (genre chips, main studio, score
+ * badge). Written by the add path and by the metadata refresh — never patched by a request DTO.
+ */
+export interface SeriesMetadataFacts {
+  /** AniList `genres`, AniList order, blanks dropped. `[]` means "AniList answered none". */
+  genres: string[];
+  /** Studio names, main studio first, deduped. */
+  studios: string[];
+  /** AniList `averageScore` 0–100, or `null` when the entry is unrated. */
+  averageScore: number | null;
+  /**
+   * Normalised AniList synopsis, or `null` when the entry has none. Like the other facts this is
+   * additive: `null`/empty never clears what the row already carries.
+   */
+  description?: string | null;
 }
 
 export interface SeriesFilter {
@@ -207,6 +261,28 @@ export interface NewEpisode {
 export interface EpisodeFilter {
   season?: number;
   monitored?: boolean;
+}
+
+/**
+ * Where playback of one episode stopped (T37 F5). Stored per episode, derived on read: `watched`
+ * lives in the DTO, never in the row, so the 15% threshold can change without a migration.
+ */
+export interface EpisodeProgress {
+  episodeId: number;
+  /** Seconds already played, as the player reported them (fractional). */
+  positionSeconds: number;
+  /** Length of the file the player reported, in seconds; always `> 0` once stored. */
+  durationSeconds: number;
+  /** ISO-8601 UTC of the report that wrote the row. */
+  updatedAt: string;
+}
+
+export interface NewEpisodeProgress {
+  episodeId: number;
+  positionSeconds: number;
+  durationSeconds: number;
+  /** Defaults to now; the player's report carries no clock of its own. */
+  updatedAt?: string;
 }
 
 export interface Release {

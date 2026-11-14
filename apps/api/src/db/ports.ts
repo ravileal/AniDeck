@@ -4,10 +4,12 @@ import type {
   Episode,
   EpisodeFile,
   EpisodeFilter,
+  EpisodeProgress,
   ImportedFileEpisode,
   NewDownloadSwap,
   NewEpisode,
   NewEpisodeFile,
+  NewEpisodeProgress,
   NewQueueItem,
   NewRelease,
   NewSeries,
@@ -25,6 +27,7 @@ import type {
   ReleasePriceUpdate,
   Series,
   SeriesFilter,
+  SeriesMetadataFacts,
   SeriesUpdate,
 } from './types.js';
 
@@ -50,6 +53,33 @@ export interface SeriesRepository {
    * facts are written by the tracker, not patched by the user.
    */
   updateAiring(id: number, airing: AiringState): Promise<Series | null>;
+  /**
+   * Overwrites `banner_image` and returns the refreshed row, or `null` when it is gone (T37 F5).
+   * Dedicated like `updateAiring`: the banner is a metadata fact the refresh owns, so no request DTO
+   * can reach it. Called by the airing scan — the existing metadata refresh — when AniList answers a
+   * banner the stored row does not have yet.
+   */
+  updateBannerImage(id: number, bannerImage: string | null): Promise<Series | null>;
+  /**
+   * Backfills the three AniList appearance facts — `genres`, `studios`, `average_score` — plus the
+   * normalised synopsis, and returns the refreshed row, or `null` when it is gone.
+   *
+   * Additive: a value the incoming facts do not carry (empty array, `null` score, blank synopsis)
+   * never clears what the row already stores, so one refresh that answered nothing cannot erase
+   * yesterday's genres. Called by the metadata refresh — the airing scan, the per-series refresh
+   * route and the batch backfill — with the payload it already fetched.
+   */
+  updateMetadata(id: number, facts: SeriesMetadataFacts): Promise<Series | null>;
+  /**
+   * The series whose stored AniList appearance is incomplete — `banner_image IS NULL` or `genres`
+   * empty — in any `airing_status`, ordered by id and capped at `limit`.
+   *
+   * This is the batch backfill's work list: the airing scan only ever visits `RELEASING` series, so
+   * a `FINISHED` show keeps a `null` banner forever without a status-agnostic read like this one.
+   */
+  listNeedingMetadata(limit: number): Promise<Series[]>;
+  /** How many rows {@link listNeedingMetadata} still selects — the backfill's `remaining` count. */
+  countNeedingMetadata(): Promise<number>;
   /** Cascades episodes, files, releases and queue items (FKs are ON DELETE CASCADE). */
   delete(id: number): Promise<boolean>;
   count(): Promise<number>;
@@ -70,6 +100,21 @@ export interface EpisodeRepository {
   findFile(episodeId: number): Promise<EpisodeFile | null>;
   deleteFile(episodeId: number): Promise<boolean>;
   countBySeries(seriesId: number): Promise<number>;
+}
+
+/**
+ * Where playback stopped, one row per episode (T37 F5).
+ *
+ * Reads are batched per series because the TV series page asks for the whole season at once; the
+ * `watched` verdict is not part of this interface — it is the HTTP layer's derivation from the 15%
+ * threshold, so the persistence layer never holds a second copy of that rule.
+ */
+export interface EpisodeProgressRepository {
+  find(episodeId: number): Promise<EpisodeProgress | null>;
+  /** Every progress row of a series, keyed by episode id (one query for the whole list). */
+  listBySeries(seriesId: number): Promise<Map<number, EpisodeProgress>>;
+  /** Insert or rewrite the episode's position; `durationSeconds` is always `> 0`. */
+  upsert(input: NewEpisodeProgress): Promise<EpisodeProgress>;
 }
 
 export interface ReleaseRepository {
@@ -297,6 +342,8 @@ export interface SettingsRepository {
 export interface Repositories {
   readonly series: SeriesRepository;
   readonly episodes: EpisodeRepository;
+  /** Playback progress per episode (T37 F5). */
+  readonly progress: EpisodeProgressRepository;
   readonly releases: ReleaseRepository;
   readonly queue: QueueRepository;
   readonly settings: SettingsRepository;

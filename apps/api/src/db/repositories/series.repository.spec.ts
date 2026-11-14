@@ -78,3 +78,116 @@ describe('KnexSeriesRepository.scoreProfile', () => {
     expect(await context.series.update(999, { scoreProfile: customProfile })).toBeNull();
   });
 });
+
+/**
+ * The batch metadata backfill's work list and its two additive writes, against real SQLite.
+ *
+ * The predicate is the contract and it has no status filter: a `FINISHED` or `NOT_YET_RELEASED` row
+ * is exactly as much a candidate as a `RELEASING` one, because the airing scan this backfill exists
+ * to complement only ever visits the latter.
+ */
+describe('KnexSeriesRepository — metadata backfill selection and additive writes', () => {
+  const bare = (anilistId: number, overrides: Record<string, unknown> = {}) => ({
+    anilistId,
+    titleRomaji: `Series ${anilistId}`,
+    format: 'TV',
+    rootFolder: `./data/animes/Series ${anilistId}`,
+    ...overrides,
+  });
+
+  const seed = async (): Promise<void> => {
+    // 1: no banner, no genres (a row from before either column had a value) — the worst case.
+    await context.series.create(bare(1, { airingStatus: 'FINISHED' }));
+    // 2: banner but no genres — Death Note in the sandbox: the screen has artwork, no chips.
+    await context.series.create(
+      bare(2, {
+        airingStatus: 'RELEASING',
+        bannerImage: 'https://img.example/2.jpg',
+      }),
+    );
+    // 3: genres but no banner — Tokyo Revengers in the sandbox.
+    await context.series.create(
+      bare(3, { airingStatus: 'NOT_YET_RELEASED', genres: ['Action', 'Drama'] }),
+    );
+    // 4: complete — never a candidate.
+    await context.series.create(
+      bare(4, {
+        airingStatus: 'FINISHED',
+        bannerImage: 'https://img.example/4.jpg',
+        genres: ['Comedy'],
+        studios: ['Studio X'],
+        averageScore: 80,
+        description: 'Synopsis.',
+      }),
+    );
+  };
+
+  it('selects every incomplete row, in any status, ordered by id', async () => {
+    await seed();
+
+    const candidates = await context.series.listNeedingMetadata(10);
+
+    expect(candidates.map((row) => row.anilistId)).toEqual([1, 2, 3]);
+    expect(await context.series.countNeedingMetadata()).toBe(3);
+  });
+
+  it('respects the limit without changing the order', async () => {
+    await seed();
+
+    const page = await context.series.listNeedingMetadata(2);
+
+    expect(page.map((row) => row.anilistId)).toEqual([1, 2]);
+    expect(await context.series.countNeedingMetadata()).toBe(3);
+  });
+
+  it('drops a row from the work list once it has both a banner and a genre', async () => {
+    await seed();
+    const [first] = await context.series.listNeedingMetadata(1);
+    if (first === undefined) throw new Error('expected at least one candidate');
+
+    await context.series.updateBannerImage(first.id, 'https://img.example/1.jpg');
+    await context.series.updateMetadata(first.id, {
+      genres: ['Action'],
+      studios: [],
+      averageScore: null,
+    });
+
+    const remaining = await context.series.listNeedingMetadata(10);
+    expect(remaining.map((row) => row.anilistId)).not.toContain(1);
+    expect(await context.series.countNeedingMetadata()).toBe(2);
+  });
+
+  it('keeps genres, studios, score and synopsis when the incoming answer is empty', async () => {
+    const created = await context.series.create(bare(5, { airingStatus: 'FINISHED' }));
+
+    await context.series.updateMetadata(created.id, {
+      genres: ['Drama', 'Romance'],
+      studios: ['Troyca'],
+      averageScore: 78,
+      description: '  Bloom into you.  ',
+    });
+    // AniList answering nothing at all: the second write must change no column.
+    await context.series.updateMetadata(created.id, {
+      genres: [],
+      studios: [],
+      averageScore: null,
+      description: null,
+    });
+
+    const row = await context.series.findById(created.id);
+    expect(row).toMatchObject({
+      genres: ['Drama', 'Romance'],
+      studios: ['Troyca'],
+      averageScore: 78,
+      description: 'Bloom into you.',
+    });
+  });
+
+  it('round-trips the synopsis through the column, and a row without one answers null', async () => {
+    const withDescription = await context.series.create(bare(6, { description: 'A synopsis.' }));
+    const without = await context.series.create(bare(7));
+
+    expect((await context.series.findById(withDescription.id))?.description).toBe('A synopsis.');
+    expect((await context.series.findById(without.id))?.description).toBeNull();
+  });
+});

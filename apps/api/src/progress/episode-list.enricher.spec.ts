@@ -1,0 +1,235 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../config/config.js';
+import type { AppConfig } from '../config/config.js';
+import { openDatabase } from '../db/index.js';
+import type { DatabaseContext } from '../db/index.js';
+import type { Episode } from '../db/types.js';
+import { libraryRef } from '../player/library-file.js';
+import { PlayerUnreachableError } from '../player/player.port.js';
+import type { PlayerPort, PlayerTorrent } from '../player/player.port.js';
+import type { EpisodeDto } from '../series/series.dto.js';
+import { toEpisodeDto } from '../series/series.mapper.js';
+import { EpisodeListEnricher } from './episode-list.enricher.js';
+
+/**
+ * T37 F5 — `progress` and `thumbUrl` on the episode list.
+ *
+ * A real in-memory database (the migration, the repository and the derivation) plus a fake player:
+ * what is pinned here is that the two facts reach every row of the list, that the thumbnail is the
+ * player route of the *right* source (torrent while downloading, library file once imported), and
+ * that a player which is off or down costs a thumbnail instead of the answer.
+ */
+
+class FakePlayer implements PlayerPort {
+  torrents: PlayerTorrent[] = [];
+  failWith: Error | null = null;
+  calls = 0;
+
+  async listTorrents(): Promise<PlayerTorrent[]> {
+    this.calls += 1;
+    if (this.failWith !== null) throw this.failWith;
+    return this.torrents;
+  }
+
+  async subtitleInfo(): Promise<never> {
+    throw new Error('the enricher never probes a subtitle track');
+  }
+
+  async enableLiveTranslation(): Promise<null> {
+    throw new Error('the enricher never enables a translation');
+  }
+}
+
+const library = mkdtempSync(join(tmpdir(), 'anime-tracker-enricher-'));
+let context: DatabaseContext;
+let player: FakePlayer;
+let config: AppConfig;
+
+const buildConfig = (overrides: Record<string, string> = {}): AppConfig =>
+  loadConfig({
+    DB_PATH: ':memory:',
+    LIBRARY_PATH: library,
+    WEB_DIST: '/tmp/none',
+    HUB_URL: 'http://127.0.0.1:8095',
+    PLAYER_ENABLED: '1',
+    PLAYER_URL: 'http://player.test:8498',
+    PLAYER_TOKEN: 'tok',
+    ...overrides,
+  });
+
+beforeEach(async () => {
+  context = await openDatabase({ path: ':memory:', migrate: true });
+  player = new FakePlayer();
+  config = buildConfig();
+});
+
+afterEach(async () => {
+  await context.close();
+  rmSync(library, { recursive: true, force: true });
+});
+
+const seed = async (libraryFile: string | null): Promise<{ seriesId: number; rows: Episode[] }> => {
+  const series = await context.series.create({
+    anilistId: 101,
+    titleRomaji: 'Show',
+    format: 'TV',
+    rootFolder: join(library, 'Show'),
+    episodesTotal: 2,
+  });
+  const rows = await context.episodes.createMany(series.id, [
+    { season: 1, number: 1 },
+    { season: 1, number: 2 },
+  ]);
+  const first = rows[0];
+  if (first === undefined) throw new Error('the seed must create two episodes');
+
+  if (libraryFile !== null) {
+    await context.episodes.saveFile({
+      episodeId: first.id,
+      path: libraryFile,
+      sourcePath: 'Show - 01.mkv',
+      size: 10,
+    });
+    await context.episodes.setHasFile(first.id, true);
+  }
+  return { seriesId: series.id, rows: await context.episodes.listBySeries(series.id) };
+};
+
+const dto = (episode: Episode, download: EpisodeDto['download'] = null): EpisodeDto =>
+  toEpisodeDto(episode, { download });
+
+const enricher = (configOverride: AppConfig = config): EpisodeListEnricher =>
+  new EpisodeListEnricher(context.progress, context.episodes, player, configOverride);
+
+describe('EpisodeListEnricher', () => {
+  it('carries the stored progress and derives watched from the 15% rule', async () => {
+    const { seriesId, rows } = await seed(null);
+    const first = rows[0];
+    if (first === undefined) throw new Error('missing row');
+    await context.progress.upsert({
+      episodeId: first.id,
+      positionSeconds: 900,
+      durationSeconds: 1000,
+    });
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row) => dto(row)),
+    );
+
+    expect(enriched[0]?.progress).toEqual({
+      positionSeconds: 900,
+      durationSeconds: 1000,
+      watched: true,
+    });
+    expect(enriched[1]?.progress).toBeNull();
+  });
+
+  it('points the thumbnail at the library file, at 10% of the known duration', async () => {
+    mkdirSync(join(library, 'Show'), { recursive: true });
+    const file = join(library, 'Show', 'EP01.mkv');
+    writeFileSync(file, 'x');
+    const { seriesId, rows } = await seed(file);
+    const first = rows[0];
+    if (first === undefined) throw new Error('missing row');
+    await context.progress.upsert({
+      episodeId: first.id,
+      positionSeconds: 10,
+      durationSeconds: 1440,
+    });
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row) => dto(row, { queueItemId: 'q-1', state: 'imported', infoHash: null })),
+    );
+
+    expect(enriched[0]?.thumbUrl).toBe(
+      `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=144`,
+    );
+  });
+
+  it('points the thumbnail at the torrent while the player carries it', async () => {
+    // A file row whose path is not on disk any more: `source_path` still names the file inside the
+    // torrent, and the library check refuses to emit a URL for a file nobody can read.
+    const { seriesId, rows } = await seed(join(library, 'Show', 'EP01.mkv'));
+    const first = rows[0];
+    if (first === undefined) throw new Error('missing row');
+    player.torrents = [
+      {
+        hash: 'hash123',
+        name: 'Show S01',
+        percentDone: 0.4,
+        files: [
+          { index: 0, name: 'Show - 01.mkv', length: 700, bytesCompleted: 100 },
+          { index: 1, name: 'Show - 02.mkv', length: 900, bytesCompleted: 200 },
+        ],
+      },
+    ];
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row, index) =>
+        dto(row, {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: index === 0 ? 'HASH123' : 'other',
+        }),
+      ),
+    );
+
+    // Duration unknown (no progress row) → the contract's 30 s fallback; the index comes from the
+    // torrent path the row knows (`Show - 01.mkv`), not from the largest video.
+    expect(enriched[0]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/0?token=tok&t=30');
+    // The second episode names a torrent the player does not carry and has no file: nothing to show.
+    expect(enriched[1]?.thumbUrl).toBeNull();
+  });
+
+  it('answers null when the episode has nothing playable', async () => {
+    const { seriesId, rows } = await seed(null);
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row) => dto(row)),
+    );
+    expect(enriched.map((episode) => episode.thumbUrl)).toEqual([null, null]);
+    // No infohash anywhere: the player is never called at all.
+    expect(player.calls).toBe(0);
+  });
+
+  it('survives an unreachable player: the list still answers, without torrent thumbnails', async () => {
+    const { seriesId, rows } = await seed(null);
+    player.failWith = new PlayerUnreachableError('down');
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row) =>
+        dto(row, { queueItemId: 'q-1', state: 'downloading', infoHash: 'hash123' }),
+      ),
+    );
+
+    expect(enriched).toHaveLength(2);
+    expect(enriched.map((episode) => episode.thumbUrl)).toEqual([null, null]);
+  });
+
+  it('does not ask the player when the feature is off or the public URL is unset', async () => {
+    const { seriesId, rows } = await seed(null);
+    const downloads: EpisodeDto['download'] = {
+      queueItemId: 'q-1',
+      state: 'downloading',
+      infoHash: 'hash123',
+    };
+
+    await enricher(buildConfig({ PLAYER_ENABLED: '0' })).enrich(
+      seriesId,
+      rows.map((row) => dto(row, downloads)),
+    );
+    await enricher(buildConfig({ PLAYER_URL: '' })).enrich(
+      seriesId,
+      rows.map((row) => dto(row, downloads)),
+    );
+
+    expect(player.calls).toBe(0);
+  });
+});

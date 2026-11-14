@@ -96,32 +96,41 @@ export function ConfigLoading(): ReactElement {
  * one toast stack; `BrowserRouter` owns the URL and the api serves the SPA fallback in production,
  * so deep links work without a server rewrite.
  *
- * TV mode (T37) is a class on this same container, never a second shell: `?tv=1` or a webOS user
- * agent flips `tv-mode` on, and the TV stylesheet drops the mouse-only chrome (the thin section bar
- * and the config chips) from *every* screen. The URL is read through the router, so appending
- * `?tv=1` to a deep link keeps the mode while the user moves around.
+ * TV mode (T37) is a class on this same container, never a second shell: the `/tv` route, `?tv=1`
+ * or a webOS user agent flips `tv-mode` on, and the TV stylesheet drops the mouse-only chrome from
+ * *every* screen. The location is read through the router, so the mode follows the URL both ways:
+ * walking from `/tv` into `/tv/series/:id` stays on the 10-foot layout without re-adding the flag,
+ * and the desktop routes keep their header even when `?tv=1` is absent.
+ *
+ * The bar itself is **not rendered** in TV mode (F5/S3: «tirar a barra de título do anime tracker»).
+ * A 10-foot screen is one page wide and the title is worth 100px of the first card; the TV home
+ * carries its own minimal search bar instead, and the series screen its own banner. Rendering
+ * nothing — rather than hiding it with CSS — keeps the brand link out of the tab order and the
+ * config fetch's spinner out of the layout.
  */
 function Shell(): ReactElement {
   const config = useApi((signal) => api.config({ signal }));
-  const { search } = useLocation();
-  const tvMode = detectTvMode({ search, userAgent: navigator.userAgent });
+  const { pathname, search } = useLocation();
+  const tvMode = detectTvMode({ pathname, search, userAgent: navigator.userAgent });
 
   return (
     <div
       className={tvMode ? 'app-shell tv-mode' : 'app-shell'}
       data-tv-mode={tvMode ? 'true' : 'false'}
     >
-      <AppHeader
-        brand={<Link to="/">anime-tracker</Link>}
-        nav={<SectionNav />}
-        meta={
-          config.data !== null ? (
-            <ConfigBadges data={config.data} />
-          ) : config.error === null ? (
-            <ConfigLoading />
-          ) : undefined
-        }
-      />
+      {tvMode ? null : (
+        <AppHeader
+          brand={<Link to="/">anime-tracker</Link>}
+          nav={<SectionNav />}
+          meta={
+            config.data !== null ? (
+              <ConfigBadges data={config.data} />
+            ) : config.error === null ? (
+              <ConfigLoading />
+            ) : undefined
+          }
+        />
+      )}
       <main className="app-main">
         {config.error !== null ? (
           <Alert

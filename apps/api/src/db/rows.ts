@@ -13,6 +13,7 @@ import type {
   DownloadSwap,
   Episode,
   EpisodeFile,
+  EpisodeProgress,
   ParsedReleaseData,
   QueueItem,
   QueueItemWithContext,
@@ -42,6 +43,16 @@ export interface SeriesRow {
   monitored: number;
   auto_download: number;
   cover_image: string | null;
+  /** AniList `bannerImage` (T37 F5); `NULL` for rows written before the column existed. */
+  banner_image: string | null;
+  /** JSON array of AniList genres; `'[]'` for rows written before the column existed. */
+  genres: string;
+  /** JSON array of studio names, main studio first; `'[]'` for older rows. */
+  studios: string;
+  /** AniList `averageScore` (0–100); `NULL` while AniList has no rating for the entry. */
+  average_score: number | null;
+  /** Normalised AniList synopsis (tags stripped, capped); `NULL` for rows written before the column. */
+  description: string | null;
   season_index: number;
   score_profile: string | null;
   airing_status: string | null;
@@ -73,6 +84,14 @@ export interface EpisodeFileRow {
   quality: string | null;
   release_group: string | null;
   imported_at: string;
+}
+
+/** One row of `episode_progress` (T37 F5); `watched` is derived, never stored. */
+export interface EpisodeProgressRow {
+  episode_id: number;
+  position_seconds: number;
+  duration_seconds: number;
+  updated_at: string;
 }
 
 export interface ReleaseRow {
@@ -194,6 +213,11 @@ export const mapSeries = (row: SeriesRow): Series => ({
   monitored: fromBooleanFlag(row.monitored),
   autoDownload: fromBooleanFlag(row.auto_download),
   coverImage: row.cover_image,
+  bannerImage: row.banner_image ?? null,
+  genres: parseStringArray(row.genres),
+  studios: parseStringArray(row.studios),
+  averageScore: row.average_score ?? null,
+  description: row.description ?? null,
   seasonIndex: row.season_index,
   scoreProfile: parseScoreProfile(row.score_profile),
   airingStatus: row.airing_status ?? null,
@@ -239,6 +263,13 @@ export const mapEpisode = (row: EpisodeRow, file: EpisodeFile | null): Episode =
   monitored: fromBooleanFlag(row.monitored),
   hasFile: fromBooleanFlag(row.has_file),
   file,
+});
+
+export const mapEpisodeProgress = (row: EpisodeProgressRow): EpisodeProgress => ({
+  episodeId: row.episode_id,
+  positionSeconds: row.position_seconds,
+  durationSeconds: row.duration_seconds,
+  updatedAt: row.updated_at,
 });
 
 export const mapRelease = (row: ReleaseRow): Release => ({

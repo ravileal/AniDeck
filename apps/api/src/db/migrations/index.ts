@@ -18,6 +18,10 @@ import * as episodeFileSourcePath from './20261105000002_episode_file_source_pat
 import * as queueItemTranslations from './20261106000001_queue_item_translations.js';
 import * as queueItemSwaps from './20261107000001_queue_item_swaps.js';
 import * as episodeFileMethod from './20261113000001_episode_file_method.js';
+import * as episodeProgress from './20261113000002_episode_progress.js';
+import * as seriesBannerImage from './20261113000003_series_banner_image.js';
+import * as seriesGenresStudiosScore from './20261113000004_series_genres_studios_score.js';
+import * as seriesDescription from './20261113000005_series_description.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -58,6 +62,10 @@ const NAMED: NamedMigration[] = [
   { name: '20261106000001_queue_item_translations', ...queueItemTranslations },
   { name: '20261107000001_queue_item_swaps', ...queueItemSwaps },
   { name: '20261113000001_episode_file_method', ...episodeFileMethod },
+  { name: '20261113000002_episode_progress', ...episodeProgress },
+  { name: '20261113000003_series_banner_image', ...seriesBannerImage },
+  { name: '20261113000004_series_genres_studios_score', ...seriesGenresStudiosScore },
+  { name: '20261113000005_series_description', ...seriesDescription },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

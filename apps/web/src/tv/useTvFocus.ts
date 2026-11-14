@@ -26,6 +26,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /** The four arrows as `KeyboardEvent.key` spells them. */
 export type TvArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
+/** Which way one row is walked: a shelf line is horizontal, a column of episodes is vertical. */
+export type TvRowAxis = 'horizontal' | 'vertical';
+
+/**
+ * How the screen lays its rows out (T37/F5). `shelf` is F1/F2: rows are lines of cards, ↑/↓ change
+ * line or shelf and ←/→ walk the line. `columns` is the series screen: every row is a *column* of
+ * the two-column layout, each column is walked along its own axis (the chips row sideways, the
+ * episode list up and down), and the key of the *other* axis switches column.
+ */
+export type TvLayout = 'shelf' | 'columns';
+
 /** What one key press means to the ring. `null` from `tvActionFor` means "not ours". */
 export type TvAction = TvArrowKey | 'activate' | 'back';
 
@@ -155,6 +166,103 @@ export function moveVertically(
 }
 
 /**
+ * Which axis a key walks.
+ *
+ * ←/→ are horizontal, ↑/↓ vertical — and that is all the columns layout needs to know, because a
+ * press is either "walk this column" or "go to the neighbour".
+ */
+export function axisForKey(key: TvAction): TvRowAxis | null {
+  switch (key) {
+    case 'ArrowLeft':
+    case 'ArrowRight':
+      return 'horizontal';
+    case 'ArrowUp':
+    case 'ArrowDown':
+      return 'vertical';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The two-column walk (T37/F5, `/tv/series/:id`).
+ *
+ * Every row is a column with its own axis. A press along the column's own axis walks it; a press
+ * *across* it changes column. That is the whole remote grammar of the screen:
+ *
+ * - on the episode list (vertical): ↑/↓ walk the season, ← jumps to the chips, → has nowhere to go;
+ * - on the chips (horizontal): ←/→ walk the three situations and the subtitle toggle, → leaves to
+ *   the episode list;
+ * - the columns are clamped, never wrapped: a wrapped column switch would jump from the chip on the
+ *   left to nothing on the right and lose the episode the viewer was on.
+ *
+ * A vertical column *clamps* at its ends instead of wrapping (unlike a horizontal ring): the last
+ * episode is the end of the list, and pressing ↓ there must not teleport to the top of a season the
+ * viewer is halfway through. `null` means "our key, nothing to do": the caller swallows it and the
+ * screen stays exactly as it was.
+ */
+export function moveInColumns(
+  state: TvFocus,
+  key: TvArrowKey,
+  rows: readonly number[],
+  axes: readonly TvRowAxis[] = [],
+  remembered: ReadonlyMap<number, number> = new Map(),
+): TvFocus | null {
+  const count = rows[state.row] ?? 0;
+  if (count <= 0) return null;
+
+  const axis = axes[state.row] ?? 'vertical';
+  const keyAxis = axisForKey(key);
+  if (keyAxis === null) return null;
+
+  const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+  const inside = Number.isInteger(state.index) && state.index >= 0 && state.index < count;
+  const base = inside ? state.index : step > 0 ? -1 : count;
+
+  if (keyAxis === axis) {
+    const index = base + step;
+    if (index >= 0 && index < count) {
+      return index === state.index ? null : { row: state.row, index };
+    }
+    /*
+     * Walked off the end of the column. Only a horizontal column hands over to its neighbour: the
+     * chips row sits to the left of the episodes, so → from the last chip *is* how the viewer gets
+     * back to the list. A vertical list clamps instead — the last episode is the end of the season,
+     * and ↓ there must not teleport anywhere.
+     */
+    if (axis === 'horizontal') return switchColumn(state, step, rows, remembered);
+    return null;
+  }
+
+  return switchColumn(state, step, rows, remembered);
+}
+
+/**
+ * The neighbouring column, at the depth the viewer left it.
+ *
+ * `remembered` is the index each column was last on (`useTvFocus` keeps it): a trip from E03 to a
+ * chip and back returns to E03, not to whatever happened to share its depth. A column never visited
+ * falls back to the same depth, clamped to what it holds; `null` when there is no column in that
+ * direction, which the caller treats as \"swallow the key, stay put\".
+ */
+function switchColumn(
+  state: TvFocus,
+  direction: -1 | 1,
+  rows: readonly number[],
+  remembered: ReadonlyMap<number, number>,
+): TvFocus | null {
+  const targetRow = state.row + direction;
+  if (targetRow < 0 || targetRow >= rows.length) return null;
+  const targetCount = rows[targetRow] ?? 0;
+  if (targetCount <= 0) return null;
+
+  const clamped = Math.min(Math.max(state.index, 0), targetCount - 1);
+  const kept = remembered.get(targetRow);
+  const index = kept !== undefined && kept >= 0 && kept < targetCount ? kept : clamped;
+  return { row: targetRow, index };
+}
+
+/**
  * The horizontal scroll that keeps the focused card visible, and nothing more.
  *
  * `current`, `itemStart` and `viewport` are `scrollLeft`, the card's offset inside the track and
@@ -258,6 +366,12 @@ const horizontalPadding = (element: Element): number => {
   return Number.isFinite(value) ? value : 0;
 };
 
+/** The same, for a vertical list: its top padding is the inset the ring's landing must respect. */
+const verticalPadding = (element: Element): number => {
+  const value = Number.parseFloat(getComputedStyle(element).paddingTop);
+  return Number.isFinite(value) ? value : 0;
+};
+
 /** A pressed key that belongs to a text field is the field's, not the ring's. */
 const isTypingTarget = (target: EventTarget | null): boolean => {
   if (target === null || typeof target !== 'object') return false;
@@ -268,13 +382,24 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
 };
 
 export interface UseTvFocusOptions {
-  /** Card count per shelf, in the order the shelves are rendered. */
+  /** Card count per row, in the order the rows are rendered (`shelf` lines or `columns`). */
   rows: readonly number[];
   /**
    * Column count per shelf. Omitted (the app's case) means "measure the DOM"; a number or a
    * per-row function exists so a test can state the layout it is testing instead of faking rects.
+   * Unused by the `columns` layout, where the axis decides the direction instead of a grid.
    */
   columns?: number | ((row: number) => number);
+  /**
+   * The layout the screen uses. `shelf` (default) is F1/F2's grid of lines; `columns` is F5's
+   * two-column series screen, where a row is a column and each one is walked along its own axis.
+   */
+  layout?: TvLayout;
+  /**
+   * Axis per row, for the `columns` layout. Omitted rows default to `vertical` (an episode list);
+   * the chips row declares `horizontal` so ←/→ walk it and → leaves to the episode list.
+   */
+  axes?: readonly TvRowAxis[];
   /** `false` detaches the keys (a modal, a screen that owns its own input). Default: attached. */
   enabled?: boolean;
   /**
@@ -312,6 +437,8 @@ export interface TvFocusApi {
 export function useTvFocus({
   rows,
   columns,
+  layout = 'shelf',
+  axes,
   enabled = true,
   initial = null,
   onActivate,
@@ -331,6 +458,12 @@ export function useTvFocus({
   onBackRef.current = onBack;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const axesRef = useRef<readonly TvRowAxis[]>(axes ?? []);
+  axesRef.current = axes ?? [];
+  const layoutRef = useRef<TvLayout>(layout);
+  layoutRef.current = layout;
+  /** The index each row was last on, so a hop between columns comes back to where it left. */
+  const lastIndexRef = useRef<Map<number, number>>(new Map());
   /** Shape of the shelves, as a value the focus effect can depend on (a new array is not one). */
   const rowsKey = rows.join(',');
 
@@ -480,6 +613,14 @@ export function useTvFocus({
       }
       if (state === null) return;
 
+      if (layoutRef.current === 'columns') {
+        // Two columns, each with its own axis: a press walks its column or changes column.
+        moveTo(
+          moveInColumns(state, action, rowsRef.current, axesRef.current, lastIndexRef.current),
+        );
+        return;
+      }
+
       if (action === 'ArrowLeft' || action === 'ArrowRight') {
         const index = ringIndex(count, state.index, action);
         if (index !== null) moveTo({ row: state.row, index });
@@ -492,6 +633,11 @@ export function useTvFocus({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [columnsFor, enabled, moveTo]);
+
+  /** Where each column was left, kept for the column switch (see `moveInColumns`). */
+  useEffect(() => {
+    if (focused !== null) lastIndexRef.current.set(focused.row, focused.index);
+  }, [focused]);
 
   /**
    * Paint and scroll: the DOM focus has to follow the ring, and the shelf has to follow the card.
@@ -541,8 +687,11 @@ export function useTvFocus({
     const shelf = card.closest(TV_SHELF_SELECTOR) as
       | (Element & {
           scrollLeft: number;
+          scrollTop: number;
           clientWidth: number;
+          clientHeight: number;
           scrollWidth: number;
+          scrollHeight: number;
         })
       | null;
     const cleanup = (): void => {
@@ -552,15 +701,37 @@ export function useTvFocus({
     };
     if (shelf === null) return cleanup;
 
-    const next = clampScroll(
-      shelf.scrollLeft,
-      card.offsetLeft,
-      card.offsetWidth,
-      shelf.clientWidth,
-      shelf.scrollWidth - shelf.clientWidth,
-      horizontalPadding(shelf),
-    );
-    if (next !== shelf.scrollLeft) shelf.scrollLeft = next;
+    /**
+     * Which scroll this card needs: the columns layout stacks the episodes, so the list that has to
+     * follow the ring is `scrollTop`. `clampScroll` is the same arithmetic on either axis (current,
+     * card start, card size, viewport, ceiling, inset), which is why it is reused instead of doubled.
+     */
+    const vertical =
+      layoutRef.current === 'columns' &&
+      (axesRef.current[focused.row] ?? 'vertical') === 'vertical';
+    const box = card as unknown as { offsetTop?: number; offsetHeight?: number };
+    const next = vertical
+      ? clampScroll(
+          shelf.scrollTop,
+          typeof box.offsetTop === 'number' ? box.offsetTop : 0,
+          typeof box.offsetHeight === 'number' ? box.offsetHeight : 0,
+          shelf.clientHeight,
+          shelf.scrollHeight - shelf.clientHeight,
+          verticalPadding(shelf),
+        )
+      : clampScroll(
+          shelf.scrollLeft,
+          card.offsetLeft,
+          card.offsetWidth,
+          shelf.clientWidth,
+          shelf.scrollWidth - shelf.clientWidth,
+          horizontalPadding(shelf),
+        );
+    if (vertical) {
+      if (next !== shelf.scrollTop) shelf.scrollTop = next;
+    } else if (next !== shelf.scrollLeft) {
+      shelf.scrollLeft = next;
+    }
 
     return cleanup;
   }, [enabled, focused, rowsKey, layoutTick]);

@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import type { QueueState, ReleaseVerdict } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
+import type { EpisodeProgressDto } from '../progress/progress.dto.js';
 
 /**
  * Request DTOs and response shapes for the tracking endpoints (task T2.2).
@@ -110,6 +111,17 @@ export interface EpisodeDto {
   pack: EpisodePackDto | null;
   /** `true` when the row was derived from releases, `false` for a persisted episode row. */
   synthetic: boolean;
+  /**
+   * Where playback stopped (T37 F5), derived per read from the stored position and duration:
+   * `null` when nobody played the episode yet (or the row is synthetic, which stores nothing).
+   */
+  progress: EpisodeProgressDto | null;
+  /**
+   * Absolute player URL of one frame of the episode (T37 F5), token included — the TV list paints it
+   * instead of a neutral box. `null` when there is nothing the player could grab a frame from (no
+   * library file and no torrent, or an unset `PLAYER_URL`).
+   */
+  thumbUrl: string | null;
 }
 
 /** The release provenance of a queue row; `null` when `release_id` was nulled (T9.17). */
@@ -173,6 +185,30 @@ export interface SeriesDto {
   /** Queue the best release of every missing episode when the series is added (T9.18). */
   autoDownload: boolean;
   coverImage: string | null;
+  /**
+   * AniList `bannerImage` (T37 F5): the wide artwork the TV series page paints behind the title.
+   * `null` when AniList has none — the screen falls back to `coverImage`, which is why this is never
+   * substituted with a guessed URL here.
+   */
+  bannerImage: string | null;
+  /**
+   * AniList `genres` in AniList's own order — the TV series page prints up to four as chips.
+   * `[]` for a row written before the column existed, never `null`.
+   */
+  genres: string[];
+  /**
+   * AniList `description` normalised to plain text (tags stripped, whitespace collapsed, capped):
+   * what the screen prints as the synopsis. `null` when AniList has no synopsis or the row predates
+   * the column — the refresh backfills it, additively.
+   */
+  description: string | null;
+  /** Studio names, main studio first: `studios[0]` is the one the metadata line names. */
+  studios: string[];
+  /**
+   * AniList `averageScore` 0–100, or `null` when the entry is unrated (or the row predates the
+   * column). `null` is "unknown", never `0`: the badge is simply not painted.
+   */
+  averageScore: number | null;
   /**
    * AniList `status` verbatim (task T10.1): `RELEASING`, `FINISHED`, `NOT_YET_RELEASED`,
    * `CANCELLED`, `HIATUS`. `null` for a row created before the column existed.

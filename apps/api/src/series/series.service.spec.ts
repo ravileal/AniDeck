@@ -50,6 +50,7 @@ const media = (overrides: Partial<AnimeMetadata> = {}): AnimeMetadata => ({
   episodesTotal: NOW_EPISODES_TOTAL,
   status: 'RELEASING',
   coverImage: null,
+  bannerImage: null,
   airDates: {},
   relations: [],
   ...overrides,
@@ -103,6 +104,22 @@ class FakeSeriesRepository implements SeriesRepository {
 
   async updateAiring(): Promise<Series | null> {
     return null;
+  }
+
+  async updateBannerImage(): Promise<Series | null> {
+    return null;
+  }
+
+  async updateMetadata(): Promise<Series | null> {
+    return null;
+  }
+
+  async listNeedingMetadata(): Promise<Series[]> {
+    return [];
+  }
+
+  async countNeedingMetadata(): Promise<number> {
+    return 0;
   }
 
   async delete(): Promise<boolean> {
@@ -281,6 +298,7 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
   monitored: true,
   autoDownload: false,
   coverImage: null,
+  bannerImage: null,
   seasonIndex: 1,
   scoreProfile: null,
   airingStatus: 'RELEASING',

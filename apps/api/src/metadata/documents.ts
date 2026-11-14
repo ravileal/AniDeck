@@ -20,6 +20,11 @@ const MEDIA_FIELDS = `
     episodes
     status
     coverImage { large }
+    bannerImage
+    genres
+    studios { edges { isMain node { name } } }
+    averageScore
+    description
     airingSchedule(perPage: 50) {
       nodes { episode airingAt }
     }

@@ -19,6 +19,62 @@ export function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** Cap of a stored synopsis: long enough for AniList's longest plot summary, bounded for the DB. */
+export const MAX_DESCRIPTION_CHARS = 2_000;
+
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  mdash: '—',
+  ndash: '–',
+  hellip: '…',
+};
+
+const decodeEntities = (text: string): string =>
+  text.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (match, entity: string) => {
+    if (entity.startsWith('#x') || entity.startsWith('#X')) {
+      const code = Number.parseInt(entity.slice(2), 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+    }
+    if (entity.startsWith('#')) {
+      const code = Number.parseInt(entity.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+    }
+    return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
+  });
+
+/**
+ * Block-level tags become a space (so `<br>` never glues two words together); every other tag is
+ * dropped in place, so `meets <i>a girl</i>.` keeps its punctuation attached to the word.
+ */
+const BLOCK_TAG = /<\/?(?:br|p|div|li|ul|ol|blockquote|h[1-6]|tr|td)\b[^>]*>/gi;
+const ANY_TAG = /<[^>]*>/g;
+
+/**
+ * AniList `description` → one plain-text line block.
+ *
+ * AniList sends the synopsis as HTML (`<br>`, `<i>`, entities), and every consumer here prints it
+ * as text: passing the markup through would put `<br>` on screen and hand the web app a string it
+ * has to sanitise. Block tags become a space, inline tags vanish, entities are decoded, whitespace
+ * collapses (including the space a stripped tag left before a full stop) and the result is capped
+ * at {@link MAX_DESCRIPTION_CHARS}. A blank answer is `null`, like every other absent field.
+ */
+export function plainText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const stripped = decodeEntities(value.replace(BLOCK_TAG, ' ').replace(ANY_TAG, ''))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s+([.,;:!?…])/g, '$1');
+  if (stripped === '') return null;
+  return stripped.length > MAX_DESCRIPTION_CHARS
+    ? `${stripped.slice(0, MAX_DESCRIPTION_CHARS).trimEnd()}…`
+    : stripped;
+}
+
 export function mapAnimeMetadata(node: AniListMediaNode): AnimeMetadata {
   const title = node.title ?? {};
   const romaji = textOrNull(title.romaji);
@@ -39,6 +95,11 @@ export function mapAnimeMetadata(node: AniListMediaNode): AnimeMetadata {
     episodesTotal: numberOrNull(node.episodes),
     status: textOrNull(node.status),
     coverImage: textOrNull(node.coverImage?.large),
+    bannerImage: textOrNull(node.bannerImage),
+    genres: collectNames(node.genres),
+    studios: collectStudios(node.studios),
+    averageScore: numberOrNull(node.averageScore),
+    description: plainText(node.description),
     airDates: mapAirDates(node.airingSchedule),
     relations: mapRelations(node.relations),
   };
@@ -136,4 +197,50 @@ function collectSynonyms(value: unknown): string[] {
     synonyms.push(synonym);
   }
   return synonyms;
+}
+
+/**
+ * `Media.genres` → `string[]`: order kept, blanks and duplicates dropped.
+ *
+ * AniList already sends genres as plain strings in a stable order, so nothing is normalised or
+ * translated here — the screen prints them verbatim, and a genre the UI does not know is still a
+ * better chip than a dropped one.
+ */
+export function collectNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const candidate of value) {
+    const name = textOrNull(candidate);
+    if (name === null || seen.has(name)) continue;
+    seen.add(name);
+    names.push(name);
+  }
+  return names;
+}
+
+/**
+ * `Media.studios.edges` → `string[]` of studio names, **main studios first**.
+ *
+ * AniList's connection puts the flag on the edge (`isMain`) and the name on the node, which is the
+ * shape that has to be walked here. Main studios come first (in AniList's order among themselves),
+ * then the rest — so `studios[0]` is always the studio to print, and a payload that flags none
+ * simply keeps AniList's order. Edges without a named node and duplicates are dropped.
+ */
+export function collectStudios(value: unknown): string[] {
+  const edges = asRecord(value)?.edges;
+  if (!Array.isArray(edges)) return [];
+
+  const main: string[] = [];
+  const other: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of edges) {
+    const edge = asRecord(candidate);
+    if (edge === null) continue;
+    const name = textOrNull(asRecord(edge.node)?.name);
+    if (name === null || seen.has(name)) continue;
+    seen.add(name);
+    (edge.isMain === true ? main : other).push(name);
+  }
+  return [...main, ...other];
 }

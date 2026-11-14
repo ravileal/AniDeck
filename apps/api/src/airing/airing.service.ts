@@ -101,6 +101,25 @@ export class AiringScanService {
       refreshed.push({ series, airing });
       schedules.set(series.id, media.airDates ?? {});
 
+      // T37 F5: this is the existing metadata refresh, so it is also where `banner_image` is
+      // backfilled — one write, only when AniList answered a banner the row does not carry yet. A
+      // `null` answer never clears a stored one (an entry that lost its artwork is not a reason to
+      // erase what the TV screen is already painting).
+      if (media.bannerImage !== null && media.bannerImage !== (series.bannerImage ?? null)) {
+        await this.seriesRepo.updateBannerImage(series.id, media.bannerImage);
+      }
+
+      // Same refresh, same rule: the genre chips, the studio and the score badge the TV series page
+      // reads are backfilled here from the payload the scan already fetched. `updateMetadata` is
+      // additive on its own (an empty answer leaves the stored column alone), so no comparison is
+      // duplicated at this call site.
+      await this.seriesRepo.updateMetadata(series.id, {
+        genres: media.genres ?? [],
+        studios: media.studios ?? [],
+        averageScore: media.averageScore ?? null,
+        description: media.description ?? null,
+      });
+
       const unchangedColumns =
         airing.airingStatus === series.airingStatus &&
         airing.nextEpisodeNumber === series.nextEpisodeNumber &&

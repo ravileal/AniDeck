@@ -3,10 +3,12 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   TV_BACK_KEY_CODE,
+  axisForKey,
   clampScroll,
   columnOf,
   lineOf,
   measureColumns,
+  moveInColumns,
   moveVertically,
   nextInRing,
   ringIndex,
@@ -411,5 +413,170 @@ describe('useTvFocus', () => {
 
     expect(document.activeElement).toBe(cardAt(0, 1));
     expect(cardAt(0, 1).getAttribute('data-focused')).toBe('true');
+  });
+});
+
+/* ========================================================================== */
+/* T37/F5 — the two-column series screen                                      */
+/* ========================================================================== */
+
+const COLUMN_AXES = ['horizontal', 'vertical'] as const;
+
+/** `/tv/series/:id`'s shape: a chips row on the left, a vertical list of episodes on the right. */
+function ColumnsHarness({
+  rows,
+  initial = null,
+  onActivate,
+  onBack,
+}: {
+  rows: readonly number[];
+  initial?: TvFocus | null;
+  onActivate?: (target: TvFocus) => void;
+  onBack?: () => void;
+}): ReactElement {
+  const ring = useTvFocus({
+    rows,
+    layout: 'columns',
+    axes: COLUMN_AXES,
+    initial,
+    onActivate,
+    onBack,
+  });
+
+  return (
+    <div>
+      {rows.map((count, row) => (
+        <div key={row} data-testid={`column-${row}`}>
+          {Array.from({ length: count }, (_unused, index) => (
+            <button
+              key={index}
+              type="button"
+              tabIndex={-1}
+              data-tv-card
+              data-testid={`card-${row}-${index}`}
+              data-focused={ring.isFocused(row, index) ? 'true' : 'false'}
+              ref={ring.registerCard(row, index)}
+            >
+              {`${row}:${index}`}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+describe('axisForKey', () => {
+  it('splits the arrows into the two axes, and owns nothing else', () => {
+    expect(axisForKey('ArrowLeft')).toBe('horizontal');
+    expect(axisForKey('ArrowRight')).toBe('horizontal');
+    expect(axisForKey('ArrowUp')).toBe('vertical');
+    expect(axisForKey('ArrowDown')).toBe('vertical');
+    expect(axisForKey('activate')).toBeNull();
+    expect(axisForKey('back')).toBeNull();
+  });
+});
+
+describe('moveInColumns', () => {
+  const rows = [4, 6];
+
+  it('walks the vertical list up and down without wrapping', () => {
+    expect(moveInColumns(focus(1, 1), 'ArrowDown', rows, [...COLUMN_AXES])).toEqual(focus(1, 2));
+    expect(moveInColumns(focus(1, 1), 'ArrowUp', rows, [...COLUMN_AXES])).toEqual(focus(1, 0));
+    // The end of the season is the end of the list.
+    expect(moveInColumns(focus(1, 5), 'ArrowDown', rows, [...COLUMN_AXES])).toBeNull();
+    expect(moveInColumns(focus(1, 0), 'ArrowUp', rows, [...COLUMN_AXES])).toBeNull();
+  });
+
+  it('changes column on the key of the other axis, clamped to the target', () => {
+    expect(moveInColumns(focus(1, 2), 'ArrowLeft', rows, [...COLUMN_AXES])).toEqual(focus(0, 2));
+    expect(moveInColumns(focus(1, 5), 'ArrowLeft', rows, [...COLUMN_AXES])).toEqual(focus(0, 3));
+    // Nothing to the right of the episode list.
+    expect(moveInColumns(focus(1, 2), 'ArrowRight', rows, [...COLUMN_AXES])).toBeNull();
+  });
+
+  it('walks the chips row sideways and leaves it from the last chip', () => {
+    expect(moveInColumns(focus(0, 0), 'ArrowRight', rows, [...COLUMN_AXES])).toEqual(focus(0, 1));
+    // → from the last chip is how the viewer gets back to the episodes (same depth, clamped).
+    expect(moveInColumns(focus(0, 3), 'ArrowRight', rows, [...COLUMN_AXES])).toEqual(focus(1, 3));
+    // ← from the first chip has nowhere to go, so it stays put.
+    expect(moveInColumns(focus(0, 0), 'ArrowLeft', rows, [...COLUMN_AXES])).toBeNull();
+    // ↑/↓ on the chips row changes column too.
+    expect(moveInColumns(focus(0, 1), 'ArrowDown', rows, [...COLUMN_AXES])).toEqual(focus(1, 1));
+  });
+
+  it('comes back to the index each column was left on', () => {
+    const remembered = new Map<number, number>([
+      [0, 3],
+      [1, 4],
+    ]);
+    expect(moveInColumns(focus(1, 0), 'ArrowLeft', rows, [...COLUMN_AXES], remembered)).toEqual(
+      focus(0, 3),
+    );
+    expect(moveInColumns(focus(0, 0), 'ArrowDown', rows, [...COLUMN_AXES], remembered)).toEqual(
+      focus(1, 4),
+    );
+  });
+
+  it('answers nothing for an empty column', () => {
+    expect(moveInColumns(focus(1, 0), 'ArrowDown', [4, 0], [...COLUMN_AXES])).toBeNull();
+    // Walking off the chips row into a column that holds nothing is the same "stay put".
+    expect(moveInColumns(focus(0, 3), 'ArrowRight', [4, 0], [...COLUMN_AXES])).toBeNull();
+  });
+});
+
+describe('useTvFocus — columns layout', () => {
+  it('falls back to the first stop of the first column when the screen names none', () => {
+    render(<ColumnsHarness rows={[4, 6]} />);
+    expect(document.activeElement).toBe(cardAt(0, 0));
+    // ↓ on the chips row changes column: the neighbour is the episode list.
+    press('ArrowDown');
+    expect(document.activeElement).toBe(cardAt(1, 0));
+  });
+
+  it('opens where the screen asked and walks the list with ↑↓', () => {
+    render(<ColumnsHarness rows={[4, 6]} initial={focus(1, 2)} />);
+    expect(document.activeElement).toBe(cardAt(1, 2));
+
+    press('ArrowDown');
+    expect(document.activeElement).toBe(cardAt(1, 3));
+    press('ArrowUp');
+    press('ArrowUp');
+    expect(document.activeElement).toBe(cardAt(1, 1));
+  });
+
+  it('moves to the chips with ← and back to the same episode with →', () => {
+    render(<ColumnsHarness rows={[4, 6]} initial={focus(1, 2)} />);
+    expect(document.activeElement).toBe(cardAt(1, 2));
+
+    press('ArrowLeft');
+    expect(document.activeElement).toBe(cardAt(0, 2));
+
+    press('ArrowRight');
+    expect(document.activeElement).toBe(cardAt(0, 3));
+
+    // → from the last chip returns to the list, at the episode it was left on.
+    press('ArrowRight');
+    expect(document.activeElement).toBe(cardAt(1, 2));
+  });
+
+  it('activates the stop under the ring and climbs out on 461', () => {
+    const onActivate = vi.fn();
+    const onBack = vi.fn();
+    render(
+      <ColumnsHarness
+        rows={[4, 6]}
+        initial={focus(1, 2)}
+        onActivate={onActivate}
+        onBack={onBack}
+      />,
+    );
+
+    press('ArrowDown');
+    press('Enter');
+    expect(onActivate).toHaveBeenCalledWith(focus(1, 3));
+
+    press('Unidentified', TV_BACK_KEY_CODE);
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

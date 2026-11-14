@@ -7,6 +7,7 @@ const PLAN_TABLES = [
   'blocklist',
   'download_swaps',
   'episode_files',
+  'episode_progress',
   'episodes',
   'queue_item_translations',
   'queue_item_transitions',
@@ -66,6 +67,10 @@ describe('migrations', () => {
       '20261106000001_queue_item_translations',
       '20261107000001_queue_item_swaps',
       '20261113000001_episode_file_method',
+      '20261113000002_episode_progress',
+      '20261113000003_series_banner_image',
+      '20261113000004_series_genres_studios_score',
+      '20261113000005_series_description',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -90,6 +95,52 @@ describe('migrations', () => {
     }
   });
 
+  it('creates the appearance columns with their documented defaults', async () => {
+    const rows = (await temp.context.knex.raw('pragma table_info(series)')) as {
+      name: string;
+      notnull: number;
+      dflt_value: unknown;
+    }[];
+    const column = (name: string) => rows.find((candidate) => candidate.name === name);
+
+    // The two arrays default to `'[]'`, so a row created before the migration reads as "no genres"
+    // instead of a second kind of empty.
+    expect(column('genres')).toMatchObject({ notnull: 1 });
+    expect(String(column('genres')?.dflt_value)).toContain('[]');
+    expect(column('studios')).toMatchObject({ notnull: 1 });
+    expect(String(column('studios')?.dflt_value)).toContain('[]');
+
+    // The score is honestly unknown until AniList rates the entry: nullable and undefaulted.
+    expect(column('average_score')).toMatchObject({ notnull: 0 });
+    expect(column('average_score')?.dflt_value).toBeNull();
+  });
+
+  it('defaults a row inserted without the appearance columns to empty arrays and a null score', async () => {
+    const temp2 = await createTempDatabase();
+    try {
+      const inserted = (await temp2.context.knex
+        .table('series')
+        .insert({
+          anilist_id: 424242,
+          title_romaji: 'Defaults',
+          format: 'TV',
+          root_folder: '/library/Defaults',
+          created_at: '2026-11-13T00:00:00.000Z',
+        })
+        .returning('id')) as { id: number }[];
+      const row = await temp2.context
+        .knex<{ genres: string; studios: string; average_score: number | null }>('series')
+        .where('id', inserted[0]?.id ?? 0)
+        .first();
+
+      expect(row?.genres).toBe('[]');
+      expect(row?.studios).toBe('[]');
+      expect(row?.average_score).toBeNull();
+    } finally {
+      await temp2.cleanup();
+    }
+  });
+
   it('is idempotent: a second up applies nothing', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.migrations).toEqual([]);
@@ -109,7 +160,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(19);
+    expect(result.migrations).toHaveLength(23);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -126,12 +177,16 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(19);
+    expect(result.migrations).toHaveLength(23);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
     // The airing columns come back with the rest: `down()` dropped them, `up()` re-created them.
     expect(await columnNames(temp, 'series')).toEqual(expect.arrayContaining(AIRING_COLUMNS));
+    // So do the appearance columns, in one write with their defaults.
+    expect(await columnNames(temp, 'series')).toEqual(
+      expect.arrayContaining(['genres', 'studios', 'average_score']),
+    );
     expect(await temp.context.series.count()).toBe(0);
   });
 });

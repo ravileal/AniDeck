@@ -3,6 +3,7 @@ import { openDatabase } from './index.js';
 import type { DatabaseContext } from './index.js';
 import type {
   DescriptionCacheRepository,
+  EpisodeProgressRepository,
   EpisodeRepository,
   QueueRepository,
   ReleaseRepository,
@@ -22,6 +23,7 @@ import type {
 export const DATABASE_CONTEXT = 'ANIME_TRACKER_DATABASE_CONTEXT';
 export const SERIES_REPOSITORY = 'ANIME_TRACKER_SERIES_REPOSITORY';
 export const EPISODE_REPOSITORY = 'ANIME_TRACKER_EPISODE_REPOSITORY';
+export const EPISODE_PROGRESS_REPOSITORY = 'ANIME_TRACKER_EPISODE_PROGRESS_REPOSITORY';
 export const RELEASE_REPOSITORY = 'ANIME_TRACKER_RELEASE_REPOSITORY';
 export const QUEUE_REPOSITORY = 'ANIME_TRACKER_QUEUE_REPOSITORY';
 export const SETTINGS_REPOSITORY = 'ANIME_TRACKER_SETTINGS_REPOSITORY';
@@ -30,6 +32,7 @@ export const DESCRIPTION_REPOSITORY = 'ANIME_TRACKER_DESCRIPTION_REPOSITORY';
 export const REPOSITORY_TOKENS = [
   SERIES_REPOSITORY,
   EPISODE_REPOSITORY,
+  EPISODE_PROGRESS_REPOSITORY,
   RELEASE_REPOSITORY,
   QUEUE_REPOSITORY,
   SETTINGS_REPOSITORY,
@@ -58,6 +61,11 @@ export const createDatabaseProviders = (options: DatabaseProviderOptions = {}): 
     provide: EPISODE_REPOSITORY,
     inject: [DATABASE_CONTEXT],
     useFactory: (context: DatabaseContext): EpisodeRepository => context.episodes,
+  },
+  {
+    provide: EPISODE_PROGRESS_REPOSITORY,
+    inject: [DATABASE_CONTEXT],
+    useFactory: (context: DatabaseContext): EpisodeProgressRepository => context.progress,
   },
   {
     provide: RELEASE_REPOSITORY,
