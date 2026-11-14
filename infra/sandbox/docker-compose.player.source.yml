@@ -1,0 +1,26 @@
+# Build the player from the checkout instead of pulling `ghcr.io/ravileal/liveplay:<tag>`.
+#
+# This is an OVERRIDE on purpose: the default stack (`docker-compose.yml`) runs a published
+# release and never looks at the source tree, so what is up is always a version somebody cut.
+# Compiling from code is a dev decision, and it is switched on with PLAYER_FROM_SOURCE=1 —
+# `scripts/sandbox-up.sh` adds this -f when (and only when) that variable is 1:
+#
+#   cd infra/sandbox
+#   PLAYER_FROM_SOURCE=1 bash ../../scripts/sandbox-up.sh      # o caminho normal
+#   PLAYER_FROM_SOURCE=1 docker compose -f docker-compose.yml \
+#       -f docker-compose.player.source.yml up -d --build player   # manual
+#
+# With the flag back to 0 the profile is out of the compose chain and `up -d` returns to the
+# released image — nothing to undo, no stale build to clean.
+#
+# The built image gets its OWN tag (`liveplay:source` by default): tagging local code with a
+# published version would shadow `ghcr.io/ravileal/liveplay:<tag>` on this host and make the next
+# `pull` a no-op, i.e. a dev build would silently answer for a release.
+services:
+  player:
+    build:
+      # three levels up from infra/sandbox: repo root -> projects/ -> torrent-play-poc.
+      # The context is the REPOSITORY ROOT of the player (app/Dockerfile copies app/ and web/).
+      context: ${PLAYER_BUILD_CONTEXT:-../../../torrent-play-poc}
+      dockerfile: app/Dockerfile
+    image: ${PLAYER_SOURCE_IMAGE:-liveplay:source}

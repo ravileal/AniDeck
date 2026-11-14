@@ -278,19 +278,23 @@ services:
   # serves the segments — which is why Transmission runs with incomplete-dir and rename-partial
   # disabled (scripts/sandbox-up.sh).
   #
-  # The image is NOT built here: it comes from the torrent-play-poc checkout (PLAYER_BUILD_CONTEXT,
-  # default ../../../torrent-play-poc, the checkout next to anime-tracker). compose only builds
-  # it when `up` runs with --build or the tag is missing — sandbox-up.sh keeps the existing
-  # `torrent-play-poc-app:latest` so a routine boot stays fast.
+  # The image is PULLED, not built: `ghcr.io/ravileal/liveplay:<tag>` is the release of the
+  # player repo, so what runs here is a version somebody published and the tag is the truth.
+  # PLAYER_IMAGE is the repository part (no tag) and PLAYER_VERSION the tag, joined below —
+  # one variable per fact, so `PLAYER_VERSION=0.2.0` is the whole upgrade.
+  #
+  # Compiling from the checkout (../../../torrent-play-poc) is an OVERRIDE, not the default:
+  # docker-compose.player.source.yml, added by sandbox-up.sh only when PLAYER_FROM_SOURCE=1.
+  # Without it compose never looks at the source tree, so a routine boot cannot silently
+  # replace a released image with local code.
   player:
-    build:
-      # three levels up from infra/sandbox: repo root -> projects/ -> torrent-play-poc
-      context: ${PLAYER_BUILD_CONTEXT:-../../../torrent-play-poc}
-      dockerfile: app/Dockerfile
-    image: ${PLAYER_IMAGE:-torrent-play-poc-app:latest}
+    image: ${PLAYER_IMAGE:-ghcr.io/ravileal/liveplay}:${PLAYER_VERSION:-0.1.0}
     container_name: anime-sandbox-player
     restart: unless-stopped
     environment:
+      # What /api/health reports (and the Server header): the same value as the image tag, so
+      # `curl /api/health` names the release that is actually running instead of drifting.
+      PLAYER_VERSION: ${PLAYER_VERSION:-0.1.0}
       # the sandbox Transmission, over the sandbox network (never the published 8491 port)
       TRANSMISSION_URL: http://transmission:9091/transmission/rpc
       # the torrent's download-dir is resolved against this: /downloads and /animes below

@@ -85,6 +85,10 @@ PLAYER_PUBLIC_URL=$(env_get PLAYER_PUBLIC_URL "http://127.0.0.1:$PLAYER_PORT")
 player_state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
 	anime-sandbox-player 2>/dev/null || true)
 echo "container: anime-sandbox-player ${player_state:-absent} (${PLAYER_BIND}:${PLAYER_PORT})"
+# Which release is up: the image tag the container was created from (registry release or the local
+# `liveplay:source` build) plus what /health reports — they should name the same version.
+player_image=$(docker inspect -f '{{.Config.Image}}' anime-sandbox-player 2>/dev/null || true)
+echo "image: ${player_image:-absent}"
 echo "url: $PLAYER_PUBLIC_URL"
 player_health=$(curl -fsS --max-time 3 "$PLAYER_PUBLIC_URL/api/health" 2>/dev/null || true)
 echo "health: ${player_health:-$PLAYER_PUBLIC_URL/api/health did not answer}"

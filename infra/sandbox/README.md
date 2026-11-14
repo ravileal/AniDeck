@@ -56,8 +56,25 @@ plays while it is still downloading. Two consequences, both handled by `scripts/
 Transmission runs with `incomplete-dir-enabled=false` (the in-flight bytes stay in the torrent's
 own `download-dir`, not in a `/downloads/incomplete` the player does not mount) and
 `rename-partial-files=false` (the partial keeps the final name instead of `<name>.part`) — the same
-pair the media-stack `setup.sh` applies when `PLAYER=1`. The image comes from the
-`torrent-play-poc` checkout (`PLAYER_BUILD_CONTEXT`), never rebuilt by a routine boot.
+pair the media-stack `setup.sh` applies when `PLAYER=1`.
+
+The image is a **published release**, not a build of the checkout: the service resolves as
+`${PLAYER_IMAGE:-ghcr.io/ravileal/liveplay}:${PLAYER_VERSION:-0.1.0}` and the same tag is handed to
+the container as `PLAYER_VERSION`, so `GET /api/health` names the release that is running
+(`{"ok":true,"version":"0.1.0","contract":1}`). Upgrading, pinning and checking:
+
+```bash
+PLAYER_VERSION=0.2.0 docker compose --env-file .env up -d player   # sobe a versão X.Y.Z
+bash scripts/check-player-contract.sh                              # player contract ok: v0.2.0 (contract 1)
+```
+
+`scripts/check-player-contract.sh` fails when the answer is older than `PLAYER_CONTRACT_MIN`
+(default `1`, the contract revision this repo drives) or carries no `version`; when nothing answers
+at `PLAYER_URL` it exits 2, which `scripts/gate.sh` treats as a warning (`PLAYER_CONTRACT_STRICT=1`
+enforces it). Compiling from the checkout is still possible and is opt-in:
+`PLAYER_FROM_SOURCE=1 bash scripts/sandbox-up.sh` adds `docker-compose.player.source.yml`, which
+builds `PLAYER_BUILD_CONTEXT` and tags the result `liveplay:source` — a local build never shadows a
+published tag, and `docker-compose.yml` alone never looks at the source tree.
 
 The player is token-gated: `scripts/sandbox-up.sh` generates `PLAYER_TOKEN` (48 hex chars) into
 `.env` on the first run and never prints it; compose hands the same value to the api, which sends

@@ -599,6 +599,73 @@ no absolute `hls_url`), `live_translation_unavailable`, `translation_request_fai
 `subtitle-info` and `translate`; the iframe itself is the player's own `/hls/…` playlist, so no media
 byte passes through the api.
 
+## Player image, version and health contract
+
+The player is a separate repository (`ghcr.io/ravileal/liveplay`) and this stack runs a **published
+release** of it, never the checkout. The compose service resolves as
+`${PLAYER_IMAGE:-ghcr.io/ravileal/liveplay}:${PLAYER_VERSION:-0.1.0}`, so the tag is the truth about
+what is running, and the same value is handed to the container as `PLAYER_VERSION` — `/api/health`
+therefore names the release the tag promised instead of drifting from it.
+
+**What the player publishes about itself.** `GET /api/health` (always open, no token) answers:
+
+```json
+{"ok": true, "version": "0.1.0", "contract": 1}
+```
+
+`ok` is liveness (what the compose healthcheck reads). `version` is the release the image was cut
+from. `contract` is the integer revision of the HTTP surface this api drives — bump it in the player
+whenever a route it uses changes shape, and raise `PLAYER_CONTRACT_MIN` here in the same change.
+
+| Variable | Default | Consumed by |
+|---|---|---|
+| `PLAYER_IMAGE` | `ghcr.io/ravileal/liveplay` | repository part of the image reference, **without** a tag (the tag is `PLAYER_VERSION`) |
+| `PLAYER_VERSION` | `0.1.0` | image tag, the container's `PLAYER_VERSION` env and therefore what `/api/health` reports |
+| `PLAYER_FROM_SOURCE` | `0` | `1` = build from `PLAYER_BUILD_CONTEXT` through `infra/sandbox/docker-compose.player.source.yml` (image `liveplay:source`) instead of pulling |
+| `PLAYER_BUILD_CONTEXT` | `../../../torrent-play-poc` | only with `PLAYER_FROM_SOURCE=1`: root of the player checkout |
+| `PLAYER_CONTRACT_MIN` | `1` | `scripts/check-player-contract.sh`: oldest `contract` this repo accepts |
+
+**Upgrading is one variable.** In the sandbox (`infra/sandbox`), with the player already running:
+
+```bash
+PLAYER_VERSION=0.2.0 docker compose --env-file .env up -d player
+bash scripts/check-player-contract.sh     # player contract ok: v0.2.0 (contract 1)
+```
+
+`scripts/sandbox-up.sh` does the same thing when given the variable (`PLAYER_VERSION=0.2.0 bash
+scripts/sandbox-up.sh`) and records `PLAYER_IMAGE`/`PLAYER_VERSION`/`PLAYER_FROM_SOURCE` in the
+sandbox `.env`, so a later bare `docker compose up -d` keeps the pinned version. Rolling back is the
+same command with the old tag: images are tagged, nothing is rebuilt.
+
+**Going back to compiling from source** is opt-in and never implicit:
+
+```bash
+PLAYER_FROM_SOURCE=1 bash scripts/sandbox-up.sh
+# or, manually:
+PLAYER_FROM_SOURCE=1 docker compose -f docker-compose.yml -f docker-compose.player.source.yml \
+    up -d --build player
+```
+
+The override tags the build `liveplay:source`, deliberately **not** a published version: a local
+build must not shadow `ghcr.io/ravileal/liveplay:<tag>` on the host, or the next `pull` would be a
+no-op and dev code would answer for a release. With `PLAYER_FROM_SOURCE=0` the override leaves the
+compose chain (the script only passes the `-f` with the flag) and `up -d player` returns to the
+published image.
+
+**`scripts/check-player-contract.sh`** is the contract gate: it reads `GET
+${PLAYER_URL:-http://127.0.0.1:8498}/api/health`, sends `X-Player-Token` when it has one (from
+`PLAYER_TOKEN`, else from the sandbox `.env`), and answers
+
+- exit `0` — `player contract ok: vX.Y.Z (contract N)`;
+- exit `1` — the player answered but cannot be driven: no `version`, no/invalid `contract`, or
+  `contract < PLAYER_CONTRACT_MIN` (real drift, always a failure);
+- exit `2` — nothing answered at `PLAYER_URL` (down, wrong URL, network).
+
+`scripts/gate.sh` runs it as the last step and keeps the difference: an unreachable player is a
+**warning** (the gate also runs with no infrastructure — clean clone, CI) while a player that answers
+with the wrong contract fails the gate. `PLAYER_CONTRACT_STRICT=1` turns "not reachable" into a
+failure too, which is how an environment that does have the sandbox up enforces it.
+
 ## Episode progress, banner and thumbnails (T37 F5)
 
 ```

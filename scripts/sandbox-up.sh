@@ -89,6 +89,40 @@ if [ -z "$PLAYER_TOKEN" ]; then
 	log "generated PLAYER_TOKEN in $ENV_FILE (48 hex chars, value not shown)"
 fi
 
+# --- player: imagem publicada (default) x build do checkout (override) --------------
+# The stack runs `ghcr.io/ravileal/liveplay:<PLAYER_VERSION>`: PLAYER_IMAGE is the repository part
+# and PLAYER_VERSION the tag, so an upgrade is one variable and `/api/health` names the release
+# that is actually running. PLAYER_FROM_SOURCE=1 is the dev exception: it adds
+# docker-compose.player.source.yml, which builds the neighbor checkout and tags it
+# `liveplay:source` — local code never shadows a published tag.
+# Shell > .env > default, so `PLAYER_VERSION=0.2.0 bash scripts/sandbox-up.sh` works on a stack
+# whose .env pins 0.1.0 (the same precedence the media-stack setup.sh uses).
+PLAYER_IMAGE=${PLAYER_IMAGE:-$(env_get PLAYER_IMAGE ghcr.io/ravileal/liveplay)}
+PLAYER_VERSION=${PLAYER_VERSION:-$(env_get PLAYER_VERSION 0.1.0)}
+PLAYER_FROM_SOURCE=${PLAYER_FROM_SOURCE:-$(env_get PLAYER_FROM_SOURCE 0)}
+case "$PLAYER_FROM_SOURCE" in
+0 | 1) ;;
+*) die "PLAYER_FROM_SOURCE must be 0 or 1 (got '$PLAYER_FROM_SOURCE')" ;;
+esac
+export PLAYER_IMAGE PLAYER_VERSION PLAYER_FROM_SOURCE
+if [ "$PLAYER_FROM_SOURCE" = "1" ]; then
+	COMPOSE+=(-f "$SANDBOX_DIR/docker-compose.player.source.yml")
+	log "player: from source (${PLAYER_BUILD_CONTEXT:-../../../torrent-play-poc}), tagged ${PLAYER_SOURCE_IMAGE:-liveplay:source}"
+else
+	log "player: image ${PLAYER_IMAGE}:${PLAYER_VERSION}"
+fi
+# Recorded in .env so a bare `docker compose up -d` in this directory (and the next run of this
+# script) resolves the same three facts without the flags.
+for pair in "PLAYER_IMAGE=$PLAYER_IMAGE" "PLAYER_VERSION=$PLAYER_VERSION" \
+	"PLAYER_FROM_SOURCE=$PLAYER_FROM_SOURCE"; do
+	key=${pair%%=*}
+	if grep -q "^${key}=" "$ENV_FILE"; then
+		sed -i "s|^${key}=.*|${pair}|" "$ENV_FILE"
+	else
+		printf '%s\n' "$pair" >>"$ENV_FILE"
+	fi
+done
+
 # --- host directories (created once, outside the repo) ------------------------------
 for dir in "$SANDBOX_DOWNLOADS/anime" "$SANDBOX_DOWNLOADS/complete" "$SANDBOX_DOWNLOADS/incomplete" "$SANDBOX_LIBRARY"; do
 	mkdir -p "$dir"
@@ -114,6 +148,12 @@ TRANSLATOR_IMAGE=$(env_get TRANSLATOR_IMAGE translator:latest) \
 	bash "$SCRIPT_DIR/sandbox-translator.sh" auto
 
 # --- bring the stack up ------------------------------------------------------------
+if [ "$PLAYER_FROM_SOURCE" = "1" ]; then
+	# The override declares a build, and `up -d` will not rebuild an image whose tag already
+	# exists — build explicitly so `PLAYER_FROM_SOURCE=1` always means "this source tree".
+	log "docker compose build player"
+	"${COMPOSE[@]}" build player
+fi
 log "docker compose up -d"
 "${COMPOSE[@]}" up -d
 
@@ -325,6 +365,11 @@ for service in jellyfin plex translator player; do
 		sleep 3
 	done
 done
+if [ "$PLAYER_FROM_SOURCE" = "1" ]; then
+	PLAYER_LINE="liveplay built from source (${PLAYER_SOURCE_IMAGE:-liveplay:source}); contract: bash scripts/check-player-contract.sh"
+else
+	PLAYER_LINE="liveplay ${PLAYER_IMAGE}:${PLAYER_VERSION} (magnet -> HLS while downloading)"
+fi
 cat <<EOF
 [sandbox-up] stack is up:
   hub           http://${HUB_BIND}:${HUB_PORT}          (health, /topics, /deliveries)
@@ -332,7 +377,7 @@ cat <<EOF
   api           http://${HUB_BIND}:${API_PORT}           (/health, /config, /api/v1/*, and the web bundle at /)
   jellyfin      http://${JELLYFIN_BIND}:${JELLYFIN_PORT}          (library "Animes" -> /animes; admin from .env)
   plex          http://${PLEX_BIND}:${PLEX_PORT}          (biblioteca "${PLEX_SECTION}" -> /animes; claim: https://plex.tv/claim)
-  player        ${PLAYER_PUBLIC_URL}          (bind ${PLAYER_BIND}:${PLAYER_PORT}; liveplay: magnet -> HLS while downloading; token PLAYER_TOKEN in .env)
+  player        ${PLAYER_PUBLIC_URL}          (bind ${PLAYER_BIND}:${PLAYER_PORT}; ${PLAYER_LINE}; token PLAYER_TOKEN in .env)
   translator    -                                (container anime-sandbox-translator: en->pt-BR on media.imported)
   web           -                                (single ingress: served by the api; WEB_PORT ${WEB_PORT} is reserved for the Vite dev server)
   downloads     ${SANDBOX_DOWNLOADS}

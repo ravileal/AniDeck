@@ -27,7 +27,8 @@
 # começa a baixar em ~5 s.
 #
 # Requisitos: docker, python3 no host, imagens `torrent-play-poc-app:latest`
-# (player) e `translator:latest` já construídas, e o repo media-stack ao lado.
+# (player, construída do checkout) e `translator:latest` já construídas, e o repo
+# media-stack ao lado.
 #
 # Usage: bash scripts/e2e-player.sh [--keep]
 #   --keep   não apaga /tmp/t36e no fim (deixa logs/fixture para inspeção)
@@ -35,6 +36,13 @@
 # Env: STACK_SRC (default ../media-stack), PLAYER_SRC (default
 #      ../torrent-play-poc), T36E_ROOT (default /tmp/t36e),
 #      DOWN_LIMIT_KB (default 300)
+#
+# O compose do media-stack puxa `ghcr.io/ravileal/liveplay:<PLAYER_VERSION>`. O
+# harness não builda nem puxa: ele PEGA a imagem local do checkout
+# (PLAYER_SOURCE_IMAGE, default torrent-play-poc-app:latest) e a marca com a
+# referência que o compose interpola (`PLAYER_IMAGE`:`PLAYER_VERSION`) — assim a
+# rodada descartável usa exatamente o código que está no disco, sem depender de
+# uma release publicada e sem sombrear a tag de registro fora do /tmp.
 #
 # Cada passo imprime `ok: <passo>`; a primeira falha imprime
 # `E2E: FAIL <passo> (<motivo>)` e sai 1. Sucesso imprime `E2E: PASS`.
@@ -68,7 +76,15 @@ PLAYER_SRC=${PLAYER_SRC:-$REPO_ROOT/../torrent-play-poc}
 ROOT=${T36E_ROOT:-/tmp/t36e}
 PREFIX=t36e-
 PROJECT=t36e
-PLAYER_IMAGE=${PLAYER_IMAGE:-torrent-play-poc-app:latest}
+PLAYER_SOURCE_IMAGE=${PLAYER_SOURCE_IMAGE:-torrent-play-poc-app:latest}
+# The reference the media-stack compose interpolates (repo:tag). Default is a LOCAL
+# repository on purpose: the harness re-tags the checkout image under it, and a local
+# alias must never be created under `ghcr.io/…` — that would shadow a published tag and
+# make the next `docker pull` of the same version a no-op.
+PLAYER_IMAGE=${PLAYER_IMAGE:-liveplay}
+PLAYER_VERSION=${PLAYER_VERSION:-0.1.0}
+PLAYER_REF="${PLAYER_IMAGE}:${PLAYER_VERSION}"
+export PLAYER_IMAGE PLAYER_VERSION
 TRANSLATOR_IMAGE=${TRANSLATOR_IMAGE:-translator:latest}
 TRANSLATOR_CUES_IMAGE=${TRANSLATOR_CUES_IMAGE:-t36e-translator:cues}
 SEEDER_IMAGE=${SEEDER_IMAGE:-lscr.io/linuxserver/transmission:latest}
@@ -179,8 +195,8 @@ need ffprobe
 	fail preflight "media-stack não encontrado em $STACK_SRC (use STACK_SRC=...)"
 [ -f "$STACK_SRC/setup.sh" ] || fail preflight "falta $STACK_SRC/setup.sh"
 
-docker image inspect "$PLAYER_IMAGE" >/dev/null 2>&1 ||
-	fail preflight "imagem do player ausente: $PLAYER_IMAGE (construa antes; o script não builda)"
+docker image inspect "$PLAYER_SOURCE_IMAGE" >/dev/null 2>&1 ||
+	fail preflight "imagem do player ausente: $PLAYER_SOURCE_IMAGE (construa antes; o script não builda)"
 docker image inspect "$TRANSLATOR_IMAGE" >/dev/null 2>&1 ||
 	fail preflight "imagem do translator ausente: $TRANSLATOR_IMAGE"
 docker image inspect "$SEEDER_IMAGE" >/dev/null 2>&1 ||
@@ -199,7 +215,7 @@ docker ps -aq --filter "name=^/${PREFIX}" 2>/dev/null | xargs -r docker rm -f >/
 printf '== T36 · E2E do player (frente E) ==\n'
 note "repo        : $REPO_ROOT"
 note "media-stack : $STACK_SRC"
-note "player      : $PLAYER_SRC ($PLAYER_IMAGE)"
+note "player      : $PLAYER_SRC -> $PLAYER_SOURCE_IMAGE, servido como $PLAYER_REF"
 note "stack       : $ROOT (projeto compose $PROJECT, containers ${PREFIX}*)"
 echo
 
@@ -239,15 +255,15 @@ print("    incomplete-dir-enabled=False speed-limit-down=%d" % limit)
 PY
 
 # ---------------------------------------------------------------------------
-# 2. imagens: player:latest (tag) e translator com /cues (build com cache)
+# 2. imagens: a referência versionada do player (tag) e translator com /cues
 # ---------------------------------------------------------------------------
-next "tag da imagem do player como player:latest (o compose referencia esse nome)"
-if docker image inspect player:latest >/dev/null 2>&1; then
-	ok "player:latest já existe"
-else
-	docker tag "$PLAYER_IMAGE" player:latest
-	ok "player:latest <- $PLAYER_IMAGE"
-fi
+next "marcar a imagem local do player com a referência que o compose interpola ($PLAYER_REF)"
+# O compose do media-stack usa `${PLAYER_IMAGE}:${PLAYER_VERSION}`. O harness não
+# puxa nem builda: ele re-marca a imagem local do checkout (PLAYER_SOURCE_IMAGE)
+# com essa referência, sempre (a imagem de origem pode ter sido reconstruída
+# desde a última rodada). Só existe nesta máquina; não sombreia o registro.
+docker tag "$PLAYER_SOURCE_IMAGE" "$PLAYER_REF"
+ok "$PLAYER_REF <- $PLAYER_SOURCE_IMAGE"
 
 next "imagem do translator COM POST /cues"
 # `translator:latest` no host foi construída antes do /cues existir (o app.py do
