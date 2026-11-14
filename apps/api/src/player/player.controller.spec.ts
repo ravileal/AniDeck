@@ -51,6 +51,10 @@ class FakePlayer implements PlayerPort {
     return this.torrents;
   }
 
+  async addTorrent(): Promise<boolean> {
+    throw new Error('the controller never hands a magnet to the player');
+  }
+
   async subtitleInfo(): Promise<PlayerSubtitleInfo> {
     if (this.info instanceof Error) throw this.info;
     return this.info;

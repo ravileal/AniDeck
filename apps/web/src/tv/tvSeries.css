@@ -49,13 +49,19 @@
   object-fit: cover;
   /* Scaled up so the blur's soft edge never shows at the panel's borders. */
   transform: scale(1.08);
-  filter: blur(18px) brightness(0.45);
+  /*
+   * S2, pedido 1: the art is the *subject* of this screen, not a texture behind it. It used to be
+   * `blur(18px) brightness(.45)`, which erased the banner entirely; 10px and .62 keep the image
+   * readable while the scrim (below) still buys the left column its contrast.
+   */
+  filter: blur(10px) brightness(0.62);
 }
 
 /*
- * The scrim. Two layers: a horizontal one that buys the left column its contrast, and a vertical one
- * that keeps the list's text readable over a bright still. Without them the banner wins and the
- * synopsis becomes grey-on-grey.
+ * The scrim. Two layers, and both of them are *where the text is* (S2, pedido 1): the horizontal one
+ * carries the left column and lets go of the right half, where the season's stills sit on their own
+ * card backgrounds; the vertical one keeps the heading and the last row off the brightest part of
+ * the art. Measured at 1920×1080 over the shipped cover: title 4.5:1+ against the composed pixels.
  */
 .tv-series-scrim {
   position: absolute;
@@ -63,12 +69,52 @@
   background:
     linear-gradient(
       90deg,
-      rgb(6 8 12 / 94%) 0%,
-      rgb(6 8 12 / 88%) 38%,
-      rgb(6 8 12 / 58%) 68%,
-      rgb(6 8 12 / 42%) 100%
+      rgb(5 7 11 / 92%) 0%,
+      rgb(5 7 11 / 88%) 34%,
+      rgb(5 7 11 / 80%) 52%,
+      rgb(5 7 11 / 30%) 62%,
+      rgb(5 7 11 / 6%) 78%,
+      rgb(5 7 11 / 22%) 100%
     ),
-    linear-gradient(180deg, rgb(6 8 12 / 55%) 0%, rgb(6 8 12 / 20%) 42%, rgb(6 8 12 / 82%) 100%);
+    linear-gradient(180deg, rgb(5 7 11 / 26%) 0%, rgb(5 7 11 / 8%) 45%, rgb(5 7 11 / 52%) 100%);
+}
+
+/* --- the round way out, top-left (S2, pedido 2) ----------------------------- */
+
+.tv-series-back {
+  position: absolute;
+  top: 34px;
+  left: 40px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border: 3px solid rgb(255 255 255 / 20%);
+  border-radius: 50%;
+  background: rgb(10 12 16 / 62%);
+  color: var(--text, #f5f7fa);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tv-series-back-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.tv-series-back[data-focused='true'] {
+  border-color: var(--accent, #63a4ff);
+  background: rgb(10 12 16 / 84%);
+  transform: scale(1.06);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 55%);
+  outline: none;
 }
 
 /* --- the left column: title, facts, paragraph, chips ------------------------ */
@@ -229,7 +275,11 @@
 .tv-series-chip:focus,
 .tv-series-chip:focus-visible,
 .tv-series-item:focus,
-.tv-series-item:focus-visible {
+.tv-series-item:focus-visible,
+.tv-series-back:focus,
+.tv-series-back:focus-visible,
+.tv-series-download:focus,
+.tv-series-download:focus-visible {
   outline: none;
 }
 
@@ -247,10 +297,13 @@
   font-size: 19px;
 }
 
-.tv-series-hint {
-  margin: 4px 0 0;
-  color: rgb(167 176 190 / 70%);
-  font-size: 17px;
+/* `Próximo: EP 8 · sexta, 13:53` — the next airing in the room's own clock (S2, pedido 7). */
+.tv-series-next {
+  margin: 0;
+  color: var(--accent, #63a4ff);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 /* --- the right column: the season ------------------------------------------- */
@@ -265,13 +318,37 @@
   min-height: 0;
 }
 
-.tv-series-episodes-heading {
+/*
+ * The heading and the action legend share a line: `Episódios` on the left, and on the right the two
+ * things a still can do — `Baixar • Assistir enquanto baixa` (S2, pedido 6). The legend replaces the
+ * old footer of help texts that were removed with the round back button.
+ */
+.tv-series-episodes-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
   margin: 0 0 14px;
+}
+
+.tv-series-episodes-heading {
+  margin: 0;
   font-size: 26px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: rgb(232 238 246 / 78%);
+}
+
+.tv-series-legend {
+  margin: 0;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 45%);
+  color: rgb(220 228 238 / 86%);
+  font-size: 18px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /*
@@ -344,6 +421,136 @@
   background: rgb(255 255 255 / 16%);
   transform: scale(1.012);
   box-shadow: 0 12px 30px rgb(0 0 0 / 55%);
+  outline: none;
+}
+
+/*
+ * Inside the still's `Baixar` icon (S2, pedido 6): the row keeps its accent ring — the viewer has not
+ * left the episode — but steps back so the icon, which is the thing Enter will press, is the lit one.
+ * Both states are painted from `--accent` (never a literal blue): the theme owns the colour.
+ */
+.tv-series-item[data-subfocus='true'] {
+  background: rgb(255 255 255 / 10%);
+}
+
+/* --- the circle: what replaced the state text (S2, pedido 5) ---------------- */
+
+/*
+ * 64px of semi-transparent glass on the right of every still. `.tv-series-orb-ring` is the arc:
+ * a `conic-gradient` whose first stop is `--tv-ring` percent of accent and whose second fills the
+ * rest with a faint track, masked into a 5px band so the middle reads as a dial and not a pie.
+ */
+.tv-series-orb {
+  --tv-ring: 0;
+  position: relative;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  margin-left: auto;
+  opacity: 0.75;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.tv-series-orb-ring,
+.tv-series-orb-face {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.tv-series-orb-ring {
+  inset: 0;
+  background: conic-gradient(
+    var(--accent, #63a4ff) calc(var(--tv-ring) * 1%),
+    rgb(255 255 255 / 14%) 0
+  );
+  -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px));
+  mask: radial-gradient(farthest-side, #0000 calc(100% - 6px), #000 calc(100% - 5px));
+}
+
+.tv-series-orb-face {
+  inset: 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgb(9 11 16 / 62%);
+  color: rgb(232 238 246 / 92%);
+  line-height: 1;
+}
+
+.tv-series-orb-minutes {
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The unit under the number, small, because `25` alone could be anything (S2, pedido 5). */
+.tv-series-orb-unit {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(200 210 224 / 82%);
+}
+
+.tv-series-orb-glyph {
+  width: 28px;
+  height: 28px;
+  color: var(--accent, #63a4ff);
+}
+
+.tv-series-item[data-focused='true'] .tv-series-orb {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.tv-series-item[data-subfocus='true'] .tv-series-orb {
+  opacity: 0.55;
+}
+
+/* The `Em breve` word next to the stopwatch: it explains the circle instead of replacing it. */
+.tv-series-item-state[data-tone='soon'] {
+  color: rgb(234 196 118 / 95%);
+  font-weight: 600;
+}
+
+/* --- the `Baixar` icon inside the still (S2, pedido 6) --------------------- */
+
+.tv-series-download {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 8%);
+  color: var(--text, #f5f7fa);
+  font: inherit;
+  cursor: pointer;
+  opacity: 0.72;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tv-series-download-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+/* Its own visible focus, painted from the screen's state like every other ring here. */
+.tv-series-download[data-download-focused='true'] {
+  border-color: var(--accent, #63a4ff);
+  background: rgb(255 255 255 / 18%);
+  opacity: 1;
+  transform: scale(1.1);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
   outline: none;
 }
 

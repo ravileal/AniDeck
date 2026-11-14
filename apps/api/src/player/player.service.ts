@@ -13,7 +13,7 @@ import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';
 import type { PlaybackDto, PlaybackSubtitleDto } from './dto/playback.dto.js';
 import { libraryRef, resolveLibraryFile } from './library-file.js';
-import { PlayerUnknownTorrentError } from './player.port.js';
+import { PlayerNotReadyError, PlayerUnknownTorrentError } from './player.port.js';
 import type { PlayerPort, PlayerTorrent, TranslationDispatcherPort } from './player.port.js';
 import { resolvePlayerBase } from './player-base.js';
 import { PLAYBACK_TRANSLATION_PORT, PLAYER_PORT } from './player.port.js';
@@ -185,6 +185,149 @@ export class PlayerService {
     };
   }
 
+  /**
+   * The player half of "assistir enquanto baixa" (T37 F6 S3).
+   *
+   * The route is the one the TV calls on an episode with nothing to play, and its promise is that
+   * the *player* will be able to play it: so before answering, the torrent has to be in the
+   * player's own client. Two calls reach it — the queue's `download.queued` goes to the stack's
+   * Transmission through the hub and never touches the player, which is the defect this method
+   * exists for.
+   *
+   * The sequence, in this order:
+   *
+   * 1. `GET /api/torrents` — a torrent the player already carries is never added twice, so the
+   *    second `POST …/watch` writes nothing on either side (the queue row is the other half of the
+   *    idempotency, and `GrabService` already answers it);
+   * 2. `POST /api/torrents` with the magnet when it is missing — bounded by the adapter's short
+   *    timeout, because the player blocks on metadata for up to a minute;
+   * 3. `GET /api/torrents` again — the add counts as done when the POST said 2xx **or** the
+   *    torrent is now listed, which is the common case for a swarm that answers slowly. Anything
+   *    else is `player_unavailable`: a 202 with `mode:"none"` and a reason, never a 5xx;
+   * 4. the ordinary playback (`forEpisode`/`forQueue`), so the answer cannot disagree with
+   *    `GET …/playback` about mode, hash, file index, subtitles or the HLS URL;
+   * 5. only when the player has the torrent but no file list yet — metadata still on its way —
+   *    `mode:"live"` at index `0`: the player's own "Aguardando dados", with the hash and the
+   *    ready HLS URL the screen needs to open on it.
+   *
+   * `player_disabled` is still a 503: an answer that is nothing but a player URL is meaningless
+   * on a stack without a player, and that is checked before any read.
+   */
+  async preparePlayback(input: PreparePlaybackInput): Promise<PreparedPlayback> {
+    this.requireEnabled();
+
+    const hash = normalizeHash(input.hash);
+    const title = input.title;
+    if (hash === null) {
+      return {
+        status: 'magnet_unavailable',
+        playback: this.unplayable('magnet_unavailable', title, input.origin),
+      };
+    }
+
+    let torrents = await this.listOrNull();
+    if (torrents === null) {
+      return this.notPrepared(hash, title, 'player_unavailable', input.origin, 'listTorrents');
+    }
+
+    const alreadyThere = (list: PlayerTorrent[]): boolean => list.some((t) => t.hash === hash);
+    let added = false;
+
+    if (!alreadyThere(torrents)) {
+      if (input.magnet === null) {
+        return {
+          status: 'magnet_unavailable',
+          playback: this.unplayable('magnet_unavailable', title, input.origin),
+        };
+      }
+      const accepted = await this.player.addTorrent(input.magnet);
+      // The POST may have been cut by the short timeout while the player kept the add: a fresh
+      // list is the only honest verdict on whether the torrent is there now.
+      torrents = (await this.listOrNull()) ?? torrents;
+      const landed = accepted || alreadyThere(torrents);
+      if (!landed) {
+        return this.notPrepared(hash, title, 'player_unavailable', input.origin, 'addTorrent');
+      }
+      added = true;
+    }
+
+    let playback: PlaybackDto;
+    try {
+      playback = await this.playbackFor(input);
+    } catch (error) {
+      if (!(error instanceof BadGatewayException)) throw error;
+      this.logger.warn(
+        `watch: playback of ${hash} failed after the player took the torrent: ${describe(error)}`,
+      );
+      return this.notPrepared(hash, title, 'player_unavailable', input.origin, 'playback');
+    }
+
+    const waitingForMetadata = !(torrents.find((t) => t.hash === hash)?.files.length ?? 0);
+    return {
+      status: added ? 'added' : 'present',
+      playback:
+        playback.mode === 'none' && waitingForMetadata
+          ? this.awaitingData(hash, 0, title, input.origin)
+          : playback,
+    };
+  }
+
+  /** `GET /api/torrents` as a value: `null` when the player cannot answer (never throws). */
+  private async listOrNull(): Promise<PlayerTorrent[] | null> {
+    try {
+      return await this.player.listTorrents();
+    } catch (error) {
+      this.logger.warn(`player listTorrents failed: ${describe(error)}`);
+      return null;
+    }
+  }
+
+  /** The playback of the identity the watch call carries: the episode, else its queue row. */
+  private async playbackFor(input: PreparePlaybackInput): Promise<PlaybackDto> {
+    if (input.episodeId !== null) return this.forEpisode(input.episodeId, input.origin);
+    if (input.queueItemId !== null) return this.forQueue(input.queueItemId, input.origin);
+    throw new NotFoundException({ error: 'not_found' });
+  }
+
+  /** `mode:"none"` + the honest reason, after one log line naming what failed. */
+  private notPrepared(
+    hash: string | null,
+    title: string,
+    reason: string,
+    origin: string | undefined,
+    what: string,
+  ): PreparedPlayback {
+    this.logger.warn(`watch: ${what} could not prepare ${hash ?? 'the episode'} (${reason})`);
+    return { status: 'unavailable', playback: this.unplayable(reason, title, origin, hash) };
+  }
+
+  /**
+   * `mode:"live"` for a torrent the player has accepted but cannot name a file of yet.
+   *
+   * The deep link and the HLS URL are the two things the screen needs to open on "Aguardando
+   * dados": index `0` is the contract's own first file (the proof route is
+   * `/hls/<hash>/0/index.m3u8`), and it is the index the player serves as soon as metadata lands.
+   * No subtitle claim is made — there is nothing to probe until the file exists.
+   */
+  private awaitingData(
+    hash: string,
+    fileIndex: number,
+    title: string,
+    origin?: string,
+  ): PlaybackDto {
+    return {
+      enabled: true,
+      mode: 'live',
+      hash,
+      file_index: fileIndex,
+      title,
+      hls_url: this.hlsUrl(hash, fileIndex, origin),
+      subtitle: { state: 'none', source: 'none' },
+      playerUrl: this.publicPlayerUrl(origin),
+      reason: 'awaiting_data',
+    };
+  }
+
   /** The three-way subtitle decision; never throws for a refused live translation. */
   private async decideSubtitle(
     hash: string,
@@ -196,6 +339,11 @@ export class PlayerService {
     try {
       embedded = (await this.player.subtitleInfo(hash, fileIndex)).ptbr;
     } catch (error) {
+      if (error instanceof PlayerNotReadyError) {
+        // The file is still being fetched: no track is knowable yet, and none is promised.
+        notes.push('subtitle_pending');
+        return { state: 'none', source: 'none' };
+      }
       if (error instanceof PlayerUnknownTorrentError) {
         // The pair vanished between the list and the probe: no subtitle is knowable, playback stands.
         notes.push('file_unknown');
@@ -424,9 +572,19 @@ export class PlayerService {
     };
   }
 
-  /** `mode:"none"` answer: nothing playable, one reason, no subtitle claim. */
-  private unplayable(reason: string, title: string | null, origin?: string): PlaybackDto {
-    return { ...this.base('none', null, null, title, origin), reason };
+  /**
+   * `mode:"none"` answer: nothing playable, one reason, no subtitle claim.
+   *
+   * `hash` is named when the torrent is known but unusable right now (a player that cannot be
+   * reached still has a torrent identity in the answer, so the screen can retry on the same one).
+   */
+  private unplayable(
+    reason: string,
+    title: string | null,
+    origin?: string,
+    hash: string | null = null,
+  ): PlaybackDto {
+    return { ...this.base('none', hash, null, title, origin), reason };
   }
 
   private requireEnabled(): void {
@@ -440,6 +598,39 @@ export class PlayerService {
     );
     return new BadGatewayException({ error: 'player_unreachable' });
   }
+}
+
+/**
+ * What `POST …/watch` hands the player (T37 F6 S3).
+ *
+ * `hash`/`magnet` are the torrent itself, `episodeId`/`queueItemId` the identity whose playback
+ * is answered (the same pair `playbackOf` already knows how to resolve), `title` the name an
+ * answer has to carry while no torrent names the file yet.
+ */
+export interface PreparePlaybackInput {
+  /** Lower-case infohash of the torrent the episode needs, or `null` when the release has none. */
+  hash: string | null;
+  /** Magnet to hand the player when it does not carry the torrent yet; `null` when unbuildable. */
+  magnet: string | null;
+  /** Persisted episode id, or `null` for a synthetic row (then the queue route answers). */
+  episodeId: string | null;
+  /** Queue row the episode belongs to (`null` only for a library file, which never gets here). */
+  queueItemId: string | null;
+  title: string;
+  /** The request's `Host`, for the loopback rewrite of the player URLs. */
+  origin?: string;
+}
+
+/**
+ * `present` — the player already had the torrent (nothing written anywhere);
+ * `added` — this call handed it over; `unavailable`/`magnet_unavailable` — the playback is a
+ * `mode:"none"` answer carrying the reason.
+ */
+export type PreparedPlaybackStatus = 'present' | 'added' | 'unavailable' | 'magnet_unavailable';
+
+export interface PreparedPlayback {
+  playback: PlaybackDto;
+  status: PreparedPlaybackStatus;
 }
 
 /** Everything the decision needs about the row being played. */
@@ -478,3 +669,7 @@ const isTranslationDone = (translation: { status: string } | null): boolean => {
   const status = translation?.status.trim().toLowerCase() ?? '';
   return status === 'ok' || status === 'done';
 };
+
+/** Message of an unknown thrown value, for the log lines of the watch path. */
+const describe = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);

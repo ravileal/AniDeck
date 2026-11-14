@@ -25,6 +25,10 @@ class FakePlayer implements PlayerPort {
     return [];
   }
 
+  async addTorrent(): Promise<boolean> {
+    return false;
+  }
+
   async subtitleInfo(): Promise<never> {
     throw new PlayerUnknownTorrentError('none');
   }

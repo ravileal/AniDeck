@@ -17,7 +17,11 @@ import type {
   QueueItemTranslation,
   QueueItemWithContext,
 } from '../db/types.js';
-import { PlayerUnknownTorrentError, PlayerUnreachableError } from './player.port.js';
+import {
+  PlayerNotReadyError,
+  PlayerUnknownTorrentError,
+  PlayerUnreachableError,
+} from './player.port.js';
 import type {
   LiveTranslation,
   PlayerPort,
@@ -46,19 +50,35 @@ const TORRENT_PATH = '[SubsPlease] Yagate Kimi ni Naru - 03 (1080p).mkv';
 class FakePlayer implements PlayerPort {
   readonly subtitleCalls: { hash: string; index: number }[] = [];
   readonly translateCalls: { hash: string; index: number }[] = [];
+  /** Magnets handed over through `POST /api/torrents`, in call order (T37 F6 S3). */
+  readonly addCalls: string[] = [];
+  /** Answer of `addTorrent`; `false` is the player refusing or not answering at all. */
+  addAnswer = true;
+  /** Torrents the player lists; a spec swaps it to model "the add landed after the POST". */
+  torrents: PlayerTorrent[] | Error;
+  /** Side effect of an accepted `POST /api/torrents`. */
+  onAdd: ((magnet: string) => void) | null = null;
 
   constructor(
-    private readonly torrents: PlayerTorrent[] | Error,
+    torrents: PlayerTorrent[] | Error,
     private readonly info: PlayerSubtitleInfo | Error = { tracks: [], ptbr: false, source: 'none' },
     private readonly live: LiveTranslation | null = {
       enabled: true,
       playlist: 'index_vtt_pt.m3u8',
     },
-  ) {}
+  ) {
+    this.torrents = torrents;
+  }
 
   async listTorrents(): Promise<PlayerTorrent[]> {
     if (this.torrents instanceof Error) throw this.torrents;
     return this.torrents;
+  }
+
+  async addTorrent(magnet: string): Promise<boolean> {
+    this.addCalls.push(magnet);
+    this.onAdd?.(magnet);
+    return this.addAnswer;
   }
 
   async subtitleInfo(hash: string, index: number): Promise<PlayerSubtitleInfo> {
@@ -828,5 +848,181 @@ describe('PlayerService — an episode already on disk plays as a file (library_
     const answer = await service.forEpisode('3');
 
     expect(answer.reason).toBe('no_download');
+  });
+});
+
+/**
+ * T37 F6 S3 — the player half of `POST …/watch`.
+ *
+ * The defect the user measured: the queue published the torrent to Transmission and the player
+ * never got it, so the screen polled a `mode:"none"` answer forever. These specs pin the four
+ * verdicts of `preparePlayback` — already there, added now, refused, unreachable — plus the
+ * idempotency that makes a second `watch` cost nothing on either side.
+ */
+describe('PlayerService — preparing the player for "assistir enquanto baixa" (T37 F6 S3)', () => {
+  const MAGNET = `magnet:?xt=urn:btih:${LOWER_HASH}&dn=Yagate+Kimi+ni+Naru`;
+  const pending = (): PlayerTorrent => torrent({ files: [], percentDone: 0 });
+
+  const prepare = (overrides: Partial<Parameters<PlayerService['preparePlayback']>[0]> = {}) => ({
+    hash: LOWER_HASH,
+    magnet: MAGNET,
+    episodeId: '3',
+    queueItemId: QUEUE_ID,
+    title: 'Yagate Kimi ni Naru',
+    ...overrides,
+  });
+
+  it('leaves a torrent the player already carries alone and answers its playback', async () => {
+    const { service, player } = build();
+
+    const outcome = await service.preparePlayback(prepare());
+
+    expect(outcome.status).toBe('present');
+    expect(outcome.playback).toMatchObject({ mode: 'live', hash: LOWER_HASH, file_index: 2 });
+    // Idempotency, first half: nothing is posted when `GET /api/torrents` already names the hash.
+    expect(player.addCalls).toEqual([]);
+  });
+
+  it('posts the magnet when the player does not have it, then answers the live playback', async () => {
+    const { service, player } = build({ torrents: [] });
+    player.onAdd = () => {
+      player.torrents = [torrent()];
+    };
+
+    const outcome = await service.preparePlayback(prepare());
+
+    expect(outcome.status).toBe('added');
+    expect(player.addCalls).toEqual([MAGNET]);
+    expect(outcome.playback).toMatchObject({
+      mode: 'live',
+      hash: LOWER_HASH,
+      hls_url: `https://player.example/hls/${LOWER_HASH}/2/master.m3u8?token=secret`,
+    });
+  });
+
+  it('never adds the same torrent twice: the second call sees it in the list', async () => {
+    const { service, player } = build({ torrents: [] });
+    player.onAdd = () => {
+      player.torrents = [torrent()];
+    };
+
+    const first = await service.preparePlayback(prepare());
+    const second = await service.preparePlayback(prepare());
+
+    expect(first.status).toBe('added');
+    expect(second.status).toBe('present');
+    expect(player.addCalls).toEqual([MAGNET]);
+  });
+
+  it('counts an add that landed after the POST as accepted, even when the POST said no', async () => {
+    const { service, player } = build({ torrents: [] });
+    // The player aborted our short timeout (or answered 400 for a magnet it took anyway): only
+    // the fresh list can tell, and it does.
+    player.addAnswer = false;
+    player.onAdd = () => {
+      player.torrents = [torrent()];
+    };
+
+    const outcome = await service.preparePlayback(prepare());
+
+    expect(outcome.status).toBe('added');
+    expect(outcome.playback.mode).toBe('live');
+  });
+
+  it('answers mode:none + player_unavailable when the add is refused and the torrent is absent', async () => {
+    const { service, player } = build({ torrents: [] });
+    player.addAnswer = false;
+
+    const outcome = await service.preparePlayback(prepare());
+
+    expect(outcome.status).toBe('unavailable');
+    expect(outcome.playback).toMatchObject({
+      enabled: true,
+      mode: 'none',
+      hash: LOWER_HASH,
+      hls_url: null,
+      reason: 'player_unavailable',
+    });
+  });
+
+  it('answers mode:none + player_unavailable when the player is down, never a 502', async () => {
+    const { service } = build({ torrents: new PlayerUnreachableError('connect ECONNREFUSED') });
+
+    const outcome = await service.preparePlayback(prepare());
+
+    expect(outcome.status).toBe('unavailable');
+    expect(outcome.playback.mode).toBe('none');
+    expect(outcome.playback.reason).toBe('player_unavailable');
+  });
+
+  it('answers magnet_unavailable without asking the player when there is no infohash', async () => {
+    const { service, player } = build({ torrents: [] });
+
+    const outcome = await service.preparePlayback(prepare({ hash: null, magnet: null }));
+
+    expect(outcome.status).toBe('magnet_unavailable');
+    expect(outcome.playback).toMatchObject({
+      mode: 'none',
+      hash: null,
+      reason: 'magnet_unavailable',
+    });
+    expect(player.addCalls).toEqual([]);
+  });
+
+  it('answers magnet_unavailable when the torrent is missing and no magnet can be built', async () => {
+    const { service, player } = build({ torrents: [] });
+
+    const outcome = await service.preparePlayback(prepare({ magnet: null }));
+
+    expect(outcome.status).toBe('magnet_unavailable');
+    expect(player.addCalls).toEqual([]);
+  });
+
+  it('opens on index 0 ("Aguardando dados") while the player has no file list yet', async () => {
+    const harness = build({ torrents: [pending()] });
+
+    const outcome = await harness.service.preparePlayback(prepare());
+
+    expect(outcome.status).toBe('present');
+    expect(outcome.playback).toMatchObject({
+      mode: 'live',
+      hash: LOWER_HASH,
+      file_index: 0,
+      hls_url: `https://player.example/hls/${LOWER_HASH}/0/master.m3u8?token=secret`,
+      playerUrl: 'https://player.example?token=secret',
+      subtitle: { state: 'none', source: 'none' },
+      reason: 'awaiting_data',
+    });
+    // The torrent is in the list, so nothing was posted for it.
+    expect(harness.player.addCalls).toEqual([]);
+  });
+
+  it('keeps a just-added torrent live while the player still answers 503 ("not probed yet")', async () => {
+    // A file the player is still fetching: `subtitle-info` answers 503, which used to become a 502
+    // and would have hidden the very torrent the watch call prepared. It is a note, not an outage.
+    const { service } = build({
+      torrents: [torrent()],
+      info: new PlayerNotReadyError(LOWER_HASH, 2),
+    });
+
+    const outcome = await service.preparePlayback(prepare());
+
+    expect(outcome.status).toBe('present');
+    expect(outcome.playback).toMatchObject({
+      mode: 'live',
+      hash: LOWER_HASH,
+      file_index: 2,
+      subtitle: { state: 'none', source: 'none' },
+    });
+    expect(outcome.playback.reason).toContain('subtitle_pending');
+  });
+
+  it('is a 503 player_disabled on a stack with no player, before any read', async () => {
+    const { service, player } = build({ config: loadConfig({}) });
+
+    await expect(service.preparePlayback(prepare())).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(player.addCalls).toEqual([]);
   });
 });

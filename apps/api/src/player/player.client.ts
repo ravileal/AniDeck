@@ -1,7 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
-import { PlayerUnknownTorrentError, PlayerUnreachableError } from './player.port.js';
+import {
+  PlayerNotReadyError,
+  PlayerUnknownTorrentError,
+  PlayerUnreachableError,
+} from './player.port.js';
 import type {
   LiveTranslation,
   PlayerFile,
@@ -29,6 +33,16 @@ import type {
 /** One player call never costs more than this (a fill is the only slow step, and it is streamed). */
 export const PLAYER_TIMEOUT_MS = 8_000;
 
+/**
+ * Budget of `POST /api/torrents` (T37 F6 S3).
+ *
+ * Shorter than `PLAYER_TIMEOUT_MS`, and deliberately so: the player waits up to 60 s for metadata
+ * before it answers an add (`METADATA_TIMEOUT` in its own transmission client), and the "Assistir"
+ * click cannot wait for that. The add keeps running inside the player after the aborted request,
+ * which is why `PlayerService` re-reads the list instead of trusting this answer alone.
+ */
+export const PLAYER_ADD_TIMEOUT_MS = 4_000;
+
 /** Both idempotent readers used below, trimmed of their trailing slashes once. */
 const baseUrl = (url: string): string => url.replace(/\/+$/, '');
 
@@ -47,6 +61,31 @@ export class PlayerClient implements PlayerPort {
     return parseTorrents(body);
   }
 
+  /**
+   * `POST /api/torrents` with `{"magnet": …}`, never throwing: the player refusing the magnet
+   * (400), the token (401) or the whole connection is a `false` the caller turns into
+   * `player_unavailable`, not an exception that would surface as a 5xx.
+   */
+  async addTorrent(magnet: string): Promise<boolean> {
+    try {
+      const response = await this.send(
+        '/api/torrents',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ magnet }),
+        },
+        PLAYER_ADD_TIMEOUT_MS,
+      );
+      // Drain the body so the socket is reusable; the answer itself (hash/id/name) adds nothing:
+      // the api already knows the hash it asked for.
+      await response.text();
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
   async subtitleInfo(hash: string, index: number): Promise<PlayerSubtitleInfo> {
     let response: Response;
     try {
@@ -55,6 +94,9 @@ export class PlayerClient implements PlayerPort {
       throw asUnreachable(error);
     }
     if (response.status === 404) throw new PlayerUnknownTorrentError(hash);
+    // 503 is the player's "not probed yet" (the file is still being fetched): a pending verdict,
+    // which the playback reports as a note instead of failing the request.
+    if (response.status === 503) throw new PlayerNotReadyError(hash, index);
     if (!response.ok) {
       throw new PlayerUnreachableError(`player answered ${response.status} for subtitle-info`);
     }
@@ -95,13 +137,20 @@ export class PlayerClient implements PlayerPort {
     }
   }
 
-  private async send(path: string, init: RequestInit): Promise<Response> {
-    const headers: Record<string, string> = { accept: 'application/json' };
+  private async send(
+    path: string,
+    init: RequestInit,
+    timeoutMs: number = PLAYER_TIMEOUT_MS,
+  ): Promise<Response> {
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      ...((init.headers as Record<string, string> | undefined) ?? {}),
+    };
     if (this.token !== '') headers['x-player-token'] = this.token;
     return fetch(`${this.url}${path}`, {
       ...init,
       headers,
-      signal: AbortSignal.timeout(PLAYER_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   }
 }

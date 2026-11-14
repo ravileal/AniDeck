@@ -1,5 +1,5 @@
 /*
- * TV layer of the app (task T37, F5/S3) — the 10-foot styles.
+ * TV layer of the app (task T37; the 10-foot styles) — F6/S1.
  *
  * Same bundle, one extra class on the shell. `.tv-mode` says "this client has a remote and a 1080p
  * panel, 3 m away": the mouse-only chrome goes away, the content column stops being a 1600px web
@@ -21,10 +21,12 @@
  * - text and cards are not selectable, and the leaves kill the webOS tap highlight (a 4px grey
  *   rectangle that would flash on every OK).
  *
- * Geometry measured for 1920×1080 (F5/S3): 48px safe margin; the two live sections are 140px rows
- * stacked one under the other (220px thumb on the left, text on the right); the library is a grid
- * of 2:3 covers — six tracks of 284px with a 24px gutter at 1920, four at 1280, three at 900 — with
- * the title under each cover in at most two lines.
+ * Geometry measured for 1920×1080: 48px safe margin; three sections, all of them **the same wall** —
+ * six tracks of 284px with a 24px gutter at 1920, four at 1280, three at 900 — each tile a 2:3
+ * poster with a two-line title under it and, on the two live sections, one line of episode code and
+ * one of text. The page is its own scrollport (`.tv-home`), which is what lets `scroll-padding-top`
+ * and the ring's `getBoundingClientRect()` pass agree about where the sticky search bar ends: a card
+ * that lands under the bar was the cut the viewer saw when coming back to the first item.
  */
 
 /* --- shell in TV mode ------------------------------------------------------- */
@@ -50,25 +52,45 @@
   user-select: none;
 }
 
-/* --- the home (F5/S3): search on top, lists and one poster grid ------------- */
+/* --- the home (F6/S1): search on top, one wall under it --------------------- */
 
+/*
+ * The page is a **scrollport of its own**, not the document. Two reasons, and both are the same
+ * feature: the sticky search bar lives inside it (so the band the bar eats is the scroller's own
+ * geometry instead of a window-level guess), and `scroll-padding-top` is a property of a scroll
+ * container — on `html` there is no way to set it for the TV mode only, since the mode's class sits
+ * on the shell a few levels below the root.
+ */
 .tv-home {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 32px;
   min-width: 0;
+  height: 100vh;
   padding: 24px 0 64px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Belt and braces for any native `scrollIntoView` (the ring runs its own pass, see the .tsx):
+     the top inset clears the sticky bar plus the ring's breathing room. */
+  scroll-padding-top: 112px;
+  scroll-padding-bottom: 64px;
 }
 
 /*
  * The only chrome the home keeps. Sticky so the field is reachable without walking the page back
  * up, opaque so the cards pass under it instead of through it, and its own box so the ring can
  * paint on it (`data-focused`) — the bar is the ring's first stop, not a form decoration.
+ *
+ * `z-index` is above the search overlay's, on purpose: the panel dims the shelves, never the field
+ * the viewer is typing into.
  */
 .tv-home-search {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 30;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -98,10 +120,10 @@
  */
 .tv-home-search:focus,
 .tv-home-search:focus-visible,
-.tv-row:focus,
-.tv-row:focus-visible,
 .tv-tile:focus,
-.tv-tile:focus-visible {
+.tv-tile:focus-visible,
+.tv-tile-add:focus,
+.tv-tile-add:focus-visible {
   outline: none;
 }
 
@@ -159,21 +181,12 @@
   line-height: 1.2;
 }
 
-/* The stacked list: one card per line, full width, nothing scrolling sideways. */
-.tv-home-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  padding: 0 48px;
-}
-
-/* --- the library grid (F5) -------------------------------------------------- */
+/* --- the wall: one grid, three sections ------------------------------------- */
 
 /*
- * The poster wall. Six covers a line at 1080p, four at 1280, three at 900 — the same three widths
- * the rest of the mode is measured at, and the numbers the ring reads back out of
- * `grid-template-columns` instead of keeping a copy of them in TypeScript.
+ * The poster wall, shared by every section. Six covers a line at 1080p, four at 1280, three at 900 —
+ * the same three widths the rest of the mode is measured at, and the numbers the ring reads back
+ * out of `grid-template-columns` instead of keeping a copy of them in TypeScript.
  *
  * `minmax(0, 1fr)` and not `1fr`: a grid track's automatic minimum is the width of its longest word,
  * and a long romaji title (one word, no spaces) widened its column and broke the six-across rhythm.
@@ -201,14 +214,28 @@
   }
 }
 
+/* --- one tile -------------------------------------------------------------- */
+
 /*
- * One tile: cover on top, title under it. The cover is 2:3 — the ratio of the artwork AniList
+ * The slot is the grid cell. It exists so a search result can carry its «Adicionar» chip *beside*
+ * the tile — a button inside a button is not a thing the DOM allows — and so the chip can hang over
+ * the poster without the tile's own padding moving.
+ */
+.tv-tile-slot {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+/*
+ * One tile: poster on top, title under it. The cover is 2:3 — the ratio of the artwork AniList
  * serves for covers, so nothing is letterboxed and no tile guesses a height from its content.
  */
 .tv-tile {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   padding: 8px;
   border: 4px solid transparent;
@@ -257,6 +284,33 @@
   letter-spacing: 0.02em;
 }
 
+/* How much of the episode is behind the viewer: the tile's only bar. */
+.tv-tile-progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 6px;
+  background: var(--accent);
+}
+
+/* The one fact a live tile prints over its poster: `há 2 dias`, `faltam 12 min`, `em exibição`. */
+.tv-tile-badge {
+  position: absolute;
+  bottom: 12px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 72%);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /*
  * Two lines at most, and always the height of two: a one-line title and a two-line one must leave
  * their covers the same height, or the wall reads as a broken grid instead of a shelf.
@@ -273,131 +327,111 @@
   line-clamp: 2;
 }
 
-/* --- one card of the home --------------------------------------------------- */
-
-.tv-row {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  height: 140px;
-  padding: 8px;
-  border: 4px solid transparent;
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  /* No `:hover`: on a TV there is no pointer, and a style the remote cannot reach is a lie. */
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.tv-row[data-focused='true'] {
-  border-color: var(--accent);
-  background: var(--ui-surface-2, #17273a);
-}
-
-/* No `:focus` rule here on purpose: the outline is killed once, for every focusable card of the
-   screen, in the shared block at the top of this file. */
-
-.tv-row-thumb {
-  position: relative;
-  display: flex;
-  flex: 0 0 220px;
-  align-items: center;
-  justify-content: center;
-  width: 220px;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 7%);
-}
-
-.tv-row-thumb img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-/* No artwork at all: the initials, so the card still reads as the same series as its neighbours. */
-.tv-row-initials {
-  color: var(--muted);
-  font-size: 34px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-/* How much of the episode is behind the viewer: the card's only bar. */
-.tv-row-progress {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  height: 6px;
-  background: var(--accent);
-}
-
-.tv-row-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.tv-row-title {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.15;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.tv-row-episode {
-  font-size: 22px;
+/* `S01E07` — the line that makes a live tile a live tile; the library does not grow it. */
+.tv-tile-episode {
+  font-size: 19px;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
 
-.tv-row-meta {
-  min-width: 0;
+.tv-tile-meta {
   overflow: hidden;
   color: var(--muted);
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1.2;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.tv-row-badge {
-  flex: none;
-  align-self: center;
-  margin-left: 8px;
-  padding: 6px 16px;
+/*
+ * The secondary verb of a search result: add it and stay in the search. It is a real button for the
+ * pointer, tabIndex -1 for a remote (the ring never lands here — OK on the tile is the primary
+ * action, and a second ring stop per result would double the walk down the panel).
+ */
+.tv-tile-add {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 2;
+  max-width: calc(100% - 40px);
+  overflow: hidden;
+  padding: 6px 14px;
+  border: 0;
   border-radius: 999px;
-  background: rgb(0 0 0 / 45%);
-  color: var(--text);
-  font-size: 20px;
-  font-weight: 600;
+  background: rgb(0 201 167 / 92%);
+  color: #04211c;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
   white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
 
-/* The add verb of a search result: the one action the card can do, so it wears the accent. */
-.tv-row-badge[data-tone='accent'] {
-  background: rgb(0 201 167 / 90%);
-  color: #04211c;
+.tv-tile-add[disabled] {
+  background: rgb(0 0 0 / 66%);
+  color: var(--muted);
+  cursor: default;
 }
+
+/* --- the search overlay ---------------------------------------------------- */
+
+/*
+ * The results are a **panel over the shelves**, never a section between them: the wall keeps its
+ * place and its scroll, dimmed under the scrim, and Escape hands the viewer back to the card they
+ * were reading. The overlay scrolls itself (a search can answer thirty covers) and carries its own
+ * `scroll-padding-top` for the same reason the page does — the bar floats over its first row.
+ */
+.tv-search-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 112px 0 48px;
+  scroll-padding-top: 112px;
+  scroll-padding-bottom: 48px;
+}
+
+/* The dimming. Fixed, so it stays over the whole panel while the panel scrolls. */
+.tv-search-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: rgb(4 10 18 / 84%);
+}
+
+/* Above the scrim, below the search bar (z-index 30) that the viewer is still typing into. */
+.tv-search-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tv-search-heading {
+  color: var(--text);
+}
+
+.tv-search-empty {
+  padding: 0 48px;
+}
+
+/* --- narrow panels --------------------------------------------------------- */
 
 @media (max-width: 900px) {
+  .tv-home {
+    padding: 16px 0 48px;
+    scroll-padding-top: 88px;
+  }
+
   .tv-home-search {
     margin: 0 24px;
     padding: 12px 16px;
@@ -405,7 +439,7 @@
 
   .tv-home-status,
   .tv-home-heading,
-  .tv-home-list {
+  .tv-search-empty {
     padding-right: 24px;
     padding-left: 24px;
   }
@@ -418,30 +452,26 @@
     font-size: 20px;
   }
 
-  .tv-row {
-    height: 104px;
-    gap: 12px;
+  .tv-tile-title {
+    font-size: 18px;
   }
 
-  .tv-row-thumb {
-    flex-basis: 132px;
-    width: 132px;
-  }
-
-  .tv-row-title {
-    font-size: 20px;
-  }
-
-  .tv-row-episode {
+  .tv-tile-episode {
     font-size: 16px;
   }
 
-  .tv-row-meta {
+  .tv-tile-meta,
+  .tv-tile-badge {
     font-size: 14px;
   }
 
-  .tv-row-badge {
-    padding: 4px 10px;
+  .tv-tile-add {
     font-size: 14px;
+    padding: 4px 10px;
+  }
+
+  .tv-search-overlay {
+    padding: 88px 0 32px;
+    scroll-padding-top: 88px;
   }
 }

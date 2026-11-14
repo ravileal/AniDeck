@@ -6,10 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackDTO } from '../api/types';
 import { episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
 import {
+  episodeOrb,
+  EPISODE_ACTION_LEGEND,
   focusScrollDelta,
   genreChips,
   initialEpisodeIndex,
+  isUpcoming,
   MAX_GENRE_CHIPS,
+  nextEpisodeLabel,
   playerSessionUrl,
   playerSupportsTranslation,
   playerUrlWith,
@@ -30,21 +34,26 @@ import { tvNavigation } from './tvNavigation';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
 
 /**
- * T37/F5 acceptance for `/tv/series/:id` (S4).
+ * T37/F5+S2 acceptance for `/tv/series/:id` (S4).
  *
- * The screen answers four questions and this file asks them in that order: *where does the list
- * open* (the three situations of the spec), *what does a row say* (still, seal, progress, or the
+ * The screen answers five questions and this file asks them in that order: *where does the list
+ * open* (the three situations of the spec), *what does a row say* (still, seal, circle, or the
  * action), *what does OK do* (player with `&report=`/`&translate=1`, or `POST …/watch` + spinner),
- * and *what does the remote do* (↑↓ in the season, ←→ to the chips, 461 back to the shelf).
+ * *what does the remote do* (↑↓ in the season, ←→ to the chips, → into the `Baixar` icon, Escape/461
+ * and the round button back to the shelf) and *what did S2 take off the screen* (the help texts, the
+ * state words, the "Baixando" label).
  *
  * The pure half of each rule is asserted directly — it is where the bugs live — and the DOM half is
- * only asserted for what a viewer can see: the focused item, the chip that went to the api, the
- * image that was actually painted.
+ * only asserted for what a viewer can see: the focused item, the circle with the right ring, the
+ * chip that went to the api, the image that was actually painted.
  */
 
 const PLAYER_BASE = 'http://player.local:8482/watch';
 const HASH = '0123456789abcdef0123456789abcdef01234567';
 const ORIGIN = window.location.origin;
+
+/** A week from the clock the test runs on: `Em breve` and `Próximo` must not rot with the calendar. */
+const inDays = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString();
 
 const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   id: 14,
@@ -83,7 +92,7 @@ const detail = (overrides: Partial<TvSeriesDetail> = {}): TvSeriesDetail => ({
   autoDownload: true,
   airingStatus: 'RELEASING',
   nextEpisodeNumber: 8,
-  nextEpisodeAt: '2026-11-20T16:53:00.000Z',
+  nextEpisodeAt: inDays(7),
   coverImage: 'http://art.local/cover.jpg',
   bannerImage: 'http://art.local/banner.jpg',
   genres: [],
@@ -181,6 +190,22 @@ const renderPage = (series: TvSeriesDetail = detail()): void => {
   );
 };
 
+/** The screen inside a router that *has* a shelf, so "back to `/tv`" can be observed as a route. */
+const renderWithShelf = (series: TvSeriesDetail = detail()): void => {
+  stubFetch({
+    [`/api/v1/series/${series.id}`]: () => jsonResponse({ body: series }),
+    ...playbackHandlers(series),
+  });
+  render(
+    <MemoryRouter initialEntries={[`/tv/series/${series.id}`]}>
+      <Routes>
+        <Route path="/tv" element={<p>estante</p>} />
+        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+};
+
 const focusedCardId = (): string | null | undefined =>
   document.activeElement?.getAttribute('data-card-id');
 
@@ -189,17 +214,19 @@ const chipId = (): string | null => document.activeElement?.getAttribute('data-c
 const CHIP_IDS = ['situation:downloading', 'situation:monitoring', 'situation:paused', 'subtitle'];
 
 /**
- * Walks the remote to a chip, deterministically: the top of the season, then ← (which lands on the
- * first chip of the row), then → one chip at a time. No test may depend on where the list happened
- * to open — that is a different assertion, made on its own.
+ * Walks the remote to a chip, deterministically: the top of the season, then ← (which switches to
+ * the chips column at the same depth, 0), then → one chip at a time. No test may depend on where the
+ * list happened to open — that is a different assertion, made on its own.
  */
 const focusChip = async (target: string): Promise<void> => {
-  for (let step = 0; step < 6 && focusedCardId() !== '4:1'; step += 1) {
+  for (let step = 0; step < 8 && focusedCardId() !== '4:1'; step += 1) {
     press('ArrowUp');
     await waitFor(() => expect(focusedCardId()).not.toBeNull());
   }
+  expect(focusedCardId()).toBe('4:1');
   press('ArrowLeft');
   await waitFor(() => expect(chipId()).toBe(CHIP_IDS[0]));
+  if (target === CHIP_IDS[0]) return;
   for (const candidate of CHIP_IDS.slice(1)) {
     press('ArrowRight');
     await waitFor(() => expect(chipId()).toBe(candidate));
@@ -356,7 +383,7 @@ describe('initialEpisodeIndex — the three situations of pedido 3', () => {
 });
 
 describe('what a still says', () => {
-  it('prints the progress the api answered, in minutes left', () => {
+  it('keeps the api progress words in the label, out of the screen', () => {
     expect(progressLabel({ positionSeconds: 720, durationSeconds: 1440, watched: false })).toBe(
       'faltam 12 min',
     );
@@ -389,6 +416,7 @@ describe('what a still says', () => {
     expect(waiting).toMatchObject({
       playable: false,
       canWatchNow: true,
+      downloadable: true,
       note: 'Assistir enquanto baixa',
       seal: null,
     });
@@ -398,7 +426,92 @@ describe('what a still says', () => {
     expect(future).toMatchObject({
       playable: false,
       canWatchNow: false,
+      downloadable: false,
       note: 'ainda não foi ao ar',
+    });
+  });
+
+  it('calls an episode whose airDate is ahead "Em breve", and offers no download', () => {
+    const far = episodeRow(episode({ aired: false, hasFile: false, airDate: inDays(3) }), {
+      ...playable(),
+      mode: 'none',
+      hash: null,
+      file_index: null,
+      reason: 'no_download',
+    });
+    expect(far.upcoming).toBe(true);
+    expect(far).toMatchObject({ note: null, canWatchNow: false, downloadable: false });
+    expect(far.orb).toMatchObject({ variant: 'soon', percent: 0, label: 'Em breve' });
+    // `airDate` is the calendar, not the api's `aired` flag (pedido 4).
+    expect(isUpcoming(inDays(1))).toBe(true);
+    expect(isUpcoming('2026-10-02T16:53:00.000Z')).toBe(false);
+    expect(isUpcoming(null)).toBe(false);
+  });
+});
+
+describe('the circle of a still (pedido 5)', () => {
+  const now = Date.parse('2026-11-14T12:00:00.000Z');
+  const aired = '2026-11-13T12:00:00.000Z';
+  const soon = '2026-11-20T12:00:00.000Z';
+
+  it('is a full ring with a check when the api says watched', () => {
+    const orb = episodeOrb({
+      airDate: aired,
+      progress: { positionSeconds: 1440, durationSeconds: 1440, watched: true },
+      now,
+    });
+    expect(orb).toEqual({
+      variant: 'watched',
+      percent: 100,
+      minutes: null,
+      partial: false,
+      label: 'assistido',
+    });
+  });
+
+  it('fills the ring at the watched share and prints the minutes watched', () => {
+    // 25 of 30 minutes → 83% of the ring, `25` on the face.
+    const orb = episodeOrb({
+      airDate: aired,
+      progress: { positionSeconds: 1500, durationSeconds: 1800, watched: false },
+      now,
+    });
+    expect(orb).toMatchObject({ variant: 'progress', percent: 83, minutes: 25, partial: false });
+    expect(orb.label).toBe('25 de 30 min assistidos');
+
+    // Two and a half seconds is not `0` on screen: it is `<1`.
+    const just = episodeOrb({
+      airDate: aired,
+      progress: { positionSeconds: 2.5, durationSeconds: 1440, watched: false },
+      now,
+    });
+    expect(just).toMatchObject({ variant: 'progress', percent: 0, minutes: 0, partial: true });
+  });
+
+  it('is an empty ring with the total minutes when nothing was started', () => {
+    const orb = episodeOrb({
+      airDate: aired,
+      progress: { positionSeconds: 0, durationSeconds: 1440, watched: false },
+      now,
+    });
+    expect(orb).toMatchObject({ variant: 'pending', percent: 0, minutes: 24, partial: false });
+    expect(orb.label).toBe('não iniciado · 24 min');
+
+    // No progress row at all: the ring is empty and the face has no number to print.
+    expect(episodeOrb({ airDate: aired, progress: null, now })).toMatchObject({
+      variant: 'pending',
+      percent: 0,
+      minutes: null,
+      label: 'não iniciado',
+    });
+  });
+
+  it('is an empty ring with a stopwatch before the air date', () => {
+    expect(episodeOrb({ airDate: soon, progress: null, now })).toMatchObject({
+      variant: 'soon',
+      percent: 0,
+      minutes: null,
+      label: 'Em breve',
     });
   });
 });
@@ -550,7 +663,7 @@ describe('the left column words', () => {
     expect(seriesSynopsis(detail({ description: 'Sinopse oficial.' }))).toBe('Sinopse oficial.');
   });
 
-  it('maps the desktop flags to the three situations', () => {
+  it('maps the desktop flags to the three situations, the first one named Automático', () => {
     expect(situationOf({ monitored: true, autoDownload: true })).toBe('downloading');
     expect(situationOf({ monitored: true, autoDownload: false })).toBe('monitoring');
     expect(situationOf({ monitored: false, autoDownload: false })).toBe('paused');
@@ -558,15 +671,38 @@ describe('the left column words', () => {
 
     const chips = seriesChips({ monitored: true, autoDownload: true }, true);
     expect(chips.map((chip) => chip.label)).toEqual([
-      'Baixando',
+      'Automático',
       'Monitorando',
       'Pausada',
       'Legenda PT-BR automática',
     ]);
+    // The words changed; the pair the chip writes did not.
+    expect(situationFlags('downloading')).toEqual({ monitored: true, autoDownload: true });
     expect(chips.filter((chip) => chip.active).map((chip) => chip.key)).toEqual([
       'situation:downloading',
       'subtitle',
     ]);
+  });
+
+  it('formats the next episode in the device calendar, and says nothing without a date', () => {
+    const at = inDays(7);
+    const expected = new Intl.DateTimeFormat('pt-BR', {
+      weekday: 'long',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .format(new Date(at))
+      .replace('-feira', '');
+    expect(nextEpisodeLabel({ nextEpisodeAt: at, nextEpisodeNumber: 8 })).toBe(
+      `Próximo: EP 8 · ${expected}`,
+    );
+    expect(expected).not.toContain('feira');
+    // A series with no next airing paints no line; a stale date is not a next airing.
+    expect(nextEpisodeLabel({ nextEpisodeAt: null, nextEpisodeNumber: null })).toBeNull();
+    expect(
+      nextEpisodeLabel({ nextEpisodeAt: '2020-01-01T00:00:00.000Z', nextEpisodeNumber: 3 }),
+    ).toBeNull();
   });
 });
 
@@ -584,6 +720,30 @@ describe('<TvSeriesPage /> — the screen', () => {
     // E01 watched, E02 started at 6 min → the list opens on E02.
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
     expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBeNull();
+  });
+
+  it('prints the next airing in the device calendar, and nothing when there is none', async () => {
+    const series = detail();
+    renderPage(series);
+    await screen.findByRole('heading', { level: 1 });
+
+    const expected = new Intl.DateTimeFormat('pt-BR', {
+      weekday: 'long',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .format(new Date(series.nextEpisodeAt as string))
+      .replace('-feira', '');
+    expect(document.querySelector('[data-tv-next]')?.textContent).toBe(
+      `Próximo: EP 8 · ${expected}`,
+    );
+  });
+
+  it('paints no next-episode line when the api has no next airing', async () => {
+    renderPage(detail({ nextEpisodeAt: null, nextEpisodeNumber: null }));
+    await screen.findByRole('heading', { level: 1 });
+    expect(document.querySelector('[data-tv-next]')).toBeNull();
   });
 
   it('prints the genre chips and the score badge under the facts', async () => {
@@ -708,6 +868,148 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(region.querySelector('.tv-series-thumb-fallback')?.textContent).toBe('1');
   });
 
+  it('wears the four circles, with the ring at each episode’s own share', async () => {
+    const series = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          progress: { positionSeconds: 1440, durationSeconds: 1440, watched: true },
+        }),
+        episode({
+          id: 15,
+          number: 2,
+          progress: { positionSeconds: 1500, durationSeconds: 1800, watched: false },
+        }),
+        episode({ id: 16, number: 3, progress: null }),
+        episode({ id: 17, number: 4, hasFile: false, aired: false, airDate: inDays(3) }),
+      ],
+    });
+    renderPage(series);
+
+    const region = await episodesRegion();
+    await waitFor(() => expect(region.querySelectorAll('[data-tv-orb]')).toHaveLength(4));
+
+    const orbs = [...region.querySelectorAll<HTMLElement>('[data-tv-orb]')];
+    expect(orbs.map((orb) => orb.getAttribute('data-tv-orb'))).toEqual([
+      'watched',
+      'progress',
+      'pending',
+      'soon',
+    ]);
+    // The ring is the api's percentage, painted through the CSS custom property.
+    expect(orbs.map((orb) => orb.getAttribute('data-ring-percent'))).toEqual([
+      '100',
+      '83',
+      '0',
+      '0',
+    ]);
+    expect(orbs.map((orb) => orb.style.getPropertyValue('--tv-ring'))).toEqual([
+      '100',
+      '83',
+      '0',
+      '0',
+    ]);
+
+    // The face: a check, `25 m`, no number, a stopwatch.
+    expect(orbs[0]?.querySelector('svg')).toBeTruthy();
+    expect(orbs[1]?.querySelector('.tv-series-orb-minutes')?.textContent).toBe('25');
+    expect(orbs[1]?.querySelector('.tv-series-orb-unit')?.textContent).toBe('m');
+    expect(orbs[2]?.querySelector('.tv-series-orb-minutes')).toBeNull();
+    expect(orbs[3]?.querySelector('svg')).toBeTruthy();
+
+    // The words left the screen and went to `title`/`aria-label`.
+    expect(orbs[0]?.getAttribute('title')).toBe('assistido');
+    expect(orbs[1]?.getAttribute('title')).toBe('25 de 30 min assistidos');
+    expect(orbs[3]?.getAttribute('title')).toBe('Em breve');
+    const labels = [...region.querySelectorAll<HTMLElement>('[data-card-id]')].map((card) =>
+      card.getAttribute('aria-label'),
+    );
+    expect(labels[0]).toContain('assistido');
+    expect(labels[1]).toContain('25 de 30 min assistidos');
+
+    // The old state sentences are gone from the screen, top to bottom.
+    const text = region.textContent ?? '';
+    expect(text).not.toContain('assistido');
+    expect(text).not.toContain('faltam');
+    expect(text).not.toContain('não iniciado');
+    // The future episode says why, in a word.
+    expect(within(region).getByText('Em breve')).toBeTruthy();
+  });
+
+  it('prints the two actions as one legend, separated by a bullet', async () => {
+    renderPage();
+    await screen.findByRole('heading', { level: 1 });
+
+    const legend = document.querySelector('[data-tv-legend]');
+    expect(legend?.textContent).toBe(EPISODE_ACTION_LEGEND);
+    expect(legend?.textContent).toContain('•');
+    expect(legend?.textContent?.split('•').map((part) => part.trim())).toEqual([
+      'Baixar',
+      'Assistir enquanto baixa',
+    ]);
+  });
+
+  it('has no help footer left: Informações, OK assistir and voltar para estante are gone', async () => {
+    renderPage();
+    await screen.findByRole('heading', { level: 1 });
+
+    const text = document.body.textContent ?? '';
+    expect(text).not.toMatch(/informações/i);
+    expect(text).not.toMatch(/ok assistir/i);
+    expect(text).not.toMatch(/voltar para estante/i);
+    expect(document.querySelector('.tv-series-hint')).toBeNull();
+  });
+
+  it('offers a round back button that leads to the shelf', async () => {
+    renderWithShelf();
+    await screen.findByRole('heading', { level: 1 });
+
+    const back = document.querySelector<HTMLElement>('[data-tv-back]');
+    expect(back).toBeTruthy();
+    expect(back?.tagName).toBe('BUTTON');
+    expect(back?.getAttribute('aria-label')).toBe('Ir para a biblioteca');
+    expect(back?.querySelector('svg')).toBeTruthy();
+
+    fireEvent.click(back as HTMLElement);
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  it('reaches the back button with the ring, and OK there leaves for the shelf', async () => {
+    renderWithShelf();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    await focusChip('situation:downloading');
+    press('ArrowUp');
+    await waitFor(() => expect(focusedCardId()).toBe('back'));
+    // ← off the first chip lands on the same stop, because it is the row above it.
+    press('ArrowDown');
+    await waitFor(() => expect(chipId()).toBe('situation:downloading'));
+    press('ArrowUp');
+    await waitFor(() => expect(focusedCardId()).toBe('back'));
+
+    press('Enter');
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  it('leaves for the shelf on Escape and on the webOS back key too', async () => {
+    renderWithShelf();
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    press('Escape');
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  it('leaves for the shelf on keyCode 461, the webOS back key', async () => {
+    renderWithShelf();
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+
+    press('Unidentified', 461);
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
   it('opens the player with the report URL and the translation flag', async () => {
     const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
     renderPage();
@@ -732,7 +1034,8 @@ describe('<TvSeriesPage /> — the screen', () => {
     const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
     renderPage();
 
-    await episodesRegion();
+    const region = await episodesRegion();
+    await waitFor(() => expect(within(region).getAllByText('PT-BR')).toHaveLength(3));
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
     press('Enter');
 
@@ -821,10 +1124,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBe('off');
     expect(subtitlePreference.read()).toBe(false);
 
-    // Off the chips row backward to the list (← from the first chip goes nowhere, → from the last
-    // one returns), the player opens without the translation flag.
+    // Off the chips row backward to the list (→ from the last one returns), the player opens
+    // without the translation flag.
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).not.toBeNull());
+    await waitFor(() => expect(document.querySelectorAll('[data-tv-orb]').length).toBe(4));
     press('Enter');
     expect(open.mock.calls[0]?.[0]).not.toContain('translate=1');
   });
@@ -895,6 +1199,66 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBe('4:1');
   });
 
+  it('enters the download icon with → and downloads with Enter, without leaving the screen', async () => {
+    const open = vi.spyOn(tvNavigation, 'open').mockImplementation(() => {});
+    const series = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const watchCalls: string[] = [];
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watchCalls.push('watch');
+        return jsonResponse({
+          status: 202,
+          body: { queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13', playback: playable() },
+        });
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    const icon = document.querySelector<HTMLElement>('[data-download-id="4:1"]');
+    expect(icon).toBeTruthy();
+    expect(icon?.getAttribute('aria-label')).toBe('Baixar S04E01');
+    expect(icon?.getAttribute('data-download-focused')).toBe('false');
+
+    const here = window.location.href;
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-download-id="4:1"]')?.getAttribute('data-download-focused'),
+      ).toBe('true'),
+    );
+    // The still says it handed the emphasis over.
+    expect(document.querySelector('[data-card-id="4:1"]')?.getAttribute('data-subfocus')).toBe(
+      'true',
+    );
+
+    press('Enter');
+    await waitFor(() => expect(watchCalls).toHaveLength(1));
+    expect(open).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(here);
+    // A download is not a visit: nothing was written for the way back.
+    expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBeNull();
+
+    // ← goes back to the still, which is still the focused card.
+    press('ArrowLeft');
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-download-id="4:1"]')?.getAttribute('data-download-focused'),
+      ).toBe('false'),
+    );
+    expect(focusedCardId()).toBe('4:1');
+  });
+
   it('says the release is missing instead of spinning forever', async () => {
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null })],
@@ -916,19 +1280,6 @@ describe('<TvSeriesPage /> — the screen', () => {
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
     press('Enter');
     expect(await screen.findByText('nenhum release disponível')).toBeTruthy();
-  });
-
-  it('climbs back to the shelf on Escape and on the webOS back key', async () => {
-    const back = vi.spyOn(tvNavigation, 'back').mockImplementation(() => {});
-    renderPage();
-
-    await episodesRegion();
-    // The keys belong to the ring, and the ring only owns them once there is a stop to move.
-    await waitFor(() => expect(focusedCardId()).not.toBeNull());
-    press('Escape');
-    press('Unidentified', 461);
-
-    expect(back).toHaveBeenCalledTimes(2);
   });
 
   it('restores the episode the viewer left when the screen comes back from the player', async () => {
@@ -998,6 +1349,16 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     expect(ring).not.toMatch(WHITE);
   });
 
+  it('o botão de voltar e o ícone de baixar têm anel próprio, e nenhum branco', () => {
+    const back = cssRule(".tv-series-back[data-focused='true']");
+    expect(back).toMatch(/border-color:\s*var\(--accent\b/);
+    expect(back).not.toMatch(WHITE);
+
+    const download = cssRule(".tv-series-download[data-download-focused='true']");
+    expect(download).toMatch(/border-color:\s*var\(--accent\b/);
+    expect(download).not.toMatch(WHITE);
+  });
+
   it('não há borda nem outline branco em nenhum foco da folha da série', () => {
     const source = seriesCss();
     expect(source.length).toBeGreaterThan(0);
@@ -1006,8 +1367,47 @@ describe('<TvSeriesPage /> — o anel de foco', () => {
     expect(source).not.toMatch(/border-color:\s*(#fff\b|#ffffff\b|white\b|rgb\(\s*255\s*,\s*255)/i);
     expect(source).not.toMatch(/outline:[^;\n]*(#fff\b|#ffffff\b|white\b|rgb\(\s*255\s*,\s*255)/i);
     // And every focus state is killed, so no state the sheet does not paint can fall back to the UA.
-    expect(source).toMatch(
-      /\.tv-series-chip:focus,\s*\n\.tv-series-chip:focus-visible,\s*\n\.tv-series-item:focus,\s*\n\.tv-series-item:focus-visible \{\s*\n\s*outline: none;/,
-    );
+    expect(source).toMatch(/\.tv-series-download:focus-visible \{\s*\n\s*outline: none;/);
+    expect(source).toMatch(/\.tv-series-back:focus-visible,/);
+    expect(source).toMatch(/\.tv-series-item:focus-visible,/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the paint of S2: art, ring and the scrim
+// ---------------------------------------------------------------------------
+
+describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
+  it('clareia a arte do fundo em relação ao F5 (blur 10, brightness .62)', () => {
+    const rule = cssRule('.tv-series-backdrop-image');
+    // The declaration, not the prose: the comment above it quotes the old filter.
+    const filter = /filter:\s*([^;]+);/.exec(rule)?.[1]?.trim() ?? '';
+    expect(filter).toMatch(/blur\(10px\)/);
+    expect(filter).toMatch(/brightness\(0?\.62\)/);
+    // The old, screen-erasing filter is gone from what the browser is told to paint.
+    expect(filter).not.toMatch(/blur\(18px\)/);
+    expect(filter).not.toMatch(/brightness\(0?\.45\)/);
+  });
+
+  it('mantém o scrim em gradiente, mais escuro só onde fica o texto', () => {
+    const scrim = cssRule('.tv-series-scrim');
+    // Two layers, both gradients: no flat black panel over the art.
+    expect((scrim.match(/linear-gradient/g) ?? []).length).toBe(2);
+    // The left edge is the dark side (the title and the paragraph), the right one is nearly clear.
+    expect(scrim).toMatch(/rgb\(5 7 11 \/ 9[0-9]%\)/);
+    expect(scrim).toMatch(/rgb\(5 7 11 \/ 6%\)/);
+  });
+
+  it('desenha o anel do ícone com conic-gradient na porcentagem recebida', () => {
+    const ring = cssRule('.tv-series-orb-ring');
+    expect(ring).toMatch(/conic-gradient\(/);
+    expect(ring).toMatch(/var\(--tv-ring\)/);
+    // A ring, not a pie: the middle is masked out.
+    expect(ring).toMatch(/mask:\s*radial-gradient/);
+
+    const orb = cssRule('.tv-series-orb');
+    // Semi-transparent, and opaque on the focused item (pedido 5).
+    expect(orb).toMatch(/opacity:\s*0\.75/);
+    expect(cssRule(".tv-series-item[data-focused='true'] .tv-series-orb")).toMatch(/opacity:\s*1/);
   });
 });

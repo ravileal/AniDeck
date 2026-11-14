@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
-import { useParams } from 'react-router-dom';
+import type { CSSProperties, ReactElement } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { toApiError } from '../api/client';
 import { playerSrc, playerToken } from '../api/playback';
 import type { PlaybackDTO } from '../api/types';
@@ -10,9 +10,13 @@ import {
   airingLabel,
   episodeCode,
   episodeKey,
+  episodeOrb,
+  EPISODE_ACTION_LEGEND,
   genreChips,
   initialEpisodeIndex,
   isPlayablePlayback,
+  isUpcoming,
+  nextEpisodeLabel,
   playerSessionUrl,
   playerSupportsTranslation,
   playerUrlWith,
@@ -32,7 +36,7 @@ import {
   WATCH_POLL_INTERVAL_MS,
   SERIES_SITUATIONS,
 } from './seriesNavigation';
-import type { SeriesSituation } from './seriesNavigation';
+import type { EpisodeOrb, SeriesSituation } from './seriesNavigation';
 import { useTvFocus } from './useTvFocus';
 import type { TvFocus } from './useTvFocus';
 import { tvNavigation } from './tvNavigation';
@@ -68,8 +72,25 @@ import './tvSeries.css';
  *    poll of the download (2 min budget) while the torrent finds peers. The player's own \"Aguardando
  *    dados\" overlay is deliberately not duplicated.
  * 4. **The player is a whole page** (`location.href`), never the desktop's modal: remote keys do not
- *    cross an iframe. The URL carries `&report=` so the tracker learns where playback stopped, plus
- *    `&translate=1` while the automatic PT-BR subtitle is on.
+ *    cross an iframe.
+ *
+ * The second pass (S2) moved the screen closer to a media server's grammar, and these are the rules
+ * that came with it:
+ *
+ * 5. **The art is the subject.** The backdrop is `blur(10px) brightness(.62)` and the scrim is a
+ *    gradient only where text is, so the banner is visible on the right half and the title still
+ *    clears AA on the left. A full-screen blur is not "art".
+ * 6. **One way out, top-left.** A round arrow leads to `/tv`; the old footer of help texts
+ *    ("Informações", "OK assistir", "voltar para estante") is gone, because a remote user reads a
+ *    shape faster than a sentence. Escape, keyCode 461 and OK on that button are the same move.
+ * 7. **State is a shape, not a sentence.** The circle on each still carries a check, the minutes
+ *    watched, the total minutes or a stopwatch, with the ring filled at the watched share; the
+ *    words live in `title`/`aria-label`. An episode whose `airDate` is still ahead says `Em breve`,
+ *    which is a fact about the calendar and not about the library.
+ * 8. **`→` enters the `Baixar` icon.** The still's own Enter plays (or "assistir enquanto baixa"),
+ *    while the icon queues the same release and stays put — the difference between "let me watch
+ *    this" and "get me this". The two keys the ring cannot own are captured before it (see the
+ *    listener in the component); every other key is still the ring's.
  */
 
 /** How the last \"assistir enquanto baixa\" went, for the item that asked. */
@@ -92,14 +113,20 @@ export interface TvEpisodeRow {
   playable: boolean;
   /** `true` when pressing OK should call `POST …/watch` (aired, known to the tracker, not playable). */
   canWatchNow: boolean;
+  /** `true` when the still offers the `Baixar` icon: aired, known, and not already playable. */
+  downloadable: boolean;
+  /** `true` when this episode's `airDate` is still ahead of the device clock (`Em breve`). */
+  upcoming: boolean;
   /** The built player URL; `null` when there is nothing to open. */
   playerUrl: string | null;
   /** The api's progress row for this episode, verbatim (`null` when never started). */
   progress: TvEpisodeProgress | null;
-  /** `assistido` / `faltam 12 min`, from the api's `progress`. */
+  /** `assistido` / `faltam 12 min`, from the api's `progress` — now only spoken, never printed. */
   stateLabel: string | null;
   /** 0–100 of the still's progress bar. */
   percent: number | null;
+  /** The circle that replaces the state text: check, minutes, empty ring or stopwatch. */
+  orb: EpisodeOrb;
   seal: { label: string; tone: 'success' | 'warning' | 'neutral' } | null;
   /** What the item says when there is nothing to progress through: why, or what OK will do. */
   note: string | null;
@@ -111,11 +138,16 @@ export interface TvEpisodeRow {
  * `playback === null` means \"not worth asking\" (no file and no queue row behind the episode): the
  * item still exists, still walks in the ring, and says what OK would do about it.
  */
-export function episodeRow(episode: TvEpisode, playback: PlaybackDTO | null): TvEpisodeRow {
+export function episodeRow(
+  episode: TvEpisode,
+  playback: PlaybackDTO | null,
+  now: number = Date.now(),
+): TvEpisodeRow {
   const playable = isPlayablePlayback(playback);
   const playerUrl = playable ? playerSrc(playback) : null;
   const aired = episode.aired === true;
   const known = episode.id !== null;
+  const upcoming = isUpcoming(episode.airDate, now);
 
   return {
     key: episodeKey(episode),
@@ -129,13 +161,21 @@ export function episodeRow(episode: TvEpisode, playback: PlaybackDTO | null): Tv
     episodeId: episode.id,
     thumbUrl: episode.thumbUrl,
     playable,
-    canWatchNow: !playable && aired && known,
+    canWatchNow: !playable && aired && known && !upcoming,
+    downloadable: !playable && aired && known && !upcoming,
+    upcoming,
     playerUrl,
     progress: episode.progress,
     stateLabel: playable ? progressLabel(episode.progress) : null,
     percent: playable ? progressPercent(episode.progress) : null,
+    orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
     seal: playable ? subtitleSeal(playback?.subtitle?.state ?? null) : null,
-    note: playable ? null : !aired ? 'ainda não foi ao ar' : playedReason(episode, playback),
+    note:
+      playable || upcoming
+        ? null
+        : !aired
+          ? 'ainda não foi ao ar'
+          : playedReason(episode, playback),
   };
 }
 
@@ -185,14 +225,113 @@ export function seriesChips(
   ];
 }
 
-/** Which column of the screen a stop is on, in the order the JSX renders them. */
-const CHIP_ROW = 0;
-const EPISODE_ROW = 1;
-const EPISODE_AXES = ['horizontal', 'vertical'] as const;
+/**
+ * The circle on a still (S2, pedido 5) — what replaced `assistido`, `faltam 12 min` and
+ * `não iniciado` on the screen.
+ *
+ * Four faces and one ring: a check (watched, ring full), the minutes watched (in progress, ring at
+ * the watched share), the total minutes (never started, ring empty) and a stopwatch (not aired yet,
+ * ring empty). Everything a viewer needs in a word goes to `title` and to the still's `aria-label`;
+ * what stays in the room is a shape that can be read from the sofa.
+ *
+ * The fill is a CSS custom property (`--tv-ring`) and the stylesheet turns it into a
+ * `conic-gradient`, so the number is the only thing React knows and the arc is the paint's business.
+ */
+function EpisodeOrbView({ orb }: { orb: EpisodeOrb }): ReactElement {
+  return (
+    <span
+      className="tv-series-orb"
+      data-tv-orb={orb.variant}
+      data-ring-percent={String(orb.percent)}
+      data-partial={orb.partial ? 'true' : 'false'}
+      style={{ ['--tv-ring']: String(orb.percent) } as CSSProperties}
+      title={orb.label}
+      aria-hidden="true"
+    >
+      <span className="tv-series-orb-ring" />
+      <span className="tv-series-orb-face">
+        {orb.variant === 'watched' ? (
+          <svg className="tv-series-orb-glyph" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M5 12.5 10 17.5 19 7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : orb.variant === 'soon' ? (
+          <svg className="tv-series-orb-glyph" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="13" r="7.4" fill="none" stroke="currentColor" strokeWidth="2.2" />
+            <path
+              d="M10 2.6h4M12 9.6v3.8l2.4 1.7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          </svg>
+        ) : orb.minutes === null ? (
+          <svg className="tv-series-orb-glyph" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 6.5 18 12 9 17.5Z" fill="currentColor" />
+          </svg>
+        ) : (
+          <>
+            <span className="tv-series-orb-minutes">{orb.partial ? '<1' : orb.minutes}</span>
+            <span className="tv-series-orb-unit">m</span>
+          </>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/** The `Baixar` icon inside a still (S2, pedido 6): queue it, never leave the screen. */
+function DownloadGlyph(): ReactElement {
+  return (
+    <svg className="tv-series-download-glyph" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M12 4.5v9.5m0 0 3.6-3.6M12 14l-3.6-3.6M5.5 18.5h13"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Which column of the screen a stop is on, in the order the JSX renders them (S2).
+ *
+ * Three rows, not two: the round back button is the screen's top-left stop, so the ring can reach
+ * it with the remote (`↑` from the chips) and the screen has no clickable dead end. Its row is
+ * `horizontal` so that `↓`/`→` hand over to the chips below it — a vertical axis would clamp on a
+ * single card and leave the viewer stuck on the arrow.
+ */
+const BACK_ROW = 0;
+const CHIP_ROW = 1;
+const EPISODE_ROW = 2;
+const RING_AXES = ['horizontal', 'horizontal', 'vertical'] as const;
 
 export function TvSeriesPage(): ReactElement {
   const { id } = useParams<{ id: string }>();
   const seriesId = Number(id);
+  const navigate = useNavigate();
+
+  /**
+   * The screen's one way out (S2, pedido 2): the round button, Escape and the webOS back key all land
+   * on the shelf.
+   *
+   * `navigate('/tv')` and not `history.back()`: the library is a *route* of this app, and a viewer who
+   * arrived from a deep link (or from the player) has no history entry that leads there. The desktop
+   * keeps `tvNavigation.back()` for its own reasons; on this screen the destination is known.
+   */
+  const leaveToLibrary = useCallback((): void => {
+    navigate('/tv');
+  }, [navigate]);
 
   const detail = useApi((signal) => fetchTvSeries(seriesId, { signal }), [seriesId]);
   const series: TvSeriesDetail | null = detail.data;
@@ -361,13 +500,14 @@ export function TvSeriesPage(): ReactElement {
 
   /* --- the rows ------------------------------------------------------------- */
 
-  const rows = useMemo<TvEpisodeRow[]>(
-    () =>
-      episodes.map((episode) =>
-        episodeRow(episode, episode.id === null ? null : (playbacks[episode.id] ?? null)),
-      ),
-    [episodes, playbacks],
-  );
+  const rows = useMemo<TvEpisodeRow[]>(() => {
+    // One clock for the whole list: two rows must not disagree about "now" by a millisecond, and
+    // `airDate > now` is what decides `Em breve` (S2, pedido 4).
+    const now = Date.now();
+    return episodes.map((episode) =>
+      episodeRow(episode, episode.id === null ? null : (playbacks[episode.id] ?? null), now),
+    );
+  }, [episodes, playbacks]);
 
   const chips = useMemo<TvChip[]>(
     () => seriesChips(liveTracking, subtitleOn),
@@ -500,8 +640,47 @@ export function TvSeriesPage(): ReactElement {
     return { row: EPISODE_ROW, index: initialEpisodeIndex(rows) };
   }, [rows]);
 
+  /** The episode whose `Baixar` icon the ring is standing on, by row key (`null`: on the still). */
+  const [inDownload, setInDownload] = useState<string | null>(null);
+
+  /**
+   * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen**.
+   *
+   * Same `POST …/watch` the OK key uses, minus the trip: `startWatch` opens the player as soon as the
+   * api answers playable, which is exactly what a viewer who pressed the download icon did *not* ask
+   * for. The spinner is the item's own, and it ends at the answer — no poll, because nothing here
+   * waits for the player to be ready.
+   */
+  const downloadOnly = useCallback(
+    async (row: TvEpisodeRow): Promise<void> => {
+      if (row.episodeId === null) return;
+      stopPolling();
+      setPending({ key: row.key, phase: 'queuing', message: 'Baixando…' });
+      try {
+        await watchEpisode(seriesId, row.season, row.number);
+        if (!alive.current) return;
+        setPending(null);
+      } catch (reason: unknown) {
+        if (!alive.current) return;
+        setPending({
+          key: row.key,
+          phase: 'error',
+          message:
+            toApiError(reason).code === 'no_release'
+              ? 'nenhum release disponível'
+              : 'não foi possível baixar',
+        });
+      }
+    },
+    [seriesId, stopPolling],
+  );
+
   const activate = useCallback(
     (focus: TvFocus): void => {
+      if (focus.row === BACK_ROW) {
+        leaveToLibrary();
+        return;
+      }
       if (focus.row === CHIP_ROW) {
         const chip = chips[focus.index];
         if (chip === undefined) return;
@@ -516,24 +695,103 @@ export function TvSeriesPage(): ReactElement {
 
       const row = rows[focus.index];
       if (row === undefined) return;
+      // Belt and braces: the download icon's Enter never reaches the ring (the screen intercepts it
+      // before), but if it ever did, the screen must download instead of opening the player.
+      if (inDownload !== null && inDownload === row.key) {
+        void downloadOnly(row);
+        return;
+      }
       if (row.playable) {
         openPlayer(row, row.episodeId === null ? null : (playbacks[row.episodeId] ?? null));
         return;
       }
       if (row.canWatchNow) void startWatch(row);
     },
-    [applySituation, chips, openPlayer, playbacks, rows, startWatch, toggleSubtitle],
+    [
+      applySituation,
+      chips,
+      downloadOnly,
+      inDownload,
+      leaveToLibrary,
+      openPlayer,
+      playbacks,
+      rows,
+      startWatch,
+      toggleSubtitle,
+    ],
   );
 
   const ring = useTvFocus({
-    rows: [chips.length, rows.length],
+    rows: [1, chips.length, rows.length],
     layout: 'columns',
-    axes: EPISODE_AXES,
+    axes: RING_AXES,
     enabled: detail.error === null && rows.length > 0,
     initial,
     onActivate: activate,
-    onBack: () => tvNavigation.back(),
+    onBack: leaveToLibrary,
   });
+
+  /* --- inside the download icon --------------------------------------------- */
+
+  /** Any real move of the ring leaves the icon: the two states must never disagree on screen. */
+  const ringRow = ring.focused?.row ?? -1;
+  const ringKey = ring.focused === null ? null : (rows[ring.focused.index]?.key ?? null);
+  useEffect(() => {
+    setInDownload(null);
+  }, [ringKey, ringRow]);
+
+  /**
+   * The three keys the ring cannot own (S2, pedido 6), captured on the window **before** it.
+   *
+   * `useTvFocus` listens on `window` in the bubble phase and deliberately swallows every arrow and
+   * Enter; a capture listener on the same target runs first, and `stopPropagation` keeps the press
+   * from ever reaching the ring. That is what lets `→` enter the `Baixar` icon inside the still
+   * instead of leaving the season sideways, and `Enter` there download without navigating.
+   *
+   * While the ring is inside the icon every other key stays the ring's: `↑`/`↓` walk the season
+   * (and the clear effect above takes the icon back off), and Escape/461 still climb out.
+   */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (inDownload !== null) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          const row = rows.find((candidate) => candidate.key === inDownload);
+          if (row !== undefined) void downloadOnly(row);
+          return;
+        }
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          event.stopPropagation();
+          setInDownload(null);
+          return;
+        }
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        return;
+      }
+
+      const focused = ring.focused;
+      if (event.key !== 'ArrowRight' || focused === null || focused.row !== EPISODE_ROW) return;
+      const row = rows[focused.index];
+      // Only a still that has something to download grows the icon: an already-playable episode has
+      // its file, and a future one has no release to grab.
+      if (row === undefined || !row.downloadable) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setInDownload(row.key);
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [downloadOnly, inDownload, ring.focused, rows]);
+
+  /** The icon paints its own ring from state; nothing here steals the DOM focus from the still. */
+  const isInsideDownload = useCallback((key: string): boolean => inDownload === key, [inDownload]);
 
   /**
    * Keep the focused episode whole on screen.
@@ -553,7 +811,9 @@ export function TvSeriesPage(): ReactElement {
   const pageRef = useRef<HTMLElement | null>(null);
   const keepFocusedWhole = useCallback((): void => {
     const list = pageRef.current?.querySelector<HTMLElement>(TV_SERIES_LIST_SELECTOR);
-    const card = list?.querySelector<HTMLElement>('[data-focused="true"]');
+    // `[data-tv-card]` and not any `data-focused`: the `Baixar` icon keeps its own visible focus
+    // (`data-download-focused`), and measuring that icon would scroll the season by 40px of nothing.
+    const card = list?.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
     if (list == null || card == null) return;
     const delta = focusScrollDelta(card.getBoundingClientRect(), list.getBoundingClientRect(), {
       viewportHeight: window.innerHeight,
@@ -585,6 +845,8 @@ export function TvSeriesPage(): ReactElement {
   const loading = detail.loading && series === null;
   const title = series?.titleRomaji ?? 'Série';
   const focusedChip = ring.focused?.row === CHIP_ROW ? chips[ring.focused.index] : null;
+  // `Próximo: EP 8 · sexta, 13:53` — the device's own weekday and hour (S2, pedido 7).
+  const nextEpisode = series === null ? null : nextEpisodeLabel(series);
   // The "Plex-like" info block: at most four genre chips and the score badge. Both are read-only
   // facts, so they are painted as plain list items and never registered as cards — the remote walks
   // the situation chips and the season, nothing else.
@@ -600,6 +862,35 @@ export function TvSeriesPage(): ReactElement {
         <div className="tv-series-scrim" />
       </div>
 
+      {/*
+        The screen's only written instruction, gone (S2, pedido 2): a round arrow in the top-left
+        corner is what a remote user reads as "back", and it is a stop of the ring like any other —
+        OK on it, Escape and the webOS back key all land on the shelf.
+      */}
+      <button
+        type="button"
+        className="tv-series-back"
+        data-tv-card
+        data-tv-back
+        data-card-id="back"
+        data-focused={ring.isFocused(BACK_ROW, 0) ? 'true' : 'false'}
+        tabIndex={-1}
+        ref={ring.registerCard(BACK_ROW, 0)}
+        onClick={leaveToLibrary}
+        aria-label="Ir para a biblioteca"
+      >
+        <svg className="tv-series-back-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M14.5 4.5 7 12l7.5 7.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+
       <div className="tv-series-info">
         <p className="tv-series-eyebrow">
           {series === null
@@ -610,6 +901,11 @@ export function TvSeriesPage(): ReactElement {
         </p>
         <h1 className="tv-series-title">{title}</h1>
         {series === null ? null : <p className="tv-series-meta">{seriesMetaLine(series)}</p>}
+        {nextEpisode === null ? null : (
+          <p className="tv-series-next" data-tv-next>
+            {nextEpisode}
+          </p>
+        )}
 
         {series === null || (genres.length === 0 && score === null) ? null : (
           <div className="tv-series-facts" data-tv-facts>
@@ -662,33 +958,50 @@ export function TvSeriesPage(): ReactElement {
             {notice}
           </p>
         )}
-
-        <p className="tv-series-hint">
-          ↑↓ episódios · ←→ informações · OK assistir · Voltar para a estante
-        </p>
       </div>
 
       <section className="tv-series-episodes" aria-label="Episódios">
-        <h2 className="tv-series-episodes-heading">Episódios</h2>
+        <div className="tv-series-episodes-head">
+          <h2 className="tv-series-episodes-heading">Episódios</h2>
+          {/* The actions, in one line, the bullet doing the separating (S2, pedido 6). */}
+          <p className="tv-series-legend" data-tv-legend>
+            {EPISODE_ACTION_LEGEND}
+          </p>
+        </div>
         <ol className="tv-series-list" data-tv-shelf>
           {rows.map((row, index) => {
             const here = pending !== null && pending.key === row.key ? pending : null;
             const state = here === null ? null : here.message;
+            const downloadFocused = isInsideDownload(row.key);
+            const cardLabel = [
+              row.code,
+              row.title,
+              row.orb.label,
+              row.note === null ? null : row.note,
+            ]
+              .filter((part): part is string => part !== null)
+              .join(', ');
             return (
               <li key={row.key} className="tv-series-item-wrap">
-                <button
-                  type="button"
+                {/*
+                  A `div` and not a `button`: the still now *contains* a button (the `Baixar` icon),
+                  and a button inside a button is markup no browser agrees on. The ring only needs an
+                  element it can focus and paint, which is what `role="button"` gives it.
+                */}
+                <div
                   className="tv-series-item"
+                  role="button"
                   data-tv-card
                   data-card-id={row.key}
                   data-focused={ring.isFocused(EPISODE_ROW, index) ? 'true' : 'false'}
+                  data-subfocus={downloadFocused ? 'true' : 'false'}
                   data-playable={row.playable ? 'true' : 'false'}
                   data-pending={here?.phase ?? 'none'}
                   aria-busy={here !== null && here.phase !== 'error'}
                   tabIndex={-1}
                   ref={ring.registerCard(EPISODE_ROW, index)}
                   onClick={() => activate({ row: EPISODE_ROW, index })}
-                  aria-label={`${row.code}, ${row.title}${row.stateLabel === null ? '' : `, ${row.stateLabel}`}`}
+                  aria-label={cardLabel}
                 >
                   <span className="tv-series-thumb">
                     {row.thumbUrl === null ? (
@@ -728,19 +1041,14 @@ export function TvSeriesPage(): ReactElement {
                       {state !== null ? (
                         <span
                           className="tv-series-item-state"
-                          data-tone={
-                            here?.phase === 'error'
-                              ? 'danger'
-                              : row.playable
-                                ? 'progress'
-                                : 'action'
-                          }
+                          data-tone={here?.phase === 'error' ? 'danger' : 'progress'}
                         >
                           {state}
                         </span>
-                      ) : row.playable ? (
-                        <span className="tv-series-item-state" data-tone="progress">
-                          {row.stateLabel ?? 'não iniciado'}
+                      ) : row.upcoming ? (
+                        // Not aired yet: a word, because a stopwatch alone does not say *why*.
+                        <span className="tv-series-item-state" data-tone="soon" data-tv-soon>
+                          Em breve
                         </span>
                       ) : row.note === null ? null : (
                         <span className="tv-series-item-state" data-tone="action">
@@ -749,7 +1057,27 @@ export function TvSeriesPage(): ReactElement {
                       )}
                     </span>
                   </span>
-                </button>
+
+                  <EpisodeOrbView orb={row.orb} />
+
+                  {row.downloadable ? (
+                    <button
+                      type="button"
+                      className="tv-series-download"
+                      data-download-id={row.key}
+                      data-download-focused={downloadFocused ? 'true' : 'false'}
+                      tabIndex={-1}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void downloadOnly(row);
+                      }}
+                      onFocus={() => setInDownload(row.key)}
+                      aria-label={`Baixar ${row.code}`}
+                    >
+                      <DownloadGlyph />
+                    </button>
+                  ) : null}
+                </div>
               </li>
             );
           })}

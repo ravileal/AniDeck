@@ -1,8 +1,9 @@
 import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
-import type { QueueState } from '../db/types.js';
+import type { QueueRepository } from '../db/ports.js';
+import type { QueueItem, QueueState } from '../db/types.js';
 import type { PlaybackDto } from '../player/dto/playback.dto.js';
-import type { PlayerService } from '../player/player.service.js';
+import type { PlayerService, PreparePlaybackInput } from '../player/player.service.js';
 import type { ReleasesService } from '../releases/releases.service.js';
 import type { ReleaseDto } from '../releases/releases.dto.js';
 import type { GrabService } from '../queue/grab.service.js';
@@ -11,12 +12,14 @@ import type { SeriesService } from '../series/series.service.js';
 import { WatchService } from './watch.service.js';
 
 /**
- * T37 F5 — "assistir enquanto baixa" (POST …/watch).
+ * T37 F5/F6 — "assistir enquanto baixa" (POST …/watch).
  *
- * The three answers are what is pinned here: an episode that already plays (or is already queued)
- * must come back 200 **without** a grab, an episode with nothing playable must be grabbed and come
- * back 202 with the new queue item, and a number the season does not have must be a 404 before any
- * indexer is touched. The playback body is the player service's own answer, so it is faked here.
+ * The answers pinned here: an episode that already plays (or already has a file) comes back 200
+ * **without** a grab, an episode with nothing playable is grabbed and comes back 202 with the new
+ * queue item, and a number the season does not have is a 404 before any indexer is touched. On top
+ * of that, every path that has no file must hand the torrent to the player (T37 F6 S3): which
+ * magnet it sends, the identity it names, and the fact that a player which cannot be reached costs
+ * a reason instead of the answer.
  */
 
 const playback = (mode: PlaybackDto['mode'] = 'live'): PlaybackDto => ({
@@ -72,6 +75,9 @@ const release = (overrides: Partial<ReleaseDto> = {}): ReleaseDto => ({
 
 interface Recorder {
   grabbed: unknown[];
+  /** Every `preparePlayback` call, in order — the player half of the route (T37 F6 S3). */
+  prepared: PreparePlaybackInput[];
+  /** `forEpisode`/`forQueue` reads (only the library-file path still goes through them). */
   playbackFor: string[];
 }
 
@@ -80,11 +86,17 @@ const build = (
     episodes?: EpisodeDto[];
     releases?: ReleaseDto[];
     queueItemId?: string;
+    /** Answer of the player's `preparePlayback`; defaults to "the player took the magnet". */
+    prepared?: { status: string; playback: PlaybackDto };
+    /** Magnet the queue row carries (`null` for a row that has none, e.g. a TokyoTosho grab). */
+    rowMagnet?: string | null;
+    row?: QueueItem | null;
   } = {},
 ) => {
-  const record: Recorder = { grabbed: [], playbackFor: [] };
+  const record: Recorder = { grabbed: [], prepared: [], playbackFor: [] };
   const list = options.episodes ?? [episode()];
   const queueItemId = options.queueItemId ?? 'q-new';
+  const answer = options.prepared ?? { status: 'added', playback: playback() };
 
   const series = {
     listEpisodes: async (): Promise<EpisodeDto[]> => list,
@@ -98,6 +110,12 @@ const build = (
       record.playbackFor.push(`queue:${id}`);
       return playback('none');
     },
+    preparePlayback: async (
+      input: PreparePlaybackInput,
+    ): Promise<{ status: string; playback: PlaybackDto }> => {
+      record.prepared.push(input);
+      return answer;
+    },
   } as unknown as PlayerService;
   const releases = {
     list: async (): Promise<ReleaseDto[]> => options.releases ?? [release()],
@@ -108,13 +126,25 @@ const build = (
       return { item: { id: queueItemId }, created: true };
     },
   } as unknown as GrabService;
+  const queue = {
+    findById: async (id: string): Promise<QueueItem | null> =>
+      options.row === undefined
+        ? ({
+            id,
+            magnet:
+              options.rowMagnet === undefined ? 'magnet:?xt=urn:btih:hash123' : options.rowMagnet,
+          } as QueueItem)
+        : options.row,
+  } as unknown as QueueRepository;
 
-  return { service: new WatchService(series, player, releases, grabs), record };
+  return { service: new WatchService(series, player, releases, grabs, queue), record };
 };
+
+const watchOf = async (harness: ReturnType<typeof build>) => harness.service.watch(1, 1, 3);
 
 describe('WatchService', () => {
   it('answers 200 without grabbing when the episode already has a file', async () => {
-    const { service, record } = build({
+    const harness = build({
       episodes: [
         episode({
           hasFile: true,
@@ -133,60 +163,61 @@ describe('WatchService', () => {
       ],
     });
 
-    const outcome = await service.watch(1, 1, 3);
+    const outcome = await watchOf(harness);
 
     expect(outcome.status).toBe(200);
     expect(outcome.body.queueItemId).toBe('q-old');
     expect(outcome.body.playback.mode).toBe('live');
-    expect(record.grabbed).toEqual([]);
+    expect(harness.record.grabbed).toEqual([]);
+    // A file is served from its path: the player is never asked for a torrent.
+    expect(harness.record.prepared).toEqual([]);
     // Played by episode id, the route that also understands a library file.
-    expect(record.playbackFor).toEqual(['episode:11']);
+    expect(harness.record.playbackFor).toEqual(['episode:11']);
   });
 
   it.each<QueueState>(['queued', 'published', 'downloading', 'importing', 'imported'])(
     'answers 200 without a second queue item while the row is %s',
     async (state) => {
-      const { service, record } = build({
+      const harness = build({
         episodes: [episode({ download: { queueItemId: 'q-live', state, infoHash: 'hash123' } })],
       });
 
-      const outcome = await service.watch(1, 1, 3);
+      const outcome = await watchOf(harness);
 
       expect(outcome.status).toBe(200);
       expect(outcome.body.queueItemId).toBe('q-live');
-      expect(record.grabbed).toEqual([]);
+      expect(harness.record.grabbed).toEqual([]);
     },
   );
 
   it.each<QueueState>(['failed', 'cancelled', 'swapped'])(
     'grabs again when the only row is the terminal %s',
     async (state) => {
-      const { service, record } = build({
+      const harness = build({
         episodes: [episode({ download: { queueItemId: 'q-dead', state, infoHash: 'hash123' } })],
       });
 
-      const outcome = await service.watch(1, 1, 3);
+      const outcome = await watchOf(harness);
 
       expect(outcome.status).toBe(202);
-      expect(record.grabbed).toEqual([{ releaseId: 5 }]);
+      expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
       expect(outcome.body.queueItemId).toBe('q-new');
     },
   );
 
   it('answers 202 with the new queue item and the playback after a grab', async () => {
-    const { service, record } = build();
+    const harness = build();
 
-    const outcome = await service.watch(1, 1, 3, '192.168.1.12:8481');
+    const outcome = await harness.service.watch(1, 1, 3, '192.168.1.12:8481');
 
     expect(outcome.status).toBe(202);
     expect(outcome.body.queueItemId).toBe('q-new');
     expect(outcome.body.playback).toEqual(playback());
-    expect(record.grabbed).toEqual([{ releaseId: 5 }]);
-    expect(record.playbackFor).toEqual(['episode:11']);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
   });
 
   it('narrows a pack claim to the episode being watched', async () => {
-    const { service, record } = build({
+    const harness = build({
       releases: [
         release({
           parsed: { season: 1, episodes: [1, 2, 3, 4], isSeasonPack: true } as never,
@@ -194,35 +225,125 @@ describe('WatchService', () => {
       ],
     });
 
-    await service.watch(1, 1, 3);
+    await watchOf(harness);
 
-    expect(record.grabbed).toEqual([{ releaseId: 5, episodes: [3] }]);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5, episodes: [3] }]);
   });
 
-  it('asks the queue route for a synthetic row (no id to play by episode)', async () => {
-    const { service, record } = build({
-      episodes: [episode({ id: null, synthetic: true })],
-    });
+  it('names the queue route for a synthetic row (no id to play by episode)', async () => {
+    const harness = build({ episodes: [episode({ id: null, synthetic: true })] });
 
-    const outcome = await service.watch(1, 1, 3);
+    await watchOf(harness);
 
-    expect(outcome.status).toBe(202);
-    expect(record.playbackFor).toEqual(['queue:q-new']);
+    expect(harness.record.prepared[0]?.episodeId).toBeNull();
+    expect(harness.record.prepared[0]?.queueItemId).toBe('q-new');
   });
 
   it('answers 404 for an episode the season does not have, before touching the indexers', async () => {
-    const { service, record } = build({ episodes: [episode({ number: 1 })] });
+    const harness = build({ episodes: [episode({ number: 1 })] });
 
-    await expect(service.watch(1, 1, 99)).rejects.toBeInstanceOf(NotFoundException);
-    expect(record.grabbed).toEqual([]);
+    await expect(harness.service.watch(1, 1, 99)).rejects.toBeInstanceOf(NotFoundException);
+    expect(harness.record.grabbed).toEqual([]);
+    expect(harness.record.prepared).toEqual([]);
   });
 
   it('answers 404 no_release when nothing accepted covers the episode', async () => {
-    const { service, record } = build({ releases: [] });
+    const harness = build({ releases: [] });
 
-    await expect(service.watch(1, 1, 3)).rejects.toMatchObject({
+    await expect(harness.service.watch(1, 1, 3)).rejects.toMatchObject({
       response: { error: 'no_release' },
     });
-    expect(record.grabbed).toEqual([]);
+    expect(harness.record.grabbed).toEqual([]);
+  });
+});
+
+describe('WatchService — the player half (T37 F6 S3)', () => {
+  it('hands the row magnet to the player on a fresh grab, with the identity of the episode', async () => {
+    const harness = build();
+
+    const outcome = await harness.service.watch(1, 1, 3, '192.168.1.12:8481');
+
+    expect(outcome.status).toBe(202);
+    expect(harness.record.prepared).toHaveLength(1);
+    expect(harness.record.prepared[0]).toMatchObject({
+      hash: 'hash123',
+      episodeId: '11',
+      queueItemId: 'q-new',
+      title: '[G] Show - 03 (1080p) [PT-BR]',
+      origin: '192.168.1.12:8481',
+    });
+    // The row's own magnet, plus the announce URLs the player needs to find peers at all.
+    expect(harness.record.prepared[0]?.magnet).toContain('xt=urn:btih:hash123');
+    expect(harness.record.prepared[0]?.magnet).toContain('tr=');
+  });
+
+  it('builds the magnet from the infohash when the row carries none', async () => {
+    const harness = build({ rowMagnet: null });
+
+    await watchOf(harness);
+
+    const magnet = harness.record.prepared[0]?.magnet ?? '';
+    expect(magnet.startsWith('magnet:?xt=urn:btih:hash123')).toBe(true);
+    expect(magnet).toContain(`dn=${encodeURIComponent('[G] Show - 03 (1080p) [PT-BR]')}`);
+    expect(magnet).toContain('tr=');
+  });
+
+  it('prepares the player for a row that already exists, without a second queue item', async () => {
+    const harness = build({
+      episodes: [
+        episode({ download: { queueItemId: 'q-live', state: 'published', infoHash: 'hash123' } }),
+      ],
+    });
+
+    const outcome = await watchOf(harness);
+
+    expect(outcome.status).toBe(200);
+    expect(outcome.body.queueItemId).toBe('q-live');
+    expect(harness.record.grabbed).toEqual([]);
+    expect(harness.record.prepared[0]).toMatchObject({
+      hash: 'hash123',
+      queueItemId: 'q-live',
+      episodeId: '11',
+    });
+  });
+
+  it('still answers 202 with mode:none and a reason when the player is unreachable', async () => {
+    const harness = build({
+      prepared: {
+        status: 'unavailable',
+        playback: {
+          ...playback('none'),
+          hash: 'hash123',
+          hls_url: null,
+          reason: 'player_unavailable',
+        },
+      },
+    });
+
+    const outcome = await harness.service.watch(1, 1, 3);
+
+    expect(outcome.status).toBe(202);
+    expect(outcome.body.queueItemId).toBe('q-new');
+    expect(outcome.body.playback.mode).toBe('none');
+    expect(outcome.body.playback.reason).toBe('player_unavailable');
+    // The grab is real: the download was queued even though the player said nothing.
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+  });
+
+  it('sends a null magnet when the release has no infohash, keeping the reason honest', async () => {
+    const harness = build({
+      releases: [release({ infoHash: null, guid: 'https://feed.test/download/9.torrent' })],
+      rowMagnet: null,
+      prepared: {
+        status: 'magnet_unavailable',
+        playback: { ...playback('none'), hash: null, hls_url: null, reason: 'magnet_unavailable' },
+      },
+    });
+
+    const outcome = await watchOf(harness);
+
+    expect(harness.record.prepared[0]).toMatchObject({ hash: null, magnet: null });
+    expect(outcome.status).toBe(202);
+    expect(outcome.body.playback).toMatchObject({ mode: 'none', reason: 'magnet_unavailable' });
   });
 });

@@ -34,6 +34,10 @@ class FakePlayer implements PlayerPort {
     return this.torrents;
   }
 
+  async addTorrent(): Promise<never> {
+    throw new Error('the enricher never hands a magnet to the player');
+  }
+
   async subtitleInfo(): Promise<never> {
     throw new Error('the enricher never probes a subtitle track');
   }

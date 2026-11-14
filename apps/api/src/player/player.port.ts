@@ -74,6 +74,21 @@ export class PlayerUnknownTorrentError extends Error {
   }
 }
 
+/**
+ * The player has the pair but cannot probe it yet: it answers `503` while a file is still being
+ * fetched/segmented. That is the normal state of a torrent the "assistir enquanto baixa" route has
+ * just handed over, so it is a *pending* verdict — never an outage, never a 502.
+ */
+export class PlayerNotReadyError extends Error {
+  constructor(
+    readonly hash: string,
+    readonly index: number,
+  ) {
+    super(`player is not ready to probe ${hash}/${index}`);
+    this.name = 'PlayerNotReadyError';
+  }
+}
+
 /** Transport error, timeout or a non-2xx answer: the player is unreachable (→ 502). */
 export class PlayerUnreachableError extends Error {
   constructor(message: string) {
@@ -85,6 +100,15 @@ export class PlayerUnreachableError extends Error {
 export interface PlayerPort {
   /** `GET /api/torrents`; throws `PlayerUnreachableError`. */
   listTorrents(): Promise<PlayerTorrent[]>;
+  /**
+   * `POST /api/torrents` — hand the player a magnet (T37 F6 S3).
+   *
+   * `true` only when the player answered 2xx; a 400 (a magnet it refuses), a 401 and a transport
+   * error are all `false`, and this method never throws. It is also the slowest call in the api:
+   * the player waits for metadata before answering, which is why the adapter bounds it with its
+   * own short timeout and the caller re-reads the list before deciding the add did not land.
+   */
+  addTorrent(magnet: string): Promise<boolean>;
   /** Throws `PlayerUnreachableError`, or `PlayerUnknownTorrentError` on a 404. */
   subtitleInfo(hash: string, index: number): Promise<PlayerSubtitleInfo>;
   /**

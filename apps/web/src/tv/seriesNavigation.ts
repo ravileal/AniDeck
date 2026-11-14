@@ -53,6 +53,137 @@ export function progressLabel(progress: TvEpisodeProgress | null): string | null
 }
 
 /**
+ * Whether an episode's `airDate` is still ahead of the device clock (S2, pedido 4).
+ *
+ * `airDate` and not the api's `aired` flag, on purpose: the flag is computed when the row is
+ * written, and a screen left open across the airing hour would keep calling an episode "Em breve"
+ * for as long as nobody reloaded. An unparseable (or absent) date is *not* upcoming — a row the api
+ * could not date is a row this screen has no business calling future.
+ */
+export function isUpcoming(airDate: string | null, now: number = Date.now()): boolean {
+  if (airDate === null) return false;
+  const at = Date.parse(airDate);
+  return Number.isFinite(at) && at > now;
+}
+
+/** The four circles a row can wear (S2, pedido 5). */
+export type EpisodeOrbVariant = 'watched' | 'progress' | 'pending' | 'soon';
+
+/**
+ * One row's circle: what replaces the old `assistido` / `faltam 12 min` / `não iniciado` text.
+ *
+ * `percent` is what the `conic-gradient` ring fills with — 100 for a watched episode, the watched
+ * share for a started one, 0 for anything the viewer has not touched. `minutes` is the number the
+ * face prints: minutes watched when the episode is in progress, total minutes when it was never
+ * started and the api knows the duration. `partial` marks a landed-but-under-a-minute position
+ * (2.6 s of a 24 min episode is `0` whole minutes, and a `0` on screen reads as a bug), so the face
+ * prints `<1`.
+ *
+ * `label` is the whole sentence the screen deliberately keeps *off* the still — `title`/`aria-label`
+ * carry it, which is the price of a circle a viewer can read at three metres.
+ */
+export interface EpisodeOrb {
+  variant: EpisodeOrbVariant;
+  /** 0–100, the ring's fill. */
+  percent: number;
+  /** The whole minutes the face prints, or `null` when the face carries a glyph instead. */
+  minutes: number | null;
+  /** `true` when `minutes` is `0` but the viewer has watched something (printed as `<1`). */
+  partial: boolean;
+  label: string;
+}
+
+export function episodeOrb(input: {
+  airDate: string | null;
+  progress: TvEpisodeProgress | null;
+  now?: number;
+}): EpisodeOrb {
+  const now = input.now ?? Date.now();
+  if (isUpcoming(input.airDate, now)) {
+    return { variant: 'soon', percent: 0, minutes: null, partial: false, label: 'Em breve' };
+  }
+
+  const progress = input.progress;
+  if (progress !== null && progress.watched) {
+    return { variant: 'watched', percent: 100, minutes: null, partial: false, label: 'assistido' };
+  }
+
+  const duration = progress === null ? 0 : progress.durationSeconds;
+  const total =
+    Number.isFinite(duration) && duration > 0 ? Math.max(1, Math.round(duration / 60)) : null;
+  const percent = progressPercent(progress);
+
+  if (progress !== null && percent !== null) {
+    const position = Math.max(0, progress.positionSeconds);
+    const minutes = Math.floor(position / 60);
+    const partial = minutes === 0 && position > 0;
+    if (percent === 0 && minutes === 0 && !partial) {
+      // A progress row parked at zero is the api's "nothing played yet", not a started episode.
+      return {
+        variant: 'pending',
+        percent: 0,
+        minutes: total,
+        partial: false,
+        label: total === null ? 'não iniciado' : `não iniciado · ${total} min`,
+      };
+    }
+    const watched = partial ? '<1' : String(minutes);
+    return {
+      variant: 'progress',
+      percent,
+      minutes,
+      partial,
+      label: total === null ? `${watched} min assistidos` : `${watched} de ${total} min assistidos`,
+    };
+  }
+
+  return {
+    variant: 'pending',
+    percent: 0,
+    minutes: total,
+    partial: false,
+    label: total === null ? 'não iniciado' : `não iniciado · ${total} min`,
+  };
+}
+
+/**
+ * The next episode, in the room's own calendar (S2, pedido 7):
+ * `Próximo: EP 8 · terça, 21:30`.
+ *
+ * `Intl.DateTimeFormat` with `pt-BR` and no `timeZone` is the point: the remote's device is the only
+ * clock in the house the viewer trusts, so the screen never converts to UTC or to the server's zone.
+ * `-feira` is dropped because a 10-foot line reads `terça, 21:30` faster than `terça-feira, 21:30`.
+ *
+ * A date in the past prints nothing at all: `nextEpisodeAt` is the *next* airing, and a stale one
+ * would be worse than a missing line.
+ */
+const WEEKDAY_TIME = new Intl.DateTimeFormat('pt-BR', {
+  weekday: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+export function nextEpisodeLabel(
+  detail: { nextEpisodeAt: string | null; nextEpisodeNumber: number | null },
+  now: number = Date.now(),
+): string | null {
+  const raw = detail.nextEpisodeAt;
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  const at = Date.parse(raw);
+  if (!Number.isFinite(at) || at <= now) return null;
+  const when = WEEKDAY_TIME.format(new Date(at)).replace('-feira', '');
+  const prefix =
+    detail.nextEpisodeNumber === null
+      ? 'Próximo episódio'
+      : `Próximo: EP ${detail.nextEpisodeNumber}`;
+  return `${prefix} · ${when}`;
+}
+
+/** The actions a still offers, in one line, with the bullet as separator (S2, pedido 6). */
+export const EPISODE_ACTION_LEGEND = 'Baixar • Assistir enquanto baixa';
+
+/**
  * Which episode the list opens on (spec pedido 3), over the list *in display order*.
  *
  * Three situations, in this order:
@@ -241,11 +372,16 @@ export interface SituationChip {
  * (`UpdateSeriesDto`), which is exactly what the desktop's own toggles send. A chip therefore
  * writes the *pair*, and the active chip is derived from the flags the api answered — so the screen
  * cannot claim a situation the api does not have.
+ *
+ * The first chip says **Automático**, not "Baixando" (S2, pedido 3): on a series page the viewer is
+ * choosing what the tracker does from now on, not narrating the one download that happens to be in
+ * flight. The id stays `downloading` because it is what `situationOf` derives from the flags and
+ * what the markup keys on — the words changed, the pair did not.
  */
 export const SERIES_SITUATIONS: readonly SituationChip[] = Object.freeze([
   {
     id: 'downloading',
-    label: 'Baixando',
+    label: 'Automático',
     description: 'baixa os episódios que faltam e acompanha os novos',
     flags: { monitored: true, autoDownload: true },
   },
