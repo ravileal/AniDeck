@@ -1,10 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlaybackDTO } from '../api/types';
+import type { PlaybackDTO, QueueItemDTO, QueueSnapshotDTO } from '../api/types';
 import { episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
 import {
   episodeOrb,
@@ -28,6 +28,7 @@ import {
   situationOf,
   subtitlePreference,
   watchPollVerdict,
+  WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
 } from './seriesNavigation';
 import type { TvDownloadSnapshot, TvEpisode, TvSeriesDetail } from './tvSeriesApi';
@@ -311,6 +312,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   // A stylesheet a test injected lives in `head`, which `cleanup()` does not touch.
   for (const injected of Array.from(document.head.querySelectorAll('style[data-test-css]'))) {
     injected.remove();
@@ -1340,6 +1342,289 @@ describe('<TvSeriesPage /> — the screen', () => {
     renderPage();
 
     await waitFor(() => expect(focusedCardId()).toBe('4:4'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// assistir enquanto baixa, driven by the queue stream (T38.1)
+// ---------------------------------------------------------------------------
+
+type StreamListener = (event: Event) => void;
+
+/**
+ * jsdom has no `EventSource`, so the test owns one.
+ *
+ * The wait opens exactly one subscription, to `/api/v1/queue/stream`, and every frame of this suite
+ * is a frame the api relay really writes: `hub` for the upstream's state, `queue` for the rows.
+ */
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+
+  readonly url: string;
+  closed = false;
+  private readonly listeners = new Map<string, StreamListener[]>();
+
+  constructor(url: string) {
+    this.url = url;
+    FakeEventSource.instances.push(this);
+  }
+
+  addEventListener(name: string, listener: StreamListener): void {
+    const current = this.listeners.get(name) ?? [];
+    this.listeners.set(name, [...current, listener]);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  /** One `event: …` frame, `data` becoming the JSON body the browser would parse. */
+  emit(name: string, data: unknown): void {
+    const event = { data: JSON.stringify(data) } as MessageEvent<string>;
+    for (const listener of this.listeners.get(name) ?? []) listener(event as unknown as Event);
+  }
+}
+
+const onlyStream = (): FakeEventSource => {
+  const source = FakeEventSource.instances[0];
+  if (source === undefined) throw new Error('the wait did not open the queue stream');
+  return source;
+};
+
+/** One imported library file of a row, as `QueueItemDTO.files` carries it. */
+const queueFile = (episode: number): QueueItemDTO['files'][number] => ({
+  episode,
+  name: `Tokyo Revengers S04E0${episode}.mkv`,
+  size: 1_400_000_000,
+  path: `/animes/Tokyo Revengers/E0${episode}.mkv`,
+});
+
+/** One queue row of the series on screen, season 4. */
+const queueRow = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
+  id: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+  seriesId: 2,
+  releaseId: 41,
+  season: 4,
+  episodes: [1],
+  state: 'downloading',
+  attempts: 0,
+  lastError: null,
+  createdAt: '2026-11-14T12:00:00.000Z',
+  updatedAt: '2026-11-14T12:00:00.000Z',
+  series: { id: 2, title: 'Tokyo Revengers: Santen Sensou-hen' },
+  source: null,
+  timeline: [],
+  files: [],
+  translation: null,
+  ...overrides,
+});
+
+const queueFrame = (items: QueueItemDTO[], revision = 1): QueueSnapshotDTO => ({
+  revision,
+  generatedAt: '2026-11-14T12:00:00.000Z',
+  count: items.length,
+  items,
+});
+
+/**
+ * The screen with one aired episode that is not on disk: the state `POST …/watch` answers `202`
+ * for, and the wait the queue stream then has to end.
+ *
+ * `downloads` counts the fallback reads of `GET …/download` — the request the 4 s poll used to make
+ * — so every test can say how many of them the wait really needed.
+ */
+const renderWaiting = (): { downloads: string[] } => {
+  const series = detail({
+    episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+  });
+  const downloads: string[] = [];
+  stubFetch({
+    '/api/v1/series/2': () => jsonResponse({ body: series }),
+    'POST /api/v1/series/2/episodes/4/1/watch': () =>
+      jsonResponse({
+        status: 202,
+        body: {
+          queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+          playback: {
+            ...playable(),
+            mode: 'none',
+            hash: null,
+            file_index: null,
+            reason: 'no_download',
+          },
+        },
+      }),
+    '/api/v1/series/2/episodes/4/1/download': () => {
+      downloads.push('download');
+      return jsonResponse({ status: 404, body: { error: 'no_download' } });
+    },
+    '/api/v1/episodes/14/playback': () => jsonResponse({ body: playable() }),
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/tv/series/2']}>
+      <Routes>
+        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        <Route path="/tv/play" element={<PlayProbe />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  return { downloads };
+};
+
+/** OK on the only episode, then the spinner: the wait is open and the initial read has answered. */
+const startWaiting = async (): Promise<void> => {
+  await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+  press('Enter');
+  await waitFor(() => expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy());
+};
+
+describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () => {
+  beforeEach(() => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+
+  it('opens the player on a pushed snapshot, without asking the download route again', async () => {
+    const { downloads } = renderWaiting();
+    await startWaiting();
+    // One read, before the first frame: the spinner has a state to paint.
+    await waitFor(() => expect(downloads).toHaveLength(1));
+
+    const stream = onlyStream();
+    expect(stream.url).toBe('/api/v1/queue/stream');
+
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('queue', queueFrame([queueRow({ state: 'imported', files: [queueFile(1)] })]));
+    });
+
+    const state = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    expect(state.playback.hash).toBe(HASH);
+    expect(state.episodeId).toBe(14);
+    expect(state.seriesId).toBe(2);
+    // The push carried the readiness: no poll ran between the frame and the player.
+    expect(downloads).toHaveLength(1);
+    // The wait is over, so the subscription is closed.
+    expect(stream.closed).toBe(true);
+  });
+
+  it.each(['failed', 'cancelled', 'swapped'] as const)(
+    'stops the spinner when the stream pushes a %s row',
+    async (terminal) => {
+      const { downloads } = renderWaiting();
+      await startWaiting();
+      await waitFor(() => expect(downloads).toHaveLength(1));
+
+      const stream = onlyStream();
+      await act(async () => {
+        stream.emit('hub', { state: 'live', attempts: 0 });
+        stream.emit('queue', queueFrame([queueRow({ state: terminal })]));
+      });
+
+      expect(await screen.findByText('o player não liberou a tempo')).toBeTruthy();
+      expect(downloads).toHaveLength(1);
+      expect(stream.closed).toBe(true);
+    },
+  );
+
+  it('ends the wait on the 2 min budget, and the budget issues no request', async () => {
+    const { downloads } = renderWaiting();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    // The clock is the budget's, so it is owned from before the wait opens.
+    vi.useFakeTimers();
+    press('Enter');
+    await act(async () => {});
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+    });
+    expect(downloads).toHaveLength(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_POLL_TIMEOUT_MS - 1);
+    });
+    expect(screen.queryByText('o player não liberou a tempo')).toBeNull();
+    expect(downloads).toHaveLength(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByText('o player não liberou a tempo')).toBeTruthy();
+    // One last read, not one per tick: the budget only ends the wait.
+    expect(downloads).toHaveLength(1);
+  });
+
+  it('falls back to a slow download poll while the stream is down, and stops when it is live', async () => {
+    const { downloads } = renderWaiting();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    vi.useFakeTimers();
+    press('Enter');
+    await act(async () => {});
+    expect(WATCH_FALLBACK_POLL_MS).toBe(15_000);
+    const stream = onlyStream();
+
+    // Not live: the relay says the hub is down, so the screen reads the download on the slow clock.
+    await act(async () => {
+      stream.emit('hub', { state: 'down', attempts: 2 });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_FALLBACK_POLL_MS - 1);
+    });
+    expect(downloads).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(downloads).toHaveLength(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_FALLBACK_POLL_MS);
+    });
+    expect(downloads).toHaveLength(3);
+
+    // Back to live: the fallback stops, whatever the clock does next.
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_FALLBACK_POLL_MS * 2);
+    });
+    expect(downloads).toHaveLength(3);
+
+    // A dropped connection to the api is the other way the stream stops delivering.
+    await act(async () => {
+      stream.emit('error', undefined);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_FALLBACK_POLL_MS);
+    });
+    expect(downloads).toHaveLength(4);
+  });
+
+  it('keeps waiting when the stream has no row for the episode', async () => {
+    const { downloads } = renderWaiting();
+    await startWaiting();
+    await waitFor(() => expect(downloads).toHaveLength(1));
+
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      // An empty queue, then a row that belongs to another series: neither is this episode.
+      stream.emit('queue', queueFrame([]));
+      stream.emit('queue', queueFrame([queueRow({ series: { id: 7, title: 'NANA' } })], 2));
+    });
+
+    // `null` is "nothing downloading yet", exactly like the REST 404: the spinner stays.
+    expect(screen.queryByText('o player não liberou a tempo')).toBeNull();
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(downloads).toHaveLength(1);
+    expect(stream.closed).toBe(false);
   });
 });
 

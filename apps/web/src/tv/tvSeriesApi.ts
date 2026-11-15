@@ -250,10 +250,14 @@ const safeJson = (text: string): unknown => {
 };
 
 /**
- * `GET /api/v1/series/:id/episodes/:season/:number/download` — the polling read.
+ * `GET /api/v1/series/:id/episodes/:season/:number/download` — the initial and fallback read.
+ *
+ * The wait itself is fed by `event: queue` on `/api/v1/queue/stream` (T38.1); this call is the
+ * screen's first snapshot before the first frame arrives, and the slow fallback while that stream
+ * is not live.
  *
  * A 404 (`no_download`) is not a failure of the screen: the row may have been swapped or cancelled
- * between two polls, which the caller reads as \"still waiting\" until the 2 min budget ends.
+ * between two reads, which the caller reads as "still waiting" until the 2 min budget ends.
  */
 export async function fetchDownloadSnapshot(
   seriesId: number,
