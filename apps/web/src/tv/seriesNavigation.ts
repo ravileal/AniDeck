@@ -255,6 +255,27 @@ export function subtitleSeal(state: PlaybackSubtitleState | null | undefined): {
 }
 
 /**
+ * Whether the player should translate this episode's subtitle, from the api's verdict (T40 §7).
+ *
+ * The api already knows what the container carries: `ptbr/embedded` is a file that ships a PT-BR
+ * track, `live` is a file whose track exists only through the player's translation pass, `none` is
+ * nothing to show. Translating a file that already has PT-BR was the TV's bug — the desktop modal
+ * has always derived it from the verdict (`PlayerModal`: `translate: answer.subtitle?.state ===
+ * 'live'`) and the TV decided by its local preference alone, whose default is on.
+ *
+ * The local preference therefore only speaks for the case it can change: a verdict of `live`. A
+ * `ptbr` file is never translated whatever the chip says, and an episode with no subtitle does not
+ * pay for a translation pass that has nothing to translate.
+ */
+export function playerTranslate(
+  playback: Pick<PlaybackDTO, 'subtitle'> | null,
+  preference: boolean,
+): boolean {
+  if (playback === null) return false;
+  return playback.subtitle?.state === 'live' && preference === true;
+}
+
+/**
  * The player URL, plus the two deep-link params the contract asked for (F5 §Tocar).
  *
  * **No longer used by the screens** (T38): the player is mounted in-app from `{baseUrl, token,
@@ -528,30 +549,32 @@ export interface Band {
   bottom: number;
 }
 
-/** Breathing room the focused episode keeps from the top and the bottom of its list, in px. */
+/** Breathing room the focused episode keeps from the top and the bottom of its band, in px. */
 export const FOCUS_SCROLL_MARGIN = 20;
 
 /** The season list: the one scroller of the series screen (`data-tv-shelf` in the markup). */
 export const TV_SERIES_LIST_SELECTOR = '[data-tv-shelf]';
 
 /**
- * How much one scroller has to move so `card` sits fully inside `list`, with a margin at each end.
+ * How much one scroller has to move so `card` sits **centred** in the band the viewer sees (T40 §3).
  *
  * The answer is a **delta for `scrollTop`**: negative scrolls the list up (the card was above the
- * safe band), positive scrolls it down (the card was below it), and `0` means "already whole on
- * screen — do not move", because a list that re-centres itself on every stop drifts under the
- * remote. The card is measured by its rect, so the ring's `scale(1.04)` is included: what has to be
- * inside the band is what the viewer sees.
+ * centre), positive scrolls it down, and it is applied on every stop — the list travels with the
+ * ring. That is the rule the screen used to contradict: `clampScroll` landed flush on the edge and
+ * then this function corrected "only enough to be whole", so a stop near the border moved the list
+ * and a stop in the middle did not, and the focused still never sat where the eye expects it.
+ *
+ * `0` is now only the answer when the card's centre *is* the band's centre, or when the list is
+ * already at the end that direction needs (a first/last episode: the centre becomes the natural
+ * limit of the scroller). The card is measured by its rect, so the ring's `scale(1.04)` is included.
  *
  * `viewportHeight` is the height of the panel (`innerHeight` on the fixed TV screen). It matters
  * because the list can be taller than the window it lives in — the screen is `position: fixed` with
- * `overflow: hidden`, so the part below the panel is clipped, not scrollable. Aiming at the list's
- * own bottom edge would then leave the card "inside the list" and off the television, which is the
- * exact bug this function exists to prevent.
+ * `overflow: hidden`, so the part below the panel is clipped, not scrollable — and the centring has
+ * to aim at the middle of what is visible, not of the list's own box.
  *
- * `scrollTop`/`maxScroll` keep the answer inside the scroller's own range: the margin is best effort
- * at the two ends of the list, so the very first episode (already at `scrollTop = 0`, whole on
- * screen) answers `0` instead of asking for a scroll the browser would clamp away anyway.
+ * `scrollTop`/`maxScroll` keep the answer inside the scroller's own range. `margin` shrinks the band
+ * at both ends; it cancels out of the centre and only decides the fallback for a band with no room.
  */
 export function focusScrollDelta(
   card: Band,
@@ -566,22 +589,20 @@ export function focusScrollDelta(
   const margin = Math.max(0, options.margin ?? FOCUS_SCROLL_MARGIN);
   if (![card.top, card.bottom, list.top, list.bottom].every(Number.isFinite)) return 0;
 
-  const topLimit = list.top + margin;
   const viewport = options.viewportHeight;
-  const bottomLimit =
+  const visibleBottom =
     typeof viewport === 'number' && Number.isFinite(viewport)
-      ? Math.min(list.bottom, viewport) - margin
-      : list.bottom - margin;
+      ? Math.min(list.bottom, viewport)
+      : list.bottom;
+  const topLimit = list.top + margin;
+  const bottomLimit = visibleBottom - margin;
 
-  let delta = 0;
-  if (bottomLimit > topLimit) {
-    if (card.top < topLimit) delta = -(topLimit - card.top);
-    else if (card.bottom > bottomLimit) delta = card.bottom - bottomLimit;
-  } else if (card.top < topLimit) {
-    // A band with no room (a list shorter than two margins) keeps the card whole instead of
-    // squeezing it: the top wins, because a title cut at the top reads as a broken screen.
-    delta = -(topLimit - card.top);
-  }
+  // The middle of the band the viewer really sees. A list shorter than its own two margins has no
+  // band: centring on its box is still better than landing on its top edge.
+  const centre =
+    bottomLimit > topLimit ? (topLimit + bottomLimit) / 2 : (list.top + visibleBottom) / 2;
+
+  let delta = (card.top + card.bottom) / 2 - centre;
 
   const current = options.scrollTop;
   const ceiling = options.maxScroll;
@@ -698,18 +719,33 @@ export const WATCH_FALLBACK_POLL_MS = 15_000;
 export type WatchVerdict = 'wait' | 'ready' | 'failed';
 
 /**
+ * The wait's sentence when the budget ran out with the queue still saying nothing terminal.
+ *
+ * It is the only reason the screen can state without a row behind it, and it is deliberately the
+ * last resort of `watchFailureReason`: everything the api *does* say about the row wins.
+ */
+export const WATCH_TIMEOUT_MESSAGE = 'o player não liberou a tempo';
+
+/**
  * What the latest snapshot of the download means.
  *
- * The snapshot now arrives by push — `downloadSnapshotFromQueue` in `watchReadiness.ts` turns a
- * queue row into it — and the fallback poll feeds the very same shape, so the verdict has one
- * source whichever path delivered it.
+ * The snapshot arrives by push — `downloadSnapshotFromQueue` in `watchReadiness.ts` turns a queue
+ * row into it — and the fallback poll feeds the very same shape, so the verdict has one source
+ * whichever path delivered it.
  *
  * `ready` is the moment the importer placed the library file (`file` present, state `imported`):
- * from then on `/playback` answers `mode:"file"` and the player can be opened. `failed` covers both
- * the terminal queue states and the 2 min budget running out — the item then stops spinning and says
- * so, instead of a screen that looks broken forever. A `null` snapshot (no row for the episode yet,
- * or the REST 404 `no_download` of a row that swapped or cancelled) is not a failure by itself: the
- * budget decides.
+ * from then on `/playback` answers `mode:"file"` and the player can be opened. `failed` covers the
+ * terminal queue states and the 2 min budget running out. A `null` snapshot (no row for the episode
+ * yet, or the REST 404 `no_download` of a row that swapped or cancelled) is not a failure by itself:
+ * the budget decides.
+ *
+ * Two states are deliberately *not* failures (T40):
+ *
+ * - `swapped` is the watchdog dropping this torrent and walking to the next candidate — the chain
+ *   is still trying, so the wait continues. Only a `failed` row is the end of the road.
+ * - `queued` is a grab whose publish the hub has not accepted yet. It is a download in flight (the
+ *   api reads it as one too, see `DOWNLOADING_QUEUE_STATES`), and the 2 min budget is the only clock
+ *   that should ever call it over.
  */
 export function watchPollVerdict(
   snapshot: TvDownloadSnapshot | null,
@@ -717,7 +753,49 @@ export function watchPollVerdict(
 ): WatchVerdict {
   const state = snapshot?.state ?? null;
   if (snapshot !== null && (snapshot.hasFile || state === 'imported')) return 'ready';
-  if (state === 'failed' || state === 'cancelled' || state === 'swapped') return 'failed';
+  if (state === 'failed' || state === 'cancelled') return 'failed';
   if (Number.isFinite(elapsedMs) && elapsedMs >= WATCH_POLL_TIMEOUT_MS) return 'failed';
   return 'wait';
+}
+
+/**
+ * Why the wait ended without the player, in words a viewer on a sofa can act on (T40 §6).
+ *
+ * The api already knows: a user cancellation writes `cancelled_by_user`, the importer writes
+ * `import_failed` (or its own message), and the swap watchdog writes `torrent_swapped:<verdict>`.
+ * Before this function the screen threw that away and said "o player não liberou a tempo" for all of
+ * them, which is both untrue (nothing timed out) and useless (the viewer may have cancelled it).
+ *
+ * A `null` snapshot, or one whose state is not terminal, is the budget: the queue genuinely stopped
+ * talking about the row.
+ */
+export function watchFailureReason(snapshot: TvDownloadSnapshot | null): string {
+  const state = snapshot?.state ?? null;
+  const error = (snapshot?.lastError ?? '').trim();
+  if (state === 'cancelled' || error === 'cancelled_by_user') return 'download cancelado';
+  if (error.includes('no_peers')) return 'release sem peers';
+  if (/import/i.test(error)) return 'erro ao importar o arquivo';
+  if (state === 'failed' || state === 'swapped' || error !== '') {
+    return error === ''
+      ? 'o download falhou'
+      : `o download falhou: ${error.replace(/^torrent_swapped:/, '')}`;
+  }
+  return WATCH_TIMEOUT_MESSAGE;
+}
+
+/**
+ * Why `POST …/watch` did not start a wait, from the api's own status and code.
+ *
+ * `no_release` is its own answer — there is nothing to download, and the viewer should pick another
+ * episode rather than wait — while a hub that refuses to take the publish (502/503) or a queue that
+ * is already busy with the episode (409) are preparation errors with different next steps. One
+ * blanket "não foi possível preparar o player" for all of them, which is what the screen said
+ * before T40, hid exactly the distinction that decides whether pressing again is worth it.
+ */
+export function watchStartReason(status: number | null, code: string | null): string {
+  if (code === 'no_release' || status === 404) return 'nenhum release disponível';
+  if (status === 409) return 'a fila já tem este download';
+  if (status === 502 || status === 503) return 'o hub não respondeu';
+  if (status === 0) return 'sem conexão com o tracker';
+  return 'não foi possível preparar o player';
 }

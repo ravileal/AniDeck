@@ -5,11 +5,14 @@ import type { ReactElement } from 'react';
 import type { PlaybackDTO } from '../api/types';
 import { reportProgress } from '../player/progressReport';
 import { TvPlayPage } from './TvPlayPage';
+import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
 import { tvPlayState } from './tvPlayState';
 import type { TvPlayState } from './tvPlayState';
 
 /**
- * T38 acceptance for `/tv/play`: the player mounted *inside* the app.
+ * T38 acceptance for `/tv/play`: the player mounted *inside* the app — plus T40 §2, which is about
+ * what the host *asks* the library for: TV mode (no fullscreen, no (x)) and a real "Próximo
+ * episódio" pill.
  *
  * Four things are the whole route, and each one is a bug if it goes the other way:
  *
@@ -25,10 +28,11 @@ import type { TvPlayState } from './tvPlayState';
  */
 vi.mock('../player/playerMount', () => import('../test/fakePlayer'));
 
-import { lastPlayerMount, resetPlayerMounts } from '../test/fakePlayer';
+import { lastPlayerMount, playerMounts, resetPlayerMounts } from '../test/fakePlayer';
 import type { PlayerMountRecord } from '../test/fakePlayer';
 
 const HASH = '0123456789abcdef0123456789abcdef01234567';
+const NEXT_HASH = 'fedcba9876543210fedcba9876543210fedcba98';
 
 const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   enabled: true,
@@ -43,6 +47,86 @@ const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   playerToken: 'sekret',
   ...overrides,
 });
+
+const episode = (number: number, id: number): TvEpisode => ({
+  id,
+  seriesId: 2,
+  season: 4,
+  number,
+  title: null,
+  airDate: null,
+  monitored: true,
+  hasFile: true,
+  aired: true,
+  file: null,
+  status: 'imported',
+  download: null,
+  pack: null,
+  synthetic: false,
+  progress: null,
+  thumbUrl: null,
+});
+
+const series = (episodes: TvEpisode[] = [episode(6, 19), episode(7, 20)]): TvSeriesDetail => ({
+  id: 2,
+  anilistId: 178083,
+  malId: 59088,
+  titleRomaji: 'Tokyo Revengers',
+  titleEnglish: null,
+  titleNative: null,
+  synonyms: [],
+  format: 'TV',
+  year: 2026,
+  episodesTotal: null,
+  season: 4,
+  rootFolder: '/animes/Tokyo Revengers',
+  monitored: true,
+  autoDownload: true,
+  airingStatus: 'RELEASING',
+  nextEpisodeNumber: null,
+  nextEpisodeAt: null,
+  coverImage: null,
+  bannerImage: null,
+  genres: [],
+  studios: [],
+  averageScore: null,
+  description: null,
+  createdAt: '2026-11-07T22:28:08.956Z',
+  relations: [],
+  episodes,
+});
+
+const jsonResponse = (body: unknown, status = 200): Response =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    text: async () => JSON.stringify(body),
+    json: async () => body,
+  }) as unknown as Response;
+
+/**
+ * The two reads the route makes before it can mount the player: the series (to find the next
+ * episode) and that episode's playback. Everything else fails loudly, so a stray request is never
+ * silent.
+ */
+const stubApi = (options: { next?: PlaybackDTO | null; series?: TvSeriesDetail } = {}): void => {
+  const next =
+    options.next === undefined ? playback({ hash: NEXT_HASH, file_index: 0 }) : options.next;
+  const body = options.series ?? series();
+  const mock = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === '/api/v1/series/2') return Promise.resolve(jsonResponse(body));
+    if (url === '/api/v1/episodes/20/playback') {
+      return Promise.resolve(next === null ? jsonResponse({ mode: 'none' }) : jsonResponse(next));
+    }
+    if (url.includes('/api/v1/episodes/19/progress')) {
+      return Promise.resolve({ ok: true, status: 204 } as unknown as Response);
+    }
+    return Promise.reject(new Error(`unexpected request: ${url}`));
+  });
+  vi.stubGlobal('fetch', mock);
+};
 
 const playState = (overrides: Partial<TvPlayState> = {}): TvPlayState =>
   tvPlayState({
@@ -95,6 +179,8 @@ const press = (key: string, keyCode?: number): KeyboardEvent => {
 beforeEach(() => {
   resetPlayerMounts();
   vi.restoreAllMocks();
+  // Both destination routes of the player, and the two reads that decide "is there a next episode".
+  stubApi();
 });
 
 afterEach(() => {
@@ -232,8 +318,15 @@ describe('/tv/play — progress', () => {
   it('writes the player report to the episode progress route, with the token', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
-      calls.push({ url: String(input), init });
-      return Promise.resolve({ ok: true, status: 204 } as unknown as Response);
+      const url = String(input);
+      calls.push({ url, init });
+      // The route's own reads (the next-episode lookup) answer too; only the report is asserted.
+      if (url === '/api/v1/series/2') return Promise.resolve(jsonResponse(series()));
+      if (url === '/api/v1/episodes/20/playback') return Promise.resolve(jsonResponse(playback()));
+      if (url.includes('/api/v1/episodes/19/progress')) {
+        return Promise.resolve({ ok: true, status: 204 } as unknown as Response);
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`));
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -241,11 +334,15 @@ describe('/tv/play — progress', () => {
     const mount = await mounted();
     mount.options.onReport?.({ position: 1224, duration: 1440 });
 
-    await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]?.url).toBe(`${window.location.origin}/api/v1/episodes/19/progress`);
-    expect(calls[0]?.init.method).toBe('POST');
-    expect((calls[0]?.init.headers as Record<string, string>)['x-player-token']).toBe('sekret');
-    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+    const report = await waitFor(() => {
+      const sent = calls.filter((call) => call.url.includes('/progress'));
+      expect(sent).toHaveLength(1);
+      return sent[0] as { url: string; init: RequestInit };
+    });
+    expect(report.url).toBe(`${window.location.origin}/api/v1/episodes/19/progress`);
+    expect(report.init.method).toBe('POST');
+    expect((report.init.headers as Record<string, string>)['x-player-token']).toBe('sekret');
+    expect(JSON.parse(String(report.init.body))).toEqual({
       positionSeconds: 1224,
       durationSeconds: 1440,
     });
@@ -267,5 +364,91 @@ describe('/tv/play — progress', () => {
     expect(await reportProgress({ episodeId: 5, token: '' }, { position: 1, duration: 2 })).toBe(
       false,
     );
+  });
+});
+
+/* ========================================================================== */
+/* T40 §2 — o modo TV pede TV, e a pill de próximo episódio existe             */
+/* ========================================================================== */
+
+describe('/tv/play — TV mode and the next episode (T40 §2)', () => {
+  it('asks the library for TV mode and for the next episode pill', async () => {
+    renderPlay();
+    const mount = await mounted();
+
+    expect(mount.options.tv).toBe(true);
+    expect(typeof mount.options.onNext).toBe('function');
+  });
+
+  it('does not ask for a pill the series cannot back: no next episode, no onNext', async () => {
+    stubApi({ series: series([episode(6, 19)]) });
+    renderPlay();
+    const mount = await mounted();
+
+    expect(mount.options.tv).toBe(true);
+    // Without `onNext` the library paints no pill at all — a dead control is worse than none.
+    expect(mount.options.onNext).toBeUndefined();
+  });
+
+  it('opens the next episode of the series when the pill is pressed', async () => {
+    renderPlay();
+    const first = await mounted();
+    first.options.onNext?.();
+
+    // The same route, a new answer: the player is remounted on the next episode.
+    await waitFor(() => expect(playerMounts).toHaveLength(2));
+    const second = lastPlayerMount() as PlayerMountRecord;
+    expect(second).not.toBe(first);
+    expect(second.options.target).toEqual({ kind: 'torrent', hash: NEXT_HASH, index: 0 });
+    expect(second.options.tv).toBe(true);
+    // The episode it reports is the new one, on the same series.
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        calls.push(String(input));
+        return Promise.resolve({ ok: true, status: 204 } as unknown as Response);
+      }),
+    );
+    second.options.onReport?.({ position: 30, duration: 1440 });
+    await waitFor(() =>
+      expect(calls.some((url) => url.includes('/api/v1/episodes/20/progress'))).toBe(true),
+    );
+  });
+
+  it('paints no fullscreen and no close button in the library’s own TV markup', async () => {
+    // The real artifact, not the recorder: the ids are what a viewer without a remote cannot press.
+    const { mount } = await import('@ravileal/liveplay-player');
+    const host = document.createElement('div');
+    document.body.append(host);
+    const offline = ((): Promise<Response> =>
+      Promise.reject(new Error('offline'))) as unknown as typeof fetch;
+    // jsdom has no media stack; the markup is what this test is about.
+    const media = window.HTMLMediaElement.prototype;
+    const load = vi.spyOn(media, 'load').mockImplementation(() => undefined);
+    const play = vi.spyOn(media, 'play').mockImplementation(() => Promise.resolve());
+    const pause = vi.spyOn(media, 'pause').mockImplementation(() => undefined);
+
+    const handle = mount(host, {
+      baseUrl: 'http://127.0.0.1:8498',
+      token: 'sekret',
+      target: { kind: 'torrent', hash: HASH, index: 0 },
+      autoplay: true,
+      tv: true,
+      onNext: () => undefined,
+      onClose: () => undefined,
+      fetch: offline,
+    });
+
+    expect(host.querySelector('#player')?.classList.contains('is-tv')).toBe(true);
+    expect(host.querySelector('#pl-full')).toBeNull();
+    expect(host.querySelector('#player-close')).toBeNull();
+    // The pill is the one control the remote *does* reach.
+    expect(host.querySelector('#seek-next-episode')).not.toBeNull();
+    handle.destroy();
+    host.remove();
+    load.mockRestore();
+    play.mockRestore();
+    pause.mockRestore();
   });
 });

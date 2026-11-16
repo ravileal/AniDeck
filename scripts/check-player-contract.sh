@@ -68,7 +68,7 @@ trap 'rm -f "$BODY_FILE"' EXIT
 # The header goes only when there is a token; in an array so a value with a space cannot split
 # into two arguments. `bash` >= 4.4 is the floor of this repo's scripts.
 AUTH=()
-[ -n "$PLAYER_TOKEN" ] && AUTH=(-H "X-Player-Token: $PLAYER_TOKEN")
+[ -n "${PLAYER_TOKEN:-}" ] && AUTH=(-H "X-Player-Token: $PLAYER_TOKEN")
 
 # --fail would throw away the body of a 4xx, and the body is where the reason lives; the status
 # code is kept in a separate file so a non-2xx is reported as an answer, not as silence.

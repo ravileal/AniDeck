@@ -38,6 +38,7 @@ describe('downloadSnapshotFromQueue', () => {
     expect(downloadSnapshotFromQueue([pack], { seriesId: 2, season: 4, episode: 2 })).toEqual({
       state: 'downloading',
       hasFile: false,
+      lastError: null,
     });
 
     // A pack for another season covers episodes 1..3 of *that* season.
@@ -69,6 +70,7 @@ describe('downloadSnapshotFromQueue', () => {
     expect(downloadSnapshotFromQueue([imported], target)).toEqual({
       state: 'imported',
       hasFile: true,
+      lastError: null,
     });
 
     // A pack whose files are other episodes is not this episode's file.
@@ -80,12 +82,13 @@ describe('downloadSnapshotFromQueue', () => {
     expect(downloadSnapshotFromQueue([siblings], target)).toEqual({
       state: 'importing',
       hasFile: false,
+      lastError: null,
     });
   });
 
   it('keeps hasFile false for an imported row with no files, and the verdict still says ready', () => {
     const snapshot = downloadSnapshotFromQueue([row({ state: 'imported', files: [] })], target);
-    expect(snapshot).toEqual({ state: 'imported', hasFile: false });
+    expect(snapshot).toEqual({ state: 'imported', hasFile: false, lastError: null });
     // The verdict owns `imported`; this module must not duplicate that rule.
     expect(watchPollVerdict(snapshot, 4_000)).toBe('ready');
   });
@@ -97,17 +100,19 @@ describe('downloadSnapshotFromQueue', () => {
 
   it('prefers the row that has the file, then one still in flight, over a terminal sibling', () => {
     const cancelled: QueueState = 'cancelled';
-    const stale = row({ id: 'old', state: cancelled });
+    const stale = row({ id: 'old', state: cancelled, lastError: 'cancelled_by_user' });
     const live = row({ id: 'new', state: 'downloading' });
 
     // Order of the list must not decide the answer: a cancelled retry next to a live one waits.
     expect(downloadSnapshotFromQueue([stale, live], target)).toEqual({
       state: 'downloading',
       hasFile: false,
+      lastError: null,
     });
     expect(downloadSnapshotFromQueue([live, stale], target)).toEqual({
       state: 'downloading',
       hasFile: false,
+      lastError: null,
     });
 
     // A row that already placed the file beats both.
@@ -119,12 +124,48 @@ describe('downloadSnapshotFromQueue', () => {
     expect(downloadSnapshotFromQueue([stale, live, done], target)).toEqual({
       state: 'imported',
       hasFile: true,
+      lastError: null,
     });
 
     // Nothing else trying: the terminal row is the verdict.
     expect(downloadSnapshotFromQueue([stale], target)).toEqual({
       state: 'cancelled',
       hasFile: false,
+      lastError: 'cancelled_by_user',
     });
+  });
+
+  it('carries the reason the api wrote, and reads a missing field as null (T40 §6)', () => {
+    const failed = row({ state: 'failed', lastError: 'import_failed' });
+    expect(downloadSnapshotFromQueue([failed], target)).toMatchObject({
+      state: 'failed',
+      lastError: 'import_failed',
+    });
+    // The reason is the chosen row's, not any covering row's.
+    const swapped = row({ id: 'swapped', state: 'swapped', lastError: 'torrent_swapped:no_peers' });
+    const live = row({ id: 'live', state: 'downloading', lastError: 'hub_unavailable' });
+    expect(downloadSnapshotFromQueue([swapped, live], target)).toMatchObject({
+      state: 'downloading',
+      lastError: 'hub_unavailable',
+    });
+
+    // An api deployed before the field (or a blank one) answers `null`, never `undefined`.
+    const legacy = { ...row({ state: 'failed' }), lastError: undefined } as unknown as QueueItemDTO;
+    expect(downloadSnapshotFromQueue([legacy], target)?.lastError).toBeNull();
+    expect(downloadSnapshotFromQueue([row({ state: 'failed', lastError: '  ' })], target)).toEqual({
+      state: 'failed',
+      hasFile: false,
+      lastError: null,
+    });
+  });
+
+  it('reads a queued row as in flight, never as a finished one (T40 §6)', () => {
+    const queued = row({ state: 'queued', lastError: 'hub_unavailable' });
+    expect(watchPollVerdict(downloadSnapshotFromQueue([queued], target), 4_000)).toBe('wait');
+  });
+
+  it('keeps waiting on a swapped row: the chain moved on, the wait did not end', () => {
+    const swapped = row({ state: 'swapped', lastError: 'torrent_swapped:no_peers' });
+    expect(watchPollVerdict(downloadSnapshotFromQueue([swapped], target), 4_000)).toBe('wait');
   });
 });

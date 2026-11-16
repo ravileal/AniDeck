@@ -25,6 +25,11 @@ declare module '@ravileal/liveplay-player' {
     autoplay?: boolean;
     /** Turn the PT-BR track on before the track list is read. */
     translate?: boolean;
+    /**
+     * TV mode: the library paints its lean chrome instead of the desktop one — no fullscreen button
+     * and no (x), because a remote owns those keys (T40 §2). Absent or `false` is the desktop player.
+     */
+    tv?: boolean;
     /** Raw name; the bar shows it cleaned and keeps the raw one in `title`. */
     title?: string;
     /** `false` disables the resume position stored in `localStorage`. */
@@ -34,6 +39,11 @@ declare module '@ravileal/liveplay-player' {
     /** X / Esc. Without it the library paints no close button at all. */
     onClose?: () => void;
     onReport?: (report: PlayerReport) => void;
+    /**
+     * The "Próximo episódio" pill. The pill is painted only when this is a function, so a host with
+     * no next episode passes nothing and the viewer is not offered a dead control.
+     */
+    onNext?: () => void;
     /** A `fetch` implementation, for hosts that need to go through a proxy. */
     fetch?: typeof fetch;
   }

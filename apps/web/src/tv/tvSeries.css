@@ -297,6 +297,13 @@
   font-size: 19px;
 }
 
+/* What the screen just did (a cancelled download): the accent tone, never the error red. */
+.tv-series-flash {
+  margin: 0;
+  color: var(--accent, #63a4ff);
+  font-size: 19px;
+}
+
 /* `Próximo: EP 8 · sexta, 13:53` — the next airing in the room's own clock (S2, pedido 7). */
 .tv-series-next {
   margin: 0;
@@ -352,9 +359,10 @@
 }
 
 /*
- * The one scroller of the screen. `data-tv-shelf` is the marker the focus engine looks for, and the
- * list's own top padding is the inset its scroll clamp respects (the ring's landing keeps the safe
- * margin instead of gluing the focused still to the heading).
+ * The one scroller of the screen. `data-tv-shelf` is the marker the screen looks for when it
+ * centres the focused still (T40 §3): the band is this box's visible height, and the card's centre
+ * is put in the band's centre on every stop — at the first/last episode the scroller's own limit is
+ * the "centre", which is why the padding below is symmetric and generous enough for a full stop.
  */
 .tv-series-list {
   display: flex;
@@ -363,16 +371,18 @@
   gap: 10px;
   min-height: 0;
   margin: 0;
-  padding: 8px 8px 24px;
+  /* Symmetric vertical padding: it is what lets the first and the last still reach the centre. */
+  padding: 24px 8px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: none;
   /*
    * The browser's own scrolls (a `scrollIntoView` from a descendant, a focus restore) land inside
-   * this band instead of gluing the card to the edge; the ring's own pass uses the same 20px margin.
+   * this band instead of gluing the card to the edge; the screen's centring pass uses the same
+   * 20px margin when it measures the band.
    */
-  scroll-padding-block: 20px 24px;
+  scroll-padding-block: 20px 20px;
   list-style: none;
 }
 
@@ -552,6 +562,54 @@
   transform: scale(1.1);
   box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
   outline: none;
+}
+
+/*
+ * The in-flight row's `Cancelar` (T40 §5): the same shape as the download icon, so a viewer reads
+ * "this still has an action on the right" whatever the action is, and the danger tone is the only
+ * thing that changes — cancelling downloads is the one destructive control on this screen.
+ */
+.tv-series-cancel {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 6px 14px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--text, #f5f7fa);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.78;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tv-series-cancel:focus,
+.tv-series-cancel:focus-visible {
+  outline: none;
+}
+
+/* The ring entered the action: accent, never a white frame (same rule as every control here). */
+.tv-series-cancel[data-cancel-focused='true'] {
+  border-color: var(--accent, #63a4ff);
+  background: rgb(255 255 255 / 18%);
+  opacity: 1;
+  transform: scale(1.06);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
+  outline: none;
+}
+
+/* Asking, not doing: the second OK is the confirmation, so the button says so in the danger tone. */
+.tv-series-cancel[data-cancel-confirm='true'] {
+  border-color: var(--danger, #ff6b6b);
+  background: rgb(255 107 107 / 16%);
+  opacity: 1;
 }
 
 .tv-series-thumb {

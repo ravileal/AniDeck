@@ -403,8 +403,8 @@ describe('buildEpisodeList — status and pack (T9.17)', () => {
     expect(ready[0]?.status).toBe('ready');
   });
 
-  it('does not call a queued or imported row a download, while a failed row is failed', () => {
-    for (const state of ['queued', 'imported', 'cancelled'] as const) {
+  it('does not call an imported or cancelled row a download, while queued and failed rows speak', () => {
+    for (const state of ['imported', 'cancelled'] as const) {
       const list = buildEpisodeList([episodeRow()], [], 1, {
         ...context,
         downloads: [queueItem({ state })],
@@ -412,11 +412,42 @@ describe('buildEpisodeList — status and pack (T9.17)', () => {
       expect(list[0]?.status).toBe('ready');
     }
 
+    // T40: a grab whose hub is not answering stays `queued`; that is a download in flight, not a
+    // reason to fall back to an older row of the same episode.
+    const queued = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [queueItem({ state: 'queued' })],
+    });
+    expect(queued[0]?.status).toBe('downloading');
+
     const failed = buildEpisodeList([episodeRow()], [], 1, {
       ...context,
       downloads: [queueItem({ state: 'failed' })],
     });
     expect(failed[0]?.status).toBe('failed');
+  });
+
+  it('reads a queued row as in flight over an older failed one (T40)', () => {
+    // The shape that broke "assistir enquanto baixa": a fresh grab still queued next to the failed
+    // row of a previous attempt. Newest-in-any-state picked the failed one and the screen said the
+    // wait was over before it began.
+    const list = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [
+        queueItem({
+          id: 'old',
+          state: 'failed',
+          createdAt: '2026-10-01T03:00:00.000Z',
+        }),
+        queueItem({
+          id: 'fresh',
+          state: 'queued',
+          createdAt: '2026-11-14T03:00:00.000Z',
+        }),
+      ],
+    });
+    expect(list[0]?.status).toBe('downloading');
+    expect(list[0]?.download).toMatchObject({ queueItemId: 'fresh', state: 'queued' });
   });
 
   it('prefers the newest active row over a newer finished one', () => {

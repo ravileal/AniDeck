@@ -134,3 +134,30 @@ Não tocar em `apps/web/src/pages/**` (outra lane) nem no repo do player (o tarb
   `#player-close` no DOM do player em modo TV); `swapped` mantendo a espera; mensagem com motivo.
 - Se o sandbox estiver de pé: `/tv/series/10` num navegador headless confirmando um clique só, e o
   bundle servido citando 0.3.11.
+
+### Resultado medido
+
+Medido em `feat/tv-interaction`, 15/nov, com `NX_SKIP_NX_CACHE=true node scripts/gate.sh` →
+`GATE: PASS` (lint, typecheck, test nos cinco projetos e `player contract ok: v0.3.10 (contract 1)`):
+domain 44, event-hub 39, indexers 631 passed | 1 skipped, web 566, api 1157 passed | 1 skipped.
+`web` saiu de 534 para 566 (32 testes novos) e `api` de 1156 para 1157 (o `queued` em voo).
+
+Cada regra ficou com o teste que a fixa: um clique no still/clip/banner ativando o alvo e movendo o
+anel (inclusive depois de o ícone `Baixar` ter a ênfase), a tecla apertada durante o fetch guardada e
+replicada, o card focado no centro da faixa (`focusScrollDelta` e uma leitura de DOM com
+`getBoundingClientRect`), `swapped` mantendo a espera, o `lastError` chegando ao snapshot com o motivo
+real, o `Cancelar` com confirmação em teclado e ponteiro, o `translate` derivado de
+`ptbr/embedded`/`live`, e o markup do player real em modo TV sem `#pl-full`/`#player-close` mas com
+`#seek-next-episode`.
+
+Sandbox de pé (player, api e web respondendo em 8481/8498): `/tv/series/10` num Chromium headless,
+um clique no still de S01E08 moveu o anel (`data-focused="true"`) e disparou
+`POST /api/v1/series/10/episodes/1/8/watch`; a leitura da faixa deu card centrado (centro 391 contra
+391 da faixa, `scrollTop` 751 de 1146, ou seja, nem no topo nem no fim); o dev server entrega
+`@ravileal/liveplay-player` na versão 0.3.11.
+
+Correção fora das owner paths, registrada porque o gate a exigia: `scripts/check-player-contract.sh`
+rodava sob `set -u` e lia `$PLAYER_TOKEN` depois de só atribuí-lo condicionalmente — sem
+`infra/sandbox/.env` o gate morria em "unbound variable" antes de perguntar nada ao player. Agora um
+token ausente é o caso documentado de "manda sem header".
+

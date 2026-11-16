@@ -17,6 +17,7 @@ import {
   nextEpisodeLabel,
   playerSessionUrl,
   playerSupportsTranslation,
+  playerTranslate,
   playerUrlWith,
   progressLabel,
   progressPercent,
@@ -27,9 +28,12 @@ import {
   situationFlags,
   situationOf,
   subtitlePreference,
+  watchFailureReason,
   watchPollVerdict,
+  watchStartReason,
   WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
+  WATCH_TIMEOUT_MESSAGE,
 } from './seriesNavigation';
 import type { TvDownloadSnapshot, TvEpisode, TvSeriesDetail } from './tvSeriesApi';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
@@ -584,6 +588,7 @@ describe('the watch polling verdict', () => {
   const snapshot = (overrides: Partial<TvDownloadSnapshot> = {}): TvDownloadSnapshot => ({
     state: 'downloading',
     hasFile: false,
+    lastError: null,
     ...overrides,
   });
 
@@ -593,11 +598,87 @@ describe('the watch polling verdict', () => {
     expect(watchPollVerdict(snapshot({ hasFile: true }), 4_000)).toBe('ready');
   });
 
+  it('waits on a queued grab, which is a download in flight even before the hub answers', () => {
+    // T40 §6: the api reads `queued` as in flight, and so does the screen — otherwise an old failed
+    // row behind the same episode says the wait is over before it began.
+    expect(watchPollVerdict(snapshot({ state: 'queued' }), 4_000)).toBe('wait');
+    expect(watchPollVerdict(snapshot({ state: 'queued' }), WATCH_POLL_TIMEOUT_MS - 1)).toBe('wait');
+  });
+
+  it('keeps waiting while the watchdog swaps the torrent: the chain is still trying', () => {
+    // T40 §6: `swapped` is the tracker doing its job, never the player's failure.
+    expect(watchPollVerdict(snapshot({ state: 'swapped' }), 4_000)).toBe('wait');
+    expect(
+      watchPollVerdict(
+        snapshot({ state: 'swapped', lastError: 'torrent_swapped:no_peers' }),
+        4_000,
+      ),
+    ).toBe('wait');
+    // Only the budget finally ends it.
+    expect(watchPollVerdict(snapshot({ state: 'swapped' }), WATCH_POLL_TIMEOUT_MS)).toBe('failed');
+  });
+
   it('fails on a dead row and on the 2 min budget, never on a 404 alone', () => {
     expect(watchPollVerdict(snapshot({ state: 'failed' }), 4_000)).toBe('failed');
     expect(watchPollVerdict(snapshot({ state: 'cancelled' }), 4_000)).toBe('failed');
     expect(watchPollVerdict(snapshot(), WATCH_POLL_TIMEOUT_MS)).toBe('failed');
     expect(watchPollVerdict(null, 4_000)).toBe('wait');
+  });
+});
+
+describe('why "assistir enquanto baixa" ended (T40 §6)', () => {
+  const snapshot = (overrides: Partial<TvDownloadSnapshot> = {}): TvDownloadSnapshot => ({
+    state: 'failed',
+    hasFile: false,
+    lastError: null,
+    ...overrides,
+  });
+
+  it('names a cancellation the viewer caused, not "the player did not release in time"', () => {
+    expect(watchFailureReason(snapshot({ state: 'cancelled' }))).toBe('download cancelado');
+    expect(watchFailureReason(snapshot({ lastError: 'cancelled_by_user' }))).toBe(
+      'download cancelado',
+    );
+  });
+
+  it('names the importer, the missing peers and the exhausted budget separately', () => {
+    expect(watchFailureReason(snapshot({ lastError: 'import_failed' }))).toBe(
+      'erro ao importar o arquivo',
+    );
+    expect(watchFailureReason(snapshot({ lastError: 'torrent_swapped:no_peers' }))).toBe(
+      'release sem peers',
+    );
+    expect(watchFailureReason(snapshot({ lastError: 'hub_unavailable' }))).toBe(
+      'o download falhou: hub_unavailable',
+    );
+    // No row to blame: the clock is the only reason.
+    expect(watchFailureReason(null)).toBe(WATCH_TIMEOUT_MESSAGE);
+    expect(watchFailureReason(snapshot({ state: 'downloading' }))).toBe(WATCH_TIMEOUT_MESSAGE);
+  });
+
+  it('separates a missing release from the preparation errors of the POST', () => {
+    expect(watchStartReason(404, 'no_release')).toBe('nenhum release disponível');
+    expect(watchStartReason(409, 'conflict')).toBe('a fila já tem este download');
+    expect(watchStartReason(502, 'bad_gateway')).toBe('o hub não respondeu');
+    expect(watchStartReason(500, 'internal_error')).toBe('não foi possível preparar o player');
+  });
+});
+
+describe('the translation flag comes from the api verdict (T40 §7)', () => {
+  const playback = (state: 'ptbr' | 'live' | 'none'): PlaybackDTO => ({
+    ...playable(),
+    subtitle: { state, source: state === 'ptbr' ? 'embedded' : 'none' },
+  });
+
+  it('never translates an episode that already carries PT-BR', () => {
+    expect(playerTranslate(playback('ptbr'), true)).toBe(false);
+    expect(playerTranslate(playback('none'), true)).toBe(false);
+    expect(playerTranslate(null, true)).toBe(false);
+  });
+
+  it('translates a live track only when the chip is on', () => {
+    expect(playerTranslate(playback('live'), true)).toBe(true);
+    expect(playerTranslate(playback('live'), false)).toBe(false);
   });
 });
 
@@ -642,35 +723,40 @@ describe('the left column words', () => {
     expect(scoreBadge(140)).toBeNull();
   });
 
-  it('keeps a focused episode whole, with a margin, and never drifts', () => {
+  it('centres the focused episode in the band and lands on the list’s ends (T40 §3)', () => {
     const list = { top: 100, bottom: 900 };
+    // The band's middle is 500: a card that is already there does not move the list.
+    expect(focusScrollDelta({ top: 437, bottom: 563 }, list)).toBe(0);
 
-    // Already whole: no movement at all.
-    expect(focusScrollDelta({ top: 300, bottom: 426 }, list)).toBe(0);
+    // A card above the centre takes the list up by the distance to the centre — not "enough to be
+    // whole": at 300..426 it *is* whole and the old rule answered 0.
+    expect(focusScrollDelta({ top: 300, bottom: 426 }, list)).toBe(-137);
 
-    // Cut at the top: the list scrolls UP (negative delta) by what is missing plus the margin.
-    expect(focusScrollDelta({ top: 60, bottom: 186 }, list)).toBe(-60);
+    // And a card below it takes the list down, even when it is only a little past the middle.
+    expect(focusScrollDelta({ top: 520, bottom: 646 }, list)).toBe(83);
+    expect(focusScrollDelta({ top: 860, bottom: 986 }, list)).toBe(423);
 
-    // Cut at the bottom: positive, so the list scrolls down by the overhang plus the margin.
-    expect(focusScrollDelta({ top: 860, bottom: 986 }, list)).toBe(106);
-
-    // The first episode sits 12px above the margin but is whole on screen and the list is already at
-    // its start: the answer is 0, not a scroll the browser would clamp away.
+    // The first episode at the top of the list: the centre is the scroller's own limit, so the
+    // answer is 0, not a scroll the browser would clamp away.
     expect(
       focusScrollDelta({ top: 108, bottom: 234 }, list, { scrollTop: 0, maxScroll: 877 }),
     ).toBe(0);
+    // The last one: the list goes as far as it has, and the card is as centred as it can be.
+    expect(
+      focusScrollDelta({ top: 1400, bottom: 1526 }, list, { scrollTop: 600, maxScroll: 700 }),
+    ).toBe(100);
     // It never asks to scroll past the list's own range either.
     expect(focusScrollDelta({ top: 60, bottom: 186 }, list, { scrollTop: 30 })).toBe(-30);
 
     // A list taller than the window is clipped by the panel, so the band ends at the viewport: the
-    // card is 66px under the visible edge even though it is inside the list's own box.
+    // card is 473px below the centre of what the viewer can see (band 120..1060).
     expect(
       focusScrollDelta(
         { top: 1000, bottom: 1126 },
         { top: 100, bottom: 1200 },
         { viewportHeight: 1080 },
       ),
-    ).toBe(66);
+    ).toBe(473);
   });
 
   it('describes the series from the facts it was given, never from a plot it was not', () => {
@@ -1040,11 +1126,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(await screen.findByText('estante')).toBeTruthy();
   });
 
-  it('opens /tv/play inside the app with the torrent target and the translation flag', async () => {
+  it('opens /tv/play inside the app with the torrent target, and does not translate a PT-BR file', async () => {
     renderPage();
 
     const region = await episodesRegion();
-    await waitFor(() => expect(within(region).getAllByText('PT-BR')).toHaveLength(3));
+    await waitFor(() => within(region).getAllByText('PT-BR'));
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
     press('Enter');
@@ -1059,7 +1145,10 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(state.playback.file_index).toBe(1);
     expect(state.episodeId).toBe(15);
     expect(state.seriesId).toBe(2);
-    expect(state.translate).toBe(true);
+    // T40 §7: the api says this file carries PT-BR (`ptbr/embedded`), so the player must not
+    // translate it — the chip is on, and it still does not decide this.
+    expect(state.playback.subtitle.state).toBe('ptbr');
+    expect(state.translate).toBe(false);
     // The stop is written before leaving: the return is the series route re-entered.
     expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBe('4:2');
     // No frame, and no trip to another origin: the player is this app's route.
@@ -1067,13 +1156,38 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(window.location.href).not.toContain('player.local');
   });
 
-  it('leaves the translation flag off when the chip is off', async () => {
+  it('turns the translation on for a live track when the chip is on (T40 §7)', async () => {
+    subtitlePreference.write(true);
+    renderPage();
+
+    const region = await episodesRegion();
+    await waitFor(() => within(region).getByText('ao vivo'));
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    // E03 is the one whose subtitle exists only through the player's translation pass.
+    press('ArrowDown');
+    await waitFor(() => expect(focusedCardId()).toBe('4:3'));
+    press('Enter');
+
+    const state = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    expect(state.playback.subtitle.state).toBe('live');
+    expect(state.episodeId).toBe(16);
+    expect(state.translate).toBe(true);
+  });
+
+  it('leaves the translation flag off when the chip is off, even on a live track', async () => {
     subtitlePreference.write(false);
     renderPage();
 
     const region = await episodesRegion();
-    await waitFor(() => expect(within(region).getAllByText('PT-BR')).toHaveLength(3));
+    await waitFor(() => within(region).getByText('ao vivo'));
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    press('ArrowDown');
+    await waitFor(() => expect(focusedCardId()).toBe('4:3'));
     press('Enter');
 
     const state = await waitFor(() => {
@@ -1346,6 +1460,304 @@ describe('<TvSeriesPage /> — the screen', () => {
 });
 
 // ---------------------------------------------------------------------------
+// um clique basta: pointer, banner and the press made during the fetch (T40 §1)
+// ---------------------------------------------------------------------------
+
+const nodeOf = (selector: string): HTMLElement => {
+  const node = document.querySelector<HTMLElement>(selector);
+  if (node === null) throw new Error(`not on screen: ${selector}`);
+  return node;
+};
+
+/** Re-renders the series screen over a handler map, so a test can own every request. */
+const renderScreen = (handlers: Record<string, Handler>): void => {
+  stubFetch(handlers);
+  render(
+    <MemoryRouter initialEntries={['/tv/series/2']}>
+      <Routes>
+        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        <Route path="/tv/play" element={<PlayProbe />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+};
+
+/** The series read plus the playback of every episode that has a file. */
+const screenHandlers = (series: TvSeriesDetail): Record<string, Handler> => ({
+  '/api/v1/series/2': () => jsonResponse({ body: series }),
+  ...playbackHandlers(series),
+});
+
+const playedState = async (): Promise<TvPlayState> =>
+  waitFor(() => {
+    const received = playState();
+    expect(received).not.toBeNull();
+    return received as TvPlayState;
+  });
+
+describe('<TvSeriesPage /> — one click is enough (T40 §1)', () => {
+  it('activates the still under the pointer with a single click', async () => {
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    // E04, not the stop the ring was on: the click is a target, and it decides both the ring and OK.
+    fireEvent.click(nodeOf('[data-card-id="4:4"]'));
+
+    const state = await playedState();
+    expect(state.episodeId).toBe(17);
+    expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBe('4:4');
+  });
+
+  it('plays with one click on the still after the Baixar icon took the emphasis', async () => {
+    // The measured bug: `→`, OK on the icon, then a click on the still downloaded *again* instead of
+    // playing, because `inDownload` was still set and a click never moved the ring.
+    const series = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const watchCalls: string[] = [];
+    renderScreen({
+      ...screenHandlers(series),
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watchCalls.push('watch');
+        return jsonResponse({
+          status: 202,
+          body: { queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13', playback: playable() },
+        });
+      },
+    });
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-focused')).toBe('true'),
+    );
+    press('Enter');
+    await waitFor(() => expect(watchCalls).toHaveLength(1));
+    // The icon downloaded and stayed: the player was not opened, the emphasis is still on the icon.
+    expect(playState()).toBeNull();
+
+    // One click on the still now plays. It does not inherit the icon's state, and it does not need a
+    // second click to "get out of" it.
+    fireEvent.click(nodeOf('[data-card-id="4:1"]'));
+    const state = await playedState();
+    expect(state.episodeId).toBe(14);
+  });
+
+  it('does not move the selection when the Baixar icon receives focus on its own', async () => {
+    // E01 can only be downloaded, E02 has its file: the ring stands on E02 and the icon of E01 takes
+    // the DOM focus by itself (the browser, a pointer, an assistive device).
+    const series = detail({
+      episodes: [
+        episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null }),
+        episode({ id: 15, number: 2, hasFile: true, progress: null }),
+      ],
+    });
+    renderScreen(screenHandlers(series));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    press('ArrowDown');
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.focus(nodeOf('[data-download-id="4:1"]'));
+    // The selection stayed where the viewer put it; the icon did not steal it.
+    expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-focused')).toBe('false');
+    expect(focusedCardId()).toBe('4:2');
+
+    press('Enter');
+    const state = await playedState();
+    expect(state.episodeId).toBe(15);
+  });
+
+  it('focuses a chip and writes its situation with a single click', async () => {
+    const calls: unknown[] = [];
+    const series = detail();
+    renderScreen({
+      ...screenHandlers(series),
+      'PATCH /api/v1/series/2': (init) => {
+        calls.push(JSON.parse(String(init.body)));
+        return jsonResponse({ body: { ...series, monitored: false, autoDownload: false } });
+      },
+    });
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.click(nodeOf('[data-chip-id="situation:paused"]'));
+
+    await waitFor(() => expect(chipId()).toBe('situation:paused'));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toEqual({ monitored: false, autoDownload: false });
+  });
+
+  it('opens the still it belongs to with one click on the banner art', async () => {
+    renderPage();
+    // The list opens on E02 (E01 watched, E02 started): that is the still the banner leads to.
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.click(nodeOf('[data-tv-backdrop]'));
+
+    const state = await playedState();
+    expect(state.episodeId).toBe(15);
+    expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBe('4:2');
+  });
+
+  it('keeps a press made while the season is still loading, and applies it when the rows arrive', async () => {
+    const series = detail();
+    let release: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const handlers = screenHandlers(series);
+    const mock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      if (url === '/api/v1/series/2') return gate.then(() => jsonResponse({ body: series }));
+      const handler = handlers[`${(init.method ?? 'GET').toUpperCase()} ${url}`] ?? handlers[url];
+      if (handler === undefined) return Promise.reject(new Error(`unexpected request: ${url}`));
+      return Promise.resolve(handler(init));
+    });
+    vi.stubGlobal('fetch', mock);
+
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // The fetch is in flight: no season, no rows, no ring stop — and the remote still works.
+    expect(document.querySelector('[data-tv-shelf] [data-card-id]')).toBeNull();
+    press('ArrowDown');
+    press('ArrowDown');
+    press('Enter');
+
+    // The answer arrives: the ring opens on E02 and the two presses move it to E04, where OK lands.
+    act(() => release?.());
+    const state = await playedState();
+    expect(state.episodeId).toBe(17);
+  });
+
+  it('keeps a way out with Escape when the series read failed', async () => {
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ status: 500, body: { error: 'internal_error' } }),
+    });
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv" element={<p>estante</p>} />
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    // Nothing to focus, and the remote still has the one way out the screen owes the viewer.
+    press('Escape');
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// cancelar o download pela tela da série (T40 §5)
+// ---------------------------------------------------------------------------
+
+/** One aired episode with a download in flight and no file yet. */
+const inFlightSeries = (state: QueueItemDTO['state'] = 'downloading'): TvSeriesDetail =>
+  detail({
+    episodes: [
+      episode({
+        id: 14,
+        number: 1,
+        hasFile: false,
+        progress: null,
+        download: { queueItemId: 'q-1', state },
+      }),
+    ],
+  });
+
+const cancelHandlers = (series: TvSeriesDetail, cancels: string[]): Record<string, Handler> => ({
+  ...screenHandlers(series),
+  'POST /api/v1/queue/q-1/cancel': () => {
+    cancels.push('cancel');
+    return jsonResponse({ body: { id: 'q-1', state: 'cancelled' } });
+  },
+});
+
+describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
+  it('offers Cancelar on the in-flight row, asks first and then cancels it', async () => {
+    const cancels: string[] = [];
+    renderScreen(cancelHandlers(inFlightSeries(), cancels));
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('aria-label')).toBe('Cancelar S04E01');
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('true'),
+    );
+
+    // First OK is the question: the api's cancel is destructive (it drops the torrent and its data).
+    press('Enter');
+    expect(document.querySelector('[data-tv-confirm]')).toBeTruthy();
+    expect(cancels).toHaveLength(0);
+
+    // The second OK is the answer.
+    press('Enter');
+    await waitFor(() => expect(cancels).toHaveLength(1));
+    expect(await screen.findByText('Download cancelado')).toBeTruthy();
+    expect(document.querySelector('[data-tv-confirm]')).toBeNull();
+  });
+
+  it('backs out of the confirmation with ← and leaves the download alone', async () => {
+    const cancels: string[] = [];
+    renderScreen(cancelHandlers(inFlightSeries(), cancels));
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('true'),
+    );
+    press('Enter');
+    expect(document.querySelector('[data-tv-confirm]')).toBeTruthy();
+
+    press('ArrowLeft');
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('false'),
+    );
+    expect(document.querySelector('[data-tv-confirm]')).toBeNull();
+    expect(cancels).toHaveLength(0);
+    // The ring is back on the still, which is still the focused card.
+    expect(focusedCardId()).toBe('4:1');
+  });
+
+  it('cancels with the pointer in the same two steps', async () => {
+    const cancels: string[] = [];
+    renderScreen(cancelHandlers(inFlightSeries(), cancels));
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    fireEvent.click(nodeOf('[data-cancel-id="4:1"]'));
+    await waitFor(() => expect(document.querySelector('[data-tv-confirm]')).toBeTruthy());
+    expect(cancels).toHaveLength(0);
+
+    fireEvent.click(nodeOf('[data-cancel-id="4:1"]'));
+    await waitFor(() => expect(cancels).toHaveLength(1));
+    expect(await screen.findByText('Download cancelado')).toBeTruthy();
+  });
+
+  it('offers no cancel for a download the queue would refuse (importing) or a playable episode', async () => {
+    renderScreen(cancelHandlers(inFlightSeries('importing'), []));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(document.querySelector('[data-cancel-id]')).toBeNull();
+
+    cleanup();
+    renderPage();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    // Every episode of the fixture has its file: nothing is in flight.
+    expect(document.querySelector('[data-cancel-id]')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // assistir enquanto baixa, driven by the queue stream (T38.1)
 // ---------------------------------------------------------------------------
 
@@ -1514,9 +1926,14 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
     expect(stream.closed).toBe(true);
   });
 
-  it.each(['failed', 'cancelled', 'swapped'] as const)(
-    'stops the spinner when the stream pushes a %s row',
-    async (terminal) => {
+  it.each([
+    ['failed', null, 'o download falhou'],
+    ['failed', 'import_failed', 'erro ao importar o arquivo'],
+    ['failed', 'torrent_swapped:no_peers', 'release sem peers'],
+    ['cancelled', 'cancelled_by_user', 'download cancelado'],
+  ] as const)(
+    'stops the spinner on a %s row and says why (%s)',
+    async (terminal, lastError, message) => {
       const { downloads } = renderWaiting();
       await startWaiting();
       await waitFor(() => expect(downloads).toHaveLength(1));
@@ -1524,14 +1941,72 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
       const stream = onlyStream();
       await act(async () => {
         stream.emit('hub', { state: 'live', attempts: 0 });
-        stream.emit('queue', queueFrame([queueRow({ state: terminal })]));
+        stream.emit('queue', queueFrame([queueRow({ state: terminal, lastError })]));
       });
 
-      expect(await screen.findByText('o player não liberou a tempo')).toBeTruthy();
+      expect(await screen.findByText(message)).toBeTruthy();
+      // The blanket sentence is gone: a reason the api gave is never replaced by "tempo esgotado".
+      expect(screen.queryByText(WATCH_TIMEOUT_MESSAGE)).toBeNull();
       expect(downloads).toHaveLength(1);
       expect(stream.closed).toBe(true);
     },
   );
+
+  it('keeps waiting when the stream pushes a swapped row: the chain is still trying', async () => {
+    const { downloads } = renderWaiting();
+    await startWaiting();
+    await waitFor(() => expect(downloads).toHaveLength(1));
+
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit(
+        'queue',
+        queueFrame([queueRow({ state: 'swapped', lastError: 'torrent_swapped:no_peers' })]),
+      );
+    });
+
+    // The watchdog changed torrents, not verdicts: the spinner stays and the subscription is open.
+    expect(screen.queryByText(WATCH_TIMEOUT_MESSAGE)).toBeNull();
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(stream.closed).toBe(false);
+    expect(downloads).toHaveLength(1);
+
+    // The chain's next torrent lands: the same wait opens the player.
+    await act(async () => {
+      stream.emit('queue', queueFrame([queueRow({ state: 'imported', files: [queueFile(1)] })], 2));
+    });
+    const state = await playedState();
+    expect(state.episodeId).toBe(14);
+  });
+
+  it('tells a missing release from a hub that refused the publish', async () => {
+    const series = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const answers: Record<string, () => Response> = {
+      no_release: () => jsonResponse({ status: 404, body: { error: 'no_release' } }),
+      refused: () => jsonResponse({ status: 502, body: { error: 'bad_gateway' } }),
+      busy: () => jsonResponse({ status: 409, body: { error: 'conflict' } }),
+    };
+
+    for (const [name, answer] of Object.entries(answers)) {
+      cleanup();
+      renderScreen({
+        ...screenHandlers(series),
+        'POST /api/v1/series/2/episodes/4/1/watch': answer,
+      });
+      await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+      press('Enter');
+      const expected =
+        name === 'no_release'
+          ? 'nenhum release disponível'
+          : name === 'refused'
+            ? 'o hub não respondeu'
+            : 'a fila já tem este download';
+      expect(await screen.findByText(expected)).toBeTruthy();
+    }
+  });
 
   it('ends the wait on the 2 min budget, and the budget issues no request', async () => {
     const { downloads } = renderWaiting();

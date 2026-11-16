@@ -62,11 +62,17 @@ export interface TvWatchAnswer {
   playback: PlaybackDTO | null;
 }
 
-/** The download read the polling loop uses; only the two facts that decide \"playable yet\" matter. */
+/** The download read the polling loop uses; only the facts that decide \"playable yet\" matter. */
 export interface TvDownloadSnapshot {
   state: QueueState | null;
   /** `true` once the importer placed a library file — the moment `/playback` starts answering. */
   hasFile: boolean;
+  /**
+   * Why the row last failed, in the api's own vocabulary (`cancelled_by_user`, `import_failed`,
+   * `torrent_swapped:no_peers`, …), or `null`. The screen prints it instead of one blanket sentence
+   * (T40): a cancellation and an importer blow-up are not the same wait.
+   */
+  lastError: string | null;
 }
 
 /** Request budget of `POST …/watch`: it searches indexers and grabs, so 8 s is not enough. */
@@ -273,11 +279,35 @@ export async function fetchDownloadSnapshot(
     return {
       state: typeof state === 'string' ? (state as QueueState) : null,
       hasFile: isRecord(body['file']) && body['file'] !== null,
+      // A read that predates the field answers `null`, never `undefined`.
+      lastError: optionalString(body['lastError']),
     };
   } catch (error: unknown) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   }
+}
+
+/**
+ * `POST /api/v1/queue/:id/cancel` — cancel one in-flight download from the TV (T40 §5).
+ *
+ * The route is the queue screen's own (it is destructive: it writes `cancelled` and removes the
+ * torrent with `delete-local-data`), and `canCancel` — `queued|published|downloading` — is the same
+ * predicate the queue row uses, so the TV never offers a cancel the api would refuse.
+ *
+ * Answers the state the api wrote, so the caller can say something truthful without re-reading the
+ * whole series; a body without a usable state answers `null`.
+ */
+export async function cancelDownload(
+  queueItemId: string,
+  options: RequestOptions = {},
+): Promise<QueueState | null> {
+  const body = await request<unknown>(`/api/v1/queue/${segment(queueItemId)}/cancel`, {
+    ...options,
+    method: 'POST',
+  });
+  const state = isRecord(body) ? body['state'] : null;
+  return typeof state === 'string' ? (state as QueueState) : null;
 }
 
 /** `GET /api/v1/episodes/:id/playback` re-read while the download is in flight. */

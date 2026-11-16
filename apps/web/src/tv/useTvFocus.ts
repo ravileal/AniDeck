@@ -278,6 +278,11 @@ function switchColumn(
  * away and leave the first card (and its 1.04 ring) touching the panel edge — measured at 390px
  * wide, the focused card came out 6px outside the viewport. Subtracting the inset keeps the margin
  * where the layout put it.
+ *
+ * The vertical list of the series screen is *not* this function's job any more (T40 §3): it centres
+ * the focused episode through `focusScrollDelta`, in one pass, and a second clamp here fought it —
+ * it landed flush on the edge and never moved a card that was already visible, which is exactly the
+ * "only when it leaves the border" behaviour the spec removed.
  */
 export function clampScroll(
   current: number,
@@ -366,12 +371,6 @@ const horizontalPadding = (element: Element): number => {
   return Number.isFinite(value) ? value : 0;
 };
 
-/** The same, for a vertical list: its top padding is the inset the ring's landing must respect. */
-const verticalPadding = (element: Element): number => {
-  const value = Number.parseFloat(getComputedStyle(element).paddingTop);
-  return Number.isFinite(value) ? value : 0;
-};
-
 /** A pressed key that belongs to a text field is the field's, not the ring's. */
 const isTypingTarget = (target: EventTarget | null): boolean => {
   if (target === null || typeof target !== 'object') return false;
@@ -380,6 +379,17 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
   return element.isContentEditable === true;
 };
+
+/**
+ * How many presses the ring keeps while it has no stop to move (T40 §1).
+ *
+ * The series screen installs the ring while the season is still being fetched: a viewer who presses
+ * ↓ (or OK) at that moment is talking to a list that does not exist yet, and dropping the press was
+ * the measured bug — "presses during the fetch are lost". A handful is enough for the gesture a
+ * person can make in the time a fetch takes, and the cap keeps a stuck key from walking the season
+ * the moment it appears.
+ */
+const MAX_BUFFERED_PRESSES = 8;
 
 export interface UseTvFocusOptions {
   /** Card count per row, in the order the rows are rendered (`shelf` lines or `columns`). */
@@ -422,6 +432,14 @@ export interface TvFocusApi {
   isFocused: (row: number, index: number) => boolean;
   /** Ref callback for a card: it is how the ring finds the element to focus and measure. */
   registerCard: (row: number, index: number) => (element: HTMLElement | null) => void;
+  /**
+   * Moves the ring to a stop the *pointer* picked (T40 §1).
+   *
+   * A mouse is not a remote: the ring used to be keyboard-only, so a click never moved
+   * `data-focused` and the screen and the pointer could disagree about what was selected. The screen
+   * calls this on pointerdown before activating, which is what makes one click enough.
+   */
+  focusOn: (row: number, index: number) => void;
 }
 
 /**
@@ -571,6 +589,56 @@ export function useTvFocus({
   }, []);
 
   /**
+   * The pointer's way in (T40 §1): the screen picks the stop under the cursor and the ring follows.
+   *
+   * `steered` is set as if a key had been pressed: once the viewer has pointed at something, the
+   * "follow the caller's `initial`" effect must not pull the ring back to the on-deck card.
+   */
+  const focusOn = useCallback((row: number, index: number): void => {
+    steered.current = true;
+    setFocused((current) =>
+      current !== null && current.row === row && current.index === index ? current : { row, index },
+    );
+  }, []);
+
+  /**
+   * One press applied to a stop, without touching React: the keydown handler and the replay of
+   * presses buffered during a fetch share it, so a buffered ↓ means exactly what a live ↓ means.
+   * `null` is "nothing to do" (a clamp at the end of a column, a clamp at the top of a shelf).
+   */
+  const walk = useCallback(
+    (state: TvFocus, action: TvAction): TvFocus | null => {
+      const count = rowsRef.current[state.row] ?? 0;
+      if (count <= 0) return null;
+      if (action === 'activate' || action === 'back') return null;
+
+      if (layoutRef.current === 'columns') {
+        // Two columns, each with its own axis: a press walks its column or changes column.
+        return moveInColumns(state, action, rowsRef.current, axesRef.current, lastIndexRef.current);
+      }
+
+      if (action === 'ArrowLeft' || action === 'ArrowRight') {
+        const index = ringIndex(count, state.index, action);
+        return index === null ? null : { row: state.row, index };
+      }
+      if (action === 'ArrowUp' || action === 'ArrowDown') {
+        return moveVertically(state, action, rowsRef.current, columnsFor(state.row));
+      }
+      return null;
+    },
+    [columnsFor],
+  );
+
+  /**
+   * Presses that arrived before the ring had a stop to move (T40 §1).
+   *
+   * The series screen mounts the ring while its season is in flight, so arrows and OK can legitimately
+   * arrive with `focused === null`. They are kept here and replayed, in order, on the first render
+   * that has a stop — never discarded, which is what the old `if (state === null) return` did.
+   */
+  const pending = useRef<TvAction[]>([]);
+
+  /**
    * A viewport change re-runs the paint/scroll pass. The panel of a TV never resizes, but the same
    * screen is opened in a browser window and on a rotated phone, and the shelf's geometry (48px of
    * safe margin, how many cards fit) changes with it: without a re-clamp the card that was focused
@@ -604,35 +672,55 @@ export function useTvFocus({
       steered.current = true;
 
       if (action === 'activate') {
+        // OK with no stop yet (the season is still being read) is buffered like a move: the viewer
+        // pressed the control they expect to exist, and it does exist a render later.
         if (state !== null && count > 0) onActivateRef.current?.(state);
+        else if (state === null && pending.current.length < MAX_BUFFERED_PRESSES) {
+          pending.current.push(action);
+        }
         return;
       }
       if (action === 'back') {
         onBackRef.current?.();
         return;
       }
-      if (state === null) return;
-
-      if (layoutRef.current === 'columns') {
-        // Two columns, each with its own axis: a press walks its column or changes column.
-        moveTo(
-          moveInColumns(state, action, rowsRef.current, axesRef.current, lastIndexRef.current),
-        );
+      if (state === null) {
+        if (pending.current.length < MAX_BUFFERED_PRESSES) pending.current.push(action);
         return;
       }
 
-      if (action === 'ArrowLeft' || action === 'ArrowRight') {
-        const index = ringIndex(count, state.index, action);
-        if (index !== null) moveTo({ row: state.row, index });
-        return;
-      }
-
-      moveTo(moveVertically(state, action, rowsRef.current, columnsFor(state.row)));
+      moveTo(walk(state, action));
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [columnsFor, enabled, moveTo]);
+  }, [columnsFor, enabled, moveTo, walk]);
+
+  /**
+   * Replays the presses that arrived before the first stop (T40 §1).
+   *
+   * The sequence is applied to the stop the ring just took, in order, and the ring lands where the
+   * whole gesture would have put it: two ↓ during the fetch is two episodes down, not one. `activate`
+   * in the middle of the sequence fires against the stop the sequence had reached, which is what a
+   * viewer who pressed ↓ then OK asked for.
+   */
+  useEffect(() => {
+    if (!enabled || focused === null) return;
+    const buffered = pending.current;
+    if (buffered.length === 0) return;
+    pending.current = [];
+
+    let state = focused;
+    for (const action of buffered) {
+      if (action === 'activate') {
+        onActivateRef.current?.(state);
+        continue;
+      }
+      const next = walk(state, action);
+      if (next !== null) state = next;
+    }
+    moveTo(state);
+  }, [enabled, focused, moveTo, rowsKey, walk]);
 
   /** Where each column was left, kept for the column switch (see `moveInColumns`). */
   useEffect(() => {
@@ -702,36 +790,25 @@ export function useTvFocus({
     if (shelf === null) return cleanup;
 
     /**
-     * Which scroll this card needs: the columns layout stacks the episodes, so the list that has to
-     * follow the ring is `scrollTop`. `clampScroll` is the same arithmetic on either axis (current,
-     * card start, card size, viewport, ceiling, inset), which is why it is reused instead of doubled.
+     * Which scroll this card needs. The columns layout stacks the episodes, and its vertical list is
+     * scrolled by the *screen* (`focusScrollDelta`, which centres the stop); the ring deliberately
+     * does not clamp it too (T40 §3) — two passes fought, and the loser was the centring.
      */
     const vertical =
       layoutRef.current === 'columns' &&
       (axesRef.current[focused.row] ?? 'vertical') === 'vertical';
-    const box = card as unknown as { offsetTop?: number; offsetHeight?: number };
-    const next = vertical
-      ? clampScroll(
-          shelf.scrollTop,
-          typeof box.offsetTop === 'number' ? box.offsetTop : 0,
-          typeof box.offsetHeight === 'number' ? box.offsetHeight : 0,
-          shelf.clientHeight,
-          shelf.scrollHeight - shelf.clientHeight,
-          verticalPadding(shelf),
-        )
-      : clampScroll(
-          shelf.scrollLeft,
-          card.offsetLeft,
-          card.offsetWidth,
-          shelf.clientWidth,
-          shelf.scrollWidth - shelf.clientWidth,
-          horizontalPadding(shelf),
-        );
-    if (vertical) {
-      if (next !== shelf.scrollTop) shelf.scrollTop = next;
-    } else if (next !== shelf.scrollLeft) {
-      shelf.scrollLeft = next;
-    }
+    if (vertical) return cleanup;
+
+    const box = card as unknown as { offsetLeft?: number; offsetWidth?: number };
+    const next = clampScroll(
+      shelf.scrollLeft,
+      typeof box.offsetLeft === 'number' ? box.offsetLeft : card.offsetLeft,
+      typeof box.offsetWidth === 'number' ? box.offsetWidth : card.offsetWidth,
+      shelf.clientWidth,
+      shelf.scrollWidth - shelf.clientWidth,
+      horizontalPadding(shelf),
+    );
+    if (next !== shelf.scrollLeft) shelf.scrollLeft = next;
 
     return cleanup;
   }, [enabled, focused, rowsKey, layoutTick]);
@@ -742,5 +819,5 @@ export function useTvFocus({
     [focused],
   );
 
-  return { focused, isFocused, registerCard };
+  return { focused, isFocused, registerCard, focusOn };
 }

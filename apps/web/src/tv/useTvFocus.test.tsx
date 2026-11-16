@@ -580,3 +580,79 @@ describe('useTvFocus — columns layout', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 });
+
+/* ========================================================================== */
+/* T40 §1 — a pointer is a stop, and a press before the rows is not lost       */
+/* ========================================================================== */
+
+/** A screen whose ring can be moved by its own code, the way a click moves it. */
+function PointerHarness({ rows }: { rows: readonly number[] }): ReactElement {
+  const ring = useTvFocus({ rows });
+
+  return (
+    <div>
+      <button type="button" data-testid="pointer" onClick={() => ring.focusOn(0, 1)}>
+        pointer
+      </button>
+      <div data-tv-shelf>
+        {Array.from({ length: rows[0] ?? 0 }, (_unused, index) => (
+          <button
+            key={index}
+            type="button"
+            tabIndex={-1}
+            data-tv-card
+            data-testid={`card-0-${index}`}
+            data-focused={ring.isFocused(0, index) ? 'true' : 'false'}
+            ref={ring.registerCard(0, index)}
+          >
+            {index}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+describe('useTvFocus — the pointer and the presses of a screen still loading (T40 §1)', () => {
+  it('moves the ring to the stop the pointer picked', () => {
+    render(<PointerHarness rows={[3]} />);
+    expect(document.activeElement).toBe(screen.getByTestId('card-0-0'));
+
+    fireEvent.click(screen.getByTestId('pointer'));
+
+    expect(screen.getByTestId('card-0-1').getAttribute('data-focused')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByTestId('card-0-1'));
+  });
+
+  it('keeps the presses made before any row exists and applies them in order', () => {
+    const onActivate = vi.fn();
+    const { rerender } = render(<ColumnsHarness rows={[0, 0, 0]} onActivate={onActivate} />);
+    // No stop at all: the ring has nothing to paint, but it is listening.
+    expect(document.activeElement).toBe(document.body);
+
+    press('ArrowDown');
+    press('ArrowDown');
+    press('Enter');
+    // Still nothing to activate: the presses are held, not thrown away.
+    expect(onActivate).not.toHaveBeenCalled();
+
+    // The season arrives: the ring takes its initial stop, replays ↓↓ and OK lands two stops down.
+    rerender(<ColumnsHarness rows={[0, 0, 4]} initial={focus(2, 0)} onActivate={onActivate} />);
+
+    expect(document.activeElement).toBe(cardAt(2, 2));
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(onActivate).toHaveBeenCalledWith(focus(2, 2));
+  });
+
+  it('drops nothing when the screen is not enabled: the listener is not installed at all', () => {
+    const onActivate = vi.fn();
+    function Disabled(): ReactElement {
+      useTvFocus({ rows: [3], enabled: false, onActivate });
+      return <div />;
+    }
+
+    render(<Disabled />);
+    press('Enter');
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+});

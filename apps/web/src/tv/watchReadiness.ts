@@ -42,6 +42,12 @@ const rowCovers = (row: QueueSnapshotRow, target: WatchTarget): boolean =>
   Array.isArray(row.episodes) &&
   row.episodes.includes(target.episode);
 
+/** The api's failure reason, trimmed; `null` for a blank, a missing field or a pre-T40 api. */
+const rowError = (row: QueueSnapshotRow): string | null => {
+  const value = row.lastError;
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+};
+
 /**
  * The snapshot for `target`, or `null` when no pushed row answers for it.
  *
@@ -69,5 +75,8 @@ export function downloadSnapshotFromQueue(
   return {
     state: chosen.state ?? null,
     hasFile: rowHasFile(chosen, target.episode),
+    // The reason travels with the snapshot (T40): the verdict decides *that* the wait ended, this
+    // says *why*, and the screen prints it instead of one blanket sentence.
+    lastError: rowError(chosen),
   };
 }

@@ -622,13 +622,13 @@ playlist is fetched by the client (the library, see below), which the player ser
 The player's **UI** is consumed as a package, not embedded from another origin:
 
 ```
-vendor/liveplay-player-0.1.0.tgz     ← the artifact that ships (copied, never edited)
+vendor/liveplay-player-0.3.11.tgz    ← the artifact that ships (copied, never edited)
   package/dist/player-ui.js          ← ES module: `mount(container, options)`
   package/dist/player-ui.css         ← everything under `.lp-root`
-apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.1.0.tgz"
+apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.3.11.tgz"
 ```
 
-`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.1.0.tgz"` is the
+`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.3.11.tgz"` is the
 only install step; the CSS is imported once, in `apps/web/src/main.tsx`, for its side effect.
 
 **Updating the player UI is dropping a new tarball in `vendor/`** (new file name, new version in the
@@ -646,7 +646,9 @@ const p = mount(el, {
   autoplay: true,
   translate: boolean,         // the api's subtitle verdict: on when it said `live`
   title,                      // release name, cleaned by the bar
-  onClose(),                  // X / Esc: paints no close button when there is no callback
+  tv: true,                   // TV chrome: no fullscreen button and no (x) in the markup at all
+  onClose(),                  // Esc: the host decides where to go (and paints no close button)
+  onNext(),                   // the "Próximo episódio" pill; no callback, no pill
   onReport({ position, duration }),
 });
 p.handleKey('ArrowRight');    // true = the player consumed it, the host must swallow it too

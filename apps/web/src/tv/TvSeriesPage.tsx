@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toApiError } from '../api/client';
+import { canCancel } from '../api/queue';
 import { openQueueStream } from '../api/queueStream';
 import { playerSrc, playerToken } from '../api/playback';
 import type { PlaybackDTO } from '../api/types';
@@ -21,6 +22,7 @@ import {
   nextEpisodeLabel,
   playerSessionUrl,
   playerSupportsTranslation,
+  playerTranslate,
   progressLabel,
   progressPercent,
   TV_SERIES_LIST_SELECTOR,
@@ -32,9 +34,12 @@ import {
   situationOf,
   subtitlePreference,
   subtitleSeal,
+  watchFailureReason,
   watchPollVerdict,
+  watchStartReason,
   WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
+  WATCH_TIMEOUT_MESSAGE,
   SERIES_SITUATIONS,
 } from './seriesNavigation';
 import type { EpisodeOrb, SeriesSituation } from './seriesNavigation';
@@ -43,6 +48,7 @@ import type { TvFocus } from './useTvFocus';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
 import { tvPlayState } from './tvPlayState';
 import {
+  cancelDownload,
   fetchDownloadSnapshot,
   fetchEpisodePlayback,
   fetchTvSeries,
@@ -132,6 +138,11 @@ export interface TvEpisodeRow {
   progress: TvEpisodeProgress | null;
   /** `assistido` / `faltam 12 min`, from the api's `progress` — now only spoken, never printed. */
   stateLabel: string | null;
+  /**
+   * `queue_items.id` of an in-flight download the queue would still let the viewer cancel
+   * (`queued|published|downloading`, the queue screen's own predicate), else `null` (T40 §5).
+   */
+  cancelItemId: string | null;
   /** 0–100 of the still's progress bar. */
   percent: number | null;
   /** The circle that replaces the state text: check, minutes, empty ring or stopwatch. */
@@ -157,6 +168,7 @@ export function episodeRow(
   const aired = episode.aired === true;
   const known = episode.id !== null;
   const upcoming = isUpcoming(episode.airDate, now);
+  const download = episode.download ?? null;
 
   return {
     key: episodeKey(episode),
@@ -176,6 +188,9 @@ export function episodeRow(
     playerUrl,
     progress: episode.progress,
     stateLabel: playable ? progressLabel(episode.progress) : null,
+    // A playable episode has its file: there is nothing in flight left to cancel.
+    cancelItemId:
+      !playable && download !== null && canCancel(download.state) ? download.queueItemId : null,
     percent: playable ? progressPercent(episode.progress) : null,
     orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
     seal: playable ? subtitleSeal(playback?.subtitle?.state ?? null) : null,
@@ -436,6 +451,8 @@ export function TvSeriesPage(): ReactElement {
   trackingRef.current = liveTracking;
 
   const [notice, setNotice] = useState<string | null>(null);
+  /** What the screen just did (a cancelled download), in the accent tone — not an error. */
+  const [flash, setFlash] = useState<string | null>(null);
 
   const applySituation = useCallback(
     (situation: SeriesSituation): void => {
@@ -594,7 +611,9 @@ export function TvSeriesPage(): ReactElement {
           title: answer.title,
           seriesId: Number.isSafeInteger(seriesId) && seriesId > 0 ? seriesId : null,
           episodeId: row.episodeId,
-          translate: subtitleOn,
+          // The api's verdict decides, exactly as the desktop modal does (T40 §7): a file that
+          // already carries PT-BR is never translated, and the chip only speaks for a `live` track.
+          translate: playerTranslate(answer, subtitleOn),
         }),
       });
     },
@@ -629,9 +648,13 @@ export function TvSeriesPage(): ReactElement {
 
       const stillWatching = (): boolean => alive.current && watching.current !== null;
 
-      function fail(): void {
+      /**
+       * Ends the wait with the reason the queue gave (T40 §6): a cancellation, an importer failure
+       * and a swap that lost its peers are different sentences, and the budget is the last resort.
+       */
+      function fail(message: string): void {
         stopPolling();
-        setPending({ key: row.key, phase: 'error', message: 'o player não liberou a tempo' });
+        setPending({ key: row.key, phase: 'error', message });
       }
 
       function armFallback(): void {
@@ -653,7 +676,7 @@ export function TvSeriesPage(): ReactElement {
         if (!stillWatching()) return;
         const verdict = watchPollVerdict(snapshot, Date.now() - startedAt);
         if (verdict === 'failed') {
-          fail();
+          fail(watchFailureReason(snapshot));
           return;
         }
         if (verdict === 'wait') {
@@ -673,7 +696,10 @@ export function TvSeriesPage(): ReactElement {
         armFallback();
       }
 
-      budgetTimer.current = window.setTimeout(fail, WATCH_POLL_TIMEOUT_MS);
+      budgetTimer.current = window.setTimeout(
+        () => fail(WATCH_TIMEOUT_MESSAGE),
+        WATCH_POLL_TIMEOUT_MS,
+      );
       void pollSnapshot();
 
       closeStream.current = openQueueStream({
@@ -736,13 +762,11 @@ export function TvSeriesPage(): ReactElement {
         beginWatch(row);
       } catch (reason: unknown) {
         if (!alive.current) return;
+        const error = toApiError(reason);
         setPending({
           key: row.key,
           phase: 'error',
-          message:
-            toApiError(reason).code === 'no_release'
-              ? 'nenhum release disponível'
-              : 'não foi possível preparar o player',
+          message: watchStartReason(error.status, error.code),
         });
       }
     },
@@ -766,6 +790,10 @@ export function TvSeriesPage(): ReactElement {
 
   /** The episode whose `Baixar` icon the ring is standing on, by row key (`null`: on the still). */
   const [inDownload, setInDownload] = useState<string | null>(null);
+  /** The episode whose `Cancelar` action the ring entered, by row key (T40 §5). */
+  const [inCancel, setInCancel] = useState<string | null>(null);
+  /** The row whose cancellation is waiting for the viewer's confirmation (T40 §5). */
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
 
   /**
    * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen**.
@@ -799,8 +827,60 @@ export function TvSeriesPage(): ReactElement {
     [seriesId, stopPolling],
   );
 
+  /**
+   * `Cancelar` (T40 §5): the queue screen's action, from the sofa.
+   *
+   * Same route (`POST /api/v1/queue/:id/cancel`) and same predicate (`canCancel`) as the queue page,
+   * so the screen never offers a cancel the api would refuse — it is destructive (it writes
+   * `cancelled` and removes the torrent with its local data), which is why the action asks the
+   * viewer to confirm before it runs. The item belongs to the row, not to the queue screen.
+   */
+  const cancelRow = useCallback(
+    async (row: TvEpisodeRow): Promise<void> => {
+      if (row.cancelItemId === null) return;
+      stopPolling();
+      setPending({ key: row.key, phase: 'queuing', message: 'Cancelando…' });
+      try {
+        await cancelDownload(row.cancelItemId);
+        if (!alive.current) return;
+        setPending(null);
+        setInCancel(null);
+        setConfirmCancel(null);
+        setFlash('Download cancelado');
+        // The row's state lives on the api: re-read the season so the spinner and the action go.
+        reload();
+      } catch (reason: unknown) {
+        if (!alive.current) return;
+        setPending({
+          key: row.key,
+          phase: 'error',
+          message: `não foi possível cancelar: ${toApiError(reason).message}`,
+        });
+      }
+    },
+    [reload, stopPolling],
+  );
+
+  /** First press on `Cancelar`: nothing destructive happens, the row asks (T40 §5). */
+  const askCancel = useCallback((row: TvEpisodeRow): void => {
+    if (row.cancelItemId === null) return;
+    setInDownload(null);
+    setInCancel(row.key);
+    setConfirmCancel(row.key);
+    setFlash(null);
+  }, []);
+
   const activate = useCallback(
-    (focus: TvFocus): void => {
+    (
+      focus: TvFocus,
+      /**
+       * `key` is the ring pressing OK on what it stands on; `pointer` is a click, which is a target
+       * and never a sub-control. The distinction is the whole of T40 §1: a click used to be read as
+       * "the ring is inside `Baixar`", so it downloaded instead of playing, and the second click
+       * was the one the viewer meant.
+       */
+      source: 'key' | 'pointer' = 'key',
+    ): void => {
       if (focus.row === BACK_ROW) {
         leaveToLibrary();
         return;
@@ -821,7 +901,7 @@ export function TvSeriesPage(): ReactElement {
       if (row === undefined) return;
       // Belt and braces: the download icon's Enter never reaches the ring (the screen intercepts it
       // before), but if it ever did, the screen must download instead of opening the player.
-      if (inDownload !== null && inDownload === row.key) {
+      if (source === 'key' && inDownload !== null && inDownload === row.key) {
         void downloadOnly(row);
         return;
       }
@@ -845,35 +925,88 @@ export function TvSeriesPage(): ReactElement {
     ],
   );
 
+  /**
+   * The ring's rows, and whether it is listening at all.
+   *
+   * The season is a fetch: while `series` is `null` there is no stop to be on, and the old
+   * `enabled: … && rows.length > 0` did not merely skip the paint — it skipped the **listener**, so
+   * every press made during the read was thrown away (T40 §1). The ring is now installed for the
+   * whole life of the screen and the presses it cannot apply yet are buffered by the hook, which
+   * replays them on the first render that has a season.
+   */
+  const ringRows = useMemo<readonly number[]>(
+    () => (series === null ? [0, 0, 0] : [1, chips.length, rows.length]),
+    [chips.length, rows.length, series],
+  );
+
   const ring = useTvFocus({
-    rows: [1, chips.length, rows.length],
+    rows: ringRows,
     layout: 'columns',
     axes: RING_AXES,
-    enabled: detail.error === null && rows.length > 0,
+    // Installed for the whole life of the screen (T40 §1): a press during the read is buffered, and
+    // Escape/461 keeps a way out even on the read that failed, where no stop will ever exist.
+    enabled: true,
     initial,
     onActivate: activate,
     onBack: leaveToLibrary,
   });
 
-  /* --- inside the download icon --------------------------------------------- */
+  /** One click, one action (T40 §1): the pointer picks the stop, then activates exactly it. */
+  const focusCard = ring.focusOn;
+  /** What a pointer press down does: the ring follows the cursor and drops any sub-control. */
+  const focusByPointer = useCallback(
+    (focus: TvFocus): void => {
+      setInDownload(null);
+      setInCancel(null);
+      setConfirmCancel(null);
+      focusCard(focus.row, focus.index);
+    },
+    [focusCard],
+  );
+  const activateByPointer = useCallback(
+    (focus: TvFocus): void => {
+      // A pointer is never "inside" a sub-control: it lands on the row, and on the row it activates
+      // the row. The old `onFocus` of the icon moved this state on any focus, including this one.
+      focusByPointer(focus);
+      activate(focus, 'pointer');
+    },
+    [activate, focusByPointer],
+  );
 
-  /** Any real move of the ring leaves the icon: the two states must never disagree on screen. */
+  /**
+   * The banner is a control now (T40 §1), not decoration: clicking the art focuses and activates the
+   * still it belongs to — the one the ring is on, or the episode the screen would open on when the
+   * ring is standing on a chip.
+   */
+  const activateFromBanner = useCallback((): void => {
+    const at = ring.focused;
+    const index = at !== null && at.row === EPISODE_ROW ? at.index : initialEpisodeIndex(rows);
+    if (rows[index] === undefined) return;
+    activateByPointer({ row: EPISODE_ROW, index });
+  }, [activateByPointer, ring.focused, rows]);
+
+  /* --- inside the row's actions --------------------------------------------- */
+
+  /** Any real move of the ring leaves the sub-controls: the states must never disagree on screen. */
   const ringRow = ring.focused?.row ?? -1;
   const ringKey = ring.focused === null ? null : (rows[ring.focused.index]?.key ?? null);
   useEffect(() => {
     setInDownload(null);
+    setInCancel(null);
+    setConfirmCancel(null);
   }, [ringKey, ringRow]);
 
   /**
-   * The three keys the ring cannot own (S2, pedido 6), captured on the window **before** it.
+   * The keys the ring cannot own (S2, pedido 6; T40 §5), captured on the window **before** it.
    *
    * `useTvFocus` listens on `window` in the bubble phase and deliberately swallows every arrow and
    * Enter; a capture listener on the same target runs first, and `stopPropagation` keeps the press
-   * from ever reaching the ring. That is what lets `→` enter the `Baixar` icon inside the still
-   * instead of leaving the season sideways, and `Enter` there download without navigating.
+   * from ever reaching the ring. That is what lets `→` enter the row's action inside the still
+   * instead of leaving the season sideways, `Enter` there download (or ask to cancel) without
+   * navigating, and `←` come back to the still.
    *
-   * While the ring is inside the icon every other key stays the ring's: `↑`/`↓` walk the season
-   * (and the clear effect above takes the icon back off), and Escape/461 still climb out.
+   * While the ring is inside an action every other key stays the ring's: `↑`/`↓` walk the season
+   * (and the clear effect above takes the action back off), and Escape/461 still climb out.
    */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -899,44 +1032,80 @@ export function TvSeriesPage(): ReactElement {
         return;
       }
 
+      if (inCancel !== null) {
+        // The cancellation is destructive on the api, so Enter asks first and only the second Enter
+        // does it; `←` leaves the action without touching the download.
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          const row = rows.find((candidate) => candidate.key === inCancel);
+          if (row === undefined) return;
+          if (confirmCancel === row.key) void cancelRow(row);
+          else setConfirmCancel(row.key);
+          return;
+        }
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          event.stopPropagation();
+          setInCancel(null);
+          setConfirmCancel(null);
+          return;
+        }
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        return;
+      }
+
       const focused = ring.focused;
       if (event.key !== 'ArrowRight' || focused === null || focused.row !== EPISODE_ROW) return;
       const row = rows[focused.index];
-      // Only a still that has something to download grows the icon: an already-playable episode has
-      // its file, and a future one has no release to grab.
-      if (row === undefined || !row.downloadable) return;
+      if (row === undefined) return;
+      // Only a still with something to do on the right grows an action: a playable episode has its
+      // file, a future one has no release to grab, and one already downloading offers the cancel.
+      if (!row.downloadable && row.cancelItemId === null) return;
       event.preventDefault();
       event.stopPropagation();
+      if (row.cancelItemId !== null) {
+        setInDownload(null);
+        setInCancel(row.key);
+        return;
+      }
+      setInCancel(null);
+      setConfirmCancel(null);
       setInDownload(row.key);
     };
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [downloadOnly, inDownload, ring.focused, rows]);
+  }, [cancelRow, confirmCancel, downloadOnly, inCancel, inDownload, ring.focused, rows]);
 
-  /** The icon paints its own ring from state; nothing here steals the DOM focus from the still. */
+  /** The icons paint their own ring from state; nothing here steals the DOM focus from the still. */
   const isInsideDownload = useCallback((key: string): boolean => inDownload === key, [inDownload]);
+  const isInsideCancel = useCallback((key: string): boolean => inCancel === key, [inCancel]);
 
   /**
-   * Keep the focused episode whole on screen.
+   * Keeps the focused episode **centred** in the season's band (T40 §3).
    *
-   * The focus engine already scrolls the season, but its landing is arithmetic on `offsetTop`, and
-   * that offset is measured from the *positioned column* — the "Episódios" heading included — not
-   * from the scroller: measured at 1920×1080, a stop near the top of the season landed ~53px above
-   * the list's top edge, so EP1 and its neighbours came out cut at the top. A mouse wheel fixes that
-   * on a desktop; a remote cannot, which is why this pass exists.
+   * The focus engine no longer scrolls this list at all: it used to clamp on `offsetTop` (measured
+   * from the positioned column, the "Episódios" heading included) and then this pass corrected "only
+   * enough to be whole". Two passes, two rules: a stop near the border moved the list and a stop in
+   * the middle did not, so the focused still was never where the eye expects it. Now there is one
+   * pass, it runs on every stop, and it aims at the middle of what the viewer sees
+   * (`focusScrollDelta`); at the first and last episode the centre becomes the scroller's limit.
    *
-   * It runs after the ring's own pass (the hook's effect is declared before this one), measures what
-   * the viewer really sees (`getBoundingClientRect`, transform included) and corrects the list by
-   * the delta `focusScrollDelta` answers — zero when the card is already whole, so the list never
-   * drifts under the remote. The panel's own height caps the band: the screen is `position: fixed`
-   * with `overflow: hidden`, so anything below it is clipped rather than scrollable.
+   * It measures what is really painted (`getBoundingClientRect`, transform included) and the panel's
+   * own height caps the band: the screen is `position: fixed` with `overflow: hidden`, so anything
+   * below it is clipped rather than scrollable.
    */
   const pageRef = useRef<HTMLElement | null>(null);
-  const keepFocusedWhole = useCallback((): void => {
+  const centreFocused = useCallback((): void => {
     const list = pageRef.current?.querySelector<HTMLElement>(TV_SERIES_LIST_SELECTOR);
-    // `[data-tv-card]` and not any `data-focused`: the `Baixar` icon keeps its own visible focus
-    // (`data-download-focused`), and measuring that icon would scroll the season by 40px of nothing.
+    // `[data-tv-card]` and not any `data-focused`: the row's actions keep their own visible focus
+    // (`data-download-focused`/`data-cancel-focused`), and measuring one would scroll by 40px of
+    // nothing.
     const card = list?.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
     if (list == null || card == null) return;
     const delta = focusScrollDelta(card.getBoundingClientRect(), list.getBoundingClientRect(), {
@@ -950,18 +1119,18 @@ export function TvSeriesPage(): ReactElement {
   useEffect(() => {
     if (ring.focused === null) return;
     // Synchronous on purpose: a `requestAnimationFrame` here never fires on a page the compositor is
-    // not driving (measured in headless Chromium), and the ring's own scroll — the one being
-    // corrected — is synchronous too, so this runs right after it in the same commit.
-    keepFocusedWhole();
+    // not driving (measured in headless Chromium), and the ring's own pass is synchronous too, so
+    // this runs in the same commit.
+    centreFocused();
     // Two moments the browser moves the list without the ring asking: the panel being re-laid out,
     // and the document coming back from the player (a new document, with the focus restored late).
-    window.addEventListener('resize', keepFocusedWhole);
-    window.addEventListener('pageshow', keepFocusedWhole);
+    window.addEventListener('resize', centreFocused);
+    window.addEventListener('pageshow', centreFocused);
     return () => {
-      window.removeEventListener('resize', keepFocusedWhole);
-      window.removeEventListener('pageshow', keepFocusedWhole);
+      window.removeEventListener('resize', centreFocused);
+      window.removeEventListener('pageshow', centreFocused);
     };
-  }, [keepFocusedWhole, ring.focused, rows.length]);
+  }, [centreFocused, ring.focused, rows.length]);
 
   /* --- paint ---------------------------------------------------------------- */
 
@@ -979,7 +1148,17 @@ export function TvSeriesPage(): ReactElement {
 
   return (
     <section className="tv-series" aria-label="Série na TV" data-tv-series ref={pageRef}>
-      <div className="tv-series-backdrop" aria-hidden="true">
+      {/*
+        The art is a control (T40 §1), not decoration: a click on the banner focuses and activates the
+        still it belongs to. `aria-hidden` stays because the ring is the accessible control — the
+        banner is a pointer shortcut for a mouse, never a second tab stop.
+      */}
+      <div
+        className="tv-series-backdrop"
+        aria-hidden="true"
+        data-tv-banner
+        onClick={activateFromBanner}
+      >
         {backdrop === null ? null : (
           <img className="tv-series-backdrop-image" src={backdrop} alt="" data-tv-backdrop />
         )}
@@ -1064,7 +1243,8 @@ export function TvSeriesPage(): ReactElement {
               data-focused={ring.isFocused(CHIP_ROW, index) ? 'true' : 'false'}
               tabIndex={-1}
               ref={ring.registerCard(CHIP_ROW, index)}
-              onClick={() => activate({ row: CHIP_ROW, index })}
+              onPointerDown={() => focusByPointer({ row: CHIP_ROW, index })}
+              onClick={() => activateByPointer({ row: CHIP_ROW, index })}
               aria-pressed={chip.active}
               aria-label={chip.label}
             >
@@ -1082,6 +1262,12 @@ export function TvSeriesPage(): ReactElement {
             {notice}
           </p>
         )}
+
+        {flash === null ? null : (
+          <p className="tv-series-flash" role="status" data-tone="success">
+            {flash}
+          </p>
+        )}
       </div>
 
       <section className="tv-series-episodes" aria-label="Episódios">
@@ -1097,6 +1283,8 @@ export function TvSeriesPage(): ReactElement {
             const here = pending !== null && pending.key === row.key ? pending : null;
             const state = here === null ? null : here.message;
             const downloadFocused = isInsideDownload(row.key);
+            const cancelFocused = isInsideCancel(row.key);
+            const awaitingConfirm = confirmCancel === row.key;
             const cardLabel = [
               row.code,
               row.title,
@@ -1108,9 +1296,10 @@ export function TvSeriesPage(): ReactElement {
             return (
               <li key={row.key} className="tv-series-item-wrap">
                 {/*
-                  A `div` and not a `button`: the still now *contains* a button (the `Baixar` icon),
-                  and a button inside a button is markup no browser agrees on. The ring only needs an
-                  element it can focus and paint, which is what `role="button"` gives it.
+                  A `div` and not a `button`: the still now *contains* buttons (the `Baixar` icon and
+                  the `Cancelar` action), and a button inside a button is markup no browser agrees on.
+                  The ring only needs an element it can focus and paint, which is what `role="button"`
+                  gives it.
                 */}
                 <div
                   className="tv-series-item"
@@ -1118,13 +1307,14 @@ export function TvSeriesPage(): ReactElement {
                   data-tv-card
                   data-card-id={row.key}
                   data-focused={ring.isFocused(EPISODE_ROW, index) ? 'true' : 'false'}
-                  data-subfocus={downloadFocused ? 'true' : 'false'}
+                  data-subfocus={downloadFocused || cancelFocused ? 'true' : 'false'}
                   data-playable={row.playable ? 'true' : 'false'}
                   data-pending={here?.phase ?? 'none'}
                   aria-busy={here !== null && here.phase !== 'error'}
                   tabIndex={-1}
                   ref={ring.registerCard(EPISODE_ROW, index)}
-                  onClick={() => activate({ row: EPISODE_ROW, index })}
+                  onPointerDown={() => focusByPointer({ row: EPISODE_ROW, index })}
+                  onClick={() => activateByPointer({ row: EPISODE_ROW, index })}
                   aria-label={cardLabel}
                 >
                   <span className="tv-series-thumb">
@@ -1169,6 +1359,11 @@ export function TvSeriesPage(): ReactElement {
                         >
                           {state}
                         </span>
+                      ) : awaitingConfirm ? (
+                        // The destructive half of T40 §5: a second OK is the confirmation, ← backs out.
+                        <span className="tv-series-item-state" data-tone="danger" data-tv-confirm>
+                          Cancelar o download? OK confirma
+                        </span>
                       ) : row.upcoming ? (
                         // Not aired yet: a word, because a stopwatch alone does not say *why*.
                         <span className="tv-series-item-state" data-tone="soon" data-tv-soon>
@@ -1184,7 +1379,7 @@ export function TvSeriesPage(): ReactElement {
 
                   <EpisodeOrbView orb={row.orb} />
 
-                  {row.downloadable ? (
+                  {row.downloadable && row.cancelItemId === null ? (
                     <button
                       type="button"
                       className="tv-series-download"
@@ -1195,12 +1390,39 @@ export function TvSeriesPage(): ReactElement {
                         event.stopPropagation();
                         void downloadOnly(row);
                       }}
-                      onFocus={() => setInDownload(row.key)}
+                      // Only the ring standing on this still may move the emphasis into the icon
+                      // (T40 §4): a focus that arrives from the browser or the pointer must not
+                      // steal the selection the viewer made on the episode.
+                      onFocus={() => {
+                        if (ring.focused?.row === EPISODE_ROW && ringKey === row.key) {
+                          setInDownload(row.key);
+                        }
+                      }}
                       aria-label={`Baixar ${row.code}`}
                     >
                       <DownloadGlyph />
                     </button>
                   ) : null}
+
+                  {row.cancelItemId === null ? null : (
+                    <button
+                      type="button"
+                      className="tv-series-cancel"
+                      data-cancel-id={row.key}
+                      data-cancel-confirm={awaitingConfirm ? 'true' : 'false'}
+                      data-cancel-focused={cancelFocused ? 'true' : 'false'}
+                      tabIndex={-1}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        // The pointer gets the same two steps as the remote: ask, then do it.
+                        if (awaitingConfirm) void cancelRow(row);
+                        else askCancel(row);
+                      }}
+                      aria-label={`Cancelar ${row.code}`}
+                    >
+                      Cancelar
+                    </button>
+                  )}
                 </div>
               </li>
             );

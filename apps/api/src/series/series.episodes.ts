@@ -73,10 +73,19 @@ export interface EpisodeListContext {
 }
 
 /**
- * States that mean "a download is working on this episode" (T9.17). `queued` is deliberately out:
- * the contract only calls the episode `downloading` once the torrent was published.
+ * States that mean "a download is working on this episode" (T9.17, T40).
+ *
+ * `queued` is in on purpose: a grab whose hub is not answering stays `queued` for as long as the
+ * publish retries, and leaving it out made `findEpisodeDownload` fall back to "the newest row in any
+ * state" — an old failed row behind the episode, which the TV then read as an instant failure with
+ * no download at all. A row queued for this episode is a download in flight.
  */
-export const DOWNLOADING_QUEUE_STATES = ['published', 'downloading', 'importing'] as const;
+export const DOWNLOADING_QUEUE_STATES = [
+  'queued',
+  'published',
+  'downloading',
+  'importing',
+] as const;
 
 /** One episode's covering download: the active row if there is one, else the newest in any state. */
 export interface EpisodeDownloadMatch {
