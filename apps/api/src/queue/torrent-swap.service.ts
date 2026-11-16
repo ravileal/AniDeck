@@ -6,7 +6,7 @@ import type { DownloadSwap, QueueItem } from '../db/types.js';
 import { ReleasesService } from '../releases/releases.service.js';
 import type { ReleaseDto } from '../releases/releases.dto.js';
 import { providesEpisode, selectBestReleaseForEpisode } from '../series/series.selection.js';
-import { isBadTorrentHealthVerdict } from './dto/torrent-health.dto.js';
+import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { BadTorrentHealthVerdict, TorrentHealth } from './dto/torrent-health.dto.js';
 import { GrabService } from './grab.service.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
@@ -35,16 +35,20 @@ interface Candidate {
  *
  * 1. `removeTorrent(hash, true)` — the payload is useless whether or not the client answers, so a
  *    failure is logged and never aborts.
- * 2. Blocklist the dropped infohash (`no_healthy_peers`) — the existing table and the rejection the
- *    grab layer already reads, so neither the airing scan nor a manual grab can take it again.
- * 3. Pick the best remaining candidate for the row's episodes, excluding the current hash and every
- *    blocked one. Stored rows first; one refresh only when nothing usable is stored, exactly like
- *    `AiringGrabService`.
- * 4. Grab through `GrabService` — never a second row writer — carrying the chain fields so the new
+ * 2. Pick the best remaining candidate for the row's episodes, excluding the current hash and every
+ *    hash the blocklist already refuses. Stored rows first; one refresh only when nothing usable is
+ *    stored, exactly like `AiringGrabService`.
+ * 3. Grab through `GrabService` — never a second row writer — carrying the chain fields so the new
  *    row knows where it came from, then mark the dropped row `swapped` and append the swap row.
- * 5. No candidate (or a grab throw): mark the dropped row `failed` with `no_healthy_peers` and
+ * 4. No candidate (or a grab throw): mark the dropped row `failed` with `no_healthy_peers` and
  *    still append the swap row with `next_download_id = NULL` and `reason = 'no_candidate'`. The
- *    episodes stay due for the airing scan, and the blocklist keeps the dead hash out.
+ *    episodes stay due for the airing scan.
+ *
+ * Step 2 deliberately does **not** blocklist the dropped hash (T39): "no peers right now" is
+ * transient — the peers come back — and the old `no_healthy_peers` row turned a few bad minutes into
+ * a permanent `409 release_blocked`. What stops the loop is the chain: the swap table caps it at
+ * `TORRENT_WATCHDOG_MAX_SWAPS`, and `pick` already excludes a hash the blocklist holds for a
+ * non-transient reason (an import failure).
  *
  * The service never throws for a hub/grab problem it can record: a swap that cannot complete is
  * still a fact the notification feed must show.
@@ -62,16 +66,16 @@ export class TorrentSwapService {
   ) {}
 
   async swap(item: QueueItem, health: TorrentHealth): Promise<DownloadSwap> {
-    if (!isBadTorrentHealthVerdict(health.verdict)) {
+    if (!isBadHealth(health)) {
       throw new Error(`torrent swap requires a bad verdict (got "${health.verdict}")`);
     }
     const reason: BadTorrentHealthVerdict = health.verdict;
     const now = new Date().toISOString();
     const from = await this.provenance(item);
 
+    // No blocklist row: a transient absence of peers must never become a permanent refusal (T39).
     if (item.infoHash !== null && item.infoHash.trim() !== '') {
       await this.removeTorrent(item.infoHash);
-      await this.block(item, now);
     }
 
     const candidate = await this.pick(item);
@@ -143,19 +147,7 @@ export class TorrentSwapService {
     }
   }
 
-  /** Step 2: the existing blocklist table, one row per hash. */
-  private async block(item: QueueItem, at: string): Promise<void> {
-    if (item.infoHash === null) return;
-    await this.queue.blockInfoHash({
-      infoHash: item.infoHash,
-      seriesId: item.seriesId,
-      releaseId: item.releaseId,
-      reason: NO_HEALTHY_PEERS,
-      at,
-    });
-  }
-
-  /** Step 3: stored rows, then one refresh when nothing usable is stored. */
+  /** Step 2: stored rows, then one refresh when nothing usable is stored. */
   private async pick(item: QueueItem): Promise<Candidate | null> {
     const blocked = await this.queue.listBlockedInfoHashes(item.seriesId);
     const excluded = new Set(blocked.map(normaliseInfoHash));
@@ -178,15 +170,14 @@ export class TorrentSwapService {
     }
   }
 
-  /** Step 5: failed + a `no_candidate` swap row, never an orphan (the row always exists). */
+  /** Step 4: failed + a `no_candidate` swap row, never an orphan (the row always exists). */
   private async fail(
     item: QueueItem,
-    health: TorrentHealth,
+    health: TorrentHealth & { verdict: BadTorrentHealthVerdict },
     from: { title: string; indexer: string | null },
     at: string,
   ): Promise<DownloadSwap> {
     await this.queue.transition(item.id, 'failed', { lastError: NO_HEALTHY_PEERS });
-    const verdictReason = isBadTorrentHealthVerdict(health.verdict) ? health.verdict : 'no_peers';
     return this.queue.recordSwap({
       downloadId: item.id,
       nextDownloadId: null,
@@ -200,7 +191,7 @@ export class TorrentSwapService {
       toTitle: null,
       toIndexer: null,
       reason: NO_CANDIDATE,
-      details: { ...detailsOf(health), verdict: verdictReason },
+      details: detailsOf(health),
       createdAt: at,
     });
   }

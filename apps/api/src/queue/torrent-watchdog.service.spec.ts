@@ -16,6 +16,10 @@ import { TorrentWatchdogService } from './torrent-watchdog.service.js';
  *
  * T28.5 — the clock it is delivered by: the boot decides the activity's state from the database, a
  * pass pauses the activity when nothing is in flight, and a pass that threw never pauses it.
+ *
+ * T39 — a `stopped` torrent is judged by its percentage: incomplete accuses (the transfer is dead
+ * and the client will never download it), complete is health. The old rule read `stopped` as good
+ * and zeroed the strikes forever, which is how a row stayed `published` for eight days.
  */
 
 const NOW = new Date('2026-11-06T10:10:00.000Z');
@@ -205,6 +209,85 @@ describe('TorrentWatchdogService.runOnce', () => {
       expect.objectContaining({ verdict: 'no_peers', strikes: 1 }),
     );
     expect(harness.swap).not.toHaveBeenCalled();
+  });
+
+  // T39: a paused torrent was read as healthy forever, so a dead transfer stayed `published`.
+  const stopped = (overrides: Partial<TorrentHealth> = {}): TorrentHealth =>
+    health({
+      verdict: 'stopped',
+      found: true,
+      peersConnected: 0,
+      status: 0,
+      statusName: 'stopped',
+      percent: 0,
+      rateDownload: 0,
+      idleSeconds: 695_038,
+      trackers: [],
+      reason: 'status stopped, not downloading',
+      ...overrides,
+    });
+
+  it('accuses a stopped torrent with percent 0 and increments the strike (T39)', async () => {
+    const harness = build([row({ strikes: 0 })], { healths: stopped() });
+
+    const tick = await harness.service.runOnce(NOW);
+
+    expect(harness.updateHealth).toHaveBeenCalledWith(
+      'queue-1',
+      expect.objectContaining({ verdict: 'stopped', strikes: 1 }),
+    );
+    expect(harness.swap).not.toHaveBeenCalled();
+    expect(tick).toMatchObject({ probed: 1, swaps: 0 });
+  });
+
+  it('does not accuse a stopped torrent whose download completed (T39)', async () => {
+    const harness = build([row({ strikes: 1 })], { healths: stopped({ percent: 100 }) });
+
+    await harness.service.runOnce(NOW);
+
+    expect(harness.updateHealth).toHaveBeenCalledWith(
+      'queue-1',
+      expect.objectContaining({ verdict: 'stopped', strikes: 0 }),
+    );
+    expect(harness.swap).not.toHaveBeenCalled();
+  });
+
+  it('keeps accusing no_peers, idle and missing (T39)', async () => {
+    for (const verdict of ['no_peers', 'idle', 'missing'] as const) {
+      const harness = build([row({ strikes: 0 })], { healths: health({ verdict }) });
+
+      await harness.service.runOnce(NOW);
+
+      expect(harness.updateHealth).toHaveBeenCalledWith(
+        'queue-1',
+        expect.objectContaining({ verdict, strikes: 1 }),
+      );
+      expect(harness.swap).not.toHaveBeenCalled();
+    }
+  });
+
+  it('accuses a stopped torrent at the threshold and swaps it (T39)', async () => {
+    const harness = build([row({ strikes: 1, chainId: 'root' })], { healths: stopped() });
+
+    await harness.service.runOnce(NOW);
+
+    expect(harness.swap).toHaveBeenCalledTimes(1);
+    const [item, answer] = harness.swap.mock.calls[0] as [QueueItem, TorrentHealth];
+    expect(item.strikes).toBe(2);
+    expect(answer.verdict).toBe('stopped');
+  });
+
+  it('fails a stopped transfer with no_healthy_peers when the chain is exhausted (T39)', async () => {
+    const harness = build([row({ strikes: 1 })], { healths: stopped() });
+    harness.countSwaps.mockResolvedValue(2);
+
+    const tick = await harness.service.runOnce(NOW);
+
+    expect(harness.swap).not.toHaveBeenCalled();
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'failed', {
+      lastError: NO_HEALTHY_PEERS,
+    });
+    expect(tick).toMatchObject({ probed: 1, swaps: 1 });
   });
 
   it('swaps exactly at the threshold, with the updated row', async () => {

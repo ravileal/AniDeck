@@ -5,7 +5,7 @@ import type { AppConfig } from '../config/config.js';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
-import { isBadTorrentHealthVerdict } from './dto/torrent-health.dto.js';
+import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
 import { NO_HEALTHY_PEERS, TorrentSwapService } from './torrent-swap.service.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
@@ -53,8 +53,10 @@ type Judgement = 'swap' | 'fail' | 'probed' | 'none';
  * the peer health of **all** remaining infohashes in one command: the probe is batched (T30.1), so a
  * pass costs one disposable container no matter how many rows it judges.
  *
- * - `healthy` / `complete` / `stopped` → strikes reset to 0;
- * - `no_peers` / `idle` / `missing` → strikes += 1;
+ * - `healthy` / `complete` / `stopped` complete → strikes reset to 0;
+ * - `no_peers` / `idle` / `missing` / `stopped` incomplete → strikes += 1. A paused and incomplete
+ *   torrent downloads nothing, so it is never health (T39); `stopped` only counts as good at
+ *   `percent >= 100`, when the command already answers `complete`;
  * - `null` / a thrown probe (hub down, unusable answer) → nothing changes, a warning is logged and
  *   the probe can never cause a swap;
  * - a hash the batch answered nothing about → that row alone keeps its strikes.
@@ -204,7 +206,7 @@ export class TorrentWatchdogService implements OnModuleInit {
 
   /** One verdict and its bookkeeping: persist, reset/accrue strikes, swap or fail at the threshold. */
   private async judge(row: QueueItem, health: TorrentHealth, now: Date): Promise<Judgement> {
-    const bad = isBadTorrentHealthVerdict(health.verdict);
+    const bad = isBadHealth(health);
     const strikes = bad ? (row.strikes ?? 0) + 1 : 0;
     const updated = await this.queue.updateHealth(row.id, {
       verdict: health.verdict,

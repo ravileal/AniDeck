@@ -23,13 +23,40 @@ export const TORRENT_HEALTH_VERDICTS = [
 
 export type TorrentHealthVerdict = (typeof TORRENT_HEALTH_VERDICTS)[number];
 
-/** Verdicts that count as a bad probe and accuse the torrent (T28.3). */
+/** Verdicts that accuse the torrent on their own, whatever the percentage (T28.3). */
 export const BAD_TORRENT_HEALTH_VERDICTS = ['no_peers', 'idle', 'missing'] as const;
 
-export type BadTorrentHealthVerdict = (typeof BAD_TORRENT_HEALTH_VERDICTS)[number];
+/** A bad verdict that can name a swap reason: the three above plus an incomplete `stopped`. */
+export type BadTorrentHealthVerdict = (typeof BAD_TORRENT_HEALTH_VERDICTS)[number] | 'stopped';
 
-export const isBadTorrentHealthVerdict = (value: unknown): value is BadTorrentHealthVerdict =>
+/**
+ * The threshold `stopped` has to reach to be healthy (T39).
+ *
+ * A torrent is left paused on purpose when the add command gave up waiting for metadata
+ * (`executor/scripts/transmission-add.sh`, T31.2), and the client reports that exactly like a user
+ * pause: `status 0` / `stopped`. A paused and incomplete torrent downloads nothing, so it is never
+ * health; a paused complete one already finished and the command says `complete`.
+ */
+const COMPLETE_PERCENT = 100;
+
+const isAlwaysBadTorrentHealthVerdict = (
+  value: unknown,
+): value is (typeof BAD_TORRENT_HEALTH_VERDICTS)[number] =>
   typeof value === 'string' && (BAD_TORRENT_HEALTH_VERDICTS as readonly string[]).includes(value);
+
+/**
+ * The one predicate that decides whether a probe accuses the torrent (T28.3, T39).
+ *
+ * It takes the whole verdict rather than the verdict string because `stopped` needs `percent`:
+ * healthy only when the download is complete, a failure otherwise. That is the fix for the row that
+ * stayed `published` for eight days while every tick read `stopped` as good and zeroed its strikes.
+ */
+export const isBadHealth = (
+  health: TorrentHealth,
+): health is TorrentHealth & { verdict: BadTorrentHealthVerdict } => {
+  if (isAlwaysBadTorrentHealthVerdict(health.verdict)) return true;
+  return health.verdict === 'stopped' && health.percent < COMPLETE_PERCENT;
+};
 
 export const isTorrentHealthVerdict = (value: unknown): value is TorrentHealthVerdict =>
   typeof value === 'string' && (TORRENT_HEALTH_VERDICTS as readonly string[]).includes(value);

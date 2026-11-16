@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   TORRENT_HEALTH_VERDICTS,
-  isBadTorrentHealthVerdict,
+  isBadHealth,
   parseTorrentHealthSnapshot,
   toTorrentHealth,
   toTorrentHealthBatch,
 } from './torrent-health.dto.js';
+import type { TorrentHealth } from './torrent-health.dto.js';
 
 /**
  * T28.3 — the `torrent-health` stdout validator. Every verdict the command promises is accepted
@@ -139,13 +140,47 @@ describe('toTorrentHealth', () => {
   });
 });
 
-describe('isBadTorrentHealthVerdict', () => {
-  it('accuses only no_peers, idle and missing', () => {
-    expect(TORRENT_HEALTH_VERDICTS.filter(isBadTorrentHealthVerdict)).toEqual([
-      'no_peers',
-      'idle',
-      'missing',
-    ]);
+describe('isBadHealth', () => {
+  const probe = (overrides: Record<string, unknown> = {}): TorrentHealth => {
+    const health = toTorrentHealth(rawHealth(overrides));
+    if (health === null) throw new Error('the fixture must validate');
+    return health;
+  };
+
+  it('accuses no_peers, idle and missing whatever the percentage', () => {
+    expect(
+      TORRENT_HEALTH_VERDICTS.filter((verdict) => isBadHealth(probe({ verdict, percent: 100 }))),
+    ).toEqual(['no_peers', 'idle', 'missing']);
+    for (const verdict of ['no_peers', 'idle', 'missing'] as const) {
+      expect(isBadHealth(probe({ verdict, percent: 100 }))).toBe(true);
+    }
+  });
+
+  it('never accuses a verdict that is health: healthy and complete', () => {
+    expect(isBadHealth(probe({ verdict: 'healthy', percent: 12 }))).toBe(false);
+    expect(isBadHealth(probe({ verdict: 'complete', percent: 100 }))).toBe(false);
+  });
+
+  it('accuses a stopped torrent while the download is incomplete (T39)', () => {
+    // The measured row: paused eight days at 0 %, strikes zeroed on every tick.
+    expect(
+      isBadHealth(
+        probe({
+          verdict: 'stopped',
+          status: 0,
+          status_name: 'stopped',
+          percent: 0,
+          peers_connected: 0,
+          reason: 'status stopped, not downloading',
+        }),
+      ),
+    ).toBe(true);
+    expect(isBadHealth(probe({ verdict: 'stopped', percent: 99.9 }))).toBe(true);
+  });
+
+  it('treats stopped as healthy only when the download is complete', () => {
+    expect(isBadHealth(probe({ verdict: 'stopped', percent: 100 }))).toBe(false);
+    expect(isBadHealth(probe({ verdict: 'stopped', percent: 150 }))).toBe(false);
   });
 });
 

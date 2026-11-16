@@ -15,10 +15,13 @@ import {
 } from './torrent-swap.service.js';
 
 /**
- * T28.3 — the six ordered effects of a swap: remove first (best effort), block the dropped hash,
- * pick the best candidate while excluding dead hashes, grab through the single writer with the
- * chain fields, mark the old row `swapped`, and append the swap row. The no-candidate path always
- * leaves `failed` + a `no_candidate` swap row, never an orphan.
+ * T28.3 — the ordered effects of a swap: remove first (best effort), pick the best candidate while
+ * excluding dead hashes, grab through the single writer with the chain fields, mark the old row
+ * `swapped`, and append the swap row. The no-candidate path always leaves `failed` + a
+ * `no_candidate` swap row, never an orphan.
+ *
+ * T39 — the dropped hash is **not** blocklisted: "no peers now" is transient, and a `blocklist`
+ * row turned a few bad minutes into a permanent `409 release_blocked`.
  */
 
 const NOW_ISO = '2026-11-06T10:10:00.000Z';
@@ -225,12 +228,12 @@ const build = (
 };
 
 describe('TorrentSwapService.swap — success', () => {
-  it('performs the effects in order: remove, block, pick, grab', async () => {
+  it('performs the effects in order: remove, pick, grab', async () => {
     const harness = build();
 
     const swap = await harness.service.swap(item(), health());
 
-    expect(harness.events.slice(0, 4)).toEqual(['remove', 'block', 'list', 'grab']);
+    expect(harness.events.slice(0, 3)).toEqual(['remove', 'list', 'grab']);
     expect(swap.reason).toBe('no_peers');
   });
 
@@ -299,18 +302,12 @@ describe('TorrentSwapService.swap — success', () => {
     expect(swap.details).toMatchObject({ peersConnected: 0, ageSeconds: 540 });
   });
 
-  it('blocks the dropped hash with no_healthy_peers', async () => {
+  it('does not blocklist the dropped hash: no_healthy_peers is transient (T39)', async () => {
     const harness = build();
 
     await harness.service.swap(item(), health());
 
-    expect(harness.block).toHaveBeenCalledWith({
-      infoHash: HASH,
-      seriesId: 1,
-      releaseId: 5,
-      reason: NO_HEALTHY_PEERS,
-      at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-    });
+    expect(harness.block).not.toHaveBeenCalled();
   });
 
   it('does not abort when the torrent removal fails', async () => {
@@ -318,9 +315,24 @@ describe('TorrentSwapService.swap — success', () => {
 
     const swap = await harness.service.swap(item(), health());
 
-    expect(harness.block).toHaveBeenCalledTimes(1);
     expect(harness.grab).toHaveBeenCalledTimes(1);
     expect(swap.nextDownloadId).toBe('new-download');
+  });
+
+  it('accepts a stopped incomplete verdict, and refuses a stopped complete one (T39)', async () => {
+    const harness = build();
+
+    const swap = await harness.service.swap(
+      item(),
+      health({ verdict: 'stopped', status: 0, statusName: 'stopped', percent: 0 }),
+    );
+    expect(swap.reason).toBe('stopped');
+
+    const complete = build();
+    await expect(
+      complete.service.swap(item(), health({ verdict: 'stopped', percent: 100 })),
+    ).rejects.toThrow(/bad verdict/);
+    expect(complete.events).toEqual([]);
   });
 
   it('keeps the idle and missing verdicts distinct in the swap reason', async () => {
@@ -353,8 +365,8 @@ describe('TorrentSwapService.swap — no candidate', () => {
       }),
     );
     expect(swap).toMatchObject({ nextDownloadId: null, reason: NO_CANDIDATE });
-    // The dropped hash is still blocked: the airing scan must not grab it again.
-    expect(harness.block).toHaveBeenCalledTimes(1);
+    // The dropped hash is not blocklisted either: a retry is allowed as soon as peers return (T39).
+    expect(harness.block).not.toHaveBeenCalled();
   });
 
   it('treats a failed refresh as no candidate instead of throwing', async () => {

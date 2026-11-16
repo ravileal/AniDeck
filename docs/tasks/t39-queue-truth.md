@@ -81,10 +81,33 @@ Nada além disso: sem mudança de web, sem mudança de scorer, sem novo endpoint
 - Gate cache-less verde (`node scripts/gate.sh` → `GATE: PASS`), contagens de teste citadas no
   `## Measured acceptance`.
 
-## Measured acceptance (preencher com números reais)
+## Measured acceptance
 
-- `GATE: PASS` com `Tests N passed` por projeto.
-- Sandbox com a imagem reconstruída: a linha `fea93416-…` sai de `published` sozinha (watchdog fecha
-  em ≤ `strikes` × 60 s) — citar `strikes`, `health_verdict` e o `state` final lidos no banco.
-- `POST /api/v1/queue` para um infohash que estava nas 12 linhas antigas responde 2xx/409-de-cadeia,
-  nunca `409 release_blocked` por blocklist; citar o par (antes/depois) com o mesmo `releaseId`.
+Medido em `feat/queue-truth`, 15/nov, com `PLAYER_TOKEN=x NX_SKIP_NX_CACHE=true node scripts/gate.sh`
+(o token só evita o `set -u` do `check-player-contract.sh` quando não há `infra/sandbox/.env`; a rota
+`/api/health` do player é sem token) → `GATE: PASS` (lint, typecheck, test nos cinco projetos e
+`player contract ok: v0.3.10 (contract 1)`): indexers 631 passed | 1 skipped em 15 arquivos, event-hub
+39 em 6, domain 44 em 5, web 534 em 31, api 1156 passed | 1 skipped em 92. Os specs tocados ficaram
+com watchdog 27, `torrent-health.dto` 16, swap 13, `test/db/migrations` 11 e `test/db/lifecycle` 7.
+
+Causa 1 — a sonda usou o código e o repositório reais sobre um `.backup` do banco do sandbox
+(`infra/sandbox/data/api/anime-tracker.db`), alimentando o health port com o `health_details` que a
+própria linha `fea93416-…` tinha gravado. Antes: `state='published'`, `strikes=0`,
+`health_verdict='stopped'`, `percent=0`. Primeira passada: `strikes=1`, ainda `published`. Segunda
+passada (limiar `TORRENT_WATCHDOG_STRIKES=2`): `state='failed'`, `strikes=2`,
+`last_error='no_healthy_peers'`, `health_verdict='stopped'`, mais uma linha em `download_swaps` com
+`reason='no_candidate'`. A transferência morta passa a fechar em duas passadas em vez de ficar
+`published` para sempre.
+
+Causa 2 — a migration aplicada no mesmo `.backup` (batch 6) levou a `blocklist` de 12 linhas
+`no_healthy_peers` para 0. O par antes/depois do mesmo release, `releaseId 1373`
+(`[Judas] Bleach 196-223`, infohash `2d70b874…`): antes, a consulta que `GrabService.rejectBlocked`
+faz (`select … from blocklist where info_hash = ?`) devolvia 1 linha e a requisição respondia
+`409 release_blocked`; depois devolve 0 e a requisição segue para a cadeia (o `409` que resta é o da
+própria cadeia, quando ela está no limite).
+
+Ressalva registrada: o stack docker do sandbox roda a partir de outro checkout, e esta lane não
+reconstrói nem reinicia aquele stack. Os dois itens acima foram medidos com o código e o banco reais
+sobre a cópia `.backup`, sem a imagem `anime-tracker-api` reconstruída; o `POST /api/v1/queue` ao vivo
+fica para a validação do deploy.
+

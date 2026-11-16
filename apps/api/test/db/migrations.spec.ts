@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { rollbackMigrations, runMigrations } from '../../src/db/index.js';
+import {
+  MIGRATION_TABLE,
+  createMigrationSource,
+  migrations,
+  rollbackMigrations,
+  runMigrations,
+} from '../../src/db/index.js';
+import * as blocklistTransientPeers from '../../src/db/migrations/20261116000001_blocklist_transient_peers.js';
 import { createTempDatabase, indexNames, tableNames } from './helpers.js';
 import type { TempDatabase } from './helpers.js';
 
@@ -71,6 +78,7 @@ describe('migrations', () => {
       '20261113000003_series_banner_image',
       '20261113000004_series_genres_studios_score',
       '20261113000005_series_description',
+      '20261116000001_blocklist_transient_peers',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -160,7 +168,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(23);
+    expect(result.migrations).toHaveLength(24);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -177,7 +185,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(23);
+    expect(result.migrations).toHaveLength(24);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -188,5 +196,91 @@ describe('migrations', () => {
       expect.arrayContaining(['genres', 'studios', 'average_score']),
     );
     expect(await temp.context.series.count()).toBe(0);
+  });
+});
+
+/**
+ * T39 — the transient blocklist reason. `up()` deletes the `no_healthy_peers` rows and nothing else;
+ * `down()` cannot restore data it never stored, so it rebuilds the table's original shape empty.
+ */
+describe('20261116000001_blocklist_transient_peers', () => {
+  const AT = '2026-11-08T00:00:00.000Z';
+
+  const blocklistRows = async (
+    temp: TempDatabase,
+  ): Promise<{ info_hash: string; reason: string }[]> =>
+    temp.context
+      .knex<{ info_hash: string; reason: string }>('blocklist')
+      .select('info_hash', 'reason')
+      .orderBy('id', 'asc');
+
+  it('deletes exactly the no_healthy_peers rows on up', async () => {
+    const temp = await createTempDatabase({ migrate: false });
+    try {
+      // Everything before the T39 migration, so the rows exist when it runs.
+      const before = migrations.slice(0, -1);
+      expect(before.at(-1)?.name).toBe('20261113000005_series_description');
+      await temp.context.knex.migrate.latest({
+        migrationSource: createMigrationSource(before),
+        tableName: MIGRATION_TABLE,
+      });
+      await temp.context.knex('blocklist').insert([
+        {
+          info_hash: 'a'.repeat(40),
+          series_id: 1,
+          release_id: 5,
+          reason: 'no_healthy_peers',
+          created_at: AT,
+        },
+        {
+          info_hash: 'b'.repeat(40),
+          series_id: 1,
+          release_id: 6,
+          reason: 'no_video_files',
+          created_at: AT,
+        },
+        {
+          info_hash: 'c'.repeat(40),
+          series_id: 2,
+          release_id: null,
+          reason: 'no_healthy_peers',
+          created_at: AT,
+        },
+      ]);
+
+      const applied = await runMigrations(temp.context.knex);
+
+      expect(applied.batch).toBe(2);
+      expect(applied.migrations).toEqual(['20261116000001_blocklist_transient_peers']);
+      expect(await blocklistRows(temp)).toEqual([
+        { info_hash: 'b'.repeat(40), reason: 'no_video_files' },
+      ]);
+    } finally {
+      await temp.cleanup();
+    }
+  });
+
+  it('rebuilds the table structurally on down and invents no row', async () => {
+    const temp = await createTempDatabase();
+    try {
+      await temp.context.knex('blocklist').insert([
+        {
+          info_hash: 'a'.repeat(40),
+          series_id: 1,
+          release_id: 5,
+          reason: 'target_exists',
+          created_at: AT,
+        },
+      ]);
+      const columns = await columnNames(temp, 'blocklist');
+
+      await blocklistTransientPeers.down(temp.context.knex);
+
+      expect(await tableNames(temp.context)).toContain('blocklist');
+      expect(await columnNames(temp, 'blocklist')).toEqual(columns);
+      expect(await blocklistRows(temp)).toEqual([]);
+    } finally {
+      await temp.cleanup();
+    }
   });
 });

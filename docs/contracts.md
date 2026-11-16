@@ -474,11 +474,18 @@ is dropped on its own; a document with no `torrents` array is a failed probe for
 both cases the affected rows keep their strikes untouched and no swap can follow. Tracker
 `seeds`/`leechers` of `-1` stay unknown, never `0`.
 
-`healthy`/`complete`/`stopped` reset the row's `strikes` to 0; `no_peers`/`idle`/`missing` add one.
-At `TORRENT_WATCHDOG_STRIKES` the watchdog drops the torrent (Transmission removal, best effort),
-blocks its infohash (`no_healthy_peers`, the same `blocklist` table the importer uses), picks the best
-remaining candidate for the row's episodes (the one selection rule, excluding the current and every
-blocked hash; one refresh only when nothing usable is stored) and queues it through `GrabService`.
+`healthy`/`complete`, and `stopped` at `percent >= 100`, reset the row's `strikes` to 0;
+`no_peers`/`idle`/`missing`, and `stopped` while incomplete, add one. A paused and incomplete
+torrent downloads nothing — the add command leaves it paused when metadata never arrived (T31.2) —
+so it is never health: `stopped` is the fix for a row that stayed `published` for days while every
+tick read it as good and zeroed its strikes (T39). At `TORRENT_WATCHDOG_STRIKES` the watchdog drops
+the torrent (Transmission removal, best effort) and picks the best remaining candidate for the
+row's episodes (the one selection rule, excluding the current and every hash the `blocklist`
+refuses for a non-transient reason; one refresh only when nothing usable is stored) and queues it
+through `GrabService`. The dropped hash is **not** written to `blocklist`: "no peers now" is
+transient, the peers return, and the old `no_healthy_peers` row made a few bad minutes a permanent
+`409 release_blocked`. The chain is what stops the loop — the swap table caps it at
+`TORRENT_WATCHDOG_MAX_SWAPS`.
 The replacement row carries `chain_id` (root download id), `swap_index` (previous + 1) and
 `swap_reason`; the dropped row becomes `swapped` with `last_error='torrent_swapped:<verdict>'`.
 When the chain already performed `TORRENT_WATCHDOG_MAX_SWAPS` swaps, or no candidate can be grabbed,
@@ -1029,7 +1036,10 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
   `series_id`, `release_id`, `reason`, `created_at`) so the same infohash is not grabbed again.
   `download_dir_missing` and `target_exists` are transient and never blocklisted (a clashing file is
   the user's to delete; blocking it turned "delete and download again" into a permanent 409);
-  `no_video_files` and any other import exception are blocklisted.
+  `no_video_files` and any other import exception are blocklisted. `no_healthy_peers` is **not** a
+  blocklist reason either (T39): it only means the watchdog found no peers at that instant, and the
+  peers come back — the swap chain bounds the retries instead. The T39 migration deletes the rows
+  the old watchdog path wrote with that reason.
 - `POST /api/v1/queue` for a blocklisted `info_hash` answers `409 {"error":"release_blocked"}`, with
   the stored `reason` in the message, and creates no queue row.
 

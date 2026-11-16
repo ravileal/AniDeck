@@ -22,6 +22,7 @@ import * as episodeProgress from './20261113000002_episode_progress.js';
 import * as seriesBannerImage from './20261113000003_series_banner_image.js';
 import * as seriesGenresStudiosScore from './20261113000004_series_genres_studios_score.js';
 import * as seriesDescription from './20261113000005_series_description.js';
+import * as blocklistTransientPeers from './20261116000001_blocklist_transient_peers.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -66,6 +67,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261113000003_series_banner_image', ...seriesBannerImage },
   { name: '20261113000004_series_genres_studios_score', ...seriesGenresStudiosScore },
   { name: '20261113000005_series_description', ...seriesDescription },
+  { name: '20261116000001_blocklist_transient_peers', ...blocklistTransientPeers },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>
