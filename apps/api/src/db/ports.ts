@@ -44,6 +44,18 @@ export interface SeriesRepository {
   list(filter?: SeriesFilter): Promise<Series[]>;
   findById(id: number): Promise<Series | null>;
   findByAnilistId(anilistId: number): Promise<Series | null>;
+  /**
+   * T42 — the local half of the metadata search: rows whose four title fields (`title_romaji`,
+   * `title_english`, `title_native` and the JSON `synonyms` column) contain **every** token.
+   *
+   * This is the fallback for a term AniList's `search:` does not index — a synonym the tracker
+   * stores, a native title, an alternate romanisation. It is deliberately a `LIKE` scan over the
+   * four columns and not FTS5: the schema owns no FTS index, and a token set is already selective
+   * enough for a library of dozens of rows. `tokens` are expected normalised (letters/digits only);
+   * anything else is escaped before it reaches SQL. Ordered by id so repeated searches are stable;
+   * `limit` caps the candidates the ranking stage has to score.
+   */
+  searchTitles(tokens: readonly string[], limit: number): Promise<Series[]>;
   /** Throws `DuplicateAnilistIdError` when `anilistId` is already tracked. */
   create(input: NewSeries): Promise<Series>;
   /** Patch semantics: omitted fields are untouched; returns `null` when the series is gone. */

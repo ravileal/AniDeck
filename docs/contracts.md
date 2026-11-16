@@ -336,11 +336,20 @@ The cost is up to three requests per enabled indexer instead of one; the single-
 aliases, categories, season and episode remains the only coalescing, and no extra cache is layered
 on top.
 
+The search is **read-only** (T42): neither `/metadata/search` nor `/metadata/season` creates a
+series or a queue row, and the web client's result cards only navigate. The verb "add" exists in
+one place — the anime preview, `/anilist/:id` — and it always posts `{anilistId, mode}` with the
+mode the user picked (`all` sweeps the backlog, `future` follows the airing scan, `none` only
+bookmarks): a click on "Adicionar à biblioteca" opens the three choices instead of adding with the
+api's `monitored`/`autoDownload` defaults. The TV shelf obeys the same rule: OK on a search result
+opens the preview (`/anilist/:id`) instead of minting a local id with `POST /series`.
+
 | Method | Path | Body / query | Success | Notes |
 |---|---|---|---|---|
 | GET | `/health` | – | 200 `{status:'ok',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; hub/db failures are reported, not fatal |
 | GET | `/config` | – | 200 `{libraryPath,downloadsPath,hubUrl,importMode,version,indexers}` | no secrets |
-| GET | `/api/v1/metadata/search?q=` | – | 200 `AnimeMetadata[]` | AniList passthrough, cached |
+| GET | `/api/v1/metadata/search?q=&limit=` | – | 200 `AnimeMetadata[]` **plus `matchScore`** | T42: `q` is tokenised, the phrase AniList's `search:` can answer is the first three tokens (`yagate kimi ni naru bloom into you` → `yagate kimi ni`), and the answer is merged with a local fallback (every token across `title_romaji`/`title_english`/`title_native`/`synonyms` of the tracked rows) and ranked: exact title > prefix (in either direction) > every token > some tokens. `matchScore` is `tier + titleScore` (3.x/2.x/1.x/0.x) and is only present on this route. `limit` defaults to 10 and is clamped to 1..20; a non-numeric value falls back to 10. The client caches per derived prefix (30 min), so a longer query that starts with an already-answered one costs no AniList call. `400` is never raised for `q`; a blank query answers `[]` without calling AniList |
+| GET | `/api/v1/metadata/season?season=&year=&limit=` | – | 200 `AnimeMetadata[]` | T42 discovery (never a refresh, never a write): `Page(season:, seasonYear:, sort: POPULARITY_DESC)` of that cour, cached 6 h. `season` is `WINTER\|SPRING\|SUMMER\|FALL` (case-insensitive) and `year` a four-digit year; both default to the current calendar cour. `limit` defaults to 20 and is clamped to 1..30. 400 `{error:'invalid_season'}` / `{error:'invalid_year'}` |
 | GET | `/api/v1/metadata/anilist/:id` | – | 200 `AnimeMetadata & {trackedSeriesId:number\|null}` | one AniList entry plus the local series id when tracked; 400 `{error:'invalid_id'}` for anything but a positive integer, 404 `{error:'anilist_not_found'}` when AniList has no such entry, 502 `{error:'anilist_unavailable'}` on an AniList failure |
 | GET | `/api/v1/series` | `?monitored=` | 200 `SeriesDTO[]` | |
 | POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, autoDownload?:boolean, rootFolder?:string, mode?:'all'\|'future'\|'none'}` | 201 `SeriesDTO` | fetches AniList, resolves `season` from its `PREQUEL` chain, materialises that season's `episodes`, publishes `media.added`; `autoDownload` defaults to `true` and, when on, launches the bulk download in the background (`201` never waits for the indexers; a failure is logged, never a failed add); `mode` wins over `monitored`/`autoDownload` — `all` monitors, enables `autoDownload` and sweeps the missing backlog now, `future` monitors and follows the airing scan without sweeping the backlog, `none` leaves it unmonitored and never sweeps (an unknown value is a 400 from the DTO); 409 `{error:'already_tracked'}` when `anilist_id` exists |

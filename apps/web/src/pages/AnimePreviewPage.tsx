@@ -1,13 +1,27 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Alert, Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@ravileal/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ListCard,
+  ListRow,
+  Modal,
+  PageHeader,
+  Skeleton,
+} from '@ravileal/ui';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toApiError } from '../api/client';
 import type { ApiError } from '../api/client';
 import { addAnimeToLibrary, fetchAnimePreview, fetchSeries, titleInitials } from '../api/series';
-import type { SeriesDTO, SeriesRelationDTO } from '../api/types';
+import type { AddMode } from '../api/series';
+import type { AnimeMetadataDTO, SeriesDTO, SeriesRelationDTO } from '../api/types';
 import { useApi } from '../state/useApi';
 import { orderedRelations, RELATION_LABELS } from './SeriesPage';
+import { addModeRows } from './components/AnimeSearchPanel';
+import { ToneChip } from './components/SeriesModeModal';
 
 /**
  * `/anilist/:anilistId` — the preview of one AniList entry the library does not track (task T9.16).
@@ -111,6 +125,7 @@ export function AnimePreviewPage(): ReactElement {
 
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<ApiError | null>(null);
+  const [modeOpen, setModeOpen] = useState(false);
 
   const trackedByAnilistId = useMemo<ReadonlyMap<number, number>>(
     () => new Map<number, number>((library ?? []).map((item) => [item.anilistId, item.id])),
@@ -135,21 +150,30 @@ export function AnimePreviewPage(): ReactElement {
 
   const visibleRelations = orderedRelations(relations);
 
-  const handleAdd = useCallback((): void => {
-    if (adding) return;
-    setAdding(true);
-    setAddError(null);
-    void addAnimeToLibrary(anilistId).then(
-      (created) => {
-        setAdding(false);
-        navigate(`/series/${created.id}`);
-      },
-      (reason: unknown) => {
-        setAdding(false);
-        setAddError(toApiError(reason));
-      },
-    );
-  }, [adding, anilistId, navigate]);
+  /**
+   * T42 — the add is a decision, not a click: the button opens the three modes the search used to
+   * offer inline, and only the picked row posts. The mode is always in the body, so the api never
+   * falls back to its "monitor + sweep the whole backlog" default by accident.
+   */
+  const handleAdd = useCallback(
+    (mode: AddMode): void => {
+      if (adding) return;
+      setModeOpen(false);
+      setAdding(true);
+      setAddError(null);
+      void addAnimeToLibrary(anilistId, mode).then(
+        (created) => {
+          setAdding(false);
+          navigate(`/series/${created.id}`);
+        },
+        (reason: unknown) => {
+          setAdding(false);
+          setAddError(toApiError(reason));
+        },
+      );
+    },
+    [adding, anilistId, navigate],
+  );
 
   if (!validId) {
     return (
@@ -238,11 +262,18 @@ export function AnimePreviewPage(): ReactElement {
               Abrir na biblioteca
             </Link>
           ) : (
-            <Button onClick={handleAdd} disabled={adding}>
+            <Button onClick={() => setModeOpen(true)} disabled={adding}>
               {adding ? 'Adicionando…' : 'Adicionar à biblioteca'}
             </Button>
           )
         }
+      />
+
+      <AddModeDialog
+        anime={modeOpen ? data : null}
+        adding={adding}
+        onClose={() => setModeOpen(false)}
+        onPick={handleAdd}
       />
 
       {addError !== null ? (
@@ -316,5 +347,53 @@ export function AnimePreviewPage(): ReactElement {
         </div>
       </Card>
     </section>
+  );
+}
+
+/**
+ * The preview's mode selector (T42) — the exact rows the search used to show behind its cover `+`.
+ *
+ * It lives on this page because "add to the library" is a decision with consequences (`all` sweeps
+ * the backlog, `future` follows, `none` only bookmarks), and the screen that shows the entry is the
+ * only one where the user can read what they are about to add.
+ */
+function AddModeDialog({
+  anime,
+  adding,
+  onClose,
+  onPick,
+}: {
+  anime: AnimeMetadataDTO | null;
+  adding: boolean;
+  onClose: () => void;
+  onPick: (mode: AddMode) => void;
+}): ReactElement {
+  const rows = anime === null ? [] : addModeRows(anime);
+
+  return (
+    <Modal
+      open={anime !== null}
+      title={anime === null ? '' : `Adicionar ${anime.titleRomaji}`}
+      onClose={onClose}
+    >
+      <ListCard>
+        {rows.map((row, index) => (
+          <ListRow
+            key={row.mode}
+            borderBottom={index < rows.length - 1}
+            ariaLabel={row.label}
+            onClick={() => {
+              if (!adding) onPick(row.mode);
+            }}
+          >
+            <ToneChip tone={row.tone}>{row.icon}</ToneChip>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span style={{ fontWeight: 600 }}>{row.label}</span>
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>{row.description}</span>
+            </div>
+          </ListRow>
+        ))}
+      </ListCard>
+    </Modal>
   );
 }

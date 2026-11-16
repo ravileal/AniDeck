@@ -519,7 +519,7 @@ describe('buildSections', () => {
 
     // A search answer: the poster it came with, even when the row also carries a banner.
     const answered = { ...anime(), bannerImage: 'https://img.invalid/banner-search.jpg' };
-    expect(resultCard(answered as AnimeMetadataDTO, false).cover).toBe(
+    expect(resultCard(answered as AnimeMetadataDTO).cover).toBe(
       'https://img.invalid/search-cover.jpg',
     );
   });
@@ -1133,38 +1133,34 @@ describe('<TvShelfPage /> — busca em overlay', () => {
     expect(focusedCard()).toBeNull();
   });
 
-  it('OK num resultado abre a série: adiciona quando precisa do id local e navega', async () => {
+  it('OK num resultado abre a prévia e nunca cria série (T42)', async () => {
     const { calls } = stubApi({
       series: [series({ id: 9 })],
       search: [anime(), anime({ anilistId: 999, titleRomaji: 'Outro' })],
-      // The api mints the row: `POST /api/v1/series` answers the series it created.
-      add: () => jsonResponse(series({ id: 42, anilistId: 101573, titleRomaji: 'Outro' }), 201),
     });
     renderHome(6);
     await settled(['Biblioteca']);
     await waitFor(() => expect(focusedCard()).not.toBeNull());
 
     typeSearch('yagate');
-    const results = await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() => expect(within(results).getAllByText('Adicionar')).toHaveLength(2));
+    await screen.findByRole('region', { name: 'Resultados' });
+    await waitFor(() => expect(cards('Resultados')).toHaveLength(2));
 
     key('ArrowDown');
     expect(focusedCard()?.getAttribute('data-card-id')).toBe('results:result:101573');
     key('Enter');
 
-    // The route is the series page, not a card that stays saying «Adicionado».
+    // The route is the preview, the one page that can add the entry with a mode.
     await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/series/42?tv=1'),
+      expect(screen.getByTestId('location').textContent).toBe('/anilist/101573?tv=1'),
     );
-    const posted = calls.filter((call) => call.method === 'POST');
-    expect(posted).toHaveLength(1);
-    expect(posted[0]?.url).toBe('/api/v1/series');
-    expect(posted[0]?.body).toBe(JSON.stringify({ anilistId: 101573, mode: 'none' }));
-    // The way back lands on the series' card, not on a result stop that no longer exists.
-    expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('series:42');
+    // Minting a series row just to route was the complaint: nothing was written.
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+    // The way back lands on the result the viewer left.
+    expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('result:101573');
   });
 
-  it('OK num resultado que já está na biblioteca abre sem POST', async () => {
+  it('OK num resultado já rastreado também abre a prévia, sem atalho para a série local', async () => {
     const { calls } = stubApi({
       // The search answers a series the library already holds (same AniList id).
       series: [series({ id: 9, anilistId: 101573 })],
@@ -1182,16 +1178,15 @@ describe('<TvShelfPage /> — busca em overlay', () => {
     key('Enter');
 
     await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/series/9?tv=1'),
+      expect(screen.getByTestId('location').textContent).toBe('/anilist/101573?tv=1'),
     );
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   });
 
-  it('o chip do resultado adiciona sem sair da busca', async () => {
+  it('o resultado não oferece adicionar: o verbo mora só na prévia (T42)', async () => {
     const { calls } = stubApi({
       series: [series({ id: 9 })],
       search: [anime(), anime({ anilistId: 999, titleRomaji: 'Outro' })],
-      add: () => jsonResponse(series({ id: 42, anilistId: 101573 }), 201),
     });
     renderHome(6);
     await settled(['Biblioteca']);
@@ -1199,18 +1194,12 @@ describe('<TvShelfPage /> — busca em overlay', () => {
 
     typeSearch('yagate');
     const results = await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() => expect(within(results).getAllByText('Adicionar')).toHaveLength(2));
+    await waitFor(() => expect(cards('Resultados')).toHaveLength(2));
 
-    fireEvent.click(within(results).getAllByRole('button', { name: /^Adicionar / })[0] as Element);
-
-    await waitFor(() => expect(within(results).getAllByText('Adicionado')).toHaveLength(1));
-    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
-    // Adding is not opening: the route did not move.
-    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
-    // The library is re-read, because the series it just added belongs in the wall below.
-    expect(
-      calls.filter((call) => call.url === '/api/v1/series' && call.method === 'GET').length,
-    ).toBeGreaterThan(1);
+    // No chip, no second verb: the tile's OK is the only action on a result.
+    expect(within(results).queryByRole('button', { name: /^Adicionar / })).toBeNull();
+    expect(within(results).queryByRole('button', { name: /^Adicionado / })).toBeNull();
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   });
 
   it('devolve o anel ao cartão de antes quando Escape fecha o overlay', async () => {

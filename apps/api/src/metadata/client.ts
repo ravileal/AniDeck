@@ -14,10 +14,11 @@
  * `db/index.ts` stays Nest-free and `db/nest.providers.ts` owns the DI.
  */
 import { normalizeQuery, TtlCache } from './cache.js';
-import { BY_ID_QUERY, SEARCH_QUERY } from './documents.js';
+import { BY_ID_QUERY, SEARCH_QUERY, SEASON_QUERY } from './documents.js';
 import { AniListRequestError, AniListResponseError, AniListUnavailableError } from './errors.js';
 import { parseMediaResponse, parseSearchResponse, readGraphQLErrors } from './parse.js';
 import { DEFAULT_MIN_INTERVAL_MS, RequestQueue } from './rate-limit.js';
+import { deriveAniListQuery } from './search-rank.js';
 import type { AnimeMetadata } from './types.js';
 
 export const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
@@ -28,6 +29,32 @@ export const DEFAULT_RETRY_AFTER_MS = 1_000;
 export const DEFAULT_SEARCH_LIMIT = 10;
 /** AniList's own `perPage` ceiling. */
 export const MAX_SEARCH_LIMIT = 50;
+/** T42: the seasonal column asks for 20 entries and the route's ceiling is 30. */
+export const DEFAULT_SEASONAL_LIMIT = 20;
+export const MAX_SEASONAL_LIMIT = 30;
+/** T42: a cour does not change during the day, so the seasonal page lives six hours in memory. */
+export const SEASONAL_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** AniList `MediaSeason` values, in calendar order. */
+export const MEDIA_SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'] as const;
+export type MediaSeason = (typeof MEDIA_SEASONS)[number];
+
+/** `true` for a season AniList accepts; case-insensitive so `winter` is a valid query value. */
+export const isMediaSeason = (value: string): value is MediaSeason =>
+  (MEDIA_SEASONS as readonly string[]).includes(value.trim().toUpperCase());
+
+/**
+ * The cour a date falls in: Dec–Feb WINTER, Mar–May SPRING, Jun–Aug SUMMER, Sep–Nov FALL.
+ *
+ * This is the default of `GET /metadata/season` when the caller names neither argument, and the
+ * browser uses the same rule for the side column's initial request. AniList's own season boundaries
+ * are the calendar quarters, so the month is the whole decision.
+ */
+export function currentSeason(now: Date = new Date()): { season: MediaSeason; year: number } {
+  const month = now.getMonth();
+  const season = MEDIA_SEASONS[Math.floor(month / 3)] ?? 'WINTER';
+  return { season, year: now.getFullYear() };
+}
 /** Hard cap on a wait derived from `X-RateLimit-Reset`, so a bogus header cannot stall the api. */
 export const MAX_RATE_LIMIT_WAIT_MS = 60_000;
 
@@ -84,6 +111,8 @@ export interface AniListClientOptions {
   minIntervalMs?: number;
   /** Shared cache (the api wants one instance per process); a private one is created otherwise. */
   cache?: TtlCache<CacheValue>;
+  /** Six-hour seasonal cache (T42); a private one is created from `now` otherwise. */
+  seasonalCache?: TtlCache<CacheValue>;
   queue?: RequestQueue;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -104,6 +133,7 @@ export class AniListClient {
   private readonly retryAfterCapMs: number;
   private readonly maxRateLimitWaitMs: number;
   private readonly cache: TtlCache<CacheValue>;
+  private readonly seasonCache: TtlCache<CacheValue>;
   private readonly queue: RequestQueue;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -133,6 +163,9 @@ export class AniListClient {
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? defaultSleep;
     this.cache = options.cache ?? new TtlCache<CacheValue>({ now: this.now });
+    this.seasonCache =
+      options.seasonalCache ??
+      new TtlCache<CacheValue>({ ttlMs: SEASONAL_CACHE_TTL_MS, now: this.now });
     this.queue =
       options.queue ??
       new RequestQueue({
@@ -146,17 +179,46 @@ export class AniListClient {
   /**
    * Search by title. Resolves to `[]` only for a blank query or a genuine empty result page;
    * every failure rejects with a typed `AniListError`.
+   *
+   * T42: the phrase sent to AniList is the derived title window, never the raw text. Two different
+   * queries that start with the same three tokens (`yagate kimi ni naru` and `yagate kimi ni naru
+   * bloom into you`) therefore share one cache entry **and** one outbound call — the prefix cache
+   * the type-ahead needs. The caller still scores and merges the answer (`search-rank.ts`).
    */
   async search(query: string, limit: number = DEFAULT_SEARCH_LIMIT): Promise<AnimeMetadata[]> {
-    const search = query.trim();
+    const search = deriveAniListQuery(query);
     if (search === '') return [];
 
     const perPage = clampLimit(limit);
-    const key = `search:${normalizeQuery(query)}:${perPage}`;
+    const body = await this.load(`search:${normalizeQuery(search)}:${perPage}`, async () => {
+      const payload = await this.send(SEARCH_QUERY, { search, perPage });
+      return parseSearchResponse(payload);
+    });
+    return body;
+  }
 
-    return this.load(key, async () => {
-      const body = await this.send(SEARCH_QUERY, { search, perPage });
-      return parseSearchResponse(body);
+  /**
+   * T42 — one AniList season page (`GET /api/v1/metadata/season`).
+   *
+   * The season/year are validated by the controller; the client only clamps the page size and owns
+   * the six-hour cache. A cour does not change during the day, so a second visit to the library
+   * costs nothing, while the ordinary 30-minute search cache is left untouched.
+   */
+  async season(
+    season: MediaSeason,
+    year: number,
+    limit: number = DEFAULT_SEASONAL_LIMIT,
+  ): Promise<AnimeMetadata[]> {
+    if (!Number.isInteger(year) || year < 1) {
+      throw new AniListRequestError(`invalid season year: ${String(year)}`, {
+        url: this.endpoint,
+      });
+    }
+
+    const perPage = clampSeasonalLimit(limit);
+    return this.loadFrom(this.seasonCache, `season:${season}:${year}:${perPage}`, async () => {
+      const payload = await this.send(SEASON_QUERY, { season, seasonYear: year, perPage });
+      return parseSearchResponse(payload);
     });
   }
 
@@ -185,10 +247,19 @@ export class AniListClient {
   /** Drops every cached answer (used by tests and by a manual "refresh" route later). */
   clearCache(): void {
     this.cache.clear();
+    this.seasonCache.clear();
   }
 
   private load<T>(key: string, loader: () => Promise<T>): Promise<T> {
-    const cached = this.cache.lookup(key);
+    return this.loadFrom(this.cache, key, loader);
+  }
+
+  private loadFrom<T>(
+    cache: TtlCache<CacheValue>,
+    key: string,
+    loader: () => Promise<T>,
+  ): Promise<T> {
+    const cached = cache.lookup(key);
     if (cached.hit) {
       this.counters.cacheHits += 1;
       return Promise.resolve(cached.value as unknown as T);
@@ -201,7 +272,7 @@ export class AniListClient {
     const promise = loader()
       .then((value) => {
         // Only successful answers are cached: a 500 must not poison the entry for 30 min.
-        this.cache.set(key, value as CacheValue);
+        cache.set(key, value as CacheValue);
         return value;
       })
       .finally(() => {
@@ -367,6 +438,11 @@ const defaultSleep = (ms: number): Promise<void> =>
 const clampLimit = (limit: number): number => {
   if (!Number.isFinite(limit)) return DEFAULT_SEARCH_LIMIT;
   return Math.min(Math.max(Math.trunc(limit), 1), MAX_SEARCH_LIMIT);
+};
+
+const clampSeasonalLimit = (limit: number): number => {
+  if (!Number.isFinite(limit)) return DEFAULT_SEASONAL_LIMIT;
+  return Math.min(Math.max(Math.trunc(limit), 1), MAX_SEASONAL_LIMIT);
 };
 
 /**

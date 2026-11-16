@@ -22,6 +22,7 @@ import type {
   ReleaseDTO,
   SeriesDTO,
   SeriesDetailDTO,
+  SeasonalAnimeQuery,
   UpdateSeriesInput,
 } from './types';
 
@@ -288,8 +289,34 @@ export const api = {
     return get<ConfigDTO>('/config', options);
   },
 
-  searchMetadata(query: string, options: RequestOptions = {}): Promise<AnimeMetadataDTO[]> {
-    return get<AnimeMetadataDTO[]>(withQuery('/api/v1/metadata/search', { q: query }), options);
+  searchMetadata(
+    query: string,
+    options: RequestOptions = {},
+    limit?: number,
+  ): Promise<AnimeMetadataDTO[]> {
+    return get<AnimeMetadataDTO[]>(
+      withQuery('/api/v1/metadata/search', { q: query, limit }),
+      options,
+    );
+  },
+
+  /**
+   * `GET /api/v1/metadata/season?season=&year=&limit=` (T42) — the current cour's popular
+   * entries. The api caches the page for six hours; the browser sends the season the library is
+   * watching so the column and the grid describe the same cour.
+   */
+  seasonalMetadata(
+    query: SeasonalAnimeQuery = {},
+    options: RequestOptions = {},
+  ): Promise<AnimeMetadataDTO[]> {
+    return get<AnimeMetadataDTO[]>(
+      withQuery('/api/v1/metadata/season', {
+        season: query.season,
+        year: query.year,
+        limit: query.limit,
+      }),
+      options,
+    );
   },
 
   /**

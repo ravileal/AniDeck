@@ -461,6 +461,7 @@ const createSeriesService = (options: CreateFixtureOptions = {}) => {
   const aniList: AniListPort = {
     getById: vi.fn(async (id: number) => metadata(id)),
     search: vi.fn(async () => []),
+    season: vi.fn(async () => []),
   };
   const publisher = {
     publish: vi.fn(async () => ({ eventId: 1, status: 202 })),

@@ -240,3 +240,66 @@ describe('KnexSeriesRepository — metadata backfill selection and additive writ
     });
   });
 });
+
+/**
+ * T42 — the local half of the metadata search.
+ *
+ * Four title fields and the JSON synonyms column, every token required, and a cap so the ranking
+ * stage never sees the whole library. Tokens arrive normalised from `tokenizeQuery`; the SQL guard
+ * additionally refuses LIKE metacharacters so a token can never turn into a wildcard.
+ */
+describe('KnexSeriesRepository.searchTitles', () => {
+  const row = (anilistId: number, overrides: Record<string, unknown> = {}) => ({
+    anilistId,
+    titleRomaji: `Series ${anilistId}`,
+    format: 'TV',
+    rootFolder: `./data/animes/Series ${anilistId}`,
+    ...overrides,
+  });
+
+  it('finds a stored synonym and a native title by their own words', async () => {
+    const yagate = await context.series.create(
+      row(1, {
+        titleRomaji: 'Yagate Kimi ni Naru',
+        titleEnglish: 'Bloom Into You',
+        titleNative: 'やがて君になる',
+        synonyms: ['YagaKimi', 'Bloom Into You'],
+      }),
+    );
+    const inuyasha = await context.series.create(
+      row(2, { titleRomaji: 'Inuyasha', titleNative: '犬夜叉' }),
+    );
+    await context.series.create(row(3, { titleRomaji: 'Tokyo Revengers' }));
+
+    const synonym = await context.series.searchTitles(['bloom', 'into', 'you'], 50);
+    expect(synonym.map((series) => series.id)).toEqual([yagate.id]);
+
+    const native = await context.series.searchTitles(['犬夜叉'], 50);
+    expect(native.map((series) => series.id)).toEqual([inuyasha.id]);
+  });
+
+  it('requires every token across the four columns, so a partial phrase is not a candidate', async () => {
+    await context.series.create(row(1, { titleRomaji: 'Shingeki no Kyojin' }));
+
+    expect(await context.series.searchTitles(['shingeki', 'naruto'], 50)).toEqual([]);
+    expect(await context.series.searchTitles(['shingeki', 'kyojin'], 50)).toHaveLength(1);
+  });
+
+  it('is case-insensitive for latin titles and caps the candidate list', async () => {
+    await context.series.create(row(1, { titleRomaji: 'Yagate Kimi ni Naru' }));
+    await context.series.create(row(2, { titleRomaji: 'Yagate Kimi ni Naru OVA' }));
+
+    expect(await context.series.searchTitles(['YAGATE'], 50)).toHaveLength(2);
+    expect(await context.series.searchTitles(['yagate'], 1)).toHaveLength(1);
+    expect(await context.series.searchTitles(['yagate'], 0)).toEqual([]);
+  });
+
+  it('answers nothing for an empty token list and treats LIKE metacharacters literally', async () => {
+    await context.series.create(row(1, { titleRomaji: 'Yagate Kimi ni Naru' }));
+
+    expect(await context.series.searchTitles([], 50)).toEqual([]);
+    expect(await context.series.searchTitles(['   '], 50)).toEqual([]);
+    // `%` would match everything as a wildcard; the repository escapes it to nothing.
+    expect(await context.series.searchTitles(['%'], 50)).toEqual([]);
+  });
+});

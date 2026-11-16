@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addAnime,
+  addAnimeToLibrary,
+  currentSeasonWindow,
   deleteEpisodeFile,
+  fetchSeasonalAnime,
   fetchSeriesDetail,
   removeSeries,
+  seasonWindowFor,
   setEpisodeMonitored,
   setSeriesTracking,
 } from './series';
@@ -150,5 +154,52 @@ describe('removeSeries', () => {
     const [input, init] = fetchMock.mock.calls[0] ?? [];
     expect(String(input)).toBe('/api/v1/series/7?deleteFiles=false');
     expect((init?.method ?? '').toUpperCase()).toBe('DELETE');
+  });
+});
+
+describe('addAnimeToLibrary (T42)', () => {
+  it('always names the mode in the POST body', async () => {
+    const fetchMock = stubApi(() => jsonResponse({ ...episode, id: 1 }));
+
+    await addAnimeToLibrary(101573, 'future');
+
+    const [input, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(input)).toBe('/api/v1/series');
+    expect((init?.method ?? '').toUpperCase()).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ anilistId: 101573, mode: 'future' }));
+  });
+});
+
+describe('the Lançando agora window (T42)', () => {
+  it('derives the calendar cour from the month', () => {
+    expect(currentSeasonWindow(new Date('2026-01-15T00:00:00Z')).season).toBe('WINTER');
+    expect(currentSeasonWindow(new Date('2026-04-15T00:00:00Z')).season).toBe('SPRING');
+    expect(currentSeasonWindow(new Date('2026-07-15T00:00:00Z')).season).toBe('SUMMER');
+    expect(currentSeasonWindow(new Date('2026-10-15T00:00:00Z')).season).toBe('FALL');
+    expect(currentSeasonWindow(new Date('2026-10-15T00:00:00Z')).year).toBe(2026);
+  });
+
+  it('takes the year from the airing series and falls back to the calendar year', () => {
+    const now = new Date('2026-02-15T00:00:00Z');
+    const airing = [
+      { airingStatus: 'RELEASING', year: 2025 },
+      { airingStatus: 'RELEASING', year: 2025 },
+      { airingStatus: 'FINISHED', year: 2018 },
+    ] as never;
+
+    expect(seasonWindowFor(airing, now)).toEqual({ season: 'WINTER', year: 2025 });
+    expect(seasonWindowFor([{ airingStatus: 'FINISHED', year: 2018 }] as never, now)).toEqual({
+      season: 'WINTER',
+      year: 2026,
+    });
+  });
+
+  it('reads the seasonal route with the season, the year and the column size', async () => {
+    const fetchMock = stubApi(() => jsonResponse([]));
+
+    await fetchSeasonalAnime({ season: 'SPRING', year: 2026 });
+
+    const [input] = fetchMock.mock.calls[0] ?? [];
+    expect(String(input)).toBe('/api/v1/metadata/season?season=SPRING&year=2026&limit=12');
   });
 });

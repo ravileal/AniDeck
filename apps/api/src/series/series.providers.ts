@@ -1,6 +1,6 @@
 import type { Provider } from '@nestjs/common';
 import { AniListClient } from '../metadata/index.js';
-import type { AnimeMetadata } from '../metadata/index.js';
+import type { AnimeMetadata, MediaSeason } from '../metadata/index.js';
 
 /**
  * AniList provider wiring for the tracking module (task T2.2).
@@ -16,7 +16,10 @@ export const ANILIST_CLIENT = Symbol('ANIME_TRACKER_ANILIST_CLIENT');
 /** The subset of the T2.1 client the series endpoints use. */
 export interface AniListPort {
   getById(id: number): Promise<AnimeMetadata | null>;
+  /** T42: the query is derived inside the client; callers send what the user typed. */
   search(query: string, limit?: number): Promise<AnimeMetadata[]>;
+  /** T42: one `POPULARITY_DESC` page of a cour. */
+  season(season: MediaSeason, year: number, limit?: number): Promise<AnimeMetadata[]>;
 }
 
 /** Real client provider: one instance per process, with its own 30 min cache and pacer. */

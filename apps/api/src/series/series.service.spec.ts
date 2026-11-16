@@ -72,6 +72,10 @@ class FakeSeriesRepository implements SeriesRepository {
     return null;
   }
 
+  async searchTitles(): Promise<Series[]> {
+    return [];
+  }
+
   async create(input: NewSeries): Promise<Series> {
     this.created.push(input);
     return {
@@ -143,6 +147,10 @@ class FakeAniList implements AniListPort {
   }
 
   async search(): Promise<AnimeMetadata[]> {
+    return [];
+  }
+
+  async season(): Promise<AnimeMetadata[]> {
     return [];
   }
 }

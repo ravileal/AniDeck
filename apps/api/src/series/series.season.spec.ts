@@ -66,6 +66,10 @@ class FakeAniList implements AniListPort {
   async search(): Promise<AnimeMetadata[]> {
     return [];
   }
+
+  async season(): Promise<AnimeMetadata[]> {
+    return [];
+  }
 }
 
 const fake = (entries: AnimeMetadata[]): FakeAniList =>

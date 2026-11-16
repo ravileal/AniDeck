@@ -69,7 +69,8 @@ describe('AniListClient.search', () => {
     expect(call?.init.headers['content-type']).toBe('application/json');
     expect(call?.init.headers['user-agent']).toMatch(/^anime-tracker\//);
     expect(operationOf(call!)).toBe('SearchAnime');
-    expect(variablesOf(call!)).toEqual({ search: 'Yagate Kimi ni Naru', perPage: 7 });
+    // T42: the client sends the derivable title window (three tokens), not the raw text.
+    expect(variablesOf(call!)).toEqual({ search: 'yagate kimi ni', perPage: 7 });
   });
 
   it('answers an empty page as [] without throwing', async () => {

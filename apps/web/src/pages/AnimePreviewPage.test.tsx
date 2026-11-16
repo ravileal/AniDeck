@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import type { ReactElement } from 'react';
@@ -180,13 +180,68 @@ describe('AnimePreviewPage', () => {
     expect(previewCall?.[0]).toBe('/api/v1/metadata/anilist/2002');
   });
 
-  it('adds the entry with POST { anilistId } and navigates to the created series', async () => {
+  it('opens the mode dialog without creating anything, and closing creates nothing (T42)', async () => {
+    const fetchMock = stubApi((url, init) => pageHandler(preview())(url, init));
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Adicionar à biblioteca' }));
+
+    // The click only opens the decision: nothing was created yet.
+    const dialog = await screen.findByRole('dialog', { name: 'Adicionar Bloom Into You 0' });
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
+      ),
+    ).toBe(false);
+    // A FINISHED entry has no next episode to follow: the sweep and the bookmark remain.
+    expect(within(dialog).getByRole('button', { name: 'Baixar tudo' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Apenas adicionar' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Baixar e acompanhar' })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['Baixar tudo e acompanhar', 'all'],
+    ['Baixar e acompanhar', 'future'],
+    ['Apenas adicionar', 'none'],
+  ])('posts {anilistId, mode: %s} after picking %s and navigates', async (label, mode) => {
+    const fetchMock = stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'POST') {
+        return jsonResponse({ status: 201, body: trackedSeries({ id: 8, anilistId: 2002 }) });
+      }
+      return pageHandler(preview({ status: 'RELEASING' }))(url, init);
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Adicionar à biblioteca' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adicionar Bloom Into You 0' });
+    fireEvent.click(within(dialog).getByRole('button', { name: label }));
+
+    expect(await screen.findByText('Série 8 na biblioteca')).toBeTruthy();
+    const post = fetchMock.mock.calls.find(
+      ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
+    );
+    expect(post?.[1]?.body).toBe(JSON.stringify({ anilistId: 2002, mode }));
+  });
+
+  it('waits for the picked mode to resolve before leaving, showing Adicionando…', async () => {
     let releasePost: () => void = () => undefined;
     const postGate = new Promise<void>((resolve) => {
       releasePost = resolve;
     });
 
-    const fetchMock = stubApi(async (url, init) => {
+    stubApi(async (url, init) => {
       const method = methodOf(init);
       if (url === '/api/v1/series' && method === 'POST') {
         await postGate;
@@ -198,6 +253,8 @@ describe('AnimePreviewPage', () => {
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Adicionar à biblioteca' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adicionar Bloom Into You 0' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apenas adicionar' }));
 
     const pending = (await screen.findByRole('button', {
       name: 'Adicionando…',
@@ -207,10 +264,6 @@ describe('AnimePreviewPage', () => {
     releasePost();
 
     expect(await screen.findByText('Série 8 na biblioteca')).toBeTruthy();
-    const post = fetchMock.mock.calls.find(
-      ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
-    );
-    expect(post?.[1]?.body).toBe(JSON.stringify({ anilistId: 2002 }));
   });
 
   it('opens a tracked entry in the library and offers no add button', async () => {
@@ -279,6 +332,8 @@ describe('AnimePreviewPage', () => {
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Adicionar à biblioteca' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adicionar Bloom Into You 0' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apenas adicionar' }));
 
     expect(await screen.findByText('Já está na biblioteca')).toBeTruthy();
     const button = screen.getByRole('button', {

@@ -156,6 +156,10 @@ class FakeSeriesRepository implements SeriesRepository {
     return this.find((row) => row.anilistId === anilistId);
   }
 
+  async searchTitles(): Promise<Series[]> {
+    return [];
+  }
+
   async create(input: NewSeries): Promise<Series> {
     const created = seriesRow({ id: this.rows.length + 1, anilistId: input.anilistId });
     this.rows.push(created);
@@ -253,6 +257,10 @@ class FakeAniList implements AniListPort {
   }
 
   async search(): Promise<AnimeMetadata[]> {
+    return [];
+  }
+
+  async season(): Promise<AnimeMetadata[]> {
     return [];
   }
 }

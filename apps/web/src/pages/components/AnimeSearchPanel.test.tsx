@@ -1,34 +1,34 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { SearchInput } from '@ravileal/ui';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
-import type { AddMode } from '../../api/series';
 import type { AnimeMetadataDTO } from '../../api/types';
-import { AnimeSearchPanel, SEARCH_DEBOUNCE_MS } from './AnimeSearchPanel';
+import {
+  AnimeSearchCombobox,
+  AnimeSearchPanel,
+  SEARCH_DEBOUNCE_MS,
+  SUGGESTION_DEBOUNCE_MS,
+  SUGGESTION_MIN_CHARS,
+  addModeRows,
+  suggestionFromCache,
+} from './AnimeSearchPanel';
 import type { AnimeSearchPanelHandle } from './AnimeSearchPanel';
 
 /**
- * T20.2/T21.1 acceptance for the inline AniList search, extended by T26.4: the 400 ms debounce, the
- * immediate submit, the aborted previous request, the results kept on error, `409 already_tracked`
- * inline and the two empty states. Every result is the library's poster card, the add lives on the
- * cover's `+` and asks for the mode, the card itself opens the entry's preview, and the dialog no
- * longer promises "follow the next episodes" for a show AniList already calls finished.
+ * T42 acceptance for the library search.
+ *
+ * The panel keeps its T20.2/T26.4 behaviour (400 ms debounce, immediate submit, aborted previous
+ * request, results kept on error, the two empty states) and loses the cover `+`: a result **only
+ * opens** the preview, which is the one page that adds a series. The type-ahead is the new half:
+ * two characters minimum, a 250 ms pause, a WAI-ARIA listbox with arrow navigation, and a
+ * normalised prefix cache so deleting a character costs no call.
+ *
+ * The old `+` case is rewritten, not deleted: it now asserts that the same click opens the entry
+ * and creates nothing.
  */
 
-type AddHandler = (selected: AnimeMetadataDTO, mode: AddMode) => Promise<void>;
-
-const addHandler = (): AddHandler => vi.fn().mockResolvedValue(undefined);
-
-/** Clicks the cover's `+` and returns the mode dialog it opens. */
-const openModeDialog = async (): Promise<HTMLElement> => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' }));
-  return screen.findByRole('dialog', { name: 'Adicionar Yagate Kimi ni Naru' });
-};
-
-/** A show that is still airing: every row applies, including the follow. */
 const anime: AnimeMetadataDTO = {
   anilistId: 101_573,
   malId: 37_786,
@@ -43,6 +43,14 @@ const anime: AnimeMetadataDTO = {
   coverImage: null,
 };
 
+const second: AnimeMetadataDTO = {
+  ...anime,
+  anilistId: 999,
+  titleRomaji: 'Outro Anime',
+  titleEnglish: null,
+  titleNative: null,
+};
+
 const jsonResponse = (body: unknown, status = 200): Response =>
   ({
     ok: status >= 200 && status < 300,
@@ -51,70 +59,100 @@ const jsonResponse = (body: unknown, status = 200): Response =>
     text: async () => JSON.stringify(body),
   }) as unknown as Response;
 
-interface SearchCall {
-  url: string;
-}
-
 /** Stubs the metadata search route and records every request. */
 const stubSearch = (
   handler: (url: string) => Response | Promise<Response> = () => jsonResponse([anime]),
-): { calls: SearchCall[]; fetchMock: ReturnType<typeof vi.fn> } => {
-  const calls: SearchCall[] = [];
+): { calls: string[]; fetchMock: ReturnType<typeof vi.fn> } => {
+  const calls: string[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input.toString();
-    calls.push({ url });
+    calls.push(url);
     return Promise.resolve(handler(url));
   });
   vi.stubGlobal('fetch', fetchMock);
   return { calls, fetchMock };
 };
 
-const renderPanel = (term: string, onAdd: AddHandler = addHandler()): ReturnType<typeof render> =>
-  render(<PanelHarness term={term} onAdd={onAdd} />);
-
-/**
- * The panel under a stable router. Re-rendering the whole tree with a fresh `MemoryRouter` would
- * remount the panel (and abort nothing), so the "term changes" cases drive this harness instead:
- * same component, new term.
- */
-function PanelHarness({ term, onAdd }: { term: string; onAdd: AddHandler }): ReactElement {
+/** The result grid alone (`term` is its only input), for the debounce/abort cases. */
+function PanelHarness({ term }: { term: string }): ReactElement {
   return (
     <MemoryRouter initialEntries={['/']}>
       <Routes>
-        <Route path="/" element={<AnimeSearchPanel term={term} onAdd={onAdd} />} />
+        <Route path="/" element={<AnimeSearchPanel term={term} />} />
         <Route path="/anilist/:id" element={<div>prévia do anime</div>} />
       </Routes>
     </MemoryRouter>
   );
 }
 
-/** Mirrors the library header: the page owns the term and asks the panel to submit on Enter. */
-function SearchHarness({ onAdd }: { onAdd: AddHandler }): ReactElement {
+/** The type-ahead alone, so its 250 ms timer is the only request in flight. */
+function ComboboxHarness({
+  onSelect = vi.fn(),
+  onSubmit = vi.fn(),
+}: {
+  onSelect?: (picked: AnimeMetadataDTO) => void;
+  onSubmit?: () => void;
+}): ReactElement {
   const [term, setTerm] = useState('');
-  const panel = useRef<AnimeSearchPanelHandle>(null);
-
   return (
     <MemoryRouter>
-      <div>
-        <form
-          role="search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            panel.current?.submitNow();
-          }}
-        >
-          <SearchInput
-            value={term}
-            onChange={setTerm}
-            ariaLabel="Buscar anime no AniList"
-            clearLabel="Limpar busca"
-          />
-        </form>
-        <AnimeSearchPanel ref={panel} term={term} onAdd={onAdd} />
-      </div>
+      <AnimeSearchCombobox
+        value={term}
+        onChange={setTerm}
+        onSubmit={onSubmit}
+        onSelect={onSelect}
+      />
     </MemoryRouter>
   );
 }
+
+/** Both pieces wired the way the library page wires them. */
+function SearchPage(): ReactElement {
+  const [term, setTerm] = useState('');
+  const panel = useRef<AnimeSearchPanelHandle>(null);
+  const navigate = useNavigate();
+
+  return (
+    <div>
+      <form
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          panel.current?.submitNow();
+        }}
+      >
+        <AnimeSearchCombobox
+          value={term}
+          onChange={setTerm}
+          onSubmit={() => panel.current?.submitNow()}
+          onSelect={(picked) => {
+            setTerm('');
+            navigate(`/anilist/${picked.anilistId}`);
+          }}
+        />
+      </form>
+      <AnimeSearchPanel ref={panel} term={term} />
+    </div>
+  );
+}
+
+function PageHarness(): ReactElement {
+  return (
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<SearchPage />} />
+        <Route path="/anilist/:id" element={<div>prévia do anime</div>} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+const searchInput = (): HTMLInputElement =>
+  screen.getByRole('combobox', { name: 'Buscar anime no AniList' }) as HTMLInputElement;
+
+const typeInCombobox = (value: string): void => {
+  fireEvent.change(searchInput(), { target: { value } });
+};
 
 afterEach(() => {
   cleanup();
@@ -123,12 +161,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('AnimeSearchPanel — the AniList search (T20.2)', () => {
+describe('AnimeSearchPanel — the result grid (T20.2)', () => {
   it('waits 400 ms of typing before searching', async () => {
     vi.useFakeTimers();
     const { fetchMock } = stubSearch();
 
-    renderPanel('Yagate');
+    render(<PanelHarness term="Yagate" />);
 
     expect(fetchMock).not.toHaveBeenCalled();
     await act(async () => {
@@ -146,17 +184,17 @@ describe('AnimeSearchPanel — the AniList search (T20.2)', () => {
   it('submits immediately on Enter, without waiting for the debounce', async () => {
     vi.useFakeTimers();
     const { fetchMock } = stubSearch();
-    render(<SearchHarness onAdd={addHandler()} />);
+    render(<PageHarness />);
 
-    fireEvent.change(screen.getByLabelText('Buscar anime no AniList'), {
-      target: { value: 'Yagate' },
-    });
+    typeInCombobox('Yagate');
     expect(fetchMock).not.toHaveBeenCalled();
 
     await act(async () => {
-      fireEvent.submit(screen.getByRole('search'));
+      fireEvent.keyDown(searchInput(), { key: 'Enter' });
+      await Promise.resolve();
     });
 
+    // The panel's request is the Enter submit; the combobox's own 250 ms timer was cleared first.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/metadata/search?q=Yagate');
   });
@@ -169,10 +207,10 @@ describe('AnimeSearchPanel — the AniList search (T20.2)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const view = renderPanel('Yagate');
+    const view = render(<PanelHarness term="Yagate" />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
-    view.rerender(<PanelHarness term="Yagate Kimi" onAdd={vi.fn()} />);
+    view.rerender(<PanelHarness term="Yagate Kimi" />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
 
     expect(signals[0]?.aborted).toBe(true);
@@ -193,139 +231,270 @@ describe('AnimeSearchPanel — the AniList search (T20.2)', () => {
         : jsonResponse([anime]),
     );
 
-    const view = renderPanel('yagate');
+    const view = render(<PanelHarness term="yagate" />);
     expect(await screen.findByText('Yagate Kimi ni Naru')).toBeTruthy();
 
-    view.rerender(<PanelHarness term="yagate kimi" onAdd={vi.fn()} />);
+    view.rerender(<PanelHarness term="yagate kimi" />);
 
     expect(await screen.findByText('AniList indisponível')).toBeTruthy();
     expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
     await waitFor(() =>
-      expect(calls.filter((call) => call.url.endsWith('q=yagate+kimi'))).toHaveLength(2),
+      expect(calls.filter((url) => url === '/api/v1/metadata/search?q=yagate+kimi')).toHaveLength(
+        2,
+      ),
     );
   });
 
-  it('renders 409 already_tracked as an inline message on the panel', async () => {
+  it('renders the result as a poster card with no add control at all', async () => {
     stubSearch();
-    const onAdd = vi.fn().mockRejectedValue(new ApiError(409, 'already_tracked', 'Conflict'));
-    renderPanel('yagate', onAdd);
-
-    await screen.findByText('Yagate Kimi ni Naru');
-    const dialog = await openModeDialog();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Baixar tudo e acompanhar' }));
-
-    expect(await screen.findByText('Já está na biblioteca')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
-    expect(screen.queryByText('Não foi possível adicionar')).toBeNull();
-  });
-
-  it('renders the result as a poster card and keeps the add on the cover corner', async () => {
-    stubSearch();
-    const { container } = renderPanel('yagate');
+    const { container } = render(<PanelHarness term="yagate" />);
 
     await screen.findByText('Yagate Kimi ni Naru');
 
     expect(container.querySelector('.ui-item-grid--grid')).not.toBeNull();
     expect(container.querySelector('.ui-item-grid--grid .ui-item--poster')).not.toBeNull();
+    // T42 removed the cover `+` and its dialog: the verb lives on the preview page.
+    expect(screen.queryByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
 
-    const coverButton = screen.getByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' });
-    expect(coverButton.closest('.ui-item-cover-action')).not.toBeNull();
-    // The card opens the entry's preview, and the `+` is a sibling of that lead anchor.
     const lead = container.querySelector('.ui-item--poster a');
     expect(lead?.getAttribute('href')).toBe('/anilist/101573');
-    expect(coverButton.closest('a')).toBeNull();
   });
 
-  it('opens the entry preview from the result card without adding', async () => {
-    stubSearch();
-    const onAdd = addHandler();
-    renderPanel('yagate', onAdd);
+  it('opens the entry preview from the result card without adding (the reworked + case)', async () => {
+    const { fetchMock } = stubSearch();
+    render(<PanelHarness term="yagate" />);
 
     const link = await screen.findByRole('link', { name: /Yagate Kimi ni Naru/ });
     fireEvent.click(link);
 
     expect(await screen.findByText('prévia do anime')).toBeTruthy();
-    // Navigation is the whole click: no mode dialog, no add.
+    // Navigation is the whole click: no dialog, no POST, no add call of any kind.
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(onAdd).not.toHaveBeenCalled();
-  });
-
-  it('opens the mode dialog from the cover button with the three labelled rows', async () => {
-    stubSearch();
-    renderPanel('yagate');
-
-    await screen.findByText('Yagate Kimi ni Naru');
-    const dialog = await openModeDialog();
-
-    // A RELEASING show with a known count: "Baixar tudo" also follows, so it says both.
-    expect(within(dialog).getByRole('button', { name: 'Baixar tudo e acompanhar' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Baixar e acompanhar' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Apenas adicionar' })).toBeTruthy();
     expect(
-      within(dialog).getByText('Baixa o que já saiu e continua acompanhando os próximos episódios'),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByText('Segue o que ainda vai ao ar, sem baixar o que já saiu'),
-    ).toBeTruthy();
-    expect(within(dialog).getByText('Entra na biblioteca sem baixar nada')).toBeTruthy();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  });
-
-  it('hides the follow row for a FINISHED entry and for a CANCELLED one', async () => {
-    for (const status of ['FINISHED', 'CANCELLED']) {
-      stubSearch(() => jsonResponse([{ ...anime, status }]));
-
-      renderPanel('yagate');
-      await screen.findByText('Yagate Kimi ni Naru');
-      const dialog = await openModeDialog();
-
-      expect(within(dialog).queryByRole('button', { name: 'Acompanhar futuros' })).toBeNull();
-      expect(within(dialog).queryByRole('button', { name: 'Baixar e acompanhar' })).toBeNull();
-      // The sweep and the plain bookmark still apply; a finished show only has a backlog to fetch.
-      expect(within(dialog).getByRole('button', { name: 'Baixar tudo' })).toBeTruthy();
-      expect(within(dialog).getByRole('button', { name: 'Apenas adicionar' })).toBeTruthy();
-
-      cleanup();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it.each([
-    ['Baixar tudo e acompanhar', 'all'],
-    ['Baixar e acompanhar', 'future'],
-    ['Apenas adicionar', 'none'],
-  ])('calls onAdd with the anime and the %s mode', async (label, mode) => {
-    stubSearch();
-    const onAdd = addHandler();
-    renderPanel('yagate', onAdd);
-
-    await screen.findByText('Yagate Kimi ni Naru');
-    const dialog = await openModeDialog();
-    fireEvent.click(within(dialog).getByRole('button', { name: label }));
-
-    await waitFor(() => expect(onAdd).toHaveBeenCalledWith(anime, mode));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fetchMock.mock.calls.every(([input]) => String(input).startsWith('/api/v1/metadata/')),
+    ).toBe(true);
   });
 
   it('renders the search prompt when the term is empty', () => {
     const { fetchMock } = stubSearch();
 
-    renderPanel('');
+    render(<PanelHarness term="" />);
 
     expect(screen.getByText('Busque um anime no AniList')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('does not search on a single character', async () => {
+    vi.useFakeTimers();
+    const { fetchMock } = stubSearch();
+
+    render(<PanelHarness term="y" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS * 2);
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText('Busque um anime no AniList')).toBeTruthy();
+  });
+
   it('renders Nenhum anime encontrado when the api answers nothing', async () => {
     stubSearch(() => jsonResponse([]));
 
-    renderPanel('zzz');
+    render(<PanelHarness term="zzz" />);
 
     expect(await screen.findByText('Nenhum anime encontrado')).toBeTruthy();
+  });
+});
+
+describe('AnimeSearchCombobox — the type-ahead (T42)', () => {
+  it('does not search with one character and searches with two', async () => {
+    vi.useFakeTimers();
+    const { fetchMock } = stubSearch();
+
+    render(<ComboboxHarness />);
+
+    typeInCombobox('y');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SUGGESTION_DEBOUNCE_MS + 50);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    typeInCombobox('ya');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SUGGESTION_DEBOUNCE_MS);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/metadata/search?q=ya');
+    expect(SUGGESTION_MIN_CHARS).toBe(2);
+  });
+
+  it('is a proper combobox: listbox, autocomplete, expansion and an active descendant', async () => {
+    stubSearch();
+    render(<ComboboxHarness />);
+
+    const input = searchInput();
+    expect(input.getAttribute('role')).toBe('combobox');
+    expect(input.getAttribute('aria-autocomplete')).toBe('list');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+
+    typeInCombobox('yagate');
+
+    const listbox = await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+    await waitFor(() => expect(input.getAttribute('aria-expanded')).toBe('true'));
+    expect(input.getAttribute('aria-controls')).toBe(listbox.id);
+    expect(within(listbox).getAllByRole('option')).toHaveLength(1);
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+
+    const option = within(listbox).getByRole('option', { name: /Yagate Kimi ni Naru/ });
+    expect(option.getAttribute('aria-selected')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe(option.id);
+  });
+
+  it('walks the suggestions with the arrow keys and opens the highlighted one with Enter', async () => {
+    stubSearch(() => jsonResponse([anime, second]));
+    const onSelect = vi.fn();
+    const onSubmit = vi.fn();
+    render(<ComboboxHarness onSelect={onSelect} onSubmit={onSubmit} />);
+
+    typeInCombobox('yagate');
+    await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(2));
+
+    const input = searchInput();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(onSelect).toHaveBeenCalledWith(second);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('submits the full search when Enter has no highlighted suggestion', async () => {
+    stubSearch();
+    const onSubmit = vi.fn();
+    const onSelect = vi.fn();
+    render(<ComboboxHarness onSelect={onSelect} onSubmit={onSubmit} />);
+
+    typeInCombobox('yagate');
+    await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+
+    fireEvent.keyDown(searchInput(), { key: 'Enter' });
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('closes the listbox on Escape without clearing the term', async () => {
+    stubSearch();
+    render(<ComboboxHarness />);
+
+    typeInCombobox('yagate');
+    await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+
+    fireEvent.keyDown(searchInput(), { key: 'Escape' });
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(searchInput().value).toBe('yagate');
+  });
+
+  it('serves a shorter prefix from the cache instead of calling the api again', async () => {
+    const { fetchMock } = stubSearch();
+
+    render(<ComboboxHarness />);
+
+    typeInCombobox('yagate');
+    await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Deleting characters is a prefix of what was already answered: no second AniList call.
+    typeInCombobox('yag');
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the preview when a suggestion is clicked, and adds nothing', async () => {
+    stubSearch();
+    render(<PageHarness />);
+
+    typeInCombobox('yagate');
+    const option = await screen.findByRole('option', { name: /Yagate Kimi ni Naru/ });
+    fireEvent.click(option);
+
+    expect(await screen.findByText('prévia do anime')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('clears the list when the term drops below the minimum', async () => {
+    stubSearch();
+    render(<ComboboxHarness />);
+
+    typeInCombobox('yagate');
+    await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+
+    typeInCombobox('y');
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+});
+
+describe('suggestionFromCache', () => {
+  it('answers an exact key, a longer cached prefix and nothing when no title matches', () => {
+    const cache = new Map<string, AnimeMetadataDTO[]>([['yagate kimi ni naru', [anime]]]);
+
+    expect(suggestionFromCache(cache, 'yagate kimi ni naru')).toEqual([anime]);
+    expect(suggestionFromCache(cache, 'yagate kimi')).toEqual([anime]);
+    expect(suggestionFromCache(cache, 'naruto')).toBeNull();
+    expect(suggestionFromCache(cache, '')).toBeNull();
+  });
+});
+
+describe('addModeRows — the three choices the preview renders (T26.4)', () => {
+  it('offers the sweep, the follow and the plain bookmark for a releasing show', () => {
+    const rows = addModeRows({ ...anime, status: 'RELEASING', episodesTotal: 13 });
+
+    expect(rows.map((row) => row.mode)).toEqual(['all', 'future', 'none']);
+    expect(rows[0]?.label).toBe('Baixar tudo e acompanhar');
+    expect(rows[1]?.label).toBe('Baixar e acompanhar');
+    expect(rows[2]?.label).toBe('Apenas adicionar');
+  });
+
+  it('hides the follow for a FINISHED or CANCELLED entry', () => {
+    for (const status of ['FINISHED', 'CANCELLED']) {
+      const rows = addModeRows({ ...anime, status });
+      expect(rows.map((row) => row.mode)).toEqual(['all', 'none']);
+      expect(rows[0]?.label).toBe('Baixar tudo');
+    }
+  });
+
+  it('says the sweep also follows a releasing show with a known episode count', () => {
+    const rows = addModeRows({ ...anime, status: 'RELEASING', episodesTotal: 13 });
+    expect(rows[0]?.description).toBe(
+      'Baixa o que já saiu e continua acompanhando os próximos episódios',
+    );
+  });
+
+  it('never builds a row the api would reject', () => {
+    const rows = addModeRows(anime);
+    expect(rows.map((row) => row.mode)).toEqual(expect.arrayContaining(['all', 'none']));
+    expect(new Set(rows.map((row) => row.mode)).size).toBe(rows.length);
+  });
+});
+
+describe('AnimeSearchPanel — the ApiError surface', () => {
+  it('renders an api failure as an alert, not as an exception', async () => {
+    stubSearch(() => jsonResponse({ message: 'AniList indisponível' }, 503));
+    const error = new ApiError(503, 'service_unavailable', 'AniList indisponível');
+
+    expect(error.status).toBe(503);
+    render(<PanelHarness term="yagate" />);
+
+    expect(await screen.findByText('AniList indisponível')).toBeTruthy();
   });
 });

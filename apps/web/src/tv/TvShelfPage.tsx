@@ -2,13 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
-import {
-  addAnime,
-  fetchSeries,
-  searchAnime,
-  titleMetaCardLabel,
-  titleInitials,
-} from '../api/series';
+import { fetchSeries, searchAnime, titleMetaCardLabel, titleInitials } from '../api/series';
 import type { AnimeMetadataDTO, EpisodeDTO, SeriesDTO } from '../api/types';
 import { useApi } from '../state/useApi';
 import type { TvEpisode, TvEpisodeProgress, TvSeriesSummary } from './tvSeriesApi';
@@ -71,9 +65,9 @@ import { columnOf, lineOf, tvActionFor } from './useTvFocus';
  *
  * Typing opens a panel **over** the page, not instead of it: the three sections stay mounted and
  * dimmed under a scrim, so closing the search puts the viewer back exactly where they were. OK on a
- * result opens the series — adding it to the library first when it is not tracked yet, because a
- * series page needs a local id and `POST /api/v1/series` is what mints one. Adding *without*
- * leaving is the secondary verb: the chip on the tile does it with the pointer.
+ * result opens the preview (`/anilist/:id`), the desktop screen where the series can be added with
+ * its mode (T42). The search creates nothing: minting a series row just to have a local id to route
+ * with was the behaviour this task removed, and the remote has no second add verb.
  *
  * The focus engine lives here instead of in `useTvFocus` on purpose: that hook owns a single grid
  * and this page has three of them plus an overlay sharing one ring, and a press has to mean "walk
@@ -161,8 +155,9 @@ export interface TvHomeCard {
    */
   memoryId: string;
   /**
-   * `series` opens `/tv/series/:id`; `result` is a search answer and its OK opens the series too —
-   * adding it to the library first, because the page needs a local id.
+   * `series` opens `/tv/series/:id`; `result` is a search answer and its OK opens `/anilist/:id`,
+   * the preview where the series can be added with an explicit mode (T42). The search never mints a
+   * local id just to route.
    */
   kind: 'series' | 'result';
   title: string;
@@ -179,7 +174,7 @@ export interface TvHomeCard {
    * shows a slice of the middle, which is how a card ended up painting «only the hair» of its show.
    */
   cover: string | null;
-  /** Where OK goes for a series card. Filled in for a result once it has a local id. */
+  /** Where OK goes for a series card, and for a search result the preview route. */
   href: string | null;
   /** AniList id of a search result; `null` on a library card. */
   anilistId: number | null;
@@ -477,10 +472,11 @@ export function libraryCard(series: TvSeriesSummary): TvHomeCard {
 }
 
 /**
- * A search answer as a tile: the poster it came with (`coverImage`, never the banner), and the
- * local id it does not have yet — `seriesId` stays `null` until OK adds it.
+ * A search answer as a tile: the poster it came with (`coverImage`, never the banner). Its OK opens
+ * the desktop preview (`/anilist/:id`) — the one page where the series can be added, with its mode
+ * (T42). The search itself never creates a row and never mints a local id.
  */
-export function resultCard(anime: AnimeMetadataDTO, added: boolean): TvHomeCard {
+export function resultCard(anime: AnimeMetadataDTO): TvHomeCard {
   return {
     id: `result:${anime.anilistId}`,
     memoryId: `result:${anime.anilistId}`,
@@ -492,10 +488,10 @@ export function resultCard(anime: AnimeMetadataDTO, added: boolean): TvHomeCard 
       year: anime.year,
       episodesTotal: anime.episodesTotal,
     }),
-    badge: added ? 'Adicionado' : 'Adicionar',
+    badge: null,
     progress: null,
     cover: anime.coverImage,
-    href: null,
+    href: `/anilist/${anime.anilistId}`,
     anilistId: anime.anilistId,
     seriesId: null,
   };
@@ -681,8 +677,6 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
   const [results, setResults] = useState<AnimeMetadataDTO[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [added, setAdded] = useState<ReadonlySet<number>>(new Set());
-  const [addError, setAddError] = useState<{ anilistId: number; message: string } | null>(null);
 
   const term = request.term.trim();
   useEffect(() => {
@@ -731,7 +725,6 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
   const onSubmitQuery = useCallback((value: string): void => {
     setQuery(value);
     setRequest({ term: value, immediate: false });
-    setAddError(null);
   }, []);
 
   // ---- sections -----------------------------------------------------------
@@ -748,11 +741,9 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
     // The results are the **first** section while they exist — the field is above them, and ↓ from
     // it must walk straight into what it just asked for. They render inside the overlay, but they
     // are part of the same flat ring, so one engine drives both.
-    const cards = results.map((anime) =>
-      sectionCard(RESULTS_SECTION, resultCard(anime, added.has(anime.anilistId))),
-    );
+    const cards = results.map((anime) => sectionCard(RESULTS_SECTION, resultCard(anime)));
     return [{ id: RESULTS_SECTION, title: 'Resultados', cards }, ...built];
-  }, [added, episodesById, now, results, series]);
+  }, [episodesById, now, results, series]);
 
   const resultSectionIndex = sections.findIndex((section) => section.id === RESULTS_SECTION);
 
@@ -871,77 +862,27 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
   }, [flat, focusSearch]);
 
   /**
-   * `POST /api/v1/series` and the local id it mints — the one thing a search result lacks and the
-   * series page needs. `mode: none` is the desktop's «Apenas adicionar»: the series enters the
-   * library and the tracker queues nothing, because one OK on a remote must never start a
-   * 300-episode download.
-   *
-   * Answers `null` with `addError` set when the api refuses, except for `409 already_tracked`: that
-   * one *is* in the library, so the id is read back from the list instead of being reported as a
-   * failure.
-   */
-  const ensureInLibrary = useCallback(
-    async (anilistId: number): Promise<number | null> => {
-      setAddError(null);
-      try {
-        const created = await addAnime(anilistId, 'none');
-        setAdded((current) => new Set(current).add(anilistId));
-        library.reload();
-        return created.id;
-      } catch (reason: unknown) {
-        const error = toApiError(reason);
-        if (error.status !== 409) {
-          setAddError({ anilistId, message: error.message });
-          return null;
-        }
-        setAdded((current) => new Set(current).add(anilistId));
-        try {
-          const rows = await fetchSeries();
-          return rows.find((row) => row.anilistId === anilistId)?.id ?? null;
-        } catch (reloadReason: unknown) {
-          setAddError({ anilistId, message: toApiError(reloadReason).message });
-          return null;
-        }
-      }
-    },
-    [library],
-  );
-
-  /** The overlay's secondary verb: add the answer and stay in the search. */
-  const addOnly = useCallback(
-    async (card: TvHomeCard): Promise<void> => {
-      if (card.anilistId === null || added.has(card.anilistId)) return;
-      await ensureInLibrary(card.anilistId);
-    },
-    [added, ensureInLibrary],
-  );
-
-  /**
-   * OK on a result. A series page is `/tv/series/:id`, and a search answer has an AniList id but no
-   * local one — so the card is added first (a `204`-style answer is not enough: the id is the
-   * point), and only then does the route change. When the series is already in the list the add is
-   * skipped and the known id is used.
+   * OK on a result (T42). A search answer is an AniList entry, not a library row: the only correct
+   * destination is the preview (`/anilist/:id`), which can show the ficha and offers the three add
+   * modes. Creating a series here — just to have a local id to route with — was the complaint this
+   * task fixes, so this function never writes.
    */
   const openResult = useCallback(
-    async (card: TvHomeCard): Promise<void> => {
+    (card: TvHomeCard): void => {
       if (card.anilistId === null) return;
-      const anilistId = card.anilistId;
-      const known = seriesRef.current.find((item) => item.anilistId === anilistId);
-      const id = known?.id ?? (await ensureInLibrary(anilistId));
-      if (id === null) return;
-      // The way back lands on the series' first live card: the remembered id is the series, not the
-      // result stop (which stops existing the moment the overlay closes).
-      tvFocusMemory.remember(TV_SHELF_FOCUS, `series:${id}`);
-      navigate({ pathname: `/tv/series/${id}`, search });
+      // Coming back from the preview lands on this result again (the overlay is reopened by the
+      // viewer's own search, but the remembered stop is the card they left).
+      tvFocusMemory.remember(TV_SHELF_FOCUS, card.memoryId);
+      navigate({ pathname: `/anilist/${card.anilistId}`, search });
     },
-    [ensureInLibrary, navigate, search],
+    [navigate, search],
   );
 
   const activateCard = useCallback(
     (card: TvHomeCard): void => {
       steered.current = true;
       if (card.kind === 'result') {
-        void openResult(card);
+        openResult(card);
         return;
       }
       if (card.href === null) return;
@@ -1278,12 +1219,6 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
         ) : null}
       </div>
 
-      {addError === null ? null : (
-        <p className="tv-home-status" role="alert">
-          Não foi possível adicionar: {addError.message}
-        </p>
-      )}
-
       {library.error === null ? null : (
         <p className="tv-home-status" role="alert">
           Não foi possível carregar a biblioteca: {library.error.message}
@@ -1359,10 +1294,6 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
                     focused={focusedId === card.id}
                     register={registerCard(card.id)}
                     onActivate={() => activateAt(resultSectionIndex, index)}
-                    onAdd={() => {
-                      void addOnly(card);
-                    }}
-                    addDisabled={card.anilistId !== null && added.has(card.anilistId)}
                   />
                 ))}
               </div>
@@ -1379,26 +1310,15 @@ interface TvHomeTileProps {
   focused: boolean;
   register: (element: HTMLElement | null) => void;
   onActivate: () => void;
-  /** The overlay's secondary verb (add without leaving). Absent on the shelves. */
-  onAdd?: (() => void) | null;
-  addDisabled?: boolean;
 }
 
 /**
  * One tile of a wall: the 2:3 poster, the title under it in at most two lines and — for the two live
- * sections — the episode code and the badge. The shell exists so a search result can carry a second
- * verb (the «Adicionar» chip) **beside** the tile instead of inside it: a button inside a button is
- * not a thing the DOM allows, and the chip must not steal the ring.
+ * sections — the episode code and the badge. A search result is a tile like any other: its OK opens
+ * the preview, and it carries no second verb (adding lives on that page, T42).
  */
-function TvHomeTile({
-  card,
-  focused,
-  register,
-  onActivate,
-  onAdd = null,
-  addDisabled = false,
-}: TvHomeTileProps): ReactElement {
-  const label = [card.title, card.episode, card.meta, onAdd === null ? card.badge : null]
+function TvHomeTile({ card, focused, register, onActivate }: TvHomeTileProps): ReactElement {
+  const label = [card.title, card.episode, card.meta, card.badge]
     .filter((part): part is string => part !== null && part !== '')
     .join(', ');
 
@@ -1435,7 +1355,7 @@ function TvHomeTile({
               style={{ width: `${card.progress}%` }}
             />
           )}
-          {onAdd !== null || card.badge === null ? null : (
+          {card.badge === null ? null : (
             <span className="tv-tile-badge" data-tone="neutral">
               {card.badge}
             </span>
@@ -1445,18 +1365,6 @@ function TvHomeTile({
         {card.episode === null ? null : <span className="tv-tile-episode">{card.episode}</span>}
         {card.episode === null ? null : <span className="tv-tile-meta">{card.meta}</span>}
       </button>
-      {onAdd === null ? null : (
-        <button
-          type="button"
-          className="tv-tile-add"
-          tabIndex={-1}
-          onClick={onAdd}
-          disabled={addDisabled}
-          aria-label={`${addDisabled ? 'Adicionado' : 'Adicionar'} ${card.title}`}
-        >
-          {addDisabled ? 'Adicionado' : 'Adicionar'}
-        </button>
-      )}
     </div>
   );
 }

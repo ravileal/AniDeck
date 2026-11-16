@@ -23,6 +23,13 @@ import type {
 
 const TABLE = 'series';
 
+/**
+ * T42 — how many stored rows the local search may return before ranking. The route's own limit is
+ * 10 (max 20), and a candidate list this size is enough for the ranking to find the right row
+ * without asking SQLite for the whole library on every keystroke's final search.
+ */
+export const SEARCH_CANDIDATE_CAP = 50;
+
 /** knex implementation of `SeriesRepository`; pure class, no Nest imports. */
 export class KnexSeriesRepository implements SeriesRepository {
   constructor(private readonly db: Knex) {}
@@ -44,6 +51,46 @@ export class KnexSeriesRepository implements SeriesRepository {
   async findByAnilistId(anilistId: number): Promise<Series | null> {
     const row = await this.db<SeriesRow>(TABLE).where('anilist_id', anilistId).first();
     return row ? mapSeries(row) : null;
+  }
+
+  /**
+   * T42 — the local fallback of the metadata search.
+   *
+   * Every token must appear in **one** of the four title columns (or anywhere inside the JSON
+   * `synonyms` text, which is why `Bloom Into You` stored as a synonym is found by its own words).
+   * Tokens are normalised by `tokenizeQuery` before they arrive; the extra sanitisation here is the
+   * SQL boundary's own guard — `%`, `_` and `\` are LIKE metacharacters, not text, so a token can
+   * never become a wildcard. Case is handled by SQLite's `LIKE` (ASCII case-insensitive), while a
+   * non-Latin title is an exact substring either way.
+   */
+  async searchTitles(tokens: readonly string[], limit: number): Promise<Series[]> {
+    const cleaned = [
+      ...new Set(
+        tokens.map((token) => token.replace(/[%_\\]/g, ' ').trim()).filter((token) => token !== ''),
+      ),
+    ];
+    if (cleaned.length === 0) return [];
+
+    const capped = Math.max(0, Math.min(Math.trunc(limit), SEARCH_CANDIDATE_CAP));
+    if (capped === 0) return [];
+
+    const rows = await this.db<SeriesRow>(TABLE)
+      .select('*')
+      .where((query) => {
+        for (const token of cleaned) {
+          const like = `%${token}%`;
+          query.where((column) => {
+            column
+              .where('title_romaji', 'like', like)
+              .orWhere('title_english', 'like', like)
+              .orWhere('title_native', 'like', like)
+              .orWhere('synonyms', 'like', like);
+          });
+        }
+      })
+      .orderBy('id', 'asc')
+      .limit(capped);
+    return rows.map(mapSeries);
   }
 
   async create(input: NewSeries): Promise<Series> {

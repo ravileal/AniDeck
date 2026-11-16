@@ -117,6 +117,10 @@ class FakeSeriesRepository implements SeriesRepository {
     return this.rows.find((row) => row.anilistId === anilistId) ?? null;
   }
 
+  async searchTitles(): Promise<Series[]> {
+    return [];
+  }
+
   async create(): Promise<Series> {
     throw new Error('the scan never creates a series');
   }
@@ -241,6 +245,10 @@ class FakeAniList implements AniListPort {
   }
 
   async search(): Promise<AnimeMetadata[]> {
+    return [];
+  }
+
+  async season(): Promise<AnimeMetadata[]> {
     return [];
   }
 }

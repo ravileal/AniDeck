@@ -84,6 +84,10 @@ export class AniListStub implements AniListPort {
     this.searchCalls.push({ query, limit });
     return query.trim() === '' ? [] : SEARCH_RESULTS;
   }
+
+  async season(): Promise<AnimeMetadata[]> {
+    return [];
+  }
 }
 
 export interface PublishedEvent {

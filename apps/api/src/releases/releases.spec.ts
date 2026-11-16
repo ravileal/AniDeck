@@ -199,6 +199,10 @@ class FakeSeriesRepository implements SeriesRepository {
     return this.rows.find((row) => row.anilistId === anilistId) ?? null;
   }
 
+  async searchTitles(): Promise<Series[]> {
+    return [];
+  }
+
   async create(): Promise<Series> {
     throw new Error('FakeSeriesRepository.create is not used by the releases pipeline');
   }

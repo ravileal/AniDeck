@@ -5,6 +5,7 @@ import type {
   AnimePreviewDTO,
   DownloadAllResultDTO,
   EpisodeDTO,
+  MediaSeason,
   SeriesDTO,
   SeriesDetailDTO,
 } from './types';
@@ -22,11 +23,81 @@ import type {
 export const fetchSeries = (options: RequestOptions = {}): Promise<SeriesDTO[]> =>
   api.listSeries({}, options);
 
-/** `GET /api/v1/metadata/search?q=` — AniList passthrough for the add dialog. */
+/** `GET /api/v1/metadata/search?q=` — the ranked search for the library and the TV overlay. */
 export const searchAnime = (
   query: string,
   options: RequestOptions = {},
 ): Promise<AnimeMetadataDTO[]> => api.searchMetadata(query, options);
+
+/**
+ * The type-ahead list is the same call as the full search, sliced in the component: one URL means
+ * one api cache entry, and the 700 ms AniList queue is paid once per typed prefix instead of once
+ * for the suggestion and again for the grid (T42).
+ */
+export const SUGGESTION_LIMIT = 8;
+
+/** How many cards the "Lançando agora" column asks the seasonal route for (T42). */
+export const SEASONAL_DISCOVERY_LIMIT = 12;
+
+/** The four AniList seasons, in calendar order (the route's own vocabulary). */
+export const MEDIA_SEASONS: readonly MediaSeason[] = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
+
+/**
+ * The cour a date belongs to: Dec–Feb WINTER, Mar–May SPRING, Jun–Aug SUMMER, Sep–Nov FALL.
+ * Mirrors the api's `currentSeason` so the column and the route agree before any library read.
+ */
+export const currentSeasonWindow = (
+  now: Date = new Date(),
+): { season: MediaSeason; year: number } => ({
+  season: MEDIA_SEASONS[Math.floor(now.getMonth() / 3)] ?? 'WINTER',
+  year: now.getFullYear(),
+});
+
+/**
+ * The season the library is watching (T42).
+ *
+ * The calendar cour is the season; the year comes from the airing series when the library has
+ * one, because a show that is airing right now is the most honest "current season/year" the
+ * tracker holds. A library with nothing airing falls back to the calendar year — never to a
+ * stored show's year, which would open the column years in the past.
+ */
+export const seasonWindowFor = (
+  series: readonly SeriesDTO[],
+  now: Date = new Date(),
+): { season: MediaSeason; year: number } => {
+  const calendar = currentSeasonWindow(now);
+  const airingYears = series
+    .filter(
+      (item) =>
+        item.airingStatus === 'RELEASING' &&
+        typeof item.year === 'number' &&
+        Number.isInteger(item.year),
+    )
+    .map((item) => item.year as number);
+  if (airingYears.length === 0) return calendar;
+
+  const counts = new Map<number, number>();
+  for (const year of airingYears) counts.set(year, (counts.get(year) ?? 0) + 1);
+  let best = calendar.year;
+  let bestCount = 0;
+  for (const [year, count] of counts) {
+    if (count > bestCount || (count === bestCount && year > best)) {
+      best = year;
+      bestCount = count;
+    }
+  }
+  return { season: calendar.season, year: best };
+};
+
+/** `GET /api/v1/metadata/season?season=&year=` — the "Lançando agora" column (T42). */
+export const fetchSeasonalAnime = (
+  window: { season: MediaSeason; year: number },
+  options: RequestOptions = {},
+): Promise<AnimeMetadataDTO[]> =>
+  api.seasonalMetadata(
+    { season: window.season, year: window.year, limit: SEASONAL_DISCOVERY_LIMIT },
+    options,
+  );
 
 /** `GET /api/v1/metadata/anilist/:id` — one entry plus its relations and local id (T9.16). */
 export const fetchAnimePreview = (
@@ -35,13 +106,17 @@ export const fetchAnimePreview = (
 ): Promise<AnimePreviewDTO> => api.getAnimePreview(anilistId, options);
 
 /**
- * `POST /api/v1/series` — add by AniList id alone (T9.16). The api defaults `monitored` and
- * `autoDownload`, so the preview screen sends exactly `{ anilistId }`.
+ * `POST /api/v1/series` — add by AniList id with an explicit mode (T42).
+ *
+ * The mode is required: the preview asks the user which of the three consequences they want, so
+ * the api must never fall back to its "monitor and sweep the whole backlog" default because a
+ * caller forgot to choose.
  */
 export const addAnimeToLibrary = (
   anilistId: number,
+  mode: AddMode,
   options: RequestOptions = {},
-): Promise<SeriesDTO> => api.addSeries({ anilistId }, options);
+): Promise<SeriesDTO> => api.addSeries({ anilistId, mode }, options);
 
 /**
  * `POST /api/v1/series` — materialises the series and its episodes on the api side (T20.2).

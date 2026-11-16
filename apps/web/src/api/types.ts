@@ -53,7 +53,7 @@ export interface ConfigDTO {
   indexers: string[];
 }
 
-/** `GET /api/v1/metadata/search?q=` — AniList passthrough, cached server-side. */
+/** `GET /api/v1/metadata/search?q=&limit=` — AniList passthrough, cached server-side. */
 export interface AnimeMetadataDTO {
   anilistId: number;
   malId: number | null;
@@ -68,6 +68,21 @@ export interface AnimeMetadataDTO {
   coverImage: string | null;
   /** Normalised AniList synopsis (already plain text); `null` when AniList has none. */
   description?: string | null;
+  /**
+   * T42 ranking number on search answers: `tier + titleScore` (3.x exact title, 2.x prefix,
+   * 1.x every query token, 0.x some tokens). Absent on every other metadata read.
+   */
+  matchScore?: number;
+}
+
+/** AniList's calendar seasons (T42), in calendar order. */
+export type MediaSeason = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
+
+/** `GET /api/v1/metadata/season?season=&year=&limit=` query (T42). */
+export interface SeasonalAnimeQuery {
+  season?: MediaSeason;
+  year?: number;
+  limit?: number;
 }
 
 /** One `Media.relations` edge of the preview endpoint (api `AnimeRelation`, task T9.16). */

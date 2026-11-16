@@ -115,3 +115,37 @@ Não tocar em `apps/web/src/tv/TvSeriesPage.tsx`, `apps/web/src/pages/SeriesPage
   caractere (a segunda não deve chamar o AniList).
 - Teste de componente: clicar num resultado navega e **não** cria série; a prévia só cria depois da
   escolha de modo, com o `mode` explícito no corpo do POST.
+
+## Implementado (T42)
+
+- **Sugestão:** `AnimeSearchCombobox` (em `AnimeSearchPanel.tsx`) é um combobox WAI-ARIA completo
+  (`role="combobox"`, `aria-autocomplete="list"`, `aria-expanded`/`aria-controls`/
+  `aria-activedescendant`), com mínimo de 2 caracteres, debounce de 250 ms, ↑/↓/Home/End, Enter para
+  abrir o destaque e Escape para fechar. O cache do componente é por prefixo normalizado (uma
+  consulta mais longa já respondida serve a menor sem nova chamada) e o api compartilha a resposta
+  pela consulta derivada, então o type-ahead e a grade não pagam duas chamadas ao AniList.
+- **Busca completa:** `tokenizeQuery`/`deriveAniListQuery`/`rankSearchResults`
+  (`apps/api/src/metadata/search-rank.ts`) tokenizam, derivam a janela de três tokens que o
+  `search:` do AniList indexa, mesclam a página remota com o fallback local
+  (`SeriesRepository.searchTitles`: todos os tokens sobre `title_romaji`, `title_english`,
+  `title_native` e `synonyms`) e ordenam por exato > prefixo > todos os tokens > tokens parciais,
+  pontuando com `titleMatchScore` sobre os quatro campos. A rota aceita `limit` (default 10, teto 20)
+  e devolve `matchScore`.
+- **Adicionar em um lugar só:** o `+` e o diálogo de modo saíram da busca; o cartão de resultado só
+  abre `/anilist/:id`. A prévia abre as três escolhas (`addModeRows`) e só então posta
+  `{anilistId, mode}`. A estante TV navega para a mesma prévia e não cria série para rotear; o chip
+  «Adicionar» do overlay saiu junto.
+- **Lançando agora:** `GET /api/v1/metadata/season?season=&year=&limit=` (`SEASON_QUERY`, cache de
+  6 h, teto de 30) e a coluna lateral da biblioteca, empilhada abaixo em telas estreitas, com os
+  cartões abrindo a prévia. O default é a temporada de calendário com o ano das séries em exibição.
+
+## Prova viva (16/11/2026)
+
+Medido com o cliente real contra `https://graphql.anilist.co`: as duas consultas devolvem **0**
+resultados quando enviadas cruas ao `search:` do AniList e, pelo caminho novo, lideram com o anime
+certo (`matchScore` = parte inteira do tier + `titleMatchScore`):
+
+| `q` | AniList cru | topo do tracker |
+|---|---|---|
+| `yagate kimi ni naru bloom into you` | 0 | **Yagate Kimi ni Naru** (2018) — prefixo, 2.9 |
+| `shingeki no kyojin attack on titan` | 0 | **Shingeki no Kyojin** (2013) — prefixo, 2.9; depois *The Final Season* (2021) e *OVA* (2013), todos os tokens, 1.0 |

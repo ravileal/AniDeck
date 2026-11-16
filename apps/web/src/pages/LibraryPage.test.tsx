@@ -1,16 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryPage } from './LibraryPage';
 import type { AnimeMetadataDTO, EpisodeDTO, SeriesDTO } from '../api/types';
 
 /**
- * T7.2 acceptance, end to end through the page and the real client, updated by T20.2, T21.1 and
- * T26.4: the AniList search is inline in the header, each result is a poster card whose cover `+`
- * asks for the monitoring mode, adding collapses the panel and reloads the library, `409
- * already_tracked` stays inline, and the card's marker opens the mode dialog (it toggled a boolean
- * before T26.4, which could not express the five modes).
+ * T7.2 acceptance, end to end through the page and the real client, updated by T20.2, T21.1,
+ * T26.4 and T42: the AniList search is inline in the header as a combobox, a result **opens the
+ * preview** and creates nothing, the layout switcher and the card's monitor marker are untouched,
+ * and the desktop page carries the "Lançando agora" column beside the library.
  */
 
 const yagateSeries: SeriesDTO = {
@@ -98,10 +97,16 @@ type ApiHandler = (url: string, init?: RequestInit) => Response | Promise<Respon
 
 const methodOf = (init?: RequestInit): string => (init?.method ?? 'GET').toUpperCase();
 
-const stubApi = (handler: ApiHandler): ReturnType<typeof vi.fn> => {
+const stubApi = (
+  handler: ApiHandler,
+  seasonal: AnimeMetadataDTO[] = [],
+): ReturnType<typeof vi.fn> => {
   const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    // The side column is its own read; every test that is not about it answers an empty cour.
+    if (url.startsWith('/api/v1/metadata/season'))
+      return Promise.resolve(jsonResponse({ body: seasonal }));
     return Promise.resolve(handler(url, init));
   });
   vi.stubGlobal('fetch', mock);
@@ -112,29 +117,21 @@ const renderPage = (): ReturnType<typeof render> =>
   render(
     <ToastProvider>
       <MemoryRouter initialEntries={['/']}>
-        <LibraryPage />
+        <Routes>
+          <Route path="/" element={<LibraryPage />} />
+          <Route path="/anilist/:id" element={<div>prévia do anime</div>} />
+        </Routes>
       </MemoryRouter>
     </ToastProvider>,
   );
 
 const searchFor = (value: string): void => {
-  const input = screen.getByRole('textbox', { name: 'Buscar anime no AniList' });
+  const input = screen.getByRole('combobox', { name: 'Buscar anime no AniList' });
   fireEvent.change(input, { target: { value } });
 };
 
 const searchInput = (): HTMLInputElement =>
-  screen.getByRole('textbox', { name: 'Buscar anime no AniList' }) as HTMLInputElement;
-
-const addFromResults = async (label = 'Baixar tudo e acompanhar'): Promise<void> => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Adicionar Yagate Kimi ni Naru' });
-  fireEvent.click(within(dialog).getByRole('button', { name: label }));
-};
-
-const addCall = (fetchMock: ReturnType<typeof vi.fn>): RequestInit | undefined =>
-  fetchMock.mock.calls.find(
-    ([input, init]) => String(input) === '/api/v1/series' && methodOf(init) === 'POST',
-  )?.[1];
+  screen.getByRole('combobox', { name: 'Buscar anime no AniList' }) as HTMLInputElement;
 
 /** Clicks the card's marker and waits for the mode dialog with its rows. */
 const openModeDialog = async (): Promise<HTMLElement> => {
@@ -165,7 +162,7 @@ describe('LibraryPage', () => {
     renderPage();
 
     // The search box is part of the toolbar: no dialog, no click.
-    expect(screen.getByRole('textbox', { name: 'Buscar anime no AniList' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Buscar anime no AniList' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
 
     searchFor('yagate');
@@ -173,6 +170,8 @@ describe('LibraryPage', () => {
     expect(
       await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 }),
     ).toBeTruthy();
+    // Wait for the grid itself: the text above can also be the combobox's suggestion option.
+    await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
     expect(screen.getByText('Bloom Into You')).toBeTruthy();
     // The subtitle is one line: English wins over the native title when AniList has both.
     expect(screen.queryByText('やがて君になる')).toBeNull();
@@ -180,7 +179,8 @@ describe('LibraryPage', () => {
     expect(document.querySelector('.ui-item--poster .ui-item-meta')?.textContent).toBe(
       'TV · 2018 · 13 episódios',
     );
-    expect(screen.getByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' })).toBeTruthy();
+    // T42: the result carries no add control; the verb lives on the preview page.
+    expect(screen.queryByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' })).toBeNull();
 
     const searchCall = fetchMock.mock.calls.find(([input]) =>
       String(input).includes('/api/v1/metadata/search'),
@@ -188,7 +188,34 @@ describe('LibraryPage', () => {
     expect(searchCall?.[0]).toBe('/api/v1/metadata/search?q=yagate');
   });
 
-  it('shows only the search and the layout switcher in the header, leaving the cover monitor control intact', async () => {
+  it('opens the preview when a result is clicked and never creates a series (T42)', async () => {
+    const fetchMock = stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [] });
+      }
+      if (url.startsWith('/api/v1/metadata/search')) {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    searchFor('yagate');
+
+    const link = await screen.findByRole(
+      'link',
+      { name: /Yagate Kimi ni Naru/ },
+      { timeout: 3000 },
+    );
+    fireEvent.click(link);
+
+    expect(await screen.findByText('prévia do anime')).toBeTruthy();
+    // The result is "open", not "add": no dialog and no POST reached the api.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => methodOf(init) === 'POST')).toBe(false);
+  });
+
+  it('shows the search, the layout switcher and no add control in the header', async () => {
     stubApi((url, init) => {
       if (url === '/api/v1/series' && methodOf(init) === 'GET') {
         return jsonResponse({ body: [yagateSeries] });
@@ -198,9 +225,9 @@ describe('LibraryPage', () => {
 
     renderPage();
 
-    expect(screen.getByRole('textbox', { name: 'Buscar anime no AniList' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Buscar anime no AniList' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Adicionar anime' })).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Adicionar à biblioteca' })).toBeNull();
     expect(screen.getByRole('radiogroup', { name: 'Formato da biblioteca' })).toBeTruthy();
 
     // The library's own control still lives on the poster's top-right corner.
@@ -209,114 +236,67 @@ describe('LibraryPage', () => {
     ).toBeTruthy();
   });
 
-  it.each([
-    ['Baixar tudo e acompanhar', 'all'],
-    ['Baixar e acompanhar', 'future'],
-    ['Apenas adicionar', 'none'],
-  ])(
-    'adds from a search result with %s, posting {anilistId, mode: %s}, clearing the term and reloading',
-    async (label, mode) => {
-      let library: SeriesDTO[] = [];
-      let listCalls = 0;
-
-      const fetchMock = stubApi((url, init) => {
-        const method = methodOf(init);
-        if (url === '/api/v1/series' && method === 'GET') {
-          listCalls += 1;
-          return jsonResponse({ body: library });
-        }
-        if (url === '/api/v1/series' && method === 'POST') {
-          library = [yagateSeries];
-          return jsonResponse({ status: 201, body: yagateSeries });
-        }
-        if (url.startsWith('/api/v1/metadata/search')) {
-          return jsonResponse({ body: [yagateMetadata] });
-        }
-        throw new Error(`unexpected request: ${method} ${url}`);
-      });
-
-      renderPage();
-      searchFor('yagate');
-
-      expect(
-        await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 }),
-      ).toBeTruthy();
-      await addFromResults(label);
-
-      await waitFor(() => expect(addCall(fetchMock)).toBeDefined());
-      expect(addCall(fetchMock)?.body).toBe(JSON.stringify({ anilistId: 104103, mode }));
-
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' })).toBeNull(),
-      );
-      expect(searchInput().value).toBe('');
-      await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
-    },
-  );
-
-  it('collapses the search panel, clears the term, toasts "Adicionado" and reloads after adding', async () => {
-    let library: SeriesDTO[] = [];
-    let listCalls = 0;
-
-    const fetchMock = stubApi((url, init) => {
-      const method = methodOf(init);
-      if (url === '/api/v1/series' && method === 'GET') {
-        listCalls += 1;
-        return jsonResponse({ body: library });
-      }
-      if (url === '/api/v1/series' && method === 'POST') {
-        library = [yagateSeries];
-        return jsonResponse({ status: 201, body: yagateSeries });
-      }
-      if (url.startsWith('/api/v1/metadata/search')) {
-        return jsonResponse({ body: [yagateMetadata] });
-      }
-      throw new Error(`unexpected request: ${method} ${url}`);
-    });
-
-    renderPage();
-    searchFor('yagate');
-    await addFromResults();
-
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Adicionar Yagate Kimi ni Naru' })).toBeNull(),
-    );
-    expect(searchInput().value).toBe('');
-    expect(await screen.findByText('Adicionado')).toBeTruthy();
-    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
-
-    // The card carries its mode marker on the cover corner: an `aria-pressed` button, not a switch
-    // (T26.4 removed the list row's switch too, so both shapes offer the same control).
-    expect(
-      await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' }),
-    ).toBeTruthy();
-    expect(screen.queryByRole('switch')).toBeNull();
-
-    // The kit's ItemGrid is the list; the layout menu is the PageHeader's leading action.
-    expect(screen.getByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '1 série' })).toBeTruthy();
-    const switcher = screen.getByRole('radiogroup', { name: 'Formato da biblioteca' });
-    expect(within(switcher).getAllByRole('radio')).toHaveLength(2);
-    expect(
-      within(switcher).getByRole('radio', { name: 'Grade' }).getAttribute('aria-checked'),
-    ).toBe('true');
-
-    fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
-    await waitFor(() => expect(document.querySelector('.ui-item-grid--list')).not.toBeNull());
-    // In list mode the card becomes the kit's horizontal row.
-    expect(document.querySelectorAll('.ui-item--start').length).toBeGreaterThan(0);
-
-    expect(addCall(fetchMock)?.body).toBe(JSON.stringify({ anilistId: 104103, mode: 'all' }));
-  });
-
-  it('shows the inline message on 409 already_tracked and keeps the query and results', async () => {
+  it('fills the type-ahead after two characters and opens the highlighted entry with Enter', async () => {
     stubApi((url, init) => {
       if (url === '/api/v1/series' && methodOf(init) === 'GET') {
         return jsonResponse({ body: [] });
       }
-      if (url === '/api/v1/series' && methodOf(init) === 'POST') {
-        return jsonResponse({ status: 409, body: { error: 'already_tracked' } });
+      if (url.startsWith('/api/v1/metadata/search')) {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+
+    searchFor('yagate');
+
+    const option = await screen.findByRole(
+      'option',
+      { name: /Yagate Kimi ni Naru/ },
+      { timeout: 3000 },
+    );
+    fireEvent.keyDown(searchInput(), { key: 'ArrowDown' });
+    expect(option.getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.keyDown(searchInput(), { key: 'Enter' });
+
+    expect(await screen.findByText('prévia do anime')).toBeTruthy();
+  });
+
+  it('lists the current cour in a Lançando agora column that only opens previews', async () => {
+    const fetchMock = stubApi(
+      (url, init) => {
+        if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+          return jsonResponse({ body: [yagateSeries] });
+        }
+        throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+      },
+      [yagateMetadata],
+    );
+
+    renderPage();
+
+    const aside = await screen.findByRole('complementary', { name: 'Lançando agora' });
+    expect(within(aside).getByRole('heading', { name: 'Lançando agora' })).toBeTruthy();
+    expect(within(aside).getByText(/Temporada \w+ de \d{4}/)).toBeTruthy();
+    const link = within(aside).getByRole('link', { name: /Yagate Kimi ni Naru/ });
+    expect(link.getAttribute('href')).toBe('/anilist/104103');
+
+    const seasonCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).startsWith('/api/v1/metadata/season'),
+    );
+    expect(String(seasonCall?.[0])).toMatch(
+      /^\/api\/v1\/metadata\/season\?season=[A-Z]+&year=\d{4}/u,
+    );
+    // The column never writes: opening a card is a route change, not an add.
+    expect(fetchMock.mock.calls.some(([, init]) => methodOf(init) === 'POST')).toBe(false);
+  });
+
+  it('leaves the add flow to the preview: the search has no mode rows at all (T42)', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [] });
       }
       if (url.startsWith('/api/v1/metadata/search')) {
         return jsonResponse({ body: [yagateMetadata] });
@@ -326,13 +306,11 @@ describe('LibraryPage', () => {
 
     renderPage();
     searchFor('yagate');
-    await addFromResults();
 
-    expect(await screen.findByText('Já está na biblioteca')).toBeTruthy();
+    await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByText('Adicionado')).toBeNull();
-    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
-    expect(searchInput().value).toBe('yagate');
+    expect(screen.queryByRole('button', { name: /Baixar tudo/ })).toBeNull();
+    expect(screen.queryByText('Apenas adicionar')).toBeNull();
   });
 
   it('keeps exactly one loading status announced while the skeleton cells stay decorative', async () => {
@@ -350,7 +328,8 @@ describe('LibraryPage', () => {
 
     const status = screen.getByRole('status', { name: 'Carregando biblioteca' });
     expect(status.querySelectorAll('li[aria-hidden="true"]').length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    // The side column has its own load; the library announces exactly one status for its grid.
+    expect(screen.getAllByRole('status', { name: 'Carregando biblioteca' })).toHaveLength(1);
 
     resolveList(jsonResponse({ body: [yagateSeries] }));
 
@@ -523,6 +502,9 @@ describe('LibraryPage', () => {
     expect(
       await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 }),
     ).toBeTruthy();
+    // Let the 400 ms panel search land before changing the term, so "previous results" is a real
+    // grid the failing search must preserve (the 250 ms suggestion alone would not prove it).
+    await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
 
     searchFor('yagate kimi');
 
