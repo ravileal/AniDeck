@@ -114,6 +114,10 @@ class FakeSeriesRepository implements SeriesRepository {
     return null;
   }
 
+  async updateDescriptionTranslation(): Promise<Series | null> {
+    return null;
+  }
+
   async listNeedingMetadata(): Promise<Series[]> {
     return [];
   }

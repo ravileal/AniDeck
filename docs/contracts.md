@@ -28,6 +28,7 @@ change this file in the same branch and say so in the commit body — never dive
 | `PLAYER_URL` | *(empty)* | public player origin the web mounts (answered as `playerBaseUrl` — no token — and as `playerUrl`, which carries it); empty = the bundle carries it |
 | `PLAYER_INTERNAL_URL` | `http://player:8080` | in-stack player address the api calls (never the ingress) |
 | `PLAYER_TOKEN` | *(empty)* | sent as `X-Player-Token`; empty = the player runs without a token (standalone) |
+| `TRANSLATOR_URL` | `http://translator:8080` | in-stack translator address the metadata refresh calls (`POST /cues`) to produce `descriptionPt` (T41) |
 
 ## HTTP conventions
 
@@ -53,6 +54,7 @@ interface SeriesDTO {
   bannerImage: string | null;        // AniList bannerImage (T37 F5): the TV page's wide artwork; null when AniList has none
   genres: string[];                  // AniList genres, AniList order; [] when the entry has none (never null)
   description: string | null;        // AniList description as plain text (tags stripped, capped at 2000 chars); null when none
+  descriptionPt: string | null;      // the same synopsis in pt-BR (T41); null when not translated yet — clients fall back to description
   studios: string[];                 // studio names, MAIN studio first: studios[0] is the one the facts line names
   averageScore: number | null;       // AniList averageScore 0–100; null when unrated (no badge, never 0)
   airingStatus: string | null;       // AniList status verbatim: RELEASING | FINISHED | NOT_YET_RELEASED | CANCELLED | HIATUS
@@ -342,7 +344,7 @@ on top.
 | GET | `/api/v1/metadata/anilist/:id` | – | 200 `AnimeMetadata & {trackedSeriesId:number\|null}` | one AniList entry plus the local series id when tracked; 400 `{error:'invalid_id'}` for anything but a positive integer, 404 `{error:'anilist_not_found'}` when AniList has no such entry, 502 `{error:'anilist_unavailable'}` on an AniList failure |
 | GET | `/api/v1/series` | `?monitored=` | 200 `SeriesDTO[]` | |
 | POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, autoDownload?:boolean, rootFolder?:string, mode?:'all'\|'future'\|'none'}` | 201 `SeriesDTO` | fetches AniList, resolves `season` from its `PREQUEL` chain, materialises that season's `episodes`, publishes `media.added`; `autoDownload` defaults to `true` and, when on, launches the bulk download in the background (`201` never waits for the indexers; a failure is logged, never a failed add); `mode` wins over `monitored`/`autoDownload` — `all` monitors, enables `autoDownload` and sweeps the missing backlog now, `future` monitors and follows the airing scan without sweeping the backlog, `none` leaves it unmonitored and never sweeps (an unknown value is a 400 from the DTO); 409 `{error:'already_tracked'}` when `anilist_id` exists |
-| POST | `/api/v1/series/refresh-metadata` | `?limit=` | 200 `MetadataBackfillDTO` | the status-agnostic metadata backfill: candidates are the series with `banner_image IS NULL` **or** empty `genres`, in **any** `airingStatus` (a `FINISHED` show is never visited by the airing scan, which is why it kept a `null` banner), ordered by `id` and capped by `limit` (default 10, max 50; anything else is a 400); each candidate is one paced AniList read and two additive writes (banner only when AniList answered one; `genres`/`studios`/`averageScore`/`description` only when the answer is non-empty), failures land in `failed` (`metadata_unavailable`\|`metadata_missing`\|`write_failed`) and never abort the run; `remaining` re-counts the predicate after the writes, so `updated:0, remaining:0` proves the library is complete and a second call is a no-op |
+| POST | `/api/v1/series/refresh-metadata` | `?limit=` | 200 `MetadataBackfillDTO` | the status-agnostic metadata backfill: candidates are the series with `banner_image IS NULL`, empty `genres`, **or** a present `description` with no `description_pt` (T41), in **any** `airingStatus` (a `FINISHED` show is never visited by the airing scan, which is why it kept a `null` banner), ordered by `id` and capped by `limit` (default 10, max 50; anything else is a 400); each candidate is one paced AniList read and two additive writes (banner only when AniList answered one; `genres`/`studios`/`averageScore`/`description` only when the answer is non-empty), followed by the synopsis translation when the original changed or has no pt-BR yet, failures land in `failed` (`metadata_unavailable`\|`metadata_missing`\|`write_failed`) and never abort the run; `remaining` re-counts the predicate after the writes, so `updated:0, remaining:0` proves the library is complete and a second call is a no-op |
 | POST | `/api/v1/series/:id/refresh` | – | 200 `SeriesRefreshDTO` | re-reads that series from AniList by `anilist_id` and applies the same two additive writes, answering `{series, changed, unchanged}` with the re-read row (`changed` names the fields this run actually moved, empty when the row was already complete); 404 `{error:'not_found'}` for an unknown series, 404 `{error:'anilist_not_found'}` when AniList no longer answers that entry, 503 `{error:'anilist_unavailable'}` when the AniList call fails (down, rate-limited, malformed); never deletes and never asks for a body |
 | GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[], relations: SeriesRelationDTO[]}` | 404 `{error:'not_found'}`; `relations` is `[]` when AniList is unavailable; `episodes` is the complete list of the series' one season, synthetic rows included (same list as `/episodes`) |
 | PATCH | `/api/v1/series/:id` | `{monitored?:boolean, autoDownload?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
@@ -554,7 +556,17 @@ interface PlaybackDTO {
   file_index: number | null;           // index of the video file inside the torrent (Transmission numbering)
   title: string;                       // player's torrent name, else the episode title ("" when neither)
   hls_url: string | null;              // {PLAYER_URL}/hls/{hash}/{index}/master.m3u8 (?token=…), null when unplayable
-  subtitle: { state: "ptbr" | "live" | "none"; source: "embedded" | "translated" | "none" };
+  subtitle: {
+    state: "ptbr" | "live" | "none";
+    source: "embedded" | "translated" | "none";
+    translated: boolean;               // false exactly when the file's own PT-BR track is served (T41)
+    track: {                           // the chosen PT-BR track; null while there is nothing to serve
+      ordinal: number;                 // 0-based position inside the file's track list (what the bundle selects)
+      index: number | null;            // absolute stream index; null for a stored translation
+      lang: string; title: string;     // as the file carries them; pt-BR/Português for a translation
+      source: "embedded" | "translated";
+    } | null;
+  };
   playerUrl: string | null;            // PLAYER_URL already carrying ?token=… (legacy iframe/deep-link consumers)
   playerBaseUrl: string;               // PLAYER_URL with NO credential: the library's `baseUrl` ("" when unset)
   playerToken: string;                 // PLAYER_TOKEN verbatim, "" when the player runs without one
@@ -594,26 +606,44 @@ torrent is played (the fallback the plan allows). Subtitle/`readme` entries are 
 
 **The subtitle decision, in order:**
 
-1. the player's `GET …/subtitle-info` says `ptbr:true` → `{state:"ptbr",source:"embedded"}`, served
-   as is, nothing translated;
+1. the player's `GET …/subtitle-info` says `ptbr:true` → `{state:"ptbr",source:"embedded",
+   translated:false,track:{ordinal,index,lang,title,source:"embedded"}}`, served as is. The chosen
+   track is resolved with the **same predicate the engine uses** — language tag **and** stream title
+   split into whole tokens (`pt`, `ptbr`, `por`, `pob`, `pb`, `bra`; `portug*`, `brazil*`, `brasil*`),
+   preferring the engine's default among the matches — so a Portuguese track tagged `und` and titled
+   "Português" is named too. This is the tracker's own negative rule: with PT-BR present, neither
+   live nor permanent translation is requested, and the verdict records `translated:false`;
 2. otherwise `queue_item_translations` of the row holds a successful delivery (`ok`) →
-   `{state:"ptbr",source:"translated"}` and the player is not asked for a translation;
-3. otherwise → `{state:"live",source:"none"}`: the api calls `POST …/translate` for that
-   `(hash, index)` (idempotent) **and** asks the permanent path — `media.imported` for the library
-   file, the same event the translator already consumes — so the next play has a stored track. A
-   player that refuses the live pair (409 `no_text_track`, 503 probe pending) turns the answer into
-   `{state:"none"}` with `reason:"live_translation_unavailable"`; playback still works. A refused or
-   failed permanent request is `reason:"translation_request_failed"`, and an episode with no library
-   file yet is `reason:"translation_pending_import"`.
+   `{state:"ptbr",source:"translated",translated:true,track:{ordinal:0,index:null,lang:"pt-BR",
+   title:"Português",source:"translated"}}` and the player is not asked for a translation;
+3. otherwise → `{state:"live",source:"none",translated:true,track:null}`: the api calls
+   `POST …/translate` for that `(hash, index)` (idempotent) **and** asks the permanent path —
+   `media.imported` for the library file, the same event the translator already consumes — so the
+   next play has a stored track. A player that refuses the live pair (409 `no_text_track`, 503 probe
+   pending) turns the answer into `{state:"none",translated:false}` with
+   `reason:"live_translation_unavailable"`; playback still works. A refused or failed permanent
+   request is `reason:"translation_request_failed"`, and an episode with no library file yet is
+   `reason:"translation_pending_import"`.
+
+**Library files (`mode:"file"`, `hash:null`) get the same verdict (T41).** The api probes the player's
+`GET /api/local/subtitle-info?ref=<base64url>` with the same 404/503/unreachable split, and caches the
+answer for 30 s **per absolute path and mtime** — a replaced file is a new key, so a stale track list
+is never served. A pending probe is `reason:"subtitle_pending"`, a refused ref is
+`reason:"library_file_unknown"`; both keep the file playable. The local answer carries the same
+`track`/`translated` shape, and a library file with no PT-BR track is `{state:"none"}` (it is not
+live-translated: the file is already on disk and the permanent path is the importer's).
 
 **`reason`** is a comma-separated list of notes, never a status: `no_info_hash`,
 `torrent_not_in_player`, `file_unknown`, `no_download`, `player_url_unset` (`PLAYER_URL` empty, so
 no absolute `hls_url`), `live_translation_unavailable`, `translation_request_failed`,
-`translation_pending_import`. A 200 with a `reason` is a working answer; a 503/404/502 is not.
+`translation_pending_import`, and for a library file `subtitle_pending` (the player has not probed it
+yet) / `library_file_unknown` (the player refused the ref) (T41). A 200 with a `reason` is a working
+answer; a 503/404/502 is not.
 
 **The player calls** are bounded by 8 s each (`PLAYER_TIMEOUT_MS`) and carry `X-Player-Token` when
 `PLAYER_TOKEN` is set. The api uses `GET /api/torrents` (percentDone + files), the per-pair
-`subtitle-info` and `translate`; the media never passes through the api — the player's own `/hls/…`
+`subtitle-info`, the library-file `GET /api/local/subtitle-info?ref=…` (T41) and `translate`; the
+media never passes through the api — the player's own `/hls/…`
 playlist is fetched by the client (the library, see below), which the player serves with
 `Access-Control-Allow-Origin: *` and `X-Player-Token` in the allowlist.
 
@@ -801,6 +831,16 @@ decoded, whitespace collapsed, capped at 2000 characters — stored in `series.d
 NULL`). AniList ships the synopsis as HTML and every consumer prints it as text, so normalising it
 once at the mapper keeps the HTML out of the database and out of the web app. `null` when the entry
 has no synopsis; the refresh never clears a stored one.
+
+**`SeriesDTO.descriptionPt` (T41)** is that synopsis translated to pt-BR, stored in `series.description_pt`
+(`TEXT NULL`) together with `series.description_translated_at` (ISO-8601 UTC, internal — not part of
+the DTO). The original `description` is preserved verbatim as the fallback: when `descriptionPt` is
+`null` the screens print `description`, so a translator outage never blanks the synopsis. Translation
+reuses the stack's translator (`POST /cues`, one text cue, the same contract the player uses for live
+subtitles) and runs inside the metadata refresh, after the original write: it translates when the
+original changed or no translation exists yet, skips an unchanged original that already has one, and
+clears a stale translation when the original changed but the translator did not answer. A translator
+failure never fails the refresh. `changed`/`unchanged` of the refresh include `descriptionPt`.
 
 **Who backfills it.** Two writers, both additive and both reusing the payload's already-fetched
 fields: the airing scan (for the `RELEASING` series it visits anyway) and the explicit metadata

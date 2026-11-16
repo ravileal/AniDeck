@@ -414,6 +414,7 @@ const config = {
   playerUrl: '',
   playerInternalUrl: 'http://player:8080',
   playerToken: '',
+  translatorUrl: 'http://translator:8080',
   version: '0.0.0',
   transmissionUrl: 'http://127.0.0.1:9091/transmission/rpc',
   corsOrigins: [],

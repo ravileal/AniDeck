@@ -66,6 +66,8 @@ export interface AnimeMetadataDTO {
   episodesTotal: number | null;
   status: string | null;
   coverImage: string | null;
+  /** Normalised AniList synopsis (already plain text); `null` when AniList has none. */
+  description?: string | null;
 }
 
 /** One `Media.relations` edge of the preview endpoint (api `AnimeRelation`, task T9.16). */
@@ -119,6 +121,14 @@ export interface SeriesDTO {
   /** That episode's ISO-8601 UTC airing time — the countdown's only source; `null` with the number. */
   nextEpisodeAt: string | null;
   coverImage: string | null;
+  /**
+   * The AniList synopsis in its original language (plain text), or `null` when AniList has none
+   * (T41). Kept as the fallback: the screens print `descriptionPt` when it exists and this one
+   * otherwise, so a translator outage never blanks the synopsis.
+   */
+  description?: string | null;
+  /** The same synopsis in pt-BR; `null`/absent until the refresh translated it. */
+  descriptionPt?: string | null;
   createdAt: string;
 }
 
@@ -613,10 +623,30 @@ export type PlaybackSubtitleState = 'ptbr' | 'live' | 'none';
 /** Where that subtitle comes from: a PT-BR track in the container, a translation, or nothing. */
 export type PlaybackSubtitleSource = 'embedded' | 'translated' | 'none';
 
+/**
+ * The track the player must start on (T41). `ordinal` is the position inside the file's own track
+ * list (what the bundle selects), `index` the absolute stream index (`null` for a stored
+ * translation). A track tagged `und` and titled "Português" is still a PT-BR track.
+ */
+export interface PlaybackSubtitleTrackDTO {
+  ordinal: number;
+  index: number | null;
+  lang: string;
+  title: string;
+  source: PlaybackSubtitleSource;
+}
+
 /** The subtitle half of the playback answer — the modal's badge reads only `state`. */
 export interface PlaybackSubtitleDTO {
   state: PlaybackSubtitleState;
   source: PlaybackSubtitleSource;
+  /**
+   * `false` exactly when the file's own PT-BR track is served and nothing is translated (T41).
+   * Absent means the api predates the field.
+   */
+  translated?: boolean;
+  /** The chosen PT-BR track; absent when the api predates the field or nothing is served. */
+  track?: PlaybackSubtitleTrackDTO | null;
 }
 
 /** The three labels the badge can wear, in the kit's tone vocabulary (T36). */

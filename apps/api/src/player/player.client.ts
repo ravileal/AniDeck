@@ -87,16 +87,32 @@ export class PlayerClient implements PlayerPort {
   }
 
   async subtitleInfo(hash: string, index: number): Promise<PlayerSubtitleInfo> {
+    return this.readSubtitleInfo(this.torrentPath(hash, index, 'subtitle-info'), hash, index);
+  }
+
+  /**
+   * The same probe over a library file (T41), keyed by the base64url ref the local HLS route takes.
+   * A ref the player refuses is a 404, exactly like an unknown torrent pair.
+   */
+  async localSubtitleInfo(ref: string): Promise<PlayerSubtitleInfo> {
+    return this.readSubtitleInfo(`/api/local/subtitle-info?ref=${encodeURIComponent(ref)}`, ref, 0);
+  }
+
+  private async readSubtitleInfo(
+    path: string,
+    identity: string,
+    index: number,
+  ): Promise<PlayerSubtitleInfo> {
     let response: Response;
     try {
-      response = await this.send(this.torrentPath(hash, index, 'subtitle-info'), { method: 'GET' });
+      response = await this.send(path, { method: 'GET' });
     } catch (error) {
       throw asUnreachable(error);
     }
-    if (response.status === 404) throw new PlayerUnknownTorrentError(hash);
+    if (response.status === 404) throw new PlayerUnknownTorrentError(identity);
     // 503 is the player's "not probed yet" (the file is still being fetched): a pending verdict,
     // which the playback reports as a note instead of failing the request.
-    if (response.status === 503) throw new PlayerNotReadyError(hash, index);
+    if (response.status === 503) throw new PlayerNotReadyError(identity, index);
     if (!response.ok) {
       throw new PlayerUnreachableError(`player answered ${response.status} for subtitle-info`);
     }
@@ -176,6 +192,9 @@ const asString = (value: unknown): string => (typeof value === 'string' ? value 
 const asNumber = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : 0;
 
+const asNumberOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
 /**
  * `{"torrents":[…]}` → the port shape. Index is the position in `files`, which is what every player
  * route expects; an entry the player cannot name is skipped instead of throwing, because one bad
@@ -226,8 +245,13 @@ const parseSubtitleInfo = (body: unknown): PlayerSubtitleInfo => {
         lang: asString(entry.lang),
         title: asString(entry.title),
         text: entry.text === true,
+        default: entry.default === true,
       };
     }),
+    defaultOrdinal: asNumberOrNull(record.default),
+    defaultIndex: asNumberOrNull(record.default_index),
+    defaultLang: asString(record.default_lang),
+    translate: record.translate === true,
   };
 };
 

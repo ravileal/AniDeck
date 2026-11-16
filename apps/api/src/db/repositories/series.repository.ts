@@ -13,6 +13,7 @@ import type { SeriesRepository } from '../ports.js';
 import { mapSeries } from '../rows.js';
 import type { SeriesRow } from '../rows.js';
 import type {
+  DescriptionTranslation,
   NewSeries,
   Series,
   SeriesFilter,
@@ -68,6 +69,8 @@ export class KnexSeriesRepository implements SeriesRepository {
       studios: toStringArrayJson(input.studios),
       average_score: input.averageScore ?? null,
       description: input.description ?? null,
+      description_pt: input.descriptionPt ?? null,
+      description_translated_at: input.descriptionTranslatedAt ?? null,
       season_index: input.seasonIndex ?? 1,
       airing_status: input.airingStatus ?? null,
       next_episode_number: input.nextEpisodeNumber ?? null,
@@ -155,22 +158,50 @@ export class KnexSeriesRepository implements SeriesRepository {
   }
 
   /**
-   * The series whose AniList appearance was never stored, newest id first — the batch backfill's
-   * work list.
+   * The pt-BR synopsis pair, in one statement (T41).
+   *
+   * Unlike `updateMetadata` this is not additive: `{null,null}` is a real value and clears the
+   * previous translation. The refresh uses it both after a successful translation and when the
+   * original changed but the translator did not answer (so a stale text never outlives the synopsis
+   * it was made from).
+   */
+  async updateDescriptionTranslation(
+    id: number,
+    translation: DescriptionTranslation,
+  ): Promise<Series | null> {
+    await this.db(TABLE).where('id', id).update({
+      description_pt: translation.descriptionPt,
+      description_translated_at: translation.translatedAt,
+    });
+    return this.findById(id);
+  }
+
+  /**
+   * The series whose AniList appearance (or pt-BR synopsis) was never stored, newest id first —
+   * the batch backfill's work list.
    *
    * The predicate is the contract: `banner_image IS NULL` **or** `genres` that is `NULL`, `''` or
-   * the empty JSON array `'[]'`. No status filter at all — a `FINISHED` show never airs another
-   * episode, so the airing scan never asks AniList about it, and that is exactly how nine of ten
-   * library rows were left without a banner. Ordered by id so repeated runs walk the library in a
-   * stable order, and capped by `limit` so one call is a bounded number of AniList requests.
+   * the empty JSON array `'[]'`, **or** an original synopsis with no pt-BR translation yet (T41).
+   * The last leg is deliberately grouped: a row with neither a banner nor a genre and no synopsis at
+   * all must not become a candidate forever just because `description_pt` is `NULL` — only a
+   * *present* original is translatable. No status filter at all — a `FINISHED` show never airs
+   * another episode, so the airing scan never asks AniList about it, and that is exactly how nine
+   * of ten library rows were left without a banner. Ordered by id so repeated runs walk the library
+   * in a stable order, and capped by `limit` so one call is a bounded number of AniList requests.
    */
   async listNeedingMetadata(limit: number): Promise<Series[]> {
     const rows = await this.db<SeriesRow>(TABLE)
       .select('*')
-      .whereNull('banner_image')
-      .orWhereNull('genres')
-      .orWhere('genres', '')
-      .orWhere('genres', '[]')
+      .where((query) => {
+        query
+          .whereNull('banner_image')
+          .orWhereNull('genres')
+          .orWhere('genres', '')
+          .orWhere('genres', '[]')
+          .orWhere((translatable) =>
+            translatable.whereNotNull('description').whereNull('description_pt'),
+          );
+      })
       .orderBy('id', 'asc')
       .limit(Math.max(0, Math.trunc(limit)));
     return rows.map(mapSeries);
@@ -180,10 +211,16 @@ export class KnexSeriesRepository implements SeriesRepository {
   async countNeedingMetadata(): Promise<number> {
     const result: unknown = await this.db(TABLE)
       .count({ total: '*' })
-      .whereNull('banner_image')
-      .orWhereNull('genres')
-      .orWhere('genres', '')
-      .orWhere('genres', '[]');
+      .where((query) => {
+        query
+          .whereNull('banner_image')
+          .orWhereNull('genres')
+          .orWhere('genres', '')
+          .orWhere('genres', '[]')
+          .orWhere((translatable) =>
+            translatable.whereNotNull('description').whereNull('description_pt'),
+          );
+      });
     return readCount(result);
   }
 

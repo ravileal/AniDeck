@@ -29,7 +29,7 @@ const playback = (mode: PlaybackDto['mode'] = 'live'): PlaybackDto => ({
   file_index: 0,
   title: 'Show - 01',
   hls_url: 'http://player.test/hls/hash123/0/master.m3u8?token=tok',
-  subtitle: { state: 'live', source: 'none' },
+  subtitle: { state: 'live', source: 'none', translated: true, track: null },
   playerUrl: 'http://player.test/?token=tok',
   playerBaseUrl: 'http://player.test',
   playerToken: 'tok',

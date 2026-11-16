@@ -6,15 +6,26 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { statSync } from 'node:fs';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';
-import type { PlaybackDto, PlaybackSubtitleDto } from './dto/playback.dto.js';
+import type {
+  PlaybackDto,
+  PlaybackSubtitleDto,
+  PlaybackSubtitleTrackDto,
+} from './dto/playback.dto.js';
 import { libraryRef, resolveLibraryFile } from './library-file.js';
 import { PlayerNotReadyError, PlayerUnknownTorrentError } from './player.port.js';
-import type { PlayerPort, PlayerTorrent, TranslationDispatcherPort } from './player.port.js';
+import type {
+  PlayerPort,
+  PlayerSubtitleInfo,
+  PlayerSubtitleTrack,
+  PlayerTorrent,
+  TranslationDispatcherPort,
+} from './player.port.js';
 import { resolvePlayerBase } from './player-base.js';
 import { PLAYBACK_TRANSLATION_PORT, PLAYER_PORT } from './player.port.js';
 import { pickVideoIndex } from './thumb.js';
@@ -51,9 +62,24 @@ import { pickVideoIndex } from './thumb.js';
  * checked before any read), `404 not_found` (episode/queue row does not exist) and
  * `502 player_unreachable` (the player did not answer). A raw 500 is never a documented outcome.
  */
+/**
+ * How long a library-file probe is trusted (T41).
+ *
+ * The verdict is a fact about a file on disk, and the file can be replaced while the screen is
+ * open, so the cache is short and keyed by the file's own `mtime`: a new mtime is a new key and the
+ * player is asked again. This keeps a screen with several cards from probing the same file on every
+ * poll without ever serving a stale track list for a changed file.
+ */
+export const LOCAL_SUBTITLE_CACHE_MS = 30_000;
+
+/** Upper bound of cached probes, so a huge library cannot grow the map without limit. */
+const LOCAL_SUBTITLE_CACHE_MAX = 128;
+
 @Injectable()
 export class PlayerService {
   private readonly logger = new Logger(PlayerService.name);
+  /** `path\0mtime → probe`, valid for `LOCAL_SUBTITLE_CACHE_MS` (T41). */
+  private readonly localProbes = new Map<string, { at: number; info: PlayerSubtitleInfo }>();
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -76,7 +102,7 @@ export class PlayerService {
       // No torrent ever produced this episode: it may still be sitting in the library (imported by
       // an earlier flow or registered by the library scan), which the player serves as a file.
       return (
-        this.libraryPlayback(episode, episode.title, origin) ??
+        (await this.libraryPlayback(episode, episode.title, origin)) ??
         this.unplayable('no_download', episode.title, origin)
       );
     }
@@ -133,7 +159,10 @@ export class PlayerService {
     const title = target.episode?.title ?? '';
 
     if (hash === null) {
-      return this.libraryFallback(target, title, origin) ?? this.unplayable('no_info_hash', title);
+      return (
+        (await this.libraryFallback(target, title, origin)) ??
+        this.unplayable('no_info_hash', title)
+      );
     }
 
     let torrents: PlayerTorrent[];
@@ -149,7 +178,7 @@ export class PlayerService {
       // this episode, not an outage, so it is a `none` answer and not a 502 — unless the library
       // file is on disk, which is exactly what a finished-and-removed download leaves behind.
       return (
-        this.libraryFallback(target, title, origin) ?? {
+        (await this.libraryFallback(target, title, origin)) ?? {
           ...this.base('none', hash, null, title, origin),
           reason: 'torrent_not_in_player',
         }
@@ -159,7 +188,7 @@ export class PlayerService {
     const fileIndex = pickVideoIndex(torrent, target.torrentPath);
     if (fileIndex === null) {
       return (
-        this.libraryFallback(target, torrent.name, origin) ?? {
+        (await this.libraryFallback(target, torrent.name, origin)) ?? {
           ...this.base('none', hash, null, torrent.name, origin),
           reason: 'file_unknown',
         }
@@ -324,7 +353,7 @@ export class PlayerService {
       file_index: fileIndex,
       title,
       hls_url: this.hlsUrl(hash, fileIndex, origin),
-      subtitle: { state: 'none', source: 'none' },
+      subtitle: noSubtitle(),
       playerUrl: this.publicPlayerUrl(origin),
       playerBaseUrl: this.publicPlayerBase(origin),
       playerToken: this.config.playerToken,
@@ -332,33 +361,54 @@ export class PlayerService {
     };
   }
 
-  /** The three-way subtitle decision; never throws for a refused live translation. */
+  /**
+   * The three-way subtitle decision; never throws for a refused live translation.
+   *
+   * T41: the answer carries the chosen track, not just a boolean. With a PT-BR track in the file the
+   * verdict is final — `translated:false`, the track named by ordinal/lang and **no** translation
+   * request of either kind. This is the tracker's own negative rule: it no longer depends on the
+   * player or the translator to notice that translating on top of a Portuguese track is wrong.
+   */
   private async decideSubtitle(
     hash: string,
     fileIndex: number,
     target: PlaybackTarget,
     notes: string[],
   ): Promise<PlaybackSubtitleDto> {
-    let embedded: boolean;
+    let info: PlayerSubtitleInfo;
     try {
-      embedded = (await this.player.subtitleInfo(hash, fileIndex)).ptbr;
+      info = await this.player.subtitleInfo(hash, fileIndex);
     } catch (error) {
       if (error instanceof PlayerNotReadyError) {
         // The file is still being fetched: no track is knowable yet, and none is promised.
         notes.push('subtitle_pending');
-        return { state: 'none', source: 'none' };
+        return noSubtitle();
       }
       if (error instanceof PlayerUnknownTorrentError) {
         // The pair vanished between the list and the probe: no subtitle is knowable, playback stands.
         notes.push('file_unknown');
-        return { state: 'none', source: 'none' };
+        return noSubtitle();
       }
       throw this.unreachable('subtitle-info', error);
     }
 
-    if (embedded) return { state: 'ptbr', source: 'embedded' };
+    if (info.ptbr) {
+      return {
+        state: 'ptbr',
+        source: 'embedded',
+        translated: false,
+        track: chosenTrack(info, 'embedded'),
+      };
+    }
 
-    if (isTranslationDone(target.translation)) return { state: 'ptbr', source: 'translated' };
+    if (isTranslationDone(target.translation)) {
+      return {
+        state: 'ptbr',
+        source: 'translated',
+        translated: true,
+        track: translatedTrack(),
+      };
+    }
 
     const live = await this.player.enableLiveTranslation(hash, fileIndex);
     if (live === null) notes.push('live_translation_unavailable');
@@ -366,7 +416,14 @@ export class PlayerService {
     const note = await this.requestPermanentTranslation(target);
     if (note !== null) notes.push(note);
 
-    return live === null ? { state: 'none', source: 'none' } : { state: 'live', source: 'none' };
+    return {
+      state: live === null ? 'none' : 'live',
+      source: 'none',
+      // A refused live pair leaves nothing translated now; the permanent request may still land
+      // later, but this answer does not promise a track it cannot serve.
+      translated: live !== null,
+      track: null,
+    };
   }
 
   /**
@@ -434,11 +491,11 @@ export class PlayerService {
    * is left to the torrent branch (a half-copied file must never be served as "complete"), every
    * other verdict asks the library.
    */
-  private libraryFallback(
+  private async libraryFallback(
     target: PlaybackTarget,
     title: string,
     origin?: string,
-  ): PlaybackDto | null {
+  ): Promise<PlaybackDto | null> {
     if (target.episode === null || target.row.state === 'downloading') return null;
     return this.libraryPlayback(target.episode, title, origin);
   }
@@ -456,11 +513,11 @@ export class PlayerService {
    * a file that was recorded but is gone answers `mode:"none"` with `reason:"file_missing"` — never
    * `live`: there is nothing downloading.
    */
-  private libraryPlayback(
+  private async libraryPlayback(
     episode: Episode | null,
     title: string | null,
     origin?: string,
-  ): PlaybackDto | null {
+  ): Promise<PlaybackDto | null> {
     if (episode === null) return null;
     const candidates = [episode.file?.path, episode.file?.sourcePath].filter(
       (candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '',
@@ -486,11 +543,15 @@ export class PlayerService {
    * own `LIBRARY_ROOT`, so both containers must mount the library at the same path (the stack mounts
    * `/animes` on the api and the player for exactly this reason).
    */
-  private filePlayback(path: string, title: string, origin?: string): PlaybackDto {
+  private async filePlayback(path: string, title: string, origin?: string): Promise<PlaybackDto> {
     const ref = libraryRef(path);
     const notes = ['library_file'];
     const hls = this.localHlsUrl(ref, origin);
     if (hls === null) notes.push('player_url_unset');
+
+    // T41: the library file gets the same probe the torrent pair gets. The answer used to be a
+    // blind `{state:"none"}`, so the screen painted "sem legenda" over a file carrying PT-BR.
+    const subtitle = await this.probeLibrarySubtitle(path, ref, notes);
 
     return {
       enabled: true,
@@ -499,14 +560,60 @@ export class PlayerService {
       file_index: null,
       title,
       hls_url: hls,
-      // The player probes and serves the file's own tracks from the same path; the api holds no
-      // verdict about them until it asks, so it promises nothing.
-      subtitle: { state: 'none', source: 'none' },
+      subtitle,
       playerUrl: this.localPlayerUrl(ref, origin),
       playerBaseUrl: this.publicPlayerBase(origin),
       playerToken: this.config.playerToken,
       reason: notes.join(','),
     };
+  }
+
+  /**
+   * `GET /api/local/subtitle-info?ref=…`, cached for `LOCAL_SUBTITLE_CACHE_MS` per file **and
+   * mtime**.
+   *
+   * A library file that cannot be probed is still a playable file: a 503 (not segmented yet) or a
+   * 404 (the file vanished between the stat and the call) is a note, never a failed playback. Only
+   * a player that does not answer at all is the documented 502 — the same split the torrent branch
+   * uses.
+   */
+  private async probeLibrarySubtitle(
+    path: string,
+    ref: string,
+    notes: string[],
+  ): Promise<PlaybackSubtitleDto> {
+    const key = `${path}\u0000${fileMtime(path)}`;
+    const cached = this.localProbes.get(key);
+    if (cached !== undefined && Date.now() - cached.at < LOCAL_SUBTITLE_CACHE_MS) {
+      return subtitleFromInfo(cached.info);
+    }
+
+    let info: PlayerSubtitleInfo;
+    try {
+      info = await this.player.localSubtitleInfo(ref);
+    } catch (error) {
+      if (error instanceof PlayerNotReadyError) {
+        notes.push('subtitle_pending');
+        return noSubtitle();
+      }
+      if (error instanceof PlayerUnknownTorrentError) {
+        notes.push('library_file_unknown');
+        return noSubtitle();
+      }
+      throw this.unreachable('local subtitle-info', error);
+    }
+
+    this.rememberProbe(key, info);
+    return subtitleFromInfo(info);
+  }
+
+  /** Stores one probe, evicting the oldest entry when the bounded map is full. */
+  private rememberProbe(key: string, info: PlayerSubtitleInfo): void {
+    if (this.localProbes.size >= LOCAL_SUBTITLE_CACHE_MAX) {
+      const oldest = this.localProbes.keys().next().value;
+      if (oldest !== undefined) this.localProbes.delete(oldest);
+    }
+    this.localProbes.set(key, { at: Date.now(), info });
   }
 
   /** `{PLAYER_URL}/hls/local/{ref}/master.m3u8`, token included when the player needs one. */
@@ -586,7 +693,7 @@ export class PlayerService {
       file_index: fileIndex,
       title: title ?? '',
       hls_url: null,
-      subtitle: { state: 'none', source: 'none' },
+      subtitle: noSubtitle(),
       playerUrl: this.publicPlayerUrl(origin),
       playerBaseUrl: this.publicPlayerBase(origin),
       playerToken: this.config.playerToken,
@@ -694,3 +801,90 @@ const isTranslationDone = (translation: { status: string } | null): boolean => {
 /** Message of an unknown thrown value, for the log lines of the watch path. */
 const describe = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/** No subtitle to serve, with the T41 fields present instead of absent. */
+const noSubtitle = (): PlaybackSubtitleDto => ({
+  state: 'none',
+  source: 'none',
+  translated: false,
+  track: null,
+});
+
+/** The synthetic track a stored `queue_item_translations` delivery stands for (T41). */
+const translatedTrack = (): PlaybackSubtitleTrackDto => ({
+  ordinal: 0,
+  index: null,
+  lang: 'pt-BR',
+  title: 'Português',
+  source: 'translated',
+});
+
+/**
+ * The verdict of one player probe, with the chosen track (T41).
+ *
+ * `ptbr` is the engine's answer; the track itself is resolved here with the *same* predicate the
+ * engine uses (`_is_portuguese`): language tag **and** stream title split into whole tokens. A file
+ * whose Portuguese track is tagged `und` and titled "Português" is therefore found by the tracker
+ * too — the tag alone used to send the player to the first (English) track.
+ */
+const subtitleFromInfo = (info: PlayerSubtitleInfo): PlaybackSubtitleDto => {
+  if (!info.ptbr) return noSubtitle();
+  return {
+    state: 'ptbr',
+    source: 'embedded',
+    translated: false,
+    track: chosenTrack(info, 'embedded'),
+  };
+};
+
+/** The PT-BR track the verdict names, or the engine's default when no title/tag matched. */
+const chosenTrack = (
+  info: PlayerSubtitleInfo,
+  source: 'embedded' | 'translated',
+): PlaybackSubtitleTrackDto | null => {
+  const tracks = info.tracks;
+  const portuguese = tracks.filter(isPortugueseTrack);
+  const fallback =
+    info.defaultOrdinal !== undefined && info.defaultOrdinal !== null
+      ? tracks[info.defaultOrdinal]
+      : undefined;
+  const chosen = portuguese.find((track) => track.default === true) ?? portuguese[0] ?? fallback;
+  if (chosen === undefined) return null;
+
+  const ordinal = tracks.indexOf(chosen);
+  return {
+    ordinal: ordinal < 0 ? 0 : ordinal,
+    index: Number.isInteger(chosen.index) ? chosen.index : null,
+    lang: chosen.lang,
+    title: chosen.title,
+    source,
+  };
+};
+
+/**
+ * The engine's Portuguese predicate, reproduced so both sides agree on the same track.
+ *
+ * Whole tokens only: `pt`, `ptbr`, `por`, `pob`, `pb`, `bra` as the language, or a title token
+ * starting with `portug`/`brazil`/`brasil`. A bare prefix test on the tag is exactly the defect
+ * that left a `por` track unrecognised by the bundle.
+ */
+const isPortugueseTrack = (track: PlayerSubtitleTrack): boolean => {
+  const tokens = `${track.lang} ${track.title}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token !== '');
+  if (tokens.some((token) => PT_LANG_PREFERENCE.has(token))) return true;
+  return tokens.some((token) => PT_TITLE_WORDS.some((word) => token.includes(word)));
+};
+
+const PT_LANG_PREFERENCE = new Set(['pt', 'ptbr', 'por', 'pob', 'pb', 'bra']);
+const PT_TITLE_WORDS = ['portug', 'brazil', 'brasil'] as const;
+
+/** `mtime` of a file already proven to be a regular file; `0` when it vanished in the meantime. */
+const fileMtime = (path: string): number => {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+};

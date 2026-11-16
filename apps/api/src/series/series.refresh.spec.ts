@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { SeriesRepository } from '../db/ports.js';
 import type {
+  DescriptionTranslation,
   NewSeries,
   Series,
   SeriesFilter,
@@ -26,6 +27,7 @@ import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
 import { ANILIST_CLIENT } from './series.providers.js';
 import type { AniListPort } from './series.providers.js';
+import type { TranslatorPort } from './series.translation.js';
 
 /**
  * The metadata refresh: one series on demand, and the status-agnostic batch backfill.
@@ -97,6 +99,8 @@ const complete = (overrides: Partial<Series> = {}): Series =>
     studios: ['Studio X'],
     averageScore: 80,
     description: 'Already stored.',
+    descriptionPt: 'Já armazenado.',
+    descriptionTranslatedAt: '2026-11-15T00:00:00.000Z',
     ...overrides,
   });
 
@@ -108,7 +112,11 @@ const complete = (overrides: Partial<Series> = {}): Series =>
  */
 class FakeSeriesRepository implements SeriesRepository {
   readonly rows: Series[];
-  writes: { banner: number; metadata: number } = { banner: 0, metadata: 0 };
+  writes: { banner: number; metadata: number; translation: number } = {
+    banner: 0,
+    metadata: 0,
+    translation: 0,
+  };
   lastLimit: number | null = null;
 
   constructor(rows: Series[]) {
@@ -188,11 +196,24 @@ class FakeSeriesRepository implements SeriesRepository {
     return this.snapshot(row);
   }
 
-  /** The real predicate: no banner or no genres, in any status, ordered by id, capped by `limit`. */
+  /** Non-additive, exactly like `KnexSeriesRepository.updateDescriptionTranslation` (T41). */
+  async updateDescriptionTranslation(
+    id: number,
+    translation: DescriptionTranslation,
+  ): Promise<Series | null> {
+    this.writes.translation += 1;
+    const row = this.rows.find((candidate) => candidate.id === id);
+    if (row === undefined) return null;
+    row.descriptionPt = translation.descriptionPt;
+    row.descriptionTranslatedAt = translation.translatedAt;
+    return this.snapshot(row);
+  }
+
+  /** The real predicate: no banner, no genres, or an untranslated synopsis (T41), any status. */
   async listNeedingMetadata(limit: number): Promise<Series[]> {
     this.lastLimit = limit;
     return this.rows
-      .filter((row) => row.bannerImage === null || (row.genres ?? []).length === 0)
+      .filter(needsMetadata)
       .slice()
       .sort((left, right) => left.id - right.id)
       .slice(0, limit)
@@ -200,8 +221,7 @@ class FakeSeriesRepository implements SeriesRepository {
   }
 
   async countNeedingMetadata(): Promise<number> {
-    return this.rows.filter((row) => row.bannerImage === null || (row.genres ?? []).length === 0)
-      .length;
+    return this.rows.filter(needsMetadata).length;
   }
 
   async delete(): Promise<boolean> {
@@ -212,6 +232,12 @@ class FakeSeriesRepository implements SeriesRepository {
     return this.rows.length;
   }
 }
+
+/** `banner_image IS NULL` or empty genres or an original synopsis with no pt-BR yet (T41). */
+const needsMetadata = (row: Series): boolean =>
+  row.bannerImage === null ||
+  (row.genres ?? []).length === 0 ||
+  ((row.description ?? '').trim() !== '' && (row.descriptionPt ?? '') === '');
 
 /** Answers per AniList id; an `Error` answer is thrown, which is how the client reports an outage. */
 class FakeAniList implements AniListPort {
@@ -231,13 +257,31 @@ class FakeAniList implements AniListPort {
   }
 }
 
+/** Records every synopsis handed to it; `answer` models a working, refusing or broken translator. */
+class FakeTranslator implements TranslatorPort {
+  readonly calls: string[] = [];
+
+  constructor(private readonly answer: string | null | Error = 'Sinopse traduzida.') {}
+
+  async translate(text: string): Promise<string | null> {
+    this.calls.push(text);
+    if (this.answer instanceof Error) throw this.answer;
+    return this.answer;
+  }
+}
+
 const harness = (
   rows: Series[],
   answers: Map<number, AnimeMetadata | null | Error>,
-): { service: SeriesRefreshService; repo: FakeSeriesRepository; aniList: FakeAniList } => {
+  translator: TranslatorPort | null = null,
+): {
+  service: SeriesRefreshService;
+  repo: FakeSeriesRepository;
+  aniList: FakeAniList;
+} => {
   const repo = new FakeSeriesRepository(rows);
   const aniList = new FakeAniList(answers);
-  return { service: new SeriesRefreshService(repo, aniList), repo, aniList };
+  return { service: new SeriesRefreshService(repo, aniList, translator), repo, aniList };
 };
 
 describe('SeriesRefreshService.refresh — one series, additively', () => {
@@ -268,7 +312,8 @@ describe('SeriesRefreshService.refresh — one series, additively', () => {
       'averageScore',
       'description',
     ]);
-    expect(result.unchanged).toEqual([]);
+    // No translator was injected, so the pt-BR column keeps its `null` and is reported as such.
+    expect(result.unchanged).toEqual(['descriptionPt']);
     expect(result.series).toMatchObject({
       id: 2,
       bannerImage: 'https://img.example/banner-2.jpg',
@@ -311,6 +356,7 @@ describe('SeriesRefreshService.refresh — one series, additively', () => {
       'studios',
       'averageScore',
       'description',
+      'descriptionPt',
     ]);
     expect(await repo.findById(3)).toMatchObject({
       bannerImage: 'https://img.example/banner.jpg',
@@ -529,6 +575,140 @@ describe('SeriesRefreshService.backfill — the status-agnostic sweep', () => {
     expect(result.updated).toBe(1);
     expect(result.refreshed).toEqual([{ seriesId: 3, changed: ['bannerImage', 'genres'] }]);
     expect(result.remaining).toBe(2);
+  });
+});
+
+describe('SeriesRefreshService — the pt-BR synopsis (T41)', () => {
+  it('translates the original and stores the pair, answering descriptionPt', async () => {
+    const translator = new FakeTranslator('Sequência de Tokyo Revengers.');
+    const { service, repo } = harness(
+      [seriesRow({ id: 1, anilistId: 1000 })],
+      new Map([
+        [
+          1000,
+          media({
+            anilistId: 1000,
+            genres: ['Action'],
+            description: 'Sequel to Tokyo Revengers.',
+          }),
+        ],
+      ]),
+      translator,
+    );
+
+    const result = await service.refresh(1);
+
+    expect(translator.calls).toEqual(['Sequel to Tokyo Revengers.']);
+    expect(result.series).toMatchObject({
+      description: 'Sequel to Tokyo Revengers.',
+      descriptionPt: 'Sequência de Tokyo Revengers.',
+    });
+    expect(result.changed).toContain('descriptionPt');
+    expect(await repo.findById(1)).toMatchObject({
+      descriptionPt: 'Sequência de Tokyo Revengers.',
+    });
+  });
+
+  it('does not re-translate an unchanged synopsis that already has its translation', async () => {
+    const translator = new FakeTranslator();
+    const { service } = harness(
+      [complete({ id: 2, anilistId: 1001 })],
+      new Map([[1001, media({ anilistId: 1001, description: 'Already stored.' })]]),
+      translator,
+    );
+
+    const result = await service.refresh(2);
+
+    expect(translator.calls).toEqual([]);
+    expect(result.changed).toEqual([]);
+    expect(result.series.descriptionPt).toBe('Já armazenado.');
+  });
+
+  it('re-translates when the original synopsis changed', async () => {
+    const translator = new FakeTranslator('Nova sinopse.');
+    const { service } = harness(
+      [
+        complete({
+          id: 3,
+          anilistId: 1002,
+          description: 'Old synopsis.',
+          descriptionPt: 'Sinopse antiga.',
+        }),
+      ],
+      new Map([[1002, media({ anilistId: 1002, description: 'New synopsis.' })]]),
+      translator,
+    );
+
+    const result = await service.refresh(3);
+
+    expect(translator.calls).toEqual(['New synopsis.']);
+    expect(result.series).toMatchObject({
+      description: 'New synopsis.',
+      descriptionPt: 'Nova sinopse.',
+    });
+  });
+
+  it('clears a stale translation and keeps the original when the translator fails', async () => {
+    const translator = new FakeTranslator(null);
+    const { service } = harness(
+      [
+        complete({
+          id: 4,
+          anilistId: 1003,
+          description: 'Old synopsis.',
+          descriptionPt: 'Sinopse antiga.',
+        }),
+      ],
+      new Map([[1003, media({ anilistId: 1003, description: 'New synopsis.' })]]),
+      translator,
+    );
+
+    const result = await service.refresh(4);
+
+    expect(translator.calls).toEqual(['New synopsis.']);
+    expect(result.series).toMatchObject({
+      description: 'New synopsis.',
+      descriptionPt: null,
+    });
+  });
+
+  it('never fails the refresh when the translator throws', async () => {
+    const translator = new FakeTranslator(new Error('translator down'));
+    const { service } = harness(
+      [seriesRow({ id: 5, anilistId: 1004 })],
+      new Map([[1004, media({ anilistId: 1004, description: 'A synopsis.' })]]),
+      translator,
+    );
+
+    const result = await service.refresh(5);
+
+    expect(result.series).toMatchObject({ description: 'A synopsis.', descriptionPt: null });
+  });
+
+  it('keeps a complete row out of the batch work list once its synopsis is translated', async () => {
+    const translator = new FakeTranslator('Sinopse.');
+    const { service, repo } = harness(
+      [
+        seriesRow({
+          id: 6,
+          anilistId: 1005,
+          bannerImage: 'https://img.example/6.jpg',
+          genres: ['Action'],
+          description: 'Synopsis.',
+        }),
+      ],
+      new Map([[1005, media({ anilistId: 1005, description: 'Synopsis.' })]]),
+      translator,
+    );
+
+    const first = await service.backfill();
+    const second = await service.backfill();
+
+    expect(first.updated).toBe(1);
+    expect(second.scanned).toBe(0);
+    expect(second.remaining).toBe(0);
+    expect(repo.writes.translation).toBe(1);
+    expect(translator.calls).toEqual(['Synopsis.']);
   });
 });
 

@@ -41,11 +41,14 @@ export interface PlayerTorrent {
 }
 
 export interface PlayerSubtitleTrack {
+  /** Absolute stream index inside the container (what the player's own routes take). */
   index: number;
   lang: string;
   title: string;
   /** `true` when the track carries text the segmenter can translate (image tracks cannot). */
   text: boolean;
+  /** The engine's own pick for the track the player must start on (T41). */
+  default?: boolean;
 }
 
 export interface PlayerSubtitleInfo {
@@ -53,6 +56,16 @@ export interface PlayerSubtitleInfo {
   /** A pt-BR track already sits in the file — playback serves it as is. */
   ptbr: boolean;
   source: 'embedded' | 'none';
+  /**
+   * Zero-based position of the engine's default track inside `tracks`, or `null` when the file has
+   * none (T41). This is the ordinal the bundle selects; `defaultIndex` is the same track's absolute
+   * stream index and `defaultLang` its language tag.
+   */
+  defaultOrdinal?: number | null;
+  defaultIndex?: number | null;
+  defaultLang?: string;
+  /** The engine's own "this file needs a translation" verdict (never a substitute for `ptbr`). */
+  translate?: boolean;
 }
 
 /** Answer of `POST …/translate` when the player accepted the pair. */
@@ -111,6 +124,14 @@ export interface PlayerPort {
   addTorrent(magnet: string): Promise<boolean>;
   /** Throws `PlayerUnreachableError`, or `PlayerUnknownTorrentError` on a 404. */
   subtitleInfo(hash: string, index: number): Promise<PlayerSubtitleInfo>;
+  /**
+   * `GET /api/local/subtitle-info?ref=<base64url>` — the same probe for a library file (T41).
+   *
+   * The ref is the absolute path in base64url (`libraryRef`), the same value `/hls/local/…` takes.
+   * The player answers the identical `{tracks,ptbr,default,…}` shape, so a library file can carry a
+   * subtitle verdict instead of the blind `{state:"none"}` it used to answer.
+   */
+  localSubtitleInfo(ref: string): Promise<PlayerSubtitleInfo>;
   /**
    * `POST …/translate`. `null` means the player refused (409 no text track, 503 probe pending, or a
    * transport error) — a live subtitle that cannot be switched on never fails the playback.

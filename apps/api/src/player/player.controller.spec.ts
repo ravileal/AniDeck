@@ -60,6 +60,10 @@ class FakePlayer implements PlayerPort {
     return this.info;
   }
 
+  async localSubtitleInfo(): Promise<PlayerSubtitleInfo> {
+    return { tracks: [], ptbr: false, source: 'none' };
+  }
+
   async enableLiveTranslation(hash: string, index: number): Promise<LiveTranslation | null> {
     this.translateCalls.push({ hash, index });
     return this.live;
@@ -275,7 +279,18 @@ describe('GET /api/v1/*/:id/playback — the three subtitle decisions', () => {
 
     const response = await getEpisode(app).expect(200);
 
-    expect(response.body.subtitle).toEqual({ state: 'ptbr', source: 'translated' });
+    expect(response.body.subtitle).toEqual({
+      state: 'ptbr',
+      source: 'translated',
+      translated: true,
+      track: {
+        ordinal: 0,
+        index: null,
+        lang: 'pt-BR',
+        title: 'Português',
+        source: 'translated',
+      },
+    });
     expect(response.body.reason).toBeUndefined();
     expect(player.translateCalls).toEqual([]);
   });

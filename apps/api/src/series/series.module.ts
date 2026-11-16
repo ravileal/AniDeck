@@ -10,6 +10,7 @@ import { aniListClientProvider, ANILIST_CLIENT } from './series.providers.js';
 import { SeriesRefreshService } from './series.refresh.js';
 import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
+import { translatorClientProvider } from './series.translation.js';
 
 /**
  * Tracking list feature module (task T2.2).
@@ -30,7 +31,13 @@ import { SeriesService } from './series.service.js';
     ReleasesModule,
   ],
   controllers: [SeriesController, MetadataController],
-  providers: [SeriesService, SeriesRefreshService, SeriesScoringService, aniListClientProvider],
+  providers: [
+    SeriesService,
+    SeriesRefreshService,
+    SeriesScoringService,
+    aniListClientProvider,
+    translatorClientProvider,
+  ],
   exports: [SeriesService, ANILIST_CLIENT],
 })
 export class SeriesModule {}

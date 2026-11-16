@@ -288,6 +288,20 @@ describe('AnimePreviewPage', () => {
     expect(screen.queryByText('Série 8 na biblioteca')).toBeNull();
   });
 
+  it('prints the AniList synopsis on the preview (T41)', async () => {
+    stubApi(
+      pageHandler(preview({ description: 'Sequel to Tokyo Revengers: Tenjiku-hen.' }), [
+        trackedSeries(),
+      ]),
+    );
+
+    renderPage();
+
+    expect((await screen.findByTestId('preview-synopsis')).textContent).toBe(
+      'Sequel to Tokyo Revengers: Tenjiku-hen.',
+    );
+  });
+
   it('omits missing header parts instead of printing null', async () => {
     stubApi(
       pageHandler(preview({ year: null, format: null, episodesTotal: 1 }), [trackedSeries()]),

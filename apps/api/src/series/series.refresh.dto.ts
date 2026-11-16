@@ -14,6 +14,7 @@ export const REFRESHED_FIELDS = [
   'studios',
   'averageScore',
   'description',
+  'descriptionPt',
 ] as const;
 
 export type RefreshedField = (typeof REFRESHED_FIELDS)[number];

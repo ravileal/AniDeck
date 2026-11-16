@@ -154,6 +154,11 @@ class FakeSeriesRepository implements SeriesRepository {
     return 0;
   }
 
+  /** The airing scan never translates a synopsis; the port is satisfied with a no-op (T41). */
+  async updateDescriptionTranslation(): Promise<Series | null> {
+    return null;
+  }
+
   /** The same scan backfills genres/studios/score; mirrors the additive rule of the SQL repository. */
   async updateMetadata(id: number, facts: SeriesMetadataFacts): Promise<Series | null> {
     this.metadataWrites.push({ id, facts });

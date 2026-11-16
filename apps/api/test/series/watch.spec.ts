@@ -33,6 +33,10 @@ class FakePlayer implements PlayerPort {
     throw new PlayerUnknownTorrentError('none');
   }
 
+  async localSubtitleInfo(): Promise<never> {
+    throw new PlayerUnknownTorrentError('none');
+  }
+
   async enableLiveTranslation(): Promise<null> {
     return null;
   }

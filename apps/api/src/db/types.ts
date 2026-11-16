@@ -103,6 +103,14 @@ export interface Series {
    */
   description?: string | null;
   /**
+   * The same synopsis in pt-BR, produced by the stack's translator (T41). `null` while no
+   * translation exists — the DTO then serves `description`, the original. Never substituted for
+   * `description`: the original is preserved so a translation can always be redone or compared.
+   */
+  descriptionPt?: string | null;
+  /** When `descriptionPt` was produced, ISO-8601 UTC; `null` exactly while there is no translation. */
+  descriptionTranslatedAt?: string | null;
+  /**
    * The season of the franchise this item is (task T9.15): `1` for an entry with no AniList
    * prequel, `2` for its sequel, etc. Episodes, search and coverage are scoped to it.
    */
@@ -150,6 +158,10 @@ export interface NewSeries {
   averageScore?: number | null;
   /** Normalised AniList synopsis; omitted stores `NULL` (an entry with no synopsis). */
   description?: string | null;
+  /** Pt-BR synopsis, when the add path already has one (T41); omitted stores `NULL`. */
+  descriptionPt?: string | null;
+  /** When `descriptionPt` was produced; omitted stores `NULL`. */
+  descriptionTranslatedAt?: string | null;
   /** Resolved by `resolveSeasonIndex` at add time; the column default is `1`. */
   seasonIndex?: number;
   /**
@@ -193,6 +205,15 @@ export interface SeriesMetadataFacts {
    * additive: `null`/empty never clears what the row already carries.
    */
   description?: string | null;
+}
+
+/**
+ * The pt-BR synopsis pair (T41). `null` in both fields clears a stale translation; a value writes
+ * the translation and the instant it was produced in one statement, so the two can never disagree.
+ */
+export interface DescriptionTranslation {
+  descriptionPt: string | null;
+  translatedAt: string | null;
 }
 
 export interface SeriesFilter {

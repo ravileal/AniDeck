@@ -403,6 +403,10 @@ services:
       # what the web receives to build the iframe src (the token is appended by the api)
       PLAYER_URL: ${PLAYER_PUBLIC_URL:-http://127.0.0.1:8498}
       PLAYER_TOKEN: ${PLAYER_TOKEN:-}
+      # T41: the same translator the subtitle pipeline uses, reached by service name; the metadata
+      # refresh asks it for the pt-BR synopsis. No depends_on: a translator that is down only keeps
+      # descriptionPt null and the DTO serves the original.
+      TRANSLATOR_URL: http://translator:8080
     ports:
       - '${API_BIND:-127.0.0.1}:${API_PORT:-8481}:8481'
     volumes:

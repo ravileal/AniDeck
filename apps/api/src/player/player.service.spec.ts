@@ -49,7 +49,10 @@ const TORRENT_PATH = '[SubsPlease] Yagate Kimi ni Naru - 03 (1080p).mkv';
 
 class FakePlayer implements PlayerPort {
   readonly subtitleCalls: { hash: string; index: number }[] = [];
+  readonly localSubtitleCalls: string[] = [];
   readonly translateCalls: { hash: string; index: number }[] = [];
+  /** Answer of `GET /api/local/subtitle-info`; separate from the torrent probe (T41). */
+  localInfo: PlayerSubtitleInfo | Error = { tracks: [], ptbr: false, source: 'none' };
   /** Magnets handed over through `POST /api/torrents`, in call order (T37 F6 S3). */
   readonly addCalls: string[] = [];
   /** Answer of `addTorrent`; `false` is the player refusing or not answering at all. */
@@ -85,6 +88,12 @@ class FakePlayer implements PlayerPort {
     this.subtitleCalls.push({ hash, index });
     if (this.info instanceof Error) throw this.info;
     return this.info;
+  }
+
+  async localSubtitleInfo(ref: string): Promise<PlayerSubtitleInfo> {
+    this.localSubtitleCalls.push(ref);
+    if (this.localInfo instanceof Error) throw this.localInfo;
+    return this.localInfo;
   }
 
   async enableLiveTranslation(hash: string, index: number): Promise<LiveTranslation | null> {
@@ -234,6 +243,7 @@ const build = (
     config?: AppConfig;
     torrents?: PlayerTorrent[] | Error;
     info?: PlayerSubtitleInfo | Error;
+    localInfo?: PlayerSubtitleInfo | Error;
     live?: LiveTranslation | null;
     rows?: QueueItemWithContext[];
     item?: QueueItem | null;
@@ -244,6 +254,7 @@ const build = (
   } = {},
 ): Harness => {
   const player = new FakePlayer(options.torrents ?? [torrent()], options.info, options.live);
+  if (options.localInfo !== undefined) player.localInfo = options.localInfo;
   const dispatcher = new FakeTranslation(options.dispatch);
   const queue = new FakeQueue(
     options.rows ?? [queueRow()],
@@ -308,7 +319,18 @@ describe('PlayerService — the three subtitle decisions', () => {
       file_index: 2,
       title: '[SubsPlease] Yagate Kimi ni Naru (01-12) (1080p)',
       hls_url: `https://player.example/hls/${LOWER_HASH}/2/master.m3u8?token=secret`,
-      subtitle: { state: 'ptbr', source: 'embedded' },
+      subtitle: {
+        state: 'ptbr',
+        source: 'embedded',
+        translated: false,
+        track: {
+          ordinal: 0,
+          index: 2,
+          lang: 'pt-BR',
+          title: 'Português',
+          source: 'embedded',
+        },
+      },
       playerUrl: 'https://player.example?token=secret',
     });
     // An embedded track needs nothing translated: no live switch, no permanent request, no note.
@@ -342,7 +364,18 @@ describe('PlayerService — the three subtitle decisions', () => {
     const answer = await service.forEpisode('3');
 
     expect(answer.mode).toBe('file');
-    expect(answer.subtitle).toEqual({ state: 'ptbr', source: 'translated' });
+    expect(answer.subtitle).toEqual({
+      state: 'ptbr',
+      source: 'translated',
+      translated: true,
+      track: {
+        ordinal: 0,
+        index: null,
+        lang: 'pt-BR',
+        title: 'Português',
+        source: 'translated',
+      },
+    });
     expect(player.translateCalls).toEqual([]);
     expect(translation.requests).toEqual([]);
   });
@@ -372,7 +405,12 @@ describe('PlayerService — the three subtitle decisions', () => {
 
     expect(answer.mode).toBe('file');
     expect(answer.file_index).toBe(2);
-    expect(answer.subtitle).toEqual({ state: 'live', source: 'none' });
+    expect(answer.subtitle).toEqual({
+      state: 'live',
+      source: 'none',
+      translated: true,
+      track: null,
+    });
     expect(answer.reason).toBeUndefined();
     expect(player.translateCalls).toEqual([{ hash: LOWER_HASH, index: 2 }]);
     expect(translation.requests).toEqual([
@@ -388,13 +426,69 @@ describe('PlayerService — the three subtitle decisions', () => {
   });
 });
 
+describe('PlayerService — the chosen pt-BR track and the negative translation rule (T41)', () => {
+  it('names the PT track by ordinal and lang when the tag alone would miss it', async () => {
+    const { service, player, translation } = build({
+      info: {
+        tracks: [
+          { index: 1, lang: 'eng', title: 'English', text: true, default: true },
+          { index: 2, lang: 'und', title: 'Português', text: true, default: false },
+        ],
+        ptbr: true,
+        source: 'embedded',
+        defaultOrdinal: 0,
+        defaultIndex: 1,
+        defaultLang: 'eng',
+      },
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.subtitle).toEqual({
+      state: 'ptbr',
+      source: 'embedded',
+      translated: false,
+      track: {
+        ordinal: 1,
+        index: 2,
+        lang: 'und',
+        title: 'Português',
+        source: 'embedded',
+      },
+    });
+    // The tracker's own negative rule: PT present means no live and no permanent translation.
+    expect(player.translateCalls).toEqual([]);
+    expect(translation.requests).toEqual([]);
+  });
+
+  it('still names the engine default when no track matches the lang/title predicate', async () => {
+    const { service } = build({
+      info: {
+        tracks: [{ index: 4, lang: 'pob', title: '', text: true, default: true }],
+        ptbr: true,
+        source: 'embedded',
+        defaultOrdinal: 0,
+      },
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.subtitle.track).toMatchObject({ ordinal: 0, index: 4, lang: 'pob' });
+  });
+});
+
 describe('PlayerService — the live path never takes the playback down', () => {
   it('answers subtitle:none with a reason when the player refuses the live pair', async () => {
     const { service, player } = build({ live: null });
 
     const answer = await service.forQueue(QUEUE_ID);
 
-    expect(answer.subtitle).toEqual({ state: 'none', source: 'none' });
+    expect(answer.subtitle).toEqual({
+      state: 'none',
+      source: 'none',
+      translated: false,
+      track: null,
+    });
     expect(answer.reason).toBe('live_translation_unavailable,translation_pending_import');
     expect(player.translateCalls).toHaveLength(1);
   });
@@ -423,7 +517,12 @@ describe('PlayerService — the live path never takes the playback down', () => 
 
     const answer = await service.forEpisode('3');
 
-    expect(answer.subtitle).toEqual({ state: 'live', source: 'none' });
+    expect(answer.subtitle).toEqual({
+      state: 'live',
+      source: 'none',
+      translated: true,
+      track: null,
+    });
     expect(answer.reason).toBe('translation_request_failed');
     expect(translation.requests).toHaveLength(1);
   });
@@ -687,7 +786,12 @@ describe('PlayerService — the three documented errors', () => {
 
     const gone = build({ info: new PlayerUnknownTorrentError(LOWER_HASH) });
     const answer = await gone.service.forQueue(QUEUE_ID);
-    expect(answer.subtitle).toEqual({ state: 'none', source: 'none' });
+    expect(answer.subtitle).toEqual({
+      state: 'none',
+      source: 'none',
+      translated: false,
+      track: null,
+    });
     expect(answer.reason).toBe('file_unknown');
   });
 });
@@ -789,6 +893,90 @@ describe('PlayerService — an episode already on disk plays as a file (library_
     // local ref itself stays inside `hls_url`/`playerUrl`, which the library-derived target reads.
     expect(answer.playerBaseUrl).toBe('https://player.example');
     expect(answer.playerToken).toBe('secret');
+  });
+
+  it('probes a library file and answers its PT-BR track instead of blindly "none" (T41)', async () => {
+    const { service, player, translation } = build({
+      rows: [],
+      config: config(),
+      episodes: [libraryEpisode()],
+      localInfo: {
+        tracks: [
+          { index: 1, lang: 'eng', title: 'English', text: true, default: true },
+          { index: 2, lang: 'por', title: 'Brazilian', text: true, default: false },
+        ],
+        ptbr: true,
+        source: 'embedded',
+        defaultOrdinal: 0,
+      },
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('file');
+    expect(answer.subtitle).toEqual({
+      state: 'ptbr',
+      source: 'embedded',
+      translated: false,
+      track: {
+        ordinal: 1,
+        index: 2,
+        lang: 'por',
+        title: 'Brazilian',
+        source: 'embedded',
+      },
+    });
+    expect(player.localSubtitleCalls).toEqual([refOf(movie)]);
+    // A library file is on disk: nothing is sent to the translator either.
+    expect(translation.requests).toEqual([]);
+  });
+
+  it('caches a library probe by path + mtime, so a poll does not re-probe the same file', async () => {
+    const { service, player } = build({
+      rows: [],
+      config: config(),
+      episodes: [libraryEpisode()],
+      localInfo: {
+        tracks: [{ index: 2, lang: 'por', title: 'Português', text: true, default: true }],
+        ptbr: true,
+        source: 'embedded',
+        defaultOrdinal: 0,
+      },
+    });
+
+    const first = await service.forEpisode('19');
+    const second = await service.forEpisode('19');
+
+    expect(first.subtitle).toEqual(second.subtitle);
+    expect(player.localSubtitleCalls).toHaveLength(1);
+  });
+
+  it('keeps the library file playable when the probe is not ready or the ref is unknown', async () => {
+    const pending = build({
+      rows: [],
+      config: config(),
+      episodes: [libraryEpisode()],
+      localInfo: new PlayerNotReadyError(refOf(movie), 0),
+    });
+    const pendingAnswer = await pending.service.forEpisode('19');
+    expect(pendingAnswer.mode).toBe('file');
+    expect(pendingAnswer.subtitle).toEqual({
+      state: 'none',
+      source: 'none',
+      translated: false,
+      track: null,
+    });
+    expect(pendingAnswer.reason).toContain('subtitle_pending');
+
+    const gone = build({
+      rows: [],
+      config: config(),
+      episodes: [libraryEpisode()],
+      localInfo: new PlayerUnknownTorrentError(refOf(movie)),
+    });
+    const goneAnswer = await gone.service.forEpisode('19');
+    expect(goneAnswer.mode).toBe('file');
+    expect(goneAnswer.reason).toContain('library_file_unknown');
   });
 
   it('encodes the real absolute path in base64url, which the player decodes', async () => {
@@ -1052,7 +1240,7 @@ describe('PlayerService — preparing the player for "assistir enquanto baixa" (
       file_index: 0,
       hls_url: `https://player.example/hls/${LOWER_HASH}/0/master.m3u8?token=secret`,
       playerUrl: 'https://player.example?token=secret',
-      subtitle: { state: 'none', source: 'none' },
+      subtitle: { state: 'none', source: 'none', translated: false, track: null },
       reason: 'awaiting_data',
     });
     // The torrent is in the list, so nothing was posted for it.
@@ -1074,7 +1262,7 @@ describe('PlayerService — preparing the player for "assistir enquanto baixa" (
       mode: 'live',
       hash: LOWER_HASH,
       file_index: 2,
-      subtitle: { state: 'none', source: 'none' },
+      subtitle: { state: 'none', source: 'none', translated: false, track: null },
     });
     expect(outcome.playback.reason).toContain('subtitle_pending');
   });

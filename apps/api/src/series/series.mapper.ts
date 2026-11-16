@@ -112,6 +112,7 @@ export const toSeriesDto = (series: Series): SeriesDto => {
     bannerImage: series.bannerImage ?? null,
     genres: series.genres ?? [],
     description: series.description ?? null,
+    descriptionPt: series.descriptionPt ?? null,
     studios: series.studios ?? [],
     averageScore: series.averageScore ?? null,
     airingStatus: series.airingStatus,

@@ -53,6 +53,10 @@ export interface SeriesRow {
   average_score: number | null;
   /** Normalised AniList synopsis (tags stripped, capped); `NULL` for rows written before the column. */
   description: string | null;
+  /** Pt-BR synopsis (T41); `NULL` while no translation exists or the row predates the column. */
+  description_pt: string | null;
+  /** When the translation was produced; `NULL` exactly while `description_pt` is. */
+  description_translated_at: string | null;
   season_index: number;
   score_profile: string | null;
   airing_status: string | null;
@@ -218,6 +222,8 @@ export const mapSeries = (row: SeriesRow): Series => ({
   studios: parseStringArray(row.studios),
   averageScore: row.average_score ?? null,
   description: row.description ?? null,
+  descriptionPt: row.description_pt ?? null,
+  descriptionTranslatedAt: row.description_translated_at ?? null,
   seasonIndex: row.season_index,
   scoreProfile: parseScoreProfile(row.score_profile),
   airingStatus: row.airing_status ?? null,

@@ -1,5 +1,6 @@
 import type { AiringState } from '../series/series.airing.js';
 import type {
+  DescriptionTranslation,
   DownloadSwap,
   Episode,
   EpisodeFile,
@@ -70,6 +71,16 @@ export interface SeriesRepository {
    * route and the batch backfill — with the payload it already fetched.
    */
   updateMetadata(id: number, facts: SeriesMetadataFacts): Promise<Series | null>;
+  /**
+   * Overwrites the pt-BR synopsis pair (T41) and returns the refreshed row, or `null` when it is
+   * gone. Dedicated because its semantics are *not* additive: a changed original with a failed
+   * translation must clear the previous text, so the DTO falls back to the original instead of
+   * serving the translation of a synopsis that no longer exists.
+   */
+  updateDescriptionTranslation(
+    id: number,
+    translation: DescriptionTranslation,
+  ): Promise<Series | null>;
   /**
    * The series whose stored AniList appearance is incomplete — `banner_image IS NULL` or `genres`
    * empty — in any `airing_status`, ordered by id and capped at `limit`.

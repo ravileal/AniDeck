@@ -219,6 +219,12 @@ class FakeSeriesRepository implements SeriesRepository {
     throw new Error('FakeSeriesRepository.updateMetadata is not used by the releases pipeline');
   }
 
+  async updateDescriptionTranslation(): Promise<Series | null> {
+    throw new Error(
+      'FakeSeriesRepository.updateDescriptionTranslation is not used by the releases pipeline',
+    );
+  }
+
   async listNeedingMetadata(): Promise<Series[]> {
     throw new Error(
       'FakeSeriesRepository.listNeedingMetadata is not used by the releases pipeline',

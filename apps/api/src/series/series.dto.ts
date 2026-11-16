@@ -202,6 +202,12 @@ export interface SeriesDto {
    * the column — the refresh backfills it, additively.
    */
   description: string | null;
+  /**
+   * The same synopsis in pt-BR, produced by the stack's translator (T41). `null` while no
+   * translation exists — the screens then print `description`, so the synopsis is never blank just
+   * because the translator is down.
+   */
+  descriptionPt: string | null;
   /** Studio names, main studio first: `studios[0]` is the one the metadata line names. */
   studios: string[];
   /**

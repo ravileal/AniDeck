@@ -109,7 +109,8 @@ describe('KnexSeriesRepository — metadata backfill selection and additive writ
     await context.series.create(
       bare(3, { airingStatus: 'NOT_YET_RELEASED', genres: ['Action', 'Drama'] }),
     );
-    // 4: complete — never a candidate.
+    // 4: complete — never a candidate. The synopsis also has its pt-BR text, because a present
+    // original with no translation is a T41 candidate.
     await context.series.create(
       bare(4, {
         airingStatus: 'FINISHED',
@@ -118,6 +119,8 @@ describe('KnexSeriesRepository — metadata backfill selection and additive writ
         studios: ['Studio X'],
         averageScore: 80,
         description: 'Synopsis.',
+        descriptionPt: 'Sinopse.',
+        descriptionTranslatedAt: '2026-11-16T00:00:00.000Z',
       }),
     );
   };
@@ -189,5 +192,51 @@ describe('KnexSeriesRepository — metadata backfill selection and additive writ
 
     expect((await context.series.findById(withDescription.id))?.description).toBe('A synopsis.');
     expect((await context.series.findById(without.id))?.description).toBeNull();
+  });
+
+  it('selects a row whose original synopsis has no pt-BR translation yet (T41)', async () => {
+    // Complete appearance but an untranslated synopsis: the refresh must still visit it.
+    const untranslated = await context.series.create(
+      bare(8, {
+        bannerImage: 'https://img.example/8.jpg',
+        genres: ['Drama'],
+        description: 'Sequel to Tokyo Revengers.',
+      }),
+    );
+    // No synopsis at all is not a translation candidate: there is nothing to translate.
+    const silent = await context.series.create(
+      bare(9, { bannerImage: 'https://img.example/9.jpg', genres: ['Action'] }),
+    );
+
+    const candidates = await context.series.listNeedingMetadata(10);
+
+    expect(candidates.map((row) => row.id)).toContain(untranslated.id);
+    expect(candidates.map((row) => row.id)).not.toContain(silent.id);
+  });
+
+  it('writes and clears the pt-BR pair, keeping the original untouched (T41)', async () => {
+    const created = await context.series.create(
+      bare(10, { description: 'Sequel to Tokyo Revengers.' }),
+    );
+
+    const translated = await context.series.updateDescriptionTranslation(created.id, {
+      descriptionPt: 'Sequência de Tokyo Revengers.',
+      translatedAt: '2026-11-16T00:00:00.000Z',
+    });
+    expect(translated).toMatchObject({
+      description: 'Sequel to Tokyo Revengers.',
+      descriptionPt: 'Sequência de Tokyo Revengers.',
+      descriptionTranslatedAt: '2026-11-16T00:00:00.000Z',
+    });
+
+    const cleared = await context.series.updateDescriptionTranslation(created.id, {
+      descriptionPt: null,
+      translatedAt: null,
+    });
+    expect(cleared).toMatchObject({
+      description: 'Sequel to Tokyo Revengers.',
+      descriptionPt: null,
+      descriptionTranslatedAt: null,
+    });
   });
 });

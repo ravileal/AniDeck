@@ -38,6 +38,13 @@ const response = ({ status, body = '{}' }: FakeResponseInit): Response =>
     text: async () => body,
   }) as unknown as Response;
 
+const jsonResponse = ({ status, body = '{}' }: FakeResponseInit): Response =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => JSON.parse(body),
+  }) as unknown as Response;
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -97,6 +104,79 @@ describe('PlayerClient.addTorrent', () => {
     // Shorter than the 8 s a read may take: the player waits up to a minute for metadata and the
     // "Assistir" click cannot.
     expect(PLAYER_ADD_TIMEOUT_MS).toBeLessThan(8_000);
+  });
+});
+
+describe('PlayerClient.subtitleInfo — the chosen track fields (T41)', () => {
+  it('reads tracks, default ordinal/index/lang and translate from the engine answer', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          status: 200,
+          body: JSON.stringify({
+            tracks: [
+              { index: 1, lang: 'eng', title: 'English', text: true, default: true },
+              { index: 2, lang: 'por', title: 'Português', text: true, default: false },
+            ],
+            ptbr: true,
+            default: 0,
+            default_index: 1,
+            default_lang: 'eng',
+            translate: false,
+            source: 'embedded',
+          }),
+        }),
+      ),
+    );
+
+    const info = await client().subtitleInfo('abc', 2);
+
+    expect(info).toMatchObject({
+      ptbr: true,
+      defaultOrdinal: 0,
+      defaultIndex: 1,
+      defaultLang: 'eng',
+      translate: false,
+    });
+    expect(info.tracks[1]).toMatchObject({ index: 2, lang: 'por', default: false });
+  });
+});
+
+describe('PlayerClient.localSubtitleInfo — the library-file probe (T41)', () => {
+  it('asks /api/local/subtitle-info with the base64url ref', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        status: 200,
+        body: JSON.stringify({
+          tracks: [{ index: 2, lang: 'por', title: 'Português', text: true, default: true }],
+          ptbr: true,
+          default: 0,
+          default_index: 2,
+          default_lang: 'por',
+          source: 'embedded',
+        }),
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const info = await client().localSubtitleInfo('L2FuaW1lcy9hIGJhci5ta3Y');
+
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://player.test:8498/api/local/subtitle-info?ref=L2FuaW1lcy9hIGJhci5ta3Y');
+    expect(info).toMatchObject({ ptbr: true, defaultIndex: 2, defaultLang: 'por' });
+  });
+
+  it('maps 404 to an unknown pair and 503 to not-ready, like the torrent route', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ status: 404 })));
+    await expect(client().localSubtitleInfo('ref')).rejects.toMatchObject({
+      name: 'PlayerUnknownTorrentError',
+    });
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ status: 503 })));
+    await expect(client().localSubtitleInfo('ref')).rejects.toMatchObject({
+      name: 'PlayerNotReadyError',
+    });
   });
 });
 

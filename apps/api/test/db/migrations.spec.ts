@@ -79,6 +79,7 @@ describe('migrations', () => {
       '20261113000004_series_genres_studios_score',
       '20261113000005_series_description',
       '20261116000001_blocklist_transient_peers',
+      '20261116000002_series_description_pt',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -121,6 +122,20 @@ describe('migrations', () => {
     // The score is honestly unknown until AniList rates the entry: nullable and undefaulted.
     expect(column('average_score')).toMatchObject({ notnull: 0 });
     expect(column('average_score')?.dflt_value).toBeNull();
+  });
+
+  it('adds the nullable pt-BR synopsis pair (T41) and keeps the original column', async () => {
+    const rows = (await temp.context.knex.raw('pragma table_info(series)')) as {
+      name: string;
+      notnull: number;
+      dflt_value: unknown;
+    }[];
+    for (const column of ['description', 'description_pt', 'description_translated_at']) {
+      const row = rows.find((candidate) => candidate.name === column);
+      expect(row).toBeDefined();
+      expect(row?.notnull).toBe(0);
+      expect(row?.dflt_value).toBeNull();
+    }
   });
 
   it('defaults a row inserted without the appearance columns to empty arrays and a null score', async () => {
@@ -168,7 +183,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(24);
+    expect(result.migrations).toHaveLength(25);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -185,7 +200,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(24);
+    expect(result.migrations).toHaveLength(25);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -217,8 +232,13 @@ describe('20261116000001_blocklist_transient_peers', () => {
   it('deletes exactly the no_healthy_peers rows on up', async () => {
     const temp = await createTempDatabase({ migrate: false });
     try {
-      // Everything before the T39 migration, so the rows exist when it runs.
-      const before = migrations.slice(0, -1);
+      // Everything before the T39 migration, so the rows exist when it runs. The T41 migration is
+      // held back too, so this spec keeps pinning the blocklist migration's own effect.
+      const held = new Set([
+        '20261116000001_blocklist_transient_peers',
+        '20261116000002_series_description_pt',
+      ]);
+      const before = migrations.filter((migration) => !held.has(migration.name));
       expect(before.at(-1)?.name).toBe('20261113000005_series_description');
       await temp.context.knex.migrate.latest({
         migrationSource: createMigrationSource(before),
@@ -251,7 +271,10 @@ describe('20261116000001_blocklist_transient_peers', () => {
       const applied = await runMigrations(temp.context.knex);
 
       expect(applied.batch).toBe(2);
-      expect(applied.migrations).toEqual(['20261116000001_blocklist_transient_peers']);
+      expect(applied.migrations).toEqual([
+        '20261116000001_blocklist_transient_peers',
+        '20261116000002_series_description_pt',
+      ]);
       expect(await blocklistRows(temp)).toEqual([
         { info_hash: 'b'.repeat(40), reason: 'no_video_files' },
       ]);

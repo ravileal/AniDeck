@@ -42,6 +42,10 @@ class FakePlayer implements PlayerPort {
     throw new Error('the enricher never probes a subtitle track');
   }
 
+  async localSubtitleInfo(): Promise<never> {
+    throw new Error('the enricher never probes a library file');
+  }
+
   async enableLiveTranslation(): Promise<null> {
     throw new Error('the enricher never enables a translation');
   }

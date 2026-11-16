@@ -45,6 +45,8 @@ export const CONFIG_DEFAULTS = Object.freeze({
   playerInternalUrl: 'http://player:8080',
   /** `X-Player-Token`; empty means the player is running without a token (standalone mode). */
   playerToken: '',
+  /** In-stack translator address (`POST /cues`); the synopsis translation reuses it (T41). */
+  translatorUrl: 'http://translator:8080',
   /**
    * `CORS_ORIGINS`, comma separated. Empty (or `*`) means "echo any origin": the player lives on
    * another origin and the api authenticates it with `X-Player-Token`, never with a cookie, so the
@@ -92,6 +94,8 @@ export interface AppConfig {
   readonly playerInternalUrl: string;
   /** `PLAYER_TOKEN`, sent as `X-Player-Token`; empty when the player runs without one. */
   readonly playerToken: string;
+  /** In-stack translator address (`TRANSLATOR_URL`) the synopsis translation calls (T41). */
+  readonly translatorUrl: string;
   /**
    * `CORS_ORIGINS` as normalized origins (`scheme://host[:port]`, no path, no trailing slash).
    * Empty means "reflect any origin" — the browser-facing default documented in `common/cors.ts`.
@@ -296,6 +300,13 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     );
   }
 
+  // T41: the same translator the subtitle pipeline uses. An empty value keeps the default (the
+  // in-stack service name), because compose passes `${VAR:-}` for optional overrides.
+  const translatorUrl = readText(env, 'TRANSLATOR_URL', CONFIG_DEFAULTS.translatorUrl);
+  if (!isHttpUrl(translatorUrl)) {
+    problems.push(`TRANSLATOR_URL must be an absolute http(s) URL (got "${translatorUrl}")`);
+  }
+
   // Read before the throw below: a malformed origin is a boot error, and the list is derived from
   // the same env read as every other variable.
   const corsOrigins = readCorsOrigins(env, problems);
@@ -328,6 +339,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     playerUrl,
     playerInternalUrl,
     playerToken: readText(env, 'PLAYER_TOKEN', CONFIG_DEFAULTS.playerToken),
+    translatorUrl,
     corsOrigins,
     version: readApiVersion(),
   });

@@ -1109,7 +1109,12 @@ describe('SeriesPage — player (T36)', () => {
     file_index: 0,
     title: 'Yagate Kimi ni Naru - E01',
     hls_url: null,
-    subtitle: { state: 'ptbr', source: 'embedded' },
+    subtitle: {
+      state: 'ptbr',
+      source: 'embedded',
+      translated: false,
+      track: { ordinal: 0, index: 1, lang: 'por', title: 'Português', source: 'embedded' },
+    },
     playerUrl: 'https://player.lan/play',
     ...overrides,
   });
@@ -1203,6 +1208,36 @@ describe('SeriesPage — player (T36)', () => {
     // The screen is unchanged: the rows, the status and the actions are all still there.
     expect(within(rowOf(table, 'E01')).getByRole('button', { name: 'Excluir E01' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Assistir / })).toBeNull());
+  });
+
+  it('prints the pt-BR synopsis in the hero (T41)', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      description: 'Sequel to Tokyo Revengers.',
+      descriptionPt: 'Sequência de Tokyo Revengers.',
+    };
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const synopsis = await screen.findByTestId('series-synopsis');
+    expect(synopsis.textContent).toBe('Sequência de Tokyo Revengers.');
+    expect(screen.queryByText('Sequel to Tokyo Revengers.')).toBeNull();
+  });
+
+  it('falls back to the original synopsis when no translation exists (T41)', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      description: 'Sequel to Tokyo Revengers.',
+      descriptionPt: null,
+    };
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    expect((await screen.findByTestId('series-synopsis')).textContent).toBe(
+      'Sequel to Tokyo Revengers.',
+    );
   });
 
   it('hides the button when the answer is enabled:false', async () => {

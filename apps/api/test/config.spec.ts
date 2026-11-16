@@ -65,6 +65,16 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ANIME_INPLACE: 'yes' })).toThrow(/ANIME_INPLACE/);
   });
 
+  it('points the synopsis translator at the in-stack service and validates TRANSLATOR_URL (T41)', () => {
+    expect(loadConfig({}).translatorUrl).toBe('http://translator:8080');
+    expect(loadConfig({ TRANSLATOR_URL: 'http://translator.test:8080' }).translatorUrl).toBe(
+      'http://translator.test:8080',
+    );
+    expect(() => loadConfig({ TRANSLATOR_URL: 'translator:8080' })).toThrow(
+      /TRANSLATOR_URL must be an absolute http\(s\) URL/,
+    );
+  });
+
   it('returns a frozen object', () => {
     expect(Object.isFrozen(loadConfig({}))).toBe(true);
   });

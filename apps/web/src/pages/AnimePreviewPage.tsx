@@ -65,6 +65,16 @@ const relationListStyle = {
   fontSize: 13,
 } as const;
 
+/** The same full-text rule as the series hero: no clamp, no word broken in the middle (T41). */
+const synopsisStyle = {
+  margin: 0,
+  fontSize: 14,
+  lineHeight: 1.55,
+  maxWidth: '72ch',
+  whiteSpace: 'pre-line',
+  overflowWrap: 'break-word',
+} as const;
+
 /** `{year} · {format} · {episodesTotal} episódios`, with every unknown part left out. */
 export const previewSubtitle = (entry: {
   year: number | null;
@@ -209,6 +219,7 @@ export function AnimePreviewPage(): ReactElement {
   }
 
   const synonyms = data.synonyms.filter((synonym) => synonym.trim() !== '');
+  const synopsis = (data.description ?? '').trim();
   const subtitle = previewSubtitle(data);
 
   return (
@@ -266,6 +277,12 @@ export function AnimePreviewPage(): ReactElement {
                   </Badge>
                 ))}
               </div>
+            ) : null}
+
+            {synopsis !== '' ? (
+              <p data-testid="preview-synopsis" style={synopsisStyle}>
+                {synopsis}
+              </p>
             ) : null}
 
             {visibleRelations.length > 0 ? (

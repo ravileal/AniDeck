@@ -563,6 +563,21 @@ export const RELATION_LABELS: Record<string, string> = {
   PREQUEL: 'Predecessora',
 };
 
+/**
+ * The synopsis (T41): full text, nothing clipped and no word cut in half. `overflowWrap` only
+ * breaks a token that cannot fit the column (a URL), never a normal word mid-way, and there is no
+ * `line-clamp` — the reader scrolls the page instead of losing the end of the plot.
+ */
+const synopsisStyle = {
+  margin: 0,
+  color: 'var(--text, inherit)',
+  fontSize: 14,
+  lineHeight: 1.55,
+  maxWidth: '72ch',
+  whiteSpace: 'pre-line',
+  overflowWrap: 'break-word',
+} as const;
+
 const relationListStyle = {
   listStyle: 'none',
   margin: 0,
@@ -984,6 +999,12 @@ export function SeriesPage(): ReactElement {
   }
 
   const synonyms = series.synonyms.filter((synonym) => synonym.trim() !== '');
+  // PT-BR first, original as the fallback: a row the translator never reached still prints its
+  // AniList synopsis instead of an empty block (T41).
+  const synopsis =
+    (series.descriptionPt ?? '').trim() !== ''
+      ? (series.descriptionPt ?? '')
+      : (series.description ?? '');
   const relations = orderedRelations(series.relations);
   const seasonLabel = series.format === 'MOVIE' ? 'Filme' : `Temporada ${series.season}`;
   // One badge for the airing status, next to the title: printing it again beside `Temporada N`
@@ -1037,6 +1058,11 @@ export function SeriesPage(): ReactElement {
               {seasonLabel}
               {nextEpisode !== null ? ` · ${nextEpisode}` : ''}
             </p>
+            {synopsis.trim() !== '' ? (
+              <p data-testid="series-synopsis" style={synopsisStyle}>
+                {synopsis}
+              </p>
+            ) : null}
             {relations.length > 0 ? (
               <ul aria-label="Sequências e predecessoras" style={relationListStyle}>
                 {relations.map((relation) => {

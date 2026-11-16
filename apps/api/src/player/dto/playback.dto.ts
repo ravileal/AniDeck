@@ -23,9 +23,35 @@ export type PlaybackSubtitleState = 'ptbr' | 'live' | 'none';
 /** Where a `ptbr` subtitle came from: the file itself, or a translation the translator stored. */
 export type PlaybackSubtitleSource = 'embedded' | 'translated' | 'none';
 
+/**
+ * The track the player must start on (T41).
+ *
+ * `ordinal` is the zero-based position inside the file's own track list — what the bundle selects;
+ * `index` is the same track's absolute stream index (what the player's own routes name), `null` for
+ * the synthetic track a stored translation stands for. `source` repeats the verdict's own origin so
+ * a consumer that only reads `track` cannot disagree with it.
+ */
+export interface PlaybackSubtitleTrackDto {
+  ordinal: number;
+  index: number | null;
+  /** Language tag as the file carries it (`por`, `pt-BR`, `und`…); `pt-BR` for a translation. */
+  lang: string;
+  /** Stream title as the file carries it (`Português`, `Brazilian`…); empty when unnamed. */
+  title: string;
+  source: PlaybackSubtitleSource;
+}
+
 export interface PlaybackSubtitleDto {
   state: PlaybackSubtitleState;
   source: PlaybackSubtitleSource;
+  /**
+   * `true` when the answer is (or will be) machine-translated; **`false`** when the file's own
+   * track is served and nothing is translated. With PT-BR present this is always `false`: the api
+   * neither turns live translation on nor asks the translator for a permanent track (T41).
+   */
+  translated: boolean;
+  /** The chosen PT-BR track, or `null` while there is nothing to serve. */
+  track: PlaybackSubtitleTrackDto | null;
 }
 
 export interface PlaybackDto {

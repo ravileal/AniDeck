@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { SERIES_REPOSITORY } from '../db/nest.providers.js';
@@ -25,6 +26,8 @@ import type {
   SeriesRefreshDto,
 } from './series.refresh.dto.js';
 import { REFRESHED_FIELDS } from './series.refresh.dto.js';
+import { TRANSLATOR_CLIENT } from './series.translation.js';
+import type { TranslatorPort } from './series.translation.js';
 
 /**
  * The metadata refresh, on demand (per series) and in batch.
@@ -55,7 +58,7 @@ export const MAX_REFRESH_LIMIT = 50;
 /** The refreshable slice both `Series` and `SeriesDto` carry, so one reader serves either side. */
 type RefreshableRow = Pick<
   Series,
-  'bannerImage' | 'genres' | 'studios' | 'averageScore' | 'description'
+  'bannerImage' | 'genres' | 'studios' | 'averageScore' | 'description' | 'descriptionPt'
 >;
 
 /** A refreshable field, read the same way on both sides of a write (`undefined` counts as null). */
@@ -72,6 +75,9 @@ export class SeriesRefreshService {
   constructor(
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
     @Inject(ANILIST_CLIENT) private readonly aniList: AniListPort,
+    @Optional()
+    @Inject(TRANSLATOR_CLIENT)
+    private readonly translator: TranslatorPort | null = null,
   ) {}
 
   /**
@@ -171,6 +177,13 @@ export class SeriesRefreshService {
       description: media.description ?? null,
     });
 
+    // T41: the pt-BR synopsis follows the original. Translation happens *after* the additive write,
+    // against the text the row now stores, so a refresh that learned a new synopsis translates the
+    // new one — not the payload's copy of it.
+    const afterMetadata = await this.seriesRepo.findById(series.id);
+    if (afterMetadata === null) throw new NotFoundException({ error: 'not_found' });
+    await this.translateDescription(series, afterMetadata);
+
     const after = await this.seriesRepo.findById(series.id);
     if (after === null) throw new NotFoundException({ error: 'not_found' });
 
@@ -180,6 +193,54 @@ export class SeriesRefreshService {
     const unchanged = REFRESHED_FIELDS.filter((field) => !changed.includes(field));
 
     return { series: toSeriesDto(after), changed: [...changed], unchanged: [...unchanged] };
+  }
+
+  /**
+   * Produces (or clears) `description_pt` for the synopsis the row now carries (T41).
+   *
+   * Three facts decide it:
+   *
+   * - the original changed since the last run, or no translation exists yet → translate now;
+   * - the original is unchanged and a translation exists → nothing to do, so a second refresh makes
+   *   no translator call at all;
+   * - translation failed after a change → the stale text is **cleared**, because serving the
+   *   translation of a synopsis that no longer exists is worse than serving the original.
+   *
+   * Never throws: a translator that is down must not turn a metadata refresh into a 5xx.
+   */
+  private async translateDescription(previous: Series, current: Series): Promise<void> {
+    const original = blankToNull(current.description);
+    if (original === null) return;
+
+    const changed = original !== blankToNull(previous.description);
+    const existing = blankToNull(current.descriptionPt);
+    if (!changed && existing !== null) return;
+
+    let translated: string | null = null;
+    if (this.translator !== null) {
+      try {
+        translated = await this.translator.translate(original);
+      } catch (error) {
+        this.logger.warn(`translator failed for series ${current.id}: ${describe(error)}`);
+      }
+    }
+    if (blankToNull(translated) !== null) {
+      await this.seriesRepo.updateDescriptionTranslation(current.id, {
+        descriptionPt: translated,
+        translatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    if (changed && existing !== null) {
+      this.logger.warn(
+        `could not translate the synopsis of series ${current.id}; clearing the previous text`,
+      );
+      await this.seriesRepo.updateDescriptionTranslation(current.id, {
+        descriptionPt: null,
+        translatedAt: null,
+      });
+    }
   }
 
   /**
@@ -208,3 +269,9 @@ const clampLimit = (limit: number): number =>
 
 const describe = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/** A blank string is "nothing stored" for the synopsis comparison, exactly like the column. */
+const blankToNull = (value: string | null | undefined): string | null => {
+  const text = value?.trim() ?? '';
+  return text === '' ? null : text;
+};
