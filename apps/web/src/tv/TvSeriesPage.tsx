@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toApiError } from '../api/client';
+import { openQueueStream } from '../api/queueStream';
 import { playerSrc, playerToken } from '../api/playback';
 import type { PlaybackDTO } from '../api/types';
 import { playbackTarget } from '../player/playbackTarget';
@@ -32,7 +33,8 @@ import {
   subtitlePreference,
   subtitleSeal,
   watchPollVerdict,
-  WATCH_POLL_INTERVAL_MS,
+  WATCH_FALLBACK_POLL_MS,
+  WATCH_POLL_TIMEOUT_MS,
   SERIES_SITUATIONS,
 } from './seriesNavigation';
 import type { EpisodeOrb, SeriesSituation } from './seriesNavigation';
@@ -47,7 +49,14 @@ import {
   patchTracking,
   watchEpisode,
 } from './tvSeriesApi';
-import type { TvEpisode, TvEpisodeProgress, TvSeriesDetail, TrackingFlags } from './tvSeriesApi';
+import type {
+  TvDownloadSnapshot,
+  TvEpisode,
+  TvEpisodeProgress,
+  TvSeriesDetail,
+  TrackingFlags,
+} from './tvSeriesApi';
+import { downloadSnapshotFromQueue } from './watchReadiness';
 import './tvSeries.css';
 
 /**
@@ -67,9 +76,10 @@ import './tvSeries.css';
  *    the api; this screen only re-reads the detail when it comes back into view, which is how the
  *    number is fresh after the player reported progress (`&report=`) without a second rule here.
  * 3. **An episode with nothing to play still opens the player** — through
- *    `POST …/watch`, with a spinner on the item until the answer's playback is playable, and a 4 s
- *    poll of the download (2 min budget) while the torrent finds peers. The player's own \"Aguardando
- *    dados\" overlay is deliberately not duplicated.
+ *    `POST …/watch`, with a spinner on the item until the answer's playback is playable, and a wait
+ *    driven by the queue's own SSE (`event: queue` on `/api/v1/queue/stream`) with a 2 min budget
+ *    while the torrent finds peers. The player's own \"Aguardando dados\" overlay is deliberately
+ *    not duplicated.
  * 4. **The player is a whole page** (`location.href`), never the desktop's modal: remote keys do not
  *    cross an iframe.
  *
@@ -517,12 +527,38 @@ export function TvSeriesPage(): ReactElement {
 
   const [pending, setPending] = useState<PendingState | null>(null);
   const alive = useRef(true);
-  const pollTimer = useRef<number | null>(null);
+
+  /** The wait in flight: the episode, and when it started (the budget's origin). */
+  const watching = useRef<{ row: TvEpisodeRow; startedAt: number } | null>(null);
+  /** The 2 min budget: one timer, and it never fetches. */
+  const budgetTimer = useRef<number | null>(null);
+  /** The fallback poll's single timer — armed only while the stream is not live. */
+  const fallbackTimer = useRef<number | null>(null);
+  /** `openQueueStream`'s idempotent close; `null` while nothing is being watched. */
+  const closeStream = useRef<(() => void) | null>(null);
+  /** Whether the relay's last word was `hub: live`; the fallback's only switch. */
+  const streamLive = useRef(false);
+
+  /**
+   * Ends the wait: the subscription, both timers and the pending row.
+   *
+   * Idempotent on purpose — `openPlayer`, both terminal verdicts and unmount all call it, and a
+   * second call must not close a subscription the first one already closed.
+   */
   const stopPolling = useCallback((): void => {
-    if (pollTimer.current !== null) {
-      window.clearTimeout(pollTimer.current);
-      pollTimer.current = null;
+    if (budgetTimer.current !== null) {
+      window.clearTimeout(budgetTimer.current);
+      budgetTimer.current = null;
     }
+    if (fallbackTimer.current !== null) {
+      window.clearTimeout(fallbackTimer.current);
+      fallbackTimer.current = null;
+    }
+    const close = closeStream.current;
+    closeStream.current = null;
+    streamLive.current = false;
+    watching.current = null;
+    if (close !== null) close();
   }, []);
   useEffect(
     () => () => {
@@ -565,38 +601,114 @@ export function TvSeriesPage(): ReactElement {
     [navigate, playbacks, seriesId, stopPolling, subtitleOn],
   );
 
-  /** One poll: the download's own verdict first (a failure must stop the spinner), then playback. */
-  const pollOnce = useCallback(
-    async (row: TvEpisodeRow, startedAt: number): Promise<void> => {
-      const snapshot = await fetchDownloadSnapshot(seriesId, row.season, row.number).catch(
-        () => null,
-      );
-      if (!alive.current) return;
+  /**
+   * Waits for one episode, driven by the queue stream instead of a 4 s poll (T38.1).
+   *
+   * Three things arrive, and only one of them is a request:
+   *
+   * 1. **One initial `GET …/download`.** The stream answers a connect with a `queue` frame, but not
+   *    before the socket is up; a row that is already terminal must not spin until then.
+   * 2. **The pushes.** Every `event: queue` frame is translated by `downloadSnapshotFromQueue` and
+   *    handed to the same `watchPollVerdict` the poll used, so `ready` still means "re-read
+   *    `/playback` and open the player" and a terminal row still stops the spinner.
+   * 3. **The budget.** One `setTimeout` of `WATCH_POLL_TIMEOUT_MS`, and it does not fetch: it just
+   *    ends a wait the queue stopped talking about.
+   *
+   * While the relay reports the hub as not live (`down`/`reconnecting`) or the `EventSource` is
+   * closed, the screen falls back to `fetchDownloadSnapshot` on `WATCH_FALLBACK_POLL_MS` — slow, so
+   * it is a safety net and not a competing source of truth. The first `hub: live` stops it.
+   */
+  const beginWatch = useCallback(
+    (row: TvEpisodeRow): void => {
+      if (row.episodeId === null) return;
+      // `episodeId` is captured here: the narrowing above does not reach the closures below, and
+      // every one of them re-reads `/playback` for this same episode.
+      const episodeId: number = row.episodeId;
+      const startedAt = Date.now();
+      watching.current = { row, startedAt };
 
-      const verdict = watchPollVerdict(snapshot, Date.now() - startedAt);
-      if (verdict === 'failed') {
-        setPending({
-          key: row.key,
-          phase: 'error',
-          message: 'o player não liberou a tempo',
-        });
-        return;
+      const stillWatching = (): boolean => alive.current && watching.current !== null;
+
+      function fail(): void {
+        stopPolling();
+        setPending({ key: row.key, phase: 'error', message: 'o player não liberou a tempo' });
       }
 
-      if (row.episodeId !== null) {
-        const playback = await fetchEpisodePlayback(row.episodeId);
-        if (!alive.current) return;
+      function armFallback(): void {
+        if (fallbackTimer.current !== null) return;
+        fallbackTimer.current = window.setTimeout(() => {
+          fallbackTimer.current = null;
+          void pollSnapshot();
+        }, WATCH_FALLBACK_POLL_MS);
+      }
+
+      async function pollSnapshot(): Promise<void> {
+        const snapshot = await fetchDownloadSnapshot(seriesId, row.season, row.number).catch(
+          () => null,
+        );
+        await settle(snapshot);
+      }
+
+      async function settle(snapshot: TvDownloadSnapshot | null): Promise<void> {
+        if (!stillWatching()) return;
+        const verdict = watchPollVerdict(snapshot, Date.now() - startedAt);
+        if (verdict === 'failed') {
+          fail();
+          return;
+        }
+        if (verdict === 'wait') {
+          // `wait` issues nothing here: a push has already said everything there is to say.
+          if (!streamLive.current) armFallback();
+          return;
+        }
+
+        const playback = await fetchEpisodePlayback(episodeId);
+        if (!stillWatching()) return;
         if (isPlayablePlayback(playback)) {
           openPlayer(row, playback);
           return;
         }
+        // The row is imported but `/playback` has nothing to mount yet. The queue has no further
+        // frame to send about it, so the fallback watches that last step (and the budget ends it).
+        armFallback();
       }
 
-      pollTimer.current = window.setTimeout(() => {
-        void pollOnce(row, startedAt);
-      }, WATCH_POLL_INTERVAL_MS);
+      budgetTimer.current = window.setTimeout(fail, WATCH_POLL_TIMEOUT_MS);
+      void pollSnapshot();
+
+      closeStream.current = openQueueStream({
+        onQueue: (snapshot) => {
+          if (!stillWatching()) return;
+          void settle(
+            downloadSnapshotFromQueue(snapshot.items, {
+              seriesId,
+              season: row.season,
+              episode: row.number,
+            }),
+          );
+        },
+        onState: (state) => {
+          if (!stillWatching()) return;
+          streamLive.current = state === 'live';
+          if (streamLive.current) {
+            if (fallbackTimer.current !== null) {
+              window.clearTimeout(fallbackTimer.current);
+              fallbackTimer.current = null;
+            }
+            return;
+          }
+          armFallback();
+        },
+        onConnection: (connection) => {
+          // A closed link can deliver no frame at all until `EventSource` reconnects, whatever the
+          // hub's last state was.
+          if (!stillWatching() || connection !== 'closed') return;
+          streamLive.current = false;
+          armFallback();
+        },
+      });
     },
-    [openPlayer, seriesId],
+    [openPlayer, seriesId, stopPolling],
   );
 
   /**
@@ -621,7 +733,7 @@ export function TvSeriesPage(): ReactElement {
           return;
         }
         setPending({ key: row.key, phase: 'waiting', message: 'Preparando o player…' });
-        void pollOnce(row, Date.now());
+        beginWatch(row);
       } catch (reason: unknown) {
         if (!alive.current) return;
         setPending({
@@ -634,7 +746,7 @@ export function TvSeriesPage(): ReactElement {
         });
       }
     },
-    [openPlayer, pollOnce, seriesId, stopPolling],
+    [beginWatch, openPlayer, seriesId, stopPolling],
   );
 
   /* --- the ring ------------------------------------------------------------- */

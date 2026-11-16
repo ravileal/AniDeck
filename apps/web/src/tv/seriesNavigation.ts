@@ -679,20 +679,37 @@ export function seriesSynopsis(detail: TvSeriesDetail): string {
 
 /* --- assistir enquanto baixa ------------------------------------------------ */
 
-/** The polling cadence and budget the contract fixes: every 4 s, at most 2 min. */
-export const WATCH_POLL_INTERVAL_MS = 4_000;
+/**
+ * The wait's budget: 2 min, whatever the verdict is fed by.
+ *
+ * The snapshot itself arrives by push now (`event: queue` on `GET /api/v1/queue/stream`), so this
+ * is the only clock the happy path pays. The budget is a single `setTimeout` on the screen and it
+ * never fetches — it just ends a wait the queue stopped talking about.
+ */
 export const WATCH_POLL_TIMEOUT_MS = 120_000;
+
+/**
+ * The cadence of the *fallback* `GET …/download`, used only while the SSE is not live (the relay
+ * reports `hub: down`/`reconnecting`, or the connection itself is closed). Slow on purpose: it is
+ * a safety net for a stream that is not delivering, not a competing source of truth.
+ */
+export const WATCH_FALLBACK_POLL_MS = 15_000;
 
 export type WatchVerdict = 'wait' | 'ready' | 'failed';
 
 /**
- * What one poll of `GET …/download` means.
+ * What the latest snapshot of the download means.
+ *
+ * The snapshot now arrives by push — `downloadSnapshotFromQueue` in `watchReadiness.ts` turns a
+ * queue row into it — and the fallback poll feeds the very same shape, so the verdict has one
+ * source whichever path delivered it.
  *
  * `ready` is the moment the importer placed the library file (`file` present, state `imported`):
  * from then on `/playback` answers `mode:"file"` and the player can be opened. `failed` covers both
  * the terminal queue states and the 2 min budget running out — the item then stops spinning and says
- * so, instead of a screen that looks broken forever. A `null` snapshot (404 `no_download`, the row
- * swapped or cancelled between two polls) is not a failure by itself: the budget decides.
+ * so, instead of a screen that looks broken forever. A `null` snapshot (no row for the episode yet,
+ * or the REST 404 `no_download` of a row that swapped or cancelled) is not a failure by itself: the
+ * budget decides.
  */
 export function watchPollVerdict(
   snapshot: TvDownloadSnapshot | null,

@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import type { QueueItemDTO, QueueState } from '../api/types';
+import { watchPollVerdict } from './seriesNavigation';
+import { downloadSnapshotFromQueue } from './watchReadiness';
+
+/**
+ * `downloadSnapshotFromQueue` is what replaced the 4 s `GET …/download` (T38.1): readiness for one
+ * episode read out of the queue rows the api already pushes on `/api/v1/queue/stream`.
+ *
+ * The assertions are the four ways the translation can be wrong: matching the wrong row, losing the
+ * file, mistaking `imported` for a file, and inventing a row that is not there.
+ */
+
+const row = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
+  id: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+  seriesId: 2,
+  releaseId: 41,
+  season: 4,
+  episodes: [1],
+  state: 'downloading',
+  attempts: 0,
+  lastError: null,
+  createdAt: '2026-11-14T12:00:00.000Z',
+  updatedAt: '2026-11-14T12:00:00.000Z',
+  series: { id: 2, title: 'Tokyo Revengers' },
+  source: null,
+  timeline: [],
+  files: [],
+  translation: null,
+  ...overrides,
+});
+
+const target = { seriesId: 2, season: 4, episode: 1 };
+
+describe('downloadSnapshotFromQueue', () => {
+  it('matches the season and the episode inside episodes[], not the row id', () => {
+    const pack = row({ episodes: [1, 2, 3], state: 'downloading' });
+    expect(downloadSnapshotFromQueue([pack], { seriesId: 2, season: 4, episode: 2 })).toEqual({
+      state: 'downloading',
+      hasFile: false,
+    });
+
+    // A pack for another season covers episodes 1..3 of *that* season.
+    expect(downloadSnapshotFromQueue([pack], { seriesId: 2, season: 1, episode: 2 })).toBeNull();
+    // An episode the row does not cover is not this row's business.
+    expect(downloadSnapshotFromQueue([pack], { seriesId: 2, season: 4, episode: 9 })).toBeNull();
+  });
+
+  it('ignores rows of another series and of another season', () => {
+    const rows = [
+      row({ id: 'other-series', series: { id: 7, title: 'Nana' } }),
+      row({ id: 'other-season', season: 1 }),
+    ];
+    expect(downloadSnapshotFromQueue(rows, target)).toBeNull();
+  });
+
+  it('reads a files entry for that episode as hasFile', () => {
+    const imported = row({
+      state: 'imported',
+      files: [
+        {
+          episode: 1,
+          name: 'Tokyo Revengers S04E01.mkv',
+          size: 1_400_000_000,
+          path: '/animes/a.mkv',
+        },
+      ],
+    });
+    expect(downloadSnapshotFromQueue([imported], target)).toEqual({
+      state: 'imported',
+      hasFile: true,
+    });
+
+    // A pack whose files are other episodes is not this episode's file.
+    const siblings = row({
+      state: 'importing',
+      episodes: [1, 2],
+      files: [{ episode: 2, name: 'E02.mkv', size: 1, path: '/animes/e02.mkv' }],
+    });
+    expect(downloadSnapshotFromQueue([siblings], target)).toEqual({
+      state: 'importing',
+      hasFile: false,
+    });
+  });
+
+  it('keeps hasFile false for an imported row with no files, and the verdict still says ready', () => {
+    const snapshot = downloadSnapshotFromQueue([row({ state: 'imported', files: [] })], target);
+    expect(snapshot).toEqual({ state: 'imported', hasFile: false });
+    // The verdict owns `imported`; this module must not duplicate that rule.
+    expect(watchPollVerdict(snapshot, 4_000)).toBe('ready');
+  });
+
+  it('answers null when no row is there at all: still waiting, never a failure', () => {
+    expect(downloadSnapshotFromQueue([], target)).toBeNull();
+    expect(watchPollVerdict(null, 4_000)).toBe('wait');
+  });
+
+  it('prefers the row that has the file, then one still in flight, over a terminal sibling', () => {
+    const cancelled: QueueState = 'cancelled';
+    const stale = row({ id: 'old', state: cancelled });
+    const live = row({ id: 'new', state: 'downloading' });
+
+    // Order of the list must not decide the answer: a cancelled retry next to a live one waits.
+    expect(downloadSnapshotFromQueue([stale, live], target)).toEqual({
+      state: 'downloading',
+      hasFile: false,
+    });
+    expect(downloadSnapshotFromQueue([live, stale], target)).toEqual({
+      state: 'downloading',
+      hasFile: false,
+    });
+
+    // A row that already placed the file beats both.
+    const done = row({
+      id: 'done',
+      state: 'imported',
+      files: [{ episode: 1, name: 'E01.mkv', size: 1, path: '/animes/e01.mkv' }],
+    });
+    expect(downloadSnapshotFromQueue([stale, live, done], target)).toEqual({
+      state: 'imported',
+      hasFile: true,
+    });
+
+    // Nothing else trying: the terminal row is the verdict.
+    expect(downloadSnapshotFromQueue([stale], target)).toEqual({
+      state: 'cancelled',
+      hasFile: false,
+    });
+  });
+});
