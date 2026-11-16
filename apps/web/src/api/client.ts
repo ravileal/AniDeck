@@ -452,6 +452,23 @@ export const api = {
     return send<QueueItemDTO>('POST', `/api/v1/queue/${segment(id)}/cancel`, undefined, options);
   },
 
+  /** `POST /api/v1/queue/:id/pause` (T43): stops the torrent, keeps the row's state. */
+  pauseQueueItem(id: string, options: RequestOptions = {}): Promise<QueueItemDTO> {
+    return send<QueueItemDTO>('POST', `/api/v1/queue/${segment(id)}/pause`, undefined, options);
+  },
+
+  /** `POST /api/v1/queue/:id/resume` (T43): the other half of a pause. */
+  resumeQueueItem(id: string, options: RequestOptions = {}): Promise<QueueItemDTO> {
+    return send<QueueItemDTO>('POST', `/api/v1/queue/${segment(id)}/resume`, undefined, options);
+  },
+
+  /**
+   * `DELETE /api/v1/queue/:id/file` (T43): removes the torrent and the payload of a settled row.
+   * Answers 204, so the typed result is `void`; the rebuilt row arrives on the queue stream.
+   */
+  deleteQueueFiles: (id: string, options: RequestOptions = {}): Promise<void> =>
+    send<void>('DELETE', `/api/v1/queue/${segment(id)}/file`, undefined, options),
+
   /**
    * Consumes the hub payload verbatim. The web UI never calls this in normal use; it is typed here
    * because it is part of the frozen contract and the sandbox/E2E tooling drives it.

@@ -137,6 +137,44 @@ describe('TransmissionClient', () => {
     );
   });
 
+  it('sends torrent-stop and torrent-start for pause and resume (T43)', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () =>
+        response({ status: 200, body: { result: 'success', arguments: {} } }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new TransmissionClient(config());
+    await client.stopTorrent('abcdef');
+    await client.startTorrent('abcdef');
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const stop = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      method: string;
+      arguments: Record<string, unknown>;
+    };
+    const start = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as {
+      method: string;
+      arguments: Record<string, unknown>;
+    };
+    expect(stop).toEqual({ method: 'torrent-stop', arguments: { ids: ['abcdef'] } });
+    expect(start).toEqual({ method: 'torrent-start', arguments: { ids: ['abcdef'] } });
+  });
+
+  it('surfaces a client that cannot answer a stop as transmission_unavailable (T43)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('fetch failed');
+      }),
+    );
+
+    await expect(new TransmissionClient(config()).stopTorrent('hash')).rejects.toBeInstanceOf(
+      TransmissionUnavailableError,
+    );
+  });
+
   it('sends wanted/unwanted/normal index arrays in one torrent-set call', async () => {
     const fetchMock = vi
       .fn()

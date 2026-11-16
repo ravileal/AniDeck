@@ -1,6 +1,7 @@
 import { api, request } from './client';
 import type { RequestOptions } from './client';
 import type {
+  ImportMode,
   QueueFilesResultDTO,
   QueueHistoryDTO,
   QueueItemDTO,
@@ -42,6 +43,22 @@ export const retryQueueItem = (id: string, options: RequestOptions = {}): Promis
 
 export const cancelQueueItem = (id: string, options: RequestOptions = {}): Promise<QueueItemDTO> =>
   api.cancelQueueItem(id, options);
+
+/** `POST /api/v1/queue/:id/pause` (T43): stops the torrent; the row keeps its state. */
+export const pauseQueueItem = (id: string, options: RequestOptions = {}): Promise<QueueItemDTO> =>
+  api.pauseQueueItem(id, options);
+
+/** `POST /api/v1/queue/:id/resume` (T43): starts the paused torrent again. */
+export const resumeQueueItem = (id: string, options: RequestOptions = {}): Promise<QueueItemDTO> =>
+  api.resumeQueueItem(id, options);
+
+/**
+ * `DELETE /api/v1/queue/:id/file` (T43): removes the torrent **and the payload** of a settled row.
+ * Until T43 the route existed but no screen called it, so a cancelled download's bytes stayed on
+ * disk with no way to clean them from the UI.
+ */
+export const deleteQueueFiles = (id: string, options: RequestOptions = {}): Promise<void> =>
+  api.deleteQueueFiles(id, options);
 
 /** `GET /api/v1/queue/:id/files` — live file list of the torrent, index ascending. */
 export const fetchQueueFiles = (
@@ -97,6 +114,52 @@ export const canRetry = (state: QueueState): boolean => state === 'failed';
 /** Cancel is legal from `queued|published|downloading`; `importing` is already past the point. */
 export const canCancel = (state: QueueState): boolean =>
   state === 'queued' || state === 'published' || state === 'downloading';
+
+/** A row the user paused (T43). The marker, not the state, is what says "stopped on purpose". */
+export const isPausedQueueItem = (item: Pick<QueueItemDTO, 'pausedAt'>): boolean =>
+  item.pausedAt !== null && item.pausedAt !== undefined;
+
+/**
+ * Pause is the client operation of T43, legal on the same in-flight states as cancel — the api
+ * accepts `queued|published|downloading`. A row without an infohash has nothing to name to the
+ * client, and a download the player's own client carries is refused by the api, so neither offers
+ * the button. The row is asked, not the page: one predicate for the row, the page and the tests.
+ */
+export const canPauseQueueItem = (
+  item: Pick<QueueItemDTO, 'state' | 'pausedAt' | 'source'>,
+): boolean => canCancel(item.state) && !isPausedQueueItem(item) && item.source?.infoHash != null;
+
+/** Resume is legal only on a paused in-flight row: the same two facts, in the other direction. */
+export const canResumeQueueItem = (item: Pick<QueueItemDTO, 'state' | 'pausedAt'>): boolean =>
+  canCancel(item.state) && isPausedQueueItem(item);
+
+/**
+ * "Apagar arquivos" (T43) exists only for a settled row whose payload still exists, and never under
+ * `IMPORT_MODE=hardlink`: there the payload shares the inode with the library file and the api
+ * refuses the deletion with `hardlinked_import`. Hiding the button is the honest half; the api
+ * keeps the 409 for any client that calls it anyway.
+ */
+export const canDeleteQueueFiles = (
+  item: Pick<QueueItemDTO, 'state' | 'downloadRemovedAt' | 'source'>,
+  importMode: ImportMode | undefined,
+): boolean =>
+  isTerminalQueueState(item.state) &&
+  (item.downloadRemovedAt ?? null) === null &&
+  importMode !== 'hardlink' &&
+  item.source?.infoHash != null;
+
+/**
+ * The badge text of one row: a paused download is still `published`/`downloading` in the API
+ * vocabulary, but the screen says what the user did (T43). Everything else keeps the state label.
+ */
+export const queueRowStateLabel = (item: Pick<QueueItemDTO, 'state' | 'pausedAt'>): string =>
+  isPausedQueueItem(item) && canCancel(item.state) ? 'Pausado' : queueStateLabel(item.state);
+
+/** A paused row is a settled, non-error situation: the badge never paints danger/warning. */
+export const queueRowStateTone = (
+  item: Pick<QueueItemDTO, 'state' | 'pausedAt'>,
+): 'neutral' | 'info' | 'success' | 'warning' | 'danger' =>
+  isPausedQueueItem(item) && canCancel(item.state) ? 'neutral' : queueStateTone(item.state);
 
 /** Queue state badge text (PT-BR; the API keeps the English machine state). */
 export const queueStateLabel = (state: QueueState): string => {

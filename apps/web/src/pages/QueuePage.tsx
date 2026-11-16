@@ -11,11 +11,14 @@ import {
   Switch,
   useToast,
 } from '@ravileal/ui';
-import { ApiError, toApiError } from '../api/client';
+import { ApiError, api, toApiError } from '../api/client';
 import {
   cancelQueueItem,
+  deleteQueueFiles,
   fetchQueueFiles,
   fetchQueueSwaps,
+  pauseQueueItem,
+  resumeQueueItem,
   retryQueueItem,
   selectQueueFiles,
   torrentFileName,
@@ -33,6 +36,7 @@ import { QueueRow } from './components/QueueRow';
 import { TorrentHistoryModal } from './components/TorrentHistoryModal';
 import type { TorrentHistoryTarget } from './components/TorrentHistoryModal';
 import { useQueueStream } from './useQueueStream';
+import { useApi } from '../state/useApi';
 
 /**
  * `/queue` — live download queue (task T7.3, live rows and numbers in T29.1).
@@ -54,9 +58,39 @@ import { useQueueStream } from './useQueueStream';
  * Swaps (T28.4) arrive as an independent read: `GET /queue/swaps?sinceHours=24` runs on mount, after
  * every retry/cancel and on a resync, and a failed read only logs — the queue list never waits for
  * it. The banner it feeds is dismissible for the session and opens the chain of the newest swap.
+ *
+ * T43 adds the download controls: Pausar/Retomar hit the client through the api and leave the row's
+ * state alone, Apagar arquivos cleans the payload of a settled row, and the page reads `/config`
+ * once to know whether `IMPORT_MODE=hardlink` forbids that cleanup. A pause the api refuses with
+ * `player_side_download` marks the row: the button disappears instead of being offered again.
  */
 
-type QueueAction = 'retry' | 'cancel';
+type QueueAction = 'retry' | 'cancel' | 'pause' | 'resume' | 'deleteFiles';
+
+/** Toast copy per action, kept out of the handler so the five cases stay readable. */
+const ACTION_DONE: Readonly<Record<QueueAction, string>> = {
+  retry: 'Tentativa reiniciada',
+  cancel: 'Download cancelado',
+  pause: 'Download pausado',
+  resume: 'Download retomado',
+  deleteFiles: 'Arquivos apagados',
+};
+
+const ACTION_FAILED: Readonly<Record<QueueAction, string>> = {
+  retry: 'Não foi possível tentar novamente',
+  cancel: 'Não foi possível cancelar',
+  pause: 'Não foi possível pausar',
+  resume: 'Não foi possível retomar',
+  deleteFiles: 'Não foi possível apagar os arquivos',
+};
+
+const ACTION_TONE: Readonly<Record<QueueAction, 'info' | 'warning'>> = {
+  retry: 'info',
+  cancel: 'warning',
+  pause: 'info',
+  resume: 'info',
+  deleteFiles: 'warning',
+};
 
 export function QueuePage(): ReactElement {
   const toast = useToast();
@@ -91,6 +125,10 @@ export function QueuePage(): ReactElement {
   const [swapsDismissed, setSwapsDismissed] = useState(false);
   /** The chain the page-level history modal shows; the banner and the rows share the component. */
   const [historyFor, setHistoryFor] = useState<TorrentHistoryTarget | null>(null);
+  /** `IMPORT_MODE` decides whether "Apagar arquivos" exists (T43); a failed read hides nothing. */
+  const config = useApi((signal) => api.config({ signal }));
+  /** Rows the api answered `player_side_download` for: Pausar is hidden for them (T43). */
+  const [playerSide, setPlayerSide] = useState<ReadonlySet<string>>(new Set());
 
   /**
    * A tab that comes back to the foreground resyncs: it reopens the stream, and the api answers a
@@ -173,27 +211,54 @@ export function QueuePage(): ReactElement {
   const runAction = useCallback(
     (kind: QueueAction, item: QueueItemDTO): void => {
       setBusyId(item.id);
-      const request = kind === 'retry' ? retryQueueItem(item.id) : cancelQueueItem(item.id);
+      const request: Promise<unknown> =
+        kind === 'retry'
+          ? retryQueueItem(item.id)
+          : kind === 'cancel'
+            ? cancelQueueItem(item.id)
+            : kind === 'pause'
+              ? pauseQueueItem(item.id)
+              : kind === 'resume'
+                ? resumeQueueItem(item.id)
+                : deleteQueueFiles(item.id);
 
       void request.then(
-        (updated) => {
+        () => {
           setBusyId(null);
-          // The row's new state is not patched in by hand: the write announced itself and the api
-          // is already pushing the rebuilt list. A retry or a cancel can also produce a swap (the
-          // tracker re-evaluates the torrent), so the banner is re-read, not guessed.
-          setSwapsGeneration((value) => value + 1);
+          /*
+           * The row's new state is not patched in by hand: the write announced itself and the api
+           * is already pushing the rebuilt list. A retry or a cancel can also produce a swap (the
+           * tracker re-evaluates the torrent), so the banner is re-read there; pausing, resuming
+           * and deleting the payload never swap anything.
+           */
+          if (kind === 'retry' || kind === 'cancel') setSwapsGeneration((value) => value + 1);
           toast.showToast({
-            title: kind === 'retry' ? 'Tentativa reiniciada' : 'Download cancelado',
-            description: `Item ${updated.id.slice(0, 8)}`,
-            tone: kind === 'retry' ? 'info' : 'warning',
+            title: ACTION_DONE[kind],
+            description: `Item ${item.id.slice(0, 8)}`,
+            tone: ACTION_TONE[kind],
           });
         },
         (reason: unknown) => {
           setBusyId(null);
+          const error = toApiError(reason);
+          /*
+           * The player's own client carries this download (T43): the api refused the pause because
+           * stopping the tracker's copy would stop nothing. Remember it so the button disappears —
+           * the rule is "hide instead of pretending", not "offer and fail again".
+           */
+          if (kind === 'pause' && error.code === 'player_side_download') {
+            setPlayerSide((current) => new Set(current).add(item.id));
+            toast.showToast({
+              title: 'Este download está no player',
+              description:
+                'O player baixa este torrent por conta própria, então não há o que pausar na fila.',
+              tone: 'warning',
+            });
+            return;
+          }
           toast.showToast({
-            title:
-              kind === 'retry' ? 'Não foi possível tentar novamente' : 'Não foi possível cancelar',
-            description: toApiError(reason).message,
+            title: ACTION_FAILED[kind],
+            description: error.message,
             tone: 'danger',
           });
         },
@@ -208,6 +273,18 @@ export function QueuePage(): ReactElement {
   );
   const handleCancel = useCallback(
     (item: QueueItemDTO): void => runAction('cancel', item),
+    [runAction],
+  );
+  const handlePause = useCallback(
+    (item: QueueItemDTO): void => runAction('pause', item),
+    [runAction],
+  );
+  const handleResume = useCallback(
+    (item: QueueItemDTO): void => runAction('resume', item),
+    [runAction],
+  );
+  const handleDeleteFiles = useCallback(
+    (item: QueueItemDTO): void => runAction('deleteFiles', item),
     [runAction],
   );
 
@@ -366,6 +443,11 @@ export function QueuePage(): ReactElement {
                 busy={busyId === item.id}
                 onRetry={handleRetry}
                 onCancel={handleCancel}
+                onPause={handlePause}
+                onResume={handleResume}
+                onDeleteFiles={handleDeleteFiles}
+                importMode={config.data?.importMode}
+                playerSide={playerSide.has(item.id)}
                 onFiles={handleFiles}
                 progress={
                   item.source?.infoHash

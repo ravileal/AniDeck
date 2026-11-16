@@ -236,6 +236,11 @@ class FakeQueue implements QueueRepository {
   async markDownloadRemoved(): Promise<QueueItem | null> {
     return this.item;
   }
+  async markPaused(_id: string, at: string | null): Promise<QueueItem | null> {
+    if (this.item === null) return null;
+    this.item = { ...this.item, pausedAt: at };
+    return this.item;
+  }
   async unblockSeries(): Promise<number> {
     return 0;
   }

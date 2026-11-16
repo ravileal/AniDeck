@@ -80,6 +80,7 @@ describe('migrations', () => {
       '20261113000005_series_description',
       '20261116000001_blocklist_transient_peers',
       '20261116000002_series_description_pt',
+      '20261116000003_queue_paused_at',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -164,6 +165,21 @@ describe('migrations', () => {
     }
   });
 
+  it('adds the nullable pause marker to the queue row (T43)', async () => {
+    const rows = (await temp.context.knex.raw('pragma table_info(queue_items)')) as {
+      name: string;
+      notnull: number;
+      dflt_value: unknown;
+    }[];
+    const column = rows.find((candidate) => candidate.name === 'paused_at');
+
+    // Nullable and undefaulted: a row written before T43 was never paused, so `NULL` is the truth
+    // and no backfill is required.
+    expect(column).toBeDefined();
+    expect(column?.notnull).toBe(0);
+    expect(column?.dflt_value).toBeNull();
+  });
+
   it('is idempotent: a second up applies nothing', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.migrations).toEqual([]);
@@ -183,7 +199,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(25);
+    expect(result.migrations).toHaveLength(26);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -200,7 +216,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(25);
+    expect(result.migrations).toHaveLength(26);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -237,6 +253,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
       const held = new Set([
         '20261116000001_blocklist_transient_peers',
         '20261116000002_series_description_pt',
+        '20261116000003_queue_paused_at',
       ]);
       const before = migrations.filter((migration) => !held.has(migration.name));
       expect(before.at(-1)?.name).toBe('20261113000005_series_description');
@@ -274,6 +291,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
       expect(applied.migrations).toEqual([
         '20261116000001_blocklist_transient_peers',
         '20261116000002_series_description_pt',
+        '20261116000003_queue_paused_at',
       ]);
       expect(await blocklistRows(temp)).toEqual([
         { info_hash: 'b'.repeat(40), reason: 'no_video_files' },

@@ -59,7 +59,9 @@ type Judgement = 'swap' | 'fail' | 'probed' | 'none';
  *   `percent >= 100`, when the command already answers `complete`;
  * - `null` / a thrown probe (hub down, unusable answer) → nothing changes, a warning is logged and
  *   the probe can never cause a swap;
- * - a hash the batch answered nothing about → that row alone keeps its strikes.
+ * - a hash the batch answered nothing about → that row alone keeps its strikes;
+ * - a row with `pausedAt` set (T43) is not probed at all: the user stopped that torrent, so its
+ *   silence is a decision, and the row never keeps the hub clock awake either.
  *
  * At the threshold the row is swapped while the chain is under `TORRENT_WATCHDOG_MAX_SWAPS`; past it
  * the row fails with `no_healthy_peers` once and leaves the two probed states. Every row and every
@@ -198,10 +200,17 @@ export class TorrentWatchdogService implements OnModuleInit {
    * Every row that keeps the clock awake: `queued` included (it is still a download on the way),
    * but only with an infohash — a row that will be added by URL can never be probed, so waking the
    * hub for it would be a tick that cannot produce a verdict.
+   *
+   * A paused row (T43) is left out for the same reason: there is nothing to judge, and counting it
+   * would keep a paused download ticking the hub forever. `QueueService.resume` wakes the clock
+   * again when the torrent is running.
    */
   private async inFlightRows(): Promise<QueueItem[]> {
     const lists = await Promise.all(IN_FLIGHT_STATES.map((state) => this.queue.list({ state })));
-    return lists.flat().filter((row) => row.infoHash !== null && row.infoHash.trim() !== '');
+    return lists
+      .flat()
+      .filter((row) => row.infoHash !== null && row.infoHash.trim() !== '')
+      .filter((row) => !isPaused(row));
   }
 
   /** One verdict and its bookkeeping: persist, reset/accrue strikes, swap or fail at the threshold. */
@@ -236,8 +245,16 @@ export class TorrentWatchdogService implements OnModuleInit {
 }
 
 /**
- * The rows worth a probe: in the two judged states, with an infohash, and old enough that its
- * absence of peers is a fact rather than an early verdict.
+ * A torrent the user paused (T43) is never judged: it is stopped on purpose, so its "no peers" is
+ * the user's decision and not a dead swarm. Without this the pause would become a swap — or a
+ * `failed` row — within `strikes × 60 s`.
+ */
+const isPaused = (row: Pick<QueueItem, 'pausedAt'>): boolean =>
+  row.pausedAt !== null && row.pausedAt !== undefined;
+
+/**
+ * The rows worth a probe: in the two judged states, with an infohash, not paused by the user, and
+ * old enough that its absence of peers is a fact rather than an early verdict.
  */
 const dueRows = (rows: readonly QueueItem[], now: Date, minAgeSeconds: number): QueueItem[] => {
   const minAgeMs = minAgeSeconds * 1_000;
@@ -246,6 +263,7 @@ const dueRows = (rows: readonly QueueItem[], now: Date, minAgeSeconds: number): 
   return rows.filter((row) => {
     if (!(WATCHDOG_STATES as readonly string[]).includes(row.state)) return false;
     if (row.infoHash === null || row.infoHash.trim() === '') return false;
+    if (isPaused(row)) return false;
     const createdAt = Date.parse(row.createdAt);
     if (!Number.isFinite(createdAt)) return false;
     return nowMs - createdAt >= minAgeMs;

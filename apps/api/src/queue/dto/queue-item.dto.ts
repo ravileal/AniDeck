@@ -8,6 +8,7 @@ import type {
   QueueTransition,
   Release,
 } from '../../db/types.js';
+import { isActiveQueueState } from '../../db/types.js';
 
 /**
  * Response shape of the queue endpoints. Mirrors `QueueItemDTO` in docs/contracts.md field for
@@ -85,6 +86,11 @@ export interface QueueItemDto {
   removedEpisodes: number[];
   /** When the torrent payload under the download dir was deleted from the queue (T25.1). */
   downloadRemovedAt: string | null;
+  /**
+   * When the user paused the download (T43); `null` when it is not paused. The row keeps its
+   * `published`/`downloading` state — pausing is a property of the torrent, not a new state.
+   */
+  pausedAt: string | null;
   /** Root download id of the watchdog chain; the row's own id when it is the root (T28.3). */
   chainId: string;
   /**
@@ -201,6 +207,12 @@ export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): Queu
   lastError: item.lastError,
   removedEpisodes: [...(item.removedEpisodes ?? [])],
   downloadRemovedAt: item.downloadRemovedAt ?? null,
+  /*
+   * Only an in-flight row can be paused (T43). A marker left on a terminal row — a cancel after a
+   * pause, or an import that landed while the torrent was stopped — is not shown: the API never
+   * says "paused" about a download that no longer exists.
+   */
+  pausedAt: isActiveQueueState(item.state) ? (item.pausedAt ?? null) : null,
   chainId: item.chainId ?? item.id,
   swap:
     context.swap === null || context.swap === undefined

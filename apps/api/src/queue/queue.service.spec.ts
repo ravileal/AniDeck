@@ -3,13 +3,8 @@ import { Logger } from '@nestjs/common';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../config/config.js';
+import type { PlayerPort } from '../player/player.port.js';
 import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
-
-/** The watchdog's hub clock is not what these tests are about (T28.5); it is a no-op here. */
-const noClock = {
-  wake: async () => undefined,
-  sleep: async () => undefined,
-} as unknown as TorrentWatchdogClock;
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type {
   QueueItem,
@@ -57,24 +52,39 @@ interface Harness {
   queue: {
     transition: ReturnType<typeof vi.fn>;
     markDownloadRemoved: ReturnType<typeof vi.fn>;
+    markPaused: ReturnType<typeof vi.fn>;
   };
   transmission: {
     listFiles: ReturnType<typeof vi.fn>;
     selectFiles: ReturnType<typeof vi.fn>;
     removeTorrent: ReturnType<typeof vi.fn>;
+    stopTorrent: ReturnType<typeof vi.fn>;
+    startTorrent: ReturnType<typeof vi.fn>;
   };
+  player: { listTorrents: ReturnType<typeof vi.fn> };
+  clock: { wake: ReturnType<typeof vi.fn>; sleep: ReturnType<typeof vi.fn> };
   marked: { id: string; at: string }[];
+  paused: { id: string; at: string | null }[];
 }
 
-const build = (item: QueueItem | null, importMode = 'copy'): Harness => {
+const build = (
+  item: QueueItem | null,
+  importMode = 'copy',
+  /** `null` = the stack has no player (the optional port is absent). */
+  player: { listTorrents: ReturnType<typeof vi.fn> } | null = null,
+): Harness => {
   let current = item;
   const transitions: QueueTransition[] = [];
   const transmission = {
     listFiles: vi.fn(async () => []),
     selectFiles: vi.fn(async () => undefined),
     removeTorrent: vi.fn(async () => undefined),
+    stopTorrent: vi.fn(async () => undefined),
+    startTorrent: vi.fn(async () => undefined),
   };
   const marked: { id: string; at: string }[] = [];
+  const paused: { id: string; at: string | null }[] = [];
+  const clock = { wake: vi.fn(async () => undefined), sleep: vi.fn(async () => undefined) };
   const queue = {
     findById: vi.fn(async (id: string) => (current !== null && current.id === id ? current : null)),
     findByIdWithTransitions: vi.fn(async (id: string) =>
@@ -97,6 +107,12 @@ const build = (item: QueueItem | null, importMode = 'copy'): Harness => {
       current = { ...current, downloadRemovedAt: at };
       return current;
     }),
+    markPaused: vi.fn(async (id: string, at: string | null) => {
+      paused.push({ id, at });
+      if (current === null || current.id !== id) return null;
+      current = { ...current, pausedAt: at };
+      return current;
+    }),
     listImportedFiles: vi.fn(async () => new Map()),
     findTranslations: vi.fn(async () => new Map()),
     findSwapSummaries: vi.fn(async () => new Map()),
@@ -111,13 +127,17 @@ const build = (item: QueueItem | null, importMode = 'copy'): Harness => {
     {} as unknown as ImporterPort,
     transmission as unknown as TransmissionPort,
     { hubUrl: 'http://127.0.0.1:8495/', importMode } as unknown as AppConfig,
-    noClock,
+    clock as unknown as TorrentWatchdogClock,
+    player === null ? null : (player as unknown as PlayerPort),
   );
   return {
     service,
     queue: queue as unknown as Harness['queue'],
     transmission,
+    player: player ?? { listTorrents: vi.fn(async () => []) },
+    clock,
     marked,
+    paused,
   };
 };
 
@@ -313,5 +333,222 @@ describe('QueueService.cancel — POST /api/v1/queue/:id/cancel (T31.1)', () => 
       expect(queue.transition).not.toHaveBeenCalled();
       expect(transmission.removeTorrent).not.toHaveBeenCalled();
     }
+  });
+});
+
+/**
+ * T43 — pausing is a client operation, not a cancel.
+ *
+ * `pause` stops the torrent and writes `pausedAt` without touching the state; `resume` starts it and
+ * clears the marker. Both refuse the wrong row with their own reason, neither claims anything when
+ * the client cannot answer, and a download the player's own client carries is refused instead of
+ * half-paused. `resume` also wakes the watchdog clock, because a paused row does not keep it awake.
+ */
+describe('QueueService.pause — POST /api/v1/queue/:id/pause (T43)', () => {
+  it('stops the torrent, stamps pausedAt and keeps the state', async () => {
+    const { service, transmission, queue, paused } = build(queueItem({ state: 'published' }));
+
+    const dto = await service.pause('queue-1');
+
+    expect(transmission.stopTorrent).toHaveBeenCalledTimes(1);
+    expect(transmission.stopTorrent).toHaveBeenCalledWith(
+      'abcdef0123456789abcdef0123456789abcdef01',
+    );
+    expect(paused).toHaveLength(1);
+    expect(paused[0]?.id).toBe('queue-1');
+    expect(paused[0]?.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    // Pausing is not a state edge: no transition row is written.
+    expect(queue.transition).not.toHaveBeenCalled();
+    expect(dto.state).toBe('published');
+    expect(dto.pausedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(dto.downloadRemovedAt).toBeNull();
+  });
+
+  it('is legal for every in-flight state, queued included', async () => {
+    for (const state of ['queued', 'published', 'downloading'] as QueueState[]) {
+      const { service, transmission } = build(queueItem({ state }));
+
+      await expect(service.pause('queue-1')).resolves.toMatchObject({ state });
+      expect(transmission.stopTorrent).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('refuses a row that is already paused with 409 not_pausable', async () => {
+    const { service, transmission, paused } = build(
+      queueItem({ state: 'downloading', pausedAt: NOW }),
+    );
+
+    expect(await errorBody(service.pause('queue-1'))).toEqual({ error: 'not_pausable' });
+    expect(transmission.stopTorrent).not.toHaveBeenCalled();
+    expect(paused).toEqual([]);
+  });
+
+  it('refuses every state that is not in flight with 409 not_pausable', async () => {
+    for (const state of [
+      'importing',
+      'imported',
+      'failed',
+      'cancelled',
+      'swapped',
+    ] as QueueState[]) {
+      const { service, transmission, paused } = build(queueItem({ state }));
+
+      expect(await errorBody(service.pause('queue-1'))).toEqual({ error: 'not_pausable' });
+      expect(transmission.stopTorrent).not.toHaveBeenCalled();
+      expect(paused).toEqual([]);
+    }
+  });
+
+  it('refuses a row without an infohash with 409 info_hash_missing', async () => {
+    const { service, transmission } = build(queueItem({ state: 'queued', infoHash: null }));
+
+    expect(await errorBody(service.pause('queue-1'))).toEqual({ error: 'info_hash_missing' });
+    expect(transmission.stopTorrent).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 transmission_unavailable and stamps nothing when the client is down', async () => {
+    const { service, transmission, paused } = build(queueItem({ state: 'downloading' }));
+    transmission.stopTorrent.mockImplementation(async () => {
+      throw new TransmissionUnavailableError('down');
+    });
+
+    expect(await errorBody(service.pause('queue-1'))).toEqual({
+      error: 'transmission_unavailable',
+    });
+    // The row was not paused: the client never stopped the torrent.
+    expect(paused).toEqual([]);
+  });
+
+  it('refuses a download the player client carries with 409 player_side_download', async () => {
+    const player = {
+      // Upper-case on purpose: the comparison goes through `normaliseInfoHash`.
+      listTorrents: vi.fn(async () => [{ hash: 'ABCDEF0123456789ABCDEF0123456789ABCDEF01' }]),
+    };
+    const { service, transmission, paused } = build(
+      queueItem({ state: 'downloading' }),
+      'copy',
+      player,
+    );
+
+    expect(await errorBody(service.pause('queue-1'))).toEqual({ error: 'player_side_download' });
+    // The tracker's own client is never touched: stopping it would not stop the player's copy.
+    expect(transmission.stopTorrent).not.toHaveBeenCalled();
+    expect(paused).toEqual([]);
+  });
+
+  it('pauses normally when the player carries other torrents', async () => {
+    const player = {
+      listTorrents: vi.fn(async () => [{ hash: '89abcdef0123456789abcdef0123456789abcdef' }]),
+    };
+    const { service, transmission } = build(queueItem({ state: 'downloading' }), 'copy', player);
+
+    await expect(service.pause('queue-1')).resolves.toMatchObject({ state: 'downloading' });
+    expect(transmission.stopTorrent).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses normally when the player cannot be asked', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const player = {
+      listTorrents: vi.fn(async () => {
+        throw new Error('player is down');
+      }),
+    };
+    const { service, transmission } = build(queueItem({ state: 'downloading' }), 'copy', player);
+
+    await expect(service.pause('queue-1')).resolves.toMatchObject({ state: 'downloading' });
+    expect(transmission.stopTorrent).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses normally on a stack without a player port', async () => {
+    const { service, transmission } = build(queueItem({ state: 'downloading' }));
+
+    await expect(service.pause('queue-1')).resolves.toMatchObject({ state: 'downloading' });
+    expect(transmission.stopTorrent).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 404 not_found for an unknown id', async () => {
+    const { service } = build(null);
+
+    expect(await errorBody(service.pause('missing'))).toEqual({ error: 'not_found' });
+  });
+});
+
+describe('QueueService.resume — POST /api/v1/queue/:id/resume (T43)', () => {
+  it('starts the torrent, clears pausedAt and wakes the watchdog clock', async () => {
+    const { service, transmission, paused, clock } = build(
+      queueItem({ state: 'downloading', pausedAt: NOW }),
+    );
+
+    const dto = await service.resume('queue-1');
+
+    expect(transmission.startTorrent).toHaveBeenCalledTimes(1);
+    expect(transmission.startTorrent).toHaveBeenCalledWith(
+      'abcdef0123456789abcdef0123456789abcdef01',
+    );
+    expect(paused).toEqual([{ id: 'queue-1', at: null }]);
+    expect(dto.state).toBe('downloading');
+    expect(dto.pausedAt).toBeNull();
+    // A paused row is not probed, so it does not keep the hub activity awake (T28.5).
+    expect(clock.wake).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a row that is not paused with 409 not_paused', async () => {
+    const { service, transmission } = build(queueItem({ state: 'published' }));
+
+    expect(await errorBody(service.resume('queue-1'))).toEqual({ error: 'not_paused' });
+    expect(transmission.startTorrent).not.toHaveBeenCalled();
+  });
+
+  it('refuses a marker left on a terminal row with 409 not_paused', async () => {
+    const { service, transmission } = build(queueItem({ state: 'imported', pausedAt: NOW }));
+
+    expect(await errorBody(service.resume('queue-1'))).toEqual({ error: 'not_paused' });
+    expect(transmission.startTorrent).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 transmission_unavailable and keeps the marker when the client is down', async () => {
+    const { service, transmission, paused } = build(
+      queueItem({ state: 'downloading', pausedAt: NOW }),
+    );
+    transmission.startTorrent.mockImplementation(async () => {
+      throw new TransmissionUnavailableError('down');
+    });
+
+    expect(await errorBody(service.resume('queue-1'))).toEqual({
+      error: 'transmission_unavailable',
+    });
+    // The torrent is still stopped, so the row stays honestly paused.
+    expect(paused).toEqual([]);
+  });
+
+  it('answers 404 not_found for an unknown id', async () => {
+    const { service } = build(null);
+
+    expect(await errorBody(service.resume('missing'))).toEqual({ error: 'not_found' });
+  });
+});
+
+/**
+ * T43 — the marker never outlives the download it describes.
+ */
+describe('QueueService pausedAt bookkeeping (T43)', () => {
+  it('clears the marker when a paused row is cancelled', async () => {
+    const { service, paused } = build(queueItem({ state: 'downloading', pausedAt: NOW }));
+
+    const dto = await service.cancel('queue-1');
+
+    expect(paused).toEqual([{ id: 'queue-1', at: null }]);
+    expect(dto.state).toBe('cancelled');
+    expect(dto.pausedAt).toBeNull();
+  });
+
+  it('never reports pausedAt on a terminal row, even when the column kept a stale value', async () => {
+    const { service } = build(queueItem({ state: 'imported', pausedAt: NOW }));
+
+    const dto = await service.detail('queue-1');
+
+    expect(dto.state).toBe('imported');
+    expect(dto.pausedAt).toBeNull();
   });
 });

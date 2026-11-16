@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   CANCELLED_BY_USER,
@@ -38,6 +39,8 @@ import { IMPORT_PORT } from './importer.port.js';
 import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
+import { PLAYER_PORT } from '../player/player.port.js';
+import type { PlayerPort } from '../player/player.port.js';
 import { TransmissionUnavailableError } from './transmission.client.js';
 import { TRANSMISSION_PORT } from './transmission.port.js';
 import type { TransmissionPort } from './transmission.port.js';
@@ -51,6 +54,9 @@ export const PROGRESS_TICK_SLUG = 'download-progress-tick';
 
 /** Budget for the "run the sampler now" call; the sampler itself answers at once. */
 export const PROGRESS_TICK_TIMEOUT_MS = 5_000;
+
+/** 409 reason of a pause on a download the player's own client is carrying (T43). */
+export const PLAYER_SIDE_DOWNLOAD = 'player_side_download';
 
 /**
  * Payload of `POST /api/v1/events/subtitle.status` — what the translator publishes to the hub
@@ -112,6 +118,13 @@ export class QueueService {
     @Inject(TRANSMISSION_PORT) private readonly transmission: TransmissionPort,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(TorrentWatchdogClock) private readonly clock: TorrentWatchdogClock,
+    /**
+     * The player's client is a second download client (T36). It is optional because the queue must
+     * work on a stack without a player: absent means "nothing can be player-side", never a crash.
+     */
+    @Optional()
+    @Inject(PLAYER_PORT)
+    private readonly player: PlayerPort | null = null,
   ) {}
 
   /**
@@ -267,6 +280,12 @@ export class QueueService {
       lastError: CANCELLED_BY_USER,
     });
     if (cancelled === null) throw new NotFoundException({ error: 'not_found' });
+    /*
+     * A paused row that is cancelled has no stopped torrent to resume (T43): clearing the marker
+     * keeps the row honest. The DTO already hides it on terminal states; this keeps the column from
+     * carrying a fact that no longer exists.
+     */
+    if (cancelled.pausedAt != null) await this.queue.markPaused(id, null);
 
     const infoHash = cancelled.infoHash?.trim() ?? '';
     if (infoHash !== '') {
@@ -279,6 +298,81 @@ export class QueueService {
       }
     }
 
+    return this.detail(id);
+  }
+
+  /**
+   * `POST /api/v1/queue/:id/pause` (T43): stops the torrent in the download client and records
+   * `pausedAt`. It is **not** a cancel: nothing is removed, the state does not change and the
+   * release stays occupied, so the same row is the one `resume` continues.
+   *
+   * Only an in-flight row (`queued|published|downloading`) that is not already paused is pausable;
+   * everything else answers 409 `not_pausable`, and a row without an infohash answers 409
+   * `info_hash_missing` because there is nothing to name to the client.
+   *
+   * The client is called **before** the marker is written: if Transmission cannot answer, the
+   * request fails with 502 and the row keeps `pausedAt:null`, because a marker the client never
+   * honoured would make the screen lie and would freeze the watchdog on a download that is still
+   * running. A torrent the client does not have yet is not a failure: a `queued` row is allowed to
+   * be paused before the executor adds it.
+   *
+   * A download carried by the player's own client is refused with 409 `player_side_download`:
+   * `torrent-stop` would only stop the tracker's copy, and the screen must hide the button instead
+   * of pretending the video paused.
+   */
+  async pause(id: string): Promise<QueueItemDto> {
+    const item = await this.findOrThrow(id);
+    if (!isActiveQueueState(item.state) || item.pausedAt != null) {
+      throw new ConflictException({ error: 'not_pausable' });
+    }
+
+    const infoHash = this.requireInfoHash(item);
+    await this.refusePlayerSide(infoHash);
+
+    try {
+      await this.transmission.stopTorrent(infoHash);
+    } catch (error) {
+      if (error instanceof TransmissionUnavailableError) {
+        throw new BadGatewayException({ error: 'transmission_unavailable' });
+      }
+      throw error;
+    }
+
+    const paused = await this.queue.markPaused(id, new Date().toISOString());
+    if (paused === null) throw new NotFoundException({ error: 'not_found' });
+    return this.detail(id);
+  }
+
+  /**
+   * `POST /api/v1/queue/:id/resume` (T43): `torrent-start` and the marker cleared.
+   *
+   * Only a row that is paused (and still in flight) is resumable; anything else answers 409
+   * `not_paused`. The client is called first for the same reason as `pause`: a client that cannot
+   * answer leaves the row honestly paused instead of reporting a start that did not happen.
+   *
+   * The watchdog clock is woken because a paused row is not probed and therefore does not keep the
+   * hub activity awake (T28.5): without this line a resumed torrent would be unwatched until some
+   * other write happened to resume the clock.
+   */
+  async resume(id: string): Promise<QueueItemDto> {
+    const item = await this.findOrThrow(id);
+    if (item.pausedAt == null || !isActiveQueueState(item.state)) {
+      throw new ConflictException({ error: 'not_paused' });
+    }
+
+    const infoHash = this.requireInfoHash(item);
+    try {
+      await this.transmission.startTorrent(infoHash);
+    } catch (error) {
+      if (error instanceof TransmissionUnavailableError) {
+        throw new BadGatewayException({ error: 'transmission_unavailable' });
+      }
+      throw error;
+    }
+
+    const resumed = await this.queue.markPaused(id, null);
+    if (resumed === null) throw new NotFoundException({ error: 'not_found' });
+    void this.clock.wake();
     return this.detail(id);
   }
 
@@ -476,6 +570,45 @@ export class QueueService {
     const item = await this.queue.findById(id);
     if (item === null) throw new NotFoundException({ error: 'not_found' });
     return item;
+  }
+
+  /**
+   * The infohash to hand to the client, or 409 `info_hash_missing`. Reusing the reason the files and
+   * payload routes already answer keeps one vocabulary for "this row cannot name a torrent".
+   */
+  private requireInfoHash(item: QueueItem): string {
+    const infoHash = item.infoHash?.trim() ?? '';
+    if (infoHash === '') throw new ConflictException({ error: 'info_hash_missing' });
+    return infoHash;
+  }
+
+  /**
+   * Refuses a pause when the player's own client is carrying this torrent (T43).
+   *
+   * The player has a second torrent client (T36/T37): the queue row was published to Transmission,
+   * and a `watch` request may have handed the same magnet to the player, which downloads it on its
+   * own. `torrent-stop` would then stop the tracker's copy while the video kept coming from the
+   * player, so the honest answer is 409 `player_side_download`.
+   *
+   * The player is optional and best-effort: a player that is off, not configured or unreachable
+   * cannot make the pause fail, because the queue must work on such a stack. A refusal is logged
+   * once, and the row is pausable as before.
+   */
+  private async refusePlayerSide(infoHash: string): Promise<void> {
+    if (this.player === null) return;
+
+    let torrents: Awaited<ReturnType<PlayerPort['listTorrents']>>;
+    try {
+      torrents = await this.player.listTorrents();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`could not ask the player which torrents it carries: ${message}`);
+      return;
+    }
+
+    const wanted = normaliseInfoHash(infoHash);
+    const carried = torrents.some((torrent) => normaliseInfoHash(torrent.hash) === wanted);
+    if (carried) throw new ConflictException({ error: PLAYER_SIDE_DOWNLOAD });
   }
 
   /** `download.queued` for a retry; a deleted release degrades to the queue row's own data. */

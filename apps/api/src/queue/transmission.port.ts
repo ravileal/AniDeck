@@ -33,4 +33,13 @@ export interface TransmissionPort {
    * torrent the client no longer has is **not** an error: the payload is gone either way.
    */
   removeTorrent(infoHash: string, deleteLocalData: boolean): Promise<void>;
+  /**
+   * `torrent-stop` (T43): pauses the transfer without removing anything. A torrent the client does
+   * not have (yet) is **not** an error — the queue row is `queued` until the executor adds it, and
+   * the stop then has nothing to stop. A client that cannot answer still throws, because that is
+   * the one case where the row must not claim it was paused.
+   */
+  stopTorrent(infoHash: string): Promise<void>;
+  /** `torrent-start` (T43): the other half of a pause; also a no-op for an unknown torrent. */
+  startTorrent(infoHash: string): Promise<void>;
 }

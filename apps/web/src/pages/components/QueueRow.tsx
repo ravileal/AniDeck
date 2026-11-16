@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
-import { Badge, Card, IconButton, ProgressBar, Tooltip } from '@ravileal/ui';
+import { Badge, Button, Card, IconButton, ProgressBar, Tooltip } from '@ravileal/ui';
 import {
   canCancel,
+  canDeleteQueueFiles,
+  canPauseQueueItem,
+  canResumeQueueItem,
   canRetry,
   queueEpisodesLabel,
   queueIndexerLabel,
+  queueRowStateLabel,
+  queueRowStateTone,
   queueStateLabel,
-  queueStateTone,
   queueTimelineTime,
   queueTranslationLabel,
   queueTranslationTitle,
@@ -16,8 +20,8 @@ import {
 import { progressLabel } from '../../api/queueStream';
 import { queueSwapReasonLabel, queueSwapTitle } from '../../api/queueSwap';
 import { formatBytes } from '../../api/releases';
-import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
-import { HistoryIcon, InfoIcon, LinkIcon, RefreshIcon, StopIcon } from './icons';
+import type { ImportMode, QueueItemDTO, TorrentProgressDTO } from '../../api/types';
+import { HistoryIcon, InfoIcon, LinkIcon, RefreshIcon, StopIcon, TrashIcon } from './icons';
 import { PlaybackButton } from './PlaybackButton';
 import { TorrentHistoryModal } from './TorrentHistoryModal';
 
@@ -48,6 +52,14 @@ import { TorrentHistoryModal } from './TorrentHistoryModal';
  * information, not an action, and it disappears when the page does not pass `onFiles`. The
  * predicates come from `api/queue.ts`, the same ones the page uses.
  *
+ * T43 adds the two controls the queue was missing: an in-flight row carries **Pausar** (or
+ * **Retomar**, when `pausedAt` is set) beside Cancelar, and a settled row carries **Apagar
+ * arquivos** — the payload cleanup the api always had and no screen called. Each of them exists
+ * only while the page passes the handler, so a screen (or a test) that does not offer the action
+ * renders exactly what it did before; `IMPORT_MODE=hardlink` removes the cleanup, and a row the
+ * api answered `player_side_download` for never draws Pausar. The state badge says "Pausado" for a
+ * paused row: pausing is not a new state, but it is what the screen must tell.
+ *
  * `▶ Assistir` (T36) leads that group whenever the row names a torrent, and only after the api
  * confirmed the player serves it — the button owns that read, so this row never waits for it and
  * never breaks when the player is off on the stack.
@@ -65,6 +77,19 @@ export interface QueueRowProps {
   onCancel: (item: QueueItemDTO) => void;
   /** Opens the pack-file modal; the button is absent when the page does not pass it (T9.20). */
   onFiles?: (item: QueueItemDTO) => void;
+  /** `POST :id/pause` (T43); the action is absent when the page does not pass it. */
+  onPause?: (item: QueueItemDTO) => void;
+  /** `POST :id/resume` (T43); shown instead of pause while the row carries `pausedAt`. */
+  onResume?: (item: QueueItemDTO) => void;
+  /** `DELETE :id/file` (T43); absent when the page does not offer the payload cleanup. */
+  onDeleteFiles?: (item: QueueItemDTO) => void;
+  /** `IMPORT_MODE` from `GET /config`; `hardlink` hides the payload cleanup (T43). */
+  importMode?: ImportMode;
+  /**
+   * The api answered `player_side_download` for this row (T43): the player's own client is
+   * downloading it, so pausing Transmission would pause nothing. The pause button is hidden.
+   */
+  playerSide?: boolean;
   /** Live sample of this row's torrent, joined on `item.source.infoHash` (T24.1). */
   progress?: TorrentProgressDTO;
   /** Whether the page judged that sample stale or the upstream not live; paints the bar warning. */
@@ -150,11 +175,24 @@ export function QueueRow({
   onRetry,
   onCancel,
   onFiles,
+  onPause,
+  onResume,
+  onDeleteFiles,
+  importMode,
+  playerSide = false,
   progress,
   progressStale = false,
 }: QueueRowProps): ReactElement {
   const retryable = canRetry(item.state);
   const cancellable = canCancel(item.state);
+  /*
+   * T43: the two halves of the same operation. A player-side download never offers pause — the api
+   * would refuse it — and the payload cleanup belongs to a settled row only.
+   */
+  const pausable = onPause !== undefined && !playerSide && canPauseQueueItem(item);
+  const resumable = onResume !== undefined && canResumeQueueItem(item);
+  const deletable =
+    onDeleteFiles !== undefined && canDeleteQueueFiles(item, importMode) && !playerSide;
   const [historyOpen, setHistoryOpen] = useState(false);
 
   /*
@@ -195,8 +233,8 @@ export function QueueRow({
     <Card padding="sm" className={item.state === 'swapped' ? 'queue-row--swapped' : undefined}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={lineStyle}>
-          <Badge tone={queueStateTone(item.state)} variant="soft" dot>
-            {queueStateLabel(item.state)}
+          <Badge tone={queueRowStateTone(item)} variant="soft" dot>
+            {queueRowStateLabel(item)}
           </Badge>
           {swapped && swap !== null ? (
             <Tooltip delay={0} content={queueSwapTitle(swap.reason, swap.at)}>
@@ -271,6 +309,28 @@ export function QueueRow({
                 <InfoIcon />
               </IconButton>
             ) : null}
+            {pausable ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                title="Pausar o download"
+                disabled={busy}
+                onClick={() => onPause?.(item)}
+              >
+                Pausar
+              </Button>
+            ) : null}
+            {resumable ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                title="Retomar o download"
+                disabled={busy}
+                onClick={() => onResume?.(item)}
+              >
+                Retomar
+              </Button>
+            ) : null}
             {cancellable ? (
               <IconButton
                 size="sm"
@@ -282,6 +342,18 @@ export function QueueRow({
                 onClick={() => onCancel(item)}
               >
                 <StopIcon />
+              </IconButton>
+            ) : null}
+            {deletable ? (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Apagar arquivos"
+                title="Apagar os arquivos baixados"
+                disabled={busy}
+                onClick={() => onDeleteFiles?.(item)}
+              >
+                <TrashIcon />
               </IconButton>
             ) : null}
           </div>

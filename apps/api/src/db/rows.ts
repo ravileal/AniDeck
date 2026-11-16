@@ -134,6 +134,8 @@ export interface QueueItemRow {
   removed_episodes: string;
   /** Set when the torrent payload under the download dir was deleted from the queue (T25.1). */
   download_removed_at: string | null;
+  /** Set when the user paused the torrent (T43); `NULL` means not paused. */
+  paused_at: string | null;
   /** Root of the watchdog's swap chain (T28.3); `NULL` means this row is the root. */
   chain_id: string | null;
   swap_index: number;
@@ -311,6 +313,7 @@ export const mapQueueItem = (row: QueueItemRow): QueueItem => ({
   lastError: row.last_error,
   removedEpisodes: parseNumberArray(row.removed_episodes),
   downloadRemovedAt: row.download_removed_at,
+  pausedAt: row.paused_at ?? null,
   chainId: row.chain_id ?? null,
   swapIndex: row.swap_index ?? 0,
   swapReason: row.swap_reason ?? null,

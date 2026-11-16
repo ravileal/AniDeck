@@ -256,6 +256,11 @@ export interface QueueRepository {
   /** Stamps `download_removed_at` once the torrent payload was deleted (T25.1). */
   markDownloadRemoved(id: string, at: string): Promise<QueueItem | null>;
   /**
+   * Writes the pause marker (T43), or clears it when `at` is `null` (resume). Never touches
+   * `state`: a paused download is still the live download of its release.
+   */
+  markPaused(id: string, at: string | null): Promise<QueueItem | null>;
+  /**
    * Drops every `target_exists` refusal for a series (T25.1). The conflict means "a different file
    * already occupies the target path", which a user fixing the conflict by hand (or by deleting the
    * episode) has resolved — the release must be grabbable again.

@@ -112,6 +112,21 @@ export class TransmissionClient implements TransmissionPort {
     });
   }
 
+  /**
+   * `torrent-stop` (T43). No existence pre-check on purpose: the row is allowed to be paused while
+   * it is still `queued` (the executor adds it a moment later), and Transmission answers success
+   * for an id it does not know. What must never be swallowed is a client that cannot answer — the
+   * service turns that into `502 transmission_unavailable` instead of writing a fake `pausedAt`.
+   */
+  async stopTorrent(infoHash: string): Promise<void> {
+    await this.rpc('torrent-stop', { ids: [infoHash] });
+  }
+
+  /** `torrent-start` (T43): the other half of a pause. */
+  async startTorrent(infoHash: string): Promise<void> {
+    await this.rpc('torrent-start', { ids: [infoHash] });
+  }
+
   private async rpc<T>(method: string, args: unknown): Promise<T> {
     const body = JSON.stringify({ method, arguments: args });
     let response = await this.post(body);

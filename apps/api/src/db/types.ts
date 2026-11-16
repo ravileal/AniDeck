@@ -386,6 +386,12 @@ export interface QueueItem {
   /** When the torrent payload under the download dir was deleted from the queue (T25.1). */
   downloadRemovedAt?: string | null;
   /**
+   * When the user paused this download (T43). It is not a state: the row keeps its in-flight state
+   * and the marker is what the screen, the DTO and the watchdog read. `null` (or absent) means the
+   * torrent was never paused, or was resumed.
+   */
+  pausedAt?: string | null;
+  /**
    * Root download id of the watchdog's swap chain (T28.3). `null` on the root row; reads fall back
    * to `id`, so rows created before the column existed need no backfill.
    */

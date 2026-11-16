@@ -154,6 +154,7 @@ export class KnexQueueRepository implements QueueRepository {
       last_error: null,
       removed_episodes: '[]',
       download_removed_at: null,
+      paused_at: null,
       chain_id: input.chainId ?? null,
       swap_index: input.swapIndex ?? 0,
       swap_reason: input.swapReason ?? null,
@@ -538,6 +539,23 @@ export class KnexQueueRepository implements QueueRepository {
     const updated = await this.db(ITEMS)
       .where('id', id)
       .update({ download_removed_at: at, updated_at: at });
+    if (updated === 0) return null;
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
+  }
+
+  /**
+   * Writes or clears the pause marker of one row (T43).
+   *
+   * `at` is the instant the client accepted the stop; `null` is the resume, which clears the marker
+   * so the watchdog sees the row again. The state is deliberately untouched: pausing is an
+   * operation on the torrent, not an edge of the state machine. Returns `null` for an unknown id.
+   */
+  async markPaused(id: string, at: string | null): Promise<QueueItem | null> {
+    const updated = await this.db<QueueItemRow>(ITEMS)
+      .where('id', id)
+      .update({ paused_at: at, updated_at: at ?? nowIso() });
     if (updated === 0) return null;
     const item = await this.findById(id);
     this.mutated();

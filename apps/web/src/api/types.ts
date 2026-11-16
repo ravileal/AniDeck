@@ -419,6 +419,13 @@ export interface QueueItemDTO {
   state: QueueState;
   attempts: number;
   lastError: string | null;
+  /** When the payload of this row was deleted from the download client (T43); absent = never. */
+  downloadRemovedAt?: string | null;
+  /**
+   * When the user paused this download (T43); absent/`null` when it is not paused. Optional so an
+   * api deployed before the field leaves the row quiet instead of throwing.
+   */
+  pausedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   series: QueueSeriesDTO;

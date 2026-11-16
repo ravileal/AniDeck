@@ -408,6 +408,60 @@ describe('TorrentWatchdogService.runOnce', () => {
       expect.objectContaining({ strikes: 1 }),
     );
   });
+
+  it('never judges a row the user paused, and never keeps the clock awake for it (T43)', async () => {
+    /*
+     * The measured case: a paused row older than `strikes × 60 s`. Before T43 the probe read the
+     * stopped torrent as bad, added a strike per minute and swapped or failed the row — the pause
+     * would have lasted two minutes.
+     */
+    const pausedAt = '2026-11-06T09:30:00.000Z';
+    const harness = build([row({ state: 'published', strikes: 0, pausedAt })], {
+      healths: health(),
+    });
+
+    const tick = await harness.service.runOnce(NOW);
+
+    expect(harness.probe).not.toHaveBeenCalled();
+    expect(harness.updateHealth).not.toHaveBeenCalled();
+    expect(harness.transition).not.toHaveBeenCalled();
+    expect(harness.swap).not.toHaveBeenCalled();
+    expect(tick).toMatchObject({ ok: true, inFlight: 0, probed: 0, swaps: 0 });
+    // The row itself did not move: still `published`, still zero strikes.
+    expect(harness.rows[0]).toMatchObject({ state: 'published', strikes: 0, pausedAt });
+  });
+
+  it('judges the other rows of the pass while one is paused (T43)', async () => {
+    const harness = build(
+      [
+        row({ id: 'paused', pausedAt: '2026-11-06T09:30:00.000Z' }),
+        row({ id: 'live', infoHash: OTHER }),
+      ],
+      { healths: health() },
+    );
+
+    const tick = await harness.service.runOnce(NOW);
+
+    // Only the running torrent is probed: the paused one is not even named in the batch.
+    expect(harness.probe).toHaveBeenCalledWith([OTHER]);
+    expect(harness.updateHealth).toHaveBeenCalledTimes(1);
+    expect(harness.updateHealth).toHaveBeenCalledWith(
+      'live',
+      expect.objectContaining({ strikes: 1 }),
+    );
+    expect(tick).toMatchObject({ inFlight: 1, probed: 1 });
+  });
+
+  it('pauses the hub activity when every in-flight row is paused (T43)', async () => {
+    const harness = build([row({ state: 'downloading', pausedAt: '2026-11-06T09:30:00.000Z' })]);
+
+    await harness.service.reconcile();
+    const tick = await harness.service.tick();
+
+    expect(harness.wake).not.toHaveBeenCalled();
+    expect(harness.sleep).toHaveBeenCalledTimes(2);
+    expect(tick).toMatchObject({ inFlight: 0, probed: 0 });
+  });
 });
 
 describe('TorrentWatchdogService clock (T28.5)', () => {

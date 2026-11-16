@@ -77,3 +77,26 @@ Não tocar em `apps/web/src/tv/**` (T40) nem em `apps/web/src/pages/SeriesPage.t
   (é o caso que hoje viraria swap).
 - `DELETE :id/file` numa linha terminal chamado pelo cliente web: citar o par (antes com payload,
   depois sem) e o 409 `hardlinked_import` quando `IMPORT_MODE=hardlink`.
+
+## Prova viva (sandbox, 2026-11-16)
+
+Uma api local do branch (`API_PORT=8482`, DB própria em `infra/sandbox/data/t43/`) contra o
+Transmission/hub do sandbox, série "Yagate Kimi ni Naru" e o release real `[Asenshi] … - 01`
+(252 MB): `POST /api/v1/queue` respondeu 202 com `state=published`, infohash
+`21edc0db…1f32` presente no `torrent-get`.
+
+- **Pausar/retomar, os dois lados.** `POST :id/pause` → **200**, `state=published`,
+  `pausedAt=2026-11-16T04:16:25.653Z`; `torrent-get` do cliente → `State: Stopped`. `POST :id/resume`
+  → **200**, `pausedAt=null`; `torrent-get` → `State: Downloading`. Repetir `pause` na linha já
+  pausada → **409 `not_pausable`**; `pause` numa linha `imported` → **409 `not_pausable`**.
+- **Watchdog.** A mesma linha pausada por 172 s (> `2 × 60 s`) recebeu um tick manual
+  (`inFlight:0, probed:0, swaps:0`) e continuou `published` com `strikes=0` e sem novo
+  `health_checked_at`. O contraste vem do mesmo hash sem pausa (linha de fixture, 4 min de idade):
+  o mesmo tick a julgou `stopped` e gravou `strikes=1` — é exatamente o swap que a pausa evitaria.
+- **Apagar payload (`IMPORT_MODE=copy`).** Fixture de 5.423 bytes em `/downloads/t43-fixture`,
+  torrent a 100%; `DELETE :id/file` → **204**, diretório de 1 arquivo → **0 arquivo**, torrent
+  ausente do `torrent-get`, `downloadRemovedAt=2026-11-16T04:17:35.268Z`. Com uma segunda api em
+  `IMPORT_MODE=hardlink` o mesmo DELETE → **409 `hardlinked_import`**.
+- A chamada é a do cliente web: `api.deleteQueueFiles` (`apps/web/src/api/client.ts`), usada pela
+  ação "Apagar arquivos" da `QueueRow`.
+

@@ -66,6 +66,24 @@ export class QueueController {
   }
 
   /**
+   * `POST /api/v1/queue/:id/pause` (T43). 200, not 202: the torrent is stopped before the answer,
+   * so there is no asynchronous work the status would be promising. It is not a cancel — the row
+   * keeps its state and gains `pausedAt`.
+   */
+  @Post(':id/pause')
+  @HttpCode(200)
+  pause(@Param('id') id: string): Promise<QueueItemDto> {
+    return this.service.pause(id);
+  }
+
+  /** `POST /api/v1/queue/:id/resume` (T43): the other half of a pause, also answered with 200. */
+  @Post(':id/resume')
+  @HttpCode(200)
+  resume(@Param('id') id: string): Promise<QueueItemDto> {
+    return this.service.resume(id);
+  }
+
+  /**
    * `POST /api/v1/queue/refresh` (T25.1, announced since T29.1): asks the hub to take a
    * download-progress sample now. Declared **before** the `:id` routes so a literal path never
    * reaches a param route.

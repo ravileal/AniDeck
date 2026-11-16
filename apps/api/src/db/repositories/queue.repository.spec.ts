@@ -43,6 +43,8 @@ const transmission: TransmissionPort = {
   listFiles: async () => [],
   selectFiles: async () => undefined,
   removeTorrent: async () => undefined,
+  stopTorrent: async () => undefined,
+  startTorrent: async () => undefined,
 };
 
 const config = { hubUrl: 'http://127.0.0.1:8095', importMode: 'copy' } as unknown as AppConfig;

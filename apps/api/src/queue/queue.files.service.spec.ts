@@ -50,6 +50,14 @@ class FakeTransmission implements TransmissionPort {
     // The files route never removes a torrent; the fake only satisfies the port (T25.1).
   }
 
+  async stopTorrent(): Promise<void> {
+    // Pause/resume are T43; the files route never stops a torrent.
+  }
+
+  async startTorrent(): Promise<void> {
+    // Pause/resume are T43; the files route never starts a torrent.
+  }
+
   async selectFiles(infoHash: string, wanted: readonly number[]): Promise<void> {
     this.selected.push({ infoHash, wanted });
   }
