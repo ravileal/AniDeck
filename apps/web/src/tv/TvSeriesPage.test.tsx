@@ -244,6 +244,10 @@ const focusedCardId = (): string | null | undefined =>
 
 const chipId = (): string | null => document.activeElement?.getAttribute('data-chip-id') ?? null;
 
+/** The ring is on the series' removal stop (T44) — the last control of the left column. */
+const removeSeriesFocused = (): boolean =>
+  document.activeElement?.hasAttribute('data-tv-remove-series') === true;
+
 const CHIP_IDS = ['situation:downloading', 'situation:monitoring', 'situation:paused', 'subtitle'];
 
 /**
@@ -270,6 +274,26 @@ const focusChip = async (target: string): Promise<void> => {
 
 const press = (key: string, keyCode?: number): void => {
   fireEvent.keyDown(window, keyCode === undefined ? { key } : { key, keyCode });
+};
+
+/**
+ * Walks the remote to the series' removal stop, deterministically: top of the season, ← into the
+ * left column (the chips), then → until the ring leaves the situations and lands on the removal
+ * control (T44). No test depends on where the list happened to open.
+ */
+const focusRemoveSeries = async (): Promise<void> => {
+  for (let step = 0; step < 8 && focusedCardId() !== '4:1'; step += 1) {
+    press('ArrowUp');
+    await waitFor(() => expect(focusedCardId()).not.toBeNull());
+  }
+  expect(focusedCardId()).toBe('4:1');
+  press('ArrowLeft');
+  await waitFor(() => expect(chipId()).not.toBeNull());
+  for (let step = 0; step < 8 && !removeSeriesFocused(); step += 1) {
+    press('ArrowRight');
+    await waitFor(() => expect(chipId() !== null || removeSeriesFocused()).toBe(true));
+  }
+  expect(removeSeriesFocused()).toBe(true);
 };
 
 const episodesRegion = async (): Promise<HTMLElement> =>
@@ -1215,11 +1239,15 @@ describe('<TvSeriesPage /> — the screen', () => {
     press('ArrowUp');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
 
-    // ← lands on the chip at the same depth; → walks the chips and leaves from the last one.
+    // ← lands on the chip at the same depth; → walks the chips, leaves from the last one — the
+    // removal stop (T44) is the last of the left column, and one more → is the season.
     press('ArrowLeft');
     await waitFor(() => expect(chipId()).toBe('situation:paused'));
     press('ArrowRight');
     await waitFor(() => expect(chipId()).toBe('subtitle'));
+    press('ArrowRight');
+    await waitFor(() => expect(removeSeriesFocused()).toBe(true));
+    expect(chipId()).toBeNull();
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
   });
@@ -1279,8 +1307,10 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBe('off');
     expect(subtitlePreference.read()).toBe(false);
 
-    // Off the chips row backward to the list (→ from the last one returns), the player opens
-    // without the translation flag.
+    // Off the chips row, past the removal stop (T44), and back to the list (→ from the last one
+    // returns), the player opens without the translation flag.
+    press('ArrowRight');
+    await waitFor(() => expect(removeSeriesFocused()).toBe(true));
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).not.toBeNull());
     await waitFor(() => expect(document.querySelectorAll('[data-tv-orb]').length).toBe(4));
@@ -2222,5 +2252,224 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
     // Semi-transparent, and opaque on the focused item (pedido 5).
     expect(orb).toMatch(/opacity:\s*0\.75/);
     expect(cssRule(".tv-series-item[data-focused='true'] .tv-series-orb")).toMatch(/opacity:\s*1/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// remover: o arquivo do episódio e a série, do sofá (T44)
+// ---------------------------------------------------------------------------
+
+/** The screen inside a router that has a shelf and an api that accepts the removals. */
+const renderRemovalScreen = (series: TvSeriesDetail): { deletes: string[] } => {
+  const deletes: string[] = [];
+  stubFetch({
+    ...screenHandlers(series),
+    'DELETE /api/v1/series/2/episodes/4/2/file': () => {
+      deletes.push('/api/v1/series/2/episodes/4/2/file');
+      return jsonResponse({ status: 204 });
+    },
+    'DELETE /api/v1/series/2/episodes/4/1/file': () => {
+      deletes.push('/api/v1/series/2/episodes/4/1/file');
+      return jsonResponse({ status: 204 });
+    },
+    'DELETE /api/v1/series/2?deleteFiles=false': () => {
+      deletes.push('/api/v1/series/2?deleteFiles=false');
+      return jsonResponse({ status: 204 });
+    },
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/tv/series/2']}>
+      <Routes>
+        <Route path="/tv" element={<p>estante</p>} />
+        <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        <Route path="/tv/play" element={<PlayProbe />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  return { deletes };
+};
+
+describe('<TvSeriesPage /> — excluir o episódio (T44)', () => {
+  it('asks before deleting the file: → enters Excluir, first OK asks, second deletes', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('aria-label')).toBe('Excluir S04E02');
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('true'),
+    );
+
+    // The first OK is the question: deleting the file is destructive, and only a new download
+    // brings the episode back.
+    press('Enter');
+    expect(document.querySelector('[data-tv-delete-confirm]')).toBeTruthy();
+    expect(screen.getByText('Excluir o arquivo? OK confirma')).toBeTruthy();
+    expect(deletes).toHaveLength(0);
+
+    // The second OK is the answer: the api's own file route, and the row says it happened.
+    press('Enter');
+    await waitFor(() => expect(deletes).toEqual(['/api/v1/series/2/episodes/4/2/file']));
+    expect(await screen.findByText('Arquivo excluído')).toBeTruthy();
+    expect(document.querySelector('[data-tv-delete-confirm]')).toBeNull();
+  });
+
+  it('backs out of the file question with ← and leaves the episode alone', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('true'),
+    );
+    press('Enter');
+    expect(document.querySelector('[data-tv-delete-confirm]')).toBeTruthy();
+
+    press('ArrowLeft');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('false'),
+    );
+    expect(document.querySelector('[data-tv-delete-confirm]')).toBeNull();
+    expect(deletes).toHaveLength(0);
+    // The ring is back on the still, which is still the focused card.
+    expect(focusedCardId()).toBe('4:2');
+  });
+
+  it('deletes with the pointer in the same two steps', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
+    await waitFor(() => expect(document.querySelector('[data-tv-delete-confirm]')).toBeTruthy());
+    expect(deletes).toHaveLength(0);
+
+    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
+    await waitFor(() => expect(deletes).toHaveLength(1));
+    expect(await screen.findByText('Arquivo excluído')).toBeTruthy();
+  });
+
+  it('offers no Excluir on an episode without a file', async () => {
+    renderScreen(screenHandlers(inFlightSeries()));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    expect(document.querySelector('[data-delete-id]')).toBeNull();
+    expect(
+      within(nodeOf('[data-card-id="4:1"]')).queryByRole('button', { name: 'Excluir S04E01' }),
+    ).toBeNull();
+  });
+});
+
+describe('<TvSeriesPage /> — remover a série (T44)', () => {
+  it('asks twice before removing, names the cost in the hint, then leaves for the shelf', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await focusRemoveSeries();
+
+    const button = nodeOf('[data-tv-remove-series]');
+    expect(button.getAttribute('data-remove-confirm')).toBe('false');
+    expect(button.textContent).toBe('Remover da biblioteca');
+    // The stop says what it does, and that the disk is not part of it.
+    expect(document.querySelector('[data-tv-chip-hint]')?.textContent).toBe(
+      'tira a série da biblioteca; os arquivos ficam no disco',
+    );
+
+    // The first OK asks; nothing is sent.
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-tv-remove-series]').getAttribute('data-remove-confirm')).toBe('true'),
+    );
+    expect(nodeOf('[data-tv-remove-series]').textContent).toBe('Confirmar remoção');
+    expect(document.querySelector('[data-tv-chip-hint]')?.textContent).toBe(
+      'tira a série agora; os arquivos ficam no disco — OK confirma',
+    );
+    expect(deletes).toHaveLength(0);
+    expect(screen.queryByText('estante')).toBeNull();
+
+    // The second OK removes the row (never the files) and leaves the route that no longer exists.
+    press('Enter');
+    await waitFor(() => expect(deletes).toEqual(['/api/v1/series/2?deleteFiles=false']));
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  it('cancels the question with Escape and with the webOS back key', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await focusRemoveSeries();
+
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-tv-remove-series]').getAttribute('data-remove-confirm')).toBe('true'),
+    );
+
+    // ESC is "no", not "leave": the viewer is still deciding, and the screen stays.
+    press('Escape');
+    await waitFor(() =>
+      expect(nodeOf('[data-tv-remove-series]').getAttribute('data-remove-confirm')).toBe('false'),
+    );
+    expect(screen.queryByText('estante')).toBeNull();
+    expect(deletes).toHaveLength(0);
+
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-tv-remove-series]').getAttribute('data-remove-confirm')).toBe('true'),
+    );
+    // The webOS back key (461) is the same "no".
+    press('Unidentified', 461);
+    await waitFor(() =>
+      expect(nodeOf('[data-tv-remove-series]').getAttribute('data-remove-confirm')).toBe('false'),
+    );
+    expect(screen.queryByText('estante')).toBeNull();
+    expect(deletes).toHaveLength(0);
+
+    // With nothing pending the key means what it always did: back to the shelf.
+    press('Escape');
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  it('removes with the pointer in the same two clicks', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.click(nodeOf('[data-tv-remove-series]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-tv-remove-series]').getAttribute('data-remove-confirm')).toBe('true'),
+    );
+    expect(deletes).toHaveLength(0);
+
+    fireEvent.click(nodeOf('[data-tv-remove-series]'));
+    await waitFor(() => expect(deletes).toHaveLength(1));
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  it('keeps the series and says why when the api refuses the removal', async () => {
+    const series = detail();
+    stubFetch({
+      ...screenHandlers(series),
+      'DELETE /api/v1/series/2?deleteFiles=false': () =>
+        jsonResponse({
+          status: 500,
+          body: { statusCode: 500, error: 'internal_error', message: 'banco fora' },
+        }),
+    });
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv" element={<p>estante</p>} />
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await focusRemoveSeries();
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-tv-remove-series]').getAttribute('data-remove-confirm')).toBe('true'),
+    );
+    press('Enter');
+
+    expect(await screen.findByText(/Não foi possível remover a série: banco fora/)).toBeTruthy();
+    // Still on the series, with the question closed: a failed removal is never a silent one.
+    expect(screen.queryByText('estante')).toBeNull();
+    expect(nodeOf('[data-tv-remove-series]').getAttribute('data-remove-confirm')).toBe('false');
   });
 });

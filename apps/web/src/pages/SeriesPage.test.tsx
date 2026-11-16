@@ -869,6 +869,85 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     );
   });
 
+  it('offers Excluir for any row with a file, not only for status=imported (T44)', async () => {
+    // The derived `status` and the file are two fields of the same answer. When they disagree (an
+    // api read a moment apart, a row whose download row moved on), the file is the fact that decides
+    // whether there is something to delete — and the route is idempotent for a file already gone.
+    const withFile = {
+      ...series,
+      episodes: [
+        realEpisode(1, { hasFile: true, status: 'ready' }),
+        realEpisode(2, { hasFile: true, status: 'downloading' }),
+      ],
+    };
+    const fetchMock = stubApi(pageHandler(withFile));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    expect(within(table).getByRole('button', { name: 'Excluir E01' })).toBeTruthy();
+    // A file and an in-flight row: the file's verb wins, because it is the one that survives the
+    // download and the cancel is for a torrent that is not the episode's content.
+    expect(within(table).getByRole('button', { name: 'Excluir E02' })).toBeTruthy();
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Excluir E01' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(/Remover o arquivo de E01\? O episódio volta a ficar sem arquivo\./),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === '/api/v1/series/7/episodes/1/1/file' && methodOf(init) === 'DELETE',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('switches the row to "Pronto para baixar" once the file is gone (T44)', async () => {
+    // The measured acceptance, in the screen's own words: the row offers Excluir, the call answers
+    // 204, and the next read of the season says ready — no file, nothing to delete, a download
+    // offered instead.
+    let current: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    const base = pageHandler(current);
+    let deletes = 0;
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({ body: current });
+      }
+      if (url === '/api/v1/series/7/episodes/1/1/file' && method === 'DELETE') {
+        deletes += 1;
+        current = {
+          ...series,
+          episodes: [realEpisode(1, { hasFile: false, status: 'ready' })],
+        };
+        return jsonResponse({ status: 204 });
+      }
+      return base(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Excluir E01' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+
+    await waitFor(() => expect(deletes).toBe(1));
+    const refreshed = await screen.findByRole('table', { name: 'Episódios' });
+    await waitFor(() => expect(within(refreshed).getByText('Pronto para baixar')).toBeTruthy());
+    expect(within(refreshed).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
+    expect(within(refreshed).queryByRole('button', { name: 'Excluir E01' })).toBeNull();
+  });
+
   it('never offers a monitor write on a synthetic row: the primary action stays the grab', async () => {
     const synthetic: SeriesDetailDTO = {
       ...series,

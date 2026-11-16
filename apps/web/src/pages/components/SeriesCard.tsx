@@ -1,10 +1,11 @@
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { IconButton, Item } from '@ravileal/ui';
 import type { ItemGridLayout } from '@ravileal/ui';
 import { Link } from 'react-router-dom';
 import type { SeriesDTO } from '../../api/types';
 import { titleInitials, titleMetaCardLabel } from '../../api/series';
-import { BookmarkIcon, ClockIcon } from './icons';
+import { BookmarkIcon, ClockIcon, TrashIcon } from './icons';
 
 /**
  * One tracked series in the library (task T7.2, reworked by T26.4).
@@ -28,12 +29,25 @@ import { BookmarkIcon, ClockIcon } from './icons';
  * The airing countdown (T26.4) is a sibling of the meta line, not a rewrite of it: the label still
  * comes from `titleMetaCardLabel`, and the countdown is added only for a `RELEASING` series whose
  * `nextEpisodeAt` is in the future. `now` comes from the page, which owns the single 60 s ticker.
+ *
+ * T44 finishes the separation the marker started: the marker states (and opens) the monitoring
+ * mode, while every *other* verb lives in the card's action menu beside it. Removing a series from
+ * the library used to be one row inside the marker's dialog — behind a control labelled
+ * "Monitorar" — and on a poster card that is the difference between a user finding the verb and
+ * never suspecting it exists.
  */
 
 export interface SeriesCardProps {
   series: SeriesDTO;
   /** Opens the mode dialog for this series; the page owns the open state and the write. */
   onOpenMode: (series: SeriesDTO) => void;
+  /**
+   * Opens the removal flow for this series (T44). The card only reports the choice; the page owns
+   * the dialog (with its "and the files?" decision) and the write, exactly as it does for the mode
+   * marker. A card rendered without it keeps the marker and no menu: an action menu with nothing
+   * behind it would be a dead control.
+   */
+  onRemove?: (series: SeriesDTO) => void;
   /**
    * `list` is the kit's horizontal row (`mediaPosition="start"`); anything else is the poster card,
    * because the gallery only varies between a grid of covers and a column of rows.
@@ -46,6 +60,147 @@ export interface SeriesCardProps {
 /** `E07` for a known next episode, `Próximo` when AniList only knows the date. */
 const episodePrefix = (number: number | null): string =>
   number === null ? 'Próximo' : `E${String(number).padStart(2, '0')}`;
+
+/**
+ * The action menu's glyph: three dots, the shape every gallery uses for "the card's other verbs".
+ * The stroke matches `./icons`; the glyph lives here because T44's lane owns this file only.
+ */
+function MoreIcon(): ReactElement {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="5" cy="12" r="1.9" />
+      <circle cx="12" cy="12" r="1.9" />
+      <circle cx="19" cy="12" r="1.9" />
+    </svg>
+  );
+}
+
+/**
+ * The card's explicit action menu (T44).
+ *
+ * This is the fix for the measured complaint: removal used to live *behind the monitor marker*, a
+ * control whose label ("Monitorar …") announced the opposite of what its dialog also did. The marker
+ * stays the monitor switch; the destructive verb moves into its own menu, whose accessible name
+ * says whose actions it holds.
+ *
+ * A menu and not a bare button because the card will keep gaining verbs (this lane adds only the
+ * removal, and a second button on a 32px cover corner has no room left). The kit ships a `Menu`, but
+ * its trigger is a bordered text pill with a caret — too wide for the corner and for the row's
+ * action slot — so the trigger here is the same `IconButton` the marker uses and the list is the
+ * minimum a menu needs: `role="menu"`, `role="menuitem"`, Escape and a click outside to close. The
+ * list closes before it hands the series to the page, so no dialog ever opens under an open menu.
+ */
+function CardActionMenu({
+  series,
+  onRemove,
+  variant,
+}: {
+  series: SeriesDTO;
+  onRemove: (series: SeriesDTO) => void;
+  variant: 'glass' | 'ghost';
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const firstItem = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    // The menu opens under the trigger's own focus, so a keyboard user is already one Enter from
+    // the verb; a pointer user keeps the click where they aimed it.
+    firstItem.current?.focus();
+    const onPointerDown = (event: MouseEvent): void => {
+      if (root.current !== null && root.current.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const label = `Ações de ${series.titleRomaji}`;
+
+  return (
+    <span ref={root} style={{ position: 'relative', display: 'inline-flex' }}>
+      <IconButton
+        ref={trigger}
+        variant={variant}
+        size="sm"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title="Mais ações"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <MoreIcon />
+      </IconButton>
+
+      {open ? (
+        <div
+          role="menu"
+          aria-label={label}
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 6px)',
+            right: 0,
+            zIndex: 30,
+            display: 'flex',
+            flexDirection: 'column',
+            minWidth: 210,
+            padding: 4,
+            background: 'var(--ui-surface)',
+            border: '1px solid var(--ui-border)',
+            borderRadius: 10,
+            boxShadow: 'var(--ui-shadow)',
+          }}
+        >
+          <button
+            ref={firstItem}
+            type="button"
+            role="menuitem"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              width: '100%',
+              padding: '8px 10px',
+              border: 'none',
+              borderRadius: 7,
+              background: 'none',
+              color: 'var(--ui-red)',
+              font: 'inherit',
+              fontSize: 13,
+              textAlign: 'left',
+              cursor: 'pointer',
+            }}
+            onClick={() => {
+              setOpen(false);
+              onRemove(series);
+            }}
+          >
+            <TrashIcon />
+            Remover da biblioteca
+          </button>
+        </div>
+      ) : null}
+    </span>
+  );
+}
 
 /**
  * `E07 em 3d 4h 12min`, or `E07 agora` once the airing time passed, or `null` when there is nothing
@@ -84,6 +239,7 @@ export function airingCountdown(series: SeriesDTO, now: number): string | null {
 export function SeriesCard({
   series,
   onOpenMode,
+  onRemove,
   layout = 'grid',
   now = Date.now(),
 }: SeriesCardProps): ReactElement {
@@ -105,6 +261,18 @@ export function SeriesCard({
       <BookmarkIcon filled={monitored} />
     </IconButton>
   );
+
+  // T44: the marker monitors, the menu acts. Both ride the same slot — the cover corner in the
+  // poster card, the action slot in the row — so the pair is the same control group in both shapes.
+  const controls =
+    onRemove === undefined ? (
+      marker
+    ) : (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        {marker}
+        <CardActionMenu series={series} onRemove={onRemove} variant={isList ? 'ghost' : 'glass'} />
+      </span>
+    );
 
   const countdown = airingCountdown(series, now);
   // The kit decorates a bare string meta (it splits on `·` and draws real dots); a node is passed
@@ -146,14 +314,14 @@ export function SeriesCard({
       size={isList ? 'md' : undefined}
       title={series.titleRomaji}
       meta={meta}
-      coverAction={isList ? undefined : marker}
+      coverAction={isList ? undefined : controls}
       href={`/series/${series.id}`}
       renderLink={({ href, className, children }) => (
         <Link to={href} className={className}>
           {children}
         </Link>
       )}
-      actions={isList ? marker : undefined}
+      actions={isList ? controls : undefined}
       interactive
     />
   );

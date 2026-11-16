@@ -49,10 +49,12 @@ import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
 import { tvPlayState } from './tvPlayState';
 import {
   cancelDownload,
+  deleteEpisodeFile,
   fetchDownloadSnapshot,
   fetchEpisodePlayback,
   fetchTvSeries,
   patchTracking,
+  removeTvSeries,
   watchEpisode,
 } from './tvSeriesApi';
 import type {
@@ -106,6 +108,11 @@ import './tvSeries.css';
  *    while the icon queues the same release and stays put — the difference between "let me watch
  *    this" and "get me this". The two keys the ring cannot own are captured before it (see the
  *    listener in the component); every other key is still the ring's.
+ *
+ * T44 makes the screen able to delete, from the sofa, both things the user asked about: the episode
+ * file (the `Excluir` pill on a still that has one, `→` then OK twice) and the series itself (the
+ * last stop of the left column, OK twice). Every destructive press asks first and only the second
+ * one writes; `←` and Escape cancel the question, because a remote has no dialog to fall back on.
  */
 
 /** How the last \"assistir enquanto baixa\" went, for the item that asked. */
@@ -132,6 +139,12 @@ export interface TvEpisodeRow {
   downloadable: boolean;
   /** `true` when this episode's `airDate` is still ahead of the device clock (`Em breve`). */
   upcoming: boolean;
+  /**
+   * `true` when the tracker holds a library file for the episode (T44). It is what earns the
+   * `Excluir` action: the api's `DELETE …/file` is the call for exactly this file, and a row without
+   * one has nothing to delete.
+   */
+  hasFile: boolean;
   /** The built player URL; `null` when there is nothing to open. */
   playerUrl: string | null;
   /** The api's progress row for this episode, verbatim (`null` when never started). */
@@ -185,6 +198,7 @@ export function episodeRow(
     canWatchNow: !playable && aired && known && !upcoming,
     downloadable: !playable && aired && known && !upcoming,
     upcoming,
+    hasFile: episode.hasFile === true,
     playerUrl,
     progress: episode.progress,
     stateLabel: playable ? progressLabel(episode.progress) : null,
@@ -334,6 +348,11 @@ function DownloadGlyph(): ReactElement {
  * it with the remote (`↑` from the chips) and the screen has no clickable dead end. Its row is
  * `horizontal` so that `↓`/`→` hand over to the chips below it — a vertical axis would clamp on a
  * single card and leave the viewer stuck on the arrow.
+ *
+ * T44 adds one more stop to the chips row instead of a fourth column: "Remover da biblioteca" is a
+ * verb of the series, and the left column is where this screen keeps those. It sits *after* the
+ * situations (so `←` from the season still lands on the same chip at the same depth) and it is
+ * painted under the hint, outside the `Situação da série` group it is not part of.
  */
 const BACK_ROW = 0;
 const CHIP_ROW = 1;
@@ -794,6 +813,14 @@ export function TvSeriesPage(): ReactElement {
   const [inCancel, setInCancel] = useState<string | null>(null);
   /** The row whose cancellation is waiting for the viewer's confirmation (T40 §5). */
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  /** The episode whose `Excluir` action the ring entered, by row key (T44). */
+  const [inDelete, setInDelete] = useState<string | null>(null);
+  /** The row whose file deletion is waiting for the viewer's confirmation (T44). */
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  /** The series removal is in its second step: the first OK only asked (T44). */
+  const [confirmRemoveSeries, setConfirmRemoveSeries] = useState(false);
+  /** The removal write is in flight; a second press must not send another DELETE. */
+  const [removingSeries, setRemovingSeries] = useState(false);
 
   /**
    * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen**.
@@ -870,6 +897,114 @@ export function TvSeriesPage(): ReactElement {
     setFlash(null);
   }, []);
 
+  /**
+   * `Excluir` (T44): delete the episode's file from the sofa.
+   *
+   * The desktop's route, unchanged (`DELETE …/file`), which unlinks the library file and clears the
+   * episode's `has_file`. It is destructive and undoable only by downloading the episode again, so
+   * the ring asks first (the second OK does it) — the same grammar as `Cancelar`, which is the one
+   * the viewer already learned on this row.
+   */
+  const deleteRow = useCallback(
+    async (row: TvEpisodeRow): Promise<void> => {
+      if (row.episodeId === null || !row.hasFile) return;
+      stopPolling();
+      setPending({ key: row.key, phase: 'queuing', message: 'Excluindo…' });
+      try {
+        await deleteEpisodeFile(seriesId, row.season, row.number);
+        if (!alive.current) return;
+        setPending(null);
+        setInDelete(null);
+        setConfirmDelete(null);
+        setFlash('Arquivo excluído');
+        // `hasFile` lives on the api: re-read the season so the action and the circle follow it.
+        reload();
+      } catch (reason: unknown) {
+        if (!alive.current) return;
+        setPending({
+          key: row.key,
+          phase: 'error',
+          message: `não foi possível excluir: ${toApiError(reason).message}`,
+        });
+      }
+    },
+    [reload, seriesId, stopPolling],
+  );
+
+  /** First press on `Excluir`: the row asks, and ← (or a second thought) backs out. */
+  const askDelete = useCallback((row: TvEpisodeRow): void => {
+    if (!row.hasFile) return;
+    setInDownload(null);
+    setInCancel(null);
+    setInDelete(row.key);
+    setConfirmDelete(row.key);
+    setFlash(null);
+  }, []);
+
+  /**
+   * `Remover da biblioteca` (T44), the series' own destructive verb.
+   *
+   * `deleteFiles=false` is spelled out: on a television the files staying on the server is the only
+   * sensible outcome, and the screen never asks the api to unlink anything behind the viewer's back.
+   * After the `204` the route names a series that no longer exists, so the screen leaves for the
+   * shelf instead of re-reading a 404.
+   */
+  const removeSeriesNow = useCallback(async (): Promise<void> => {
+    if (removingSeries || !Number.isInteger(seriesId) || seriesId <= 0) return;
+    setRemovingSeries(true);
+    try {
+      await removeTvSeries(seriesId, { deleteFiles: false });
+      if (!alive.current) return;
+      setFlash('Série removida');
+      navigate('/tv');
+    } catch (reason: unknown) {
+      if (!alive.current) return;
+      setRemovingSeries(false);
+      setConfirmRemoveSeries(false);
+      setNotice(`Não foi possível remover a série: ${toApiError(reason).message}`);
+    }
+  }, [navigate, removingSeries, seriesId]);
+
+  /**
+   * The first OK only asks. The question is painted on the button itself and on the hint line, so a
+   * viewer who pressed OK by accident reads what the second press would do before making it.
+   */
+  const askRemoveSeries = useCallback((): void => {
+    if (removingSeries) return;
+    setFlash(null);
+    setNotice(null);
+    if (confirmRemoveSeries) {
+      void removeSeriesNow();
+      return;
+    }
+    setConfirmRemoveSeries(true);
+  }, [confirmRemoveSeries, removeSeriesNow, removingSeries]);
+
+  /**
+   * Escape and the webOS back key, with the two-step questions in front of them (T44).
+   *
+   * A question in progress is what "back" cancels: leaving the screen would throw the question away
+   * *and* take the viewer out of the screen they were still deciding on. Only with nothing pending
+   * does the key mean the old thing — the shelf.
+   */
+  const handleBack = useCallback((): void => {
+    if (inDelete !== null) {
+      setInDelete(null);
+      setConfirmDelete(null);
+      return;
+    }
+    if (inCancel !== null) {
+      setInCancel(null);
+      setConfirmCancel(null);
+      return;
+    }
+    if (confirmRemoveSeries) {
+      setConfirmRemoveSeries(false);
+      return;
+    }
+    leaveToLibrary();
+  }, [confirmRemoveSeries, inCancel, inDelete, leaveToLibrary]);
+
   const activate = useCallback(
     (
       focus: TvFocus,
@@ -886,6 +1021,11 @@ export function TvSeriesPage(): ReactElement {
         return;
       }
       if (focus.row === CHIP_ROW) {
+        // The removal stop is the last of the left column's controls and is not a situation (T44).
+        if (focus.index === chips.length) {
+          askRemoveSeries();
+          return;
+        }
         const chip = chips[focus.index];
         if (chip === undefined) return;
         if (chip.key === 'subtitle') {
@@ -913,6 +1053,7 @@ export function TvSeriesPage(): ReactElement {
     },
     [
       applySituation,
+      askRemoveSeries,
       chips,
       downloadOnly,
       inDownload,
@@ -935,7 +1076,7 @@ export function TvSeriesPage(): ReactElement {
    * replays them on the first render that has a season.
    */
   const ringRows = useMemo<readonly number[]>(
-    () => (series === null ? [0, 0, 0] : [1, chips.length, rows.length]),
+    () => (series === null ? [0, 0, 0] : [1, chips.length + 1, rows.length]),
     [chips.length, rows.length, series],
   );
 
@@ -948,7 +1089,7 @@ export function TvSeriesPage(): ReactElement {
     enabled: true,
     initial,
     onActivate: activate,
-    onBack: leaveToLibrary,
+    onBack: handleBack,
   });
 
   /** One click, one action (T40 §1): the pointer picks the stop, then activates exactly it. */
@@ -959,6 +1100,9 @@ export function TvSeriesPage(): ReactElement {
       setInDownload(null);
       setInCancel(null);
       setConfirmCancel(null);
+      setInDelete(null);
+      setConfirmDelete(null);
+      setConfirmRemoveSeries(false);
       focusCard(focus.row, focus.index);
     },
     [focusCard],
@@ -990,11 +1134,25 @@ export function TvSeriesPage(): ReactElement {
   /** Any real move of the ring leaves the sub-controls: the states must never disagree on screen. */
   const ringRow = ring.focused?.row ?? -1;
   const ringKey = ring.focused === null ? null : (rows[ring.focused.index]?.key ?? null);
+  /** The ring is on the removal stop, which is the last control of the left column (T44). */
+  const removeStopFocused =
+    ring.focused !== null && ring.focused.row === CHIP_ROW && ring.focused.index === chips.length;
   useEffect(() => {
     setInDownload(null);
     setInCancel(null);
     setConfirmCancel(null);
+    setInDelete(null);
+    setConfirmDelete(null);
   }, [ringKey, ringRow]);
+
+  /**
+   * The series question is cleared by leaving *its* stop, not by any ring move (T44): the stop is a
+   * control of the left column, so a pointer press on it moves the ring there — an effect keyed on
+   * the ring's row/key would clear the question the same click just asked.
+   */
+  useEffect(() => {
+    if (!removeStopFocused) setConfirmRemoveSeries(false);
+  }, [removeStopFocused]);
 
   /**
    * The keys the ring cannot own (S2, pedido 6; T40 §5), captured on the window **before** it.
@@ -1059,15 +1217,50 @@ export function TvSeriesPage(): ReactElement {
         return;
       }
 
+      if (inDelete !== null) {
+        // T44, the same grammar as `Cancelar`: the first Enter asks, the second deletes the file,
+        // and `←` puts the ring back on the still without touching anything.
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          const row = rows.find((candidate) => candidate.key === inDelete);
+          if (row === undefined) return;
+          if (confirmDelete === row.key) void deleteRow(row);
+          else setConfirmDelete(row.key);
+          return;
+        }
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          event.stopPropagation();
+          setInDelete(null);
+          setConfirmDelete(null);
+          return;
+        }
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        return;
+      }
+
       const focused = ring.focused;
       if (event.key !== 'ArrowRight' || focused === null || focused.row !== EPISODE_ROW) return;
       const row = rows[focused.index];
       if (row === undefined) return;
-      // Only a still with something to do on the right grows an action: a playable episode has its
-      // file, a future one has no release to grab, and one already downloading offers the cancel.
-      if (!row.downloadable && row.cancelItemId === null) return;
+      // Only a still with something to do on the right grows an action: a playable episode has a
+      // file to delete (T44), a future one has no release to grab, and one already downloading
+      // offers the cancel.
+      if (!row.downloadable && row.cancelItemId === null && !row.hasFile) return;
       event.preventDefault();
       event.stopPropagation();
+      if (row.hasFile) {
+        setInCancel(null);
+        setConfirmCancel(null);
+        setInDelete(row.key);
+        setConfirmDelete(null);
+        return;
+      }
       if (row.cancelItemId !== null) {
         setInDownload(null);
         setInCancel(row.key);
@@ -1080,11 +1273,23 @@ export function TvSeriesPage(): ReactElement {
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [cancelRow, confirmCancel, downloadOnly, inCancel, inDownload, ring.focused, rows]);
+  }, [
+    cancelRow,
+    confirmCancel,
+    confirmDelete,
+    deleteRow,
+    downloadOnly,
+    inCancel,
+    inDelete,
+    inDownload,
+    ring.focused,
+    rows,
+  ]);
 
   /** The icons paint their own ring from state; nothing here steals the DOM focus from the still. */
   const isInsideDownload = useCallback((key: string): boolean => inDownload === key, [inDownload]);
   const isInsideCancel = useCallback((key: string): boolean => inCancel === key, [inCancel]);
+  const isInsideDelete = useCallback((key: string): boolean => inDelete === key, [inDelete]);
 
   /**
    * Keeps the focused episode **centred** in the season's band (T40 §3).
@@ -1254,8 +1459,55 @@ export function TvSeriesPage(): ReactElement {
         </div>
 
         <p className="tv-series-chip-hint" data-tv-chip-hint>
-          {focusedChip?.description ?? 'escolha uma situação para o tracker'}
+          {removeStopFocused
+            ? confirmRemoveSeries
+              ? 'tira a série agora; os arquivos ficam no disco — OK confirma'
+              : 'tira a série da biblioteca; os arquivos ficam no disco'
+            : (focusedChip?.description ?? 'escolha uma situação para o tracker')}
         </p>
+
+        {/*
+          The series' own destructive verb (T44), the last stop of the left column. It sits outside
+          the `Situação da série` group on purpose: it is not a situation, and a screen reader must
+          not announce it as one. The two-step question is painted here and on the button itself,
+          because this screen has no modal and no mouse.
+        */}
+        {series === null ? null : (
+          <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
+            <button
+              type="button"
+              className="tv-series-chip"
+              data-tv-card
+              data-tv-remove-series
+              data-focused={removeStopFocused ? 'true' : 'false'}
+              data-remove-confirm={confirmRemoveSeries ? 'true' : 'false'}
+              tabIndex={-1}
+              ref={ring.registerCard(CHIP_ROW, chips.length)}
+              onPointerDown={() => focusByPointer({ row: CHIP_ROW, index: chips.length })}
+              onClick={() => {
+                focusByPointer({ row: CHIP_ROW, index: chips.length });
+                askRemoveSeries();
+              }}
+              aria-label={confirmRemoveSeries ? 'Confirmar remoção' : 'Remover da biblioteca'}
+              style={{
+                fontSize: 19,
+                ...(confirmRemoveSeries
+                  ? {
+                      borderColor: 'var(--danger, #ff6b6b)',
+                      background: 'rgb(255 107 107 / 16%)',
+                      color: 'var(--danger, #ff6b6b)',
+                    }
+                  : null),
+              }}
+            >
+              {removingSeries
+                ? 'Removendo…'
+                : confirmRemoveSeries
+                  ? 'Confirmar remoção'
+                  : 'Remover da biblioteca'}
+            </button>
+          </div>
+        )}
 
         {notice === null ? null : (
           <p className="tv-series-notice" role="alert">
@@ -1284,7 +1536,9 @@ export function TvSeriesPage(): ReactElement {
             const state = here === null ? null : here.message;
             const downloadFocused = isInsideDownload(row.key);
             const cancelFocused = isInsideCancel(row.key);
+            const deleteFocused = isInsideDelete(row.key);
             const awaitingConfirm = confirmCancel === row.key;
+            const awaitingDelete = confirmDelete === row.key;
             const cardLabel = [
               row.code,
               row.title,
@@ -1307,7 +1561,9 @@ export function TvSeriesPage(): ReactElement {
                   data-tv-card
                   data-card-id={row.key}
                   data-focused={ring.isFocused(EPISODE_ROW, index) ? 'true' : 'false'}
-                  data-subfocus={downloadFocused || cancelFocused ? 'true' : 'false'}
+                  data-subfocus={
+                    downloadFocused || cancelFocused || deleteFocused ? 'true' : 'false'
+                  }
                   data-playable={row.playable ? 'true' : 'false'}
                   data-pending={here?.phase ?? 'none'}
                   aria-busy={here !== null && here.phase !== 'error'}
@@ -1363,6 +1619,15 @@ export function TvSeriesPage(): ReactElement {
                         // The destructive half of T40 §5: a second OK is the confirmation, ← backs out.
                         <span className="tv-series-item-state" data-tone="danger" data-tv-confirm>
                           Cancelar o download? OK confirma
+                        </span>
+                      ) : awaitingDelete ? (
+                        // T44: the same question for the file, on the row that owns it.
+                        <span
+                          className="tv-series-item-state"
+                          data-tone="danger"
+                          data-tv-delete-confirm
+                        >
+                          Excluir o arquivo? OK confirma
                         </span>
                       ) : row.upcoming ? (
                         // Not aired yet: a word, because a stopwatch alone does not say *why*.
@@ -1423,6 +1688,50 @@ export function TvSeriesPage(): ReactElement {
                       Cancelar
                     </button>
                   )}
+
+                  {/*
+                    T44: the episode's file, deletable from the sofa. The pill is the same shape as
+                    `Cancelar` (one grammar: "this still has an action on the right"); its two ring
+                    states are inline because the colour of a destructive pill is the only thing
+                    this lane adds to the paint, and the stylesheet is not this task's to change.
+                  */}
+                  {row.hasFile ? (
+                    <button
+                      type="button"
+                      className="tv-series-cancel"
+                      data-delete-id={row.key}
+                      data-delete-confirm={awaitingDelete ? 'true' : 'false'}
+                      data-delete-focused={deleteFocused ? 'true' : 'false'}
+                      tabIndex={-1}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (awaitingDelete) void deleteRow(row);
+                        else askDelete(row);
+                      }}
+                      onFocus={() => {
+                        if (ring.focused?.row === EPISODE_ROW && ringKey === row.key) {
+                          setInDelete(row.key);
+                        }
+                      }}
+                      aria-label={`Excluir ${row.code}`}
+                      style={
+                        deleteFocused || awaitingDelete
+                          ? {
+                              borderColor: awaitingDelete
+                                ? 'var(--danger, #ff6b6b)'
+                                : 'var(--accent, #63a4ff)',
+                              background: awaitingDelete
+                                ? 'rgb(255 107 107 / 16%)'
+                                : 'rgb(255 255 255 / 18%)',
+                              opacity: 1,
+                              ...(deleteFocused ? { transform: 'scale(1.06)' } : null),
+                            }
+                          : undefined
+                      }
+                    >
+                      Excluir
+                    </button>
+                  ) : null}
                 </div>
               </li>
             );

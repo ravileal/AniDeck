@@ -379,20 +379,17 @@ describe('LibraryPage', () => {
     expect(screen.getByRole('heading', { name: '1 série' })).toBeTruthy();
   });
 
-  it('removes a series from the dialog, empties the list and toasts "Série removida"', async () => {
+  it('removes a series from the card menu, keeps the files and empties the grid (T44)', async () => {
     let library: SeriesDTO[] = [yagateSeries];
-    let deleteCalls = 0;
+    const deletes: string[] = [];
 
     stubApi((url, init) => {
       const method = methodOf(init);
       if (url === '/api/v1/series' && method === 'GET') {
         return jsonResponse({ body: library });
       }
-      if (url === '/api/v1/series/7' && method === 'GET') {
-        return jsonResponse({ body: yagateDetail });
-      }
       if (url.startsWith('/api/v1/series/7?') && method === 'DELETE') {
-        deleteCalls += 1;
+        deletes.push(url);
         library = [];
         return jsonResponse({ status: 204 });
       }
@@ -400,17 +397,112 @@ describe('LibraryPage', () => {
     });
 
     renderPage();
-    const dialog = await openModeDialog();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remover da lista' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar remoção' }));
+    // The verb is its own menu, next to the marker — not behind it.
+    const menuTrigger = await screen.findByRole('button', {
+      name: 'Ações de Yagate Kimi ni Naru',
+    });
+    expect(menuTrigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(menuTrigger);
+
+    const menu = await screen.findByRole('menu', { name: 'Ações de Yagate Kimi ni Naru' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Remover da biblioteca' }));
+
+    // The confirmation names the series and how many episodes leave with it before anything is sent.
+    const dialog = await screen.findByRole('dialog', { name: 'Remover da biblioteca' });
+    expect(within(dialog).getByText(/Remover "Yagate Kimi ni Naru" da biblioteca\?/)).toBeTruthy();
+    expect(within(dialog).getByText(/13 episódios saem junto com a série/)).toBeTruthy();
+    expect(within(dialog).getByText(/Os arquivos continuam no disco/)).toBeTruthy();
+    expect(deletes).toHaveLength(0);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remover' }));
 
     expect(await screen.findByText('Série removida')).toBeTruthy();
-    expect(deleteCalls).toBe(1);
+    // The disk is not part of the default: the contract's `deleteFiles=false` is spelled out.
+    expect(deletes).toEqual(['/api/v1/series/7?deleteFiles=false']);
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeNull(),
     );
     expect(await screen.findByText('Nenhuma série na biblioteca')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('unlinks the files only when the removal dialog asked for it (T44)', async () => {
+    const deletes: string[] = [];
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url.startsWith('/api/v1/series/7?') && method === 'DELETE') {
+        deletes.push(url);
+        return jsonResponse({ status: 204 });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações de Yagate Kimi ni Naru' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remover da biblioteca' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Remover da biblioteca' });
+    fireEvent.click(
+      within(dialog).getByRole('checkbox', { name: 'Apagar também os arquivos do disco' }),
+    );
+    // The sentence follows the choice, so the user reads what the second click will do.
+    expect(within(dialog).getByText(/Os arquivos também serão apagados do disco/)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remover' }));
+
+    await waitFor(() => expect(deletes).toEqual(['/api/v1/series/7?deleteFiles=true']));
+    expect(await screen.findByText('Yagate Kimi ni Naru · arquivos apagados')).toBeTruthy();
+  });
+
+  it('keeps the write on the page when the api refuses, with the dialog open (T44)', async () => {
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url.startsWith('/api/v1/series/7?') && method === 'DELETE') {
+        return jsonResponse({
+          status: 500,
+          body: { statusCode: 500, error: 'internal_error', message: 'banco fora' },
+        });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações de Yagate Kimi ni Naru' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remover da biblioteca' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remover da biblioteca' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remover' }));
+
+    expect(await within(dialog).findByText('banco fora')).toBeTruthy();
+    // Nothing left the grid: a removal that failed must not look like one that worked.
+    expect(screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeTruthy();
+  });
+
+  it('keeps the marker on monitoring: its dialog offers no removal (T44)', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url === '/api/v1/series/7' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: yagateDetail });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    const dialog = await openModeDialog();
+
+    expect(within(dialog).queryByRole('button', { name: 'Remover da lista' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Apenas adicionar' })).toBeTruthy();
   });
 
   it('shows the next-episode countdown on an airing card, from the page clock', async () => {

@@ -7,9 +7,10 @@ import type { EpisodeDTO, SeriesDTO, SeriesDetailDTO } from '../../api/types';
 
 /**
  * T26.4 acceptance for the mode dialog: which verbs a series is offered (and which it is not), the
- * three writes, the two-step remove and the skeleton the dialog paints while it reads the episodes.
- * The read is the only source of truth for "has a file" and "has an aired episode", so half of these
- * cases are about a list the dialog must not guess.
+ * three writes and the skeleton the dialog paints while it reads the episodes. The read is the only
+ * source of truth for "has a file" and "has an aired episode", so half of these cases are about a
+ * list the dialog must not guess. T44 moved the removal out of this list: the card's own action menu
+ * and `LibraryPage.test.tsx` cover it, and one case here pins that it is gone.
  */
 
 const series: SeriesDTO = {
@@ -298,34 +299,8 @@ describe('SeriesModeModal', () => {
   });
 
   it('asks for a second click before removing, then deletes with deleteFiles=false', async () => {
-    const onDone = vi.fn();
-    const fetchMock = stubApi((url, init) => {
-      if (url === '/api/v1/series/7' && methodOf(init) === 'GET') {
-        return jsonResponse(detail({}, [episode(1, { aired: true, hasFile: true })]));
-      }
-      if (url.startsWith('/api/v1/series/7?') && methodOf(init) === 'DELETE') {
-        return jsonResponse(null, { status: 204 });
-      }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
-    });
-
-    renderModal(series, onDone);
-    const dialog = await screen.findByRole('dialog', { name: series.titleRomaji });
-
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Remover da lista' }));
-
-    // First click only arms the confirmation: nothing was deleted yet.
-    expect(fetchMock.mock.calls.some(([, init]) => methodOf(init) === 'DELETE')).toBe(false);
-    expect(within(dialog).getByRole('button', { name: 'Cancelar remoção' })).toBeTruthy();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar remoção' }));
-
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith('remove'));
-    const remove = fetchMock.mock.calls.find(([, init]) => methodOf(init) === 'DELETE');
-    expect(String(remove?.[0])).toBe('/api/v1/series/7?deleteFiles=false');
-  });
-
-  it('cancels the removal without calling the api', async () => {
+    // T44: the removal moved out of this dialog into the card's action menu (see
+    // `LibraryPage.test.tsx`), so the mode list must not offer it at all.
     const onDone = vi.fn();
     const fetchMock = stubApi((url, init) => {
       if (url === '/api/v1/series/7' && methodOf(init) === 'GET') {
@@ -336,11 +311,9 @@ describe('SeriesModeModal', () => {
 
     renderModal(series, onDone);
     const dialog = await screen.findByRole('dialog', { name: series.titleRomaji });
+    await within(dialog).findByRole('button', { name: 'Apenas adicionar' });
 
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Remover da lista' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar remoção' }));
-
-    expect(within(dialog).getByRole('button', { name: 'Remover da lista' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Remover da lista' })).toBeNull();
     expect(fetchMock.mock.calls.some(([, init]) => methodOf(init) === 'DELETE')).toBe(false);
     expect(onDone).not.toHaveBeenCalled();
   });
@@ -363,7 +336,6 @@ describe('SeriesModeModal', () => {
     // Without the episode list a download verb would be a guess, so neither is offered.
     expect(within(dialog).queryByRole('button', { name: 'Baixar tudo' })).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Apenas adicionar' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Remover da lista' })).toBeTruthy();
   });
 
   it('stays closed while the page holds no series', () => {

@@ -3,9 +3,11 @@ import type { FormEvent, ReactElement } from 'react';
 import {
   Alert,
   Button,
+  Checkbox,
   EmptyState,
   Item,
   ItemGrid,
+  Modal,
   PageHeader,
   useToast,
   ViewSwitcher,
@@ -15,10 +17,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   fetchSeasonalAnime,
   fetchSeries,
+  removeSeries,
   seasonWindowFor,
   titleInitials,
   titleMetaCardLabel,
 } from '../api/series';
+import { toApiError } from '../api/client';
 import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
 import { useApi } from '../state/useApi';
 import {
@@ -54,6 +58,10 @@ import type { SeriesModeAction } from './components/SeriesModeModal';
  * The mode dialog's open state (one dialog at a time, owned here, because `onDone` has to re-read
  * the whole library) and the airing countdown's clock (one interval for the page, so a library of 40
  * airing shows still costs one timer and one re-render per minute) stay page-level responsibilities.
+ *
+ * T44 adds a second dialog with the same ownership: the card's action menu reports "remove this
+ * series" and the page owns the confirmation (with the "and the files?" checkbox), the write and the
+ * toast. Removal is no longer a row inside the monitor dialog — the marker monitors, the menu acts.
  */
 
 /** Gap of the gallery grid, equal on both axes so rows and columns breathe the same. */
@@ -72,6 +80,102 @@ const countsDown = (series: SeriesDTO): boolean =>
   typeof series.nextEpisodeAt === 'string' &&
   series.nextEpisodeAt !== '';
 
+/** `1 episódio sai`, `13 episódios saem`, or the honest plural when AniList never counted (T44). */
+const removedEpisodesSentence = (series: SeriesDTO): string => {
+  const total = series.episodesTotal;
+  if (total === null || !Number.isInteger(total) || total <= 0) {
+    return 'Os episódios dela saem junto com a série.';
+  }
+  return `${total} ${total === 1 ? 'episódio sai' : 'episódios saem'} junto com a série.`;
+};
+
+/**
+ * The card menu's removal dialog (T44).
+ *
+ * Two things the old flow could not say, and this one says before the write:
+ *
+ * - **The name and the size.** The confirmation names the series and how many episodes leave with
+ *   it, so nobody deletes a season thinking they are deleting a row.
+ * - **The disk is a decision, not a default.** `deleteFiles` is a checkbox that starts unchecked:
+ *   the removal unlinks everything only when the user asked for it in this dialog, which is what
+ *   "nada de remoção silenciosa de payload" means at the call site.
+ *
+ * The write belongs to the page (it owns the list and the toast); the dialog only reports the two
+ * fields it collected. A failed write keeps the dialog open with the api's own sentence, because a
+ * removal that failed must never look like one that worked.
+ */
+function RemoveSeriesDialog({
+  series,
+  busy,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  series: SeriesDTO | null;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: (deleteFiles: boolean) => void;
+}): ReactElement {
+  const [deleteFiles, setDeleteFiles] = useState(false);
+
+  // A new target is a new decision: the previous "and the files" box must not carry over.
+  useEffect(() => {
+    setDeleteFiles(false);
+  }, [series?.id]);
+
+  return (
+    <Modal
+      open={series !== null}
+      title="Remover da biblioteca"
+      maxWidth={460}
+      onClose={busy ? () => undefined : onClose}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <p style={{ margin: 0, lineHeight: 1.5 }}>
+          {`Remover "${series?.titleRomaji ?? ''}" da biblioteca? `}
+          {series === null ? '' : removedEpisodesSentence(series)}
+          {deleteFiles
+            ? ' Os arquivos também serão apagados do disco.'
+            : ' Os arquivos continuam no disco.'}
+        </p>
+
+        <label
+          style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}
+        >
+          <Checkbox
+            size="sm"
+            checked={deleteFiles}
+            disabled={busy}
+            onChange={(event) => setDeleteFiles(event.target.checked)}
+          />
+          Apagar também os arquivos do disco
+        </label>
+
+        {error === null ? null : (
+          <Alert tone="danger" title="Não foi possível remover">
+            {error}
+          </Alert>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            variant="danger"
+            loading={busy}
+            loadingLabel="Removendo"
+            onClick={() => onConfirm(deleteFiles)}
+          >
+            Remover
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function LibraryPage(): ReactElement {
   const toast = useToast();
   const navigate = useNavigate();
@@ -81,6 +185,9 @@ export function LibraryPage(): ReactElement {
   const [term, setTerm] = useState('');
   const [searching, setSearching] = useState(false);
   const [modeSeries, setModeSeries] = useState<SeriesDTO | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<SeriesDTO | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const searchPanelRef = useRef<AnimeSearchPanelHandle>(null);
 
@@ -124,15 +231,9 @@ export function LibraryPage(): ReactElement {
 
   const handleModeDone = useCallback(
     (action: SeriesModeAction): void => {
-      const target = modeSeries;
       setModeSeries(null);
 
-      if (action === 'remove' && target !== null) {
-        // The row leaves now: the DELETE already happened, and a list that keeps a removed series
-        // until the next read is the one thing the user would call broken.
-        setSeries((current) => current.filter((item) => item.id !== target.id));
-        toast.showToast({ title: 'Série removida', tone: 'success' });
-      } else if (action === 'follow') {
+      if (action === 'follow') {
         toast.showToast({
           title: 'Acompanhando futuros episódios',
           description: 'Os episódios novos entram na fila sozinhos',
@@ -150,7 +251,57 @@ export function LibraryPage(): ReactElement {
 
       reload();
     },
-    [modeSeries, reload, toast],
+    [reload, toast],
+  );
+
+  /**
+   * The card menu's removal (T44): the page owns the dialog, the write and the toast; the card only
+   * says which series the user picked. `deleteFiles` comes from the dialog's checkbox and is passed
+   * through untranslated, so "and the files" is always the user's sentence, never a default.
+   */
+  const handleOpenRemove = useCallback((target: SeriesDTO): void => {
+    setRemoveError(null);
+    setRemoveTarget(target);
+  }, []);
+
+  const handleCloseRemove = useCallback((): void => {
+    if (removing) return;
+    setRemoveTarget(null);
+    setRemoveError(null);
+  }, [removing]);
+
+  const handleConfirmRemove = useCallback(
+    (deleteFiles: boolean): void => {
+      const target = removeTarget;
+      if (target === null || removing) return;
+
+      setRemoving(true);
+      setRemoveError(null);
+
+      void removeSeries(target.id, { deleteFiles }).then(
+        () => {
+          setRemoving(false);
+          setRemoveTarget(null);
+          // The row leaves now: the DELETE already happened, and a grid that keeps a removed series
+          // until the next read is the one thing the user would call broken. The reload reconciles
+          // the rest of the list with the api, never re-adding the row it already answered without.
+          setSeries((current) => current.filter((item) => item.id !== target.id));
+          toast.showToast({
+            title: 'Série removida',
+            description: deleteFiles
+              ? `${target.titleRomaji} · arquivos apagados`
+              : `${target.titleRomaji} · arquivos mantidos`,
+            tone: 'success',
+          });
+          reload();
+        },
+        (reason: unknown) => {
+          setRemoving(false);
+          setRemoveError(toApiError(reason).message);
+        },
+      );
+    },
+    [reload, removeTarget, removing, toast],
   );
 
   const handleSearchingChange = useCallback((next: boolean): void => {
@@ -177,7 +328,13 @@ export function LibraryPage(): ReactElement {
   const showInitialLoading = loading && series.length === 0 && error === null;
 
   const renderSeries = (item: SeriesDTO): ReactElement => (
-    <SeriesCard series={item} layout={layout} now={now} onOpenMode={handleOpenMode} />
+    <SeriesCard
+      series={item}
+      layout={layout}
+      now={now}
+      onOpenMode={handleOpenMode}
+      onRemove={handleOpenRemove}
+    />
   );
 
   const renderSeasonal = (anime: AnimeMetadataDTO): ReactElement => (
@@ -353,6 +510,14 @@ export function LibraryPage(): ReactElement {
       </div>
 
       <SeriesModeModal series={modeSeries} onClose={handleCloseMode} onDone={handleModeDone} />
+
+      <RemoveSeriesDialog
+        series={removeTarget}
+        busy={removing}
+        error={removeError}
+        onClose={handleCloseRemove}
+        onConfirm={handleConfirmRemove}
+      />
     </section>
   );
 }

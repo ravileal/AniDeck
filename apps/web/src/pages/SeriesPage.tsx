@@ -427,28 +427,39 @@ const buildEpisodeColumns = ({
       );
 
       const actions = ((): ReactElement => {
+        /*
+         * T44: a row with a file can always be deleted, whatever `status` happens to say, and this
+         * decision comes first. The gate used to be `status === 'imported'`, a derived word for the
+         * same fact — the api derives `imported` *from* `hasFile` — so the two only disagreed when
+         * the row and its file were read a moment apart, and then the screen hid the only way to
+         * delete the episode. The route answers `204` for a file that is already gone (ENOENT counts
+         * as removed), so offering it on `hasFile` alone is honest and idempotent.
+         */
+        const deleteFile = (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={busy}
+            loadingLabel="Excluindo"
+            disabled={disabled}
+            aria-label={`Excluir ${code}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onDeleteFile(episode);
+            }}
+          >
+            Excluir
+          </Button>
+        );
+        if (episode.hasFile) return deleteFile;
+
         // A synthetic row has no id: its primary action is never a monitor write, so it keeps the
         // grab only (T20.1). Same for any aired row without a file (T26.3).
         if (noFile && (episode.id === null || aired)) return grab;
 
         switch (episode.status) {
           case 'imported':
-            return (
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={busy}
-                loadingLabel="Excluindo"
-                disabled={disabled}
-                aria-label={`Excluir ${code}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onDeleteFile(episode);
-                }}
-              >
-                Excluir
-              </Button>
-            );
+            return deleteFile;
           case 'downloading':
             return (
               <Button
@@ -1196,7 +1207,9 @@ export function SeriesPage(): ReactElement {
         open={deleteOpen}
         danger
         title="Excluir série"
-        message={`Remover "${series.titleRomaji}" da biblioteca? Os arquivos em disco serão mantidos.`}
+        message={`Remover "${series.titleRomaji}" da biblioteca? ${listedCount} ${
+          listedCount === 1 ? 'episódio sai' : 'episódios saem'
+        } junto com a série; os arquivos em disco serão mantidos.`}
         confirmLabel={deleting ? 'Excluindo' : 'Excluir'}
         cancelLabel="Cancelar"
         onCancel={() => setDeleteOpen(false)}

@@ -167,13 +167,24 @@ export const setSeriesTracking = (
 ): Promise<SeriesDTO> => api.updateSeries(id, { ...flags }, options);
 
 /**
- * `DELETE /api/v1/series/:id?deleteFiles=false` (T26.4) — removes the tracked row and its queue
- * bookkeeping and never unlinks a file: removing a series from the library is a decision about the
- * list, not about the user's disk. `deleteFiles` is spelled out instead of relying on the api
- * default so the contract is visible at the call site.
+ * What removing a row means for the disk (T44).
+ *
+ * `false` (the default) removes the configured row and the episode bookkeeping and never unlinks a
+ * file. `true` is the explicit "and take the files" the card's removal dialog asks for, which the
+ * api serves with the same route plus `deleteFiles=true`.
  */
-export const removeSeries = (id: number, options: RequestOptions = {}): Promise<void> =>
-  api.deleteSeries(id, { deleteFiles: false }, options);
+export type RemoveSeriesOptions = RequestOptions & { deleteFiles?: boolean };
+
+/**
+ * `DELETE /api/v1/series/:id?deleteFiles=` (T26.4, T44) — removes the tracked row and its queue
+ * bookkeeping. `deleteFiles` is always spelled out at the call site instead of relying on the api
+ * default, so neither the mode dialog nor the card's removal dialog can silently choose the disk for
+ * the user.
+ */
+export const removeSeries = (
+  id: number,
+  { deleteFiles = false, ...options }: RemoveSeriesOptions = {},
+): Promise<void> => api.deleteSeries(id, { deleteFiles }, options);
 
 const episodePath = (seriesId: number, season: number, number: number): string =>
   `/api/v1/series/${encodeURIComponent(String(seriesId))}/episodes/${encodeURIComponent(
@@ -198,8 +209,14 @@ export const setEpisodeMonitored = (
   });
 
 /**
- * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1) — unlinks the imported file and
- * clears the episode's `has_file`. 204, so the promise resolves to `undefined`.
+ * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1, T44) — unlinks the imported file,
+ * deletes the `episode_files` row and clears the episode's `has_file`. 204, so the promise resolves
+ * to `undefined`.
+ *
+ * The route answers the same `204` for a file that is already gone (ENOENT counts as removed), which
+ * is why the screen offers it for **any** episode with a file instead of only for the status the api
+ * happens to derive: the call is idempotent, and a row whose two fields disagree is not a reason to
+ * hide the only way to delete the episode the user asked to delete.
  */
 export const deleteEpisodeFile = (
   seriesId: number,

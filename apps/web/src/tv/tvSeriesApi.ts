@@ -322,3 +322,43 @@ export async function fetchEpisodePlayback(
     return null;
   }
 }
+
+/**
+ * `DELETE /api/v1/series/:id/episodes/:season/:number/file` — delete the episode's file, from the sofa
+ * (T44).
+ *
+ * The desktop route, unchanged: it unlinks the library file, deletes the `episode_files` row and
+ * clears `episodes.has_file`, which is exactly the "deletar o EP" the user asked for — a removed
+ * *row* would be a different feature and the api has no route for it. `204`, and idempotent for a
+ * file that is already gone, so a stale still that still believes it has a file costs one no-op.
+ */
+export async function deleteEpisodeFile(
+  seriesId: number,
+  season: number,
+  number: number,
+  options: RequestOptions = {},
+): Promise<void> {
+  await request<unknown>(
+    `/api/v1/series/${segment(seriesId)}/episodes/${segment(season)}/${segment(number)}/file`,
+    { ...options, method: 'DELETE' },
+  );
+}
+
+/**
+ * `DELETE /api/v1/series/:id?deleteFiles=` — remove the tracked series (T44).
+ *
+ * `deleteFiles` is a parameter and never a constant: the TV asks only for the list removal (the
+ * files stay), and the call site spells that out so the contract is visible where the button lives.
+ * `204`; the screen then leaves for the shelf, because the route it was standing on no longer names
+ * a series.
+ */
+export async function removeTvSeries(
+  id: number,
+  { deleteFiles = false, ...options }: RequestOptions & { deleteFiles?: boolean } = {},
+): Promise<void> {
+  const query = new URLSearchParams({ deleteFiles: String(deleteFiles) });
+  await request<unknown>(`/api/v1/series/${segment(id)}?${query.toString()}`, {
+    ...options,
+    method: 'DELETE',
+  });
+}

@@ -1,16 +1,11 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Alert, ListCard, ListRow, Modal, Skeleton, useToast } from '@ravileal/ui';
 import { toApiError } from '../../api/client';
-import {
-  downloadAllEpisodes,
-  fetchSeriesDetail,
-  removeSeries,
-  setSeriesTracking,
-} from '../../api/series';
+import { downloadAllEpisodes, fetchSeriesDetail, setSeriesTracking } from '../../api/series';
 import type { SeriesDTO, SeriesDetailDTO } from '../../api/types';
 import { downloadAllSummary } from '../SeriesPage';
-import { BookmarkPlusIcon, DownloadIcon, EyeIcon, TrashIcon } from './icons';
+import { BookmarkPlusIcon, DownloadIcon, EyeIcon } from './icons';
 
 /**
  * The one mode dialog the library card opens (task T26.4), replacing the bare monitor toggle
@@ -29,9 +24,15 @@ import { BookmarkPlusIcon, DownloadIcon, EyeIcon, TrashIcon } from './icons';
  * toast the dialog owns, because only the call that queues the episodes knows the count — and it
  * reuses `downloadAllSummary` from `SeriesPage`, so the detail screen and the library say the same
  * numbers in the same words.
+ *
+ * T44 moved the exit out of this list. "Remover da lista" used to be the dialog's last row, which
+ * put a destructive verb behind a card control labelled "Monitorar" — the one place a user does not
+ * look for it. Removal now has its own action menu on the card (`SeriesCard`) and its own dialog,
+ * where the user chooses whether the files go too. What is left here is the monitoring mode, which
+ * is exactly what the marker promises.
  */
 
-export type SeriesModeAction = 'download-all' | 'download-rest' | 'follow' | 'add-only' | 'remove';
+export type SeriesModeAction = 'download-all' | 'download-rest' | 'follow' | 'add-only';
 
 /** Colour family of an option's chip; the icon and the colour together name the action. */
 export type SeriesModeTone = 'accent' | 'info' | 'neutral' | 'danger';
@@ -130,14 +131,6 @@ export function seriesModeOptions(
     tone: 'neutral',
   });
 
-  options.push({
-    action: 'remove',
-    label: 'Remover da lista',
-    description: 'Sai da biblioteca; os arquivos continuam no disco',
-    icon: <TrashIcon />,
-    tone: 'danger',
-  });
-
   return options;
 }
 
@@ -186,14 +179,10 @@ export function SeriesModeModal({ series, onClose, onDone }: SeriesModeModalProp
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<SeriesModeAction | null>(null);
-  // The remove action asks for a second click: deleting a tracked series is not undoable from the
-  // library, and the row is one keystroke away from "Apenas adicionar".
-  const [confirmRemove, setConfirmRemove] = useState(false);
 
   useEffect(() => {
     setDetail(null);
     setLoadError(null);
-    setConfirmRemove(false);
 
     if (seriesId === null) {
       setLoading(false);
@@ -267,23 +256,12 @@ export function SeriesModeModal({ series, onClose, onDone }: SeriesModeModalProp
             fail,
           );
           break;
-        case 'remove':
-          void removeSeries(seriesId).then(succeed, fail);
-          break;
       }
     },
     [busy, onDone, seriesId, toast],
   );
 
   const options = series === null ? [] : seriesModeOptions(series, detail);
-
-  const handleRow = (action: SeriesModeAction): void => {
-    if (action === 'remove') {
-      setConfirmRemove(true);
-      return;
-    }
-    run(action);
-  };
 
   const skeleton = (
     <div role="status" aria-label="Carregando ações da série">
@@ -319,51 +297,17 @@ export function SeriesModeModal({ series, onClose, onDone }: SeriesModeModalProp
           skeleton
         ) : (
           <ListCard>
-            {options.map((option, index) => {
-              const last = index === options.length - 1;
-
-              if (option.action === 'remove' && confirmRemove) {
-                return (
-                  <Fragment key="remove-confirm">
-                    <ListRow
-                      ariaLabel="Confirmar remoção"
-                      borderBottom
-                      onClick={() => run('remove')}
-                    >
-                      <ToneChip tone="danger">
-                        <TrashIcon />
-                      </ToneChip>
-                      <OptionText
-                        label="Confirmar remoção"
-                        description="Sai da biblioteca agora; os arquivos continuam no disco"
-                      />
-                    </ListRow>
-                    <ListRow
-                      ariaLabel="Cancelar remoção"
-                      borderBottom={false}
-                      onClick={() => setConfirmRemove(false)}
-                    >
-                      <ToneChip tone="neutral">
-                        <BookmarkPlusIcon />
-                      </ToneChip>
-                      <OptionText label="Cancelar" description="Mantém a série na biblioteca" />
-                    </ListRow>
-                  </Fragment>
-                );
-              }
-
-              return (
-                <ListRow
-                  key={option.action}
-                  ariaLabel={option.label}
-                  borderBottom={!last}
-                  onClick={() => handleRow(option.action)}
-                >
-                  <ToneChip tone={option.tone}>{option.icon}</ToneChip>
-                  <OptionText label={option.label} description={option.description} />
-                </ListRow>
-              );
-            })}
+            {options.map((option, index) => (
+              <ListRow
+                key={option.action}
+                ariaLabel={option.label}
+                borderBottom={index < options.length - 1}
+                onClick={() => run(option.action)}
+              >
+                <ToneChip tone={option.tone}>{option.icon}</ToneChip>
+                <OptionText label={option.label} description={option.description} />
+              </ListRow>
+            ))}
           </ListCard>
         )}
       </div>
