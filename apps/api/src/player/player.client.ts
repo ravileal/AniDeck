@@ -25,7 +25,9 @@ import type {
  * - 404 on a `(hash, index)` route → `PlayerUnknownTorrentError` (the service answers `mode:"none"`,
  *   because an episode the player does not carry is not an outage);
  * - anything wrong with `POST …/translate` → `null`, never an exception: live subtitles are a
- *   bonus, and a refused pair must not turn a working playback into an error.
+ *   bonus, and a refused pair must not turn a working playback into an error;
+ * - anything wrong with `DELETE /api/local/session` → `false`, never an exception (T52): the stop of
+ *   the player's copy of a deleted file is retried on the next cycle, not reported as a 5xx.
  *
  * `X-Player-Token` is sent whenever `PLAYER_TOKEN` is set; the player answers 401 without it.
  */
@@ -42,6 +44,15 @@ export const PLAYER_TIMEOUT_MS = 8_000;
  * which is why `PlayerService` re-reads the list instead of trusting this answer alone.
  */
 export const PLAYER_ADD_TIMEOUT_MS = 4_000;
+
+/**
+ * Budget of `DELETE /api/local/session` (T52).
+ *
+ * Shorter than `PLAYER_TIMEOUT_MS` on purpose: the stop is a bookkeeping call the delete makes after
+ * the row is already gone, so a player that hangs must not hold the request for 8 s. A stop that
+ * times out stays pending and is retried on the next cycle.
+ */
+export const PLAYER_STOP_TIMEOUT_MS = 3_000;
 
 /** Both idempotent readers used below, trimmed of their trailing slashes once. */
 const baseUrl = (url: string): string => url.replace(/\/+$/, '');
@@ -138,6 +149,28 @@ export class PlayerClient implements PlayerPort {
 
   private torrentPath(hash: string, index: number, action: string): string {
     return `/api/torrents/${encodeURIComponent(hash)}/${index}/${action}`;
+  }
+
+  /**
+   * `DELETE /api/local/session?ref=<base64url>` (T52), never throwing.
+   *
+   * The player drops the HLS session of that file and its cached segments. An answer that is not 2xx
+   * — a version that does not know the route (404), an error, or no answer at all — is a `false` the
+   * caller keeps pending, so a player that is down never fails a delete the user already made.
+   */
+  async stopLibrarySession(ref: string): Promise<boolean> {
+    try {
+      const response = await this.send(
+        `/api/local/session?ref=${encodeURIComponent(ref)}`,
+        { method: 'DELETE' },
+        PLAYER_STOP_TIMEOUT_MS,
+      );
+      // Drain the body so the socket is reusable; the answer carries nothing the api needs.
+      await response.text();
+      return response.ok;
+    } catch {
+      return false;
+    }
   }
 
   /** A GET whose any failure is an outage. */

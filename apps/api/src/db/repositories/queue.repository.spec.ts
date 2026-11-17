@@ -227,6 +227,35 @@ describe('KnexQueueRepository removal markers (T25.1)', () => {
     ).resolves.toBeNull();
   });
 
+  /**
+   * T52: the stamp used to only ever grow. Once the episode has a file again the rows that carry it
+   * must be rewritten — every row of that `(series, season)`, not just the one importing now.
+   */
+  it('clears one episode from the stamp of every row of the series', async () => {
+    const { series } = await seed();
+    const first = await context.queue.create({ seriesId: series.id, season: 1, episodes: [1, 3] });
+    const second = await context.queue.create({ seriesId: series.id, season: 1, episodes: [1] });
+    const otherSeason = await context.queue.create({
+      seriesId: series.id,
+      season: 2,
+      episodes: [1],
+    });
+
+    await context.queue.markEpisodeRemoved(first.id, 1);
+    await context.queue.markEpisodeRemoved(first.id, 3);
+    await context.queue.markEpisodeRemoved(second.id, 1);
+    await context.queue.markEpisodeRemoved(otherSeason.id, 1);
+
+    expect(await context.queue.clearEpisodeRemoved(series.id, 1, 1)).toBe(2);
+    expect((await context.queue.findById(first.id))?.removedEpisodes).toEqual([3]);
+    expect((await context.queue.findById(second.id))?.removedEpisodes).toEqual([]);
+    // Another season of the same series is a different episode and keeps its own stamp.
+    expect((await context.queue.findById(otherSeason.id))?.removedEpisodes).toEqual([1]);
+
+    // Nothing left to clear: no write, and the answer says so.
+    expect(await context.queue.clearEpisodeRemoved(series.id, 1, 1)).toBe(0);
+  });
+
   it('stamps download_removed_at and answers null for an unknown id', async () => {
     const { series } = await seed();
     const item = await context.queue.create({ seriesId: series.id });

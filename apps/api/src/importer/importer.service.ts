@@ -29,11 +29,17 @@ import { nowIso } from '../db/codec.js';
 import {
   DATABASE_CONTEXT,
   EPISODE_REPOSITORY,
+  QUEUE_REPOSITORY,
   RELEASE_REPOSITORY,
   SERIES_REPOSITORY,
 } from '../db/nest.providers.js';
 import type { DatabaseContext } from '../db/index.js';
-import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import type {
+  EpisodeRepository,
+  QueueRepository,
+  ReleaseRepository,
+  SeriesRepository,
+} from '../db/ports.js';
 import type { Episode, ParsedReleaseData, QueueItem, Release, Series } from '../db/types.js';
 import { PLAYER_FILE_VERDICTS } from '../player/player.port.js';
 import type { PlayerFileVerdictPort } from '../player/player.port.js';
@@ -140,6 +146,14 @@ export class ImporterService implements ImporterPort {
     @Optional()
     @Inject(PLAYER_FILE_VERDICTS)
     private readonly fileVerdicts: PlayerFileVerdictPort | null = null,
+    /**
+     * T52: the removal stamp of the rows that imported this episode. Optional for the same reason as
+     * the verdicts above — an importer with no queue repository simply has no stamp to clear, and
+     * the file is still placed.
+     */
+    @Optional()
+    @Inject(QUEUE_REPOSITORY)
+    private readonly queue: QueueRepository | null = null,
   ) {
     this.core = new ImporterCore({
       libraryRoot: config.libraryPath,
@@ -398,10 +412,41 @@ export class ImporterService implements ImporterPort {
         releaseGroup,
       });
       await this.episodes.setHasFile(episode.id, true);
+      // T52: the episode has a file again, so the removal stamp of the rows that imported it is no
+      // longer true — kept, it would keep the re-imported file refused as if it were deleted.
+      await this.clearRemovalStamp(item, file.episodeNumber);
       imported.push({ path: file.targetPath, episodeNumber: file.episodeNumber });
     }
 
     return imported;
+  }
+
+  /**
+   * Clears the "file removed" stamp this episode carried (T52), best effort.
+   *
+   * The stamp is what makes the playback refuse the player's finished torrent of an episode whose
+   * library file was deleted. Once the file is back the statement is false, so the rows of the series
+   * are rewritten here. A failure only costs a log line: the bytes are placed and the rows written,
+   * and the next import clears the stamp again.
+   */
+  private async clearRemovalStamp(item: QueueItem, episodeNumber: number): Promise<void> {
+    if (this.queue === null) return;
+    try {
+      const cleared = await this.queue.clearEpisodeRemoved(
+        item.seriesId,
+        item.season,
+        episodeNumber,
+      );
+      if (cleared > 0) {
+        this.logger.log(
+          `episode ${episodeNumber} is back on disk: cleared the removal stamp of ${cleared} queue row(s)`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `could not clear the removal stamp of episode ${episodeNumber}: ${describe(error)}`,
+      );
+    }
   }
 
   /**
@@ -485,3 +530,7 @@ const textOf = (parsed: ParsedReleaseData | undefined, key: string): string | nu
  */
 const isPackOrBatch = (parsed: ParsedReleaseData | undefined): boolean =>
   parsed?.['isSeasonPack'] === true || parsed?.['isBatch'] === true;
+
+/** Message of an unknown thrown value, for the log lines of the stamp cleanup above. */
+const describe = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);

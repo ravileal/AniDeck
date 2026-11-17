@@ -24,7 +24,12 @@ import type {
 } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
-import type { PlayerFileVerdict, PlayerFileVerdictPort } from '../player/player.port.js';
+import type {
+  PlayerFileVerdict,
+  PlayerFileVerdictPort,
+  PlayerSessionPort,
+  PlayerSessionRelease,
+} from '../player/player.port.js';
 import type { AniListPort } from './series.providers.js';
 import { CreateSeriesDto } from './series.dto.js';
 import { SeriesService } from './series.service.js';
@@ -505,8 +510,7 @@ class FakeEpisodeRepository {
   readonly monitoredWrites: { id: number; monitored: boolean }[] = [];
   readonly hasFileWrites: { id: number; hasFile: boolean }[] = [];
   readonly watchedWrites: { id: number; watched: boolean }[] = [];
-  readonly deletedFiles: number[] = [];
-  /** T47: the transactional delete — file row and `has_file` in one call. */
+  /** T47/T52: the transactional delete — file row, progress row and `has_file` in one call. */
   readonly removedFiles: number[] = [];
 
   constructor(rows: Episode[]) {
@@ -541,14 +545,6 @@ class FakeEpisodeRepository {
     return row;
   }
 
-  async deleteFile(id: number): Promise<boolean> {
-    this.deletedFiles.push(id);
-    const row = this.rows.find((entry) => entry.id === id);
-    if (row === undefined) return false;
-    row.file = null;
-    return true;
-  }
-
   /** One transaction in production; the double records it as one call and applies both writes. */
   async removeFile(id: number): Promise<boolean> {
     this.removedFiles.push(id);
@@ -565,6 +561,8 @@ interface EpisodeHarness {
   episodes: FakeEpisodeRepository;
   queue: FakeQueueRepository;
   published: { topic: string; payload: unknown; key: string }[];
+  /** T52: the player-session port the delete calls; absent means a stub that records and confirms. */
+  sessions: FakePlayerSessions;
 }
 
 /**
@@ -593,6 +591,35 @@ class FakeQueueRepository {
   }
 }
 
+/**
+ * T52: the player-session port the delete calls. The real implementation lives in `PlayerService`
+ * (proven by `player.service.spec.ts`); here the double only records the paths the series layer
+ * hands it and the answer it would get from a player.
+ */
+class FakePlayerSessions implements PlayerSessionPort {
+  readonly released: (string | null | undefined)[][] = [];
+  /** `true` = the player confirmed; `false` = it could not be told (the delete still succeeds). */
+  complete = true;
+  /** Simulates a port that throws, which the delete must swallow. */
+  failWith: Error | null = null;
+
+  async releaseSessions(
+    paths: readonly (string | null | undefined)[],
+  ): Promise<PlayerSessionRelease> {
+    this.released.push([...paths]);
+    if (this.failWith !== null) throw this.failWith;
+    return {
+      stopped: this.complete ? 1 : 0,
+      pending: this.complete ? 0 : 1,
+      incomplete: !this.complete,
+    };
+  }
+
+  async retryPendingSessions(): Promise<number> {
+    return 0;
+  }
+}
+
 const buildEpisodeHarness = (
   row: Series,
   rows: Episode[],
@@ -602,9 +629,12 @@ const buildEpisodeHarness = (
   publisher?: EventPublisherPort,
   // T47: the player verdict store the delete clears and the episode list reads.
   verdicts?: PlayerFileVerdictPort,
+  // T52: the player-side delete (session + cached HLS of the removed file).
+  sessions?: PlayerSessionPort,
 ): EpisodeHarness => {
   const episodes = new FakeEpisodeRepository(rows);
   const queueRepo = Array.isArray(queue) ? new FakeQueueRepository(queue) : queue;
+  const sessionPort = sessions instanceof FakePlayerSessions ? sessions : new FakePlayerSessions();
   const published: { topic: string; payload: unknown; key: string }[] = [];
   const service = new SeriesService(
     {
@@ -628,8 +658,9 @@ const buildEpisodeHarness = (
       run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
     } as unknown as DownloadAllService,
     verdicts ?? null,
+    sessionPort,
   );
-  return { service, episodes, queue: queueRepo, published };
+  return { service, episodes, queue: queueRepo, published, sessions: sessionPort };
 };
 
 /** Nest's error body, whatever exception type carried it. */
@@ -807,9 +838,8 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
       await service.deleteEpisodeFile(1, 1, 1);
 
       expect(await fileExists(path)).toBe(false);
-      // T47: the file row and `has_file` are written together, in one call.
+      // T47/T52: the file row, the progress row and `has_file` are written together, in one call.
       expect(episodes.removedFiles).toEqual([11]);
-      expect(episodes.deletedFiles).toHaveLength(0);
       expect(episodes.hasFileWrites).toHaveLength(0);
       expect(episodes.rows[0]).toMatchObject({ hasFile: false, file: null });
       // T25.1: the queue learns the removal and the series' target_exists refusal is dropped.
@@ -835,6 +865,86 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
           },
         },
       ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * T52: the player kept its own copy of the deleted file (session + cached HLS), which is why
+   * "play" still started it. The delete flow now stops that copy, and a player that cannot be told
+   * never fails the delete the user already made — the stop stays pending instead.
+   */
+  it('stops the player session of the deleted file and survives a player that refuses (T52)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const sessions = new FakePlayerSessions();
+      const { service } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({
+            hasFile: true,
+            file: {
+              id: 9,
+              episodeId: 11,
+              path,
+              sourcePath: '[SubsPlease] Show - 01.mkv',
+              size: 5,
+              quality: '1080p',
+              releaseGroup: 'SubsPlease',
+              importedAt: '2026-10-30T03:10:00.000Z',
+            },
+          }),
+        ],
+        directory,
+        undefined,
+        undefined,
+        undefined,
+        sessions,
+      );
+
+      await service.deleteEpisodeFile(1, 1, 1);
+
+      // Both the recorded path and the torrent's own name are offered: one of them is the ref the
+      // player keyed its session by.
+      expect(sessions.released).toEqual([[path, '[SubsPlease] Show - 01.mkv']]);
+
+      // A player that cannot be told is not a failed delete: the file and the rows are already gone.
+      sessions.complete = false;
+      sessions.failWith = new Error('player down');
+      const path2 = join(directory, 'E01-copy.mkv');
+      const second = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({
+            id: 12,
+            hasFile: true,
+            file: {
+              id: 10,
+              episodeId: 12,
+              path: path2,
+              sourcePath: null,
+              method: 'copy',
+              size: 5,
+              quality: null,
+              releaseGroup: null,
+              importedAt: '2026-10-30T03:10:00.000Z',
+            },
+          }),
+        ],
+        directory,
+        undefined,
+        undefined,
+        undefined,
+        sessions,
+      );
+      await writeFile(path2, 'video');
+
+      await expect(second.service.deleteEpisodeFile(1, 1, 1)).resolves.toBeUndefined();
+      expect(await fileExists(path2)).toBe(false);
+      expect(second.episodes.removedFiles).toEqual([12]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

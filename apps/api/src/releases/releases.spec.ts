@@ -297,11 +297,7 @@ class FakeEpisodeRepository implements EpisodeRepository {
     return null;
   }
 
-  async deleteFile(): Promise<boolean> {
-    return false;
-  }
-
-  /** T47: the delete route owns it; the releases pipeline never removes a file. */
+  /** T52: the delete route owns it; the releases pipeline never removes a file. */
   async removeFile(): Promise<boolean> {
     return false;
   }

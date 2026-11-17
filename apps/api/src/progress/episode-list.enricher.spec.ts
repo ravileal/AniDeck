@@ -49,6 +49,11 @@ class FakePlayer implements PlayerPort {
   async enableLiveTranslation(): Promise<null> {
     throw new Error('the enricher never enables a translation');
   }
+
+  /** T52: the enricher never stops a session; the delete flow does. */
+  async stopLibrarySession(): Promise<never> {
+    throw new Error('the enricher never stops a session');
+  }
 }
 
 const library = mkdtempSync(join(tmpdir(), 'anime-tracker-enricher-'));

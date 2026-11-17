@@ -535,6 +535,41 @@ export class KnexQueueRepository implements QueueRepository {
     return item;
   }
 
+  /**
+   * Clears one episode from the removal stamp of every row of a series (T52).
+   *
+   * The delete path stamps `(season, number)` on the rows that imported the file, and the playback
+   * reads that stamp as "the player's finished torrent of this episode is not our file any more".
+   * The moment the episode has a file again that statement is false, so every row carrying it is
+   * rewritten — not just the row that is importing now, because the producing row of a re-grab can
+   * be an older one. The stamp used to only ever grow, which left a re-imported file refused.
+   */
+  async clearEpisodeRemoved(
+    seriesId: number,
+    season: number,
+    episodeNumber: number,
+  ): Promise<number> {
+    const rows = (await this.db<QueueItemRow>(ITEMS).where('series_id', seriesId)).map(
+      mapQueueItem,
+    );
+    const stamped = rows.filter(
+      (row) => row.season === season && (row.removedEpisodes ?? []).includes(episodeNumber),
+    );
+    if (stamped.length === 0) return 0;
+
+    const timestamp = nowIso();
+    await this.db.transaction(async (trx) => {
+      for (const row of stamped) {
+        const episodes = (row.removedEpisodes ?? []).filter((number) => number !== episodeNumber);
+        await trx(ITEMS)
+          .where('id', row.id)
+          .update({ removed_episodes: JSON.stringify(episodes), updated_at: timestamp });
+      }
+    });
+    this.mutated();
+    return stamped.length;
+  }
+
   async markDownloadRemoved(id: string, at: string): Promise<QueueItem | null> {
     const updated = await this.db(ITEMS)
       .where('id', id)

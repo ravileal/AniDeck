@@ -68,6 +68,11 @@ class FakePlayer implements PlayerPort {
     this.translateCalls.push({ hash, index });
     return this.live;
   }
+
+  /** T52: the playback routes never stop a session; the delete flow does. */
+  async stopLibrarySession(): Promise<boolean> {
+    throw new Error('the playback controller never stops a session');
+  }
 }
 
 class FakeTranslation implements TranslationDispatcherPort {

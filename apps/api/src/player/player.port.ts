@@ -21,6 +21,16 @@ export const PLAYER_PORT = 'ANIME_TRACKER_PLAYER_PORT';
 /** DI token of the file-verdict store; inject with `@Inject(PLAYER_FILE_VERDICTS)` (T47). */
 export const PLAYER_FILE_VERDICTS = 'ANIME_TRACKER_PLAYER_FILE_VERDICTS';
 
+/**
+ * DI token of the player session port; inject with `@Inject(PLAYER_SESSION_PORT)` (T52).
+ *
+ * The delete of a library file has a third side beside the database and the disk: the copy the
+ * player keeps of that file (its own session and cached HLS segments). This port is the only way
+ * the api can ask for it to go away, and it is deliberately best-effort — see
+ * `PlayerSessionPort.releaseSessions`.
+ */
+export const PLAYER_SESSION_PORT = 'ANIME_TRACKER_PLAYER_SESSION_PORT';
+
 /** DI token of the permanent-translation dispatcher; inject with `@Inject(PLAYBACK_TRANSLATION_PORT)`. */
 export const PLAYBACK_TRANSLATION_PORT = 'ANIME_TRACKER_PLAYBACK_TRANSLATION_PORT';
 
@@ -197,6 +207,54 @@ export interface PlayerPort {
    * transport error) — a live subtitle that cannot be switched on never fails the playback.
    */
   enableLiveTranslation(hash: string, index: number): Promise<LiveTranslation | null>;
+  /**
+   * `DELETE /api/local/session?ref=<base64url>` — stop the player's session of a library file and
+   * drop its cached HLS segments (T52).
+   *
+   * `true` only when the player confirmed it (2xx). A player that does not know the route (404), one
+   * that answers an error and one that does not answer at all are all `false`, and this method never
+   * throws: the delete of a library file must not fail because the player could not be told.
+   */
+  stopLibrarySession(ref: string): Promise<boolean>;
+}
+
+/** What became of one delete's request to drop the player's copy of the removed files (T52). */
+export interface PlayerSessionRelease {
+  /** Refs the player confirmed it stopped. */
+  stopped: number;
+  /** Refs the player could not be told about; retried on the next cycle. */
+  pending: number;
+  /** `true` when at least one ref is still pending after the attempt. */
+  incomplete: boolean;
+}
+
+/**
+ * The player's own copy of a library file (T52).
+ *
+ * Deleting an episode used to be two-sided — disk and database — while the player kept its session
+ * and cached segments, so "play" still started the file the user had just deleted. This port is the
+ * third side: `releaseSessions` tells the player to forget the copy, and it **never throws**.
+ *
+ * A player that is down is not a failed delete: the paths stay pending in memory and the next cycle
+ * (the next delete, the next playback read) retries them. What the api must never do is claim the
+ * removal is complete — and it cannot, because the episode has no file row and `…/playback` refuses
+ * it whatever the player still caches.
+ */
+export interface PlayerSessionPort {
+  /**
+   * Stops the player's session (and cached HLS) of the library files a delete just removed.
+   *
+   * `paths` are the recorded `episode_files` paths (and their `source_path`), not refs: the adapter
+   * builds the ref and validates the path against `LIBRARY_PATH`. Returns what the player answered
+   * plus the number of refs still pending, and never throws.
+   */
+  releaseSessions(paths: readonly (string | null | undefined)[]): Promise<PlayerSessionRelease>;
+  /**
+   * Retries the stops an unreachable player refused, and answers how many are still pending.
+   * Called by the delete flow and by the playback reads, which is what "the next cycle" means on a
+   * stack where nothing polls.
+   */
+  retryPendingSessions(): Promise<number>;
 }
 
 /** What the permanent translation path needs to name one library file. */

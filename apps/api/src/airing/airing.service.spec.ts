@@ -222,11 +222,7 @@ class FakeEpisodeRepository implements EpisodeRepository {
     return null;
   }
 
-  async deleteFile(): Promise<boolean> {
-    throw new Error('the scan never touches episode files');
-  }
-
-  /** T47: same fact as `deleteFile` plus `has_file=0`; the scan never removes a file. */
+  /** T52: one transaction — file row, progress row and `has_file=0`; the scan never removes a file. */
   async removeFile(): Promise<boolean> {
     throw new Error('the scan never touches episode files');
   }

@@ -30,8 +30,12 @@ import type {
 import type { Episode, QueueItemWithContext, Series, SeriesUpdate } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
-import { PLAYER_FILE_VERDICTS } from '../player/player.port.js';
-import type { PlayerFileVerdict, PlayerFileVerdictPort } from '../player/player.port.js';
+import { PLAYER_FILE_VERDICTS, PLAYER_SESSION_PORT } from '../player/player.port.js';
+import type {
+  PlayerFileVerdict,
+  PlayerFileVerdictPort,
+  PlayerSessionPort,
+} from '../player/player.port.js';
 import type {
   CreateSeriesDto,
   EpisodeDownloadDto,
@@ -200,6 +204,13 @@ export class SeriesService {
     @Optional()
     @Inject(PLAYER_FILE_VERDICTS)
     private readonly playerVerdicts: PlayerFileVerdictPort | null = null,
+    /**
+     * T52: the player's own copy of a deleted file. Optional for the same reason as the verdict
+     * store above — a stack without a player has nothing to stop, and the delete still deletes.
+     */
+    @Optional()
+    @Inject(PLAYER_SESSION_PORT)
+    private readonly playerSessions: PlayerSessionPort | null = null,
   ) {}
 
   /**
@@ -449,11 +460,14 @@ export class SeriesService {
       );
     }
 
-    // T47: one transaction — the file row and `has_file` are one fact, and a failure between them
-    // would leave the database claiming a file the user just deleted.
+    // T47: one transaction — the file row, `has_file` and the progress row are one fact, and a
+    // failure between them would leave the database claiming a file the user just deleted.
     await this.episodeRepo.removeFile(episode.id);
     // The player's verdict about a file that no longer exists must not survive the removal.
     this.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
+    // T52: the player also kept its own copy — session and cached HLS. It is told to drop it in the
+    // same flow; an unreachable player leaves the stop pending and never fails the delete.
+    await this.releasePlayerSessions([file.path, file.sourcePath], `episode ${episode.id}`);
     await this.afterFileRemoved(series.id, episode.season, episode.number);
 
     // Re-read after the writes above: the sibling verdict has to see the row that just lost its
@@ -477,6 +491,29 @@ export class SeriesService {
       },
       fileRemovedKey(file.id),
     );
+  }
+
+  /**
+   * Tells the player to drop its copy of files a delete just removed (T52).
+   *
+   * Never throws and never changes the answer of the delete: the user's file is gone either way, and
+   * an unreachable player only leaves the stop pending (retried on the next cycle). A stack without a
+   * player has nothing to stop and skips the call entirely.
+   */
+  private async releasePlayerSessions(
+    paths: readonly (string | null | undefined)[],
+    subject: string,
+  ): Promise<void> {
+    if (this.playerSessions === null) return;
+    try {
+      const answer = await this.playerSessions.releaseSessions(paths);
+      this.logger.log(
+        `episode file delete: player stopped ${answer.stopped} session(s) for ${subject}` +
+          (answer.incomplete ? ` (${answer.pending} still pending)` : ''),
+      );
+    } catch (error) {
+      this.logger.warn(`could not stop the player session of ${subject}: ${describe(error)}`);
+    }
   }
 
   /**
@@ -578,6 +615,13 @@ export class SeriesService {
     }
 
     await this.seriesRepo.delete(id);
+
+    // T52: the player kept its own copy of every file this removal unlinked; it is told to drop them
+    // too, so "play" cannot start a file the user just deleted with the whole series.
+    await this.releasePlayerSessions(
+      unlinked.flatMap((entry) => [entry.payload.path, entry.payload.torrent_path]),
+      `series ${series.id}`,
+    );
 
     const actions = seriesRemovalActions(unlinked.map((entry) => entry.payload));
     for (const [index, entry] of unlinked.entries()) {

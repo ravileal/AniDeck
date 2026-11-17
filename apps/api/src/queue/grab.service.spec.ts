@@ -233,6 +233,10 @@ class FakeQueue implements QueueRepository {
   async markEpisodeRemoved(): Promise<QueueItem | null> {
     return this.item;
   }
+  /** T52: the grab path never clears a removal stamp; the importer does. */
+  async clearEpisodeRemoved(): Promise<number> {
+    return 0;
+  }
   async markDownloadRemoved(): Promise<QueueItem | null> {
     return this.item;
   }

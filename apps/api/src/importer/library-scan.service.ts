@@ -38,14 +38,14 @@
  * here.
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { normalizeTitle, parseRelease, titleMatchScore } from '@ravileal/anime-tracker-indexers';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
-import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
-import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
+import { EPISODE_REPOSITORY, QUEUE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
+import type { EpisodeRepository, QueueRepository, SeriesRepository } from '../db/ports.js';
 import type { Episode, Series } from '../db/types.js';
 import { VIDEO_EXTENSIONS } from './map.js';
 
@@ -280,6 +280,13 @@ export class LibraryScanService {
     @Inject(APP_CONFIG) config: AppConfig,
     @Inject(SERIES_REPOSITORY) private readonly series: SeriesRepository,
     @Inject(EPISODE_REPOSITORY) private readonly episodes: EpisodeRepository,
+    /**
+     * T52: the removal stamp of the queue rows, cleared when the scan registers a file for an episode
+     * that was deleted before. Optional because a scan-only caller has no queue to clean.
+     */
+    @Optional()
+    @Inject(QUEUE_REPOSITORY)
+    private readonly queue: QueueRepository | null = null,
   ) {
     this.libraryRoot = path.resolve(config.libraryPath);
   }
@@ -363,6 +370,9 @@ export class LibraryScanService {
             size: file.size,
           });
           await this.episodes.setHasFile(episode.id, true);
+          // T52: a scan can be what brings an episode back after a delete, so the removal stamp the
+          // queue rows carry is cleared here too.
+          await this.clearRemovalStamp(match.series.id, season, episodeNumber);
         }
         result.registered += 1;
       }
@@ -381,6 +391,33 @@ export class LibraryScanService {
     }
 
     return result;
+  }
+
+  /**
+   * Clears the "file removed" stamp of an episode the scan just brought back (T52), best effort.
+   *
+   * The stamp refuses the player's finished torrent of an episode whose library file was deleted;
+   * with a file on disk again that is no longer true. A failure only costs a log line — the row is
+   * already written, and the next scan or import clears it.
+   */
+  private async clearRemovalStamp(
+    seriesId: number,
+    season: number,
+    episodeNumber: number,
+  ): Promise<void> {
+    if (this.queue === null) return;
+    try {
+      const cleared = await this.queue.clearEpisodeRemoved(seriesId, season, episodeNumber);
+      if (cleared > 0) {
+        this.logger.log(
+          `episode ${episodeNumber} is back on disk: cleared the removal stamp of ${cleared} queue row(s)`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `could not clear the removal stamp of episode ${episodeNumber}: ${describe(error)}`,
+      );
+    }
   }
 
   /** First-level directories: the series candidates. A missing root is the only hard failure. */
@@ -465,3 +502,7 @@ export class LibraryScanService {
     return created;
   }
 }
+
+/** Message of an unknown thrown value, for the stamp cleanup's log line. */
+const describe = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);

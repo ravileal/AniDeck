@@ -199,3 +199,37 @@ describe('PlayerClient.subtitleInfo — the three documented verdicts', () => {
     });
   });
 });
+
+describe('PlayerClient.stopLibrarySession — the delete drops the player copy (T52)', () => {
+  const REF = 'L2FuaW1lcy9hIGJhci5ta3Y';
+
+  it('sends DELETE /api/local/session?ref=… with the player token, and confirms a 2xx', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response({ status: 204, body: '' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(client().stopLibrarySession(REF)).resolves.toBe(true);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`http://player.test:8498/api/local/session?ref=${REF}`);
+    expect(init.method).toBe('DELETE');
+    expect((init.headers as Record<string, string>)['x-player-token']).toBe('tok');
+    // The stop cannot hold the delete open: its own, shorter budget is what bounds it.
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it.each([
+    ['a player that does not know the route', 404],
+    ['an expired token', 401],
+    ['a player that is failing', 502],
+  ])('answers false for %s (%i), never throwing', async (_label, status) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ status })));
+
+    await expect(client().stopLibrarySession(REF)).resolves.toBe(false);
+  });
+
+  it('answers false when the player cannot be reached at all', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED')));
+
+    await expect(client().stopLibrarySession(REF)).resolves.toBe(false);
+  });
+});

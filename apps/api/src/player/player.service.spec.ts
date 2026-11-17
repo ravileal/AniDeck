@@ -52,6 +52,12 @@ class FakePlayer implements PlayerPort {
   readonly subtitleCalls: { hash: string; index: number }[] = [];
   readonly localSubtitleCalls: string[] = [];
   readonly translateCalls: { hash: string; index: number }[] = [];
+  /** Refs the delete flow asked the player to drop (T52). */
+  readonly stoppedSessions: string[] = [];
+  /** Answer of the session stop; `false` is a player that cannot be told (down, or no route). */
+  stopAnswer = true;
+  /** `true` makes the session stop throw, which the service must swallow. */
+  stopThrows = false;
   /** Answer of `GET /api/local/subtitle-info`; separate from the torrent probe (T41). */
   localInfo: PlayerSubtitleInfo | Error = { tracks: [], ptbr: false, source: 'none' };
   /** Magnets handed over through `POST /api/torrents`, in call order (T37 F6 S3). */
@@ -100,6 +106,12 @@ class FakePlayer implements PlayerPort {
   async enableLiveTranslation(hash: string, index: number): Promise<LiveTranslation | null> {
     this.translateCalls.push({ hash, index });
     return this.live;
+  }
+
+  async stopLibrarySession(ref: string): Promise<boolean> {
+    this.stoppedSessions.push(ref);
+    if (this.stopThrows) throw new Error('player down');
+    return this.stopAnswer;
   }
 }
 
@@ -1545,6 +1557,38 @@ describe('PlayerService — a deleted file never plays, a failed probe is a verd
     expect(service.verdictFor(path)).toEqual({ ok: true, reason: null });
   });
 
+  it('does not enable a library file the player refused, even with an HLS url it could build (T52)', async () => {
+    const path = stored('refused');
+    const { service } = build({
+      config: config(),
+      rows: [],
+      episodes: [storedEpisode(path)],
+      localInfo: new PlayerUnknownTorrentError('ref'),
+    });
+
+    const answer = await service.forEpisode('19');
+
+    // The URL is the one the config builds; the player is the one that said it cannot serve it.
+    expect(answer.hls_url).not.toBeNull();
+    expect(answer).toMatchObject({ enabled: false, mode: 'file' });
+    expect(answer.reason).toContain('player_refused');
+  });
+
+  it('enables a library file only after the player confirmed it can open it', async () => {
+    const path = stored('verified');
+    const { service, player } = build({
+      config: config(),
+      rows: [],
+      episodes: [storedEpisode(path)],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(player.localSubtitleCalls).toHaveLength(1);
+    expect(answer).toMatchObject({ enabled: true, mode: 'file' });
+    expect(service.verdictFor(path)).toEqual({ ok: true, reason: null });
+  });
+
   it('keeps the verdict when the retry does not reach the player', async () => {
     const path = stored('retry-fails');
     const { service } = build({
@@ -1558,6 +1602,76 @@ describe('PlayerService — a deleted file never plays, a failed probe is a verd
     // The documented 502 of a player that does not answer, and the verdict survives it.
     await expect(service.forEpisode('19')).rejects.toBeInstanceOf(BadGatewayException);
     expect(service.verdictFor(path)).toEqual({ ok: false, reason: 'player_unreachable' });
+  });
+});
+
+describe('PlayerService — the delete drops the player copy of the file (T52)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'anime-t52-'));
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const config = (): AppConfig => enabledConfig({ LIBRARY_PATH: root });
+
+  /** A real file inside `LIBRARY_PATH`, the shape every library file has when it plays. */
+  const stored = (name: string): string => {
+    const directory = join(root, name);
+    mkdirSync(directory, { recursive: true });
+    const path = join(directory, 'episode.mkv');
+    writeFileSync(path, 'video');
+    return path;
+  };
+
+  /** The refs the player was asked to stop, back as the paths they name. */
+  const named = (refs: readonly string[]): string[] =>
+    refs.map((ref) => Buffer.from(ref, 'base64url').toString('utf8'));
+
+  it('stops the session of the deleted file and reports the stop complete', async () => {
+    const path = stored('stopped');
+    const { service, player } = build({ config: config(), rows: [] });
+
+    const answer = await service.releaseSessions([path, null, undefined, '']);
+
+    expect(answer).toEqual({ stopped: 1, pending: 0, incomplete: false });
+    // One ref per file: the recorded path and its canonical form are the same path here.
+    expect(named(player.stoppedSessions)).toEqual([path]);
+  });
+
+  it('still offers the recorded path when the file is already unlinked', async () => {
+    const path = stored('gone');
+    rmSync(path);
+    const { service, player } = build({ config: config(), rows: [] });
+
+    await service.releaseSessions([path]);
+
+    expect(named(player.stoppedSessions)).toEqual([path]);
+  });
+
+  it('keeps a refused stop pending and clears it when the player answers on the next cycle', async () => {
+    const path = stored('pending');
+    const { service, player } = build({ config: config(), rows: [] });
+    player.stopAnswer = false;
+
+    expect(await service.releaseSessions([path])).toMatchObject({
+      stopped: 0,
+      pending: 1,
+      incomplete: true,
+    });
+
+    // Still down: the retry keeps it pending and never throws.
+    expect(await service.retryPendingSessions()).toBe(1);
+
+    // The player is back: the next cycle drops it.
+    player.stopAnswer = true;
+    expect(await service.retryPendingSessions()).toBe(0);
+  });
+
+  it('never throws for a player that fails the call, and keeps the stop pending', async () => {
+    const path = stored('throwing');
+    const { service, player } = build({ config: config(), rows: [] });
+    player.stopThrows = true;
+
+    await expect(service.releaseSessions([path])).resolves.toMatchObject({ incomplete: true });
+    expect(await service.retryPendingSessions()).toBe(1);
   });
 });
 

@@ -117,8 +117,8 @@ describe('KnexEpisodeRepository', () => {
     expect((await temp.context.episodes.setHasFile(episodeId, false))?.hasFile).toBe(false);
 
     await temp.context.episodes.saveFile({ episodeId, path: '/x.mkv', size: 1 });
-    expect(await temp.context.episodes.deleteFile(episodeId)).toBe(true);
-    expect(await temp.context.episodes.deleteFile(episodeId)).toBe(false);
+    expect(await temp.context.episodes.removeFile(episodeId)).toBe(true);
+    expect(await temp.context.episodes.removeFile(episodeId)).toBe(false);
     expect(await temp.context.episodes.findFile(episodeId)).toBeNull();
     expect((await temp.context.episodes.findById(episodeId))?.file).toBeNull();
   });
@@ -141,18 +141,37 @@ describe('KnexEpisodeRepository', () => {
     expect(await temp.context.progress.find(episodeId)).toBeNull();
   });
 
-  it('clears the playback progress when the episode file is deleted (T45)', async () => {
+  /**
+   * T52: the measured defect. `removeFile` used to drop the file row and `has_file` and leave the
+   * `episode_progress` row behind, so the watched time (and the derived ✓) survived the delete and
+   * came back with the next import. The three writes are one transaction, and a re-import starts
+   * from zero instead of inheriting the position of a file the user deleted.
+   */
+  it('drops the file row, the progress row and has_file in one call (T52)', async () => {
     const [episode] = await temp.context.episodes.createMany(series.id, [{ season: 1, number: 1 }]);
     const episodeId = episode?.id ?? 0;
     await temp.context.episodes.saveFile({ episodeId, path: '/x.mkv', size: 1 });
+    await temp.context.episodes.setHasFile(episodeId, true);
     await temp.context.progress.upsert({
       episodeId,
       positionSeconds: 60,
       durationSeconds: 600,
     });
 
-    expect(await temp.context.episodes.deleteFile(episodeId)).toBe(true);
+    expect(await temp.context.episodes.removeFile(episodeId)).toBe(true);
+
     expect(await temp.context.progress.find(episodeId)).toBeNull();
+    expect(await temp.context.episodes.findFile(episodeId)).toBeNull();
+    expect(await temp.context.episodes.findById(episodeId)).toMatchObject({
+      hasFile: false,
+      file: null,
+    });
+
+    // The re-import starts from zero: no timing of the deleted file survives anywhere.
+    await temp.context.episodes.saveFile({ episodeId, path: '/x.mkv', size: 1 });
+    await temp.context.episodes.setHasFile(episodeId, true);
+    expect(await temp.context.progress.find(episodeId)).toBeNull();
+    expect(await temp.context.episodes.findById(episodeId)).toMatchObject({ hasFile: true });
   });
 
   it('returns null for unknown episode ids', async () => {

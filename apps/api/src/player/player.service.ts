@@ -29,6 +29,8 @@ import type {
   PlayerFileVerdict,
   PlayerFileVerdictPort,
   PlayerPort,
+  PlayerSessionPort,
+  PlayerSessionRelease,
   PlayerSubtitleInfo,
   PlayerSubtitleTrack,
   PlayerTorrent,
@@ -75,6 +77,11 @@ import { pickVideoIndex } from './thumb.js';
  * whose library file was deleted answers `mode:"none"`, `enabled:false`, `reason:"no_file"` even
  * while the player still carries the finished torrent; and every library-file probe leaves a
  * remembered verdict (`PlayerFileVerdictPort`) that the episode list reads.
+ *
+ * T52 closes the last two holes that made a delete look like it did nothing: a library file is only
+ * `enabled` when the player's own probe accepted it (never on a URL the config can build), and the
+ * delete flow stops the player's session of the removed file through `PlayerSessionPort`, retrying a
+ * stop the player could not confirm without ever claiming the removal is complete.
  */
 /**
  * How long a library-file probe is trusted (T41).
@@ -92,13 +99,24 @@ const LOCAL_SUBTITLE_CACHE_MAX = 128;
 /** Upper bound of remembered file verdicts, for the same reason as the probes above (T47). */
 const FILE_VERDICT_MAX = 128;
 
+/**
+ * Upper bound of stops still waiting for the player (T52).
+ *
+ * A player that stays down for hours must not grow this map with every delete of the session. Past
+ * the cap the oldest ref is dropped with a log line: the player will rebuild its cache from the file
+ * anyway, and the api's own state (`has_file=0`) already refuses the episode.
+ */
+const PENDING_SESSIONS_MAX = 64;
+
 @Injectable()
-export class PlayerService implements PlayerFileVerdictPort {
+export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
   private readonly logger = new Logger(PlayerService.name);
   /** `path\0mtime → probe`, valid for `LOCAL_SUBTITLE_CACHE_MS` (T41). */
   private readonly localProbes = new Map<string, { at: number; info: PlayerSubtitleInfo }>();
   /** `realpath → verdict` of the last probe of that exact file (T47). */
   private readonly fileVerdicts = new Map<string, { mtime: number; verdict: PlayerFileVerdict }>();
+  /** `ref → attempts` of the player stops an unreachable player refused (T52). */
+  private readonly pendingSessions = new Map<string, number>();
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -111,6 +129,9 @@ export class PlayerService implements PlayerFileVerdictPort {
   /** `GET /api/v1/episodes/:id/playback`. */
   async forEpisode(rawId: string, origin?: string): Promise<PlaybackDto> {
     this.requireEnabled();
+    // T52: a playback read is also the retry of a stop the player refused after a delete. It is not
+    // awaited — the answer already refuses an episode with no file, whatever the player caches.
+    void this.retryPendingSessions();
     const id = requireEpisodeId(rawId);
 
     const episode = await this.episodes.findById(id);
@@ -609,6 +630,11 @@ export class PlayerService implements PlayerFileVerdictPort {
    * The ref is the absolute path in base64url — the player decodes it and validates it against its
    * own `LIBRARY_ROOT`, so both containers must mount the library at the same path (the stack mounts
    * `/animes` on the api and the player for exactly this reason).
+   *
+   * T52: `enabled` is the player's verdict about this exact file, not a URL the config could build.
+   * The probe below answers "can the player open it"; a refusal (a 404 for the ref, a path that is
+   * not a regular file inside the library) leaves `enabled:false` with the reason, so the screen
+   * never opens a player over a file the player just said it cannot serve.
    */
   private async filePlayback(path: string, title: string, origin?: string): Promise<PlaybackDto> {
     const ref = libraryRef(path);
@@ -620,10 +646,16 @@ export class PlayerService implements PlayerFileVerdictPort {
     // blind `{state:"none"}`, so the screen painted "sem legenda" over a file carrying PT-BR.
     const subtitle = await this.probeLibrarySubtitle(path, ref, notes);
 
+    // The verdict of that probe (or of the remembered one for a cached probe): `ok` only when the
+    // player answered about this file. A file the player refused is never "enabled", whatever URL
+    // the config could build for it — that URL is exactly what opened the black player.
+    const verdict = this.verdictFor(path);
+    if (verdict === null) notes.push('player_unverified');
+    else if (!verdict.ok && verdict.reason !== null) notes.push(verdict.reason);
+
     return {
-      // T47: a file the player could not confirm it can serve is not "enabled", whatever the row
-      // says — the screen only opens a player on a verified HLS url.
-      enabled: hls !== null,
+      // T47/T52: a file the player could not confirm it can serve is not "enabled".
+      enabled: hls !== null && verdict?.ok === true,
       mode: 'file',
       hash: null,
       file_index: null,
@@ -748,6 +780,112 @@ export class PlayerService implements PlayerFileVerdictPort {
         if (probeKey.startsWith(prefix)) this.localProbes.delete(probeKey);
       }
     }
+  }
+
+  /**
+   * The player half of a delete (T52): stop the player's session of the files that just left the
+   * library and drop their cached HLS segments.
+   *
+   * Two things make this safe to call from the delete flow:
+   *
+   * - it never throws and never fails the delete — a player that is down is a *pending* stop, not an
+   *   error, and the user's file is gone either way;
+   * - what the api answers about the episode does not depend on it: the row has no file, so
+   *   `…/playback` refuses it whatever the player still caches. The pending stop is retried by
+   *   `retryPendingSessions` on the next cycle, and the log line is what makes a stuck player
+   *   diagnosable.
+   *
+   * Both the recorded path and its canonical form are tried: playtime built the player's ref from
+   * the `realpath` (`resolveLibraryFile`), while a delete may already have unlinked the file — the
+   * ref the player keyed the session by is either of the two, so both are offered and the player
+   * answers 404 for the one it does not know.
+   */
+  async releaseSessions(
+    paths: readonly (string | null | undefined)[],
+  ): Promise<PlayerSessionRelease> {
+    let refused = 0;
+    let stopped = 0;
+    for (const ref of this.sessionRefs(paths)) {
+      let accepted = false;
+      try {
+        accepted = await this.player.stopLibrarySession(ref);
+      } catch (error) {
+        this.logger.warn(`player stop of ${ref} failed: ${describe(error)}`);
+      }
+      if (accepted) {
+        stopped += 1;
+        this.pendingSessions.delete(ref);
+        continue;
+      }
+      refused += 1;
+      this.rememberPendingSession(ref);
+    }
+
+    if (refused > 0) {
+      this.logger.warn(
+        `player did not confirm the stop of ${refused} deleted file session(s); ${this.pendingSessions.size} pending for the next cycle`,
+      );
+    }
+    return {
+      stopped,
+      pending: this.pendingSessions.size,
+      incomplete: this.pendingSessions.size > 0,
+    };
+  }
+
+  /**
+   * Retries the stops an unreachable player refused (T52) and answers how many are still pending.
+   *
+   * Called by the delete flow (awaited) and by every playback read (not awaited): a stack with no
+   * poller still retries, and a playback click never waits on a player that is already known to be
+   * slow. Never throws — a stop is bookkeeping, not a request outcome.
+   */
+  async retryPendingSessions(): Promise<number> {
+    if (this.pendingSessions.size === 0) return 0;
+
+    for (const [ref, attempts] of [...this.pendingSessions]) {
+      let stopped = false;
+      try {
+        stopped = await this.player.stopLibrarySession(ref);
+      } catch (error) {
+        this.logger.warn(`player stop retry of ${ref} failed: ${describe(error)}`);
+      }
+      if (stopped) {
+        this.pendingSessions.delete(ref);
+        this.logger.log(
+          `player dropped the session of a deleted file after ${attempts} retry(ies)`,
+        );
+        continue;
+      }
+      this.pendingSessions.set(ref, attempts + 1);
+    }
+    return this.pendingSessions.size;
+  }
+
+  /** Refs a delete's paths can carry: the recorded one and the canonical one, deduped. */
+  private sessionRefs(paths: readonly (string | null | undefined)[]): string[] {
+    const refs = new Set<string>();
+    for (const candidate of paths) {
+      if (typeof candidate !== 'string' || candidate.trim() === '') continue;
+      refs.add(libraryRef(resolve(candidate)));
+      const canonical = resolveLibraryFile(this.config.libraryPath, candidate);
+      if (canonical !== null) refs.add(libraryRef(canonical));
+    }
+    return [...refs];
+  }
+
+  /** Records one refused stop, evicting the oldest ref when the bounded map is full. */
+  private rememberPendingSession(ref: string): void {
+    if (!this.pendingSessions.has(ref) && this.pendingSessions.size >= PENDING_SESSIONS_MAX) {
+      const oldest = this.pendingSessions.keys().next().value;
+      if (oldest !== undefined) {
+        this.pendingSessions.delete(oldest);
+        this.logger.warn(
+          `forgetting the oldest pending player stop (${oldest}): the queue is full`,
+        );
+      }
+    }
+    this.pendingSessions.set(ref, this.pendingSessions.get(ref) ?? 0);
   }
 
   /** Stores one verdict against the canonical file, keyed by its `mtime` at probe time. */

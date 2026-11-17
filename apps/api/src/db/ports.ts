@@ -127,11 +127,12 @@ export interface EpisodeRepository {
   /** One file per episode; re-importing replaces the row (same `episode_id`). */
   saveFile(input: NewEpisodeFile): Promise<EpisodeFile>;
   findFile(episodeId: number): Promise<EpisodeFile | null>;
-  deleteFile(episodeId: number): Promise<boolean>;
   /**
-   * Removes the episode's file row **and** clears `has_file` in one transaction (T47). `true` when a
-   * file row was deleted. The two writes are one fact ("this episode has no file"), so a failure in
-   * the second must not leave the first committed.
+   * Removes the episode's file row, its `episode_progress` row **and** clears `has_file` in one
+   * transaction (T47, completed by T52). `true` when a file row was deleted. The three writes are
+   * one fact ("this episode has no file"), so a failure in one must not leave the others committed
+   * — and a timing that outlives its file is exactly the state that made a deleted episode come
+   * back watched.
    */
   removeFile(episodeId: number): Promise<boolean>;
   countBySeries(seriesId: number): Promise<number>;
@@ -265,6 +266,15 @@ export interface QueueRepository {
    * unknown.
    */
   markEpisodeRemoved(id: string, episodeNumber: number): Promise<QueueItem | null>;
+  /**
+   * Clears one episode from the removal stamp of **every** row of a series (T52).
+   *
+   * The stamp means "the file the player still carries is not ours any more", which stops being
+   * true the moment an import (or a library scan) places the bytes again. Left in place it grew
+   * forever and kept the re-imported file refused as if it had been deleted. Returns the number of
+   * rows actually rewritten; a series with no stamped row writes nothing.
+   */
+  clearEpisodeRemoved(seriesId: number, season: number, episodeNumber: number): Promise<number>;
   /** Stamps `download_removed_at` once the torrent payload was deleted (T25.1). */
   markDownloadRemoved(id: string, at: string): Promise<QueueItem | null>;
   /**

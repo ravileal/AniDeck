@@ -127,29 +127,28 @@ export class KnexEpisodeRepository implements EpisodeRepository {
   }
 
   /**
-   * Removes the file row and the playback progress that described it (T45). Without a file there
-   * is nothing to resume, and a later re-import must start from zero instead of inheriting the
-   * position of a file that no longer exists. One transaction, so a row can never say "no file"
-   * while still carrying the timing of one.
-   */
-  async deleteFile(episodeId: number): Promise<boolean> {
-    return this.db.transaction(async (trx) => {
-      await trx(PROGRESS).where('episode_id', episodeId).del();
-      const deleted = await trx(FILES).where('episode_id', episodeId).del();
-      return deleted > 0;
-    });
-  }
-
-  /**
-   * The delete (T20.1) as one write (T47): the file row goes away and `has_file` returns to 0 in the
-   * same transaction.
+   * The DELETE of an episode's library file (T20.1) as one write (T47, completed by T52).
+   *
+   * Three facts describe the same thing — "this episode has no file" — and all three are written
+   * here or nowhere: the `episode_progress` row goes (there is nothing to resume, and a later
+   * re-import must start from zero instead of inheriting the position of a file that no longer
+   * exists), the `episode_files` row goes, and `episodes.has_file` returns to 0.
    *
    * Two separate statements left a window where the row said "has a file" (or "no file row" while
    * `has_file` still said 1) after an error in the second one — the database claiming a file that
    * the user just removed. Both facts are one fact, so they commit or roll back together.
+   *
+   * T52 measured the cost of leaving the progress row out of this transaction: the watched time
+   * (and the derived ✓) survived the delete, came back on the next import, and made the screen
+   * claim an episode the user had just cleared. `episodes.watched` is deliberately **not** cleared:
+   * it is the user's own marker, a fact about the episode and not about the file (T45).
+   *
+   * `true` when a file row was deleted; the progress row is dropped either way, because a timing
+   * without a file is exactly the stale state this method exists to prevent.
    */
   async removeFile(episodeId: number): Promise<boolean> {
     return this.db.transaction(async (trx) => {
+      await trx(PROGRESS).where('episode_id', episodeId).del();
       const deleted = await trx(FILES).where('episode_id', episodeId).del();
       await trx(EPISODES).where('id', episodeId).update({ has_file: 0 });
       return deleted > 0;
