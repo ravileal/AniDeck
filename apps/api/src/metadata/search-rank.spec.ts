@@ -13,10 +13,12 @@ import {
 
 /**
  * T42 — the pure half of the search: the tokens the route works with, the phrase AniList can
- * answer, and the ordering the user sees (exact > prefix > every token > some tokens).
+ * answer, and the ordering the user sees (exact > title prefix > word prefix > every token > some
+ * tokens).
  *
  * The two measured queries of the spec are the fixtures: both return `[]` from AniList today and
- * both must put the right show at the top after derivation + scoring.
+ * both must put the right show at the top after derivation + scoring. The T48-style type-ahead
+ * (`ble`, `shi`, `naru`) is the other half: a typed prefix must name the show it opens.
  */
 
 const media = (overrides: Partial<AnimeMetadata> = {}): AnimeMetadata => ({
@@ -35,6 +37,56 @@ const media = (overrides: Partial<AnimeMetadata> = {}): AnimeMetadata => ({
   airDates: {},
   relations: [],
   ...overrides,
+});
+
+/** *Bleach* — the show a user reaches by typing `ble`. */
+const bleach = media({
+  anilistId: 269,
+  malId: 269,
+  titleRomaji: 'Bleach',
+  titleEnglish: 'Bleach',
+  titleNative: 'ブリーチ',
+  synonyms: [],
+});
+
+/** *Shingeki no Kyojin* — `shi` in a type-ahead. */
+const shingeki = media({
+  anilistId: 16498,
+  malId: 16498,
+  titleRomaji: 'Shingeki no Kyojin',
+  titleEnglish: 'Attack on Titan',
+  titleNative: '進撃の巨人',
+  synonyms: ['AoT', 'SnK'],
+});
+
+/** *Naruto* — the title that must win `naru`. */
+const naruto = media({
+  anilistId: 20,
+  malId: 20,
+  titleRomaji: 'Naruto',
+  titleEnglish: 'Naruto',
+  titleNative: 'NARUTO',
+  synonyms: [],
+});
+
+/** *Ane Naru Mono* — the entry AniList answers for `naru`, with the word buried mid-title. */
+const aneNaruMono = media({
+  anilistId: 109979,
+  malId: 100000,
+  titleRomaji: 'Ane Naru Mono',
+  titleEnglish: null,
+  titleNative: null,
+  synonyms: [],
+});
+
+/** *One Piece* — the multi-word query `one pie`. */
+const onePiece = media({
+  anilistId: 21,
+  malId: 21,
+  titleRomaji: 'One Piece',
+  titleEnglish: 'One Piece',
+  titleNative: 'ワンピース',
+  synonyms: [],
 });
 
 describe('tokenizeQuery', () => {
@@ -102,6 +154,18 @@ describe('matchTier', () => {
     ).toBe('prefix');
   });
 
+  it('prices a typed prefix of the title as prefix (ble → Bleach, naru → Naruto)', () => {
+    expect(matchTier(bleach, tokenizeQuery('ble'), 'ble')).toBe('prefix');
+    expect(matchTier(naruto, tokenizeQuery('naru'), 'naru')).toBe('prefix');
+    expect(matchTier(onePiece, tokenizeQuery('one pie'), 'one pie')).toBe('prefix');
+    expect(matchTier(shingeki, tokenizeQuery('shi'), 'shi')).toBe('prefix');
+  });
+
+  it('prices a query whose every word opens a word, but not the title, as wordPrefix', () => {
+    expect(matchTier(shingeki, tokenizeQuery('shi kyo'), 'shi kyo')).toBe('wordPrefix');
+    expect(matchTier(onePiece, tokenizeQuery('pie'), 'pie')).toBe('wordPrefix');
+  });
+
   it('prices every token somewhere in the titles as tokens, and a subset as partial', () => {
     expect(matchTier(yagate, tokenizeQuery('naru yagate'), 'naru yagate')).toBe('tokens');
     expect(matchTier(yagate, tokenizeQuery('yagate somethingelse'), 'yagate somethingelse')).toBe(
@@ -109,8 +173,17 @@ describe('matchTier', () => {
     );
   });
 
+  it('prices a whole word that the query did not type at the front as tokens, not as a prefix', () => {
+    // The measured defect: `naru` is a word of *Ane Naru Mono*, but the user is typing *Naruto*.
+    expect(matchTier(aneNaruMono, tokenizeQuery('naru'), 'naru')).toBe('tokens');
+  });
+
   it('answers null when not one query token names the entry', () => {
     expect(matchTier(yagate, tokenizeQuery('naruto'), 'naruto')).toBeNull();
+  });
+
+  it('does not take a single character as evidence of a title', () => {
+    expect(matchTier(naruto, tokenizeQuery('n'), 'n')).toBeNull();
   });
 });
 
@@ -121,24 +194,28 @@ describe('scoreCandidate', () => {
       'yagate kimi ni naru bloom into you',
     );
     const prefix = scoreCandidate(media(), 'yagate kimi ni naru bloom into you');
+    const wordPrefix = scoreCandidate(shingeki, 'shi kyo');
     const tokens = scoreCandidate(media(), 'naru yagate');
     const partial = scoreCandidate(media(), 'yagate naruto');
     const none = scoreCandidate(media(), 'naruto');
 
     expect(exact?.tier).toBe('exact');
     expect(prefix?.tier).toBe('prefix');
+    expect(wordPrefix?.tier).toBe('wordPrefix');
     expect(tokens?.tier).toBe('tokens');
     expect(partial?.tier).toBe('partial');
     expect(none).toBeNull();
 
-    expect(Math.floor(exact!.matchScore)).toBe(3);
-    expect(Math.floor(prefix!.matchScore)).toBe(2);
+    expect(Math.floor(exact!.matchScore)).toBe(4);
+    expect(Math.floor(prefix!.matchScore)).toBe(3);
+    expect(Math.floor(wordPrefix!.matchScore)).toBe(2);
     expect(Math.floor(tokens!.matchScore)).toBe(1);
     expect(Math.floor(partial!.matchScore)).toBe(0);
     expect(exact!.matchScore).toBeGreaterThan(prefix!.matchScore);
-    expect(prefix!.matchScore).toBeGreaterThan(tokens!.matchScore);
+    expect(prefix!.matchScore).toBeGreaterThan(wordPrefix!.matchScore);
+    expect(wordPrefix!.matchScore).toBeGreaterThan(tokens!.matchScore);
     expect(tokens!.matchScore).toBeGreaterThan(partial!.matchScore);
-    expect(exact!.matchScore).toBeLessThan(4);
+    expect(exact!.matchScore).toBeLessThan(5);
   });
 
   it('never throws on a query shaped like a broken regex', () => {
@@ -215,6 +292,31 @@ describe('rankSearchResults', () => {
     const second = media({ anilistId: 11, titleRomaji: 'Bloom Into You' });
     const ranked = rankSearchResults([first, second], [], 'bloom into you', 10);
     expect(ranked.map((entry) => entry.media.anilistId)).toEqual([10, 11]);
+  });
+
+  it('answers the four measured type-ahead queries by word prefix', () => {
+    const pool = [media(), bleach, shingeki, naruto, aneNaruMono, onePiece];
+    const titles = (query: string): string[] =>
+      rankSearchResults(pool, [], query, 10).map((entry) => entry.media.titleRomaji);
+
+    expect(titles('ble')).toEqual(['Bleach']);
+    expect(titles('shi')).toEqual(['Shingeki no Kyojin']);
+    expect(titles('one pie')).toEqual(['One Piece']);
+    expect(titles('yagate')).toEqual(['Yagate Kimi ni Naru']);
+
+    // AniList answers `naru` with *Ane Naru Mono*; the typed prefix must still name *Naruto* first.
+    const naru = titles('naru');
+    expect(naru[0]).toBe('Naruto');
+    expect(naru).toContain('Ane Naru Mono');
+  });
+
+  it('ranks an exact title above a longer title that only opens with the query', () => {
+    const sequel = media({ anilistId: 116674, titleRomaji: 'Bleach: Thousand-Year Blood War' });
+    const ranked = rankSearchResults([sequel, bleach], [], 'bleach', 10);
+    expect(ranked.map((entry) => entry.media.titleRomaji)).toEqual([
+      'Bleach',
+      'Bleach: Thousand-Year Blood War',
+    ]);
   });
 });
 
