@@ -19,6 +19,25 @@ import type { TvDownloadSnapshot, TvEpisodeProgress, TvSeriesDetail } from './tv
 /** `S04E01`: the season is part of the code because one tracked item is one season (T9.15). */
 const pad2 = (value: number): string => String(value).padStart(2, '0');
 
+/** `T4 · EP06`: the heading a player bar and its waiting screen lead with (T46 §7). */
+export function episodeHeading(season: number, number: number): string {
+  return `T${season} · EP${pad2(number)}`;
+}
+
+/**
+ * The player's title, episode first (T46 §7).
+ *
+ * The player bar is read from three metres while the episode is starting: season and episode are
+ * the thing the viewer is looking for, the series name confirms they opened the right show. The two
+ * stay on one line, with the episode part leading — never `Série · E06`, the order that made a
+ * viewer check the release name before knowing which episode was playing.
+ */
+export function playerTitle(season: number, number: number, seriesTitle: string | null): string {
+  const heading = episodeHeading(season, number);
+  const title = (seriesTitle ?? '').trim();
+  return title === '' ? heading : `${heading} · ${title}`;
+}
+
 export const episodeCode = (season: number, number: number): string =>
   `S${pad2(season)}E${pad2(number)}`;
 
@@ -252,6 +271,30 @@ export function subtitleSeal(state: PlaybackSubtitleState | null | undefined): {
     default:
       return { label: 'sem legenda', tone: 'neutral' };
   }
+}
+
+/**
+ * The seal a still shows once the episode has a library file (T46 §2).
+ *
+ * "ao vivo" is a fact about a *stream* — a track the player has to translate as it plays. An episode
+ * already imported is not live in that sense: it is a file on disk, ready to play, and the still says
+ * what it is. The same sentence replaces the live seal in both the still's footer and its accessible
+ * label, so the row never claims two different states.
+ */
+export const LIBRARY_SEAL = Object.freeze({
+  label: 'pronto para assistir',
+  tone: 'success' as const,
+});
+
+/** The subtitle seal for an episode, with the library state winning whenever a file exists. */
+export function stillSeal(input: {
+  hasFile: boolean;
+  playable: boolean;
+  subtitle: PlaybackSubtitleState | null | undefined;
+}): { label: string; tone: 'success' | 'warning' | 'neutral' } | null {
+  if (input.hasFile) return LIBRARY_SEAL;
+  if (!input.playable) return null;
+  return subtitleSeal(input.subtitle);
 }
 
 /**

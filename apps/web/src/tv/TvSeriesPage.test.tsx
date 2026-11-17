@@ -278,8 +278,8 @@ const press = (key: string, keyCode?: number): void => {
 
 /**
  * Walks the remote to the series' removal stop, deterministically: top of the season, ← into the
- * left column (the chips), then → until the ring leaves the situations and lands on the removal
- * control (T44). No test depends on where the list happened to open.
+ * first line (the chips), then ↓ — the only path to "Remover da biblioteca" after T46 §1. Its stop
+ * is a row below the chips, not the chips' last item.
  */
 const focusRemoveSeries = async (): Promise<void> => {
   for (let step = 0; step < 8 && focusedCardId() !== '4:1'; step += 1) {
@@ -289,11 +289,8 @@ const focusRemoveSeries = async (): Promise<void> => {
   expect(focusedCardId()).toBe('4:1');
   press('ArrowLeft');
   await waitFor(() => expect(chipId()).not.toBeNull());
-  for (let step = 0; step < 8 && !removeSeriesFocused(); step += 1) {
-    press('ArrowRight');
-    await waitFor(() => expect(chipId() !== null || removeSeriesFocused()).toBe(true));
-  }
-  expect(removeSeriesFocused()).toBe(true);
+  press('ArrowDown');
+  await waitFor(() => expect(removeSeriesFocused()).toBe(true));
 };
 
 const episodesRegion = async (): Promise<HTMLElement> =>
@@ -458,11 +455,19 @@ describe('what a still says', () => {
     expect(progressPercent(null)).toBeNull();
   });
 
-  it('builds a playable row with the seal and a dead row with the action', () => {
+  it('builds a playable row with the library seal and a dead row with the action', () => {
     const open = episodeRow(episode(), playable({ mode: 'live' }));
     expect(open).toMatchObject({ code: 'S04E01', title: 'Episódio 1', playable: true });
-    expect(open.seal).toEqual({ label: 'PT-BR', tone: 'success' });
+    // T46 §2: a downloaded episode says what it is on disk; "ao vivo" belongs to the stream-only case.
+    expect(open.seal).toEqual({ label: 'pronto para assistir', tone: 'success' });
     expect(open.playerUrl).toContain(`hash=${HASH}`);
+
+    const streaming = episodeRow(
+      episode({ hasFile: false }),
+      playable({ mode: 'live', subtitle: { state: 'live', source: 'none' } }),
+    );
+    expect(streaming.hasFile).toBe(false);
+    expect(streaming.seal).toEqual({ label: 'ao vivo', tone: 'warning' });
 
     const waiting = episodeRow(episode({ hasFile: false }), {
       ...playable(),
@@ -990,9 +995,12 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(thumbs).toHaveLength(4);
     expect(thumbs[0]?.getAttribute('src')).toContain(`/thumb/${HASH}/0`);
 
-    // E03 is the one the player will translate as it plays.
-    await waitFor(() => expect(within(region).getByText('ao vivo')).toBeTruthy());
-    expect(within(region).getAllByText('PT-BR')).toHaveLength(3);
+    // T46 §2: every still has a file, so every still says the library state — even E03, whose
+    // subtitle verdict is `live`; a downloaded episode is not "ao vivo".
+    await waitFor(() =>
+      expect(within(region).getAllByText('pronto para assistir')).toHaveLength(4),
+    );
+    expect(within(region).queryByText('ao vivo')).toBeNull();
   });
 
   it('uses a neutral box with the episode number when there is no still', async () => {
@@ -1154,7 +1162,9 @@ describe('<TvSeriesPage /> — the screen', () => {
     renderPage();
 
     const region = await episodesRegion();
-    await waitFor(() => within(region).getAllByText('PT-BR'));
+    await waitFor(() =>
+      expect(within(region).getAllByText('pronto para assistir')).toHaveLength(4),
+    );
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
     press('Enter');
@@ -1169,6 +1179,8 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(state.playback.file_index).toBe(1);
     expect(state.episodeId).toBe(15);
     expect(state.seriesId).toBe(2);
+    // T46 §7: the player leads with "T4 · EP02", the series after it.
+    expect(state.title).toBe('T4 · EP02 · Tokyo Revengers: Santen Sensou-hen');
     // T40 §7: the api says this file carries PT-BR (`ptbr/embedded`), so the player must not
     // translate it — the chip is on, and it still does not decide this.
     expect(state.playback.subtitle.state).toBe('ptbr');
@@ -1185,7 +1197,9 @@ describe('<TvSeriesPage /> — the screen', () => {
     renderPage();
 
     const region = await episodesRegion();
-    await waitFor(() => within(region).getByText('ao vivo'));
+    await waitFor(() =>
+      expect(within(region).getAllByText('pronto para assistir')).toHaveLength(4),
+    );
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
     // E03 is the one whose subtitle exists only through the player's translation pass.
@@ -1208,7 +1222,9 @@ describe('<TvSeriesPage /> — the screen', () => {
     renderPage();
 
     const region = await episodesRegion();
-    await waitFor(() => within(region).getByText('ao vivo'));
+    await waitFor(() =>
+      expect(within(region).getAllByText('pronto para assistir')).toHaveLength(4),
+    );
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
     press('ArrowDown');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
@@ -1239,17 +1255,51 @@ describe('<TvSeriesPage /> — the screen', () => {
     press('ArrowUp');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
 
-    // ← lands on the chip at the same depth; → walks the chips, leaves from the last one — the
-    // removal stop (T44) is the last of the left column, and one more → is the season.
+    // ← lands on the chip at the same depth; → walks the chips. Removal is a row of its own below
+    // the first line (T46 §1), so ↓ is how the viewer reaches it and ↑ returns to the chips.
     press('ArrowLeft');
     await waitFor(() => expect(chipId()).toBe('situation:paused'));
     press('ArrowRight');
     await waitFor(() => expect(chipId()).toBe('subtitle'));
-    press('ArrowRight');
+    press('ArrowDown');
     await waitFor(() => expect(removeSeriesFocused()).toBe(true));
     expect(chipId()).toBeNull();
+    press('ArrowUp');
+    await waitFor(() => expect(chipId()).toBe('subtitle'));
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
+  });
+
+  it('from the season, ← is the first line, ↓ from there is removal, ↑ returns (T46 §1)', async () => {
+    const long = detail({
+      episodes: Array.from({ length: 8 }, (_, index) =>
+        episode({ id: 14 + index, number: index + 1 }),
+      ),
+    });
+    renderPage(long);
+    const region = await episodesRegion();
+    await waitFor(() => expect(within(region).getAllByText(/^S04E0\d$/)).toHaveLength(8));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    // Deep in the season, where the old clamp walked past the chips and landed on removal.
+    for (let step = 0; step < 7; step += 1) press('ArrowDown');
+    await waitFor(() => expect(focusedCardId()).toBe('4:8'));
+
+    // lista → esquerda → primeira linha (never the removal stop).
+    press('ArrowLeft');
+    await waitFor(() => expect(chipId()).toBe('subtitle'));
+    expect(removeSeriesFocused()).toBe(false);
+
+    // lista (primeira linha) → baixo → remover da biblioteca.
+    press('ArrowDown');
+    await waitFor(() => expect(removeSeriesFocused()).toBe(true));
+
+    // remover → cima → primeira linha, never an episode's `Excluir`.
+    press('ArrowUp');
+    await waitFor(() => expect(chipId()).toBe('subtitle'));
+    expect(removeSeriesFocused()).toBe(false);
+    expect(focusedCardId()).toBeNull();
+    expect(document.activeElement?.hasAttribute('data-delete-id')).toBe(false);
   });
 
   it('writes the new situation with PATCH when a chip is pressed', async () => {
@@ -1307,10 +1357,8 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBe('off');
     expect(subtitlePreference.read()).toBe(false);
 
-    // Off the chips row, past the removal stop (T44), and back to the list (→ from the last one
-    // returns), the player opens without the translation flag.
-    press('ArrowRight');
-    await waitFor(() => expect(removeSeriesFocused()).toBe(true));
+    // Off the chips row to the season (→ from the last chip hands over), the player opens without
+    // the translation flag.
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).not.toBeNull());
     await waitFor(() => expect(document.querySelectorAll('[data-tv-orb]').length).toBe(4));
@@ -2389,6 +2437,25 @@ describe('<TvSeriesPage /> — remover a série (T44)', () => {
     // The second OK removes the row (never the files) and leaves the route that no longer exists.
     press('Enter');
     await waitFor(() => expect(deletes).toEqual(['/api/v1/series/2?deleteFiles=false']));
+    expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  it('leaves the card with the shared fade/collapse, never a red confirmation block (T46 §6)', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await focusRemoveSeries();
+
+    const button = nodeOf('[data-tv-remove-series]');
+    press('Enter');
+    await waitFor(() => expect(button.getAttribute('data-remove-confirm')).toBe('true'));
+    // The second step is a label + the hint, not a red surface on the item.
+    expect(button.getAttribute('style')).toBeNull();
+
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-tv-series]').getAttribute('data-removing')).toBe('true'),
+    );
+    // The DELETE is already in flight while the exit animation plays.
+    expect(deletes).toEqual(['/api/v1/series/2?deleteFiles=false']);
     expect(await screen.findByText('estante')).toBeTruthy();
   });
 

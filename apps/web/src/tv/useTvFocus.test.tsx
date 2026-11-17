@@ -9,6 +9,7 @@ import {
   lineOf,
   measureColumns,
   moveInColumns,
+  moveOnStopMap,
   moveVertically,
   nextInRing,
   ringIndex,
@@ -522,6 +523,50 @@ describe('moveInColumns', () => {
     expect(moveInColumns(focus(1, 0), 'ArrowDown', [4, 0], [...COLUMN_AXES])).toBeNull();
     // Walking off the chips row into a column that holds nothing is the same "stay put".
     expect(moveInColumns(focus(0, 3), 'ArrowRight', [4, 0], [...COLUMN_AXES])).toBeNull();
+  });
+});
+
+describe('moveOnStopMap — the explicit stop order of the series screen (T46 §1)', () => {
+  const map = [
+    { axis: 'horizontal' as const, count: 1, down: 1 },
+    { axis: 'horizontal' as const, count: 4, up: 0, down: 2, right: 3 },
+    { axis: 'horizontal' as const, count: 1, up: 1, down: 3 },
+    { axis: 'vertical' as const, count: 5, left: 1 },
+  ];
+
+  it('never lands on the removal row when ← leaves the season', () => {
+    // The season is deeper than the chips: the old clamp walked straight onto "Remover da
+    // biblioteca". The map's `left` is the chips row, so the answer is the last chip.
+    expect(moveOnStopMap(focus(3, 4), 'ArrowLeft', map)).toEqual(focus(1, 3));
+    expect(moveOnStopMap(focus(3, 0), 'ArrowLeft', map)).toEqual(focus(1, 0));
+  });
+
+  it('reaches removal with ↓ from the first line, and ↑ returns to that line', () => {
+    expect(moveOnStopMap(focus(1, 2), 'ArrowDown', map)).toEqual(focus(2, 0));
+    expect(moveOnStopMap(focus(2, 0), 'ArrowUp', map)).toEqual(focus(1, 0));
+
+    // The row the viewer left is remembered, so ↑ comes back to the chip they were on.
+    const remembered = new Map<number, number>([[1, 2]]);
+    expect(moveOnStopMap(focus(2, 0), 'ArrowUp', map, remembered)).toEqual(focus(1, 2));
+    // Never an episode's `Excluir` stop: the answer is row 1, not the season at row 3.
+    expect(moveOnStopMap(focus(2, 0), 'ArrowUp', map)?.row).toBe(1);
+  });
+
+  it('walks the first line and the season, clamping where the map declares no neighbour', () => {
+    expect(moveOnStopMap(focus(1, 0), 'ArrowRight', map)).toEqual(focus(1, 1));
+    // The map declares the season to the right of the last chip, at the same depth.
+    expect(moveOnStopMap(focus(1, 3), 'ArrowRight', map)).toEqual(focus(3, 3));
+    expect(moveOnStopMap(focus(3, 4), 'ArrowDown', map)).toBeNull();
+    expect(moveOnStopMap(focus(1, 0), 'ArrowLeft', map)).toBeNull();
+  });
+
+  it('does not invent a neighbour the map did not declare', () => {
+    // → from an episode is the row's own action, which the screen intercepts: the map says nothing.
+    expect(moveOnStopMap(focus(3, 2), 'ArrowRight', map)).toBeNull();
+    // ↑ from the back arrow is the top of the screen.
+    expect(moveOnStopMap(focus(0, 0), 'ArrowUp', map)).toBeNull();
+    // ↓ from back is the first line, as the map declares.
+    expect(moveOnStopMap(focus(0, 0), 'ArrowDown', map)).toEqual(focus(1, 0));
   });
 });
 

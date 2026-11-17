@@ -238,7 +238,33 @@ export function moveInColumns(
 }
 
 /**
- * The neighbouring column, at the depth the viewer left it.
+ * One row of the explicit stop map (T46 §1).
+ *
+ * The map is the screen's own statement of where the ring goes, in the order the *screen* decided
+ * instead of the order the DOM happens to have. Each row declares its axis (a horizontal line or a
+ * vertical list) and, for a press across that axis, which row it hands over to. `null`/absent means
+ * "this key stops here" — the one reading that never invents a stop the layout does not have.
+ *
+ * The series screen's map is the reason this exists: its removal stop is a row of its own below the
+ * chips, so ← from the season can never clamp its way onto it and ↑ from it can never climb into an
+ * episode's `Excluir` action. Neither answer depends on `querySelectorAll`, which would also have to
+ * agree with CSS `order` and with nodes that are painted but not controls.
+ */
+export interface TvStopMapRow {
+  axis: TvRowAxis;
+  /** How many stops the row holds. A row with no stop answers nothing. */
+  count: number;
+  /** Row reached on ↑, ↓, ← and → when that key crosses this row's axis. */
+  up?: number | null;
+  down?: number | null;
+  left?: number | null;
+  right?: number | null;
+}
+
+/** The explicit stop graph, one entry per row, in the screen's own reading order. */
+export type TvStopMap = readonly TvStopMapRow[];
+
+/** The neighbouring column, at the depth the viewer left it.
  *
  * `remembered` is the index each column was last on (`useTvFocus` keeps it): a trip from E03 to a
  * chip and back returns to E03, not to whatever happened to share its depth. A column never visited
@@ -259,6 +285,81 @@ function switchColumn(
   const clamped = Math.min(Math.max(state.index, 0), targetCount - 1);
   const kept = remembered.get(targetRow);
   const index = kept !== undefined && kept >= 0 && kept < targetCount ? kept : clamped;
+  return { row: targetRow, index };
+}
+
+/**
+ * The walk over an explicit {@link TvStopMap} (T46 §1).
+ *
+ * Two rules, and both are deliberately small:
+ *
+ * 1. **Along the row's own axis** the ring walks one stop and clamps. It does not wrap: wrapping a
+ *    line of buttons whose last stop is "remove from the library" is exactly how ← used to land on
+ *    a destructive verb.
+ * 2. **Across the axis** the press follows the row's declared neighbour, at the depth the viewer
+ *    left that row (`remembered`). A row the screen did not connect answers `null`; the caller
+ *    swallows the key and the screen does not move.
+ *
+ * The map is a value, not a DOM walk: the series screen can keep its removal stop below the chips
+ * and its season to the right without any element order deciding what ← or ↑ means.
+ */
+export function moveOnStopMap(
+  state: TvFocus,
+  key: TvArrowKey,
+  map: TvStopMap,
+  remembered: ReadonlyMap<number, number> = new Map(),
+): TvFocus | null {
+  const row = map[state.row];
+  if (row === undefined || row.count <= 0) return null;
+
+  const keyAxis = axisForKey(key);
+  if (keyAxis === null) return null;
+
+  if (keyAxis === row.axis) {
+    const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+    const inside = Number.isInteger(state.index) && state.index >= 0 && state.index < row.count;
+    const base = inside ? state.index : step > 0 ? -1 : row.count;
+    const index = base + step;
+    if (index >= 0 && index < row.count) {
+      return index === state.index ? null : { row: state.row, index };
+    }
+    // Walked off the line: the map may hand that direction over explicitly (the last chip → the
+    // season). Without such a neighbour the line clamps, which is the safe default for a row of
+    // destructive verbs.
+  }
+
+  const targetRow = neighbourFor(row, key);
+  return targetRow === undefined ? null : crossTo(targetRow, state, map, remembered);
+}
+
+/** The row this key hands over to, when the press crosses (or leaves) the current row. */
+function neighbourFor(row: TvStopMapRow, key: TvArrowKey): number | null | undefined {
+  switch (key) {
+    case 'ArrowUp':
+      return row.up;
+    case 'ArrowDown':
+      return row.down;
+    case 'ArrowLeft':
+      return row.left;
+    case 'ArrowRight':
+      return row.right;
+  }
+}
+
+/** One row crossing, at the depth the viewer left the target row. */
+function crossTo(
+  targetRow: number | null,
+  state: TvFocus,
+  map: TvStopMap,
+  remembered: ReadonlyMap<number, number>,
+): TvFocus | null {
+  if (targetRow === null) return null;
+  const target = map[targetRow];
+  if (target === undefined || target.count <= 0) return null;
+
+  const clamped = Math.min(Math.max(state.index, 0), target.count - 1);
+  const kept = remembered.get(targetRow);
+  const index = kept !== undefined && kept >= 0 && kept < target.count ? kept : clamped;
   return { row: targetRow, index };
 }
 
@@ -410,6 +511,12 @@ export interface UseTvFocusOptions {
    * the chips row declares `horizontal` so ←/→ walk it and → leaves to the episode list.
    */
   axes?: readonly TvRowAxis[];
+  /**
+   * Explicit stop map (T46 §1). When present it replaces the generic `columns` walk: the screen says
+   * which row each arrow hands over to instead of the hook inferring it from adjacency. `rows` is
+   * still what the focus validation and the empty-screen fallback read.
+   */
+  map?: TvStopMap;
   /** `false` detaches the keys (a modal, a screen that owns its own input). Default: attached. */
   enabled?: boolean;
   /**
@@ -457,6 +564,7 @@ export function useTvFocus({
   columns,
   layout = 'shelf',
   axes,
+  map,
   enabled = true,
   initial = null,
   onActivate,
@@ -478,6 +586,8 @@ export function useTvFocus({
   rowsRef.current = rows;
   const axesRef = useRef<readonly TvRowAxis[]>(axes ?? []);
   axesRef.current = axes ?? [];
+  const mapRef = useRef<TvStopMap | undefined>(map);
+  mapRef.current = map;
   const layoutRef = useRef<TvLayout>(layout);
   layoutRef.current = layout;
   /** The index each row was last on, so a hop between columns comes back to where it left. */
@@ -611,6 +721,11 @@ export function useTvFocus({
       const count = rowsRef.current[state.row] ?? 0;
       if (count <= 0) return null;
       if (action === 'activate' || action === 'back') return null;
+
+      if (mapRef.current !== undefined) {
+        // The screen's own stop graph (T46 §1): no DOM order, no adjacency guess.
+        return moveOnStopMap(state, action, mapRef.current, lastIndexRef.current);
+      }
 
       if (layoutRef.current === 'columns') {
         // Two columns, each with its own axis: a press walks its column or changes column.

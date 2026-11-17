@@ -1150,9 +1150,9 @@ describe('<TvShelfPage /> — busca em overlay', () => {
     expect(focusedCard()?.getAttribute('data-card-id')).toBe('results:result:101573');
     key('Enter');
 
-    // The route is the preview, the one page that can add the entry with a mode.
+    // The route is the TV preview, the one page that can add the entry with a mode.
     await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/anilist/101573?tv=1'),
+      expect(screen.getByTestId('location').textContent).toBe('/tv/anilist/101573?tv=1'),
     );
     // Minting a series row just to route was the complaint: nothing was written.
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
@@ -1178,7 +1178,7 @@ describe('<TvShelfPage /> — busca em overlay', () => {
     key('Enter');
 
     await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/anilist/101573?tv=1'),
+      expect(screen.getByTestId('location').textContent).toBe('/tv/anilist/101573?tv=1'),
     );
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   });

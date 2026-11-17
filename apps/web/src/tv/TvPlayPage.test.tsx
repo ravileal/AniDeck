@@ -131,7 +131,7 @@ const stubApi = (options: { next?: PlaybackDTO | null; series?: TvSeriesDetail }
 const playState = (overrides: Partial<TvPlayState> = {}): TvPlayState =>
   tvPlayState({
     playback: playback(),
-    title: 'Tokyo Revengers · E06',
+    title: 'T4 · EP06 · Tokyo Revengers',
     seriesId: 2,
     episodeId: 19,
     translate: true,
@@ -199,7 +199,7 @@ describe('/tv/play — mounting the library', () => {
     expect(mount.options.target).toEqual({ kind: 'torrent', hash: HASH, index: 1 });
     expect(mount.options.autoplay).toBe(true);
     expect(mount.options.translate).toBe(true);
-    expect(mount.options.title).toBe('Tokyo Revengers · E06');
+    expect(mount.options.title).toBe('T4 · EP06 · Tokyo Revengers');
     // No frame anywhere: the library paints into this app's own document.
     expect(document.querySelector('iframe')).toBeNull();
   });
@@ -401,6 +401,8 @@ describe('/tv/play — TV mode and the next episode (T40 §2)', () => {
     expect(second).not.toBe(first);
     expect(second.options.target).toEqual({ kind: 'torrent', hash: NEXT_HASH, index: 0 });
     expect(second.options.tv).toBe(true);
+    // T46 §7: the next episode's bar also leads with season + episode, then the series.
+    expect(second.options.title).toBe('T4 · EP07 · Tokyo Revengers');
     // The episode it reports is the new one, on the same series.
     const calls: string[] = [];
     vi.stubGlobal(

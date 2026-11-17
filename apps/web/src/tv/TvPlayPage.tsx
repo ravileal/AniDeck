@@ -7,7 +7,7 @@ import { mountPlayer } from '../player/playerMount';
 import type { PlayerHandle, PlayerReport } from '../player/playerMount';
 import { reportProgress } from '../player/progressReport';
 import { usePlayerKeys } from '../player/usePlayerKeys';
-import { isPlayablePlayback, playerTranslate } from './seriesNavigation';
+import { isPlayablePlayback, playerTitle, playerTranslate } from './seriesNavigation';
 import { fetchEpisodePlayback, fetchTvSeries } from './tvSeriesApi';
 import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
@@ -137,7 +137,13 @@ export function TvPlayPage(): ReactElement {
         if (following !== undefined && following.id !== null) {
           const playback = await fetchEpisodePlayback(following.id);
           if (isPlayablePlayback(playback) && playback !== null) {
-            next = { playback, episodeId: following.id, title: playback.title };
+            next = {
+              playback,
+              episodeId: following.id,
+              // T46 §7: episode first, series after it — the same heading the series screen hands
+              // this route when the viewer presses OK on a still.
+              title: playerTitle(following.season, following.number, series.titleRomaji),
+            };
           }
         }
       } catch {

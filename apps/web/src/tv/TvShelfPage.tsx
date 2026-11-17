@@ -155,9 +155,9 @@ export interface TvHomeCard {
    */
   memoryId: string;
   /**
-   * `series` opens `/tv/series/:id`; `result` is a search answer and its OK opens `/anilist/:id`,
-   * the preview where the series can be added with an explicit mode (T42). The search never mints a
-   * local id just to route.
+   * `series` opens `/tv/series/:id`; `result` is a search answer and its OK opens
+   * `/tv/anilist/:id`, the TV preview where the series can be added with an explicit mode (T42/T46).
+   * The search never mints a local id just to route.
    */
   kind: 'series' | 'result';
   title: string;
@@ -473,8 +473,8 @@ export function libraryCard(series: TvSeriesSummary): TvHomeCard {
 
 /**
  * A search answer as a tile: the poster it came with (`coverImage`, never the banner). Its OK opens
- * the desktop preview (`/anilist/:id`) — the one page where the series can be added, with its mode
- * (T42). The search itself never creates a row and never mints a local id.
+ * the TV preview (`/tv/anilist/:id`) — the one page where the series can be added, with its mode
+ * (T42/T46). The search itself never creates a row and never mints a local id.
  */
 export function resultCard(anime: AnimeMetadataDTO): TvHomeCard {
   return {
@@ -491,7 +491,7 @@ export function resultCard(anime: AnimeMetadataDTO): TvHomeCard {
     badge: null,
     progress: null,
     cover: anime.coverImage,
-    href: `/anilist/${anime.anilistId}`,
+    href: `/tv/anilist/${anime.anilistId}`,
     anilistId: anime.anilistId,
     seriesId: null,
   };
@@ -595,12 +595,28 @@ export interface TvShelfPageProps {
    * its `columns` option).
    */
   gridColumns?: number;
+  /**
+   * The first listing answered (T46 §4): the shell's splash leaves on this signal. Called once, and
+   * never on a later reload — the opening frame belongs to the first paint, not to every refresh.
+   */
+  onReady?: () => void;
 }
 
-export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElement {
+export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): ReactElement {
   const navigate = useNavigate();
   const { search } = useLocation();
   const library = useApi((signal) => fetchSeries({ signal }));
+
+  /**
+   * The shell's splash leaves on the first answer (T46 §4). A reload of the library (a return from
+   * the series screen) does not re-arm it: the ref remembers that this screen already opened once.
+   */
+  const readyReported = useRef(false);
+  useEffect(() => {
+    if (library.loading || readyReported.current) return;
+    readyReported.current = true;
+    onReady?.();
+  }, [library.loading, onReady]);
 
   const series = useMemo<TvSeriesSummary[]>(
     () => (library.data ?? []).map(asTvSeries),
@@ -862,10 +878,11 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
   }, [flat, focusSearch]);
 
   /**
-   * OK on a result (T42). A search answer is an AniList entry, not a library row: the only correct
-   * destination is the preview (`/anilist/:id`), which can show the ficha and offers the three add
-   * modes. Creating a series here — just to have a local id to route with — was the complaint this
-   * task fixes, so this function never writes.
+   * OK on a result (T42/T46 §3). A search answer is an AniList entry, not a library row: the only
+   * correct destination is the preview, and on the television that preview is a `/tv/**` route —
+   * never the desktop page. The TV preview adds with a mode and lands on `/tv/series/:id`, so the
+   * viewer stays in the 10-foot layout from the shelf click to the series screen, and its back
+   * button returns to this shelf.
    */
   const openResult = useCallback(
     (card: TvHomeCard): void => {
@@ -873,7 +890,7 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
       // Coming back from the preview lands on this result again (the overlay is reopened by the
       // viewer's own search, but the remembered stop is the card they left).
       tvFocusMemory.remember(TV_SHELF_FOCUS, card.memoryId);
-      navigate({ pathname: `/anilist/${card.anilistId}`, search });
+      navigate({ pathname: `/tv/anilist/${card.anilistId}`, search });
     },
     [navigate, search],
   );
@@ -1239,7 +1256,12 @@ export function TvShelfPage({ gridColumns }: TvShelfPageProps = {}): ReactElemen
 
       {sections.map((section, sectionIndex) =>
         section.id === RESULTS_SECTION ? null : (
-          <section className="tv-home-section" aria-label={section.title} key={section.id}>
+          <section
+            className="tv-home-section"
+            aria-label={section.title}
+            id={`tv-section-${section.id}`}
+            key={section.id}
+          >
             <h2 className="tv-home-heading">{section.title}</h2>
             {/*
              * Every section is the same wall. The container is what the ring measures

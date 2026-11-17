@@ -22,6 +22,7 @@ import {
   nextEpisodeLabel,
   playerSessionUrl,
   playerSupportsTranslation,
+  playerTitle,
   playerTranslate,
   progressLabel,
   progressPercent,
@@ -32,8 +33,8 @@ import {
   seriesSynopsis,
   situationFlags,
   situationOf,
+  stillSeal,
   subtitlePreference,
-  subtitleSeal,
   watchFailureReason,
   watchPollVerdict,
   watchStartReason,
@@ -44,7 +45,7 @@ import {
 } from './seriesNavigation';
 import type { EpisodeOrb, SeriesSituation } from './seriesNavigation';
 import { useTvFocus } from './useTvFocus';
-import type { TvFocus } from './useTvFocus';
+import type { TvFocus, TvStopMap } from './useTvFocus';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
 import { tvPlayState } from './tvPlayState';
 import {
@@ -207,7 +208,13 @@ export function episodeRow(
       !playable && download !== null && canCancel(download.state) ? download.queueItemId : null,
     percent: playable ? progressPercent(episode.progress) : null,
     orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
-    seal: playable ? subtitleSeal(playback?.subtitle?.state ?? null) : null,
+    // T46 §2: a still with a file says "ready to watch"; "ao vivo" is only for an episode that is
+    // not downloaded, where the track really is a live translation.
+    seal: stillSeal({
+      hasFile: episode.hasFile === true,
+      playable,
+      subtitle: playback?.subtitle?.state ?? null,
+    }),
     note:
       playable || upcoming
         ? null
@@ -342,22 +349,54 @@ function DownloadGlyph(): ReactElement {
 }
 
 /**
- * Which column of the screen a stop is on, in the order the JSX renders them (S2).
+ * The stops of the screen (T46 §1), in the screen's own order — never the DOM's.
  *
- * Three rows, not two: the round back button is the screen's top-left stop, so the ring can reach
- * it with the remote (`↑` from the chips) and the screen has no clickable dead end. Its row is
- * `horizontal` so that `↓`/`→` hand over to the chips below it — a vertical axis would clamp on a
- * single card and leave the viewer stuck on the arrow.
- *
- * T44 adds one more stop to the chips row instead of a fourth column: "Remover da biblioteca" is a
- * verb of the series, and the left column is where this screen keeps those. It sits *after* the
- * situations (so `←` from the season still lands on the same chip at the same depth) and it is
- * painted under the hint, outside the `Situação da série` group it is not part of.
+ * Four rows, not three: the removal stop is *below* the buttons of the first line, not the last
+ * item of the chips row. That distinction is the fix the viewer asked for: `←` from the season can
+ * only land on the first line (`back`/chips), `↓` on that line is the way to "Remover da
+ * biblioteca", and `↑` from removal can only climb back to the first line — never into the `Excluir`
+ * action a still carries on its right.
  */
 const BACK_ROW = 0;
 const CHIP_ROW = 1;
-const EPISODE_ROW = 2;
-const RING_AXES = ['horizontal', 'horizontal', 'vertical'] as const;
+const REMOVE_ROW = 2;
+const EPISODE_ROW = 3;
+export const TV_SERIES_STOP_ROWS = Object.freeze({
+  back: BACK_ROW,
+  chips: CHIP_ROW,
+  remove: REMOVE_ROW,
+  episodes: EPISODE_ROW,
+});
+
+/**
+ * How long the card takes to leave (T46 §6). The DELETE runs in parallel; the route change waits
+ * for the animation so the viewer sees the item leave instead of the screen blinking away.
+ */
+export const REMOVAL_ANIMATION_MS = 220;
+
+/**
+ * The explicit map the ring walks (T46 §1). It is exported so the keyboard tests can read the same
+ * statement the screen uses instead of inferring it from the rendered order.
+ */
+export function tvSeriesStopMap(chipCount: number, episodeCount: number): TvStopMap {
+  return [
+    // Back: ↓ hands over to the chips; ↑ has nowhere to go (it is the top of the screen).
+    { axis: 'horizontal', count: 1, down: CHIP_ROW },
+    // The first line: ←/→ walk back and the chips, ↑ returns to the back arrow, ↓ is removal.
+    {
+      axis: 'horizontal',
+      count: Math.max(0, chipCount),
+      up: BACK_ROW,
+      down: REMOVE_ROW,
+      right: EPISODE_ROW,
+    },
+    // Removal: a row of its own. ↑ is the first line; ↓ enters the season.
+    { axis: 'horizontal', count: 1, up: CHIP_ROW, down: EPISODE_ROW },
+    // The season: ↑/↓ walk it, ← is the first line. → is the row's own action, intercepted by the
+    // screen before the ring (Baixar / Cancelar / Excluir).
+    { axis: 'vertical', count: Math.max(0, episodeCount), left: CHIP_ROW },
+  ];
+}
 
 export function TvSeriesPage(): ReactElement {
   const { id } = useParams<{ id: string }>();
@@ -627,7 +666,7 @@ export function TvSeriesPage(): ReactElement {
       navigate('/tv/play', {
         state: tvPlayState({
           playback: answer,
-          title: answer.title,
+          title: playerTitle(row.season, row.number, series?.titleRomaji ?? null),
           seriesId: Number.isSafeInteger(seriesId) && seriesId > 0 ? seriesId : null,
           episodeId: row.episodeId,
           // The api's verdict decides, exactly as the desktop modal does (T40 §7): a file that
@@ -636,7 +675,7 @@ export function TvSeriesPage(): ReactElement {
         }),
       });
     },
-    [navigate, playbacks, seriesId, stopPolling, subtitleOn],
+    [navigate, playbacks, series?.titleRomaji, seriesId, stopPolling, subtitleOn],
   );
 
   /**
@@ -942,18 +981,23 @@ export function TvSeriesPage(): ReactElement {
   }, []);
 
   /**
-   * `Remover da biblioteca` (T44), the series' own destructive verb.
+   * `Remover da biblioteca` (T44), the series' own destructive verb — now with the card's exit
+   * animation (T46 §6).
    *
    * `deleteFiles=false` is spelled out: on a television the files staying on the server is the only
    * sensible outcome, and the screen never asks the api to unlink anything behind the viewer's back.
    * After the `204` the route names a series that no longer exists, so the screen leaves for the
-   * shelf instead of re-reading a 404.
+   * shelf instead of re-reading a 404. The DELETE and the card's fade/collapse run together: the
+   * surface of the confirmation is the animated card, never a red block on the control.
    */
   const removeSeriesNow = useCallback(async (): Promise<void> => {
     if (removingSeries || !Number.isInteger(seriesId) || seriesId <= 0) return;
     setRemovingSeries(true);
     try {
-      await removeTvSeries(seriesId, { deleteFiles: false });
+      await Promise.all([
+        removeTvSeries(seriesId, { deleteFiles: false }),
+        new Promise<void>((resolve) => window.setTimeout(resolve, REMOVAL_ANIMATION_MS)),
+      ]);
       if (!alive.current) return;
       setFlash('Série removida');
       navigate('/tv');
@@ -1020,12 +1064,11 @@ export function TvSeriesPage(): ReactElement {
         leaveToLibrary();
         return;
       }
+      if (focus.row === REMOVE_ROW) {
+        askRemoveSeries();
+        return;
+      }
       if (focus.row === CHIP_ROW) {
-        // The removal stop is the last of the left column's controls and is not a situation (T44).
-        if (focus.index === chips.length) {
-          askRemoveSeries();
-          return;
-        }
         const chip = chips[focus.index];
         if (chip === undefined) return;
         if (chip.key === 'subtitle') {
@@ -1076,14 +1119,19 @@ export function TvSeriesPage(): ReactElement {
    * replays them on the first render that has a season.
    */
   const ringRows = useMemo<readonly number[]>(
-    () => (series === null ? [0, 0, 0] : [1, chips.length + 1, rows.length]),
+    () => (series === null ? [0, 0, 0, 0] : [1, chips.length, 1, rows.length]),
     [chips.length, rows.length, series],
+  );
+
+  const ringMap = useMemo<TvStopMap>(
+    () => tvSeriesStopMap(chips.length, rows.length),
+    [chips.length, rows.length],
   );
 
   const ring = useTvFocus({
     rows: ringRows,
     layout: 'columns',
-    axes: RING_AXES,
+    map: ringMap,
     // Installed for the whole life of the screen (T40 §1): a press during the read is buffered, and
     // Escape/461 keeps a way out even on the read that failed, where no stop will ever exist.
     enabled: true,
@@ -1134,9 +1182,8 @@ export function TvSeriesPage(): ReactElement {
   /** Any real move of the ring leaves the sub-controls: the states must never disagree on screen. */
   const ringRow = ring.focused?.row ?? -1;
   const ringKey = ring.focused === null ? null : (rows[ring.focused.index]?.key ?? null);
-  /** The ring is on the removal stop, which is the last control of the left column (T44). */
-  const removeStopFocused =
-    ring.focused !== null && ring.focused.row === CHIP_ROW && ring.focused.index === chips.length;
+  /** The ring is on the removal stop, which is the row below the first line (T46 §1). */
+  const removeStopFocused = ring.focused !== null && ring.focused.row === REMOVE_ROW;
   useEffect(() => {
     setInDownload(null);
     setInCancel(null);
@@ -1352,7 +1399,13 @@ export function TvSeriesPage(): ReactElement {
   const score = series === null ? null : scoreBadge(series.averageScore);
 
   return (
-    <section className="tv-series" aria-label="Série na TV" data-tv-series ref={pageRef}>
+    <section
+      className="tv-series"
+      aria-label="Série na TV"
+      data-tv-series
+      data-removing={removingSeries ? 'true' : 'false'}
+      ref={pageRef}
+    >
       {/*
         The art is a control (T40 §1), not decoration: a click on the banner focuses and activates the
         still it belongs to. `aria-hidden` stays because the ring is the accessible control — the
@@ -1473,32 +1526,23 @@ export function TvSeriesPage(): ReactElement {
           because this screen has no modal and no mouse.
         */}
         {series === null ? null : (
-          <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
+          <div className="tv-series-removal" data-tv-removal-surface>
             <button
               type="button"
-              className="tv-series-chip"
+              className="tv-series-chip tv-series-remove"
               data-tv-card
               data-tv-remove-series
               data-focused={removeStopFocused ? 'true' : 'false'}
               data-remove-confirm={confirmRemoveSeries ? 'true' : 'false'}
+              data-removing={removingSeries ? 'true' : 'false'}
               tabIndex={-1}
-              ref={ring.registerCard(CHIP_ROW, chips.length)}
-              onPointerDown={() => focusByPointer({ row: CHIP_ROW, index: chips.length })}
+              ref={ring.registerCard(REMOVE_ROW, 0)}
+              onPointerDown={() => focusByPointer({ row: REMOVE_ROW, index: 0 })}
               onClick={() => {
-                focusByPointer({ row: CHIP_ROW, index: chips.length });
+                focusByPointer({ row: REMOVE_ROW, index: 0 });
                 askRemoveSeries();
               }}
               aria-label={confirmRemoveSeries ? 'Confirmar remoção' : 'Remover da biblioteca'}
-              style={{
-                fontSize: 19,
-                ...(confirmRemoveSeries
-                  ? {
-                      borderColor: 'var(--danger, #ff6b6b)',
-                      background: 'rgb(255 107 107 / 16%)',
-                      color: 'var(--danger, #ff6b6b)',
-                    }
-                  : null),
-              }}
             >
               {removingSeries
                 ? 'Removendo…'

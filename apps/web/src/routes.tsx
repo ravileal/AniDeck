@@ -8,7 +8,8 @@ import { ScoringGlobalPage } from './pages/ScoringGlobalPage';
 import { ScoringPage } from './pages/ScoringPage';
 import { SeriesPage } from './pages/SeriesPage';
 import { TvPlayPage } from './tv/TvPlayPage';
-import { TvShelfPage } from './tv/TvShelfPage';
+import { TvPreviewPage } from './tv/TvPreviewPage';
+import { TvShellPage } from './tv/TvShellPage';
 import { TvSeriesPage } from './tv/TvSeriesPage';
 
 /**
@@ -47,7 +48,12 @@ export function AppRoutes(): ReactElement {
       <Route path="/scoring" element={<ScoringGlobalPage />} />
       <Route path="/anilist/:anilistId" element={<AnimePreviewPage />} />
       <Route path="/queue" element={<QueuePage />} />
-      <Route path="/tv" element={<TvShelfPage />} />
+      <Route path="/tv" element={<TvShellPage />} />
+      {/*
+        The TV's search preview (T46 §3): a `/tv/**` route, so the shelf's OK never drops the viewer
+        into the desktop layout on the way to adding an anime.
+      */}
+      <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
       {/* The TV's own series screen (T37/F3): the desktop's `/series/:id` stays untouched. */}
       <Route path="/tv/series/:id" element={<TvSeriesPage />} />
       {/*
