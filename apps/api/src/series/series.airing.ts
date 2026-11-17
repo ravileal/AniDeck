@@ -16,8 +16,12 @@ export interface AiringState {
   nextEpisodeAt: string | null;
 }
 
-/** AniList status that can still have a future episode. Every other value answers `null` pair. */
-const RELEASING = 'RELEASING';
+/**
+ * AniList statuses whose schedule can still name a future episode. A releasing season counts down to
+ * its next episode; an announced one has not aired anything yet, so the first episode that has not
+ * aired *is* its premiere. Every other status (and a missing one) answers the `null` pair.
+ */
+const SCHEDULED: readonly string[] = ['RELEASING', 'NOT_YET_RELEASED'];
 
 /** Instant of an ISO-8601 string, or `null` when the string does not parse. */
 const instantOf = (value: string): number | null => {
@@ -27,11 +31,13 @@ const instantOf = (value: string): number | null => {
 
 /**
  * `nextEpisode*` is the first episode whose `airDates` entry is strictly after `now`; both are `null`
- * when AniList reports no future episode or when the status is not `RELEASING`.
+ * when AniList reports no future episode or when the status cannot have one (finished, cancelled,
+ * hiatus, unknown). For `NOT_YET_RELEASED` that same answer is the premiere — nothing of the season
+ * has aired, so the first scheduled episode is the one the card counts down to.
  */
 export const deriveAiring = (media: AnimeMetadata, now: Date = new Date()): AiringState => {
   const airingStatus = media.status ?? null;
-  if (airingStatus !== RELEASING) {
+  if (airingStatus === null || !SCHEDULED.includes(airingStatus)) {
     return { airingStatus, nextEpisodeNumber: null, nextEpisodeAt: null };
   }
 

@@ -41,6 +41,19 @@ const series: SeriesDTO = {
   createdAt: '2026-10-30T03:00:00.000Z',
 };
 
+/**
+ * The payload `GET /api/v1/series` answers for an announced show: the airing derivation takes the
+ * first episode AniList has not aired as the premiere, so the number and the instant always arrive
+ * together (`series.airing.spec.ts` pins that rule on a real AniList node). A card spec may not
+ * inject a `nextEpisodeAt` the api cannot produce — and `null` is the other legal answer, for a row
+ * AniList has not dated yet.
+ */
+const announced = (premiereAt: string | null): Partial<SeriesDTO> => ({
+  airingStatus: 'NOT_YET_RELEASED',
+  nextEpisodeNumber: premiereAt === null ? null : 1,
+  nextEpisodeAt: premiereAt,
+});
+
 const renderCard = (
   overrides: Partial<SeriesDTO> = {},
   onOpenMode: (target: SeriesDTO) => void = vi.fn(),
@@ -291,14 +304,27 @@ describe('SeriesCard', () => {
     // 12 minutes: the other short format the spec names.
     const premiereAt = new Date(now + 12 * 60_000).toISOString();
 
-    const { container } = renderCard(
-      { airingStatus: 'NOT_YET_RELEASED', nextEpisodeAt: premiereAt },
-      vi.fn(),
-      'grid',
-      now,
-    );
+    const { container } = renderCard(announced(premiereAt), vi.fn(), 'grid', now);
 
     expect(container.querySelector('.series-card-countdown')?.textContent).toBe('Estreia em 12min');
+    // The exact premiere instant stays one hover away, like the airing countdown's.
+    expect(container.querySelector('.series-card-countdown')?.getAttribute('title')).toBe(
+      premiereAt,
+    );
+    expect(container.querySelector('.series-card-status')?.textContent).toBe('anunciado');
+  });
+
+  it('keeps only the tag when AniList has not dated the premiere', () => {
+    // The other answer the api can give for an announced row: no scheduled episode yet, so the
+    // countdown would need a date that does not exist. The card must not invent one.
+    const { container } = renderCard(
+      announced(null),
+      vi.fn(),
+      'grid',
+      Date.parse('2026-11-05T12:00:00.000Z'),
+    );
+
+    expect(container.querySelector('.series-card-countdown')).toBeNull();
     expect(container.querySelector('.series-card-status')?.textContent).toBe('anunciado');
   });
 

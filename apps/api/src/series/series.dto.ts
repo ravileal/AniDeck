@@ -251,9 +251,16 @@ export interface SeriesDto {
    * `CANCELLED`, `HIATUS`. `null` for a row created before the column existed.
    */
   airingStatus: string | null;
-  /** The first episode AniList reports as not yet aired; `null` when none is known. */
+  /**
+   * The first episode AniList reports as not yet aired; `null` when none is known. For a
+   * `NOT_YET_RELEASED` row this is the premiere (episode 1, unless the schedule starts later).
+   */
   nextEpisodeNumber: number | null;
-  /** That episode's ISO-8601 UTC airing time; `null` whenever `nextEpisodeNumber` is. */
+  /**
+   * That episode's ISO-8601 UTC airing time — the countdown's only source; `null` with the number.
+   * On an announced series it is the premiere instant (`Estreia em …`), on a releasing one the next
+   * episode's.
+   */
   nextEpisodeAt: string | null;
   createdAt: string;
 }
