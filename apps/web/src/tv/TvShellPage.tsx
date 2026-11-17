@@ -1,10 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactElement, ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { TvShelfPage } from './TvShelfPage';
+import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './components/TvRail';
 
 /**
- * The television shell (T46 §4 and §5): a splash that opens the mode once, a section rail that
- * never scrolls, and the shelf inside it.
+ * The television shell (T46 §4 and §5; the rail rebuilt by T51): a splash that opens the mode once,
+ * a real sidebar that expands over the shelf, and the shelf inside it.
  *
  * ## The splash
  *
@@ -18,11 +28,15 @@ import { TvShelfPage } from './TvShelfPage';
  *   more than a second by a screen that is only decoration). It has no focusable element and
  *   `pointer-events: none`, so the ring underneath keeps working from the first frame.
  *
+ * It is also the **first node** of the shell (T51 §4): whatever status text the screen behind it
+ * paints — «Carregando…», an api error — comes after it in document order, which is what the
+ * viewer's "the splash appeared after «conectando…»" complaint was about.
+ *
  * ## The rail
  *
- * The rail lists the shelf's sections and scrolls nothing: its content is paginated down to
- * `TV_SIDEBAR_MAX_ITEMS`, its width is fixed, and `overflow-y` is `hidden` in `tv.css`. A long list of
- * sections therefore cannot push the wall sideways or grow a scrollbar the remote cannot operate.
+ * The rail is `components/TvRail.tsx`: icons, two widths, a search inside it and a «Lançamentos»
+ * destination. It still owns the T46 §5 rule — nothing in it scrolls; more items than
+ * `TV_SIDEBAR_MAX_ITEMS` are paged.
  */
 
 /** How long the splash stays at minimum, so a fast api does not make it blink. */
@@ -31,30 +45,34 @@ export const SPLASH_MIN_MS = 420;
 /** The hard ceiling: the splash never owns the screen for longer than this. */
 export const SPLASH_MAX_MS = 1_000;
 
-/** How many section links the rail paints; the rest are paginated out. */
-export const TV_SIDEBAR_MAX_ITEMS = 6;
-
-/** One destination of the TV rail. `id` is also the section's anchor id on the shelf. */
-export interface TvSidebarItem {
-  id: string;
-  label: string;
-}
-
-export const DEFAULT_TV_SECTIONS: readonly TvSidebarItem[] = Object.freeze([
-  { id: 'recent', label: 'Lançando recentemente' },
-  { id: 'continue', label: 'Continuar assistindo' },
-  { id: 'library', label: 'Biblioteca' },
-]);
+export { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS };
+export type { TvRailItem, TvSidebarProps } from './components/TvRail';
 
 /**
  * `true` once this document has already opened with the splash. A module-level value (not storage)
  * on purpose: the splash belongs to a page load, and sessionStorage would swallow it on a reload.
+ *
+ * Read and written by two different functions because React may call a `useState` initialiser twice
+ * (StrictMode, and every concurrent render in practice). An initialiser that both reads **and**
+ * writes the flag answers `true` on the first call and `false` on the second — the state React keeps
+ * is the second one, so the splash was silently swallowed before the first paint. `tvSplashPending`
+ * is therefore a pure read; only `markTvSplashShown`, called from an effect, flips it.
  */
 let splashShownInDocument = false;
 
 /** Test hook: a suite needs to put the document back to "not opened yet". */
 export function resetTvSplashForTests(): void {
   splashShownInDocument = false;
+}
+
+/** Pure read: `true` while this document has not opened with the splash yet. */
+export function tvSplashPending(): boolean {
+  return !splashShownInDocument;
+}
+
+/** One-way write, called from an effect — never from render. */
+export function markTvSplashShown(): void {
+  splashShownInDocument = true;
 }
 
 export interface TvSplashProps {
@@ -67,16 +85,18 @@ export interface TvSplashProps {
  * a shelf fetch.
  */
 export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
-  const [shown] = useState<boolean>(() => {
-    if (splashShownInDocument) return false;
-    splashShownInDocument = true;
-    return true;
-  });
+  // Pure read of the one-shot flag: no write during render, so a double-invoked initialiser answers
+  // the same thing twice and the splash survives StrictMode.
+  const [shown] = useState<boolean>(tvSplashPending);
   const [visible, setVisible] = useState(shown);
-  const mountedAt = useRef<number>(Date.now());
+  const mountedAt = useRef<number>(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedAt.current = Date.now();
+    // The claim happens after the frame is committed, which is the earliest moment the splash is
+    // really on screen. A remount later in the same document reads the flag back as `true` and
+    // paints nothing.
+    markTvSplashShown();
   }, []);
 
   useEffect(() => {
@@ -102,75 +122,74 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
   );
 }
 
-export interface TvSidebarProps {
-  items?: readonly TvSidebarItem[];
-  /** A rail item was picked: the shell scrolls the matching section into view. */
-  onPick?: (id: string) => void;
-}
-
-/**
- * The section rail. `slice` is the "paginated" half of the rule: a wall with more sections than
- * `TV_SIDEBAR_MAX_ITEMS` still paints a fixed rail, and the extras never become a second scroller.
- */
-export function TvSidebar({ items = DEFAULT_TV_SECTIONS, onPick }: TvSidebarProps): ReactElement {
-  const visible = items.slice(0, TV_SIDEBAR_MAX_ITEMS);
-  const hidden = Math.max(0, items.length - visible.length);
-
-  return (
-    <nav className="tv-sidebar" aria-label="Seções da TV" data-tv-sidebar>
-      <span className="tv-sidebar-brand" aria-hidden="true">
-        <span className="tv-sidebar-dot" />
-        at
-      </span>
-      <ol className="tv-sidebar-list">
-        {visible.map((item) => (
-          <li className="tv-sidebar-item" key={item.id}>
-            <button
-              type="button"
-              className="tv-sidebar-link"
-              data-section-id={item.id}
-              onClick={() => onPick?.(item.id)}
-            >
-              <span className="tv-sidebar-label">{item.label}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
-      {hidden === 0 ? null : (
-        <span className="tv-sidebar-more" data-tv-sidebar-more>
-          +{hidden}
-        </span>
-      )}
-    </nav>
-  );
-}
-
 export interface TvShellPageProps {
   /** The shelf, by default; a test can hand a stub and still exercise splash + rail. */
   children?: ReactNode;
 }
 
 /**
- * The `/tv` route: rail on the left, the shelf on the right, splash over both. The shelf reports its
- * first answer through `onReady`, which is the only signal the splash needs.
+ * "The screen inside the shell answered something": the splash's one signal. The shelf reports it
+ * through its own `onReady` prop (it is the default child and the shell wires it), and a screen
+ * mounted as a child — `/tv/season` — asks the context for the same callback, so a deep link leaves
+ * the opening frame as soon as that screen has something to paint.
+ */
+const TvReadyContext = createContext<() => void>(() => {});
+
+/** The shell's "first listing answered" callback; a no-op outside a shell (a bare page test). */
+export function useTvReady(): () => void {
+  return useContext(TvReadyContext);
+}
+
+/**
+ * The `/tv` route: rail on the left, the screen on the right, splash over both. The shelf reports
+ * its first answer through `onReady`, which is the only signal the splash needs.
+ *
+ * `pickSection` is "go to this part of the library": from `/tv/season` the anchor does not exist, so
+ * the rail's Biblioteca/Continuar/Lançando items first come back to `/tv` (keeping the query string)
+ * and the shelf opens at the top. It never scrolls the *rail* — that is the T46 §5 rule this task
+ * keeps.
  */
 export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const [ready, setReady] = useState(false);
   const markReady = useCallback((): void => setReady(true), []);
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
 
-  const pickSection = useCallback((id: string): void => {
-    const target = document.getElementById(`tv-section-${id}`);
-    if (target === null) return;
-    if (typeof target.scrollIntoView === 'function') {
-      target.scrollIntoView({ block: 'start' });
-    }
-  }, []);
+  const pickSection = useCallback(
+    (id: string): void => {
+      const target = document.getElementById(`tv-section-${id}`);
+      if (target === null) {
+        if (pathname !== '/tv') navigate({ pathname: '/tv', search });
+        return;
+      }
+      if (typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ block: 'start' });
+      }
+    },
+    [navigate, pathname, search],
+  );
 
   return (
     <div className="tv-shell" data-tv-shell>
-      <TvSidebar onPick={pickSection} />
-      <div className="tv-shell-main">{children ?? <TvShelfPage onReady={markReady} />}</div>
+      {/*
+        The splash is the **first** node of the shell: before the rail, before the shelf, and
+        therefore before any status text the shelf paints. It is a fixed overlay in CSS, so DOM
+        order costs it nothing, and it is the one measurable answer to "the splash showed up after
+        «conectando…»".
+      */}
       <TvSplash ready={ready} />
+      {/*
+        The slot reserves the collapsed width and never moves; the rail inside it is positioned
+        against the slot, so expanding on hover paints over the wall instead of reflowing it.
+      */}
+      <div className="tv-rail-slot" data-tv-rail-slot>
+        <TvSidebar onPick={pickSection} />
+      </div>
+      <div className="tv-shell-main">
+        <TvReadyContext.Provider value={markReady}>
+          {children ?? <TvShelfPage onReady={markReady} />}
+        </TvReadyContext.Provider>
+      </div>
     </div>
   );
 }

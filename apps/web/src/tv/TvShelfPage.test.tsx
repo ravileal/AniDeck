@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ReactElement } from 'react';
@@ -10,9 +10,6 @@ import {
   CARD_MARGIN,
   RECENT_FUTURE_DAYS,
   RECENT_PAST_DAYS,
-  RESULTS_SECTION,
-  SEARCH_MIN_CHARS,
-  SEARCH_DEBOUNCE_MS,
   TvShelfPage,
   buildSections,
   continueCard,
@@ -23,7 +20,6 @@ import {
   recentCard,
   recentHitOf,
   remainingLabel,
-  resultCard,
   scrollDeltaFor,
   watchedPercent,
 } from './TvShelfPage';
@@ -100,21 +96,6 @@ const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   synthetic: false,
   progress: null,
   thumbUrl: null,
-  ...overrides,
-});
-
-const anime = (overrides: Partial<AnimeMetadataDTO> = {}): AnimeMetadataDTO => ({
-  anilistId: 101573,
-  malId: 37786,
-  titleRomaji: 'Yagate Kimi ni Naru',
-  titleEnglish: 'Bloom Into You',
-  titleNative: null,
-  synonyms: [],
-  format: 'TV',
-  year: 2018,
-  episodesTotal: 13,
-  status: 'FINISHED',
-  coverImage: 'https://img.invalid/search-cover.jpg',
   ...overrides,
 });
 
@@ -516,12 +497,6 @@ describe('buildSections', () => {
     );
     expect(watching.badge).toBe('faltam 12 min');
     expect(watching.progress).toBe(50);
-
-    // A search answer: the poster it came with, even when the row also carries a banner.
-    const answered = { ...anime(), bannerImage: 'https://img.invalid/banner-search.jpg' };
-    expect(resultCard(answered as AnimeMetadataDTO).cover).toBe(
-      'https://img.invalid/search-cover.jpg',
-    );
   });
 });
 
@@ -639,9 +614,9 @@ describe('<TvShelfPage /> — the vertical home', () => {
 
     expect(screen.queryByText('Sua estante')).toBeNull();
     expect(screen.queryByText(/Setas para navegar/)).toBeNull();
-    // The search field is the whole of the chrome: it is the first thing in the page.
-    const firstChild = document.querySelector('.tv-home')?.firstElementChild;
-    expect(firstChild?.classList.contains('tv-home-search')).toBe(true);
+    // Since T51 the page owns no chrome of its own: the search is in the rail, so the first thing
+    // in the shelf is a section.
+    expect(document.querySelector('.tv-home-search')).toBeNull();
     // Any heading the page owns is a section name, never the app's name.
     expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
       'Lançando recentemente',
@@ -659,7 +634,7 @@ describe('<TvShelfPage /> — the vertical home', () => {
     await waitFor(() => expect(document.activeElement).toBe(focusedCard()));
   });
 
-  it('walks the column with ↑/↓ and climbs to the search field from the first card', async () => {
+  it('walks the column with ↑/↓ and stops at the top of the page', async () => {
     stubApi(seed());
     // One track per line: ↓ walks the shelves card by card, which is the crossing under test.
     renderHome(1);
@@ -679,17 +654,14 @@ describe('<TvShelfPage /> — the vertical home', () => {
     key('ArrowUp');
     expect(cardId()).toBe('recent:series:4');
 
-    // ↑ from the first card is the field — and the field is not the input (no keyboard yet).
+    // ↑ from the first card is the top of the page: the ring stays on the card it was on.
     key('ArrowUp');
-    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
-    expect(document.activeElement).not.toBe(screen.getByLabelText('Buscar anime no AniList'));
-    expect(focusedCard()).toBeNull();
-
-    // ↓ comes back down; ↑ on the field is the top of the page and does nothing.
-    key('ArrowUp');
-    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
-    key('ArrowDown');
     expect(cardId()).toBe('recent:series:4');
+    expect(document.activeElement).toBe(focusedCard());
+
+    // ↓ comes back down.
+    key('ArrowDown');
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
   });
 
   it('jumps between sections with ←/→ keeping the row, clamped to what the section holds', async () => {
@@ -901,12 +873,14 @@ describe('<TvShelfPage /> — as três seções em grade', () => {
     expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
     key('ArrowUp');
     expect(cardId()).toBe('recent:series:4');
-    // ↑ on the first card of the page is the field, not a section.
+    // ↑ on the first card of the page is the top of the page: no field to climb to any more.
     key('ArrowUp');
-    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
+    expect(cardId()).toBe('recent:series:4');
 
     // ↓ walks back in and settles on the first tile.
     key('ArrowDown');
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
+    key('ArrowUp');
     expect(cardId()).toBe('recent:series:4');
     key('ArrowDown');
     key('ArrowDown');
@@ -919,24 +893,23 @@ describe('<TvShelfPage /> — as três seções em grade', () => {
 // ---------------------------------------------------------------------------
 
 describe('<TvShelfPage /> — a rolagem que não corta o primeiro cartão', () => {
-  it('sobe o delta medido quando o cartão focado fica sob a barra de busca', async () => {
+  it('sobe o delta medido quando o cartão focado fica acima da faixa da página', async () => {
+    injectCss(tvCss());
     stubApi(plainLibrary(8));
     renderHome(3);
     await settled(['Biblioteca']);
     await waitFor(() => expect(focusedCard()).not.toBeNull());
 
     const scroller = document.querySelector('.tv-home') as HTMLElement;
-    const bar = document.querySelector('.tv-home-search') as HTMLElement;
-    // A 1080p screen: the scrollport is the whole window, and the sticky bar ends at 72.
+    // A 1080p screen: the scrollport is the whole window, the sheet pads 24 on top and 64 below.
     scroller.getBoundingClientRect = () => rect(0, 1080, 1920);
-    bar.getBoundingClientRect = () => rect(0, 72, 1824);
     const scrollBy = vi.fn();
     Object.defineProperty(scroller, 'scrollBy', { value: scrollBy, configurable: true });
 
-    // The first card, after coming back up from the ninth: its top is at 40 — "visible" to every
-    // `scrollIntoView`, and completely under the bar. That is the cut the viewer reported.
+    // The first card, after coming back up from the ninth: its top is at 10 — "visible" to every
+    // `scrollIntoView`, and completely under the page's top padding.
     const first = cards('Biblioteca')[0] as HTMLElement;
-    first.getBoundingClientRect = () => rect(40, 420);
+    first.getBoundingClientRect = () => rect(10, 420);
 
     // Walk down and back: the ring move is what triggers the pass.
     key('ArrowDown');
@@ -944,21 +917,20 @@ describe('<TvShelfPage /> — a rolagem que não corta o primeiro cartão', () =
 
     await waitFor(() => expect(scrollBy).toHaveBeenCalled());
     expect(scrollBy).toHaveBeenLastCalledWith({
-      top: 40 - (72 + CARD_MARGIN),
+      top: 10 - (24 + CARD_MARGIN),
       behavior: 'auto',
     });
   });
 
   it('não rola quando o cartão já está inteiro dentro da faixa', async () => {
+    injectCss(tvCss());
     stubApi(plainLibrary(8));
     renderHome(3);
     await settled(['Biblioteca']);
     await waitFor(() => expect(focusedCard()).not.toBeNull());
 
     const scroller = document.querySelector('.tv-home') as HTMLElement;
-    const bar = document.querySelector('.tv-home-search') as HTMLElement;
     scroller.getBoundingClientRect = () => rect(0, 1080, 1920);
-    bar.getBoundingClientRect = () => rect(0, 72, 1824);
     const scrollBy = vi.fn();
     Object.defineProperty(scroller, 'scrollBy', { value: scrollBy, configurable: true });
 
@@ -972,14 +944,15 @@ describe('<TvShelfPage /> — a rolagem que não corta o primeiro cartão', () =
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
-  it('o scroller da página declara scroll-padding e altura própria', () => {
+  it('a página é dona do próprio scroll e não carrega mais barra de busca', () => {
     // `scroll-padding` is a property of a scroll container: the page has to *be* one for the native
     // path (and for `scrollIntoView` anywhere else in the bundle) to agree with the ring's pass.
     const home = cssRule('.tv-home');
     expect(home).toMatch(/overflow-y: auto/);
     expect(home).toMatch(/scroll-padding-top: 112px/);
     expect(home).toMatch(/height: 100vh/);
-    expect(cssRule('.tv-home-search')).toMatch(/position: sticky/);
+    // T51 §2: the field moved into the rail, so the sheet has no bar to be sticky.
+    expect(tvCss()).not.toMatch(/\.tv-home-search/);
   });
 });
 
@@ -1013,298 +986,6 @@ describe('<TvShelfPage /> — o anel de foco', () => {
     expect(style.outline).toBe('none');
     expect(`${style.outline}${style.outlineColor}`).not.toMatch(/255,\s*255,\s*255|#fff|white/i);
     expect(style.boxShadow).not.toMatch(/255,\s*255,\s*255|#fff|white/i);
-  });
-
-  it('a barra de busca foca sem retângulo branco e mantém o anel verde', async () => {
-    paintBrowserFocusRing();
-    injectCss(tvCss());
-    stubApi({ series: [series({ id: 9 })] });
-    renderHome();
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(focusedCard()).not.toBeNull());
-
-    key('Escape');
-    const bar = document.querySelector('.tv-home-search') as HTMLElement;
-    expect(document.activeElement).toBe(bar);
-
-    const style = getComputedStyle(bar);
-    expect(style.outline).toBe('none');
-    expect(`${style.outline}${style.outlineColor}`).not.toMatch(/255,\s*255,\s*255|#fff|white/i);
-    // Nothing in the sheet asks for a white frame on anything.
-    expect(tvCss()).not.toMatch(/outline:[^;\n]*(#fff|white|255,\s*255,\s*255)/i);
-    // The ring itself is still the app's: `data-focused` is what paints the accent border.
-    expect(bar.getAttribute('data-focused')).toBe('true');
-    expect(cssRule(".tv-home-search[data-focused='true']")).toMatch(
-      /border-color: var\(--accent\)/,
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// the search
-// ---------------------------------------------------------------------------
-
-describe('<TvShelfPage /> — busca em overlay', () => {
-  const input = (): HTMLInputElement =>
-    screen.getByLabelText('Buscar anime no AniList') as HTMLInputElement;
-
-  const searchCalls = (calls: readonly RequestRecord[]): RequestRecord[] =>
-    calls.filter((call) => call.url.startsWith('/api/v1/metadata/search'));
-
-  const overlay = (): HTMLElement | null =>
-    document.querySelector<HTMLElement>('.tv-search-overlay');
-
-  /** Escape climbs to the bar, OK hands the field the focus, and `value` is typed into it. */
-  const typeSearch = (value: string): void => {
-    key('Escape');
-    key('Enter');
-    fireEvent.change(input(), { target: { value } });
-  };
-
-  it('foca o campo no OK e só pergunta ao AniList depois de 350 ms de silêncio', async () => {
-    const { calls } = stubApi({
-      series: [series({ id: 9 })],
-      search: [anime()],
-    });
-    renderHome();
-    await waitFor(() => expect(focusedCard()).not.toBeNull());
-
-    // Escape climbs to the bar, OK hands the field the focus — the system keyboard's trigger.
-    key('Escape');
-    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
-    key('Enter');
-    expect(document.activeElement).toBe(input());
-
-    // The overlay opens on the second character, before any answer: the screen answers the typing.
-    fireEvent.change(input(), { target: { value: 'y' } });
-    expect(overlay()).toBeNull();
-    fireEvent.change(input(), { target: { value: 'ya' } });
-    expect(overlay()).not.toBeNull();
-    expect(input().value).toBe('ya');
-
-    vi.useFakeTimers();
-    fireEvent.change(input(), { target: { value: 'yagate' } });
-    expect(searchCalls(calls)).toHaveLength(0);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS - 1);
-    });
-    expect(searchCalls(calls)).toHaveLength(0);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1);
-    });
-    expect(searchCalls(calls)).toHaveLength(1);
-    expect(searchCalls(calls)[0]?.url).toBe('/api/v1/metadata/search?q=yagate');
-  });
-
-  it('mostra os resultados num painel sobre a página, com as três seções ainda montadas', async () => {
-    stubApi({
-      series: [series({ id: 9 })],
-      search: [anime(), anime({ anilistId: 999, titleRomaji: 'Outro' })],
-    });
-    renderHome(6);
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(focusedCard()).not.toBeNull());
-
-    typeSearch('yagate');
-
-    const results = await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() => expect(cards('Resultados')).toHaveLength(2));
-
-    // The panel is the overlay's child, and the shelves are still underneath it.
-    const panel = overlay();
-    expect(panel).not.toBeNull();
-    expect(panel?.contains(results)).toBe(true);
-    expect(panel?.querySelector('.tv-search-scrim')?.getAttribute('aria-hidden')).toBe('true');
-    expect(section('Biblioteca')).toBeTruthy();
-    expect(sectionNames()).toEqual(['Biblioteca']);
-    // The results are the first stop of the ring while they exist.
-    expect(cssRule('.tv-search-scrim')).toMatch(/background: rgb/);
-
-    // ↓ from the field walks into the answers.
-    key('ArrowDown');
-    expect(focusedCard()?.getAttribute('data-card-id')).toBe('results:result:101573');
-
-    // ↑ on the first answer is the field — its box, not the input: the system keyboard appears on
-    // OK, never because the ring climbed here — and never the shelf behind the scrim.
-    key('ArrowUp');
-    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
-    expect(focusedCard()).toBeNull();
-  });
-
-  it('OK num resultado abre a prévia e nunca cria série (T42)', async () => {
-    const { calls } = stubApi({
-      series: [series({ id: 9 })],
-      search: [anime(), anime({ anilistId: 999, titleRomaji: 'Outro' })],
-    });
-    renderHome(6);
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(focusedCard()).not.toBeNull());
-
-    typeSearch('yagate');
-    await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() => expect(cards('Resultados')).toHaveLength(2));
-
-    key('ArrowDown');
-    expect(focusedCard()?.getAttribute('data-card-id')).toBe('results:result:101573');
-    key('Enter');
-
-    // The route is the TV preview, the one page that can add the entry with a mode.
-    await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/anilist/101573?tv=1'),
-    );
-    // Minting a series row just to route was the complaint: nothing was written.
-    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
-    // The way back lands on the result the viewer left.
-    expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('result:101573');
-  });
-
-  it('OK num resultado já rastreado também abre a prévia, sem atalho para a série local', async () => {
-    const { calls } = stubApi({
-      // The search answers a series the library already holds (same AniList id).
-      series: [series({ id: 9, anilistId: 101573 })],
-      search: [anime()],
-    });
-    renderHome(6);
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(focusedCard()).not.toBeNull());
-
-    typeSearch('yagate');
-    await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() => expect(cards('Resultados')).toHaveLength(1));
-
-    key('ArrowDown');
-    key('Enter');
-
-    await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/tv/anilist/101573?tv=1'),
-    );
-    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
-  });
-
-  it('o resultado não oferece adicionar: o verbo mora só na prévia (T42)', async () => {
-    const { calls } = stubApi({
-      series: [series({ id: 9 })],
-      search: [anime(), anime({ anilistId: 999, titleRomaji: 'Outro' })],
-    });
-    renderHome(6);
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(focusedCard()).not.toBeNull());
-
-    typeSearch('yagate');
-    const results = await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() => expect(cards('Resultados')).toHaveLength(2));
-
-    // No chip, no second verb: the tile's OK is the only action on a result.
-    expect(within(results).queryByRole('button', { name: /^Adicionar / })).toBeNull();
-    expect(within(results).queryByRole('button', { name: /^Adicionado / })).toBeNull();
-    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
-  });
-
-  it('devolve o anel ao cartão de antes quando Escape fecha o overlay', async () => {
-    stubApi({ series: [series({ id: 9 })], search: [anime()] });
-    renderHome(6);
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(cardId()).toBe('library:series:9'));
-
-    typeSearch('yagate');
-    await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() => expect(cards('Resultados')).toHaveLength(1));
-    // …and down into the answer, so the ring is inside the overlay when it closes.
-    key('ArrowDown');
-    expect(focusedCard()?.getAttribute('data-kind')).toBe('result');
-
-    key('Escape');
-
-    await waitFor(() => expect(overlay()).toBeNull());
-    expect(screen.queryByRole('region', { name: 'Resultados' })).toBeNull();
-    expect(cardId()).toBe('library:series:9');
-    expect(input().value).toBe('');
-    await waitFor(() => expect(document.activeElement).toBe(focusedCard()));
-    // A second Escape has nowhere left to climb: it must not throw or leave the page.
-    key('Escape');
-    expect(document.activeElement).toBe(document.querySelector('.tv-home-search'));
-  });
-
-  it('mantém o foco no campo enquanto os resultados chegam, e ↓ desce ao primeiro', async () => {
-    stubApi({
-      series: [series({ id: 9 })],
-      search: [anime(), anime({ anilistId: 999, titleRomaji: 'Outro' })],
-    });
-    renderHome(6);
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(cardId()).toBe('library:series:9'));
-
-    key('Escape');
-    key('Enter');
-    expect(document.activeElement).toBe(input());
-
-    fireEvent.change(input(), { target: { value: 'yagate' } });
-    await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() => expect(cards('Resultados')).toHaveLength(2));
-
-    // The field is the top of the screen: the answers arriving do not pull the ring down.
-    expect(document.activeElement).toBe(input());
-    expect(focusedCard()).toBeNull();
-    expect(document.querySelector('.tv-home-search')?.getAttribute('data-focused')).toBe('true');
-
-    // ↓ is the one key that goes down, and it lands on the first answer.
-    key('ArrowDown');
-    const first = cards('Resultados')[0] as HTMLElement | undefined;
-    expect(first?.getAttribute('data-focused')).toBe('true');
-    await waitFor(() => expect(document.activeElement).toBe(first));
-
-    // ↓ past the last line of the overlay stays in the overlay — the shelves are behind a scrim.
-    key('ArrowDown');
-    expect(cardId()?.startsWith('results:')).toBe(true);
-    expect(overlay()?.contains(focusedCard())).toBe(true);
-  });
-
-  it('um clique no campo também fica no topo, e fechar devolve ao cartão de antes', async () => {
-    stubApi({ series: [series({ id: 9 })], search: [anime()] });
-    renderHome(6);
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(cardId()).toBe('library:series:9'));
-
-    // A laptop preview reaches the field with the mouse, so no key ever "steered" the screen: the
-    // answers used to arrive and take the ring with them.
-    fireEvent.click(document.querySelector('.tv-home-search') as HTMLElement);
-    expect(document.activeElement).toBe(input());
-
-    fireEvent.change(input(), { target: { value: 'yagate' } });
-    await screen.findByRole('region', { name: 'Resultados' });
-    expect(document.activeElement).toBe(input());
-    expect(focusedCard()).toBeNull();
-
-    // Closing the search hands the ring — and the browser focus — back to where it came from.
-    key('Escape');
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Resultados' })).toBeNull());
-    await waitFor(() => expect(cardId()).toBe('library:series:9'));
-    await waitFor(() => expect(document.activeElement).toBe(focusedCard()));
-    expect(input().value).toBe('');
-  });
-
-  it('a overlay existe desde o segundo caractere e diz quando não há resultado', async () => {
-    stubApi({ series: [series({ id: 9 })], search: [] });
-    renderHome(6);
-    await settled(['Biblioteca']);
-    await waitFor(() => expect(focusedCard()).not.toBeNull());
-
-    key('Escape');
-    key('Enter');
-    fireEvent.change(input(), { target: { value: 'zzz' } });
-
-    const panel = await screen.findByRole('region', { name: 'Resultados' });
-    await waitFor(() =>
-      expect(within(panel).getByRole('status').textContent).toContain('Nenhum resultado'),
-    );
-    // Nothing to walk into: ↓ on the field stays on the field.
-    key('ArrowDown');
-    expect(document.activeElement).toBe(input());
-    expect(overlay()?.querySelector('.tv-search-scrim')).not.toBeNull();
-    expect(RESULTS_SECTION).toBe('results');
-    expect(SEARCH_MIN_CHARS).toBe(2);
   });
 });
 

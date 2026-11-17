@@ -52,14 +52,14 @@
   user-select: none;
 }
 
-/* --- the home (F6/S1): search on top, one wall under it --------------------- */
+/* --- the home (F6/S1, T51 §3): one wall of shelves under the rail ------------ */
 
 /*
- * The page is a **scrollport of its own**, not the document. Two reasons, and both are the same
- * feature: the sticky search bar lives inside it (so the band the bar eats is the scroller's own
- * geometry instead of a window-level guess), and `scroll-padding-top` is a property of a scroll
- * container — on `html` there is no way to set it for the TV mode only, since the mode's class sits
- * on the shell a few levels below the root.
+ * The page is a **scrollport of its own**, not the document: `scroll-padding-top` is a property of a
+ * scroll container, and on `html` there is no way to set it for the TV mode only (the mode's class
+ * sits on the shell, a few levels below the root). Since T51 the search field lives in the rail, so
+ * the top inset is the page's own padding plus the ring's breathing room — there is no sticky bar
+ * over the wall any more.
  */
 .tv-home {
   position: relative;
@@ -73,39 +73,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   /* Belt and braces for any native `scrollIntoView` (the ring runs its own pass, see the .tsx):
-     the top inset clears the sticky bar plus the ring's breathing room. */
+     the top inset is generous enough that a card never lands under the top edge. */
   scroll-padding-top: 112px;
   scroll-padding-bottom: 64px;
-}
-
-/*
- * The only chrome the home keeps. Sticky so the field is reachable without walking the page back
- * up, opaque so the cards pass under it instead of through it, and its own box so the ring can
- * paint on it (`data-focused`) — the bar is the ring's first stop, not a form decoration.
- *
- * `z-index` is above the search overlay's, on purpose: the panel dims the shelves, never the field
- * the viewer is typing into.
- */
-.tv-home-search {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 0 48px;
-  padding: 16px 24px;
-  border: 4px solid transparent;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: 0 10px 28px rgb(0 0 0 / 45%);
-  cursor: text;
-  transition: border-color 120ms ease;
-}
-
-.tv-home-search[data-focused='true'] {
-  border-color: var(--accent);
 }
 
 /*
@@ -118,45 +88,11 @@
  * in *every* focus state leaves the accent ring alone, and no `box-shadow` is used for focus at all,
  * so there is no white anywhere on the selected card.
  */
-.tv-home-search:focus,
-.tv-home-search:focus-visible,
 .tv-tile:focus,
 .tv-tile:focus-visible,
 .tv-tile-add:focus,
 .tv-tile-add:focus-visible {
   outline: none;
-}
-
-.tv-home-input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 26px;
-  line-height: 1.2;
-  outline: none;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.tv-home-input::placeholder {
-  color: var(--muted);
-}
-
-/* The field is focused by the ring, and the system keyboard is what draws the caret: the browser's
-   own search-field chrome (`::-webkit-search-cancel-button`) has no remote equivalent. */
-.tv-home-input::-webkit-search-decoration,
-.tv-home-input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.tv-home-search-status {
-  flex: none;
-  color: var(--muted);
-  font-size: 20px;
 }
 
 .tv-home-status {
@@ -375,55 +311,6 @@
   cursor: default;
 }
 
-/* --- the search overlay ---------------------------------------------------- */
-
-/*
- * The results are a **panel over the shelves**, never a section between them: the wall keeps its
- * place and its scroll, dimmed under the scrim, and Escape hands the viewer back to the card they
- * were reading. The overlay scrolls itself (a search can answer thirty covers) and carries its own
- * `scroll-padding-top` for the same reason the page does — the bar floats over its first row.
- */
-.tv-search-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 112px 0 48px;
-  scroll-padding-top: 112px;
-  scroll-padding-bottom: 48px;
-}
-
-/* The dimming. Fixed, so it stays over the whole panel while the panel scrolls. */
-.tv-search-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  background: rgb(4 10 18 / 84%);
-}
-
-/* Above the scrim, below the search bar (z-index 30) that the viewer is still typing into. */
-.tv-search-panel {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.tv-search-heading {
-  color: var(--text);
-}
-
-.tv-search-empty {
-  padding: 0 48px;
-}
-
 /* --- the TV shell: section rail + content (T46 §5) -------------------------- */
 
 /*
@@ -455,22 +342,57 @@
 }
 
 /*
- * The one rule the complaint (T46 §5) is about: no visible scroller. `overflow-y: hidden` is
- * deliberate — neither `auto` nor `scroll` may appear here. The list is paginated to
- * `TV_SIDEBAR_MAX_ITEMS` in the component, so the content that is painted always fits this box.
+ * The rail's slot reserves the **collapsed** width and never moves. The rail itself is positioned
+ * against this slot, so expanding paints over the wall instead of pushing it: a pointer crossing the
+ * screen costs a class change, not a re-layout of three grids (T51 §1).
+ */
+.tv-rail-slot {
+  position: relative;
+  flex: 0 0 88px;
+  width: 88px;
+  min-height: 0;
+}
+
+/*
+ * The rail: 88px of icons while collapsed, 264px when the viewer asks for it. `overflow-y: hidden`
+ * is deliberate — neither `auto` nor `scroll` may appear here. More items than
+ * `TV_SIDEBAR_MAX_ITEMS` are paged by the `+N` control, so the content that is painted always fits
+ * this box (T46 §5, kept by T51 §5).
  */
 .tv-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 40;
   display: flex;
-  flex: 0 0 232px;
   flex-direction: column;
-  gap: 24px;
+  gap: 22px;
+  width: 88px;
   min-width: 0;
   min-height: 0;
-  padding: 32px 20px;
+  /* 88px − 2×10px leaves the icon column 68px: icon 30 + gap 14 + the item's own padding 22. */
+  padding: 28px 10px;
   overflow-x: hidden;
   overflow-y: hidden;
   border-right: 1px solid rgb(255 255 255 / 8%);
-  background: rgb(4 10 18 / 72%);
+  background: rgb(6 14 24 / 96%);
+  transition:
+    width 180ms ease,
+    padding 180ms ease;
+}
+
+/* Expanded: the same box, wider, on an opaque background that covers the wall underneath it. */
+.tv-sidebar[data-expanded='true'] {
+  width: 264px;
+  padding: 28px 18px;
+  background: rgb(6 14 24 / 99%);
+  box-shadow: 24px 0 56px rgb(0 0 0 / 55%);
+}
+
+.tv-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .tv-sidebar-brand,
@@ -484,6 +406,18 @@
   letter-spacing: 0.01em;
 }
 
+.tv-sidebar-wordmark {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.tv-sidebar[data-expanded='true'] .tv-sidebar-wordmark {
+  opacity: 1;
+}
+
 .tv-sidebar-dot,
 .tv-splash-dot {
   width: 14px;
@@ -493,11 +427,211 @@
   background: var(--accent);
 }
 
+.tv-sidebar-dot {
+  width: 18px;
+  height: 18px;
+}
+
+.tv-sidebar-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* The toggle is a pointer convenience: a collapsed rail has room for the mark and nothing else, and
+   the remote opens the rail with its own key (`s`). */
+.tv-sidebar[data-expanded='true'] .tv-sidebar-toggle {
+  display: inline-flex;
+}
+
+.tv-sidebar-toggle:focus,
+.tv-sidebar-toggle:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* --- the search inside the rail (T51 §2) ----------------------------------- */
+
+/*
+ * The field is the expanded rail's first row: a real input the system keyboard types into, with the
+ * accent ring on `:focus-within` (the rail is the ring's own box, not a form decoration). The
+ * suggestion listbox is portalled to `document.body` by the component, because this rail clips its
+ * overflow on purpose — a dropdown inside it would be cut at the rail's edge.
+ */
+.tv-rail-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+  padding: 10px 10px;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 6%);
+  transition: border-color 120ms ease;
+}
+
+.tv-rail-search:focus-within {
+  border-color: var(--accent);
+}
+
+.tv-rail-search-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.tv-rail-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.2;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.tv-rail-search-input::placeholder {
+  color: var(--muted);
+}
+
+/* The field is focused by script and typed into with the system keyboard: the browser's own
+   search-field chrome has no remote equivalent. */
+.tv-rail-search-input::-webkit-search-decoration,
+.tv-rail-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.tv-rail-search-clear {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 10%);
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tv-rail-search-clear:hover,
+.tv-rail-search-clear:focus,
+.tv-rail-search-clear:focus-visible {
+  outline: none;
+  background: var(--accent);
+  color: #04121f;
+}
+
+.tv-rail-search-status {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* Portalled: `position: fixed` against the field's rect, so the rail's clipping cannot cut it. */
+.tv-rail-search-list {
+  position: fixed;
+  z-index: 70;
+  max-height: 420px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  background: rgb(9 17 28 / 99%);
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgb(0 0 0 / 60%);
+}
+
+.tv-rail-search-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tv-rail-search-option[data-active='true'] {
+  border-color: var(--accent);
+  background: rgb(255 255 255 / 6%);
+}
+
+.tv-rail-search-option:focus,
+.tv-rail-search-option:focus-visible {
+  outline: none;
+}
+
+.tv-rail-search-cover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 46px;
+  flex: none;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  overflow: hidden;
+}
+
+.tv-rail-search-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tv-rail-search-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tv-rail-search-title {
+  font-size: 17px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tv-rail-search-meta {
+  color: var(--muted);
+  font-size: 14px;
+}
+
 .tv-sidebar-list {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -511,11 +645,13 @@
 }
 
 .tv-sidebar-link {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 14px;
   width: 100%;
-  padding: 12px 14px;
+  padding: 10px 8px;
   border: 3px solid transparent;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -524,6 +660,7 @@
   line-height: 1.2;
   text-align: left;
   cursor: pointer;
+  overflow: hidden;
 }
 
 .tv-sidebar-link:focus,
@@ -532,22 +669,206 @@
 }
 
 .tv-sidebar-link:hover,
-.tv-sidebar-link:focus-visible {
+.tv-sidebar-link:focus-visible,
+.tv-sidebar-link[data-active='true'] {
   border-color: var(--accent);
   color: var(--text);
 }
 
+.tv-sidebar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+/* Clipped, never unmounted: the button keeps one accessible name in both states, and `title` is
+   the tooltip a pointer user gets while the word is hidden. */
 .tv-sidebar-label {
   display: block;
+  min-width: 0;
+  max-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  opacity: 0;
+  transition:
+    max-width 120ms ease,
+    opacity 120ms ease;
+}
+
+.tv-sidebar[data-expanded='true'] .tv-sidebar-label {
+  max-width: 100%;
+  opacity: 1;
 }
 
 .tv-sidebar-more {
   flex: none;
+  align-self: flex-start;
+  padding: 6px 10px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: transparent;
   color: var(--muted);
+  font: inherit;
   font-size: 16px;
+  cursor: pointer;
+}
+
+.tv-sidebar-more:hover,
+.tv-sidebar-more:focus,
+.tv-sidebar-more:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* --- «Lançamentos»: the cour inside the shell (T51 §3) --------------------- */
+
+/*
+ * The same scrollport and the same wall as the shelf, so the season is not a second visual language:
+ * a header that names the cour and its toggle, then twelve posters per page with an explicit pager.
+ * Ownership is a badge on the cover, never a colour-only difference, and an untracked entry is the
+ * only one that carries the extra "Adicionar" button under its tile.
+ */
+.tv-season {
+  gap: 24px;
+}
+
+.tv-season-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+  padding: 0 48px;
+}
+
+.tv-season-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tv-season .tv-home-heading {
+  padding: 0;
+}
+
+.tv-season-subtitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.tv-season-tabs {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.tv-season-tab {
+  padding: 10px 16px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 6%);
+  color: var(--muted);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tv-season-tab[data-active='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.tv-season-tab:focus,
+.tv-season-tab:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* The slot stacks the poster and the one extra verb a suggestion may carry. */
+.tv-season-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tv-season-owned {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(4 10 18 / 88%);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tv-season-add {
+  padding: 10px 14px;
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 10%);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tv-season-add:hover,
+.tv-season-add:focus,
+.tv-season-add:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.tv-season-add[disabled] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.tv-season-pager {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 48px 32px;
+}
+
+.tv-season-page {
+  padding: 10px 18px;
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 10%);
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tv-season-page:focus,
+.tv-season-page:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.tv-season-page[disabled] {
+  color: var(--muted);
+  background: transparent;
+  cursor: default;
+}
+
+.tv-season-page-count {
+  color: var(--muted);
+  font-size: 18px;
 }
 
 /* --- the opening frame (T46 §4) -------------------------------------------- */
@@ -837,24 +1158,14 @@
     scroll-padding-top: 88px;
   }
 
-  .tv-home-search {
-    margin: 0 24px;
-    padding: 12px 16px;
-  }
-
   .tv-home-status,
-  .tv-home-heading,
-  .tv-search-empty {
+  .tv-home-heading {
     padding-right: 24px;
     padding-left: 24px;
   }
 
   .tv-home-heading {
     font-size: 22px;
-  }
-
-  .tv-home-input {
-    font-size: 20px;
   }
 
   .tv-tile-title {
@@ -873,10 +1184,5 @@
   .tv-tile-add {
     font-size: 14px;
     padding: 4px 10px;
-  }
-
-  .tv-search-overlay {
-    padding: 88px 0 32px;
-    scroll-padding-top: 88px;
   }
 }

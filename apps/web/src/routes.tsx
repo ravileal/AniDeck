@@ -10,6 +10,7 @@ import { SeasonPage } from './pages/SeasonPage';
 import { SeriesPage } from './pages/SeriesPage';
 import { TvPlayPage } from './tv/TvPlayPage';
 import { TvPreviewPage } from './tv/TvPreviewPage';
+import { TvSeasonPage } from './tv/TvSeasonPage';
 import { TvShellPage } from './tv/TvShellPage';
 import { TvSeriesPage } from './tv/TvSeriesPage';
 
@@ -54,6 +55,18 @@ export function AppRoutes(): ReactElement {
       <Route path="/anilist/:anilistId" element={<AnimePreviewPage />} />
       <Route path="/queue" element={<QueuePage />} />
       <Route path="/tv" element={<TvShellPage />} />
+      {/*
+        «Lançamentos» (T51 §3): the cour itself, inside the same shell so the rail stays on screen
+        and the viewer never loses the way back to the library.
+      */}
+      <Route
+        path="/tv/season"
+        element={
+          <TvShellPage>
+            <TvSeasonPage />
+          </TvShellPage>
+        }
+      />
       {/*
         The TV's search preview (T46 §3): a `/tv/**` route, so the shelf's OK never drops the viewer
         into the desktop layout on the way to adding an anime.
