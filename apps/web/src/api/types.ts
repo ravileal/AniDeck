@@ -137,9 +137,15 @@ export interface SeriesDTO {
    * offering "follow future episodes" on a finished show.
    */
   airingStatus: string | null;
-  /** The first episode AniList reports as not yet aired; `null` when none is known. */
+  /**
+   * The first episode AniList reports as not yet aired — on a `NOT_YET_RELEASED` series, the
+   * premiere; `null` when none is known.
+   */
   nextEpisodeNumber: number | null;
-  /** That episode's ISO-8601 UTC airing time — the countdown's only source; `null` with the number. */
+  /**
+   * That episode's ISO-8601 UTC airing time — the countdown's only source; `null` with the number.
+   * A releasing series counts to its next episode, an announced one to this instant as its premiere.
+   */
   nextEpisodeAt: string | null;
   coverImage: string | null;
   /**

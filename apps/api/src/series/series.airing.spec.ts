@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnimeMetadata } from '../metadata/index.js';
+import { mapAnimeMetadata } from '../metadata/index.js';
 import { deriveAiring, isAired } from './series.airing.js';
 
 /**
@@ -123,9 +124,9 @@ describe('deriveAiring — the next episode', () => {
     });
   });
 
-  it('answers both null for every status other than RELEASING', () => {
+  it('answers both null for the statuses that cannot have a future episode', () => {
     const future = { 1: '2026-12-01T12:00:00.000Z' };
-    for (const status of ['NOT_YET_RELEASED', 'CANCELLED', 'HIATUS']) {
+    for (const status of ['CANCELLED', 'HIATUS', 'Unknown']) {
       expect(deriveAiring(media({ status, airDates: future }), NOW)).toMatchObject({
         nextEpisodeNumber: null,
         nextEpisodeAt: null,
@@ -165,6 +166,82 @@ describe('deriveAiring — the next episode', () => {
     );
 
     expect(airing.nextEpisodeNumber).toBe(3);
+  });
+});
+
+describe('deriveAiring — the premiere of an announced series', () => {
+  /**
+   * The node is shaped exactly as AniList sends it — `airingAt` in Unix seconds, nullable leaves —
+   * and goes through the real `mapAnimeMetadata`, so this spec pins the derivation on the production
+   * input instead of a hand-built DTO. AniList schedules episode 1 while the status is still
+   * `NOT_YET_RELEASED`; that entry is the premiere the card counts down to.
+   */
+  const announced = (
+    nodes: Array<{ episode: number | null; airingAt: number | null }>,
+  ): AnimeMetadata =>
+    mapAnimeMetadata({
+      id: 170942,
+      idMal: null,
+      title: { romaji: 'Announced Show', english: null, native: null },
+      format: 'TV',
+      seasonYear: 2027,
+      episodes: null,
+      status: 'NOT_YET_RELEASED',
+      coverImage: { large: null },
+      airingSchedule: { nodes },
+    });
+
+  /** AniList ships `airingAt` in seconds; the spec states the same instant as an ISO-8601 string. */
+  const seconds = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
+
+  it('names episode 1 and its airing instant as the premiere', () => {
+    const airing = deriveAiring(
+      announced([{ episode: 1, airingAt: seconds('2027-01-09T15:00:00.000Z') }]),
+      NOW,
+    );
+
+    expect(airing).toEqual({
+      airingStatus: 'NOT_YET_RELEASED',
+      nextEpisodeNumber: 1,
+      nextEpisodeAt: '2027-01-09T15:00:00.000Z',
+    });
+  });
+
+  it('takes the first episode that has not aired when the payload is stale', () => {
+    // An AniList row that still says NOT_YET_RELEASED after its scheduled premiere already passed.
+    const airing = deriveAiring(
+      announced([
+        { episode: 1, airingAt: seconds('2026-10-03T15:00:00.000Z') },
+        { episode: 2, airingAt: seconds('2026-11-14T15:00:00.000Z') },
+      ]),
+      NOW,
+    );
+
+    expect(airing.nextEpisodeNumber).toBe(2);
+    expect(airing.nextEpisodeAt).toBe('2026-11-14T15:00:00.000Z');
+  });
+
+  it('answers null while AniList has not dated the premiere', () => {
+    // No schedule at all, and the nodes AniList sends for an undated entry (null timestamp) — the
+    // mapper drops them, so there is nothing to count down to and the card keeps only its tag.
+    expect(deriveAiring(announced([]), NOW)).toEqual({
+      airingStatus: 'NOT_YET_RELEASED',
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
+    expect(
+      deriveAiring(
+        announced([
+          { episode: 1, airingAt: null },
+          { episode: null, airingAt: 0 },
+        ]),
+        NOW,
+      ),
+    ).toEqual({
+      airingStatus: 'NOT_YET_RELEASED',
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
   });
 });
 

@@ -228,6 +228,40 @@ describe('SeriesService.create — airing state (T10.1)', () => {
       nextEpisodeAt: null,
     });
   });
+
+  it('persists the premiere of an announced series and answers it in the DTO', async () => {
+    // The same shape the announced derivation reads: AniList dates episode 1 while the status is
+    // still NOT_YET_RELEASED, so the add stores a real premiere instant instead of a null pair.
+    const { service, series } = buildService(
+      media({ status: 'NOT_YET_RELEASED', airDates: { 1: '2099-01-09T15:00:00.000Z' } }),
+    );
+
+    const dto = await service.create({ anilistId: 4242, autoDownload: false });
+
+    expect(series.created[0]).toMatchObject({
+      airingStatus: 'NOT_YET_RELEASED',
+      nextEpisodeNumber: 1,
+      nextEpisodeAt: '2099-01-09T15:00:00.000Z',
+    });
+    expect(dto).toMatchObject({
+      airingStatus: 'NOT_YET_RELEASED',
+      nextEpisodeNumber: 1,
+      nextEpisodeAt: '2099-01-09T15:00:00.000Z',
+    });
+  });
+
+  it('persists nulls for an announced series AniList has not dated yet', async () => {
+    const { service, series } = buildService(media({ status: 'NOT_YET_RELEASED', airDates: {} }));
+
+    const dto = await service.create({ anilistId: 4242, autoDownload: false });
+
+    expect(series.created[0]).toMatchObject({
+      airingStatus: 'NOT_YET_RELEASED',
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+    });
+    expect(dto).toMatchObject({ airingStatus: 'NOT_YET_RELEASED', nextEpisodeAt: null });
+  });
 });
 
 describe('SeriesService.create — the add mode (T20.2)', () => {
