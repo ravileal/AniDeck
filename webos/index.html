@@ -8,7 +8,7 @@
       body {
         margin: 0;
         height: 100%;
-        background: #0b1422;
+        background: #03080d;
         color: #eaf0f8;
         font:
           22px/1.45 'Segoe UI',
@@ -16,8 +16,67 @@
           sans-serif;
         overflow: hidden;
       }
-      #status {
+
+      /*
+       * The resolving frame. While the shell resolves the URL and probes the host, the screen shows
+       * the same opening frame as the app's `/tv` splash — the dark radial field, the accent brand
+       * dot and the one slow pulse (`apps/web/src/tv/tv.css`, `tv-splash-*`) — and no words at all:
+       * no status line, no URL. A viewer waiting for the app must not read text that the app itself
+       * never shows.
+       */
+      #splash {
+        position: fixed;
+        inset: 0;
         display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 45%, #12304a 0%, #06101a 62%, #03080d 100%);
+        animation: splash-in 260ms ease-out both;
+        pointer-events: none;
+      }
+
+      #splash .brand-dot {
+        width: 22px;
+        height: 22px;
+        flex: none;
+        border-radius: 999px;
+        background: #00c9a7;
+        animation: brand-pulse 900ms ease-in-out infinite alternate;
+      }
+
+      /* The probe answered: the splash stays up until the browser hands over to the app. */
+      #splash.gone {
+        display: none;
+      }
+
+      @keyframes splash-in {
+        from {
+          opacity: 0;
+          transform: scale(1.02);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @keyframes brand-pulse {
+        from {
+          transform: scale(1);
+          opacity: 0.86;
+        }
+        to {
+          transform: scale(1.03);
+          opacity: 1;
+        }
+      }
+
+      /*
+       * Only a failure paints words: the configured URL and the retry hint are diagnostic value and
+       * belong here, nowhere else. Same dark field as the splash, so the transition does not flash.
+       */
+      #status {
+        display: none;
         height: 100%;
         flex-direction: column;
         gap: 18px;
@@ -26,11 +85,17 @@
         text-align: center;
         padding: 0 90px;
       }
+
+      #status.visible {
+        display: flex;
+      }
+
       #status .url {
         color: #00c9a7;
         font-size: 26px;
         word-break: break-all;
       }
+
       #status .hint {
         color: #9fb4cd;
         font-size: 18px;
@@ -38,7 +103,8 @@
     </style>
   </head>
   <body>
-    <div id="status">Conectando…</div>
+    <div id="splash" aria-hidden="true"><span class="brand-dot"></span></div>
+    <div id="status"></div>
     <script src="config.js"></script>
     <script>
       (function () {
@@ -50,12 +116,22 @@
         var route = params.get('route') || window.ANIME_TRACKER_TV_ROUTE || '/tv';
         if (route.charAt(0) !== '/') route = '/' + route;
 
+        var splash = document.getElementById('splash');
         var status = document.getElementById('status');
 
+        // The splash is textless by design; only a dead end replaces it, and that is the one place
+        // the configured URL and the retry hint are worth showing.
+        function showStatus(html) {
+          if (splash) splash.className = 'gone';
+          status.innerHTML = html;
+          status.className = 'visible';
+        }
+
         if (!base) {
-          status.innerHTML =
+          showStatus(
             'Nenhum servidor configurado.<br>' +
-            '<span class="hint">Aponte ANIME_TRACKER_SERVER em config.js para o host do tracker.</span>';
+              '<span class="hint">Aponte ANIME_TRACKER_SERVER em config.js para o host do tracker.</span>',
+          );
           return;
         }
 
@@ -94,12 +170,13 @@
         }
 
         function showFailure() {
-          status.innerHTML =
+          showStatus(
             'Sem servidor em ' +
-            '<span class="url">' +
-            base +
-            '</span>' +
-            '<span class="hint">Nova tentativa em 5s — confira se o tracker está no ar e na mesma rede.</span>';
+              '<span class="url">' +
+              base +
+              '</span>' +
+              '<span class="hint">Nova tentativa em 5s — confira se o tracker está no ar e na mesma rede.</span>',
+          );
         }
 
         function probe() {
@@ -118,7 +195,6 @@
             });
         }
 
-        status.innerHTML = 'Conectando a ' + '<span class="url">' + base + '</span>';
         probe();
       })();
     </script>
