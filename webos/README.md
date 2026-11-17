@@ -7,7 +7,7 @@ existir). É o mesmo arranjo já validado na TV pelo liveplay — mesma ideia, i
 ```
 webos/
   appinfo.json      # manifesto webOS, id com.ravileal.animetracker, título "Anime Tracker"
-  index.html        # shell: ?server= > config.js, probe no-cors, beacon /__tvdiag, location.replace
+  index.html        # shell: ?server= > config.js, splash sem texto, probe no-cors, beacon /__tvdiag, location.replace
   config.js         # ANIME_TRACKER_SERVER + ANIME_TRACKER_TV_ROUTE
   icon.png          # 80x80
   largeIcon.png     # 130x130
@@ -81,6 +81,14 @@ host e carrega a página atual a cada abertura.
 | front do tracker (`apps/web`), API, dados | `ares-launch -c -d tv com.ravileal.animetracker` e depois `ares-launch -d tv com.ravileal.animetracker` |
 | servidor mudou de IP/porta | editar `webos/config.js` → `./webos/install.sh deploy` |
 | algo dentro de `webos/` (shell, ícone, appinfo) | `./webos/install.sh deploy` |
+
+## A tela de abertura (enquanto o shell resolve)
+
+O shell não escreve texto nenhum enquanto resolve a URL e sonda o host: pinta a mesma linguagem
+visual do splash do `/tv` — campo escuro radial, o ponto de marca (`#00c9a7`, 22px) e o pulso lento —
+e entrega direto para o app. Texto só aparece no beco sem saída, onde ele é diagnóstico: servidor
+configurado mas inalcançável (endereço na tela e nova tentativa a cada 5s) ou nenhum servidor em
+`config.js`. Endereço e dica de retry existem ali e em nenhum outro lugar.
 
 ## Provar que a página nova carregou
 
