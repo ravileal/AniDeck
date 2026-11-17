@@ -298,50 +298,26 @@ export function stillSeal(input: {
 }
 
 /**
- * Whether the player should translate this episode's subtitle, from the api's verdict (T40 §7).
- *
- * The api already knows what the container carries: `ptbr/embedded` is a file that ships a PT-BR
- * track, `live` is a file whose track exists only through the player's translation pass, `none` is
- * nothing to show. Translating a file that already has PT-BR was the TV's bug — the desktop modal
- * has always derived it from the verdict (`PlayerModal`: `translate: answer.subtitle?.state ===
- * 'live'`) and the TV decided by its local preference alone, whose default is on.
- *
- * The local preference therefore only speaks for the case it can change: a verdict of `live`. A
- * `ptbr` file is never translated whatever the chip says, and an episode with no subtitle does not
- * pay for a translation pass that has nothing to translate.
- */
-export function playerTranslate(
-  playback: Pick<PlaybackDTO, 'subtitle'> | null,
-  preference: boolean,
-): boolean {
-  if (playback === null) return false;
-  return playback.subtitle?.state === 'live' && preference === true;
-}
-
-/**
- * The player URL, plus the two deep-link params the contract asked for (F5 §Tocar).
+ * The player URL, plus the deep-link param the contract asked for (F5 §Tocar).
  *
  * **No longer used by the screens** (T38): the player is mounted in-app from `{baseUrl, token,
- * target}` and reports progress through its own callback, so nothing navigates with `&report=` or
- * `&translate=1` any more. Kept because the deep link is still the contract for a player opened as a
- * page (another consumer, a manual check), and removing it would make an old bookmark lie.
+ * target}` and reports progress through its own callback, so nothing navigates with `&report=` any
+ * more. Kept because the deep link is still the contract for a player opened as a page (another
+ * consumer, a manual check), and removing it would make an old bookmark lie.
  *
  * - `report` — the absolute progress URL; the player POSTs to it every 15 s and on pause/ended, so
- *   the tracker learns where the viewer stopped without an iframe listening on its behalf;
- * - `translate=1` — only when the automatic PT-BR subtitle is on, so turning the chip off is a
- *   player opened exactly as before.
+ *   the tracker learns where the viewer stopped without an iframe listening on its behalf.
+ *
+ * There is no `translate` flag: from 0.3.12 the player derives the subtitle from the file, so a
+ * deep link that still carries `&translate=1` is a legacy bookmark the player itself ignores.
  *
  * The base already carries `?token=…&hash=…&index=…&autoplay=1` (built by `playerSrc`), so the
  * params are appended instead of re-serialised: the deploy's own encoding survives untouched.
  */
-export function playerUrlWith(
-  playerUrl: string,
-  additions: { reportUrl?: string | null; translate?: boolean },
-): string {
+export function playerUrlWith(playerUrl: string, additions: { reportUrl?: string | null }): string {
   const params: string[] = [];
   const report = additions.reportUrl ?? null;
   if (report !== null && report !== '') params.push(`report=${encodeURIComponent(report)}`);
-  if (additions.translate === true) params.push('translate=1');
   if (params.length === 0) return playerUrl;
 
   const hashAt = playerUrl.indexOf('#');
@@ -357,70 +333,6 @@ export function progressReportUrl(origin: string, episodeId: number | null): str
   const trimmed = origin.replace(/\/+$/, '');
   if (trimmed === '') return null;
   return `${trimmed}/api/v1/episodes/${episodeId}/progress`;
-}
-
-/* --- the automatic PT-BR subtitle ------------------------------------------- */
-
-const SUBTITLE_KEY = 'anime-tracker:tv-subtitle-auto';
-
-/**
- * The subtitle chip's answer, persisted per device.
- *
- * `localStorage` and not `sessionStorage`: the choice is about the room, not about this visit — a
- * viewer who turned the automatic translation off because their TV speakers carry a dub does not
- * want it back after the app restarts. Every access is guarded; a browser without storage simply
- * reads `null` and the player's own capability decides the default.
- */
-export const subtitlePreference = {
-  read(): boolean | null {
-    try {
-      const value = window.localStorage.getItem(SUBTITLE_KEY);
-      return value === 'on' ? true : value === 'off' ? false : null;
-    } catch {
-      return null;
-    }
-  },
-  write(on: boolean): void {
-    try {
-      window.localStorage.setItem(SUBTITLE_KEY, on ? 'on' : 'off');
-    } catch {
-      // No storage: the chip still toggles for this visit, it just forgets on reload.
-    }
-  },
-};
-
-/**
- * Whether the player on this stack can translate subtitles at all (`GET /api/session` →
- * `sub_translate`).
- *
- * The sandbox answers `auto`; an older player answers nothing, and an absent answer is treated as
- * \"supported\" because the player this app ships with is the one that implements `&translate=1`.
- * Only an explicit off (`off`/`none`/`false`/`0`) turns the chip's default off.
- */
-export function playerSupportsTranslation(session: unknown): boolean {
-  if (typeof session !== 'object' || session === null) return true;
-  const value = (session as Record<string, unknown>)['sub_translate'];
-  if (value === undefined || value === null) return true;
-  if (typeof value === 'boolean') return value;
-  if (typeof value !== 'string') return true;
-  const normalized = value.trim().toLowerCase();
-  return normalized !== '' && !['off', 'none', 'disabled', 'false', '0'].includes(normalized);
-}
-
-/** `GET /api/session` on the player's own origin, carrying the token the deep link already has. */
-export function playerSessionUrl(base: string, token: string | null): string | null {
-  try {
-    const url = new URL(base);
-    const fromBase = new URLSearchParams(url.search).get('token');
-    url.pathname = '/api/session';
-    url.search = '';
-    url.hash = '';
-    const value = fromBase !== null && fromBase !== '' ? fromBase : token;
-    if (value !== null && value !== '') url.searchParams.set('token', value);
-    return url.toString();
-  } catch {
-    return null;
-  }
 }
 
 /* --- the situation chips ---------------------------------------------------- */

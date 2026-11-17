@@ -7,7 +7,7 @@ import { mountPlayer } from '../player/playerMount';
 import type { PlayerHandle, PlayerReport } from '../player/playerMount';
 import { reportProgress } from '../player/progressReport';
 import { usePlayerKeys } from '../player/usePlayerKeys';
-import { isPlayablePlayback, playerTitle, playerTranslate } from './seriesNavigation';
+import { isPlayablePlayback, playerTitle } from './seriesNavigation';
 import { fetchEpisodePlayback, fetchTvSeries } from './tvSeriesApi';
 import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
@@ -161,8 +161,8 @@ export function TvPlayPage(): ReactElement {
   /**
    * The pill's action: the same route, with the next answer as its state (T40 §2).
    *
-   * `translate` is derived from *that* episode's verdict, exactly as the series screen does — a file
-   * that already carries PT-BR is never translated, whatever the previous episode needed.
+   * The next answer carries its own `playback.subtitle` verdict; the player derives the track from
+   * that file, so nothing about the previous episode's subtitle travels with the route.
    */
   const goNext = useCallback((): void => {
     if (nextEpisode === null || state === null) return;
@@ -173,7 +173,6 @@ export function TvPlayPage(): ReactElement {
         title: nextEpisode.title,
         seriesId,
         episodeId: nextEpisode.episodeId,
-        translate: playerTranslate(nextEpisode.playback, state.translate),
       }),
     });
   }, [navigate, nextEpisode, seriesId, state]);
@@ -203,7 +202,8 @@ export function TvPlayPage(): ReactElement {
         token,
         target,
         autoplay: true,
-        translate: state.translate,
+        // No subtitle option: the library confirms the track from the file itself, and the route
+        // state only carries the api's verdict for the badge (`playback.subtitle`).
         title: state.title,
         // The TV asks for TV (T40 §2): the library then paints neither the fullscreen button nor the
         // (x) — a remote has its own keys for both, and the screen just showed the viewer a row of

@@ -184,9 +184,9 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
         token,
         target: playable,
         autoplay: true,
-        // The api's own verdict: `live` means the player has to translate as it plays, `ptbr`
-        // means the track is already in the file and `none` means there is nothing to turn on.
-        translate: answer.subtitle?.state === 'live',
+        // No subtitle option: the library derives the track from the file (a pt-BR track is played
+        // as is, a file without one gets the automatic rendition while it downloads) and confirms
+        // the choice itself. The api's verdict only feeds the badge above.
         title: answer.title,
         onClose: () => closeRef.current(),
         onReport: handleReport,

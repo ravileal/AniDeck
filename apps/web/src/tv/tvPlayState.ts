@@ -22,8 +22,6 @@ export interface TvPlayState {
   seriesId: number | null;
   /** Episode whose progress the player reports; `null` when the row is not persisted. */
   episodeId: number | null;
-  /** The automatic PT-BR subtitle, as the chip was when the viewer pressed OK. */
-  translate: boolean;
 }
 
 export interface TvPlayInput {
@@ -31,7 +29,6 @@ export interface TvPlayInput {
   title?: string | null;
   seriesId: number | null;
   episodeId: number | null;
-  translate: boolean;
 }
 
 /** Builds the route state of a press on a playable episode. */
@@ -41,7 +38,6 @@ export function tvPlayState(input: TvPlayInput): TvPlayState {
     title: (input.title ?? '').trim() === '' ? input.playback.title : (input.title ?? '').trim(),
     seriesId: finiteId(input.seriesId),
     episodeId: finiteId(input.episodeId),
-    translate: input.translate === true,
   };
 }
 
@@ -58,7 +54,6 @@ export function readTvPlayState(state: unknown): TvPlayState | null {
     title: typeof raw.title === 'string' ? raw.title : playback.title,
     seriesId: finiteId(raw.seriesId),
     episodeId: finiteId(raw.episodeId),
-    translate: raw.translate === true,
   };
 }
 

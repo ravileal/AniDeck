@@ -753,13 +753,13 @@ playlist is fetched by the client (the library, see below), which the player ser
 The player's **UI** is consumed as a package, not embedded from another origin:
 
 ```
-vendor/liveplay-player-0.3.11.tgz    ← the artifact that ships (copied, never edited)
+vendor/liveplay-player-0.3.12.tgz    ← the artifact that ships (copied, never edited)
   package/dist/player-ui.js          ← ES module: `mount(container, options)`
   package/dist/player-ui.css         ← everything under `.lp-root`
-apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.3.11.tgz"
+apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.3.12.tgz"
 ```
 
-`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.3.11.tgz"` is the
+`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.3.12.tgz"` is the
 only install step; the CSS is imported once, in `apps/web/src/main.tsx`, for its side effect.
 
 **Updating the player UI is dropping a new tarball in `vendor/`** (new file name, new version in the
@@ -775,7 +775,6 @@ const p = mount(el, {
   token,                      // = PlaybackDTO.playerToken    ("" when the player has none)
   target: { kind: 'torrent', hash, index } | { kind: 'local', ref },
   autoplay: true,
-  translate: boolean,         // the api's subtitle verdict: on when it said `live`
   title,                      // release name, cleaned by the bar
   tv: true,                   // TV chrome: no fullscreen button and no (x) in the markup at all
   onClose(),                  // Esc: the host decides where to go (and paints no close button)
@@ -785,6 +784,13 @@ const p = mount(el, {
 p.handleKey('ArrowRight');    // true = the player consumed it, the host must swallow it too
 p.destroy();                  // removes the subtree, its listeners and its timers
 ```
+
+**There is no subtitle option (0.3.12).** The library derives the track from the file itself: a pt-BR
+track (language tag or title) is played and nothing is translated over it, and a file without one gets
+the automatic `Português (auto)` rendition while it downloads. The host passes no `translate` and
+re-applies no track — the library confirms the choice by the document — and the api's verdict
+(`playback.subtitle`) stays what the screens show as a badge. The TV's old subtitle chip is gone with
+the preference it stored.
 
 **Where it is mounted.** Two hosts, one library: `/tv/play` (a route of this app, full screen, keys
 routed by `usePlayerKeys`) and the desktop `PlayerModal` (the same mount inside a 16:9 box; the

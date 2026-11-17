@@ -15,9 +15,6 @@ import {
   isUpcoming,
   MAX_GENRE_CHIPS,
   nextEpisodeLabel,
-  playerSessionUrl,
-  playerSupportsTranslation,
-  playerTranslate,
   playerUrlWith,
   progressLabel,
   progressPercent,
@@ -27,7 +24,6 @@ import {
   seriesSynopsis,
   situationFlags,
   situationOf,
-  subtitlePreference,
   watchFailureReason,
   watchPollVerdict,
   watchStartReason,
@@ -37,6 +33,7 @@ import {
 } from './seriesNavigation';
 import type { TvDownloadSnapshot, TvEpisode, TvSeriesDetail } from './tvSeriesApi';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
+import { readTvPlayState, tvPlayState } from './tvPlayState';
 import type { TvPlayState } from './tvPlayState';
 
 /**
@@ -44,7 +41,7 @@ import type { TvPlayState } from './tvPlayState';
  *
  * The screen answers five questions and this file asks them in that order: *where does the list
  * open* (the three situations of the spec), *what does a row say* (still, seal, circle, or the
- * action), *what does OK do* (player with `&report=`/`&translate=1`, or `POST …/watch` + spinner),
+ * action), *what does OK do* (player route with the answer it already has, or `POST …/watch` + spinner),
  * *what does the remote do* (↑↓ in the season, ←→ to the chips, → into the `Baixar` icon, Escape/461
  * and the round button back to the shelf) and *what did S2 take off the screen* (the help texts, the
  * state words, the "Baixando" label).
@@ -185,7 +182,7 @@ const playbackHandlers = (series: TvSeriesDetail): Record<string, Handler> => {
 /**
  * A probe for `/tv/play` (T38). The player route is *another* route of this app now, so "OK opened
  * the player" is observable as a navigation — and what matters is the state it received: the target
- * the mount will use, the episode that reports progress and the subtitle flag.
+ * the mount will use, the episode that reports progress and the api's subtitle verdict.
  */
 function PlayProbe(): ReactElement {
   const location = useLocation();
@@ -248,7 +245,7 @@ const chipId = (): string | null => document.activeElement?.getAttribute('data-c
 const removeSeriesFocused = (): boolean =>
   document.activeElement?.hasAttribute('data-tv-remove-series') === true;
 
-const CHIP_IDS = ['situation:downloading', 'situation:monitoring', 'situation:paused', 'subtitle'];
+const CHIP_IDS = ['situation:downloading', 'situation:monitoring', 'situation:paused'];
 
 /**
  * Walks the remote to a chip, deterministically: the top of the season, then ← (which switches to
@@ -329,8 +326,6 @@ beforeEach(() => {
   installLocalStorage();
   window.localStorage.clear();
   window.sessionStorage.clear();
-  // Every test that is not about the default owns the preference explicitly.
-  subtitlePreference.write(true);
 });
 
 afterEach(() => {
@@ -580,17 +575,17 @@ describe('the circle of a still (pedido 5)', () => {
 });
 
 describe('the player URL', () => {
-  it('appends the report URL and, when the chip is on, the translation flag', () => {
-    expect(
-      playerUrlWith('http://p.local/?hash=abc&index=0&autoplay=1', {
-        reportUrl: 'http://tracker.local/api/v1/episodes/14/progress',
-        translate: true,
-      }),
-    ).toBe(
-      'http://p.local/?hash=abc&index=0&autoplay=1&report=http%3A%2F%2Ftracker.local%2Fapi%2Fv1%2Fepisodes%2F14%2Fprogress&translate=1',
+  it('appends the report URL and never a translation flag', () => {
+    const url = playerUrlWith('http://p.local/?hash=abc&index=0&autoplay=1', {
+      reportUrl: 'http://tracker.local/api/v1/episodes/14/progress',
+    });
+    expect(url).toBe(
+      'http://p.local/?hash=abc&index=0&autoplay=1&report=http%3A%2F%2Ftracker.local%2Fapi%2Fv1%2Fepisodes%2F14%2Fprogress',
     );
+    // 0.3.12 derives the subtitle from the file: a deep link has nothing to switch on.
+    expect(url).not.toContain('translate');
 
-    expect(playerUrlWith('http://p.local/?hash=abc', { reportUrl: null, translate: false })).toBe(
+    expect(playerUrlWith('http://p.local/?hash=abc', { reportUrl: null })).toBe(
       'http://p.local/?hash=abc',
     );
   });
@@ -600,16 +595,6 @@ describe('the player URL', () => {
       'http://tracker.local:8481/api/v1/episodes/14/progress',
     );
     expect(progressReportUrl(ORIGIN, null)).toBeNull();
-  });
-
-  it('reads the player session for the subtitle default', () => {
-    expect(playerSupportsTranslation({ sub_translate: 'auto' })).toBe(true);
-    expect(playerSupportsTranslation({ sub_translate: 'off' })).toBe(false);
-    expect(playerSupportsTranslation({})).toBe(true);
-    expect(playerSupportsTranslation(null)).toBe(true);
-    expect(playerSessionUrl('http://p.local:8498?token=abc', null)).toBe(
-      'http://p.local:8498/api/session?token=abc',
-    );
   });
 });
 
@@ -693,21 +678,32 @@ describe('why "assistir enquanto baixa" ended (T40 §6)', () => {
   });
 });
 
-describe('the translation flag comes from the api verdict (T40 §7)', () => {
+describe('the subtitle verdict is data on the route, not a host preference (T40 §7)', () => {
   const playback = (state: 'ptbr' | 'live' | 'none'): PlaybackDTO => ({
     ...playable(),
     subtitle: { state, source: state === 'ptbr' ? 'embedded' : 'none' },
   });
 
-  it('never translates an episode that already carries PT-BR', () => {
-    expect(playerTranslate(playback('ptbr'), true)).toBe(false);
-    expect(playerTranslate(playback('none'), true)).toBe(false);
-    expect(playerTranslate(null, true)).toBe(false);
+  it("carries the file's PT-BR verdict and adds no translate boolean", () => {
+    const route = tvPlayState({ playback: playback('ptbr'), seriesId: 2, episodeId: 15 });
+    expect(route.playback.subtitle?.state).toBe('ptbr');
+    expect('translate' in route).toBe(false);
+
+    // A file without a track keeps its `live` verdict: the library translates it while it downloads.
+    const live = tvPlayState({ playback: playback('live'), seriesId: 2, episodeId: 16 });
+    expect(live.playback.subtitle?.state).toBe('live');
+    expect('translate' in live).toBe(false);
   });
 
-  it('translates a live track only when the chip is on', () => {
-    expect(playerTranslate(playback('live'), true)).toBe(true);
-    expect(playerTranslate(playback('live'), false)).toBe(false);
+  it('drops a translate boolean left in a router state by an older build', () => {
+    const legacy = {
+      ...tvPlayState({ playback: playback('live'), seriesId: 2, episodeId: 16 }),
+      translate: true,
+    };
+    const route = readTvPlayState(legacy);
+    expect(route).not.toBeNull();
+    expect(route?.playback.subtitle?.state).toBe('live');
+    expect(route !== null && 'translate' in route).toBe(false);
   });
 });
 
@@ -814,18 +810,18 @@ describe('the left column words', () => {
     expect(situationOf({ monitored: false, autoDownload: false })).toBe('paused');
     expect(situationFlags('monitoring')).toEqual({ monitored: true, autoDownload: false });
 
-    const chips = seriesChips({ monitored: true, autoDownload: true }, true);
-    expect(chips.map((chip) => chip.label)).toEqual([
-      'Automático',
-      'Monitorando',
-      'Pausada',
-      'Legenda PT-BR automática',
+    const chips = seriesChips({ monitored: true, autoDownload: true });
+    expect(chips.map((chip) => chip.label)).toEqual(['Automático', 'Monitorando', 'Pausada']);
+    // There is no subtitle chip: the player derives the track from the file (0.3.12).
+    expect(chips.map((chip) => chip.key)).toEqual([
+      'situation:downloading',
+      'situation:monitoring',
+      'situation:paused',
     ]);
     // The words changed; the pair the chip writes did not.
     expect(situationFlags('downloading')).toEqual({ monitored: true, autoDownload: true });
     expect(chips.filter((chip) => chip.active).map((chip) => chip.key)).toEqual([
       'situation:downloading',
-      'subtitle',
     ]);
   });
 
@@ -928,7 +924,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     // Walking left from the season still lands on a situation chip, not on a genre: the ring's
     // column switch keeps the depth, so it lands on the chip at the season's row, whichever it is.
     press('ArrowLeft');
-    await waitFor(() => expect(chipId()).toMatch(/^(situation:|subtitle)/));
+    await waitFor(() => expect(chipId()).toMatch(/^situation:/));
     expect(document.querySelector('[data-chip-id]')?.hasAttribute('data-tv-card')).toBe(true);
   });
 
@@ -1158,7 +1154,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(await screen.findByText('estante')).toBeTruthy();
   });
 
-  it('opens /tv/play inside the app with the torrent target, and does not translate a PT-BR file', async () => {
+  it('opens /tv/play inside the app with the torrent target and the PT-BR verdict, with no translate flag', async () => {
     renderPage();
 
     const region = await episodesRegion();
@@ -1181,10 +1177,10 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(state.seriesId).toBe(2);
     // T46 §7: the player leads with "T4 · EP02", the series after it.
     expect(state.title).toBe('T4 · EP02 · Tokyo Revengers: Santen Sensou-hen');
-    // T40 §7: the api says this file carries PT-BR (`ptbr/embedded`), so the player must not
-    // translate it — the chip is on, and it still does not decide this.
+    // T40 §7: the api says this file carries PT-BR (`ptbr/embedded`). That verdict is what the
+    // route carries; the library then plays the track the file already has, unasked.
     expect(state.playback.subtitle.state).toBe('ptbr');
-    expect(state.translate).toBe(false);
+    expect('translate' in state).toBe(false);
     // The stop is written before leaving: the return is the series route re-entered.
     expect(tvFocusMemory.recall(tvSeriesFocus(2))).toBe('4:2');
     // No frame, and no trip to another origin: the player is this app's route.
@@ -1192,8 +1188,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(window.location.href).not.toContain('player.local');
   });
 
-  it('turns the translation on for a live track when the chip is on (T40 §7)', async () => {
-    subtitlePreference.write(true);
+  it('carries a live verdict for a file without a PT-BR track, and still passes no translate flag', async () => {
     renderPage();
 
     const region = await episodesRegion();
@@ -1202,7 +1197,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     );
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
-    // E03 is the one whose subtitle exists only through the player's translation pass.
+    // E03 is the one without a track of its own: the library translates it while it downloads.
     press('ArrowDown');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
     press('Enter');
@@ -1214,11 +1209,12 @@ describe('<TvSeriesPage /> — the screen', () => {
     });
     expect(state.playback.subtitle.state).toBe('live');
     expect(state.episodeId).toBe(16);
-    expect(state.translate).toBe(true);
+    expect('translate' in state).toBe(false);
   });
 
-  it('leaves the translation flag off when the chip is off, even on a live track', async () => {
-    subtitlePreference.write(false);
+  it('ignores a subtitle preference stored by the old chip and never rewrites it', async () => {
+    // A viewer who had turned the automatic subtitle off under 0.3.11 has this key on the device.
+    window.localStorage.setItem('anime-tracker:tv-subtitle-auto', 'off');
     renderPage();
 
     const region = await episodesRegion();
@@ -1235,8 +1231,12 @@ describe('<TvSeriesPage /> — the screen', () => {
       expect(received).not.toBeNull();
       return received as TvPlayState;
     });
-    expect(state.translate).toBe(false);
+    // The file has no PT-BR track, so the library translates it: the stored preference does not
+    // decide anything any more, and the host does not touch the key.
+    expect(state.playback.subtitle.state).toBe('live');
     expect(state.playback.hash).toBe(HASH);
+    expect('translate' in state).toBe(false);
+    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBe('off');
   });
 
   it('walks the season with ↑↓ and the chips with ←→', async () => {
@@ -1259,13 +1259,17 @@ describe('<TvSeriesPage /> — the screen', () => {
     // the first line (T46 §1), so ↓ is how the viewer reaches it and ↑ returns to the chips.
     press('ArrowLeft');
     await waitFor(() => expect(chipId()).toBe('situation:paused'));
+    // The last chip is the last situation: there is no subtitle toggle past it, so → hands over
+    // to the season straight away.
     press('ArrowRight');
-    await waitFor(() => expect(chipId()).toBe('subtitle'));
+    await waitFor(() => expect(focusedCardId()).toBe('4:3'));
+    press('ArrowLeft');
+    await waitFor(() => expect(chipId()).toBe('situation:paused'));
     press('ArrowDown');
     await waitFor(() => expect(removeSeriesFocused()).toBe(true));
     expect(chipId()).toBeNull();
     press('ArrowUp');
-    await waitFor(() => expect(chipId()).toBe('subtitle'));
+    await waitFor(() => expect(chipId()).toBe('situation:paused'));
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
   });
@@ -1287,7 +1291,7 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     // lista → esquerda → primeira linha (never the removal stop).
     press('ArrowLeft');
-    await waitFor(() => expect(chipId()).toBe('subtitle'));
+    await waitFor(() => expect(chipId()).toBe('situation:paused'));
     expect(removeSeriesFocused()).toBe(false);
 
     // lista (primeira linha) → baixo → remover da biblioteca.
@@ -1296,7 +1300,7 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     // remover → cima → primeira linha, never an episode's `Excluir`.
     press('ArrowUp');
-    await waitFor(() => expect(chipId()).toBe('subtitle'));
+    await waitFor(() => expect(chipId()).toBe('situation:paused'));
     expect(removeSeriesFocused()).toBe(false);
     expect(focusedCardId()).toBeNull();
     expect(document.activeElement?.hasAttribute('data-delete-id')).toBe(false);
@@ -1341,24 +1345,22 @@ describe('<TvSeriesPage /> — the screen', () => {
     );
   });
 
-  it('toggles the automatic subtitle and remembers it across visits', async () => {
-    subtitlePreference.write(true);
+  it('paints only the three situations, with no subtitle preference to toggle or store', async () => {
     renderPage();
 
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
-    await focusChip('subtitle');
-    press('Enter');
-
-    await waitFor(() =>
-      expect(document.querySelector('[data-chip-id="subtitle"]')?.getAttribute('data-active')).toBe(
-        'false',
+    expect(
+      [...document.querySelectorAll('[data-chip-id]')].map((chip) =>
+        chip.getAttribute('data-chip-id'),
       ),
-    );
-    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBe('off');
-    expect(subtitlePreference.read()).toBe(false);
+    ).toEqual(['situation:downloading', 'situation:monitoring', 'situation:paused']);
+    // The chip that toggled the automatic subtitle is gone with the preference it stored.
+    expect(document.querySelector('[data-chip-id="subtitle"]')).toBeNull();
+    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBeNull();
 
-    // Off the chips row to the season (→ from the last chip hands over), the player opens without
-    // the translation flag.
+    // The last chip still hands the ring over to the season, and the player opens with the
+    // answer's own verdict and no subtitle option.
+    await focusChip('situation:paused');
     press('ArrowRight');
     await waitFor(() => expect(focusedCardId()).not.toBeNull());
     await waitFor(() => expect(document.querySelectorAll('[data-tv-orb]').length).toBe(4));
@@ -1368,16 +1370,14 @@ describe('<TvSeriesPage /> — the screen', () => {
       expect(received).not.toBeNull();
       return received as TvPlayState;
     });
-    expect(state.translate).toBe(false);
+    expect('translate' in state).toBe(false);
+    expect(window.localStorage.getItem('anime-tracker:tv-subtitle-auto')).toBeNull();
   });
 
-  it('defaults the subtitle off when the player says it cannot translate', async () => {
-    window.localStorage.clear();
+  it("never reads the player's session: the subtitle is the file's, not a capability toggle", async () => {
     const series = detail();
-    stubFetch({
+    const mock = stubFetch({
       '/api/v1/series/2': () => jsonResponse({ body: series }),
-      'http://player.local:8482/api/session': () =>
-        jsonResponse({ body: { ok: true, sub_translate: 'off' } }),
       ...playbackHandlers(series),
     });
 
@@ -1391,11 +1391,8 @@ describe('<TvSeriesPage /> — the screen', () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() =>
-      expect(document.querySelector('[data-chip-id="subtitle"]')?.getAttribute('data-active')).toBe(
-        'false',
-      ),
-    );
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    expect(mock.mock.calls.some(([input]) => String(input).includes('/api/session'))).toBe(false);
   });
 
   it('queues an episode with POST /watch and opens the player when it answers playable', async () => {

@@ -16,6 +16,12 @@ declare module '@ravileal/liveplay-player' {
     duration: number;
   }
 
+  /**
+   * There is no subtitle option (0.3.12): the library derives the track from the file itself — a
+   * pt-BR track (language or title) is chosen and nothing is translated over it, and a file without
+   * one gets the automatic `Português (auto)` rendition while it downloads. The former `translate`
+   * option is ignored, so the host no longer passes it.
+   */
   export interface PlayerMountOptions {
     /** Origin of the liveplay server, e.g. `http://host:8498` (no `?token=`, no path). */
     baseUrl: string;
@@ -23,8 +29,6 @@ declare module '@ravileal/liveplay-player' {
     token?: string;
     target: PlayerTarget;
     autoplay?: boolean;
-    /** Turn the PT-BR track on before the track list is read. */
-    translate?: boolean;
     /**
      * TV mode: the library paints its lean chrome instead of the desktop one — no fullscreen button
      * and no (x), because a remote owns those keys (T40 §2). Absent or `false` is the desktop player.

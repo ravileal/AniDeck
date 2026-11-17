@@ -98,12 +98,17 @@ describe('PlayerModal — the library in the modal', () => {
     expect(screen.getByText('assistindo enquanto baixa')).toBeTruthy();
   });
 
-  it('asks the player to translate only when the api said the track is live', async () => {
+  it('never passes a translate option: the library derives the track from the file', async () => {
     stubPlayback(jsonResponse(playback({ subtitle: { state: 'live', source: 'none' } })));
 
     opened();
 
-    expect((await mounted()).options.translate).toBe(true);
+    const mount = await mounted();
+    // 0.3.12 has no subtitle option: a file without a PT-BR track gets the automatic rendition
+    // from the library itself while it downloads, and a file that carries one is played as it
+    // came. The host only shows the verdict it already has.
+    expect('translate' in mount.options).toBe(false);
+    expect(screen.getByText('tradução ao vivo')).toBeTruthy();
   });
 
   it('mounts a library file as a local target, never as a torrent', async () => {

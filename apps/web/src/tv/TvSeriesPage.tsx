@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { toApiError } from '../api/client';
 import { canCancel } from '../api/queue';
 import { openQueueStream } from '../api/queueStream';
-import { playerSrc, playerToken } from '../api/playback';
+import { playerSrc } from '../api/playback';
 import type { PlaybackDTO } from '../api/types';
 import { playbackTarget } from '../player/playbackTarget';
 import { useApi } from '../state/useApi';
@@ -20,10 +20,7 @@ import {
   isPlayablePlayback,
   isUpcoming,
   nextEpisodeLabel,
-  playerSessionUrl,
-  playerSupportsTranslation,
   playerTitle,
-  playerTranslate,
   progressLabel,
   progressPercent,
   TV_SERIES_LIST_SELECTOR,
@@ -34,7 +31,6 @@ import {
   situationFlags,
   situationOf,
   stillSeal,
-  subtitlePreference,
   watchFailureReason,
   watchPollVerdict,
   watchStartReason,
@@ -73,8 +69,8 @@ import './tvSeries.css';
  *
  * The whole screen is two columns over the series' own art: the banner (or, when AniList has none,
  * the cover) fills the panel behind a blur and a scrim, the left column carries the title, the facts,
- * the genre chips with the score badge, a paragraph, the situation chips and the subtitle toggle, and
- * the right column is the season as a vertical list of stills the ring walks.
+ * the genre chips with the score badge, a paragraph and the situation chips, and the right column is
+ * the season as a vertical list of stills the ring walks.
  *
  * Four decisions worth stating, because each one is a bug if it goes the other way:
  *
@@ -237,7 +233,7 @@ const playedReason = (episode: TvEpisode, playback: PlaybackDTO | null): string 
   return playback?.reason?.trim() ?? 'sem arquivo';
 };
 
-/** One chip of the left column: a situation, or the subtitle toggle. */
+/** One chip of the left column: a situation for the tracker. */
 export interface TvChip {
   key: string;
   label: string;
@@ -245,29 +241,21 @@ export interface TvChip {
   description: string;
 }
 
-/** The chips, in ring order: the three situations, then the automatic subtitle. */
-export function seriesChips(
-  tracking: { monitored: boolean; autoDownload: boolean },
-  subtitleOn: boolean,
-): TvChip[] {
+/**
+ * The chips, in ring order: the three situations.
+ *
+ * There is no subtitle chip: the player derives the track from the file itself (a pt-BR track is
+ * played and nothing is translated over it; a file without one gets the automatic rendition while
+ * it downloads), so there is no preference left for the viewer to toggle here.
+ */
+export function seriesChips(tracking: { monitored: boolean; autoDownload: boolean }): TvChip[] {
   const active = situationOf(tracking);
-  const situations: TvChip[] = SERIES_SITUATIONS.map((chip) => ({
+  return SERIES_SITUATIONS.map((chip) => ({
     key: `situation:${chip.id}`,
     label: chip.label,
     active: chip.id === active,
     description: chip.description,
   }));
-  return [
-    ...situations,
-    {
-      key: 'subtitle',
-      label: 'Legenda PT-BR automática',
-      active: subtitleOn,
-      description: subtitleOn
-        ? 'o player traduz a legenda enquanto o episódio roda'
-        : 'o player usa a legenda como veio, sem traduzir',
-    },
-  ];
 }
 
 /**
@@ -537,51 +525,6 @@ export function TvSeriesPage(): ReactElement {
     [seriesId],
   );
 
-  /* --- the automatic PT-BR subtitle ----------------------------------------- */
-
-  const chosen = useRef(subtitlePreference.read() !== null);
-  const [subtitleOn, setSubtitleOn] = useState<boolean>(() => subtitlePreference.read() ?? true);
-
-  const toggleSubtitle = useCallback((): void => {
-    chosen.current = true;
-    setSubtitleOn((current) => {
-      const next = !current;
-      subtitlePreference.write(next);
-      return next;
-    });
-  }, []);
-
-  /**
-   * The default comes from the player's own capability (`GET /api/session` → `sub_translate`), asked
-   * once, on the player's origin, with the token the deep link already carries. A viewer who has
-   * pressed the chip owns the answer from then on (`chosen`), and a read that fails leaves the
-   * default alone instead of flipping the chip under them.
-   */
-  const sessionAsked = useRef(false);
-  const firstPlayerUrl = useMemo<string | null>(() => {
-    for (const playback of Object.values(playbacks)) {
-      const url = playerSrc(playback);
-      if (url !== null) return url;
-    }
-    return null;
-  }, [playbacks]);
-
-  useEffect(() => {
-    if (chosen.current || sessionAsked.current || firstPlayerUrl === null) return;
-    const url = playerSessionUrl(firstPlayerUrl, playerToken());
-    if (url === null) return;
-    sessionAsked.current = true;
-    void fetch(url, { headers: { accept: 'application/json' } })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((session: unknown) => {
-        if (chosen.current || session === null) return;
-        setSubtitleOn(playerSupportsTranslation(session));
-      })
-      .catch(() => {
-        // The player did not answer: the default stands (`true`, the shipped player supports it).
-      });
-  }, [firstPlayerUrl]);
-
   /* --- the rows ------------------------------------------------------------- */
 
   const rows = useMemo<TvEpisodeRow[]>(() => {
@@ -593,10 +536,7 @@ export function TvSeriesPage(): ReactElement {
     );
   }, [episodes, playbacks]);
 
-  const chips = useMemo<TvChip[]>(
-    () => seriesChips(liveTracking, subtitleOn),
-    [liveTracking, subtitleOn],
-  );
+  const chips = useMemo<TvChip[]>(() => seriesChips(liveTracking), [liveTracking]);
 
   /* --- playing -------------------------------------------------------------- */
 
@@ -647,8 +587,8 @@ export function TvSeriesPage(): ReactElement {
    * Opens the player — **in this app**, on its own route (T38).
    *
    * What used to be here was `location.href = playerUrlWith(...)`: a whole-page navigation to the
-   * player's own origin, with `&report=`/`&translate=1` appended, and a fresh document on the way
-   * back. The player is now a library the app mounts, so the answer travels through the router as
+   * player's own origin, with deep-link params appended, and a fresh document on the way back. The
+   * player is now a library the app mounts, so the answer travels through the router as
    * `state` and the return trip is a route, not a browser gesture. The stop is still written first,
    * because the series screen is re-entered (and re-reads the season) when the player closes.
    *
@@ -669,13 +609,12 @@ export function TvSeriesPage(): ReactElement {
           title: playerTitle(row.season, row.number, series?.titleRomaji ?? null),
           seriesId: Number.isSafeInteger(seriesId) && seriesId > 0 ? seriesId : null,
           episodeId: row.episodeId,
-          // The api's verdict decides, exactly as the desktop modal does (T40 §7): a file that
-          // already carries PT-BR is never translated, and the chip only speaks for a `live` track.
-          translate: playerTranslate(answer, subtitleOn),
+          // No subtitle preference travels: the player derives the track from the file, and the
+          // answer's own `playback.subtitle` is the verdict the screen already shows (T40 §7).
         }),
       });
     },
-    [navigate, playbacks, series?.titleRomaji, seriesId, stopPolling, subtitleOn],
+    [navigate, playbacks, series?.titleRomaji, seriesId, stopPolling],
   );
 
   /**
@@ -1071,10 +1010,6 @@ export function TvSeriesPage(): ReactElement {
       if (focus.row === CHIP_ROW) {
         const chip = chips[focus.index];
         if (chip === undefined) return;
-        if (chip.key === 'subtitle') {
-          toggleSubtitle();
-          return;
-        }
         const situation = chip.key.slice('situation:'.length) as SeriesSituation;
         applySituation(situation);
         return;
@@ -1105,7 +1040,6 @@ export function TvSeriesPage(): ReactElement {
       playbacks,
       rows,
       startWatch,
-      toggleSubtitle,
     ],
   );
 

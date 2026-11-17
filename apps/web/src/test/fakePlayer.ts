@@ -6,8 +6,9 @@ import type { PlayerHandle, PlayerMountOptions } from '../player/playerMount';
  * The real artifact is a 1 MB HLS bundle that needs `MediaSource`, a `<video>` that can decode and a
  * player server to talk to; a jsdom test can only prove it crashed. What the screens owe the library
  * is a *contract*, and that is what this fake records: the container, the `{baseUrl, token, target,
- * autoplay, translate, title}` it was mounted with, every key handed to `handleKey`, and whether it
- * was destroyed on unmount.
+ * autoplay, title}` it was mounted with, every key handed to `handleKey`, and whether it was
+ * destroyed on unmount. The library derives the subtitle from the file (0.3.12), so there is no
+ * `translate` option to record.
  *
  * Test files install it with a hoisted mock that returns this module:
  *

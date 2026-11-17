@@ -134,7 +134,6 @@ const playState = (overrides: Partial<TvPlayState> = {}): TvPlayState =>
     title: 'T4 · EP06 · Tokyo Revengers',
     seriesId: 2,
     episodeId: 19,
-    translate: true,
     ...overrides,
   });
 
@@ -198,7 +197,9 @@ describe('/tv/play — mounting the library', () => {
     expect(mount.options.token).toBe('sekret');
     expect(mount.options.target).toEqual({ kind: 'torrent', hash: HASH, index: 1 });
     expect(mount.options.autoplay).toBe(true);
-    expect(mount.options.translate).toBe(true);
+    // 0.3.12 has no subtitle option: the library reads the track list of the file and confirms the
+    // choice itself. The route's verdict (`playback.subtitle`) is data, not a mount option.
+    expect('translate' in mount.options).toBe(false);
     expect(mount.options.title).toBe('T4 · EP06 · Tokyo Revengers');
     // No frame anywhere: the library paints into this app's own document.
     expect(document.querySelector('iframe')).toBeNull();

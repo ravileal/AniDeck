@@ -694,8 +694,9 @@ describe('QueuePage — player (T36)', () => {
     expect(mount.options.token).toBe('player-token-123');
     expect(mount.options.target).toEqual({ kind: 'torrent', hash: 'abc123def456', index: 2 });
     expect(mount.options.autoplay).toBe(true);
-    // The api said the file already carries pt-BR: nothing to translate.
-    expect(mount.options.translate).toBe(false);
+    // No subtitle option: the library plays the pt-BR track the api found in the file and never
+    // translates over it. The host passes nothing to turn on.
+    expect('translate' in mount.options).toBe(false);
 
     // The subtitle the api decided for this play is the modal's headline.
     expect(badgeClass('PT-BR')).toContain('ui-badge--success');
