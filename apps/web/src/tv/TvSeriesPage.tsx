@@ -20,7 +20,7 @@ import {
   isPlayablePlayback,
   isUpcoming,
   nextEpisodeLabel,
-  playerTitle,
+  playerLabel,
   progressLabel,
   progressPercent,
   TV_SERIES_LIST_SELECTOR,
@@ -644,7 +644,7 @@ export function TvSeriesPage(): ReactElement {
       navigate('/tv/play', {
         state: tvPlayState({
           playback: answer,
-          title: playerTitle(row.season, row.number, series?.titleRomaji ?? null),
+          title: playerLabel(row.season, row.number, series?.titleRomaji ?? null),
           seriesId: Number.isSafeInteger(seriesId) && seriesId > 0 ? seriesId : null,
           episodeId: row.episodeId,
           // No subtitle preference travels: the player derives the track from the file, and the

@@ -766,13 +766,13 @@ playlist is fetched by the client (the library, see below), which the player ser
 The player's **UI** is consumed as a package, not embedded from another origin:
 
 ```
-vendor/liveplay-player-0.3.12.tgz    ← the artifact that ships (copied, never edited)
+vendor/liveplay-player-0.4.0.tgz     ← the artifact that ships (copied, never edited)
   package/dist/player-ui.js          ← ES module: `mount(container, options)`
   package/dist/player-ui.css         ← everything under `.lp-root`
-apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.3.12.tgz"
+apps/web  "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.4.0.tgz"
 ```
 
-`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.3.12.tgz"` is the
+`pnpm add --filter @ravileal/anime-tracker-web "file:../../vendor/liveplay-player-0.4.0.tgz"` is the
 only install step; the CSS is imported once, in `apps/web/src/main.tsx`, for its side effect.
 
 **Updating the player UI is dropping a new tarball in `vendor/`** (new file name, new version in the
@@ -788,15 +788,24 @@ const p = mount(el, {
   token,                      // = PlaybackDTO.playerToken    ("" when the player has none)
   target: { kind: 'torrent', hash, index } | { kind: 'local', ref },
   autoplay: true,
-  title,                      // release name, cleaned by the bar
+  title,                      // raw name OR { episode, series } — the bar's label, host-owned
   tv: true,                   // TV chrome: no fullscreen button and no (x) in the markup at all
   onClose(),                  // Esc: the host decides where to go (and paints no close button)
   onNext(),                   // the "Próximo episódio" pill; no callback, no pill
   onReport({ position, duration }),
 });
 p.handleKey('ArrowRight');    // true = the player consumed it, the host must swallow it too
+p.title;                      // the label the bar is showing (0.4.0): the host owns the tab title
 p.destroy();                  // removes the subtree, its listeners and its timers
 ```
+
+**The host's `title` is authoritative (0.4.0).** The library no longer replaces it with the local
+file name — it only falls back to that name (or to `/api/torrents`) when the host sends nothing —
+and it paints the label as the hierarchy it was handed: `{episode, series}` becomes
+`.pl-title-ep` (episode, biggest) · `.pl-title-sep` · `.pl-title-series`, so the TV's
+`T4 · EP06 · Série` is composed by the screens, not guessed from a sentence. A plain string is
+still accepted (0.3.x hosts, the desktop modal's release name) and is split on ` · ` only when it
+leads with an episode marker.
 
 **There is no subtitle option (0.3.12).** The library derives the track from the file itself: a pt-BR
 track (language tag or title) is played and nothing is translated over it, and a file without one gets

@@ -10,6 +10,19 @@ declare module '@ravileal/liveplay-player' {
   export type PlayerTarget =
     { kind: 'torrent'; hash: string; index: number } | { kind: 'local'; ref: string };
 
+  /**
+   * The bar's label as two halves (0.4.0), episode first: the library paints `episode`, a dimmed
+   * `· ` and `series` in spans of its own (`.pl-title-ep`, `.pl-title-sep`, `.pl-title-series`).
+   *
+   * 0.3.x only took a string and guessed the split from the ` · ` separators, which is why the host
+   * had to send `T4 · EP06 · Série` and hope the episode marker was recognised. Sending the pair is
+   * the documented way to say the same thing without the guess.
+   */
+  export interface PlayerTitle {
+    episode?: string;
+    series?: string;
+  }
+
   /** One progress report: the player sends it every 15 s and on pause/ended. */
   export interface PlayerReport {
     position: number;
@@ -34,8 +47,18 @@ declare module '@ravileal/liveplay-player' {
      * and no (x), because a remote owns those keys (T40 §2). Absent or `false` is the desktop player.
      */
     tv?: boolean;
-    /** Raw name; the bar shows it cleaned and keeps the raw one in `title`. */
-    title?: string;
+    /**
+     * The bar's label. A string is kept verbatim (cleaned of release tags, then split on ` · ` when
+     * it leads with an episode marker); `{episode, series}` is painted as the hierarchy it is. The
+     * host's value is authoritative (0.4.0): the library no longer replaces it with the local file
+     * name, and only falls back to that name (or to `/api/torrents`) when the host sends none.
+     */
+    title?: string | PlayerTitle;
+    /**
+     * The same authority under another name (0.4.0) — `title` wins when both are set. Kept in the
+     * surface because the library reads it; the app passes `title`.
+     */
+    name?: string;
     /** `false` disables the resume position stored in `localStorage`. */
     storage?: boolean;
     /** Prefixed keys of the resume storage (default `liveplay.`). */
@@ -59,6 +82,12 @@ declare module '@ravileal/liveplay-player' {
     destroy(): void;
     /** The target the handle was opened on (read-only, handy for a router key). */
     readonly target: { kind: PlayerTarget['kind']; key: string };
+    /**
+     * The label the bar is showing, as plain text (`T4 · EP06 · Série`, or `—` before it paints).
+     * Read-only and exposed since 0.4.0 so the *host* owns the tab title: the library never writes
+     * `document.title` itself.
+     */
+    readonly title: string;
   }
 
   export const VERSION: string;

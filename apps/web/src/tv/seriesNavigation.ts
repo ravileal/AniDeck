@@ -28,17 +28,38 @@ export function episodeHeading(season: number, number: number): string {
 }
 
 /**
- * The player's title, episode first (T46 §7).
+ * The player's label, split into the two halves the bar paints (T46 §7, player 0.4.0).
  *
- * The player bar is read from three metres while the episode is starting: season and episode are
- * the thing the viewer is looking for, the series name confirms they opened the right show. The two
- * stay on one line, with the episode part leading — never `Série · E06`, the order that made a
- * viewer check the release name before knowing which episode was playing.
+ * The library paints the episode first and the series after it, in two spans of its own
+ * (`.pl-title-ep` / `.pl-title-series`, the separator dimmed between them), so the host hands the
+ * pair over instead of a sentence the library would have to take apart again. `series` is empty for
+ * a row whose series name is unknown — the bar then shows the heading alone.
+ */
+export interface PlayerLabel {
+  /** `T4 · EP06`: what the viewer is looking for while the episode starts. */
+  episode: string;
+  /** The series name, confirming they opened the right show. */
+  series: string;
+}
+
+/** The player's label, episode first (T46 §7). */
+export function playerLabel(
+  season: number,
+  number: number,
+  seriesTitle: string | null,
+): PlayerLabel {
+  return { episode: episodeHeading(season, number), series: (seriesTitle ?? '').trim() };
+}
+
+/**
+ * The same label as one line, `T4 · EP06 · Série`.
+ *
+ * Kept for the callers that need a sentence rather than the two spans (a log, a test, an
+ * accessible name); the player bar itself takes `playerLabel`.
  */
 export function playerTitle(season: number, number: number, seriesTitle: string | null): string {
-  const heading = episodeHeading(season, number);
-  const title = (seriesTitle ?? '').trim();
-  return title === '' ? heading : `${heading} · ${title}`;
+  const label = playerLabel(season, number, seriesTitle);
+  return label.series === '' ? label.episode : `${label.episode} · ${label.series}`;
 }
 
 export const episodeCode = (season: number, number: number): string =>

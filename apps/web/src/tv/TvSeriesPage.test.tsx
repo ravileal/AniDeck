@@ -1238,8 +1238,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(state.playback.file_index).toBe(1);
     expect(state.episodeId).toBe(15);
     expect(state.seriesId).toBe(2);
-    // T46 §7: the player leads with "T4 · EP02", the series after it.
-    expect(state.title).toBe('T4 · EP02 · Tokyo Revengers: Santen Sensou-hen');
+    // T46 §7: the player leads with "T4 · EP02", the series after it — as the pair the bar paints.
+    expect(state.title).toEqual({
+      episode: 'T4 · EP02',
+      series: 'Tokyo Revengers: Santen Sensou-hen',
+    });
     // T40 §7: the api says this file carries PT-BR (`ptbr/embedded`). That verdict is what the
     // route carries; the library then plays the track the file already has, unasked.
     expect(state.playback.subtitle.state).toBe('ptbr');

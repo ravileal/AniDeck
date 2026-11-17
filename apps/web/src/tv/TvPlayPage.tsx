@@ -7,7 +7,8 @@ import { mountPlayer } from '../player/playerMount';
 import type { PlayerHandle, PlayerReport } from '../player/playerMount';
 import { reportProgress } from '../player/progressReport';
 import { usePlayerKeys } from '../player/usePlayerKeys';
-import { isPlayablePlayback, playerTitle } from './seriesNavigation';
+import { isPlayablePlayback, playerLabel } from './seriesNavigation';
+import type { PlayerLabel } from './seriesNavigation';
 import { fetchEpisodePlayback, fetchTvSeries } from './tvSeriesApi';
 import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
@@ -77,7 +78,7 @@ export function TvPlayPage(): ReactElement {
   interface NextEpisode {
     playback: PlaybackDTO;
     episodeId: number | null;
-    title: string;
+    title: PlayerLabel;
   }
 
   /** One series read per series, even across episodes: pressing next must not re-read the season. */
@@ -141,8 +142,9 @@ export function TvPlayPage(): ReactElement {
               playback,
               episodeId: following.id,
               // T46 §7: episode first, series after it — the same heading the series screen hands
-              // this route when the viewer presses OK on a still.
-              title: playerTitle(following.season, following.number, series.titleRomaji),
+              // this route when the viewer presses OK on a still, as the two halves the 0.4.0 bar
+              // paints instead of one sentence.
+              title: playerLabel(following.season, following.number, series.titleRomaji),
             };
           }
         }
@@ -204,6 +206,8 @@ export function TvPlayPage(): ReactElement {
         autoplay: true,
         // No subtitle option: the library confirms the track from the file itself, and the route
         // state only carries the api's verdict for the badge (`playback.subtitle`).
+        // The bar's label, episode first: the pair the 0.4.0 library paints as
+        // `.pl-title-ep` / `.pl-title-series` — the host owns the split, the library owns the look.
         title: state.title,
         // The TV asks for TV (T40 §2): the library then paints neither the fullscreen button nor the
         // (x) — a remote has its own keys for both, and the screen just showed the viewer a row of
