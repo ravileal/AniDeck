@@ -791,6 +791,18 @@
   color: var(--text);
 }
 
+/*
+ * The ring of the header, painted from the engine's state (`data-focused`) and not from `:focus`:
+ * on a television the focus is always a script focus, and the state the screen paints is the one
+ * the remote moves. The fill is what tells a focused tab apart from the tab that is already
+ * selected — both carry the accent border, and only one of them should look like it was chosen.
+ */
+.tv-season-tab[data-focused='true'] {
+  border-color: var(--accent);
+  background: rgb(255 255 255 / 16%);
+  color: var(--text);
+}
+
 /* The slot stacks the poster and the one extra verb a suggestion may carry. */
 .tv-season-slot {
   display: flex;
@@ -830,6 +842,11 @@
   border-color: var(--accent);
 }
 
+/* The action the ring stepped into from the right end of a line (T51 §3). */
+.tv-season-add[data-focused='true'] {
+  border-color: var(--accent);
+}
+
 .tv-season-add[disabled] {
   color: var(--muted);
   cursor: default;
@@ -857,6 +874,11 @@
 .tv-season-page:focus,
 .tv-season-page:focus-visible {
   outline: none;
+  border-color: var(--accent);
+}
+
+/* The pager is a stop of the ring: a page a remote cannot turn is a page it cannot reach. */
+.tv-season-page[data-focused='true'] {
   border-color: var(--accent);
 }
 

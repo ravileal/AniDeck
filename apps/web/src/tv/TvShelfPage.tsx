@@ -7,7 +7,7 @@ import type { EpisodeDTO, SeriesDTO } from '../api/types';
 import { useApi } from '../state/useApi';
 import type { TvEpisode, TvEpisodeProgress, TvSeriesSummary } from './tvSeriesApi';
 import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
-import { columnOf, lineOf, tvActionFor } from './useTvFocus';
+import { columnOf, gridColumnsOf, lineOf, tvActionFor } from './useTvFocus';
 
 /**
  * `/tv` — the 10-foot home (task T37; F5/S3 built the screen, F6/S1 turned all of it into a wall).
@@ -176,23 +176,12 @@ export interface TvHomeSection {
 const normaliseColumns = (columns: number): number =>
   Number.isFinite(columns) && columns >= 1 ? Math.floor(columns) : 1;
 
-/**
- * How many tiles share a line of the grid, read from the paint instead of from a constant.
- *
- * `grid-template-columns` is the resolved track list the browser actually laid out
- * (`284px 284px 284px …`), so the answer follows the stylesheet's breakpoints — six tracks at
- * 1920, four at 1280, three at 900 — with no second copy of those numbers in the TypeScript. A
- * cleared value (`none`, or a document with no layout at all) falls back to a single line, which is
- * the degenerate reading: every ←/→ leaves the section.
+/*
+ * The column count of a section is `gridColumnsOf` (in `useTvFocus`, shared with `/tv/season`): it
+ * reads the resolved `grid-template-columns` off the painted grid, so the count follows the
+ * stylesheet's breakpoints — six tracks at 1920, four at 1280, three at 900 — with no second copy of
+ * those numbers in the TypeScript.
  */
-export function gridColumnsOf(grid: Element | null): number {
-  if (grid === null) return 1;
-  const tracks = getComputedStyle(grid).gridTemplateColumns;
-  if (typeof tracks !== 'string') return 1;
-  const value = tracks.trim();
-  if (value === '' || value === 'none') return 1;
-  return normaliseColumns(value.split(/\s+/).length);
-}
 
 // ---------------------------------------------------------------------------
 // the scroll pass
