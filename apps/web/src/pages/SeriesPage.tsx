@@ -17,6 +17,7 @@ import {
 import type { DataTableColumn } from '@ravileal/ui';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, toApiError } from '../api/client';
+import { getPlayback } from '../api/playback';
 import { fetchEpisodeOptions } from '../api/releases';
 import type { EpisodeOptionsResult } from '../api/releases';
 import {
@@ -36,7 +37,11 @@ import type {
 } from '../api/types';
 import { useApi } from '../state/useApi';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
-import { EpisodeActionsCell, EpisodeStatusCell } from './components/EpisodeRow';
+import {
+  EpisodeActionsCell,
+  EpisodeStatusCell,
+  playerFailureReason,
+} from './components/EpisodeRow';
 import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
 import { DownloadIcon } from './components/icons';
 import { useGrabRelease } from './components/useGrabRelease';
@@ -170,6 +175,11 @@ interface EpisodeActionHandlers {
   onDeleteFile: (episode: EpisodeDTO) => void;
   onCancel: (episode: EpisodeDTO) => void;
   onRetry: (episode: EpisodeDTO) => void;
+  /**
+   * T47: asks the api to probe the player again for this episode's file. The retry of a preparation
+   * failure, distinct from retrying a failed download (which re-delivers the torrent).
+   */
+  onRetryPrepare: (episode: EpisodeDTO) => void;
   busyKey: string | null;
   movie: boolean;
   /** The series already ended: no row of it is ahead of the user (T27). */
@@ -187,6 +197,7 @@ const buildEpisodeColumns = ({
   onDeleteFile,
   onCancel,
   onRetry,
+  onRetryPrepare,
   busyKey,
   movie,
   finished,
@@ -273,6 +284,7 @@ const buildEpisodeColumns = ({
         onDeleteFile={onDeleteFile}
         onMonitor={onMonitor}
         onWatched={onWatched}
+        onRetryPrepare={onRetryPrepare}
       />
     ),
   },
@@ -541,6 +553,27 @@ export function SeriesPage(): ReactElement {
     [runRowAction],
   );
 
+  /**
+   * T47: the retry of a preparation failure. The file is already in the library, so there is
+   * nothing to download again — the api probes the player for that exact file, and the reload below
+   * is what turns the row back into `Baixado` once the player answers. A player that still refuses
+   * keeps the row where it is and the toast names the reason.
+   */
+  const handleRetryPrepare = useCallback(
+    (row: EpisodeDTO): void => {
+      if (row.id === null) return;
+      runRowAction(row, 'Não foi possível preparar o episódio', async () => {
+        const answer = await getPlayback('episode', row.id as number);
+        if (!answer.enabled || answer.hls_url === null) {
+          throw new Error(
+            playerFailureReason(answer.reason) ?? 'O player não conseguiu abrir o arquivo.',
+          );
+        }
+      });
+    },
+    [runRowAction],
+  );
+
   const handleMonitorEpisode = useCallback(
     (row: EpisodeDTO, monitored: boolean): void => {
       if (series === null || row.id === null) return;
@@ -581,6 +614,7 @@ export function SeriesPage(): ReactElement {
         onDeleteFile: setFileToDelete,
         onCancel: handleCancelEpisode,
         onRetry: handleRetryEpisode,
+        onRetryPrepare: handleRetryPrepare,
         busyKey,
         movie: isMovie ?? false,
         finished: isFinishedAiring(series?.airingStatus ?? null),
@@ -594,6 +628,7 @@ export function SeriesPage(): ReactElement {
       handleWatchedEpisode,
       handleCancelEpisode,
       handleRetryEpisode,
+      handleRetryPrepare,
       busyKey,
       isMovie,
       series?.airingStatus,

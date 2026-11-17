@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
@@ -18,8 +19,15 @@ import type {
   PlaybackSubtitleTrackDto,
 } from './dto/playback.dto.js';
 import { libraryRef, resolveLibraryFile } from './library-file.js';
-import { PlayerNotReadyError, PlayerUnknownTorrentError } from './player.port.js';
+import {
+  PlayerNotReadyError,
+  PlayerUnknownTorrentError,
+  playerFileOk,
+  playerFileVerdict,
+} from './player.port.js';
 import type {
+  PlayerFileVerdict,
+  PlayerFileVerdictPort,
   PlayerPort,
   PlayerSubtitleInfo,
   PlayerSubtitleTrack,
@@ -61,6 +69,12 @@ import { pickVideoIndex } from './thumb.js';
  * Errors are the three the contract names and nothing else: `503 player_disabled` (feature off,
  * checked before any read), `404 not_found` (episode/queue row does not exist) and
  * `502 player_unreachable` (the player did not answer). A raw 500 is never a documented outcome.
+ *
+ * T47 adds the file × player distinction on top of the modes: `enabled` is `true` only when the
+ * answer carries a usable `hls_url`, so an unplayable episode never opens a black player; an episode
+ * whose library file was deleted answers `mode:"none"`, `enabled:false`, `reason:"no_file"` even
+ * while the player still carries the finished torrent; and every library-file probe leaves a
+ * remembered verdict (`PlayerFileVerdictPort`) that the episode list reads.
  */
 /**
  * How long a library-file probe is trusted (T41).
@@ -75,11 +89,16 @@ export const LOCAL_SUBTITLE_CACHE_MS = 30_000;
 /** Upper bound of cached probes, so a huge library cannot grow the map without limit. */
 const LOCAL_SUBTITLE_CACHE_MAX = 128;
 
+/** Upper bound of remembered file verdicts, for the same reason as the probes above (T47). */
+const FILE_VERDICT_MAX = 128;
+
 @Injectable()
-export class PlayerService {
+export class PlayerService implements PlayerFileVerdictPort {
   private readonly logger = new Logger(PlayerService.name);
   /** `path\0mtime → probe`, valid for `LOCAL_SUBTITLE_CACHE_MS` (T41). */
   private readonly localProbes = new Map<string, { at: number; info: PlayerSubtitleInfo }>();
+  /** `realpath → verdict` of the last probe of that exact file (T47). */
+  private readonly fileVerdicts = new Map<string, { mtime: number; verdict: PlayerFileVerdict }>();
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -97,6 +116,11 @@ export class PlayerService {
     const episode = await this.episodes.findById(id);
     if (episode === null) throw new NotFoundException({ error: 'not_found' });
 
+    // T47: this route *is* the retry of a preparation failure. A file whose last probe failed is
+    // probed again before answering, so a player that is back clears the verdict the episode list
+    // shows — and one that is still down leaves it, which is what keeps the row out of "pronto".
+    await this.reverifyFailedFile(episode);
+
     const row = await this.producingRow(episode);
     if (row === null) {
       // No torrent ever produced this episode: it may still be sitting in the library (imported by
@@ -111,7 +135,14 @@ export class PlayerService {
     // play. A queue row that imported the episode stays in the history after the file is deleted,
     // and the player may still list its torrent; neither makes the episode playable again. A
     // download still in flight keeps `assistir enquanto baixa` exactly as before.
+    //
+    // T47: the delete is also stamped on the row (`removedEpisodes`), so the player's *finished*
+    // torrent of that episode is never served as "the file" — that completed copy is exactly what
+    // made the old file open "instantly" after a delete. A live download is a new copy and still
+    // plays; that half of the rule lives in `playbackOf`, where the torrent's state is known.
+    const fileRemoved = deletedFromLibrary(row, episode.number);
     if (!episode.hasFile && !isDownloadInFlight(row.state)) {
+      if (fileRemoved) this.logRemovedFile(row, `episode ${episode.id}`);
       return this.unplayable('no_file', episode.title, origin);
     }
 
@@ -123,6 +154,7 @@ export class PlayerService {
         translation,
         libraryPath: episode.file?.path ?? null,
         torrentPath: episode.file?.sourcePath ?? null,
+        fileRemoved,
       },
       origin,
     );
@@ -152,6 +184,9 @@ export class PlayerService {
         // A pack's imported files are keyed by episode, not by torrent path, so the largest video file
         // of the torrent is the index the row plays (the same fallback `pickVideoIndex` applies).
         torrentPath: null,
+        // T47: the row imported files and now has none, with the removal recorded — the payload was
+        // deleted from the library, so its finished torrent is not played as a file.
+        fileRemoved: file === null && (row.removedEpisodes?.length ?? 0) > 0,
       },
       origin,
     );
@@ -204,13 +239,26 @@ export class PlayerService {
     }
 
     const mode = isLive(target.row, torrent) ? 'live' : 'file';
+    // T47 + T45 union: a removed library file is not played from the player's completed torrent,
+    // and the refusal keeps the `no_file` answer the episode route already gives. A torrent still
+    // downloading is a *new* download of the episode, so it keeps the live path.
+    if (mode === 'file' && target.fileRemoved) {
+      this.logRemovedFile(
+        target.row,
+        target.episode === null ? `queue row ${target.row.id}` : `episode ${target.episode.id}`,
+      );
+      return this.unplayable('no_file', title, origin, hash);
+    }
+    // T47: `enabled` is not "the route answered", it is "there is something to open". Without a
+    // verified HLS url the screen would open a black player (the measured defect), so it goes out
+    // `false` together with the note that says why.
     const hls = this.hlsUrl(hash, fileIndex, origin);
     if (hls === null) notes.push('player_url_unset');
 
     const subtitle = await this.decideSubtitle(hash, fileIndex, target, notes);
 
     return {
-      enabled: true,
+      enabled: hls !== null,
       mode,
       hash,
       file_index: fileIndex,
@@ -354,13 +402,14 @@ export class PlayerService {
     title: string,
     origin?: string,
   ): PlaybackDto {
+    const hls = this.hlsUrl(hash, fileIndex, origin);
     return {
-      enabled: true,
+      enabled: hls !== null,
       mode: 'live',
       hash,
       file_index: fileIndex,
       title,
-      hls_url: this.hlsUrl(hash, fileIndex, origin),
+      hls_url: hls,
       subtitle: noSubtitle(),
       playerUrl: this.publicPlayerUrl(origin),
       playerBaseUrl: this.publicPlayerBase(origin),
@@ -530,12 +579,22 @@ export class PlayerService {
     const candidates = [episode.file?.path, episode.file?.sourcePath].filter(
       (candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '',
     );
+    // T47: `has_file` is the server's own statement that this episode has a file. A row that says
+    // otherwise never plays from a path left on disk, and the verdict/probe of that path is dropped
+    // so a later import cannot inherit it.
+    if (!episode.hasFile) {
+      this.forgetFiles(candidates);
+      return null;
+    }
     if (candidates.length === 0) return null;
 
     for (const candidate of candidates) {
       const file = this.libraryFile(candidate);
       if (file !== null) return this.filePlayback(file, title ?? '', origin);
     }
+    // The recorded file is gone: its cached probe (and any failure verdict) is a fact about a file
+    // that no longer exists, so it goes away with it.
+    this.forgetFiles(candidates);
     return { ...this.base('none', null, null, title, origin), reason: 'file_missing' };
   }
 
@@ -562,7 +621,9 @@ export class PlayerService {
     const subtitle = await this.probeLibrarySubtitle(path, ref, notes);
 
     return {
-      enabled: true,
+      // T47: a file the player could not confirm it can serve is not "enabled", whatever the row
+      // says — the screen only opens a player on a verified HLS url.
+      enabled: hls !== null,
       mode: 'file',
       hash: null,
       file_index: null,
@@ -600,6 +661,8 @@ export class PlayerService {
     try {
       info = await this.player.localSubtitleInfo(ref);
     } catch (error) {
+      // T47: every outcome is also a verdict about the file, remembered for the episode list.
+      this.recordVerdict(path, playerFileVerdict(error));
       if (error instanceof PlayerNotReadyError) {
         notes.push('subtitle_pending');
         return noSubtitle();
@@ -611,8 +674,93 @@ export class PlayerService {
       throw this.unreachable('local subtitle-info', error);
     }
 
+    this.recordVerdict(path, playerFileOk());
     this.rememberProbe(key, info);
     return subtitleFromInfo(info);
+  }
+
+  /**
+   * The T47 probe: "can the player open this file, right now?" — the second fact beside "the bytes
+   * are in place".
+   *
+   * Called by the importer once the files are placed and by the series screen's retry, so the same
+   * path answers the same verdict on both. It never throws: a player that does not answer is a
+   * verdict (`player_unreachable`), not a failed import — the file is on disk either way, and the
+   * episode row is where the failure belongs. A stack without a player has nothing to verify
+   * against, so the file is never judged by the player's absence.
+   */
+  async verifyLibraryFile(path: string): Promise<PlayerFileVerdict> {
+    const target = resolveLibraryFile(this.config.libraryPath, path);
+    if (target === null) {
+      const verdict: PlayerFileVerdict = { ok: false, reason: 'file_missing' };
+      this.recordVerdict(path, verdict);
+      return verdict;
+    }
+    if (!this.config.playerEnabled) return playerFileOk();
+
+    try {
+      await this.probeLibrarySubtitle(target, libraryRef(target), []);
+    } catch {
+      // `probeLibrarySubtitle` already recorded the verdict; the 502 it threw belongs to the
+      // playback route, not to the import.
+    }
+    return this.verdictFor(target) ?? playerFileOk();
+  }
+
+  /** The remembered verdict of one library file, or `null` when it was never probed (or the file
+   * changed since). Cheap and offline: the episode list calls it once per row.
+   */
+  verdictFor(path: string): PlayerFileVerdict | null {
+    const key = resolveLibraryFile(this.config.libraryPath, path);
+    if (key === null) return null;
+    const entry = this.fileVerdicts.get(key);
+    if (entry === undefined) return null;
+    // A new mtime is a new file: yesterday's verdict cannot speak for it (T41's rule, T47's use).
+    if (entry.mtime !== fileMtime(key)) {
+      this.fileVerdicts.delete(key);
+      return null;
+    }
+    return entry.verdict;
+  }
+
+  /**
+   * Probes a file again only when its last verdict was a failure (T47).
+   *
+   * The playback route is the retry the screen offers for a preparation failure ("Tentar
+   * novamente"), so a file that was judged broken is judged again on every playback read — never a
+   * file that already passed, which would cost a probe per click for no answer.
+   */
+  private async reverifyFailedFile(episode: Episode): Promise<void> {
+    const path = episode.file?.path;
+    if (!episode.hasFile || path === undefined || path === null) return;
+    if (this.verdictFor(path)?.ok !== false) return;
+    await this.verifyLibraryFile(path);
+  }
+
+  /** Drops the verdict and the cached probe of paths a delete removed (T47). */
+  forgetFiles(paths: readonly (string | null | undefined)[]): void {
+    for (const candidate of paths) {
+      if (typeof candidate !== 'string' || candidate.trim() === '') continue;
+      const key = resolveLibraryFile(this.config.libraryPath, candidate) ?? resolve(candidate);
+      this.fileVerdicts.delete(key);
+      const prefix = `${key}\u0000`;
+      for (const probeKey of [...this.localProbes.keys()]) {
+        if (probeKey.startsWith(prefix)) this.localProbes.delete(probeKey);
+      }
+    }
+  }
+
+  /** Stores one verdict against the canonical file, keyed by its `mtime` at probe time. */
+  private recordVerdict(path: string, verdict: PlayerFileVerdict): void {
+    const key = resolveLibraryFile(this.config.libraryPath, path);
+    if (key === null) return;
+    const mtime = fileMtime(key);
+    if (mtime === 0) return;
+    if (!this.fileVerdicts.has(key) && this.fileVerdicts.size >= FILE_VERDICT_MAX) {
+      const oldest = this.fileVerdicts.keys().next().value;
+      if (oldest !== undefined) this.fileVerdicts.delete(oldest);
+    }
+    this.fileVerdicts.set(key, { mtime, verdict });
   }
 
   /** Stores one probe, evicting the oldest entry when the bounded map is full. */
@@ -695,7 +843,10 @@ export class PlayerService {
     origin?: string,
   ): PlaybackDto {
     return {
-      enabled: true,
+      // T47: an unplayable answer is `enabled:false`. The flag means "there is a verified HLS url
+      // to open", and the web hides the player on it — which is what removes the black player with
+      // a "download parado" caption from the screen.
+      enabled: false,
       mode,
       hash,
       file_index: fileIndex,
@@ -721,6 +872,17 @@ export class PlayerService {
     hash: string | null = null,
   ): PlaybackDto {
     return { ...this.base('none', hash, null, title, origin), reason };
+  }
+
+  /**
+   * T47's log line: the player may still carry the finished torrent, but it is not the library copy
+   * of this episode any more. One line per refusal, so an operator reading the log sees why a row
+   * that looks "Baixado" in the queue answers `no_file`.
+   */
+  private logRemovedFile(row: QueueItem, subject: string): void {
+    this.logger.log(
+      `playback: ${subject} has no library file (removed from ${row.id}); the player's torrent is not played as a file`,
+    );
   }
 
   private requireEnabled(): void {
@@ -780,6 +942,11 @@ interface PlaybackTarget {
   libraryPath: string | null;
   /** The torrent's own name for that file (`episode_files.source_path`), the index hint. */
   torrentPath: string | null;
+  /**
+   * T47: the library file of this episode was deleted after the torrent imported it, so the
+   * player's completed copy must not be served as "the file".
+   */
+  fileRemoved: boolean;
 }
 
 /** `/^[1-9]\d*$/` or 404: a malformed id names an episode that does not exist. */
@@ -814,6 +981,17 @@ const DOWNLOAD_IN_FLIGHT_STATES: readonly QueueState[] = [
 
 const isDownloadInFlight = (state: QueueState): boolean =>
   DOWNLOAD_IN_FLIGHT_STATES.includes(state);
+
+/**
+ * Whether the library file of this episode was deleted after its torrent imported it (T47).
+ *
+ * The removal is written by `DELETE …/episodes/:s/:n/file` on the queue rows that imported the
+ * episode, so it is the one signal that says "the file the player still carries is not ours any
+ * more". An episode of a pack that was never imported carries no such mark and keeps playing from
+ * the player's torrent.
+ */
+const deletedFromLibrary = (row: QueueItem, episodeNumber: number): boolean =>
+  (row.removedEpisodes ?? []).includes(episodeNumber);
 
 /** The translator's success value is `ok`; `done` is accepted for the contract's own wording. */
 const isTranslationDone = (translation: { status: string } | null): boolean => {

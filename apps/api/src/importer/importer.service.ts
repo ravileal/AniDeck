@@ -13,9 +13,14 @@
  * transient (the torrent may still be finishing); every other failure writes a `blocklist` row so
  * the grab endpoint refuses the same infohash instead of queueing a download that can only fail
  * again.
+ *
+ * T47 adds the player half of "imported": after the files are placed the player is asked to open
+ * each one, and its verdict is recorded for the episode list. A player that cannot read the file
+ * does not fail the download (the bytes are good and the hub cannot re-deliver a completion), it
+ * turns the episode row into a preparation failure with a reason and a retry.
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import { APP_CONFIG } from '../config/config.module.js';
@@ -30,6 +35,8 @@ import {
 import type { DatabaseContext } from '../db/index.js';
 import type { EpisodeRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
 import type { Episode, ParsedReleaseData, QueueItem, Release, Series } from '../db/types.js';
+import { PLAYER_FILE_VERDICTS } from '../player/player.port.js';
+import type { PlayerFileVerdictPort } from '../player/player.port.js';
 import type {
   DownloadCompletedPayload,
   ImportResult,
@@ -126,6 +133,13 @@ export class ImporterService implements ImporterPort {
     @Inject(RELEASE_REPOSITORY) private readonly releases: ReleaseRepository,
     @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
+    /**
+     * T47: the player has to confirm it can open the files this import placed. Optional because a
+     * stack without a player has nothing to confirm — absent means "nobody to ask", never "failed".
+     */
+    @Optional()
+    @Inject(PLAYER_FILE_VERDICTS)
+    private readonly fileVerdicts: PlayerFileVerdictPort | null = null,
   ) {
     this.core = new ImporterCore({
       libraryRoot: config.libraryPath,
@@ -192,10 +206,34 @@ export class ImporterService implements ImporterPort {
     const placed = [...placement.placed, ...placement.skipped];
     if (placed.length === 0) throw new ImportFailure(IMPORT_ERRORS.noVideoFiles);
 
+    // T47: "arquivo no lugar" and "player consegue abrir" are two facts. The bytes are placed;
+    // this asks the player to open each one *before* the row is persisted as a file, so the episode
+    // list never paints "pronto" over a file the player could not read.
+    await this.verifyWithPlayer(placed);
+
     const imported = await this.persist(item, placed, plan, release);
     await this.publishImported(series, item, imported);
 
     return { imported: true, files: imported.map((file) => file.path) };
+  }
+
+  /**
+   * Asks the player to open every placed file and records the verdict (T47).
+   *
+   * This never fails the import: the download itself succeeded, and turning a player outage into a
+   * failed download would throw away a good file and block the infohash for a problem that is not
+   * the torrent's. The verdict is what the episode row reads — a file whose probe failed is
+   * `player_unavailable` ("falha de preparo") with a reason and a retry, never `imported`.
+   */
+  private async verifyWithPlayer(placed: readonly PlacedFile[]): Promise<void> {
+    if (this.fileVerdicts === null) return;
+    for (const file of placed) {
+      const verdict = await this.fileVerdicts.verifyLibraryFile(file.targetPath);
+      if (verdict.ok) continue;
+      this.logger.warn(
+        `queue item file ${file.targetPath} is in place but the player could not open it: ${verdict.reason ?? 'unknown'} (episode ${file.episodeNumber})`,
+      );
+    }
   }
 
   /**

@@ -24,6 +24,7 @@ import type {
 } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
+import type { PlayerFileVerdict, PlayerFileVerdictPort } from '../player/player.port.js';
 import type { AniListPort } from './series.providers.js';
 import { CreateSeriesDto } from './series.dto.js';
 import { SeriesService } from './series.service.js';
@@ -471,6 +472,8 @@ class FakeEpisodeRepository {
   readonly hasFileWrites: { id: number; hasFile: boolean }[] = [];
   readonly watchedWrites: { id: number; watched: boolean }[] = [];
   readonly deletedFiles: number[] = [];
+  /** T47: the transactional delete — file row and `has_file` in one call. */
+  readonly removedFiles: number[] = [];
 
   constructor(rows: Episode[]) {
     this.rows = rows.map((row) => ({ ...row }));
@@ -509,6 +512,16 @@ class FakeEpisodeRepository {
     const row = this.rows.find((entry) => entry.id === id);
     if (row === undefined) return false;
     row.file = null;
+    return true;
+  }
+
+  /** One transaction in production; the double records it as one call and applies both writes. */
+  async removeFile(id: number): Promise<boolean> {
+    this.removedFiles.push(id);
+    const row = this.rows.find((entry) => entry.id === id);
+    if (row === undefined) return false;
+    row.file = null;
+    row.hasFile = false;
     return true;
   }
 }
@@ -553,6 +566,8 @@ const buildEpisodeHarness = (
   // T25.1 hands the recording fake; T25.2 hands the download rows it wants the torrent resolved from.
   queue: FakeQueueRepository | QueueItemWithContext[] = new FakeQueueRepository(),
   publisher?: EventPublisherPort,
+  // T47: the player verdict store the delete clears and the episode list reads.
+  verdicts?: PlayerFileVerdictPort,
 ): EpisodeHarness => {
   const episodes = new FakeEpisodeRepository(rows);
   const queueRepo = Array.isArray(queue) ? new FakeQueueRepository(queue) : queue;
@@ -578,6 +593,7 @@ const buildEpisodeHarness = (
     {
       run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
     } as unknown as DownloadAllService,
+    verdicts ?? null,
   );
   return { service, episodes, queue: queueRepo, published };
 };
@@ -598,6 +614,33 @@ const fileExists = async (path: string): Promise<boolean> =>
     () => true,
     () => false,
   );
+
+/**
+ * T47: the verdict store the delete clears and the episode list reads. The real implementation lives
+ * in `PlayerService` (and is proven by `player.service.spec.ts`); here the double only records what
+ * the series layer asks of it.
+ */
+class FakePlayerVerdicts implements PlayerFileVerdictPort {
+  readonly forgotten: string[][] = [];
+  readonly verified: string[] = [];
+
+  constructor(private readonly verdicts: Map<string, PlayerFileVerdict> = new Map()) {}
+
+  async verifyLibraryFile(path: string): Promise<PlayerFileVerdict> {
+    this.verified.push(path);
+    return this.verdicts.get(path) ?? { ok: true, reason: null };
+  }
+
+  verdictFor(path: string): PlayerFileVerdict | null {
+    return this.verdicts.get(path) ?? null;
+  }
+
+  forgetFiles(paths: readonly (string | null | undefined)[]): void {
+    const named = paths.filter((path): path is string => typeof path === 'string');
+    this.forgotten.push(named);
+    for (const path of named) this.verdicts.delete(path);
+  }
+}
 
 describe('SeriesService — the episode row actions (T20.1)', () => {
   it('reads the row status against the clock it passes to the builder', async () => {
@@ -730,8 +773,10 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
       await service.deleteEpisodeFile(1, 1, 1);
 
       expect(await fileExists(path)).toBe(false);
-      expect(episodes.deletedFiles).toEqual([11]);
-      expect(episodes.hasFileWrites).toEqual([{ id: 11, hasFile: false }]);
+      // T47: the file row and `has_file` are written together, in one call.
+      expect(episodes.removedFiles).toEqual([11]);
+      expect(episodes.deletedFiles).toHaveLength(0);
+      expect(episodes.hasFileWrites).toHaveLength(0);
       expect(episodes.rows[0]).toMatchObject({ hasFile: false, file: null });
       // T25.1: the queue learns the removal and the series' target_exists refusal is dropped.
       expect(queue.removed).toEqual([{ id: 'queue-imported', episodeNumber: 1 }]);
@@ -848,7 +893,7 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
     const { service, episodes } = buildEpisodeHarness(seriesRow({ id: 1 }), [episode()]);
 
     expect(await errorBody(service.deleteEpisodeFile(1, 1, 1))).toEqual({ error: 'not_found' });
-    expect(episodes.deletedFiles).toHaveLength(0);
+    expect(episodes.removedFiles).toHaveLength(0);
   });
 
   it('DELETE answers 409 outside_library and leaves the file alone', async () => {
@@ -879,7 +924,7 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
         error: 'outside_library',
       });
       expect(await fileExists(path)).toBe(true);
-      expect(episodes.deletedFiles).toHaveLength(0);
+      expect(episodes.removedFiles).toHaveLength(0);
       expect(published).toHaveLength(0);
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -1273,5 +1318,122 @@ describe('SeriesService.get — aired on the episode rows (T26.1)', () => {
 
     // An unknown date is not a claim that the episode aired, and an unknown status is not "closed".
     expect(dto.episodes[0]).toMatchObject({ number: 1, aired: false });
+  });
+});
+
+/**
+ * T47 — the delete path and the file × player verdict.
+ *
+ * Two guarantees: the episode list carries the last player verdict of every file (so a file the
+ * player could not open is a preparation failure, not "Baixado"), and the delete drops the verdict
+ * and the cached probe of the paths it removed, so nothing about a deleted file survives it.
+ */
+describe('SeriesService — the derived player state of an episode (T47)', () => {
+  const libraryFile = (path: string) => ({
+    id: 9,
+    episodeId: 11,
+    path,
+    sourcePath: `/downloads/anime/E01.mkv`,
+    size: 5,
+    quality: '1080p',
+    releaseGroup: 'SubsPlease',
+    importedAt: '2026-10-30T03:10:00.000Z',
+  });
+
+  it('answers falha de preparo for a file whose last probe the player failed', async () => {
+    const path = '/library/E01.mkv';
+    const verdicts = new FakePlayerVerdicts(
+      new Map([[path, { ok: false, reason: 'player_unreachable' }]]),
+    );
+    const { service } = buildEpisodeHarness(
+      seriesRow({ id: 1, episodesTotal: 1 }),
+      [episode({ hasFile: true, file: libraryFile(path) })],
+      '/library',
+      new FakeQueueRepository(),
+      undefined,
+      verdicts,
+    );
+
+    const dto = await service.get(1);
+
+    expect(dto.episodes[0]).toMatchObject({
+      number: 1,
+      hasFile: true,
+      status: 'failed',
+      playback: { state: 'player_unavailable', reason: 'player_unreachable' },
+    });
+  });
+
+  it('answers pronto when the player verified the file, and no_file without one', async () => {
+    const path = '/library/E01.mkv';
+    const verdicts = new FakePlayerVerdicts(new Map([[path, { ok: true, reason: null }]]));
+    const { service } = buildEpisodeHarness(
+      seriesRow({ id: 1, episodesTotal: 2 }),
+      [
+        episode({ id: 11, number: 1, hasFile: true, file: libraryFile(path) }),
+        episode({ id: 12, number: 2 }),
+      ],
+      '/library',
+      new FakeQueueRepository(),
+      undefined,
+      verdicts,
+    );
+
+    const dto = await service.get(1);
+
+    expect(dto.episodes[0]).toMatchObject({
+      status: 'imported',
+      playback: { state: 'ready', reason: null },
+    });
+    expect(dto.episodes[1]).toMatchObject({
+      hasFile: false,
+      playback: { state: 'no_file', reason: null },
+    });
+  });
+
+  it('forgets the verdict and the probe of both paths the delete removed', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const verdicts = new FakePlayerVerdicts(
+        new Map([[path, { ok: false, reason: 'player_refused' }]]),
+      );
+      const { service } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [episode({ hasFile: true, file: libraryFile(path) })],
+        directory,
+        new FakeQueueRepository(),
+        undefined,
+        verdicts,
+      );
+
+      await service.deleteEpisodeFile(1, 1, 1);
+
+      expect(verdicts.forgotten).toEqual([[path, '/downloads/anime/E01.mkv']]);
+      expect(verdicts.verdictFor(path)).toBeNull();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('counts an already missing file as removed (ENOENT) and still clears both writes', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'gone.mkv');
+    try {
+      const { service, episodes, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [episode({ hasFile: true, file: libraryFile(path) })],
+        directory,
+      );
+
+      await service.deleteEpisodeFile(1, 1, 1);
+
+      expect(episodes.removedFiles).toEqual([11]);
+      expect(episodes.rows[0]).toMatchObject({ hasFile: false, file: null });
+      expect(published[0]?.payload).toMatchObject({ path, torrent_action: 'remove' });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

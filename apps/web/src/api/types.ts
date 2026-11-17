@@ -162,6 +162,23 @@ export interface EpisodeFileDTO {
 export type EpisodeStatus =
   'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
 
+/**
+ * T47 — "sem arquivo" · "arquivo no lugar, player não respondeu" · "pronto".
+ *
+ * The api derives it per row from the file in the library and the last player verdict of that file;
+ * only `ready` means the player proved it can open it.
+ */
+export type EpisodePlayerState = 'no_file' | 'player_unavailable' | 'ready';
+
+/** Why the player could not open the file (`EpisodeDTO.playback.reason`). */
+export type EpisodePlayerProbeReason = 'player_unreachable' | 'player_refused' | 'file_missing';
+
+/** `EpisodeDTO.playback` (T47). */
+export interface EpisodePlayerDTO {
+  state: EpisodePlayerState;
+  reason: EpisodePlayerProbeReason | null;
+}
+
 /** The queue row covering an episode, as the row offers an action for it (task T20.1). */
 export interface EpisodeDownloadRefDTO {
   queueItemId: string;
@@ -216,6 +233,12 @@ export interface EpisodeDTO {
   pack: EpisodePackDTO | null;
   /** `true` when the api derived this row from releases; such a row has no id and is read-only. */
   synthetic: boolean;
+  /**
+   * T47: file × player. `player_unavailable` means the bytes are in the library but the player
+   * could not open them — a preparation failure, never "pronto". Optional so a row stored by an
+   * older api (or a fixture) still type-checks; the api always sends it.
+   */
+  playback?: EpisodePlayerDTO;
 }
 
 /** One AniList relation edge as the detail screen consumes it (api `SeriesRelationDto`). */

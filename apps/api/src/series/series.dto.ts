@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import type { QueueState, ReleaseVerdict } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
+import type { PlayerFileProbeReason } from '../player/player.port.js';
 import type { EpisodeProgressDto } from '../progress/progress.dto.js';
 
 /**
@@ -67,6 +68,23 @@ export interface EpisodeFileDto {
 export type EpisodeStatus =
   'imported' | 'downloading' | 'failed' | 'ready' | 'upcoming' | 'untracked';
 
+/**
+ * T47 — the episode as "file in place × player can open it", the two separate facts.
+ *
+ * `no_file` is the honest answer after a delete: nothing to play and nothing the player could be
+ * asked about. `player_unavailable` is a file that sits in the library but whose last probe the
+ * player failed — "arquivo no lugar, player não respondeu" — which must never be painted as
+ * "pronto". `ready` is the only state that means "the player verified it".
+ */
+export type EpisodePlayerState = 'no_file' | 'player_unavailable' | 'ready';
+
+/** The derived player verdict of one episode (T47). */
+export interface EpisodePlayerDto {
+  state: EpisodePlayerState;
+  /** Why the player could not open the file; `null` unless `state` is `player_unavailable`. */
+  reason: PlayerFileProbeReason | null;
+}
+
 /** Where this episode sits inside the pack its covering download names. */
 export interface EpisodePackDto {
   /** 1-based position of the episode inside `episodes`, ascending. */
@@ -128,6 +146,13 @@ export interface EpisodeDto {
    * library file and no torrent, or an unset `PLAYER_URL`).
    */
   thumbUrl: string | null;
+  /**
+   * T47: the derived "sem arquivo · arquivo no lugar, player não respondeu · pronto" state of the
+   * row. Always present on a served answer; optional in the type so a hand-built fixture of an
+   * older shape stays valid. `player_unavailable` also downgrades `status` to `failed`, which is
+   * what stops the card from painting "Baixado" over a file the player cannot open.
+   */
+  playback?: EpisodePlayerDto;
 }
 
 /** The release provenance of a queue row; `null` when `release_id` was nulled (T9.17). */

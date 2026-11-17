@@ -69,3 +69,74 @@ Não tocar em `apps/web/src/tv/**`, `LibraryPage.tsx` nem no pacote do player.
 - Prova do caso de falha: derrubar o player (`docker stop anime-sandbox-player`), pedir um episódio e
   mostrar que a linha **não** diz "pronto" (estado + motivo medidos); religar o player e mostrar o
   caminho de retentativa funcionando.
+
+## Resultado (T47)
+
+### O que mudou, camada por camada
+
+1. **Exclusão.** `DELETE …/episodes/:season/:number/file` registra em `info` o caminho resolvido e o
+   resultado do `unlink` (`unlinked` / `already gone (ENOENT)`), grava o `episode_files` e o
+   `has_file=0` **numa transação** (`EpisodeRepository.removeFile`) e esquece o veredito e o probe
+   do `path` e do `source_path` removidos. Um erro entre as duas escritas deixava o banco dizendo
+   "existe"; agora elas commitam juntas.
+2. **Veredito do player.** `PlayerService` guarda, por `realpath` + `mtime`, o resultado do último
+   probe de cada arquivo (`PlayerFileVerdictPort`): `ok`, `player_unreachable`, `player_refused` ou
+   `file_missing`. Um `has_file=false` e um arquivo que sumiu do disco invalidam o veredito na
+   leitura; o `mtime` novo é uma chave nova.
+3. **Playback sem arquivo.** Com `removedEpisodes` carimbado na linha da fila, o playback responde
+   `mode:"none"`, `enabled:false`, `hls_url:null`, `reason:"file_missing"` **mesmo com o torrent
+   completo ainda no player** — era esse o "player carrega instantaneamente". Um torrent ainda
+   baixando (re-download) continua no caminho `live`.
+4. **`enabled` é "tem algo para abrir".** Toda resposta sem `hls_url` utilizável sai
+   `enabled:false`; o web esconde o `▶ Assistir` nela, então o player preto com "download parado"
+   deixou de ser possível.
+5. **Import × player.** Depois de colocar os bytes e antes de gravar as linhas, o importer pede ao
+   player para abrir cada arquivo (`GET /api/local/subtitle-info?ref=…`) e guarda o veredito. O
+   download não falha por isso (os bytes estão bons e o hub não re-entrega um `download.completed`),
+   mas o episódio deixa de ser "pronto": `playback.state:"player_unavailable"` e `status:"failed"`.
+   Uma pilha com `PLAYER_ENABLED=0` não julga nada.
+6. **Estado derivado + tela.** `EpisodeDTO.playback` (`no_file` · `player_unavailable` · `ready`)
+   vem de `series.episodes.ts` (arquivo × player). A linha mostra **Falha no preparo**, com o motivo
+   no `title`, e a ação **Tentar novamente** refaz o probe (uma leitura de playback daquele
+   episódio é a retentativa; um player que volta limpa o veredito).
+
+### Prova viva (um episódio, player real 0.3.11)
+
+Pilha descartável isolada: imagem `anime-tracker-api:t47`, `DB_PATH`/`LIBRARY_PATH`/`DOWNLOADS_PATH`
+próprios, player real apontado para um cliente Transmission que lista **um** torrent completo
+(`percentDone 1`, hash `abcdef…`). Nada da pilha do sandbox em execução foi tocado.
+
+1. Import do E01 com o player no ar (`POST /api/v1/events/download.completed` → `{"ok":true,"imported":true}`):
+
+   ```
+   GET /api/v1/series/1/episodes   → {"number":1,"hasFile":true,"status":"imported","playback":{"state":"ready","reason":null}}
+   GET /api/v1/episodes/1/playback → {"enabled":true,"mode":"file","hls_url":"…/hls/abcdef…/0/master.m3u8?token=…","reason":"live_translation_unavailable"}
+   db → episodes.has_file=1, episode_files=1 linha
+   ```
+
+2. `DELETE /api/v1/series/1/episodes/1/1/file` → `204`; diretório da biblioteca vazio; log:
+   `episode file delete: unlinked …/Yagate Kimi ni Naru - S01E01 - Episode 1.mkv (series 1 S1E1)`.
+
+   ```
+   db → episodes.has_file=0, episode_files=0 linhas
+   GET /api/v1/series/1/episodes   → {"number":1,"hasFile":false,"status":"ready","playback":{"state":"no_file","reason":null}}
+   GET /api/v1/episodes/1/playback → {"enabled":false,"mode":"none","hls_url":null,"reason":"file_missing"}
+   player ainda listava:           [{"hash":"abcdef…","name":"Yagate Kimi ni Naru - 01","percentDone":1.0}]
+   ```
+
+3. Baixar de novo (linha de fila nova + `download.completed`) → o arquivo aparece; `GET …/episodes`
+   volta a `{"hasFile":true,"status":"imported","playback":{"state":"ready"}}` e o playback a
+   `{"enabled":true,"mode":"file","hls_url":"…"}`.
+
+4. Player derrubado (`connection refused`), E02 importado (`{"ok":true,"imported":true}`; log
+   `…is in place but the player could not open it: player_unreachable (episode 2)`):
+
+   ```
+   db → episodes.has_file=1, episode_files=1 linha
+   GET /api/v1/series/1/episodes → {"number":2,"hasFile":true,"status":"failed","playback":{"state":"player_unavailable","reason":"player_unreachable"}}
+   ```
+
+5. Player religado: `GET /api/v1/episodes/2/playback` → `{"enabled":true,"mode":"file","hls_url":"…"}`;
+   a lista seguinte responde `{"number":2,"hasFile":true,"status":"imported","playback":{"state":"ready"}}`.
+   Um episódio que não foi retentado (E03) continua `failed/player_unavailable`, o que mostra que o
+   veredito é por arquivo e só uma leitura de playback daquele episódio o limpa.

@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
 import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
@@ -29,6 +30,8 @@ import type {
 import type { Episode, QueueItemWithContext, Series, SeriesUpdate } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
+import { PLAYER_FILE_VERDICTS } from '../player/player.port.js';
+import type { PlayerFileVerdict, PlayerFileVerdictPort } from '../player/player.port.js';
 import type {
   CreateSeriesDto,
   EpisodeDownloadDto,
@@ -177,6 +180,14 @@ export class SeriesService {
     @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(DownloadAllService) private readonly downloadAll: DownloadAllService,
+    /**
+     * T47: the last player verdict of each library file. Optional because the tracker must work on
+     * a stack without a player (and the specs build the service without one): absent means "nothing
+     * was ever judged", never a failure.
+     */
+    @Optional()
+    @Inject(PLAYER_FILE_VERDICTS)
+    private readonly playerVerdicts: PlayerFileVerdictPort | null = null,
   ) {}
 
   /**
@@ -379,12 +390,17 @@ export class SeriesService {
   }
 
   /**
-   * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1).
+   * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1, hardened by T47).
    *
    * Unlinks only a path inside `LIBRARY_PATH` (the same guard the series delete uses), then removes
-   * the `episode_files` row, clears `episodes.has_file` and publishes `file.removed` with the key of
-   * the file row that just disappeared. A missing file on disk (ENOENT) still means "removed"; a
+   * the `episode_files` row **and** clears `episodes.has_file` in one transaction, drops the player
+   * verdict of the paths that just disappeared, and publishes `file.removed` with the key of the
+   * file row that just disappeared. A missing file on disk (ENOENT) still means "removed"; a
    * non-ENOENT failure leaves the row intact instead of pretending the file went away.
+   *
+   * The resolved path and the `unlink` outcome are logged at info level: the measured complaint
+   * ("nada foi realmente deletado") is only diagnosable if the log names the exact path the delete
+   * touched.
    *
    * T25.3 adds the pack verdict: a file from a multi-episode torrent must not take the whole pack
    * down, so the siblings are re-read *after* the writes and the event says `keep` while any of them
@@ -410,13 +426,22 @@ export class SeriesService {
 
     try {
       await unlink(file.path);
+      this.logger.log(
+        `episode file delete: unlinked ${file.path} (series ${series.id} S${episode.season}E${episode.number})`,
+      );
     } catch (error) {
       // A row can outlive its file (manual cleanup); ENOENT still means "removed".
       if (!isMissingFileError(error)) throw error;
+      this.logger.log(
+        `episode file delete: ${file.path} was already gone (ENOENT), counted as removed (series ${series.id} S${episode.season}E${episode.number})`,
+      );
     }
 
-    await this.episodeRepo.deleteFile(episode.id);
-    await this.episodeRepo.setHasFile(episode.id, false);
+    // T47: one transaction — the file row and `has_file` are one fact, and a failure between them
+    // would leave the database claiming a file the user just deleted.
+    await this.episodeRepo.removeFile(episode.id);
+    // The player's verdict about a file that no longer exists must not survive the removal.
+    this.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
     await this.afterFileRemoved(series.id, episode.season, episode.number);
 
     // Re-read after the writes above: the sibling verdict has to see the row that just lost its
@@ -663,7 +688,26 @@ export class SeriesService {
       nextEpisodeNumber: series.nextEpisodeNumber,
       // T20.1: the screen's clock, read here so the builder stays pure.
       now: new Date().toISOString(),
+      // T47: what the player said about each file on its last probe (empty on a player-less stack).
+      playerVerdicts: this.playerVerdictsOf(rows),
     });
+  }
+
+  /**
+   * The last player verdict of every persisted row's library file (T47), read once per list so a
+   * row costs no probe. A row without a file, or a stack without a player, contributes nothing —
+   * "never judged" must stay distinct from "judged and failed".
+   */
+  private playerVerdictsOf(rows: readonly Episode[]): Map<number, PlayerFileVerdict> {
+    const verdicts = new Map<number, PlayerFileVerdict>();
+    if (this.playerVerdicts === null) return verdicts;
+    for (const row of rows) {
+      const path = row.file?.path;
+      if (path === undefined || path === null) continue;
+      const verdict = this.playerVerdicts.verdictFor(path);
+      if (verdict !== null) verdicts.set(row.number, verdict);
+    }
+    return verdicts;
   }
 
   /**

@@ -226,6 +226,11 @@ class FakeEpisodeRepository implements EpisodeRepository {
     throw new Error('the scan never touches episode files');
   }
 
+  /** T47: same fact as `deleteFile` plus `has_file=0`; the scan never removes a file. */
+  async removeFile(): Promise<boolean> {
+    throw new Error('the scan never touches episode files');
+  }
+
   async countBySeries(): Promise<number> {
     return 0;
   }

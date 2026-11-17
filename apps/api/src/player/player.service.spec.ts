@@ -21,6 +21,7 @@ import {
   PlayerNotReadyError,
   PlayerUnknownTorrentError,
   PlayerUnreachableError,
+  playerFileVerdict,
 } from './player.port.js';
 import type {
   LiveTranslation,
@@ -1203,7 +1204,9 @@ describe('PlayerService — preparing the player for "assistir enquanto baixa" (
 
     expect(outcome.status).toBe('unavailable');
     expect(outcome.playback).toMatchObject({
-      enabled: true,
+      // T47: nothing to open is `enabled:false` — the screen must not paint a player without a
+      // verified HLS url.
+      enabled: false,
       mode: 'none',
       hash: LOWER_HASH,
       hls_url: null,
@@ -1290,5 +1293,289 @@ describe('PlayerService — preparing the player for "assistir enquanto baixa" (
       ServiceUnavailableException,
     );
     expect(player.addCalls).toEqual([]);
+  });
+});
+
+/**
+ * T47 — the two halves of "the tracker believes in a file that is not there".
+ *
+ * The measured defects: (1) after a delete the player opened the old file instantly, because the
+ * player still carried the finished torrent and nothing told the api that the library copy was
+ * gone; (2) a player that could not open a freshly imported file still left the row "pronto".
+ *
+ * These specs pin the answers, not the wiring: a removed file is `mode:"none"`, `enabled:false`,
+ * `reason:"no_file"` (the T45 answer, kept by the union: `has_file=0` and `removedEpisodes` are the
+ * same user action seen from two rows) even while the torrent sits complete in the player, and every
+ * probe leaves a verdict the episode list reads until a later probe clears it.
+ */
+describe('PlayerService — a deleted file never plays, a failed probe is a verdict (T47)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'anime-t47-'));
+
+  /** A real file inside `LIBRARY_PATH`, so the library guard accepts it. */
+  const stored = (name: string): string => {
+    const directory = join(root, name);
+    mkdirSync(directory, { recursive: true });
+    const path = join(directory, 'episode.mkv');
+    writeFileSync(path, 'video');
+    return path;
+  };
+
+  /** A path inside `LIBRARY_PATH` that does not exist (the deleted-file case). */
+  const gone = (name: string): string => join(root, name, 'episode.mkv');
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const config = (overrides: Record<string, string> = {}): AppConfig =>
+    enabledConfig({ LIBRARY_PATH: root, ...overrides });
+
+  const libraryFile = (path: string): EpisodeFile => ({
+    id: 77,
+    episodeId: 19,
+    path,
+    sourcePath: path,
+    method: 'copy',
+    size: 1_200,
+    quality: '1080p',
+    releaseGroup: 'SubsPlease',
+    importedAt: '2026-11-13T19:27:31.550Z',
+  });
+
+  const storedEpisode = (path: string, overrides: Partial<Episode> = {}): Episode =>
+    episode({
+      id: 19,
+      season: 1,
+      number: 3,
+      title: 'Ao vivo',
+      hasFile: true,
+      file: libraryFile(path),
+      ...overrides,
+    });
+
+  it('answers sem arquivo instead of playing the torrent the player still carries', async () => {
+    const { service, player } = build({
+      config: config(),
+      episodes: [storedEpisode(gone('deleted'), { hasFile: false, file: null })],
+      // The row that imported the file records the removal (T25.1), so the api knows the finished
+      // torrent below is no longer this episode's file.
+      rows: [queueRow({ season: 1, episodes: [3], state: 'imported', removedEpisodes: [3] })],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    // T45 and T47 agree on this answer: the episode has no library file, so the player's completed
+    // torrent is refused with `no_file` (not the recorded-path `file_missing`).
+    expect(answer).toMatchObject({
+      enabled: false,
+      mode: 'none',
+      hls_url: null,
+      reason: 'no_file',
+    });
+    // The torrent is complete and right there in the player: the api still never asks the player to
+    // serve it, and never probes it for subtitles.
+    expect(player.subtitleCalls).toEqual([]);
+  });
+
+  it('keeps the live path of a new download after the delete', async () => {
+    const { service } = build({
+      config: config(),
+      episodes: [storedEpisode(gone('redownload'), { hasFile: false, file: null })],
+      // A re-grab of the deleted episode: the removal is stamped on the row, and the row itself is
+      // the download in flight, which is the half T45 lets through.
+      rows: [queueRow({ season: 1, episodes: [3], state: 'downloading', removedEpisodes: [3] })],
+      // The same identity, still downloading. Watching while it downloads is the point.
+      torrents: [torrent({ percentDone: 0.3 })],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('live');
+    expect(answer.enabled).toBe(true);
+    expect(answer.hls_url).not.toBeNull();
+  });
+
+  it('answers sem arquivo on the queue route when every imported file was removed', async () => {
+    const { service } = build({
+      config: config(),
+      item: { ...queueRow({ state: 'imported', removedEpisodes: [3] }) },
+      files: new Map(),
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer).toMatchObject({ enabled: false, mode: 'none', reason: 'no_file' });
+  });
+
+  it('refuses a finished torrent for a removed episode even while the row is not settled', async () => {
+    // The in-flight state of the row only lets a *live* torrent through (T45). A completed one is
+    // the old file's copy, so the removal stamp (T47) still refuses it with the same `no_file`.
+    const { service, player } = build({
+      config: config(),
+      episodes: [storedEpisode(gone('settling'), { hasFile: false, file: null })],
+      rows: [queueRow({ season: 1, episodes: [3], state: 'queued', removedEpisodes: [3] })],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer).toMatchObject({ enabled: false, mode: 'none', reason: 'no_file' });
+    expect(player.subtitleCalls).toEqual([]);
+  });
+
+  it('never plays a stale file row when the episode says has_file=0', async () => {
+    const path = stored('stale-flag');
+    const { service, player } = build({
+      config: config(),
+      episodes: [storedEpisode(path, { hasFile: false })],
+      rows: [],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer).toMatchObject({ enabled: false, mode: 'none', reason: 'no_download' });
+    expect(player.localSubtitleCalls).toEqual([]);
+  });
+
+  it('records the verdict of a probe the player did not answer, and clears it later', async () => {
+    const path = stored('recovers');
+    const { service, player } = build({
+      config: config(),
+      rows: [],
+      localInfo: new PlayerUnreachableError('connect ECONNREFUSED'),
+    });
+
+    expect(await service.verifyLibraryFile(path)).toEqual({
+      ok: false,
+      reason: 'player_unreachable',
+    });
+    expect(service.verdictFor(path)).toEqual({ ok: false, reason: 'player_unreachable' });
+
+    // The player comes back: the same call is the retry, and the verdict it leaves is "ready".
+    player.localInfo = { tracks: [], ptbr: false, source: 'none' };
+    expect(await service.verifyLibraryFile(path)).toEqual({ ok: true, reason: null });
+    expect(service.verdictFor(path)).toEqual({ ok: true, reason: null });
+  });
+
+  it('records player_refused for a ref the player answers 404 for', async () => {
+    const path = stored('refused');
+    const { service } = build({
+      config: config(),
+      rows: [],
+      localInfo: new PlayerUnknownTorrentError('ref'),
+    });
+
+    expect(await service.verifyLibraryFile(path)).toEqual({
+      ok: false,
+      reason: 'player_refused',
+    });
+    expect(service.verdictFor(path)).toEqual({ ok: false, reason: 'player_refused' });
+  });
+
+  it('answers file_missing for a path outside the library, without asking the player', async () => {
+    const { service, player } = build({ config: config(), rows: [] });
+
+    expect(await service.verifyLibraryFile('/etc/hostname')).toEqual({
+      ok: false,
+      reason: 'file_missing',
+    });
+    expect(player.localSubtitleCalls).toEqual([]);
+  });
+
+  it('does not judge a file on a stack with no player', async () => {
+    const path = stored('no-player');
+    const { service, player } = build({
+      config: loadConfig({ LIBRARY_PATH: root }),
+      rows: [],
+    });
+
+    expect(await service.verifyLibraryFile(path)).toEqual({ ok: true, reason: null });
+    expect(player.localSubtitleCalls).toEqual([]);
+  });
+
+  it('forgets the verdict of a file a delete removed', async () => {
+    const path = stored('forgotten');
+    const { service } = build({
+      config: config(),
+      rows: [],
+      localInfo: new PlayerUnreachableError('down'),
+    });
+
+    await service.verifyLibraryFile(path);
+    expect(service.verdictFor(path)).not.toBeNull();
+
+    service.forgetFiles([path]);
+
+    expect(service.verdictFor(path)).toBeNull();
+  });
+
+  it('drops the cached probe with the verdict, so the next read asks the player again', async () => {
+    const path = stored('reprobe');
+    const { service, player } = build({
+      config: config(),
+      rows: [],
+      episodes: [storedEpisode(path)],
+    });
+
+    await service.forEpisode('19');
+    expect(player.localSubtitleCalls).toHaveLength(1);
+
+    service.forgetFiles([path]);
+    await service.forEpisode('19');
+
+    expect(player.localSubtitleCalls).toHaveLength(2);
+  });
+
+  it('re-probes a failed file on the playback read, which is the retry', async () => {
+    const path = stored('retry');
+    const { service, player } = build({
+      config: config(),
+      rows: [],
+      episodes: [storedEpisode(path)],
+      localInfo: new PlayerUnreachableError('down'),
+    });
+    await service.verifyLibraryFile(path);
+    expect(service.verdictFor(path)).toEqual({ ok: false, reason: 'player_unreachable' });
+
+    // The player is back: the next playback read is the retry the screen offers.
+    player.localInfo = { tracks: [], ptbr: false, source: 'none' };
+    const answer = await service.forEpisode('19');
+
+    expect(answer).toMatchObject({ enabled: true, mode: 'file' });
+    expect(service.verdictFor(path)).toEqual({ ok: true, reason: null });
+  });
+
+  it('keeps the verdict when the retry does not reach the player', async () => {
+    const path = stored('retry-fails');
+    const { service } = build({
+      config: config(),
+      rows: [],
+      episodes: [storedEpisode(path)],
+      localInfo: new PlayerUnreachableError('still down'),
+    });
+    await service.verifyLibraryFile(path);
+
+    // The documented 502 of a player that does not answer, and the verdict survives it.
+    await expect(service.forEpisode('19')).rejects.toBeInstanceOf(BadGatewayException);
+    expect(service.verdictFor(path)).toEqual({ ok: false, reason: 'player_unreachable' });
+  });
+});
+
+describe('playerFileVerdict — the probe outcomes the episode row shows (T47)', () => {
+  it('treats a pending probe as no failure and a refused/unanswered one as a failure', () => {
+    expect(playerFileVerdict()).toEqual({ ok: true, reason: null });
+    // 503 is "not segmented yet", not "cannot open": playback already handles it as a note.
+    expect(playerFileVerdict(new PlayerNotReadyError('ref', 0))).toEqual({
+      ok: true,
+      reason: null,
+    });
+    expect(playerFileVerdict(new PlayerUnknownTorrentError('ref'))).toEqual({
+      ok: false,
+      reason: 'player_refused',
+    });
+    expect(playerFileVerdict(new PlayerUnreachableError('boom'))).toEqual({
+      ok: false,
+      reason: 'player_unreachable',
+    });
   });
 });

@@ -78,6 +78,10 @@ export const isFutureEpisode = (episode: EpisodeDTO, finished = false): boolean 
  * an aired episode inside a pack is still downloading, so it keeps its position (T26.3).
  */
 export const episodeStatusLabel = (episode: EpisodeDTO, finished = false): string => {
+  // T47: a file in the library that the player could not open is a *preparation* failure, not a
+  // download one — the two states need different words, or the user re-downloads a file that is
+  // already there. It wins over every other label: `status` is the download's own word.
+  if (episode.playback?.state === 'player_unavailable') return 'Falha no preparo';
   const pack = episode.pack ?? null;
   if (episode.status === 'downloading' && pack !== null) {
     return `${pack.position} de ${pack.total}`;
@@ -94,6 +98,31 @@ export const episodeStatusLabel = (episode: EpisodeDTO, finished = false): strin
     return EPISODE_STATUS_LABELS.upcoming;
   }
   return EPISODE_STATUS_LABELS[episode.status];
+};
+
+/**
+ * The one line that explains a preparation failure (T47): the row says *what* happened, this says
+ * *why*, and both come from the api — the screen never guesses a reason for a file it cannot see.
+ * `reason` may be the playback route's comma-separated note list, so every note is considered.
+ */
+export const playerFailureReason = (reason: string | null | undefined): string | null => {
+  const notes = (reason ?? '')
+    .split(',')
+    .map((note) => note.trim())
+    .filter((note) => note !== '');
+  for (const note of notes) {
+    switch (note) {
+      case 'player_unreachable':
+        return 'O player não respondeu; o arquivo está no disco.';
+      case 'player_refused':
+        return 'O player não conseguiu abrir o arquivo.';
+      case 'file_missing':
+        return 'O arquivo não está mais no disco.';
+      default:
+        break;
+    }
+  }
+  return null;
 };
 
 /** A badge that opens the download details keeps the badge's look and adds no layout on focus. */
@@ -157,6 +186,8 @@ export function EpisodeStatusCell({
   const progressLine = episodeProgressLabel(episode);
   const hasDetails =
     episode.hasFile || (episode.download !== null && episode.download !== undefined);
+  // T47: a preparation failure carries its reason, so the badge says why and not only what.
+  const hint = playerFailureReason(episode.playback?.reason);
 
   return (
     <>
@@ -165,7 +196,7 @@ export function EpisodeStatusCell({
           type="button"
           style={statusTriggerStyle}
           aria-label={`Detalhes do download de ${code}`}
-          title={`Detalhes do download de ${code}`}
+          title={hint ?? `Detalhes do download de ${code}`}
           onClick={(event) => {
             event.stopPropagation();
             onDetails(episode);
@@ -197,6 +228,11 @@ export interface EpisodeActionsCellProps {
   onDeleteFile: (episode: EpisodeDTO) => void;
   onMonitor: (episode: EpisodeDTO, monitored: boolean) => void;
   onWatched: (episode: EpisodeDTO, watched: boolean) => void;
+  /**
+   * T47: asks the api to probe the player again for this episode's file. The retry of a preparation
+   * failure, distinct from retrying a failed download (which re-delivers the torrent).
+   */
+  onRetryPrepare: (episode: EpisodeDTO) => void;
 }
 
 /**
@@ -220,17 +256,24 @@ export function EpisodeActionsCell({
   onDeleteFile,
   onMonitor,
   onWatched,
+  onRetryPrepare,
 }: EpisodeActionsCellProps): ReactElement {
   const watched = isEpisodeWatched(episode);
   const aired = episode.aired === true || finished;
+  // T47: the file is in the library but the player could not open it — a preparation failure, never
+  // "pronto". It is not something to play, and the retry probes the player again (no re-download).
+  const prepareFailed = episode.playback?.state === 'player_unavailable';
 
   /*
    * `▶ Assistir` (T36) leads the cell for a row that has something to play: an imported file or a
    * download in flight. After a file is deleted `hasFile` is false and the row offers the download
-   * instead — it never asks the player about a file the server says does not exist (T45).
+   * instead — it never asks the player about a file the server says does not exist (T45). A failed
+   * preparation is not playable either (T47): the api would answer `enabled:false` anyway.
    */
   const watch =
-    episode.id !== null && (episode.hasFile || episode.status === 'downloading') ? (
+    episode.id !== null &&
+    !prepareFailed &&
+    (episode.hasFile || episode.status === 'downloading') ? (
       <PlaybackButton
         kind="episode"
         id={episode.id}
@@ -258,9 +301,33 @@ export function EpisodeActionsCell({
   );
 
   const primary = ((): ReactElement | null => {
+    // T47: the file is there and the player could not open it — the action is to ask the player
+    // again, never to download the same file a second time. It comes before the file branch, which
+    // would otherwise leave the row with no verb at all.
+    if (prepareFailed) {
+      return (
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy}
+          loadingLabel="Tentando"
+          disabled={disabled}
+          aria-label={`Tentar novamente ${code}`}
+          title={playerFailureReason(episode.playback?.reason) ?? undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRetryPrepare(episode);
+          }}
+        >
+          Tentar novamente
+        </Button>
+      );
+    }
+
     /*
      * T44: a row with a file can always be deleted, whatever `status` happens to say, and that
-     * decision comes first. It is now the trash icon, drawn below with the other row controls.
+     * decision comes first. It is now the trash icon, drawn below with the other row controls, so
+     * the cell has no second delete button.
      */
     if (episode.hasFile) return null;
 

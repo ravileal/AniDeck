@@ -140,6 +140,22 @@ export class KnexEpisodeRepository implements EpisodeRepository {
     });
   }
 
+  /**
+   * The delete (T20.1) as one write (T47): the file row goes away and `has_file` returns to 0 in the
+   * same transaction.
+   *
+   * Two separate statements left a window where the row said "has a file" (or "no file row" while
+   * `has_file` still said 1) after an error in the second one — the database claiming a file that
+   * the user just removed. Both facts are one fact, so they commit or roll back together.
+   */
+  async removeFile(episodeId: number): Promise<boolean> {
+    return this.db.transaction(async (trx) => {
+      const deleted = await trx(FILES).where('episode_id', episodeId).del();
+      await trx(EPISODES).where('id', episodeId).update({ has_file: 0 });
+      return deleted > 0;
+    });
+  }
+
   async countBySeries(seriesId: number): Promise<number> {
     return readCount(await this.db(EPISODES).where('series_id', seriesId).count({ total: '*' }));
   }

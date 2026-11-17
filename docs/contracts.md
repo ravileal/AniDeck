@@ -82,6 +82,11 @@ interface EpisodeDTO {
   synthetic: boolean;
   progress: { positionSeconds: number; durationSeconds: number; watched: boolean } | null;  // T37 F5
   thumbUrl: string | null;   // absolute player URL of one frame (T37 F5); null when nothing is playable
+  playback: {                // T47: file × player — the two facts behind "pronto" (always served;
+                             // optional in the type only so older fixtures stay valid)
+    state: 'no_file' | 'player_unavailable' | 'ready';
+    reason: 'player_unreachable' | 'player_refused' | 'file_missing' | null;
+  };
 }
 
 interface EpisodeFileDTO {
@@ -312,10 +317,11 @@ because it mixes files and downloads: whether the episode has already gone out. 
 rule read against the same clock — a known `airDate` at or before now is aired, an episode before the
 series' `nextEpisodeNumber` is aired, and an episode with neither a date nor an anchor is **not**
 aired: an unknown date is never a claim that the episode aired. `status` is derived in this order
-(T20.1):
-`hasFile` → `imported`; an active queue item (`published|downloading|importing`) whose `season`
-matches and whose `episodes` contains the number → `downloading`; a covering queue item in `failed`
-→ `failed`; `monitored === false` → `untracked`; an `airDate` later than the read clock →
+(T20.1, T47):
+`hasFile` → `imported`, **unless** the last player probe of that file failed → `failed` (a
+preparation failure, never "pronto"); an active queue item (`published|downloading|importing`) whose
+`season` matches and whose `episodes` contains the number → `downloading`; a covering queue item in
+`failed` → `failed`; `monitored === false` → `untracked`; an `airDate` later than the read clock →
 `upcoming`; else `ready`. `upcoming` therefore needs a future `airDate`: a missing, empty or
 unparseable date is `ready`, because the tracker can grab it and the airing scan knows better.
 `queued`, `cancelled` and `imported` queue rows never mean `failed`. `download` is the covering
@@ -364,7 +370,7 @@ opens the preview (`/anilist/:id`) instead of minting a local id with `POST /ser
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status`, `download`, `pack`, `progress` and `thumbUrl` are derived as described above |
 | POST | `/api/v1/series/:id/episodes/:season/:number/watch` | – | 202 `{queueItemId, playback}` / 200 same body | "assistir enquanto baixa" (T37 F5): guarantees a queue item for the episode through the same selection rule and grab path the bulk download uses, narrowed to that episode; an episode that already plays (library file) or already has a live queue row answers 200 and **queues nothing**; 404 `{error:'not_found'}` for a number/season the series does not have, 404 `{error:'no_release'}` when no accepted release covers it, 409 `{error:'release_blocked'}` from the grab; `playback` is the `GET …/playback` body |
 | PATCH | `/api/v1/series/:id/episodes/:season/:number` | `{monitored?:boolean, watched?:boolean}` | 200 `EpisodeDto` | writes the episode's flags and answers the re-read row; `watched` is the user's own "assistido" marker (T45), available for an episode with no file and independent of `monitored`; unmarking it also drops the stored playback progress, so the derived verdict cannot re-assert it; 400 when neither flag is present or a value is not a boolean (`monitored must be a boolean`, `watched must be a boolean`), 404 `{error:'not_found'}` for an unknown series or a number outside the series' season, 409 `{error:'synthetic'}` when the row has no persisted id (the api never invents one) |
-| DELETE | `/api/v1/series/:id/episodes/:season/:number/file` | – | 204 | unlinks the file only when it is inside `LIBRARY_PATH` (a missing file still counts as removed), deletes the `episode_files` row, writes `episodes.has_file=0`, publishes `file.removed` with the series delete's payload and key — including the `info_hash` and `download_id` of the torrent that produced the file, its `torrent_path` (the client's own name for it, read from `episode_files.source_path`), and the pack-aware `torrent_action` (T25.3): `'keep'` while another episode the producing queue row names still has a file, `'remove'` when this was the last one or no queue row covers the episode — stamps the episode on `removedEpisodes` of the queue rows that imported it and drops the series' `target_exists` blocklist rows (T25.1); also drops the episode's `episode_progress` row, so no resume timing survives the file (T45); 404 `{error:'not_found'}` when the episode has no file, 409 `{error:'outside_library'}` when the path is outside the library and nothing is deleted |
+| DELETE | `/api/v1/series/:id/episodes/:season/:number/file` | – | 204 | unlinks the file only when it is inside `LIBRARY_PATH` (a missing file still counts as removed; the resolved path and the `unlink` outcome are logged at info level — T47), deletes the `episode_files` row **and** writes `episodes.has_file=0` in one transaction (T47: a failure between the two must not leave the database claiming a file the user deleted), drops the player verdict and the cached probe of the removed paths (T47), publishes `file.removed` with the series delete's payload and key — including the `info_hash` and `download_id` of the torrent that produced the file, its `torrent_path` (the client's own name for it, read from `episode_files.source_path`), and the pack-aware `torrent_action` (T25.3): `'keep'` while another episode the producing queue row names still has a file, `'remove'` when this was the last one or no queue row covers the episode — stamps the episode on `removedEpisodes` of the queue rows that imported it and drops the series' `target_exists` blocklist rows (T25.1); also drops the episode's `episode_progress` row, so no resume timing survives the file (T45); 404 `{error:'not_found'}` when the episode has no file, 409 `{error:'outside_library'}` when the path is outside the library and nothing is deleted |
 | GET | `/api/v1/series/:id/episodes/:season/:number/download` | – | 200 `EpisodeDownloadDTO` | the TV watch screen's **initial** read before the queue stream's first frame, and its **fallback** read while that stream is not live (`WATCH_FALLBACK_POLL_MS`) — the wait itself is fed by `event: queue` on `GET /api/v1/queue/stream`; answers the newest active (`published\|downloading\|importing`) queue row covering `(season, number)`, else the newest in any state so an imported episode still shows its torrent; `pack` is `episodes.length > 1`; `torrent` joins `release_id` and is `null` when that FK was nulled; `transitions` has `{from,to,at}`; `file` is the episode's `EpisodeFileDTO`; 404 `{error:'no_download'}` when no queue row covers it, 404 `{error:'not_found'}` for an unknown series |
 | GET | `/api/v1/series/:id/releases` | `?season=1&episode=3&refresh=true` | 200 `ReleaseDTO[]` | `season` defaults to the series' `season`; a release naming a positive season other than that is persisted `rejected` with `rejectedReason:'season_mismatch'`; searches all enabled indexers with the effective profile's `categories` and parses/scores with its `values`, persists `releases`, sorts accepted→unsure, then score desc, then seeders desc (the subtitle class is a price, not a key: T34.1); with `episode` in the query `file` names the episode file a season pack or multi-episode row would fetch (read from the release page through the description cache, at most five uncached pages per request, `null` when the page was not read or names no single file); without `episode` every `file` is `null`; `refresh=false` answers from the database only; 502 `{error:'indexers_unavailable',indexers}` when every enabled indexer failed (an empty 200 means the feeds answered and had nothing); the Nyaa search also reads its browse page in seeder order (up to two pages per category, primary title only), so packs outside the newest-75 RSS window are candidates, and the extra cost is at most four requests per search |
 | GET | `/api/v1/series/:id/releases/coverage` | `?season=1` | 200 `CoverageDTO` | database only: never searches, never writes, `fetched_at` unchanged; prices the stored rows with the running rule and the series-level context (T18.7, cache-only page read, no network) so a profile change reaches the counts without a feed read; `season` defaults to the series' season and another season answers an empty episode list; `episodes` lists that season's complete episode list (synthetic rows included; a still-releasing season whose count AniList does not know may list fewer rows here than the detail screen, because this endpoint never asks AniList for the airing schedule) ascending, with `releaseCount`/`acceptedCount`/`bestScore`/`hasFile` (zero-release episodes included; a synthetic episode shows the releases that put it on the list); packs/batches and unnumbered releases are never attributed and are counted in `packs`/`unnumbered`; 400 on a non-positive/non-numeric `season`; 404 `{error:'not_found'}` for an unknown series |
@@ -570,7 +576,7 @@ GET /api/v1/queue/:id/playback         → 200 PlaybackDTO
 
 ```ts
 interface PlaybackDTO {
-  enabled: boolean;                    // true on every 200 (the flag the web caches)
+  enabled: boolean;                    // true only when hls_url is present and verified (T47)
   mode: "live" | "file" | "none";      // live = torrent still downloading, file = complete, none = unplayable
   hash: string | null;                 // lower-case infohash the player keys the torrent by
   file_index: number | null;           // index of the video file inside the torrent (Transmission numbering)
@@ -622,11 +628,38 @@ flight (`queued|published|downloading|importing`) may play before the file is im
 import the ordinary `file`/`live` answers return. This is what keeps `▶ Assistir` from opening a file
 that no longer exists.
 
+**`enabled` is "there is something to open" (T47).** It is `true` only on an answer that carries a
+usable `hls_url`, so `mode:"none"` — and a playable mode whose `PLAYER_URL` is unset — answers
+`enabled:false` with its `reason`. That is the flag the web hides `▶ Assistir` on, which is what
+removes the black player with a "download parado" caption: the screen never opens a player the api
+has not confirmed.
+
+**File × player (T47).** `has_file` says the bytes are in the library; it does not say the player can
+read them. The importer asks the player to open every placed file and remembers the verdict per
+`realpath` + `mtime`; the episode list reads it without touching the network:
+
+- `ready` — file in place, and the last probe succeeded (or nobody asked yet: silence is not a
+  failure, and a stack with no player cannot judge anything);
+- `player_unavailable` — file in place, last probe failed: `reason` is `player_unreachable` (the
+  player did not answer) or `player_refused` (a 404 for that ref). The row's `status` is `failed`
+  and the screen says "Falha no preparo" with a retry that probes again;
+- `no_file` — no `episode_files` row (`reason:null`), or a probe that proved the path is gone
+  (`reason:"file_missing"`).
+
+**A deleted file never plays (T47).** When `DELETE …/episodes/:s/:n/file` removes a library file it
+stamps `removedEpisodes` on the queue rows that imported it. A playback read of that episode (or of
+such a queue row with no imported file left) answers `mode:"none"`, `enabled:false`,
+`reason:"no_file"` **even while the player still carries the finished torrent** — the torrent being
+complete is what made the old file open "instantly" after a delete. That is the same refusal
+`has_file=0` already produces (T45); the removal stamp is what extends it to a queue row read where
+no episode is in hand. A torrent still downloading is a new download of the episode and keeps the
+`live` path.
+
 **Mode.** `live` while `percentDone < 1` in the player or the row is `downloading`; `file` when the
 torrent is complete; `none` when there is no `info_hash` (`reason:"no_info_hash"`), when the player
 does not carry the torrent (`reason:"torrent_not_in_player"` — removed, or an episode imported before
 this feature existed) or when the torrent has no video file (`reason:"file_unknown"`). `mode:"none"`
-always carries `hls_url: null`.
+always carries `hls_url: null` and `enabled: false`.
 
 **File index.** `episode_files.source_path` names the file the import actually kept, so its basename
 is matched against the torrent's file list first; with no such name the largest video file of the
@@ -662,7 +695,10 @@ is never served. A pending probe is `reason:"subtitle_pending"`, a refused ref i
 live-translated: the file is already on disk and the permanent path is the importer's).
 
 **`reason`** is a comma-separated list of notes, never a status: `no_info_hash`,
-`torrent_not_in_player`, `file_unknown`, `no_download`, `player_url_unset` (`PLAYER_URL` empty, so
+`torrent_not_in_player`, `file_unknown`, `no_download`, `no_file` (the episode has no library file —
+never imported, or deleted, which the removal stamp on the queue row confirms — T45/T47),
+`file_missing` (the episode's recorded library file is gone from disk — T47), `player_url_unset`
+(`PLAYER_URL` empty, so
 no absolute `hls_url`), `live_translation_unavailable`, `translation_request_failed`,
 `translation_pending_import`, and for a library file `subtitle_pending` (the player has not probed it
 yet) / `library_file_unknown` (the player refused the ref) (T41). A 200 with a `reason` is a working
@@ -1110,6 +1146,13 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
 - `IMPORT_MODE=copy` by default (NTFS target has no hardlinks); `hardlink` falls back to copy across
   devices; `auto` picks hardlink only when `st_dev` matches.
 - Success sets `episode_files`, `episodes.has_file=1`, queue state `imported`, publishes `media.imported`.
+  **T47 adds the player half:** once the files are placed and before the rows are written, the player
+  is asked to open each one (`GET /api/local/subtitle-info?ref=…`). A player that does not answer
+  (`player_unreachable`) or refuses the ref (`player_refused`) does **not** fail the import — the
+  bytes are good and a completion cannot be re-delivered — but the verdict is remembered and the
+  episode row answers `playback.state:'player_unavailable'` with `status:'failed'`. A 503 (probe
+  pending) is not a failure. On a stack with `PLAYER_ENABLED=0` nothing is asked and nothing is
+  judged. The retry of a preparation failure is a new playback read of that row, not a download.
 - Failure sets queue state `failed`, `last_error`, and writes a `blocklist` row (`info_hash` unique,
   `series_id`, `release_id`, `reason`, `created_at`) so the same infohash is not grabbed again.
   `download_dir_missing` and `target_exists` are transient and never blocklisted (a clashing file is

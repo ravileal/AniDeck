@@ -301,6 +301,11 @@ class FakeEpisodeRepository implements EpisodeRepository {
     return false;
   }
 
+  /** T47: the delete route owns it; the releases pipeline never removes a file. */
+  async removeFile(): Promise<boolean> {
+    return false;
+  }
+
   async countBySeries(seriesId: number): Promise<number> {
     return this.rows.filter((row) => row.seriesId === seriesId).length;
   }

@@ -121,6 +121,8 @@ describe('buildEpisodeList — one complete season', () => {
         synthetic: true,
         progress: null,
         thumbUrl: null,
+        // T47: a synthetic row has no file, so there is nothing the player could open.
+        playback: { state: 'no_file', reason: null },
       },
     ]);
   });
@@ -176,6 +178,8 @@ describe('buildEpisodeList — one complete season', () => {
         synthetic: false,
         progress: null,
         thumbUrl: null,
+        // T47: the file is in place and nobody has judged it, which is `ready` (not a failure).
+        playback: { state: 'ready', reason: null },
       },
     ]);
   });
@@ -654,6 +658,8 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         synthetic: true,
         progress: null,
         thumbUrl: null,
+        // T47: a synthetic row has no file, so there is nothing the player could open.
+        playback: { state: 'no_file', reason: null },
       },
       {
         id: null,
@@ -673,6 +679,8 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         synthetic: true,
         progress: null,
         thumbUrl: null,
+        // T47: a synthetic row has no file, so there is nothing the player could open.
+        playback: { state: 'no_file', reason: null },
       },
     ]);
   });
@@ -977,5 +985,123 @@ describe('buildEpisodeList — a closed series (T27)', () => {
     });
 
     expect(list.map((episode) => episode.aired)).toEqual([false, false]);
+  });
+});
+
+/**
+ * T47 — the episode as "file in place × player can open it".
+ *
+ * The measured defect: a download whose player hop failed still left the row `imported` ("pronto"),
+ * with the player free to open a file it could not read. These cases pin the three states the
+ * screen needs — `no_file`, `player_unavailable`, `ready` — and the status downgrade that keeps a
+ * preparation failure from being painted as a download.
+ */
+describe('buildEpisodeList — the file × player state (T47)', () => {
+  const file = {
+    id: 7,
+    episodeId: 100,
+    path: '/library/E01.mkv',
+    size: 1_500_000_000,
+    quality: '1080p',
+    releaseGroup: 'SubsPlease',
+    importedAt: FETCHED_AT,
+  };
+
+  it('answers player_unavailable and failed for a file the last probe could not open', () => {
+    const list = buildEpisodeList([episodeRow({ id: 100, hasFile: true, file })], [], 1, {
+      ...context,
+      playerVerdicts: new Map([[1, { ok: false, reason: 'player_unreachable' }]]),
+    });
+
+    expect(list[0]).toMatchObject({
+      number: 1,
+      // The bytes are in the library, but the player never proved it can read them.
+      hasFile: true,
+      status: 'failed',
+      playback: { state: 'player_unavailable', reason: 'player_unreachable' },
+    });
+  });
+
+  it('answers ready for the same file once the player verified it', () => {
+    const list = buildEpisodeList([episodeRow({ id: 100, hasFile: true, file })], [], 1, {
+      ...context,
+      playerVerdicts: new Map([[1, { ok: true, reason: null }]]),
+    });
+
+    expect(list[0]).toMatchObject({
+      status: 'imported',
+      playback: { state: 'ready', reason: null },
+    });
+  });
+
+  it('answers no_file for a row the delete left without a file, even with a verdict for it', () => {
+    const list = buildEpisodeList([episodeRow({ hasFile: false })], [], 1, {
+      ...context,
+      // A stale verdict must not resurrect a file that no longer exists.
+      playerVerdicts: new Map([[1, { ok: false, reason: 'player_unreachable' }]]),
+    });
+
+    expect(list[0]).toMatchObject({
+      hasFile: false,
+      status: 'ready',
+      playback: { state: 'no_file', reason: null },
+    });
+  });
+
+  it('never leaks one episode verdict onto another number', () => {
+    const list = buildEpisodeList(
+      [
+        episodeRow({ id: 100, number: 1, hasFile: true, file }),
+        episodeRow({
+          id: 101,
+          number: 2,
+          hasFile: true,
+          file: { ...file, id: 8, episodeId: 101, path: '/library/E02.mkv' },
+        }),
+      ],
+      [],
+      2,
+      {
+        ...context,
+        playerVerdicts: new Map([[1, { ok: false, reason: 'player_refused' }]]),
+      },
+    );
+
+    expect(list[0]?.playback).toEqual({ state: 'player_unavailable', reason: 'player_refused' });
+    expect(list[1]?.playback).toEqual({ state: 'ready', reason: null });
+  });
+
+  it('reports a probe that proved the path is gone as no_file, not as a player problem', () => {
+    const list = buildEpisodeList([episodeRow({ id: 100, hasFile: true, file })], [], 1, {
+      ...context,
+      playerVerdicts: new Map([[1, { ok: false, reason: 'file_missing' }]]),
+    });
+
+    expect(list[0]?.playback).toEqual({ state: 'no_file', reason: 'file_missing' });
+  });
+
+  it('keeps the download state of a row whose file is not there yet', () => {
+    const list = buildEpisodeList([episodeRow({ hasFile: false })], [], 1, {
+      ...context,
+      downloads: [queueItem({ episodes: [1], state: 'downloading' })],
+    });
+
+    expect(list[0]).toMatchObject({
+      status: 'downloading',
+      playback: { state: 'no_file', reason: null },
+    });
+  });
+
+  it('downgrades the status through episodeStatus only when the player failed', () => {
+    const now = new Date(NOW);
+    const failed = { state: 'player_unavailable', reason: 'player_unreachable' } as const;
+
+    expect(episodeStatus(true, true, null, null, now, false, failed)).toBe('failed');
+    expect(
+      episodeStatus(true, true, null, null, now, false, { state: 'ready', reason: null }),
+    ).toBe('imported');
+    // A player failure never changes a row that has no file: that row is judged by its download.
+    expect(episodeStatus(false, true, null, null, now, false, failed)).toBe('ready');
+    expect(episodeStatus(false, false, null, null, now, false, failed)).toBe('untracked');
   });
 });

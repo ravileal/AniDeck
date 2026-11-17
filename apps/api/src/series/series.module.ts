@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
 import { DownloadsModule } from '../downloads/downloads.module.js';
+import { PlayerModule } from '../player/player.module.js';
 import { ProgressModule } from '../progress/progress.module.js';
 import { ReleaseDescriptionsModule } from '../releases/release-descriptions.module.js';
 import { ReleasesModule } from '../releases/releases.module.js';
@@ -26,6 +27,9 @@ import { translatorClientProvider } from './series.translation.js';
   imports: [
     DatabaseModule,
     DownloadsModule,
+    // T47: the episode list reads the last player verdict of each file (and the delete forgets it),
+    // so the series feature and the player share one verdict store per process.
+    PlayerModule,
     ProgressModule,
     ReleaseDescriptionsModule,
     ReleasesModule,

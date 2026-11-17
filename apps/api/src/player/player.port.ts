@@ -18,6 +18,9 @@
 /** DI token; inject with `@Inject(PLAYER_PORT)`. */
 export const PLAYER_PORT = 'ANIME_TRACKER_PLAYER_PORT';
 
+/** DI token of the file-verdict store; inject with `@Inject(PLAYER_FILE_VERDICTS)` (T47). */
+export const PLAYER_FILE_VERDICTS = 'ANIME_TRACKER_PLAYER_FILE_VERDICTS';
+
 /** DI token of the permanent-translation dispatcher; inject with `@Inject(PLAYBACK_TRANSLATION_PORT)`. */
 export const PLAYBACK_TRANSLATION_PORT = 'ANIME_TRACKER_PLAYBACK_TRANSLATION_PORT';
 
@@ -108,6 +111,63 @@ export class PlayerUnreachableError extends Error {
     super(message);
     this.name = 'PlayerUnreachableError';
   }
+}
+
+/**
+ * Why the player could not open one library file (T47).
+ *
+ * A downloaded file and a file the player can actually read are two different facts: the importer
+ * puts the bytes in place, the player has to prove it can open them. This verdict is the second
+ * fact, and it is what keeps "arquivo no lugar" from being shown as "pronto para assistir".
+ */
+export type PlayerFileProbeReason =
+  /** The player did not answer at all (transport error, timeout, 5xx). */
+  | 'player_unreachable'
+  /** The player answered 404 for the ref: the path is not one it can open. */
+  | 'player_refused'
+  /** The recorded path is not a regular file inside `LIBRARY_PATH`. */
+  | 'file_missing';
+
+/** Outcome of one "can the player open this file" probe. */
+export interface PlayerFileVerdict {
+  ok: boolean;
+  /** `null` only when `ok`; else the machine reason the episode row shows. */
+  reason: PlayerFileProbeReason | null;
+}
+
+/** The verdict of a probe that succeeded (or one that could not be made at all). */
+export const playerFileOk = (): PlayerFileVerdict => ({ ok: true, reason: null });
+
+/**
+ * The verdict of one failed probe, from the error the port threw.
+ *
+ * `PlayerNotReadyError` (503, probe pending) is deliberately **not** a failure: the player is up and
+ * merely has not segmented the file yet, and playback already handles that as a note. Everything
+ * else is a file the player cannot open right now — a 404 (`player_refused`) names the path it
+ * refuses, any transport error (`player_unreachable`) names a player that did not answer.
+ */
+export const playerFileVerdict = (error?: unknown): PlayerFileVerdict => {
+  if (error === undefined || error === null) return playerFileOk();
+  if (error instanceof PlayerNotReadyError) return playerFileOk();
+  if (error instanceof PlayerUnknownTorrentError) return { ok: false, reason: 'player_refused' };
+  return { ok: false, reason: 'player_unreachable' };
+};
+
+/**
+ * The per-file player verdict (T47).
+ *
+ * `verifyLibraryFile` is the probe the importer runs after placing the bytes and the retry the
+ * series screen triggers — it answers and *remembers* the verdict. `verdictFor` is what the episode
+ * list reads, once per row and without touching the network, so a card can never paint "pronto" for
+ * a file whose last probe failed. `forgetFiles` is the delete path: the verdict of a file that no
+ * longer exists must not survive the removal.
+ */
+export interface PlayerFileVerdictPort {
+  verifyLibraryFile(path: string): Promise<PlayerFileVerdict>;
+  /** The remembered verdict of a path, or `null` when it was never probed / the file changed. */
+  verdictFor(path: string): PlayerFileVerdict | null;
+  /** Drops the verdict and the cached probe of the paths a delete just removed. */
+  forgetFiles(paths: readonly (string | null | undefined)[]): void;
 }
 
 export interface PlayerPort {

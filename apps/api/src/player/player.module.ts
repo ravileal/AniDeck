@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
 import { PlayerClient } from './player.client.js';
 import { PlayerController } from './player.controller.js';
-import { PLAYBACK_TRANSLATION_PORT, PLAYER_PORT } from './player.port.js';
+import { PLAYBACK_TRANSLATION_PORT, PLAYER_FILE_VERDICTS, PLAYER_PORT } from './player.port.js';
 import { PlayerService } from './player.service.js';
 import { HubTranslationDispatcher } from './player.translation.js';
 
@@ -24,10 +24,13 @@ import { HubTranslationDispatcher } from './player.translation.js';
     PlayerService,
     { provide: PLAYER_PORT, useClass: PlayerClient },
     { provide: PLAYBACK_TRANSLATION_PORT, useClass: HubTranslationDispatcher },
+    // T47: the importer and the series screen ask the same instance "can the player open this
+    // file?" — one verdict store per process, backed by the service that already owns the probes.
+    { provide: PLAYER_FILE_VERDICTS, useExisting: PlayerService },
   ],
   // T37 F5: the episode list resolves thumbnail file indexes through `PLAYER_PORT`, and the
   // "assistir enquanto baixa" route answers with `PlayerService`'s playback. Exporting the same
   // instances is what keeps one player client per process.
-  exports: [PlayerService, PLAYER_PORT],
+  exports: [PlayerService, PLAYER_PORT, PLAYER_FILE_VERDICTS],
 })
 export class PlayerModule {}

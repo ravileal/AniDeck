@@ -150,6 +150,8 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
         synthetic: true,
         progress: null,
         thumbUrl: null,
+        // T47: no file and no player verdict — the derived "sem arquivo" state.
+        playback: { state: 'no_file', reason: null },
       },
     ];
     expect(detail.body.episodes).toEqual(expected);

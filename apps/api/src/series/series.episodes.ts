@@ -1,7 +1,8 @@
 import type { Episode, QueueItemWithContext, Release } from '../db/types.js';
+import type { PlayerFileVerdict } from '../player/player.port.js';
 import { parsedEpisodes, parsedSeason } from '../releases/releases.coverage.js';
 import { isAired } from './series.airing.js';
-import type { EpisodeDto, EpisodePackDto, EpisodeStatus } from './series.dto.js';
+import type { EpisodeDto, EpisodePackDto, EpisodePlayerDto, EpisodeStatus } from './series.dto.js';
 import { toEpisodeDto } from './series.mapper.js';
 
 /**
@@ -44,6 +45,11 @@ import { toEpisodeDto } from './series.mapper.js';
  * already passed (or that sits before the announced next episode) has aired, and the screen can
  * say so without re-deriving it from `status`, which mixes in files and downloads.
  *
+ * T47 adds `playback`, the file × player pair: `hasFile` says the bytes are in the library, the
+ * player verdict says whether the player can open them. A row with a file whose last probe failed
+ * is `failed` ("falha de preparo"), never `imported`; a row with no file is `no_file`, even when a
+ * finished torrent still exists in the player.
+ *
  * Nothing here writes, searches or reads a clock, and `parsed` is read defensively through the same
  * helpers `releases.coverage.ts` uses, so a garbage JSON column can never throw or invent an episode.
  */
@@ -65,6 +71,12 @@ export interface EpisodeListContext {
   nextEpisodeNumber?: number | null;
   /** Queue rows of the series joined with their release, newest first (T9.17). */
   downloads?: readonly QueueItemWithContext[];
+  /**
+   * T47: the last player verdict of each episode's library file, by episode number. The builder is
+   * pure and never talks to the player; the caller that owns the verdict store passes it in. A
+   * number that is absent was never judged (or the stack has no player), which is not a failure.
+   */
+  playerVerdicts?: ReadonlyMap<number, PlayerFileVerdict>;
   /**
    * The clock the `upcoming`/`ready` split is read against, ISO-8601 (T20.1). The module never
    * reads a clock itself; a missing or invalid value makes `isUpcoming` answer `false`.
@@ -157,14 +169,39 @@ export const isUpcoming = (airDate: string | null, now: Date): boolean => {
 };
 
 /**
- * Contract order (T9.17, extended by T20.1 and T23.2): file wins, then an active download, then a
- * failed queue row, then the monitor flag, and only then the air date splits `ready` from
+ * The T47 state of one episode: `no_file` (nothing on disk), `player_unavailable` (the file is in
+ * place but the last probe says the player could not open it) or `ready` (in place and either
+ * verified or never judged).
+ *
+ * `file_missing` is the one reason that describes the *file*, not the player: the probe proved the
+ * path is not a regular file any more, so the row is `no_file` and not a player problem.
+ */
+export const playerStateOf = (
+  hasFile: boolean,
+  verdict: PlayerFileVerdict | null | undefined,
+): EpisodePlayerDto => {
+  if (!hasFile) return { state: 'no_file', reason: null };
+  if (verdict !== null && verdict !== undefined && !verdict.ok) {
+    return verdict.reason === 'file_missing'
+      ? { state: 'no_file', reason: 'file_missing' }
+      : { state: 'player_unavailable', reason: verdict.reason };
+  }
+  return { state: 'ready', reason: null };
+};
+
+/**
+ * Contract order (T9.17, extended by T20.1, T23.2 and T47): file wins, then an active download, then
+ * a failed queue row, then the monitor flag, and only then the air date splits `ready` from
  * `upcoming`.
  *
  * `unaired` is the caller's fact that the episode has not aired yet — its number is at or beyond
  * the announced next episode of a releasing season (T23.2). It answers `upcoming` even with no date
  * at all: a schedule that ran out is not an episode that already aired, so the deadline branch
  * belongs to the episodes whose air date is genuinely unknown.
+ *
+ * `player` is the T47 verdict: a file in place whose player probe failed is a **preparation
+ * failure**, not `imported`, so the row can never be painted "pronto" over a file the player cannot
+ * open.
  */
 export const episodeStatus = (
   hasFile: boolean,
@@ -173,8 +210,9 @@ export const episodeStatus = (
   airDate: string | null,
   now: Date,
   unaired = false,
+  player: EpisodePlayerDto | null = null,
 ): EpisodeStatus => {
-  if (hasFile) return 'imported';
+  if (hasFile) return player?.state === 'player_unavailable' ? 'failed' : 'imported';
   if (match?.active === true) return 'downloading';
   if (match !== null && match.item.state === 'failed') return 'failed';
   if (!monitored) return 'untracked';
@@ -393,6 +431,8 @@ const syntheticRow = (
     // answers `thumbUrl` reads the same persisted rows and therefore skips it too.
     progress: null,
     thumbUrl: null,
+    // T47: no persisted row means no `episode_files` row, so there is nothing to play either.
+    playback: { state: 'no_file', reason: null },
   };
 };
 
@@ -414,6 +454,7 @@ export const buildEpisodeList = (
     airingStatus: context.airingStatus ?? null,
     nextEpisodeNumber: context.nextEpisodeNumber ?? null,
     downloads: context.downloads ?? [],
+    playerVerdicts: context.playerVerdicts ?? new Map(),
     now: context.now,
   };
   const season = seriesContext.season;
@@ -481,21 +522,30 @@ export const buildEpisodeList = (
       // The same air date the mapper will answer, so `upcoming` is read against the date the user
       // sees — persisted row first, then the schedule, then the release behind the download (T20.1).
       const airDate = row.airDate ?? schedule[number] ?? match?.publishedAt ?? null;
-      return toEpisodeDto(row, {
-        airDates: schedule,
-        publishedAt: match?.publishedAt ?? null,
-        status: episodeStatus(row.hasFile, row.monitored, match, airDate, now, unaired),
-        aired: isAired(
-          number,
-          airDate,
-          {
-            nextEpisodeNumber: seriesContext.nextEpisodeNumber ?? null,
-            airingStatus: seriesContext.airingStatus ?? null,
-          },
-          now,
-        ),
-        download: downloadOf(match),
-        pack: match?.pack ?? null,
-      });
+      // T47: the player verdict this episode's file got on its last probe (absent when nobody has
+      // asked the player yet, which is not a failure).
+      const playback = playerStateOf(
+        row.hasFile,
+        seriesContext.playerVerdicts?.get(number) ?? null,
+      );
+      return {
+        ...toEpisodeDto(row, {
+          airDates: schedule,
+          publishedAt: match?.publishedAt ?? null,
+          status: episodeStatus(row.hasFile, row.monitored, match, airDate, now, unaired, playback),
+          aired: isAired(
+            number,
+            airDate,
+            {
+              nextEpisodeNumber: seriesContext.nextEpisodeNumber ?? null,
+              airingStatus: seriesContext.airingStatus ?? null,
+            },
+            now,
+          ),
+          download: downloadOf(match),
+          pack: match?.pack ?? null,
+        }),
+        playback,
+      };
     });
 };

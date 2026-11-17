@@ -128,6 +128,12 @@ export interface EpisodeRepository {
   saveFile(input: NewEpisodeFile): Promise<EpisodeFile>;
   findFile(episodeId: number): Promise<EpisodeFile | null>;
   deleteFile(episodeId: number): Promise<boolean>;
+  /**
+   * Removes the episode's file row **and** clears `has_file` in one transaction (T47). `true` when a
+   * file row was deleted. The two writes are one fact ("this episode has no file"), so a failure in
+   * the second must not leave the first committed.
+   */
+  removeFile(episodeId: number): Promise<boolean>;
   countBySeries(seriesId: number): Promise<number>;
 }
 
