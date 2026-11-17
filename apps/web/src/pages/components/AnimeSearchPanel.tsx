@@ -18,7 +18,7 @@ import type { SeriesModeTone } from './SeriesModeModal';
 import { BookmarkPlusIcon, DownloadIcon, EyeIcon } from './icons';
 
 /**
- * The AniList search of the library (task T20.2, reworked by T21.1, T26.4 and T42).
+ * The AniList search of the library (task T20.2, reworked by T21.1, T26.4, T42 and T48).
  *
  * Two pieces, one file because they speak the same vocabulary:
  *
@@ -28,9 +28,12 @@ import { BookmarkPlusIcon, DownloadIcon, EyeIcon } from './icons';
  *   a WAI-ARIA combobox (`role="combobox"`, `aria-autocomplete="list"`, `aria-expanded`,
  *   `aria-controls`, `aria-activedescendant`) and a suggestion cache keyed by the normalised prefix
  *   means deleting a character never pays another AniList call.
- * - `AnimeSearchPanel` is the result grid below it, unchanged in behaviour except for the T42
- *   rule: **a result only opens**. The cover `+` and its mode dialog are gone — the one place that
- *   adds a series is the preview page, which offers the same three modes.
+ *   T48 makes the suggestions **partial matches by word** (`ble` → Bleach, `naru` → Naruto and
+ *   Yagate Kimi ni Naru) and Enter opens the first one even without an explicit highlight; the ×
+ *   button and Escape are the same "limpar tudo" (term, list, focus back in the field).
+ * - `AnimeSearchPanel` is the result grid below the sidebar search, unchanged in behaviour except
+ *   for the T42 rule: **a result only opens**. The cover `+` and its mode dialog are gone — the one
+ *   place that adds a series is the preview page, which offers the same three modes.
  *
  * `addModeRows` stays here because it is the search's own knowledge of what "add" can mean, and the
  * preview renders exactly these rows.
@@ -131,6 +134,78 @@ const namesEveryToken = (anime: AnimeMetadataDTO, tokens: readonly string[]): bo
   return tokens.every((token) => haystack.includes(token));
 };
 
+/** The title fields a partial match may look at, folded and without empty entries (T48). */
+const searchableTitles = (anime: AnimeMetadataDTO): string[] =>
+  [anime.titleRomaji, anime.titleEnglish ?? '', anime.titleNative ?? '', ...anime.synonyms]
+    .map((value) => fold(value).replace(/\s+/gu, ' ').trim())
+    .filter((value) => value !== '');
+
+/** The words of a folded title, so `ble` can match the start of `bleach` (T48). */
+const titleWords = (value: string): string[] =>
+  value.split(/[^\p{L}\p{N}]+/u).filter((word) => word !== '');
+
+/**
+ * T48 — how well one entry answers a typed prefix, with **partial matches by word**.
+ *
+ * The T42 combobox only surfaced what AniList answered for the whole term, so `ble` felt dead
+ * until the user typed `bleach`. The score below is the ordering the dropdown needs:
+ *
+ * - `10` the whole title *is* the term;
+ * - `9` the title starts with the term (`ble` → `Bleach`, `naru` → `Naruto`);
+ * - `8` every typed token starts a word (`naru` → `Yagate Kimi ni Naru`);
+ * - `6` every token occurs somewhere in a title (a word in the middle);
+ * - `3` at least one token starts a word, so a multi-word query keeps the entries it half knows;
+ * - `0` no token matches any title field or synonym.
+ *
+ * Synonyms count: a show whose English title is missing still has to answer its romaji nickname.
+ */
+export function partialMatchScore(anime: AnimeMetadataDTO, query: string): number {
+  const term = fold(query).replace(/\s+/gu, ' ').trim();
+  if (term === '') return 0;
+  const tokens = term.split(' ').filter((token) => token !== '');
+  if (tokens.length === 0) return 0;
+
+  let best = 0;
+  for (const title of searchableTitles(anime)) {
+    const words = titleWords(title);
+    let score = 0;
+    if (title === term) score = 10;
+    else if (title.startsWith(term)) score = 9;
+    else if (tokens.every((token) => words.some((word) => word.startsWith(token)))) score = 8;
+    else if (tokens.every((token) => title.includes(token))) score = 6;
+    else if (tokens.some((token) => words.some((word) => word.startsWith(token)))) score = 3;
+    if (score > best) best = score;
+  }
+  return best;
+}
+
+/**
+ * The dropdown's order (T48): partial matches first, by the score above, then the api's own
+ * `matchScore`, then the order AniList answered. Entries that match no word at all are dropped —
+ * an answer for `ble` that does not contain `ble` anywhere is noise, not a suggestion — unless
+ * nothing matched, in which case the api's list is kept so the dropdown is never emptier than the
+ * search it mirrors.
+ */
+export function rankSuggestions(
+  anime: readonly AnimeMetadataDTO[],
+  query: string,
+): AnimeMetadataDTO[] {
+  const scored = anime.map((entry, index) => ({
+    entry,
+    index,
+    score: partialMatchScore(entry, query),
+  }));
+  const matched = scored.filter((item) => item.score > 0);
+  return (matched.length > 0 ? matched : scored)
+    .sort(
+      (left, right) =>
+        right.score - left.score ||
+        (right.entry.matchScore ?? 0) - (left.entry.matchScore ?? 0) ||
+        left.index - right.index,
+    )
+    .map((item) => item.entry);
+}
+
 /**
  * A previous answer that already covers the typed prefix.
  *
@@ -152,7 +227,9 @@ export function suggestionFromCache(
   for (const [cachedKey, results] of cache) {
     if (!cachedKey.startsWith(key)) continue;
     const filtered = results.filter((anime) => namesEveryToken(anime, tokens));
-    if (filtered.length > 0) return filtered;
+    // T48: a shorter prefix keeps the entries that still match, re-ordered for the shorter term
+    // (the cached answer was ranked for the longer one).
+    if (filtered.length > 0) return rankSuggestions(filtered, query);
   }
   return null;
 }
@@ -188,6 +265,7 @@ export function AnimeSearchCombobox({
 
   const requestRef = useRef<AbortController | null>(null);
   const cacheRef = useRef(new Map<string, AnimeMetadataDTO[]>());
+  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const optionId = (index: number): string => `${listId}-option-${index}`;
   const term = value.trim();
@@ -216,8 +294,11 @@ export function AnimeSearchCombobox({
       void searchAnime(term, { signal: controller.signal }).then(
         (found) => {
           if (controller.signal.aborted) return;
-          cacheRef.current.set(suggestionKey(term), found);
-          setSuggestions(found.slice(0, SUGGESTION_LIMIT));
+          // T48: the dropdown ranks by partial word match before it paints, so `ble` leads with
+          // Bleach even when AniList answered a longer, popularity-ordered page.
+          const ranked = rankSuggestions(found, term);
+          cacheRef.current.set(suggestionKey(term), ranked);
+          setSuggestions(ranked.slice(0, SUGGESTION_LIMIT));
           setOpen(true);
           setActive(-1);
         },
@@ -254,6 +335,23 @@ export function AnimeSearchCombobox({
     [onSelect, suggestions],
   );
 
+  /**
+   * T48 — the one "limpar tudo" path, shared by the × button and by Escape.
+   *
+   * It zeroes the term, throws away the pending suggestions (a list that survived a cleared field
+   * would offer entries for a query nobody can see), closes the listbox and puts the caret back in
+   * the field. The page owns the term, so `onChange('')` is also what takes the library back to
+   * its unfiltered state.
+   */
+  const clearTerm = useCallback((): void => {
+    requestRef.current?.abort();
+    onChange('');
+    setSuggestions([]);
+    setOpen(false);
+    setActive(-1);
+    inputRef.current?.focus();
+  }, [onChange]);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'ArrowDown') {
       if (suggestions.length === 0) return;
@@ -280,17 +378,18 @@ export function AnimeSearchCombobox({
       return;
     }
     if (event.key === 'Enter') {
-      // The page's form also handles Enter; a highlighted suggestion wins over the full search.
+      // The page's form also handles Enter; a suggestion wins, and T48 makes that "the first
+      // one" even when nothing was highlighted — Enter opens the best partial match instead of
+      // re-running the search the dropdown already answered.
       event.preventDefault();
-      if (open && active >= 0) choose(active);
+      if (suggestions.length > 0) choose(active >= 0 ? active : 0);
       else onSubmit();
       return;
     }
     if (event.key === 'Escape') {
-      if (!open) return;
+      // T48: Escape is the keyboard's "limpar tudo", not just "close the list".
       event.preventDefault();
-      setOpen(false);
-      setActive(-1);
+      clearTerm();
     }
   };
 
@@ -299,6 +398,7 @@ export function AnimeSearchCombobox({
   return (
     <div className="anime-search-combobox" style={{ position: 'relative', width: '100%' }}>
       <TextInput
+        ref={inputRef}
         role="combobox"
         aria-label="Buscar anime no AniList"
         aria-autocomplete="list"
@@ -310,17 +410,13 @@ export function AnimeSearchCombobox({
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
         onFocus={() => {
-          if (suggestions.length > 0) setOpen(true);
+          // Focusing after a clear must not resurrect the list the clear just closed.
+          if (term.length >= SUGGESTION_MIN_CHARS && suggestions.length > 0) setOpen(true);
         }}
         onBlur={() => setOpen(false)}
         placeholder="Busque um anime (romaji, inglês ou japonês)"
         clearLabel="Limpar busca"
-        onClear={() => {
-          onChange('');
-          setSuggestions([]);
-          setOpen(false);
-          setActive(-1);
-        }}
+        onClear={clearTerm}
       />
 
       {/*

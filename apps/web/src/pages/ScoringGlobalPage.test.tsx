@@ -975,28 +975,30 @@ describe('<ScoringGlobalPage /> preview', () => {
 });
 
 describe('global rules navigation', () => {
-  it('marks Regras active on /scoring and Biblioteca on /', async () => {
+  it('marks Regras active on /scoring and Biblioteca on / (T48 sidebar)', async () => {
     stubApi();
     window.history.pushState({}, '', '/scoring');
     render(<App />);
 
-    const sections = await screen.findByRole('radiogroup', { name: 'Seções' });
+    const nav = await screen.findByRole('navigation', { name: 'Seções' });
+    expect(within(nav).getByRole('link', { name: 'Regras' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
     expect(
-      within(sections).getByRole('radio', { name: 'Regras' }).getAttribute('aria-checked'),
-    ).toBe('true');
+      within(nav).getByRole('link', { name: 'Biblioteca' }).getAttribute('aria-current'),
+    ).toBeNull();
     expect(await screen.findByRole('heading', { name: 'Regras de pontuação' })).toBeTruthy();
 
     cleanup();
     window.history.pushState({}, '', '/');
     render(<App />);
 
-    expect(await screen.findByRole('radiogroup', { name: 'Seções' })).toBeTruthy();
-    const homeSections = screen.getByRole('radiogroup', { name: 'Seções' });
+    const homeNav = await screen.findByRole('navigation', { name: 'Seções' });
     expect(
-      within(homeSections).getByRole('radio', { name: 'Regras' }).getAttribute('aria-checked'),
-    ).toBe('false');
+      within(homeNav).getByRole('link', { name: 'Regras' }).getAttribute('aria-current'),
+    ).toBeNull();
     expect(
-      within(homeSections).getByRole('radio', { name: 'Biblioteca' }).getAttribute('aria-checked'),
-    ).toBe('true');
+      within(homeNav).getByRole('link', { name: 'Biblioteca' }).getAttribute('aria-current'),
+    ).toBe('page');
   });
 });

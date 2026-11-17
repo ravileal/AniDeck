@@ -60,6 +60,9 @@ interface SeriesDTO {
   airingStatus: string | null;       // AniList status verbatim: RELEASING | FINISHED | NOT_YET_RELEASED | CANCELLED | HIATUS
   nextEpisodeNumber: number | null;  // first episode AniList reports as not yet aired
   nextEpisodeAt: string | null;      // its ISO-8601 UTC airing time
+  // T48 card: airingStatus drives the status tag (RELEASING → "Em exibição", FINISHED → "Finalizado",
+  // NOT_YET_RELEASED → "Anunciado") and nextEpisodeNumber/At drive the short countdown ("E07 em 3d 4h",
+  // "12min"). No new field: the card only formats what the row already carries.
   createdAt: string;
 }
 
@@ -351,6 +354,29 @@ mode the user picked (`all` sweeps the backlog, `future` follows the airing scan
 bookmarks): a click on "Adicionar à biblioteca" opens the three choices instead of adding with the
 api's `monitored`/`autoDownload` defaults. The TV shelf obeys the same rule: OK on a search result
 opens the preview (`/anilist/:id`) instead of minting a local id with `POST /series`.
+
+The **Temporada tab** (T48, `/season`) reads this same discovery route twice: the current calendar
+cour filtered to the entries whose `airDates` name today (an entry marked `RELEASING` without a
+schedule is admitted — the page cannot know its weekday and hiding it would be a worse lie), and the
+next cour (`FALL` wraps into `WINTER` of the following year). Its add button is the season screen's
+own explicit call: `POST /api/v1/series` with `{anilistId, mode:'future'}`, so a discovery never
+sweeps a backlog. The tab reads `GET /api/v1/series` to join by `anilistId`; a tracked entry gets a
+distinct surface and loses the add button. Every card still opens `/anilist/:id` and creates nothing
+by itself.
+
+`AnimeMetadata` answers `airDates` (T48): the AniList airing schedule as `episode → ISO-8601 UTC`,
+already derived by the metadata mapper and present on the three metadata routes. The web mirror
+declares it optional (`AnimeMetadataDTO.airDates?`) so an api deployed before the field keeps
+working; the search and the season tab only read it.
+
+**The shell (T48).** The desktop chrome is a collapsible sidebar (`AppSidebar`), collapsed to a
+64px icon rail by default and opened by pointer, keyboard focus or its toggle. Its items are
+Biblioteca (`/`, the home screen), Temporada (`/season`), Fila (`/queue`) and Regras (`/scoring`) —
+the old routes, unchanged — and exactly one item carries `aria-current="page"` (a series detail
+belongs to Biblioteca). The anime search lives in the rail and writes its term to `?q=` on `/`; an
+empty query is the unfiltered library, which is what the × button and Escape do. Only the rail is
+`position: sticky`; the content column is ordinary flow, so a series page scrolls to the end with no
+search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own their chrome).
 
 | Method | Path | Body / query | Success | Notes |
 |---|---|---|---|---|

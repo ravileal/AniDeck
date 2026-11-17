@@ -73,6 +73,12 @@ export interface AnimeMetadataDTO {
    * 1.x every query token, 0.x some tokens). Absent on every other metadata read.
    */
   matchScore?: number;
+  /**
+   * T48: AniList's airing schedule by episode number (`episode → ISO-8601 UTC`), as the metadata
+   * routes already answer it. The season tab reads it to tell a show that airs **today** from the
+   * rest of the cour; optional because an api deployed before the field leaves it absent.
+   */
+  airDates?: Record<number, string>;
 }
 
 /** AniList's calendar seasons (T42), in calendar order. */

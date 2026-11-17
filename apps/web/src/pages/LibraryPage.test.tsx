@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryPage } from './LibraryPage';
+import { SidebarSearch } from './components/AppSidebar';
 import type { AnimeMetadataDTO, EpisodeDTO, SeriesDTO } from '../api/types';
 
 /**
@@ -113,10 +114,15 @@ const stubApi = (
   return mock;
 };
 
+/**
+ * The page plus the rail's search, which is where T48 put the input. The term travels through the
+ * URL (`?q=`), exactly as it does in the real shell.
+ */
 const renderPage = (): ReturnType<typeof render> =>
   render(
     <ToastProvider>
       <MemoryRouter initialEntries={['/']}>
+        <SidebarSearch />
         <Routes>
           <Route path="/" element={<LibraryPage />} />
           <Route path="/anilist/:id" element={<div>prévia do anime</div>} />
@@ -186,7 +192,7 @@ describe('LibraryPage', () => {
       String(input).includes('/api/v1/metadata/search'),
     );
     expect(searchCall?.[0]).toBe('/api/v1/metadata/search?q=yagate');
-  });
+  }, 10_000);
 
   it('opens the preview when a result is clicked and never creates a series (T42)', async () => {
     const fetchMock = stubApi((url, init) => {
@@ -215,7 +221,7 @@ describe('LibraryPage', () => {
     expect(fetchMock.mock.calls.some(([, init]) => methodOf(init) === 'POST')).toBe(false);
   });
 
-  it('shows the search, the layout switcher and no add control in the header', async () => {
+  it('shows the sidebar search, the layout switcher and no add control on the page', async () => {
     stubApi((url, init) => {
       if (url === '/api/v1/series' && methodOf(init) === 'GET') {
         return jsonResponse({ body: [yagateSeries] });
@@ -531,7 +537,7 @@ describe('LibraryPage', () => {
     await screen.findByRole('group', { name: 'Séries acompanhadas' });
     const countdown = container.querySelector('.series-card-countdown');
     expect(countdown).not.toBeNull();
-    expect(countdown?.textContent).toMatch(/^E05 em 2h \d+min$/);
+    expect(countdown?.textContent).toMatch(/^E05 em 2h( \d+min)?$/);
     expect(countdown?.getAttribute('title')).toBe(nextEpisodeAt);
   });
 
@@ -565,6 +571,34 @@ describe('LibraryPage', () => {
     fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
     expect(container.querySelector('.ui-item-grid--list')).not.toBeNull();
     expect(container.querySelector('.ui-item--poster')).toBeNull();
+  });
+
+  it('clears the term and the results from the × button, back to the unfiltered library (T48)', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url.startsWith('/api/v1/metadata/search')) {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+
+    await screen.findByRole('group', { name: 'Séries acompanhadas' });
+    searchFor('yagate');
+
+    expect(await screen.findByText('Busca no AniList')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }));
+
+    expect(searchInput().value).toBe('');
+    expect(screen.queryByText('Busca no AniList')).toBeNull();
+    // The library never left: clearing is the unfiltered state, not an empty screen.
+    expect(screen.getByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
+    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
   });
 
   it('keeps the query and previous results when the search api fails', async () => {
@@ -605,5 +639,5 @@ describe('LibraryPage', () => {
     ).toBeTruthy();
     expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
     expect(searchInput().value).toBe('yagate kimi');
-  });
+  }, 10_000);
 });

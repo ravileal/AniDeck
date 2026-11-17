@@ -40,6 +40,9 @@ export const SUGGESTION_LIMIT = 8;
 /** How many cards the "Lançando agora" column asks the seasonal route for (T42). */
 export const SEASONAL_DISCOVERY_LIMIT = 12;
 
+/** How many cards the Temporada tab asks for (T48): the route's own default, 20. */
+export const SEASONAL_TAB_LIMIT = 20;
+
 /** The four AniList seasons, in calendar order (the route's own vocabulary). */
 export const MEDIA_SEASONS: readonly MediaSeason[] = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
 
@@ -53,6 +56,22 @@ export const currentSeasonWindow = (
   season: MEDIA_SEASONS[Math.floor(now.getMonth() / 3)] ?? 'WINTER',
   year: now.getFullYear(),
 });
+
+/**
+ * The cour after the one a date belongs to (T48).
+ *
+ * `FALL` wraps into `WINTER` of the next year; the other three just step one season forward. The
+ * Temporada tab uses it for its "próxima temporada" half, so the toggle and the route agree on the
+ * same window the calendar gives.
+ */
+export const nextSeasonWindow = (now: Date = new Date()): { season: MediaSeason; year: number } => {
+  const index = Math.floor(now.getMonth() / 3);
+  const next = (index + 1) % MEDIA_SEASONS.length;
+  return {
+    season: MEDIA_SEASONS[next] ?? 'WINTER',
+    year: next === 0 ? now.getFullYear() + 1 : now.getFullYear(),
+  };
+};
 
 /**
  * The season the library is watching (T42).
@@ -94,11 +113,9 @@ export const seasonWindowFor = (
 export const fetchSeasonalAnime = (
   window: { season: MediaSeason; year: number },
   options: RequestOptions = {},
+  limit: number = SEASONAL_DISCOVERY_LIMIT,
 ): Promise<AnimeMetadataDTO[]> =>
-  api.seasonalMetadata(
-    { season: window.season, year: window.year, limit: SEASONAL_DISCOVERY_LIMIT },
-    options,
-  );
+  api.seasonalMetadata({ season: window.season, year: window.year, limit }, options);
 
 /** `GET /api/v1/metadata/anilist/:id` — one entry plus its relations and local id (T9.16). */
 export const fetchAnimePreview = (

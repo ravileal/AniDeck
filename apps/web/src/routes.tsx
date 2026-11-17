@@ -6,6 +6,7 @@ import { LibraryPage } from './pages/LibraryPage';
 import { QueuePage } from './pages/QueuePage';
 import { ScoringGlobalPage } from './pages/ScoringGlobalPage';
 import { ScoringPage } from './pages/ScoringPage';
+import { SeasonPage } from './pages/SeasonPage';
 import { SeriesPage } from './pages/SeriesPage';
 import { TvPlayPage } from './tv/TvPlayPage';
 import { TvPreviewPage } from './tv/TvPreviewPage';
@@ -18,6 +19,9 @@ import { TvSeriesPage } from './tv/TvSeriesPage';
  *
  * Keeping the 404 *inside* the shell means the header, nav and config badge stay visible and the
  * user can always get back — no dead end on a stale bookmark.
+ *
+ * `/season` (T48) is the Temporada tab: current cour airing today plus the next one, both read-only
+ * discoveries that only open the preview or add through the api's explicit `mode`.
  *
  * `/tv` (T37) is the 10-foot shelf: its own route instead of a TV-flavoured library, so the desktop
  * screens are untouched and the two layouts can diverge on purpose (the shelf opens the player on a
@@ -45,6 +49,7 @@ export function AppRoutes(): ReactElement {
       <Route path="/" element={<LibraryPage />} />
       <Route path="/series/:id" element={<SeriesPage />} />
       <Route path="/series/:id/scoring" element={<ScoringPage />} />
+      <Route path="/season" element={<SeasonPage />} />
       <Route path="/scoring" element={<ScoringGlobalPage />} />
       <Route path="/anilist/:anilistId" element={<AnimePreviewPage />} />
       <Route path="/queue" element={<QueuePage />} />

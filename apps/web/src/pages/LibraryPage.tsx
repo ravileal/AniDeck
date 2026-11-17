@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactElement } from 'react';
 import {
   Alert,
   Button,
@@ -13,7 +13,7 @@ import {
   ViewSwitcher,
 } from '@ravileal/ui';
 import type { ItemGridLayout } from '@ravileal/ui';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   fetchSeasonalAnime,
   fetchSeries,
@@ -25,12 +25,7 @@ import {
 import { toApiError } from '../api/client';
 import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
 import { useApi } from '../state/useApi';
-import {
-  AnimeSearchCombobox,
-  AnimeSearchPanel,
-  SUGGESTION_MIN_CHARS,
-} from './components/AnimeSearchPanel';
-import type { AnimeSearchPanelHandle } from './components/AnimeSearchPanel';
+import { AnimeSearchPanel, SUGGESTION_MIN_CHARS } from './components/AnimeSearchPanel';
 import { SeriesCard } from './components/SeriesCard';
 import { SeriesModeModal } from './components/SeriesModeModal';
 import type { SeriesModeAction } from './components/SeriesModeModal';
@@ -44,10 +39,15 @@ import type { SeriesModeAction } from './components/SeriesModeModal';
  * time a reload resolves, the local copy is replaced by the api's answer.
  *
  * T42 changes the two verbs:
- * - the header input is a **combobox**: its suggestions open the preview and never add;
+ * - the search input is a **combobox**: its suggestions open the preview and never add;
  * - the grid below it is the full search result, and clicking a card also only opens the preview.
  *   Adding lives on `/anilist/:id`, with the three modes, because that page is where the user reads
  *   what they are adding.
+ *
+ * T48 moves the input out of this header and into `AppSidebar`, which writes the term to `?q=`.
+ * The page therefore owns no search state: it renders the result panel while the URL names a query
+ * and shows the whole library otherwise, so the × / Escape in the rail is the whole "limpar tudo"
+ * story. There is no sticky header above the content any more — only the sidebar stays put.
  *
  * The page is also two columns on a desktop: the library on the left and **Lançando agora** on the
  * right, the current cour's popular entries from `GET /api/v1/metadata/season`. The split is a
@@ -178,18 +178,18 @@ function RemoveSeriesDialog({
 
 export function LibraryPage(): ReactElement {
   const toast = useToast();
-  const navigate = useNavigate();
   const { data, error, loading, reload } = useApi((signal) => fetchSeries({ signal }));
   const [series, setSeries] = useState<SeriesDTO[]>([]);
   const [layout, setLayout] = useState<ItemGridLayout>('grid');
-  const [term, setTerm] = useState('');
-  const [searching, setSearching] = useState(false);
+  const [searchParams] = useSearchParams();
+  // T48: the sidebar search writes `?q=`; the URL is the one term the page reads, so "limpar tudo"
+  // needs no second state to keep in sync — an empty query is an unfiltered library.
+  const term = searchParams.get('q') ?? '';
   const [modeSeries, setModeSeries] = useState<SeriesDTO | null>(null);
   const [removeTarget, setRemoveTarget] = useState<SeriesDTO | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const searchPanelRef = useRef<AnimeSearchPanelHandle>(null);
 
   /**
    * The cour the library is watching: the calendar season plus the year of the airing series when
@@ -304,27 +304,6 @@ export function LibraryPage(): ReactElement {
     [reload, removeTarget, removing, toast],
   );
 
-  const handleSearchingChange = useCallback((next: boolean): void => {
-    setSearching(next);
-  }, []);
-
-  const handleSearchSubmit = useCallback((): void => {
-    searchPanelRef.current?.submitNow();
-  }, []);
-
-  const handleFormSubmit = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-    handleSearchSubmit();
-  };
-
-  /** T42: a suggestion is an entry, not an action — it opens the preview. */
-  const handleSuggestion = useCallback(
-    (anime: AnimeMetadataDTO): void => {
-      navigate(`/anilist/${anime.anilistId}`);
-    },
-    [navigate],
-  );
-
   const showInitialLoading = loading && series.length === 0 && error === null;
 
   const renderSeries = (item: SeriesDTO): ReactElement => (
@@ -367,14 +346,6 @@ export function LibraryPage(): ReactElement {
         subtitle="Biblioteca, lançamentos e fila de downloads"
         actions={
           <div className="library-toolbar">
-            <form role="search" className="library-search" onSubmit={handleFormSubmit}>
-              <AnimeSearchCombobox
-                value={term}
-                onChange={setTerm}
-                onSubmit={handleSearchSubmit}
-                onSelect={handleSuggestion}
-              />
-            </form>
             <ViewSwitcher
               value={layout}
               onChange={handleLayoutChange}
@@ -388,13 +359,7 @@ export function LibraryPage(): ReactElement {
         }
       />
 
-      {term.trim().length >= SUGGESTION_MIN_CHARS || searching ? (
-        <AnimeSearchPanel
-          ref={searchPanelRef}
-          term={term}
-          onSearchingChange={handleSearchingChange}
-        />
-      ) : null}
+      {term.trim().length >= SUGGESTION_MIN_CHARS ? <AnimeSearchPanel term={term} /> : null}
 
       <div
         className="library-columns"

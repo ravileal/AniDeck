@@ -71,3 +71,29 @@ Não tocar em `apps/web/src/tv/**` (lane tv-shell), em `SeriesPage.tsx` além do
   dropdown; × limpando o termo; série sem `position: sticky` na barra.
 - Prova viva (navegador headless no sandbox, se der): `/` abrindo a biblioteca com sidebar, e a aba de
   temporada listando com 200 da API — colar o que apareceu.
+
+## Resultado
+
+- **Casca.** `AppSidebar` substitui o `AppHeader` no desktop: rail de 64px colapsado (Biblioteca,
+  Temporada, Fila, Regras), abre por mouse, foco de teclado ou toggle e hospeda o combobox de busca.
+  O termo vive em `?q=` na biblioteca, então o × e o Esc zeram a URL e a página volta ao estado sem
+  busca sem guardar uma segunda cópia do termo. `/` continua sendo a biblioteca; `/queue` e
+  `/scoring` seguem valendo. `/tv` não renderiza a casca.
+- **Temporada.** `/season` lê a rota do T42 duas vezes (cour atual e próxima, com `FALL → WINTER` do
+  ano seguinte). "Lançando hoje" vem de `airDates`, que a rota **já** devolvia: só foi declarado no
+  espelho web (`AnimeMetadataDTO.airDates?`, aditivo); nenhuma mudança de api foi necessária. O
+  adicionar é explícito e usa `mode:'future'`; o que já está na biblioteca (join por `anilistId`)
+  ganha superfície distinta e perde o botão.
+- **Card.** `airingStatus` vira a tag `anunciado` / `em exibição` / `finalizado` (com `cancelado` e
+  `em hiato` para os dois estados restantes do AniList) e `nextEpisodeAt` vira a contagem curta
+  (`3d 4h`, `4h 12min`, `12min`). O shape atual do `SeriesDTO` só carrega data para `RELEASING`; uma
+  série anunciada mostra a contagem quando a api responde `nextEpisodeAt`, e nenhum campo novo foi
+  inventado.
+- **Sticky.** Só o rail é `position: sticky`. A coluna de conteúdo e a barra de busca são fluxo
+  normal, e nada trava o `overflow` do body — coberto por teste de estilo na página da série.
+
+Prova viva (Vite em `127.0.0.1:8480`, api do sandbox em `:8481`): `/` abriu a biblioteca com o rail
+colapsado (4 itens, "14 séries", cards com `em exibição`/`finalizado` e `E08 em 3d 11h`) e o rail
+expandido mostrou o combobox e as chips de config; `/season` mostrou "Outono de 2026", a aba
+"Lançando hoje" listou um título com o botão de adicionar, e "Próxima temporada"
+(`WINTER 2027`) trouxe MASHLE, Shangri-La Frontier 3 e Ki ni Natteru Hito — todos com 200 da rota.

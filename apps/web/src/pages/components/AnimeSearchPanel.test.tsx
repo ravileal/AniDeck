@@ -12,6 +12,8 @@ import {
   SUGGESTION_DEBOUNCE_MS,
   SUGGESTION_MIN_CHARS,
   addModeRows,
+  partialMatchScore,
+  rankSuggestions,
   suggestionFromCache,
 } from './AnimeSearchPanel';
 import type { AnimeSearchPanelHandle } from './AnimeSearchPanel';
@@ -46,9 +48,27 @@ const anime: AnimeMetadataDTO = {
 const second: AnimeMetadataDTO = {
   ...anime,
   anilistId: 999,
-  titleRomaji: 'Outro Anime',
+  titleRomaji: 'Yagate Kimi ni Naru OVA',
   titleEnglish: null,
   titleNative: null,
+};
+
+const bleach: AnimeMetadataDTO = {
+  ...anime,
+  anilistId: 269,
+  titleRomaji: 'Bleach',
+  titleEnglish: 'Bleach',
+  titleNative: 'BLEACH',
+  synonyms: ['Bleach: Burīchi'],
+};
+
+const naruto: AnimeMetadataDTO = {
+  ...anime,
+  anilistId: 20,
+  titleRomaji: 'Naruto',
+  titleEnglish: 'Naruto',
+  titleNative: 'ナルト',
+  synonyms: [],
 };
 
 const jsonResponse = (body: unknown, status = 200): Response =>
@@ -376,7 +396,7 @@ describe('AnimeSearchCombobox — the type-ahead (T42)', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  it('submits the full search when Enter has no highlighted suggestion', async () => {
+  it('opens the first suggestion with Enter when none is highlighted (T48)', async () => {
     stubSearch();
     const onSubmit = vi.fn();
     const onSelect = vi.fn();
@@ -387,21 +407,40 @@ describe('AnimeSearchCombobox — the type-ahead (T42)', () => {
 
     fireEvent.keyDown(searchInput(), { key: 'Enter' });
 
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSelect).not.toHaveBeenCalled();
+    // T48: Enter opens the best partial match instead of re-running the search.
+    expect(onSelect).toHaveBeenCalledWith(anime);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  it('closes the listbox on Escape without clearing the term', async () => {
+  it('clears the term, closes the list and keeps the focus on Escape (T48)', async () => {
     stubSearch();
     render(<ComboboxHarness />);
 
     typeInCombobox('yagate');
     await screen.findByRole('listbox', { name: 'Sugestões de anime' });
 
-    fireEvent.keyDown(searchInput(), { key: 'Escape' });
+    const input = searchInput();
+    input.focus();
+    fireEvent.keyDown(input, { key: 'Escape' });
 
     expect(screen.queryByRole('listbox')).toBeNull();
-    expect(searchInput().value).toBe('yagate');
+    expect(searchInput().value).toBe('');
+    expect(document.activeElement).toBe(searchInput());
+  });
+
+  it('clears the term, the suggestions and the focus from the × button (T48)', async () => {
+    stubSearch();
+    render(<ComboboxHarness />);
+
+    typeInCombobox('yagate');
+    await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }));
+
+    expect(searchInput().value).toBe('');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(searchInput());
   });
 
   it('serves a shorter prefix from the cache instead of calling the api again', async () => {
@@ -442,6 +481,33 @@ describe('AnimeSearchCombobox — the type-ahead (T42)', () => {
 
     expect(screen.queryByRole('listbox')).toBeNull();
   });
+
+  it('shows partial word matches while typing: "ble" leads with Bleach (T48)', async () => {
+    stubSearch(() => jsonResponse([naruto, anime, bleach]));
+    render(<ComboboxHarness />);
+
+    typeInCombobox('ble');
+
+    const listbox = await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+    const options = await within(listbox).findAllByRole('option');
+    expect(options[0]?.textContent).toContain('Bleach');
+    // Naruto and Yagate contain no word starting with `ble`: the dropdown is not noise.
+    expect(within(listbox).queryByText('Naruto')).toBeNull();
+    expect(within(listbox).queryByText('Yagate Kimi ni Naru')).toBeNull();
+  });
+
+  it('keeps both word-prefix matches for "naru", ordered by the score (T48)', async () => {
+    stubSearch(() => jsonResponse([anime, naruto]));
+    render(<ComboboxHarness />);
+
+    typeInCombobox('naru');
+
+    const listbox = await screen.findByRole('listbox', { name: 'Sugestões de anime' });
+    const options = await within(listbox).findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toHaveLength(2);
+    expect(options[0]?.textContent).toContain('Naruto');
+    expect(options[1]?.textContent).toContain('Yagate Kimi ni Naru');
+  });
 });
 
 describe('suggestionFromCache', () => {
@@ -452,6 +518,44 @@ describe('suggestionFromCache', () => {
     expect(suggestionFromCache(cache, 'yagate kimi')).toEqual([anime]);
     expect(suggestionFromCache(cache, 'naruto')).toBeNull();
     expect(suggestionFromCache(cache, '')).toBeNull();
+  });
+});
+
+describe('partialMatchScore / rankSuggestions — partial word matches (T48)', () => {
+  it('scores an exact title above a prefix above a word inside the title', () => {
+    expect(partialMatchScore(bleach, 'bleach')).toBe(10);
+    expect(partialMatchScore(bleach, 'ble')).toBe(9);
+    expect(partialMatchScore(anime, 'kimi')).toBe(8);
+    expect(partialMatchScore(naruto, 'naru')).toBe(9);
+    expect(partialMatchScore(anime, 'naru')).toBe(8);
+    expect(partialMatchScore(anime, 'rgat')).toBe(0);
+  });
+
+  it('drops entries that match no word and keeps the api list when nothing matches at all', () => {
+    expect(rankSuggestions([naruto, bleach], 'ble')).toEqual([bleach]);
+    // Nothing scored: the api's own answer is kept instead of an empty dropdown.
+    expect(rankSuggestions([naruto, bleach], 'zz')).toEqual([naruto, bleach]);
+  });
+
+  it('orders by score, then by the api matchScore, then by the api order', () => {
+    // A title that starts with the term beats one that only has the word inside it.
+    expect(rankSuggestions([anime, naruto], 'naru')).toEqual([naruto, anime]);
+    expect(rankSuggestions([naruto, bleach], 'ble')).toEqual([bleach]);
+
+    // Same score: the api's matchScore decides, then AniList's answer order.
+    const insideOne = { ...anime, matchScore: 2 };
+    const insideTwo = {
+      ...naruto,
+      titleRomaji: 'Uzumaki Naruto',
+      titleEnglish: null,
+      titleNative: null,
+      matchScore: 7,
+    };
+    expect(rankSuggestions([insideOne, insideTwo], 'naru')).toEqual([insideTwo, insideOne]);
+    expect(rankSuggestions([insideOne, { ...insideTwo, matchScore: 2 }], 'naru')).toEqual([
+      insideOne,
+      { ...insideTwo, matchScore: 2 },
+    ]);
   });
 });
 

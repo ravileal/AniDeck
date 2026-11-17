@@ -5,7 +5,7 @@ import type { ItemGridLayout } from '@ravileal/ui';
 import { Link } from 'react-router-dom';
 import type { SeriesDTO } from '../../api/types';
 import { titleInitials, titleMetaCardLabel } from '../../api/series';
-import { BookmarkIcon, ClockIcon, TrashIcon } from './icons';
+import { BookmarkIcon, CheckIcon, ClockIcon, CloseIcon, EyeIcon, TrashIcon } from './icons';
 
 /**
  * One tracked series in the library (task T7.2, reworked by T26.4).
@@ -203,15 +203,96 @@ function CardActionMenu({
 }
 
 /**
- * `E07 em 3d 4h 12min`, or `E07 agora` once the airing time passed, or `null` when there is nothing
- * to count down to. Pure so the text can be pinned in a test with a fixed clock; the page supplies
- * `now` from its single interval.
+ * The status tag a card wears (T48 §3), in the spec's own three words.
+ *
+ * `airingStatus` is AniList's verbatim value and the tag translates it once, here, so the gallery
+ * has one vocabulary: an announced show is `anunciado`, an on-air one is `em exibição`, a closed one
+ * is `finalizado`. The two extra AniList states keep their honest names instead of borrowing one of
+ * the three: a cancelled show is `cancelado` and a paused one `em hiato`. A row stored before the
+ * column existed (`null`) draws no tag at all — an unknown state is not a claim.
+ */
+export interface SeriesStatusTag {
+  /** Class suffix (`anunciado`, `em-exibicao`, …) so a stylesheet can colour it. */
+  key: string;
+  label: string;
+  color: string;
+  icon: ReactElement;
+}
+
+export function seriesStatusTag(series: SeriesDTO): SeriesStatusTag | null {
+  switch (series.airingStatus ?? null) {
+    case 'NOT_YET_RELEASED':
+      return {
+        key: 'anunciado',
+        label: 'anunciado',
+        color: 'var(--ui-blue)',
+        icon: <ClockIcon />,
+      };
+    case 'RELEASING':
+      return {
+        key: 'em-exibicao',
+        label: 'em exibição',
+        color: 'var(--ui-accent)',
+        icon: <EyeIcon />,
+      };
+    case 'FINISHED':
+      return {
+        key: 'finalizado',
+        label: 'finalizado',
+        color: 'var(--ui-text-3)',
+        icon: <CheckIcon />,
+      };
+    case 'CANCELLED':
+      return {
+        key: 'cancelado',
+        label: 'cancelado',
+        color: 'var(--ui-red)',
+        icon: <CloseIcon />,
+      };
+    case 'HIATUS':
+      return {
+        key: 'em-hiato',
+        label: 'em hiato',
+        color: 'var(--ui-orange, var(--ui-text-2))',
+        icon: <ClockIcon />,
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The short "how long" the card prints (T48 §3): `3d 4h`, `4h 12min`, `12min`.
  *
  * Minutes are rounded (not floored) because the label answers "how long", and a countdown that
- * reads `4h 0min` for another 59 seconds is a small lie the rounding removes.
+ * reads `4h 0min` for another 59 seconds is a small lie the rounding removes. The minute unit drops
+ * out once days are on the label — that is what makes it a *short* countdown, and the exact airing
+ * time stays one hover away in the element's `title`.
+ */
+export function remainingLabel(remainingMs: number): string {
+  const minutes = Math.max(1, Math.round(remainingMs / 60_000));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}min` : `${hours}h`;
+  return `${mins}min`;
+}
+
+/**
+ * `E07 em 3d 4h`, `Estreia em 12min`, or `null` when there is nothing to count down to. Pure so the
+ * text can be pinned in a test with a fixed clock; the page supplies `now` from its single interval.
+ *
+ * Two statuses have a countdown (T48 §3): an airing series counts to its next episode, and an
+ * announced one counts to the premiere when AniList answered a date (`nextEpisodeAt`, the same
+ * field the tracker already stores). A finished/cancelled show has nothing left to wait for.
  */
 export function airingCountdown(series: SeriesDTO, now: number): string | null {
-  if ((series.airingStatus ?? null) !== 'RELEASING') return null;
+  const status = series.airingStatus ?? null;
+  const airing = status === 'RELEASING';
+  const announced = status === 'NOT_YET_RELEASED';
+  if (!airing && !announced) return null;
 
   const at = series.nextEpisodeAt;
   if (typeof at !== 'string' || at === '') return null;
@@ -219,21 +300,14 @@ export function airingCountdown(series: SeriesDTO, now: number): string | null {
   const target = Date.parse(at);
   if (!Number.isFinite(target)) return null;
 
-  const prefix = episodePrefix(series.nextEpisodeNumber ?? null);
   const remaining = target - now;
-  if (remaining <= 0) return `${prefix} agora`;
+  if (remaining <= 0)
+    return airing ? `${episodePrefix(series.nextEpisodeNumber ?? null)} agora` : null;
 
-  const minutes = Math.max(1, Math.round(remaining / 60_000));
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  const mins = minutes % 60;
-
-  const parts: string[] = [];
-  if (days > 0) parts.push(`${days}d`);
-  if (days > 0 || hours > 0) parts.push(`${hours}h`);
-  parts.push(`${mins}min`);
-
-  return `${prefix} em ${parts.join(' ')}`;
+  const short = remainingLabel(remaining);
+  return announced
+    ? `Estreia em ${short}`
+    : `${episodePrefix(series.nextEpisodeNumber ?? null)} em ${short}`;
 }
 
 export function SeriesCard({
@@ -274,6 +348,7 @@ export function SeriesCard({
       </span>
     );
 
+  const statusTag = seriesStatusTag(series);
   const countdown = airingCountdown(series, now);
   // The kit decorates a bare string meta (it splits on `·` and draws real dots); a node is passed
   // through as is, so the countdown travels beside the same label inside the same line.
@@ -313,6 +388,25 @@ export function SeriesCard({
       mediaPosition={isList ? 'start' : 'top'}
       size={isList ? 'md' : undefined}
       title={series.titleRomaji}
+      subtitle={
+        statusTag === null ? undefined : (
+          <span
+            className={`series-card-status series-card-status--${statusTag.key}`}
+            data-status={statusTag.key}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              color: statusTag.color,
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            {statusTag.icon}
+            {statusTag.label}
+          </span>
+        )
+      }
       meta={meta}
       coverAction={isList ? undefined : controls}
       href={`/series/${series.id}`}

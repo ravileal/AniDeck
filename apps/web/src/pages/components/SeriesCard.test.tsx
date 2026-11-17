@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ItemGridLayout } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SeriesCard } from './SeriesCard';
+import { SeriesCard, remainingLabel, seriesStatusTag } from './SeriesCard';
 import type { SeriesDTO } from '../../api/types';
 
 /**
@@ -199,7 +199,8 @@ describe('SeriesCard', () => {
 
     const countdown = container.querySelector('.series-card-countdown');
     expect(countdown).not.toBeNull();
-    expect(countdown?.textContent).toBe('E07 em 3d 4h 12min');
+    // T48's short form: days and hours, no minutes once the wait is days long.
+    expect(countdown?.textContent).toBe('E07 em 3d 4h');
     // The `title` is the raw airing time, so the exact minute is one hover away.
     expect(countdown?.getAttribute('title')).toBe(nextEpisodeAt);
     // The meta label is untouched: the countdown is a sibling inside the same line.
@@ -219,6 +220,56 @@ describe('SeriesCard', () => {
     );
 
     expect(container.querySelector('.series-card-countdown')).toBeNull();
+  });
+
+  it('wears the status tag with an icon: anunciado, em exibição, finalizado (T48)', () => {
+    const cases: Array<[string, string, string]> = [
+      ['NOT_YET_RELEASED', 'anunciado', 'anunciado'],
+      ['RELEASING', 'em exibição', 'em-exibicao'],
+      ['FINISHED', 'finalizado', 'finalizado'],
+    ];
+
+    for (const [status, label, key] of cases) {
+      const { container } = renderCard({ airingStatus: status });
+      const tag = container.querySelector('.series-card-status');
+      expect(tag).not.toBeNull();
+      expect(tag?.textContent).toBe(label);
+      expect(tag?.getAttribute('data-status')).toBe(key);
+      // The icon is part of the tag, not a second decorative glyph.
+      expect(tag?.querySelector('svg')).not.toBeNull();
+      cleanup();
+    }
+
+    // An unknown/legacy row makes no claim at all.
+    const { container } = renderCard({ airingStatus: null });
+    expect(container.querySelector('.series-card-status')).toBeNull();
+    // The extra AniList states keep their honest names instead of borrowing one of the three.
+    expect(seriesStatusTag({ ...series, airingStatus: 'CANCELLED' })?.label).toBe('cancelado');
+    expect(seriesStatusTag({ ...series, airingStatus: 'HIATUS' })?.label).toBe('em hiato');
+  });
+
+  it('counts down to the premiere of an announced series (T48)', () => {
+    const now = Date.parse('2026-11-05T12:00:00.000Z');
+    // 12 minutes: the other short format the spec names.
+    const premiereAt = new Date(now + 12 * 60_000).toISOString();
+
+    const { container } = renderCard(
+      { airingStatus: 'NOT_YET_RELEASED', nextEpisodeAt: premiereAt },
+      vi.fn(),
+      'grid',
+      now,
+    );
+
+    expect(container.querySelector('.series-card-countdown')?.textContent).toBe('Estreia em 12min');
+    expect(container.querySelector('.series-card-status')?.textContent).toBe('anunciado');
+  });
+
+  it('drops the minutes once the countdown passes a day, and keeps hours under one', () => {
+    // 3d 4h 12min → `3d 4h`; 4h 12min → `4h 12min`; 12min → `12min`.
+    expect(remainingLabel(((3 * 24 + 4) * 60 + 12) * 60_000)).toBe('3d 4h');
+    expect(remainingLabel((4 * 60 + 12) * 60_000)).toBe('4h 12min');
+    expect(remainingLabel(12 * 60_000)).toBe('12min');
+    expect(remainingLabel(45_000)).toBe('1min');
   });
 
   it('clamps the countdown at zero with "agora" once the airing time passed', () => {
