@@ -30,6 +30,12 @@ export type TvArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 export type TvRowAxis = 'horizontal' | 'vertical';
 
 /**
+ * The axis of one row of the explicit stop map (T51 §3). A `grid` row is a wall of stops, walked in
+ * lines of `columns`; the other two are a single line and a single column.
+ */
+export type TvStopAxis = TvRowAxis | 'grid';
+
+/**
  * How the screen lays its rows out (T37/F5). `shelf` is F1/F2: rows are lines of cards, ↑/↓ change
  * line or shelf and ←/→ walk the line. `columns` is the series screen: every row is a *column* of
  * the two-column layout, each column is walked along its own axis (the chips row sideways, the
@@ -251,7 +257,13 @@ export function moveInColumns(
  * agree with CSS `order` and with nodes that are painted but not controls.
  */
 export interface TvStopMapRow {
-  axis: TvRowAxis;
+  /**
+   * `horizontal` walks a line, `vertical` walks a list, and `grid` walks a *wall*: the stops are
+   * laid out in lines of `columns`, ←/→ walk the line and ↑/↓ change line by the real column count.
+   * A grid row is what `/tv/season` needs — a header of tabs above twelve posters that wrap into
+   * two lines at 1080p and three at 900px — and no other axis can state it.
+   */
+  axis: TvStopAxis;
   /** How many stops the row holds. A row with no stop answers nothing. */
   count: number;
   /** Row reached on ↑, ↓, ← and → when that key crosses this row's axis. */
@@ -300,6 +312,11 @@ function switchColumn(
  *    left that row (`remembered`). A row the screen did not connect answers `null`; the caller
  *    swallows the key and the screen does not move.
  *
+ * A `grid` row (T51 §3) walks in two dimensions instead: ←/→ stay on their line and clamp at its
+ * ends, ↑/↓ change line by `columns`, and only a press that leaves the first/last line follows
+ * `up`/`down`. `columns` is a number or a per-row reader, so a wall can be measured at the moment
+ * of the press (1920 and 900 do not hold the same number of posters).
+ *
  * The map is a value, not a DOM walk: the series screen can keep its removal stop below the chips
  * and its season to the right without any element order deciding what ← or ↑ means.
  */
@@ -308,12 +325,15 @@ export function moveOnStopMap(
   key: TvArrowKey,
   map: TvStopMap,
   remembered: ReadonlyMap<number, number> = new Map(),
+  columns: number | ((row: number) => number) = FALLBACK_COLUMNS,
 ): TvFocus | null {
   const row = map[state.row];
   if (row === undefined || row.count <= 0) return null;
 
   const keyAxis = axisForKey(key);
   if (keyAxis === null) return null;
+
+  if (row.axis === 'grid') return moveInGridRow(state, key, row, map, remembered, columns);
 
   if (keyAxis === row.axis) {
     const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
@@ -344,6 +364,62 @@ function neighbourFor(row: TvStopMapRow, key: TvArrowKey): number | null | undef
     case 'ArrowRight':
       return row.right;
   }
+}
+
+/**
+ * The walk over one `grid` row of the map (T51 §3, `/tv/season`).
+ *
+ * A wall is not a line: ←/→ must stay on the line they are on (a wrapped wall would jump the ring
+ * from the sixth poster of a line to the first of the next, which reads as a teleport), ↑/↓ must
+ * change line by the *measured* column count, and only a press at the edge of the wall follows the
+ * row's declared neighbour — the tabs above, the pager below.
+ *
+ * A vertical crossing keeps the **column** instead of the flat index: pressing ↑ on the fifth poster
+ * of the second line lands on the fifth stop of the header (clamped), not on whatever happens to
+ * share its depth. `crossTo` still honours the depth the viewer left the target row, so coming back
+ * down from the tabs returns to the poster they were on.
+ */
+function moveInGridRow(
+  state: TvFocus,
+  key: TvArrowKey,
+  row: TvStopMapRow,
+  map: TvStopMap,
+  remembered: ReadonlyMap<number, number>,
+  columns: number | ((row: number) => number),
+): TvFocus | null {
+  const width = normaliseColumns(typeof columns === 'function' ? columns(state.row) : columns);
+  const inside = Number.isInteger(state.index) && state.index >= 0 && state.index < row.count;
+  if (!inside) {
+    // A stop the row no longer holds (the page changed under the ring): re-enter at the top-left.
+    return { row: state.row, index: 0 };
+  }
+
+  const line = lineOf(state.index, width);
+  const column = columnOf(state.index, width);
+  const lastLine = lineOf(row.count - 1, width);
+
+  if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const next = state.index + (key === 'ArrowRight' ? 1 : -1);
+    const onSameLine = next >= 0 && next < row.count && lineOf(next, width) === line;
+    if (onSameLine) return { row: state.row, index: next };
+    // Walked off the line: the map may hand that direction over (the row's own action, a
+    // neighbouring column). Without one the line clamps.
+    const targetRow = neighbourFor(row, key);
+    return targetRow === undefined || targetRow === null
+      ? null
+      : crossTo(targetRow, state, map, remembered);
+  }
+
+  const down = key === 'ArrowDown';
+  if (down && line < lastLine) {
+    return { row: state.row, index: Math.min((line + 1) * width + column, row.count - 1) };
+  }
+  if (!down && line > 0) return { row: state.row, index: (line - 1) * width + column };
+
+  const targetRow = neighbourFor(row, key);
+  return targetRow === undefined || targetRow === null
+    ? null
+    : crossTo(targetRow, { row: state.row, index: column }, map, remembered);
 }
 
 /** One row crossing, at the depth the viewer left the target row. */
@@ -438,6 +514,25 @@ export function measureColumns(cards: readonly Element[]): number {
     if (topOf(card) === firstTop) columns += 1;
   }
   return normaliseColumns(columns);
+}
+
+/**
+ * How many tracks the painted grid holds — the column count read from `grid-template-columns`,
+ * which is the resolved track list the browser actually laid out (`284px 284px 284px …`).
+ *
+ * This is the reader for a *wall* (`/tv`, `/tv/season`): it follows the stylesheet's breakpoints
+ * (six tracks at 1920, four at 1280, three at 900) with no second copy of those numbers in the
+ * TypeScript, while `measureColumns` above serves a shelf of cards that is not a CSS grid at all.
+ * A cleared value (`none`, or a document with no layout — jsdom) falls back to a single line, which
+ * is the degenerate reading: every ←/→ leaves the row.
+ */
+export function gridColumnsOf(grid: Element | null): number {
+  if (grid === null) return FALLBACK_COLUMNS;
+  const tracks = getComputedStyle(grid).gridTemplateColumns;
+  if (typeof tracks !== 'string') return FALLBACK_COLUMNS;
+  const value = tracks.trim();
+  if (value === '' || value === 'none') return FALLBACK_COLUMNS;
+  return normaliseColumns(value.split(/\s+/).length);
 }
 
 /** The bits of an element the ring needs; a narrow type so jsdom's partial layout is not fought. */
@@ -723,8 +818,9 @@ export function useTvFocus({
       if (action === 'activate' || action === 'back') return null;
 
       if (mapRef.current !== undefined) {
-        // The screen's own stop graph (T46 §1): no DOM order, no adjacency guess.
-        return moveOnStopMap(state, action, mapRef.current, lastIndexRef.current);
+        // The screen's own stop graph (T46 §1): no DOM order, no adjacency guess. The column count
+        // travels with it because a `grid` row is walked in lines (T51 §3).
+        return moveOnStopMap(state, action, mapRef.current, lastIndexRef.current, columnsFor);
       }
 
       if (layoutRef.current === 'columns') {

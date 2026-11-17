@@ -16,7 +16,7 @@ import {
   tvActionFor,
   useTvFocus,
 } from './useTvFocus';
-import type { TvFocus } from './useTvFocus';
+import type { TvFocus, TvStopMap } from './useTvFocus';
 
 /**
  * T37/F2 acceptance for the focus engine.
@@ -699,5 +699,56 @@ describe('useTvFocus — the pointer and the presses of a screen still loading (
     render(<Disabled />);
     press('Enter');
     expect(onActivate).not.toHaveBeenCalled();
+  });
+});
+
+describe('moveOnStopMap — a grid row (T51 §3)', () => {
+  /**
+   * The shape `/tv/season` states: a header of two tabs, a wall of eleven posters that wraps into
+   * two lines of six, and a pager below. The wall is a `grid` row because neither a line nor a
+   * column can describe it.
+   */
+  const wall: TvStopMap = [
+    { axis: 'horizontal', count: 2, down: 1 },
+    { axis: 'grid', count: 11, up: 0, down: 2 },
+    { axis: 'horizontal', count: 2, up: 1 },
+  ];
+  const columns = (): number => 6;
+
+  it('walks a line and clamps at its end instead of wrapping onto the next one', () => {
+    expect(moveOnStopMap(focus(1, 4), 'ArrowRight', wall, new Map(), columns)).toEqual(focus(1, 5));
+    // The sixth poster is the end of the line: → does not become the first of the line below.
+    expect(moveOnStopMap(focus(1, 5), 'ArrowRight', wall, new Map(), columns)).toBeNull();
+    expect(moveOnStopMap(focus(1, 0), 'ArrowLeft', wall, new Map(), columns)).toBeNull();
+  });
+
+  it('changes line by the measured column count and clamps the short last line', () => {
+    expect(moveOnStopMap(focus(1, 0), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(1, 6));
+    expect(moveOnStopMap(focus(1, 7), 'ArrowUp', wall, new Map(), columns)).toEqual(focus(1, 1));
+    // ↓ from the full first line: the last line holds five posters, so the depth is clamped.
+    expect(moveOnStopMap(focus(1, 5), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(1, 10));
+    // A one-column wall (the phone) is a list: every ↓ is one poster down.
+    expect(moveOnStopMap(focus(1, 2), 'ArrowDown', wall, new Map(), 1)).toEqual(focus(1, 3));
+  });
+
+  it('leaves the wall for its declared neighbours, keeping the column it was on', () => {
+    expect(moveOnStopMap(focus(1, 0), 'ArrowUp', wall, new Map(), columns)).toEqual(focus(0, 0));
+    // Fifth poster of the first line → the header, clamped to its last stop.
+    expect(moveOnStopMap(focus(1, 4), 'ArrowUp', wall, new Map(), columns)).toEqual(focus(0, 1));
+    // ↓ on the last line is the pager; its two stops clamp the column the poster was on.
+    expect(moveOnStopMap(focus(1, 6), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(2, 0));
+    expect(moveOnStopMap(focus(1, 10), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(2, 1));
+    // The pager is the end of the page in both directions.
+    expect(moveOnStopMap(focus(2, 0), 'ArrowDown', wall, new Map(), columns)).toBeNull();
+    expect(moveOnStopMap(focus(0, 1), 'ArrowUp', wall, new Map(), columns)).toBeNull();
+  });
+
+  it('re-enters a wall whose page changed under the ring', () => {
+    // The ring was on poster 12 of a page that is gone: the answer is the top-left, never a crash.
+    expect(moveOnStopMap(focus(1, 12), 'ArrowRight', wall, new Map(), columns)).toEqual(
+      focus(1, 0),
+    );
+    // A wall that got *wider* (a smaller panel) still answers about the stop it really holds.
+    expect(moveOnStopMap(focus(1, 9), 'ArrowRight', wall, new Map(), 3)).toEqual(focus(1, 10));
   });
 });
