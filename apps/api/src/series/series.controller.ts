@@ -25,6 +25,7 @@ import { DEFAULT_REFRESH_LIMIT, SeriesRefreshService } from './series.refresh.js
 import type { ScoringDto, ScoringPreviewDto } from './series.scoring.dto.js';
 import { SeriesScoringService } from './series.scoring.js';
 import { SeriesService } from './series.service.js';
+import type { RemoveSeriesResultDto } from './series.service.js';
 
 /**
  * `GET/POST /api/v1/series`, detail, PATCH, episodes and DELETE (task T2.2).
@@ -138,12 +139,12 @@ export class SeriesController {
   }
 
   @Delete(':id')
-  @HttpCode(204)
-  async remove(
+  @HttpCode(200)
+  remove(
     @Param('id', ParseIntPipe) id: number,
     @Query('deleteFiles') deleteFiles: string | undefined,
-  ): Promise<void> {
-    await this.service.remove(id, parseOptionalBoolean('deleteFiles', deleteFiles) ?? false);
+  ): Promise<RemoveSeriesResultDto> {
+    return this.service.remove(id, parseOptionalBoolean('deleteFiles', deleteFiles) ?? false);
   }
 
   @Get(':id/episodes')

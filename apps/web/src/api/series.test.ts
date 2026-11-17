@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from './client';
 import {
   addAnime,
   addAnimeToLibrary,
   currentSeasonWindow,
   deleteEpisodeFile,
+  downloadEpisode,
+  episodeFailureNotice,
+  episodeLabel,
   episodeProgressLabel,
   fetchSeasonalAnime,
   fetchSeriesDetail,
@@ -15,8 +19,9 @@ import {
   seriesWatchProgress,
   setEpisodeMonitored,
   setSeriesTracking,
+  watchEpisode,
 } from './series';
-import type { EpisodeDTO } from './types';
+import type { EpisodeDTO, QueueItemDTO, ReleaseDTO } from './types';
 
 /**
  * T20.1 — the two write calls the episode row owns; T26.4 adds the three calls the library's mode
@@ -199,7 +204,26 @@ describe('setSeriesTracking', () => {
 
 describe('removeSeries', () => {
   it('DELETEs with deleteFiles=false so the tracked row goes and the files stay', async () => {
-    const fetchMock = stubApi(
+    const fetchMock = stubApi(() => jsonResponse({ deletedFiles: 0 }));
+
+    await expect(removeSeries(7)).resolves.toEqual({ deletedFiles: 0 });
+
+    const [input, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(input)).toBe('/api/v1/series/7?deleteFiles=false');
+    expect((init?.method ?? '').toUpperCase()).toBe('DELETE');
+  });
+
+  it('answers how many files the deleteFiles=true removal unlinked (T49)', async () => {
+    const fetchMock = stubApi(() => jsonResponse({ deletedFiles: 3 }));
+
+    await expect(removeSeries(7, { deleteFiles: true })).resolves.toEqual({ deletedFiles: 3 });
+
+    const [input] = fetchMock.mock.calls[0] ?? [];
+    expect(String(input)).toBe('/api/v1/series/7?deleteFiles=true');
+  });
+
+  it('reads an api that still answers the old empty 204 as "no file deleted"', async () => {
+    stubApi(
       () =>
         ({
           ok: true,
@@ -209,11 +233,167 @@ describe('removeSeries', () => {
         }) as unknown as Response,
     );
 
-    await expect(removeSeries(7)).resolves.toBeUndefined();
+    await expect(removeSeries(7)).resolves.toEqual({ deletedFiles: 0 });
+  });
+});
 
+describe('episodeLabel', () => {
+  it('names the season and the zero-padded episode the whole library uses', () => {
+    expect(episodeLabel({ season: 1, number: 3 })).toBe('T1 · EP03');
+    expect(episodeLabel({ season: 2, number: 12 })).toBe('T2 · EP12');
+  });
+});
+
+describe('episodeFailureNotice (T49)', () => {
+  it('names no_release and offers a fresh search instead of a generic sentence', () => {
+    const notice = episodeFailureNotice(new ApiError(404, 'no_release', 'no release'));
+
+    expect(notice.title).toBe('Nenhum lançamento aprovado');
+    expect(notice.description).toContain('Procure de novo');
+    expect(notice.retry).toBe(true);
+    expect(notice.title.toLowerCase()).not.toContain('não foi possível');
+  });
+
+  it('prints the api blocklist reason for release_blocked and does not offer a retry', () => {
+    const notice = episodeFailureNotice(
+      new ApiError(409, 'release_blocked', 'bloqueado por no_video_files'),
+    );
+
+    expect(notice.title).toBe('Release bloqueado');
+    expect(notice.description).toBe('bloqueado por no_video_files');
+    expect(notice.retry).toBe(false);
+  });
+
+  it('says the episode is outside the series monitoring for not_monitored', () => {
+    const notice = episodeFailureNotice(new ApiError(409, 'not_monitored', 'not monitored'));
+
+    expect(notice.title).toBe('Episódio desmarcado');
+    expect(notice.description).toContain('monitoramento');
+    expect(notice.retry).toBe(false);
+  });
+
+  it('separates a tracker that did not answer from a hub that did not answer', () => {
+    const offline = episodeFailureNotice(new ApiError(0, 'network', 'Network request failed'));
+    const hub = episodeFailureNotice(new ApiError(503, 'service_unavailable', 'hub down'));
+
+    expect(offline.title).toBe('Sem conexão com o tracker');
+    expect(offline.retry).toBe(true);
+    expect(hub.title).toBe('O hub não respondeu');
+    expect(hub.retry).toBe(true);
+  });
+
+  it('falls back to the api message without ever claiming it could not download', () => {
+    const notice = episodeFailureNotice(new ApiError(500, 'internal_error', 'banco fora'));
+
+    expect(notice.title).toBe('O download não começou');
+    expect(notice.description).toBe('banco fora');
+  });
+});
+
+const release: ReleaseDTO = {
+  id: 44,
+  seriesId: 7,
+  indexer: 'nyaa',
+  title: '[SubsPlease] Yagate Kimi ni Naru - 03 (1080p)',
+  guid: 'https://nyaa.test/view/44',
+  infoHash: 'abc',
+  size: 1_400_000_000,
+  seeders: 20,
+  category: 'Anime',
+  parsed: {
+    resolution: '1080p',
+    source: 'WEB',
+    codec: 'h264',
+    audio: ['jpn'],
+    group: 'SubsPlease',
+    season: 1,
+    episodes: [3],
+    isSeasonPack: false,
+    isBatch: false,
+    version: 1,
+    subs: 'ptbr',
+    confidence: 0.9,
+  },
+  score: 90,
+  verdict: 'accepted',
+  rejectedReason: null,
+  reasons: [],
+  publishedAt: null,
+  fetchedAt: '2026-11-01T00:00:00.000Z',
+};
+
+const queueItem = {
+  id: 'c0ffee00-0000-4000-8000-000000000000',
+  seriesId: 7,
+  releaseId: 44,
+  season: 1,
+  episodes: [3],
+  state: 'queued',
+} as unknown as QueueItemDTO;
+
+describe('downloadEpisode (T49)', () => {
+  it('grabs the first approved row narrowed to the clicked episode', async () => {
+    const fetchMock = stubApi((url, init) => {
+      if (url.startsWith('/api/v1/series/7/releases')) return jsonResponse([release]);
+      if (url === '/api/v1/queue' && (init?.method ?? '').toUpperCase() === 'POST') {
+        return jsonResponse(queueItem);
+      }
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    const outcome = await downloadEpisode(7, 1, 3);
+
+    expect(outcome).toEqual({ ok: true, item: queueItem, release });
+    const [grabUrl, grabInit] = fetchMock.mock.calls[1] ?? [];
+    expect(String(grabUrl)).toBe('/api/v1/queue');
+    expect(grabInit?.body).toBe(JSON.stringify({ releaseId: 44, season: 1, episodes: [3] }));
+  });
+
+  it('answers a local no_release when the indexers have no approved row', async () => {
+    stubApi(() => jsonResponse([]));
+
+    const outcome = await downloadEpisode(7, 1, 3);
+
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw new Error('expected a refusal');
+    expect(outcome.error.code).toBe('no_release');
+  });
+
+  it('hands the grab refusal back instead of throwing it away', async () => {
+    stubApi((url, init) => {
+      if (url.startsWith('/api/v1/series/7/releases')) return jsonResponse([release]);
+      if (url === '/api/v1/queue' && (init?.method ?? '').toUpperCase() === 'POST') {
+        return {
+          ok: false,
+          status: 409,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          text: async () => JSON.stringify({ error: 'release_blocked', message: 'bloqueado' }),
+        } as unknown as Response;
+      }
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    const outcome = await downloadEpisode(7, 1, 3);
+
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw new Error('expected a refusal');
+    expect(outcome.error.status).toBe(409);
+    expect(outcome.error.code).toBe('release_blocked');
+  });
+});
+
+describe('watchEpisode (T49)', () => {
+  it('POSTs the episode watch route and answers the playback with the queue row', async () => {
+    const fetchMock = stubApi(() =>
+      jsonResponse({ queueItemId: queueItem.id, playback: { enabled: true, mode: 'live' } }),
+    );
+
+    const answer = await watchEpisode(7, 1, 3);
+
+    expect(answer.queueItemId).toBe(queueItem.id);
     const [input, init] = fetchMock.mock.calls[0] ?? [];
-    expect(String(input)).toBe('/api/v1/series/7?deleteFiles=false');
-    expect((init?.method ?? '').toUpperCase()).toBe('DELETE');
+    expect(String(input)).toBe('/api/v1/series/7/episodes/1/3/watch');
+    expect((init?.method ?? '').toUpperCase()).toBe('POST');
   });
 });
 

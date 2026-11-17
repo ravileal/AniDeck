@@ -40,8 +40,9 @@ describe('DELETE /api/v1/series/:id', () => {
     const { app, publisher, db, libraryPath } = await boot();
     await addYagate(app);
 
-    await request(app.getHttpServer()).delete('/api/v1/series/1').expect(204);
+    const response = await request(app.getHttpServer()).delete('/api/v1/series/1').expect(200);
 
+    expect(response.body).toEqual({ deletedFiles: 0 });
     expect(await db.series.findById(1)).toBeNull();
     expect(await db.episodes.countBySeries(1)).toBe(0);
     await request(app.getHttpServer()).get('/api/v1/series/1').expect(404);
@@ -70,8 +71,11 @@ describe('DELETE /api/v1/series/:id', () => {
     writeFile(path);
     await db.episodes.saveFile({ episodeId: episode!.id, path, size: 5 });
 
-    await request(app.getHttpServer()).delete('/api/v1/series/1?deleteFiles=false').expect(204);
+    const response = await request(app.getHttpServer())
+      .delete('/api/v1/series/1?deleteFiles=false')
+      .expect(200);
 
+    expect(response.body).toEqual({ deletedFiles: 0 });
     expect(existsSync(path)).toBe(true);
     expect(publisher.topics()).toEqual(['media.added', 'series.removed']);
   });
@@ -98,7 +102,11 @@ describe('DELETE /api/v1/series/:id', () => {
     await db.episodes.saveFile({ episodeId: episodes[2]!.id, path: outside, size: 5 });
 
     try {
-      await request(app.getHttpServer()).delete('/api/v1/series/1?deleteFiles=true').expect(204);
+      const response = await request(app.getHttpServer())
+        .delete('/api/v1/series/1?deleteFiles=true')
+        .expect(200);
+      // The answer counts the files this call unlinked — the outside path is refused, not counted.
+      expect(response.body).toEqual({ deletedFiles: 2 });
     } catch (error) {
       rmSync(outsideDir, { recursive: true, force: true });
       throw error;
@@ -166,12 +174,13 @@ describe('best-effort publishing', () => {
     expect(list.body).toHaveLength(1);
   });
 
-  it('keeps the delete when the hub fails, and still answers 204', async () => {
+  it('keeps the delete when the hub fails, and still answers 200', async () => {
     const publisher = new RecordingPublisher(new Error('hub is down'));
     const { app } = await boot({ publisher });
     await addYagate(app);
 
-    await request(app.getHttpServer()).delete('/api/v1/series/1').expect(204);
+    const response = await request(app.getHttpServer()).delete('/api/v1/series/1').expect(200);
+    expect(response.body).toEqual({ deletedFiles: 0 });
     await request(app.getHttpServer()).get('/api/v1/series/1').expect(404);
   });
 });

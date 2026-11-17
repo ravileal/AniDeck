@@ -1,5 +1,7 @@
-import { api, request } from './client';
+import { ApiError, api, request, toApiError, withQuery } from './client';
 import type { RequestOptions } from './client';
+import { grabRelease } from './queue';
+import { fetchEpisodeOptions } from './releases';
 import type {
   AnimeMetadataDTO,
   AnimePreviewDTO,
@@ -7,8 +9,12 @@ import type {
   EpisodeDTO,
   EpisodeProgressDTO,
   MediaSeason,
+  QueueItemDTO,
+  ReleaseDTO,
+  RemoveSeriesResultDTO,
   SeriesDTO,
   SeriesDetailDTO,
+  WatchEpisodeDTO,
 } from './types';
 
 /**
@@ -185,7 +191,7 @@ export const setSeriesTracking = (
 ): Promise<SeriesDTO> => api.updateSeries(id, { ...flags }, options);
 
 /**
- * What removing a row means for the disk (T44).
+ * What removing a row means for the disk (T44, T49).
  *
  * `false` (the default) removes the configured row and the episode bookkeeping and never unlinks a
  * file. `true` is the explicit "and take the files" the card's removal dialog asks for, which the
@@ -194,15 +200,33 @@ export const setSeriesTracking = (
 export type RemoveSeriesOptions = RequestOptions & { deleteFiles?: boolean };
 
 /**
- * `DELETE /api/v1/series/:id?deleteFiles=` (T26.4, T44) — removes the tracked row and its queue
- * bookkeeping. `deleteFiles` is always spelled out at the call site instead of relying on the api
- * default, so neither the mode dialog nor the card's removal dialog can silently choose the disk for
- * the user.
+ * The removal's file count, read defensively: an api deployed before T49 answers the old `204`
+ * with no body at all, and that must read as "no file was deleted", never as a crash.
  */
-export const removeSeries = (
+const deletedFilesOf = (body: unknown): number => {
+  if (typeof body !== 'object' || body === null) return 0;
+  const value = (body as { deletedFiles?: unknown }).deletedFiles;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+};
+
+/**
+ * `DELETE /api/v1/series/:id?deleteFiles=` (T26.4, T44, T49) — removes the tracked row and its
+ * queue bookkeeping, and answers how many library files the removal unlinked.
+ *
+ * `deleteFiles` is always spelled out at the call site instead of relying on the api default, so
+ * neither the mode dialog nor the card's removal dialog can silently choose the disk for the user.
+ * The count is what lets the screen say "3 arquivos apagados" instead of hiding the outcome (T49).
+ */
+export const removeSeries = async (
   id: number,
   { deleteFiles = false, ...options }: RemoveSeriesOptions = {},
-): Promise<void> => api.deleteSeries(id, { deleteFiles }, options);
+): Promise<RemoveSeriesResultDTO> => {
+  const body = await request<unknown>(
+    withQuery(`/api/v1/series/${encodeURIComponent(String(id))}`, { deleteFiles }),
+    { ...options, method: 'DELETE' },
+  );
+  return { deletedFiles: deletedFilesOf(body) };
+};
 
 const episodePath = (seriesId: number, season: number, number: number): string =>
   `/api/v1/series/${encodeURIComponent(String(seriesId))}/episodes/${encodeURIComponent(
@@ -221,6 +245,133 @@ const patchEpisode = (
     method: 'PATCH',
     body: JSON.stringify(body),
   });
+
+/**
+ * `T1 · EP03` — the episode as the library speaks about it (T49).
+ *
+ * One label for the card's episode menu and for "Continuar assistindo": the season comes first
+ * because one tracked item is one season, and the number is zero-padded to the width the episode
+ * lists already use. Pure so the screens and the tests cannot drift on the exact words.
+ */
+export const episodeLabel = (episode: { season: number; number: number }): string =>
+  `T${episode.season} · EP${String(episode.number).padStart(2, '0')}`;
+
+/** Request budget of `POST …/watch`: it searches the indexers and grabs, so 8 s is not enough. */
+export const WATCH_REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * `POST /api/v1/series/:id/episodes/:season/:number/watch` (T37 F5, called from the card by T49):
+ * "baixar e assistir". The api guarantees a queue row for the episode through the same selection
+ * rule and grab path the bulk download uses, narrowed to that episode, and answers the playback to
+ * open while it downloads — or the existing one, queueing nothing.
+ */
+export const watchEpisode = (
+  seriesId: number,
+  season: number,
+  number: number,
+  options: RequestOptions = {},
+): Promise<WatchEpisodeDTO> =>
+  request<WatchEpisodeDTO>(`${episodePath(seriesId, season, number)}/watch`, {
+    ...options,
+    method: 'POST',
+    timeoutMs: options.timeoutMs ?? WATCH_REQUEST_TIMEOUT_MS,
+  });
+
+/** What one card episode action produced: the queue row, or the api's own refusal. */
+export type EpisodeDownloadOutcome =
+  { ok: true; item: QueueItemDTO; release: ReleaseDTO } | { ok: false; error: ApiError };
+
+/**
+ * "Baixar" from the library card (T49): the exact chain the series page's `Baixar` runs — the
+ * approved options of that one episode, then the first row of the api's order grabbed with the
+ * season/episode selection that narrows a pack to the clicked file.
+ *
+ * The outcome is returned instead of thrown so the card can name the reason in its own surface
+ * (T49's whole point: never one generic "não foi possível baixar"). An empty option list is a
+ * local 404 `no_release` — the api's own code for the same fact — so both halves of the chain
+ * reach the screen through one vocabulary.
+ */
+export const downloadEpisode = async (
+  seriesId: number,
+  season: number,
+  number: number,
+  options: RequestOptions = {},
+): Promise<EpisodeDownloadOutcome> => {
+  try {
+    const { releases } = await fetchEpisodeOptions(seriesId, { season, episode: number }, options);
+    const best = releases[0];
+    if (best === undefined) {
+      return {
+        ok: false,
+        error: new ApiError(404, 'no_release', 'Nenhum lançamento aprovado para este episódio'),
+      };
+    }
+    const item = await grabRelease(best.id, { season, episodes: [number] }, options);
+    return { ok: true, item, release: best };
+  } catch (reason: unknown) {
+    return { ok: false, error: toApiError(reason) };
+  }
+};
+
+/**
+ * The sentence a failed card action shows (T49), in the api's own vocabulary.
+ *
+ * The generic "não foi possível baixar" hid the four different situations the measured complaint
+ * mixed together. Each of them gets its own title, and `retry` says whether pressing again is
+ * worth it: `no_release` means the indexers answered without an approved row (the retry is a fresh
+ * search), a blocked hash must not be retried, and a transport/hub failure is transient.
+ */
+export interface EpisodeFailureNotice {
+  title: string;
+  description: string;
+  /** Whether "Procurar de novo" is the honest next step. */
+  retry: boolean;
+}
+
+export const episodeFailureNotice = (error: ApiError): EpisodeFailureNotice => {
+  switch (error.code) {
+    case 'no_release':
+      return {
+        title: 'Nenhum lançamento aprovado',
+        description:
+          'Os indexadores não retornaram nenhum release aprovado para este episódio. Procure de novo para atualizar a lista.',
+        retry: true,
+      };
+    case 'release_blocked':
+      return {
+        title: 'Release bloqueado',
+        // The api's message carries the stored blocklist reason; printing it is the whole point.
+        description: error.message,
+        retry: false,
+      };
+    case 'not_monitored':
+    case 'episode_unmonitored':
+      return {
+        title: 'Episódio desmarcado',
+        description:
+          'O episódio está fora do monitoramento da série. Marque o episódio e tente de novo.',
+        retry: false,
+      };
+    case 'not_found':
+      return {
+        title: 'Episódio não encontrado',
+        description: 'A série não tem este episódio no catálogo; recarregue a biblioteca.',
+        retry: false,
+      };
+    default:
+      break;
+  }
+  if (error.status === 0) {
+    return { title: 'Sem conexão com o tracker', description: error.message, retry: true };
+  }
+  if (error.status === 502 || error.status === 503) {
+    return { title: 'O hub não respondeu', description: error.message, retry: true };
+  }
+  if (error.status === 409) {
+    return { title: 'Download bloqueado', description: error.message, retry: false };
+  }
+  return { title: 'O download não começou', description: error.message, retry: false };
+};
 
 /**
  * `PATCH /api/v1/series/:id/episodes/:season/:number` — the episode's monitor flag (T20.1, T45).

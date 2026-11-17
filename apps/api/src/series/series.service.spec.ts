@@ -1030,8 +1030,9 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
         [queueItem({ episodes: [1] })],
       );
 
-      await service.remove(1, false);
+      const result = await service.remove(1, false);
 
+      expect(result).toEqual({ deletedFiles: 0 });
       expect(published.map((entry) => entry.topic)).toEqual(['series.removed']);
       expect(await fileExists(first)).toBe(true);
     } finally {
@@ -1056,7 +1057,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
         } as unknown as EventPublisherPort,
       );
 
-      await expect(service.remove(1, true)).resolves.toBeUndefined();
+      await expect(service.remove(1, true)).resolves.toEqual({ deletedFiles: 1 });
       expect(await fileExists(first)).toBe(false);
     } finally {
       await rm(directory, { recursive: true, force: true });

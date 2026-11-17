@@ -65,3 +65,44 @@ Não tocar em `apps/web/src/tv/**`, em `SeriesPage.tsx` (lane episode-row) nem n
   `deleteFiles=true` apagando (contagem de arquivos antes/depois no disco).
 - Continuar assistindo: clicar e abrir o player do EP correto (citar o EP que a tela mostrou e o que o
   player abriu).
+
+## Resultado
+
+`GATE: PASS` cache-less (`NX_SKIP_NX_CACHE=true node scripts/gate.sh`): lint, typecheck e test verdes
+em 5/5 projetos — domain 88 testes, event-hub 40, indexers 631 (+1 skip), web 627, api 1246 (+1 skip)
+— e `player contract ok: v0.3.10 (contract 1)`.
+
+**Baixar um episódio pela biblioteca (prova viva).** Cartão de Tokyo Revengers → menu → Episódios →
+`Baixar T4 · EP01`. O `POST /api/v1/queue` respondeu **202** com
+`{"id":"ccff776a-abda-42ec-a64f-2ba82980ac47","releaseId":178,"season":4,"episodes":[1],
+"state":"published","source":{"title":"[DKB] Tokyo Revengers: Santen Sensou-hen - S04E01 …",
+"infoHash":"cb4d76b1…"}}` e o log da api no mesmo segundo:
+`queued download ccff776a-… for release 178`. A linha evoluiu e foi importada
+(`state=imported`, arquivo `[DKB] … - S04E01 … .mkv`), então o caminho é o mesmo da página da série,
+com o grab estreitado a `episodes:[1]`.
+
+**Motivo real da falha.** Com o cartão de NARUTO×NINKU o primeiro `GET …/releases` estourou o
+orçamento e a tela disse `Sem conexão com o tracker — Request timed out after 60000 ms` +
+`Procurar de novo`; na nova tentativa a api respondeu `200 []` (stored e `refresh=true`) e a tela
+disse `Nenhum lançamento aprovado — Os indexadores não retornaram nenhum release aprovado para este
+episódio. Procure de novo para atualizar a lista.` Em nenhum dos dois casos aparece "não foi possível
+baixar".
+
+**Baixar e assistir.** Cartão de Yagate → Episódios → `Baixar e assistir T1 · EP05`:
+`POST /api/v1/series/4/episodes/1/5/watch` → **200** com
+`{"queueItemId":"f55eeec6-…","playback":{"mode":"file","file_index":7,
+"title":"Bloom Into You [Season 1] [BD 1080p HEVC AAC] [Dual-Audio]","subtitle":{"state":"live"}}}`;
+o modal abriu exatamente esse `file_index`, sem sair de `/`.
+
+**Remover série, os dois caminhos.** Api do branch rodando sobre um banco novo, série de teste
+"Bocchi the Rock!" com três arquivos de 30 MB registrados por `POST /api/v1/library/scan`:
+`DELETE /api/v1/series/1?deleteFiles=false` → **200 `{"deletedFiles":0}`**, 3 arquivos antes e 3
+depois no disco (as linhas do banco saíram); re-adicionada e re-escaneada,
+`DELETE /api/v1/series/2?deleteFiles=true` → **200 `{"deletedFiles":3}`**, 3 arquivos antes e 0
+depois. O diálogo do cartão mostra as duas escolhas com a contagem real
+(`13 episódios, 4.3 GB — apaga do disco` em Yagate), e o toast usa o `deletedFiles` da resposta.
+
+**Continuar assistindo.** A seção mostrou três séries; em Tokyo Revengers o cartão dizia
+`T4 · EP06` com `11% assistido`, e o clique fez `GET /api/v1/episodes/19/playback` (id do EP06 da
+T4) → `mode:"file"`, título `… - S04E06 [1080p]…`, seguido do `POST /api/v1/episodes/19/progress`
+→ **204**. A URL continuou em `/`: o player abriu o episódio, não a página da série.

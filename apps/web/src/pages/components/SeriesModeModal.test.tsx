@@ -2,6 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeriesModeModal } from './SeriesModeModal';
+import {
+  RemoveSeriesDialog,
+  removalDiskLabel,
+  removalToastDescription,
+  removableFiles,
+} from './SeriesModeModal';
 import type { SeriesModeAction } from './SeriesModeModal';
 import type { EpisodeDTO, SeriesDTO, SeriesDetailDTO } from '../../api/types';
 
@@ -370,5 +376,109 @@ describe('SeriesModeModal', () => {
     // Nothing to reload and nothing to report: the library did not change.
     expect(onDone).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: series.titleRomaji })).toBeTruthy();
+  });
+});
+
+const episodeWithFile = (number: number, size: number): EpisodeDTO => ({
+  ...episode(number, { aired: true, hasFile: true }),
+  file: {
+    id: number,
+    episodeId: number,
+    path: `/animes/Yagate - ${number}.mkv`,
+    size,
+    quality: '1080p',
+    releaseGroup: 'SubsPlease',
+    importedAt: '2026-11-01T00:00:00.000Z',
+  },
+});
+
+const renderRemoval = (
+  onConfirm: (deleteFiles: boolean) => void = vi.fn(),
+): ReturnType<typeof render> =>
+  render(
+    <ToastProvider>
+      <RemoveSeriesDialog
+        series={series}
+        busy={false}
+        error={null}
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+      />
+    </ToastProvider>,
+  );
+
+describe('RemoveSeriesDialog (T49)', () => {
+  it('offers the two explicit choices and asks for the files only on the second', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series/7' && methodOf(init) === 'GET') {
+        return jsonResponse(
+          detail({}, [episodeWithFile(1, 1_500_000_000), episodeWithFile(2, 500_000_000)]),
+        );
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    const onConfirm = vi.fn();
+    renderRemoval(onConfirm);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Remover da biblioteca' });
+    const list = within(dialog).getByRole('radio', {
+      name: /Remover só da lista/,
+    }) as HTMLInputElement;
+    expect(list.checked).toBe(true);
+    // The count and the size are in the option itself, before the second click.
+    expect(await within(dialog).findByText(/2 episódios, 1\.9 GB — apaga do disco/)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Remover e apagar os episódios/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remover' }));
+
+    expect(onConfirm).toHaveBeenCalledWith(true);
+  });
+
+  it('never lets the destructive choice be taken without a known count', async () => {
+    stubApi(() => {
+      throw new Error('a contagem falhou');
+    });
+
+    renderRemoval();
+
+    const dialog = await screen.findByRole('dialog', { name: 'Remover da biblioteca' });
+    const files = within(dialog).getByRole('radio', {
+      name: /Remover e apagar os episódios/,
+    }) as HTMLInputElement;
+    await waitFor(() => expect(files.disabled).toBe(true));
+    expect(within(dialog).getByText('Não foi possível contar os episódios agora.')).toBeTruthy();
+  });
+
+  it('disables the destructive choice when the series has no file on disk', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series/7' && methodOf(init) === 'GET') {
+        return jsonResponse(detail({}, [episode(1, { aired: true, hasFile: false })]));
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderRemoval();
+
+    const dialog = await screen.findByRole('dialog', { name: 'Remover da biblioteca' });
+    const files = within(dialog).getByRole('radio', {
+      name: /Remover e apagar os episódios/,
+    }) as HTMLInputElement;
+    await waitFor(() => expect(files.disabled).toBe(true));
+    expect(within(dialog).getByText('Nenhum episódio no disco para apagar.')).toBeTruthy();
+  });
+
+  it('counts files and sizes, and names the removal outcome for the toast', () => {
+    expect(removableFiles([])).toEqual([]);
+    expect(removalDiskLabel([])).toBe('Nenhum episódio no disco');
+    expect(removalDiskLabel([episodeWithFile(1, 700_000_000)])).toBe('1 episódio, 668 MB');
+    expect(
+      removalDiskLabel([episodeWithFile(1, 700_000_000), episodeWithFile(2, 700_000_000)]),
+    ).toBe('2 episódios, 1.3 GB');
+
+    expect(removalToastDescription('X', false, 9)).toBe('X · arquivos mantidos');
+    expect(removalToastDescription('X', true, 0)).toBe('X · nenhum arquivo apagado');
+    expect(removalToastDescription('X', true, 1)).toBe('X · 1 arquivo apagado');
+    expect(removalToastDescription('X', true, 3)).toBe('X · 3 arquivos apagados');
   });
 });

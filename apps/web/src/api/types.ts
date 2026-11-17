@@ -191,7 +191,13 @@ export interface EpisodeDownloadRefDTO {
   state: QueueState;
 }
 
-/** Where playback stopped, as the api derives it (T37 F5); `watched` is the 15% verdict. */
+/**
+ * Where playback stopped for one episode (T37 F5), as the api derives it per read.
+ *
+ * `watched` is the api's verdict at `WATCHED_REMAINING_RATIO`; the web never recomputes it, or the
+ * two would disagree the day the ratio changes. Reached the card through T49's "Continuar
+ * assistindo" list, which reads the server's own progress instead of `localStorage`.
+ */
 export interface EpisodeProgressDTO {
   positionSeconds: number;
   durationSeconds: number;
@@ -668,6 +674,29 @@ export interface DownloadAllResultDTO {
   skipped: number;
   episodes: number[];
   failed: { episode: number; reason: string }[];
+}
+
+/**
+ * `POST /api/v1/series/:id/episodes/:season/:number/watch` (T37 F5, reached from the library card
+ * by T49).
+ *
+ * `playback` is the `GET /api/v1/episodes/:id/playback` body, field for field: the caller hands it
+ * straight to the player, whether the call queued a download (202) or found the episode already
+ * playable (200). `queueItemId` is the row the episode belongs to — the one just created, the one
+ * already in flight, or the imported row behind the library file — and `null` only when a library
+ * file no queue row produced plays.
+ */
+export interface WatchEpisodeDTO {
+  queueItemId: string | null;
+  playback: PlaybackDTO;
+}
+
+/**
+ * Answer of `DELETE /api/v1/series/:id` (T49): how many library files the removal actually
+ * unlinked. Always `0` when `deleteFiles=false` — the default leaves every file on disk.
+ */
+export interface RemoveSeriesResultDTO {
+  deletedFiles: number;
 }
 
 /** `GET /api/v1/queue?state=` query. */

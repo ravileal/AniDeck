@@ -3,11 +3,9 @@ import type { ReactElement } from 'react';
 import {
   Alert,
   Button,
-  Checkbox,
   EmptyState,
   Item,
   ItemGrid,
-  Modal,
   PageHeader,
   useToast,
   ViewSwitcher,
@@ -26,8 +24,13 @@ import { toApiError } from '../api/client';
 import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
 import { useApi } from '../state/useApi';
 import { AnimeSearchPanel, SUGGESTION_MIN_CHARS } from './components/AnimeSearchPanel';
+import { ContinueWatching } from './components/ContinueWatching';
 import { SeriesCard } from './components/SeriesCard';
-import { SeriesModeModal } from './components/SeriesModeModal';
+import {
+  RemoveSeriesDialog,
+  SeriesModeModal,
+  removalToastDescription,
+} from './components/SeriesModeModal';
 import type { SeriesModeAction } from './components/SeriesModeModal';
 
 /**
@@ -60,8 +63,13 @@ import type { SeriesModeAction } from './components/SeriesModeModal';
  * airing shows still costs one timer and one re-render per minute) stay page-level responsibilities.
  *
  * T44 adds a second dialog with the same ownership: the card's action menu reports "remove this
- * series" and the page owns the confirmation (with the "and the files?" checkbox), the write and the
+ * series" and the page owns the confirmation (with the "and the files?" choice), the write and the
  * toast. Removal is no longer a row inside the monitor dialog — the marker monitors, the menu acts.
+ *
+ * T49 wires the two library actions that were missing: the card's episode menu (download and
+ * download-and-watch of one episode) and the "Continuar assistindo" section above the grid, which
+ * reads the server's persisted progress. The removal dialog now asks with two explicit items and
+ * the toast prints how many files the api actually deleted.
  */
 
 /** Gap of the gallery grid, equal on both axes so rows and columns breathe the same. */
@@ -79,102 +87,6 @@ const countsDown = (series: SeriesDTO): boolean =>
   (series.airingStatus ?? null) === 'RELEASING' &&
   typeof series.nextEpisodeAt === 'string' &&
   series.nextEpisodeAt !== '';
-
-/** `1 episódio sai`, `13 episódios saem`, or the honest plural when AniList never counted (T44). */
-const removedEpisodesSentence = (series: SeriesDTO): string => {
-  const total = series.episodesTotal;
-  if (total === null || !Number.isInteger(total) || total <= 0) {
-    return 'Os episódios dela saem junto com a série.';
-  }
-  return `${total} ${total === 1 ? 'episódio sai' : 'episódios saem'} junto com a série.`;
-};
-
-/**
- * The card menu's removal dialog (T44).
- *
- * Two things the old flow could not say, and this one says before the write:
- *
- * - **The name and the size.** The confirmation names the series and how many episodes leave with
- *   it, so nobody deletes a season thinking they are deleting a row.
- * - **The disk is a decision, not a default.** `deleteFiles` is a checkbox that starts unchecked:
- *   the removal unlinks everything only when the user asked for it in this dialog, which is what
- *   "nada de remoção silenciosa de payload" means at the call site.
- *
- * The write belongs to the page (it owns the list and the toast); the dialog only reports the two
- * fields it collected. A failed write keeps the dialog open with the api's own sentence, because a
- * removal that failed must never look like one that worked.
- */
-function RemoveSeriesDialog({
-  series,
-  busy,
-  error,
-  onClose,
-  onConfirm,
-}: {
-  series: SeriesDTO | null;
-  busy: boolean;
-  error: string | null;
-  onClose: () => void;
-  onConfirm: (deleteFiles: boolean) => void;
-}): ReactElement {
-  const [deleteFiles, setDeleteFiles] = useState(false);
-
-  // A new target is a new decision: the previous "and the files" box must not carry over.
-  useEffect(() => {
-    setDeleteFiles(false);
-  }, [series?.id]);
-
-  return (
-    <Modal
-      open={series !== null}
-      title="Remover da biblioteca"
-      maxWidth={460}
-      onClose={busy ? () => undefined : onClose}
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <p style={{ margin: 0, lineHeight: 1.5 }}>
-          {`Remover "${series?.titleRomaji ?? ''}" da biblioteca? `}
-          {series === null ? '' : removedEpisodesSentence(series)}
-          {deleteFiles
-            ? ' Os arquivos também serão apagados do disco.'
-            : ' Os arquivos continuam no disco.'}
-        </p>
-
-        <label
-          style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}
-        >
-          <Checkbox
-            size="sm"
-            checked={deleteFiles}
-            disabled={busy}
-            onChange={(event) => setDeleteFiles(event.target.checked)}
-          />
-          Apagar também os arquivos do disco
-        </label>
-
-        {error === null ? null : (
-          <Alert tone="danger" title="Não foi possível remover">
-            {error}
-          </Alert>
-        )}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button
-            variant="danger"
-            loading={busy}
-            loadingLabel="Removendo"
-            onClick={() => onConfirm(deleteFiles)}
-          >
-            Remover
-          </Button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
 
 export function LibraryPage(): ReactElement {
   const toast = useToast();
@@ -255,9 +167,11 @@ export function LibraryPage(): ReactElement {
   );
 
   /**
-   * The card menu's removal (T44): the page owns the dialog, the write and the toast; the card only
-   * says which series the user picked. `deleteFiles` comes from the dialog's checkbox and is passed
-   * through untranslated, so "and the files" is always the user's sentence, never a default.
+   * The card menu's removal (T44, T49): the page owns the dialog, the write and the toast; the card
+   * only says which series the user picked. `deleteFiles` comes from the dialog's two-item choice
+   * and is passed through untranslated, so "and the files" is always the user's sentence, never a
+   * default. The answer's `deletedFiles` is what the toast names (T49): the removal reports the
+   * files it actually took off the disk instead of hiding them behind "arquivos apagados".
    */
   const handleOpenRemove = useCallback((target: SeriesDTO): void => {
     setRemoveError(null);
@@ -279,7 +193,7 @@ export function LibraryPage(): ReactElement {
       setRemoveError(null);
 
       void removeSeries(target.id, { deleteFiles }).then(
-        () => {
+        (result) => {
           setRemoving(false);
           setRemoveTarget(null);
           // The row leaves now: the DELETE already happened, and a grid that keeps a removed series
@@ -288,9 +202,11 @@ export function LibraryPage(): ReactElement {
           setSeries((current) => current.filter((item) => item.id !== target.id));
           toast.showToast({
             title: 'Série removida',
-            description: deleteFiles
-              ? `${target.titleRomaji} · arquivos apagados`
-              : `${target.titleRomaji} · arquivos mantidos`,
+            description: removalToastDescription(
+              target.titleRomaji,
+              deleteFiles,
+              result.deletedFiles,
+            ),
             tone: 'success',
           });
           reload();
@@ -313,6 +229,7 @@ export function LibraryPage(): ReactElement {
       now={now}
       onOpenMode={handleOpenMode}
       onRemove={handleOpenRemove}
+      onLibraryChanged={reload}
     />
   );
 
@@ -358,6 +275,8 @@ export function LibraryPage(): ReactElement {
           </div>
         }
       />
+
+      <ContinueWatching series={series} />
 
       {term.trim().length >= SUGGESTION_MIN_CHARS ? <AnimeSearchPanel term={term} /> : null}
 

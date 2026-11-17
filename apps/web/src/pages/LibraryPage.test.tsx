@@ -4,7 +4,14 @@ import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryPage } from './LibraryPage';
 import { SidebarSearch } from './components/AppSidebar';
-import type { AnimeMetadataDTO, EpisodeDTO, SeriesDTO } from '../api/types';
+import type {
+  AnimeMetadataDTO,
+  EpisodeDTO,
+  PlaybackDTO,
+  QueueItemDTO,
+  ReleaseDTO,
+  SeriesDTO,
+} from '../api/types';
 
 /**
  * T7.2 acceptance, end to end through the page and the real client, updated by T20.2, T21.1,
@@ -78,6 +85,60 @@ const yagateDetail = {
   ],
   relations: [],
 };
+
+/** One accepted release, as the episode options read answers it (T49). */
+const releaseFixture = (id: number, title: string): ReleaseDTO => ({
+  id,
+  seriesId: 7,
+  indexer: 'nyaa',
+  title,
+  guid: `https://nyaa.test/view/${id}`,
+  infoHash: 'abc123',
+  size: 1_400_000_000,
+  seeders: 20,
+  category: 'Anime',
+  parsed: {
+    resolution: '1080p',
+    source: 'WEB',
+    codec: 'h264',
+    audio: ['jpn'],
+    group: 'SubsPlease',
+    season: 1,
+    episodes: [3],
+    isSeasonPack: false,
+    isBatch: false,
+    version: 1,
+    subs: 'ptbr',
+    confidence: 0.9,
+  },
+  score: 90,
+  verdict: 'accepted',
+  rejectedReason: null,
+  reasons: [],
+  publishedAt: null,
+  fetchedAt: '2026-11-01T00:00:00.000Z',
+});
+
+const queueItemFixture = (): QueueItemDTO =>
+  ({
+    id: 'c0ffee00-0000-4000-8000-000000000000',
+    seriesId: 7,
+    releaseId: 44,
+    season: 1,
+    episodes: [3],
+    state: 'queued',
+  }) as unknown as QueueItemDTO;
+
+/** A playable answer the player's own read repeats (T49). */
+const playbackFixture = (): PlaybackDTO => ({
+  enabled: true,
+  mode: 'live',
+  hash: 'abc123',
+  file_index: 0,
+  title: 'Yagate Kimi ni Naru - 03',
+  hls_url: null,
+  subtitle: { state: 'ptbr', source: 'embedded' },
+});
 
 interface FakeResponseInit {
   status?: number;
@@ -366,7 +427,9 @@ describe('LibraryPage', () => {
     fireEvent.click(marker);
     const gridDialog = await screen.findByRole('dialog', { name: 'Yagate Kimi ni Naru' });
     expect(await within(gridDialog).findByRole('button', { name: 'Baixar tudo' })).toBeTruthy();
-    expect(detailCalls).toHaveLength(1);
+    // T49's continue section also reads the detail on mount, so the dialog's own read is proven by
+    // the dialog's content rather than by a total count of `/series/7` calls.
+    expect(detailCalls.length).toBeGreaterThan(0);
 
     fireEvent.click(within(gridDialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -385,7 +448,7 @@ describe('LibraryPage', () => {
     expect(screen.getByRole('heading', { name: '1 série' })).toBeTruthy();
   });
 
-  it('removes a series from the card menu, keeps the files and empties the grid (T44)', async () => {
+  it('removes a series from the card menu, keeps the files and empties the grid (T49)', async () => {
     let library: SeriesDTO[] = [yagateSeries];
     const deletes: string[] = [];
 
@@ -394,10 +457,44 @@ describe('LibraryPage', () => {
       if (url === '/api/v1/series' && method === 'GET') {
         return jsonResponse({ body: library });
       }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({
+          body: {
+            ...yagateSeries,
+            episodes: [
+              {
+                ...episode(1, { aired: true, hasFile: true }),
+                file: {
+                  id: 1,
+                  episodeId: 1,
+                  path: '/animes/1.mkv',
+                  size: 1_500_000_000,
+                  quality: null,
+                  releaseGroup: null,
+                  importedAt: '2026-11-01T00:00:00.000Z',
+                },
+              },
+              {
+                ...episode(2, { aired: true, hasFile: true }),
+                file: {
+                  id: 2,
+                  episodeId: 2,
+                  path: '/animes/2.mkv',
+                  size: 500_000_000,
+                  quality: null,
+                  releaseGroup: null,
+                  importedAt: '2026-11-01T00:00:00.000Z',
+                },
+              },
+            ],
+            relations: [],
+          },
+        });
+      }
       if (url.startsWith('/api/v1/series/7?') && method === 'DELETE') {
         deletes.push(url);
         library = [];
-        return jsonResponse({ status: 204 });
+        return jsonResponse({ body: { deletedFiles: 0 } });
       }
       throw new Error(`unexpected request: ${method} ${url}`);
     });
@@ -414,18 +511,26 @@ describe('LibraryPage', () => {
     const menu = await screen.findByRole('menu', { name: 'Ações de Yagate Kimi ni Naru' });
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Remover da biblioteca' }));
 
-    // The confirmation names the series and how many episodes leave with it before anything is sent.
+    // The confirmation names the series and the two possible fates of the files before anything is
+    // sent; the list-only choice is the one already selected.
     const dialog = await screen.findByRole('dialog', { name: 'Remover da biblioteca' });
     expect(within(dialog).getByText(/Remover "Yagate Kimi ni Naru" da biblioteca\?/)).toBeTruthy();
     expect(within(dialog).getByText(/13 episódios saem junto com a série/)).toBeTruthy();
-    expect(within(dialog).getByText(/Os arquivos continuam no disco/)).toBeTruthy();
+    const keepFiles = within(dialog).getByRole('radio', {
+      name: /Remover só da lista/,
+    }) as HTMLInputElement;
+    expect(keepFiles.checked).toBe(true);
+    // The second choice carries the real count and size of what would be deleted.
+    expect(within(dialog).getByText(/2 episódios, 1\.9 GB — apaga do disco/)).toBeTruthy();
     expect(deletes).toHaveLength(0);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remover' }));
 
     expect(await screen.findByText('Série removida')).toBeTruthy();
-    // The disk is not part of the default: the contract's `deleteFiles=false` is spelled out.
+    // The disk is not part of the default: the contract's `deleteFiles=false` is spelled out, and
+    // the toast says the files stayed.
     expect(deletes).toEqual(['/api/v1/series/7?deleteFiles=false']);
+    expect(await screen.findByText('Yagate Kimi ni Naru · arquivos mantidos')).toBeTruthy();
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeNull(),
     );
@@ -433,7 +538,7 @@ describe('LibraryPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('unlinks the files only when the removal dialog asked for it (T44)', async () => {
+  it('unlinks the files only when the removal dialog chose the second item (T49)', async () => {
     const deletes: string[] = [];
 
     stubApi((url, init) => {
@@ -441,9 +546,43 @@ describe('LibraryPage', () => {
       if (url === '/api/v1/series' && method === 'GET') {
         return jsonResponse({ body: [yagateSeries] });
       }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({
+          body: {
+            ...yagateSeries,
+            episodes: [
+              {
+                ...episode(1, { aired: true, hasFile: true }),
+                file: {
+                  id: 1,
+                  episodeId: 1,
+                  path: '/animes/1.mkv',
+                  size: 1_500_000_000,
+                  quality: null,
+                  releaseGroup: null,
+                  importedAt: '2026-11-01T00:00:00.000Z',
+                },
+              },
+              {
+                ...episode(2, { aired: true, hasFile: true }),
+                file: {
+                  id: 2,
+                  episodeId: 2,
+                  path: '/animes/2.mkv',
+                  size: 500_000_000,
+                  quality: null,
+                  releaseGroup: null,
+                  importedAt: '2026-11-01T00:00:00.000Z',
+                },
+              },
+            ],
+            relations: [],
+          },
+        });
+      }
       if (url.startsWith('/api/v1/series/7?') && method === 'DELETE') {
         deletes.push(url);
-        return jsonResponse({ status: 204 });
+        return jsonResponse({ body: { deletedFiles: 2 } });
       }
       throw new Error(`unexpected request: ${method} ${url}`);
     });
@@ -454,16 +593,20 @@ describe('LibraryPage', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Remover da biblioteca' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Remover da biblioteca' });
-    fireEvent.click(
-      within(dialog).getByRole('checkbox', { name: 'Apagar também os arquivos do disco' }),
-    );
-    // The sentence follows the choice, so the user reads what the second click will do.
-    expect(within(dialog).getByText(/Os arquivos também serão apagados do disco/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Remover e apagar os episódios/ }));
+    expect(
+      (
+        within(dialog).getByRole('radio', {
+          name: /Remover e apagar os episódios/,
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remover' }));
 
     await waitFor(() => expect(deletes).toEqual(['/api/v1/series/7?deleteFiles=true']));
-    expect(await screen.findByText('Yagate Kimi ni Naru · arquivos apagados')).toBeTruthy();
+    // The api's answer is shown: the removal names the files it actually deleted.
+    expect(await screen.findByText('Yagate Kimi ni Naru · 2 arquivos apagados')).toBeTruthy();
   });
 
   it('keeps the write on the page when the api refuses, with the dialog open (T44)', async () => {
@@ -640,4 +783,249 @@ describe('LibraryPage', () => {
     expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
     expect(searchInput().value).toBe('yagate kimi');
   }, 10_000);
+
+  it('downloads one episode from the library card with the narrowed grab (T49)', async () => {
+    const queueBodies: string[] = [];
+    const detail = {
+      ...yagateSeries,
+      episodes: [
+        episode(1, { aired: true, hasFile: true }),
+        episode(3, { aired: true, hasFile: false }),
+      ],
+      relations: [],
+    };
+    const release = releaseFixture(44, 'Yagate Kimi ni Naru - 03');
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({ body: detail });
+      }
+      if (url.startsWith('/api/v1/series/7/releases')) {
+        return jsonResponse({ body: [release] });
+      }
+      if (url === '/api/v1/queue' && method === 'POST') {
+        queueBodies.push(String(init?.body));
+        return jsonResponse({ body: queueItemFixture() });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações de Yagate Kimi ni Naru' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Episódios' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Episódios de Yagate Kimi ni Naru' });
+    // The episode the card offers is the one the api listed, labelled T{season} · EP{number}.
+    expect(await within(dialog).findByText('T1 · EP03')).toBeTruthy();
+    // An episode already in the library has nothing to download: its button is disabled.
+    expect(
+      (within(dialog).getByRole('button', { name: 'Baixar T1 · EP01' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Baixar T1 · EP03' }));
+
+    expect(await within(dialog).findByText('Download na fila')).toBeTruthy();
+    // The same chain the series page runs: the first approved row, narrowed to the clicked episode.
+    expect(queueBodies).toEqual([JSON.stringify({ releaseId: 44, season: 1, episodes: [3] })]);
+    expect(screen.queryByRole('dialog', { name: 'Yagate Kimi ni Naru' })).toBeNull();
+  });
+
+  it('names no_release and offers a fresh search instead of "não foi possível baixar" (T49)', async () => {
+    let releaseReads = 0;
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({
+          body: {
+            ...yagateSeries,
+            episodes: [episode(3, { aired: true, hasFile: false })],
+            relations: [],
+          },
+        });
+      }
+      if (url.startsWith('/api/v1/series/7/releases')) {
+        releaseReads += 1;
+        return jsonResponse({ body: [] });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações de Yagate Kimi ni Naru' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Episódios' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Episódios de Yagate Kimi ni Naru' });
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Baixar T1 · EP03' }));
+
+    expect(await within(dialog).findByText('Nenhum lançamento aprovado')).toBeTruthy();
+    expect(within(dialog).queryByText(/não foi possível baixar/i)).toBeNull();
+    const before = releaseReads;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Procurar de novo' }));
+    await waitFor(() => expect(releaseReads).toBeGreaterThan(before));
+    expect(await within(dialog).findByText('Nenhum lançamento aprovado')).toBeTruthy();
+  });
+
+  it('prints the api blocklist reason when the grab answers 409 release_blocked (T49)', async () => {
+    const release = releaseFixture(44, 'Yagate Kimi ni Naru - 03');
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({
+          body: {
+            ...yagateSeries,
+            episodes: [episode(3, { aired: true, hasFile: false })],
+            relations: [],
+          },
+        });
+      }
+      if (url.startsWith('/api/v1/series/7/releases')) {
+        return jsonResponse({ body: [release] });
+      }
+      if (url === '/api/v1/queue' && method === 'POST') {
+        return jsonResponse({
+          status: 409,
+          body: { error: 'release_blocked', message: 'bloqueado por no_video_files' },
+        });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações de Yagate Kimi ni Naru' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Episódios' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Episódios de Yagate Kimi ni Naru' });
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Baixar T1 · EP03' }));
+
+    expect(await within(dialog).findByText('Release bloqueado')).toBeTruthy();
+    expect(within(dialog).getByText('bloqueado por no_video_files')).toBeTruthy();
+    // A blocked hash is not a transient failure: pressing again is not offered.
+    expect(within(dialog).queryByRole('button', { name: 'Procurar de novo' })).toBeNull();
+  });
+
+  it('opens the player of that episode from "Baixar e assistir" (T49)', async () => {
+    const playback = playbackFixture();
+    const watched: string[] = [];
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({
+          body: {
+            ...yagateSeries,
+            episodes: [episode(3, { aired: true, hasFile: false })],
+            relations: [],
+          },
+        });
+      }
+      if (url === '/api/v1/series/7/episodes/1/3/watch' && method === 'POST') {
+        watched.push(url);
+        return jsonResponse({ status: 202, body: { queueItemId: null, playback } });
+      }
+      if (url === '/api/v1/episodes/3/playback') {
+        return jsonResponse({ body: playback });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações de Yagate Kimi ni Naru' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Episódios' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Episódios de Yagate Kimi ni Naru' });
+
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: 'Baixar e assistir T1 · EP03' }),
+    );
+
+    expect(watched).toEqual(['/api/v1/series/7/episodes/1/3/watch']);
+    // The player opens for episode 3 — not the series page and not the first episode.
+    expect(await screen.findByText('Yagate Kimi ni Naru - 03')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '1 série' })).toBeTruthy();
+  });
+
+  it('shows the episode and progress in "Continuar assistindo" and opens that episode (T49)', async () => {
+    const other: SeriesDTO = {
+      ...yagateSeries,
+      id: 9,
+      anilistId: 9009,
+      titleRomaji: 'Outra Série',
+    };
+    const detailFor = (id: number, episodes: EpisodeDTO[]) => ({
+      ...(id === 7 ? yagateSeries : other),
+      episodes,
+      relations: [],
+    });
+    const playback = playbackFixture();
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries, other] });
+      }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({
+          body: detailFor(7, [
+            {
+              ...episode(3, { aired: true, hasFile: true }),
+              progress: { positionSeconds: 420, durationSeconds: 1000, watched: false },
+            },
+            {
+              ...episode(4, { aired: true, hasFile: true }),
+              progress: { positionSeconds: 1000, durationSeconds: 1000, watched: true },
+            },
+          ]),
+        });
+      }
+      if (url === '/api/v1/series/9' && method === 'GET') {
+        // Progress on a file that no longer exists: it must never appear in the section.
+        return jsonResponse({
+          body: detailFor(9, [
+            {
+              ...episode(1, { aired: true, hasFile: false }),
+              progress: { positionSeconds: 300, durationSeconds: 1000, watched: false },
+            },
+          ]),
+        });
+      }
+      if (url === '/api/v1/episodes/3/playback') {
+        return jsonResponse({ body: playback });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    expect(within(section).getByText('Yagate Kimi ni Naru')).toBeTruthy();
+    expect(within(section).getByText('T1 · EP03')).toBeTruthy();
+    expect(within(section).getByText('42% assistido')).toBeTruthy();
+    // The watched episode and the series whose file is gone stay out of the list.
+    expect(within(section).queryByText('T1 · EP04')).toBeNull();
+    expect(within(section).queryByText('Outra Série')).toBeNull();
+
+    fireEvent.click(
+      within(section).getByRole('button', {
+        name: 'Continuar assistindo Yagate Kimi ni Naru T1 · EP03',
+      }),
+    );
+
+    expect(await screen.findByText('Yagate Kimi ni Naru - 03')).toBeTruthy();
+    // The player is the episode's, and the click never navigated to the series page.
+    expect(screen.getByRole('heading', { name: '2 séries' })).toBeTruthy();
+  });
 });

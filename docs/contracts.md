@@ -392,7 +392,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | GET | `/api/v1/series/:id` | – | 200 `SeriesDTO & {episodes: EpisodeDTO[], relations: SeriesRelationDTO[]}` | 404 `{error:'not_found'}`; `relations` is `[]` when AniList is unavailable; `episodes` is the complete list of the series' one season, synthetic rows included (same list as `/episodes`) |
 | PATCH | `/api/v1/series/:id` | `{monitored?:boolean, autoDownload?:boolean, titleRomaji?:string}` | 200 `SeriesDTO` | |
 | POST | `/api/v1/series/:id/download-all` | – | 200 `DownloadAllResultDTO` | one release refresh for the whole series, then the best accepted release of every episode without a file is queued sequentially; episodes already `queued\|published\|downloading` count as skipped, so a second call is idempotent; 404 `{error:'not_found'}`; 502 `{error:'indexers_unavailable',indexers}` propagates from the refresh |
-| DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 204 | publishes `series.removed` (+ `file.removed` per deleted file); when several files of the same `info_hash` go, every one of their events is `torrent_action:'keep'` except the last, which is `'remove'`, so the client drops a shared torrent once (T25.3) |
+| DELETE | `/api/v1/series/:id` | `?deleteFiles=false` | 200 `{deletedFiles}` | removes the row and its bookkeeping; `deleteFiles=false` (the default) leaves every file on disk and answers `{deletedFiles:0}`, while `true` unlinks the files inside `LIBRARY_PATH` and answers how many it deleted (T49). Publishes `series.removed` (+ `file.removed` per deleted file); when several files of the same `info_hash` go, every one of their events is `torrent_action:'keep'` except the last, which is `'remove'`, so the client drops a shared torrent once (T25.3) |
 | GET | `/api/v1/series/:id/episodes` | `?season=` | 200 `EpisodeDTO[]` | complete list of the series' season (persisted rows plus synthetic rows for episodes only releases name); `season` absent means that season, an explicit other season answers `[]`; `airDate`, `status`, `download`, `pack`, `progress` and `thumbUrl` are derived as described above |
 | POST | `/api/v1/series/:id/episodes/:season/:number/watch` | – | 202 `{queueItemId, playback}` / 200 same body | "assistir enquanto baixa" (T37 F5): guarantees a queue item for the episode through the same selection rule and grab path the bulk download uses, narrowed to that episode; an episode that already plays (library file) or already has a live queue row answers 200 and **queues nothing**; 404 `{error:'not_found'}` for a number/season the series does not have, 404 `{error:'no_release'}` when no accepted release covers it, 409 `{error:'release_blocked'}` from the grab; `playback` is the `GET …/playback` body |
 | PATCH | `/api/v1/series/:id/episodes/:season/:number` | `{monitored?:boolean, watched?:boolean}` | 200 `EpisodeDto` | writes the episode's flags and answers the re-read row; `watched` is the user's own "assistido" marker (T45), available for an episode with no file and independent of `monitored`; unmarking it also drops the stored playback progress, so the derived verdict cannot re-assert it; 400 when neither flag is present or a value is not a boolean (`monitored must be a boolean`, `watched must be a boolean`), 404 `{error:'not_found'}` for an unknown series or a number outside the series' season, 409 `{error:'synthetic'}` when the row has no persisted id (the api never invents one) |
@@ -462,6 +462,17 @@ stopped on purpose is not a dead swarm, and judging it would swap or fail the ro
 
 `removedEpisodes` is always an array (empty, never `null`) and `downloadRemovedAt` is `null` until the
 payload is deleted.
+
+**`deleteFiles` and the removal answer (T49).** Deleting a *series* is a choice about the disk, and
+the default is the conservative one: `DELETE /api/v1/series/:id` (or `?deleteFiles=false`) removes
+the tracked row, its episodes, its releases and its queue bookkeeping and **never unlinks a file**.
+Only `?deleteFiles=true` deletes the library files, and only those inside `LIBRARY_PATH`; a path
+outside it is logged and left on disk while its row still goes away with the cascade. The route
+answers `200 {"deletedFiles": N}` — the number of files this call actually unlinked, `0` for the
+default — and the library screen prints that number ("3 arquivos apagados") instead of letting the
+removal be silent. The web never sends `true` on its own default: the card's removal dialog asks for
+one of two explicit choices ("remover só da lista" × "remover e apagar os episódios") and passes
+`deleteFiles` from that answer only.
 
 **Pack-aware torrent removal (T25.3).** A season pack backs several episodes at once, so the delete of
 one library file must not take the whole torrent down. The `torrent_action` of `file.removed` says
@@ -896,6 +907,34 @@ a later re-import starts from zero. `DELETE …/file` therefore makes the next r
 `null` on a synthetic row, which has no id to store anything against). The contract's list order is
 built from it by the screen: the last episode with progress that is not watched, else the first
 unwatched episode after it, else the first episode of the season.
+
+**"Continuar assistindo" on the desktop library (T49).** The section is built only from the
+server's persisted progress — never `localStorage`, which no other screen writes. For each tracked
+series it shows **one** entry: the last episode (highest `number` in the series' season) whose
+`progress` is not `null`, whose `progress.watched` is `false` and whose `hasFile` is `true`. An
+episode whose file no longer exists (`hasFile:false`) never appears, so the section cannot offer a
+dead file. The entry names the episode as `T{season} · EP{number}` plus the percentage already
+played, and the click opens the **player of that episode**
+(`GET /api/v1/episodes/:id/playback`), not the series page and never the first episode. The section
+disappears entirely when no series has a resumable episode.
+
+**The library card's episode menu (T49).** The card's action menu carries, next to the removal, the
+episode list of that series (`GET /api/v1/series/:id`, the same read the mode dialog does) with two
+verbs per episode, both on the path the series page already uses:
+
+- **Baixar** — the approved options of that one episode (`GET …/releases?season=&episode=`, the
+  stored rows or the one `refresh=true` search) and the first row of the api's order grabbed with
+  the narrowed selection (`POST /api/v1/queue {releaseId, season, episodes:[number]}`), so a pack
+  fetches only the clicked file;
+- **Baixar e assistir** — `POST /api/v1/series/:id/episodes/:season/:number/watch`, which
+  guarantees the queue row through the same selection rule and answers the playback to open while
+  it downloads (`202`) or the existing one (`200`).
+
+A failure names the real reason, never "não foi possível baixar": `404 no_release` says the
+indexers returned no approved release and offers a fresh search, `409 release_blocked` prints the
+api's stored blocklist reason, `not_monitored` says the episode is outside the series' monitoring,
+and a transport/hub failure says the tracker/hub did not answer. Only a reason the screen cannot
+classify falls back to a generic sentence carrying the api's own message.
 
 **`EpisodeDTO.thumbUrl`** is an absolute player URL — `PLAYER_URL` with its `?token=` — naming one
 frame of the episode:

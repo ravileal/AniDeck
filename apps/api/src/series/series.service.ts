@@ -59,6 +59,18 @@ import { resolveSeasonIndex } from './series.season.js';
 export const UNKNOWN_FORMAT = 'UNKNOWN';
 
 /**
+ * Answer of `DELETE /api/v1/series/:id` (T49).
+ *
+ * `deletedFiles` counts the library files this removal actually unlinked: every file of the series
+ * when `deleteFiles=true` and the path is inside `LIBRARY_PATH`, and `0` for the default
+ * `deleteFiles=false`, which never touches the disk. The screen prints the number so a removal
+ * with files is visible instead of silent.
+ */
+export interface RemoveSeriesResultDto {
+  deletedFiles: number;
+}
+
+/**
  * True when `target` is inside `libraryRoot` (lexical check, the path does not have to exist).
  * `DELETE ?deleteFiles=true` only ever unlinks paths that pass this test.
  */
@@ -504,6 +516,8 @@ export class SeriesService {
   }
 
   /**
+   * `DELETE /api/v1/series/:id?deleteFiles=` (T2.2, T25.3, T49).
+   *
    * Persists the delete first (cascade removes episodes, files, releases and queue rows), then
    * publishes one `file.removed` per unlinked file — each carrying the torrent that produced it, so
    * the executor can drop it — and `series.removed` last.
@@ -511,8 +525,12 @@ export class SeriesService {
    * The payloads are collected while the files are unlinked, then the torrent verdict is assigned
    * across the whole batch (T25.3): a torrent backing two of the series' files is only removed once,
    * on the last of its events, so the executor never strips a selection it still has work for.
+   *
+   * The series row and its bookkeeping always go; the files only with `deleteFiles=true`, and only
+   * when they live inside `LIBRARY_PATH`. `deletedFiles` is the count the removal actually unlinked
+   * — the screen prints it instead of hiding the outcome (T49). `deleteFiles=false` answers `0`.
    */
-  async remove(id: number, deleteFiles: boolean): Promise<void> {
+  async remove(id: number, deleteFiles: boolean): Promise<RemoveSeriesResultDto> {
     const series = await this.findSeriesOrThrow(id);
     const episodes = await this.episodeRepo.listBySeries(id);
     const files = episodes.flatMap((episode) =>
@@ -580,6 +598,8 @@ export class SeriesService {
       },
       seriesRemovedKey(series.id),
     );
+
+    return { deletedFiles: unlinked.length };
   }
 
   /**

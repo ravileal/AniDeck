@@ -2,8 +2,14 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ItemGridLayout } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SeriesCard, remainingLabel, seriesStatusTag } from './SeriesCard';
-import type { SeriesDTO } from '../../api/types';
+import {
+  SeriesCard,
+  episodeAvailability,
+  episodePlaybackTarget,
+  remainingLabel,
+  seriesStatusTag,
+} from './SeriesCard';
+import type { EpisodeDTO, PlaybackDTO, SeriesDTO } from '../../api/types';
 
 /**
  * T9.4 acceptance for the library card, updated by T26.4: the cover and the title are one link to
@@ -60,8 +66,40 @@ const renderCard = (
     </MemoryRouter>,
   );
 
+const episode = (number: number, { hasFile }: { hasFile: boolean }): EpisodeDTO => ({
+  id: number,
+  seriesId: 7,
+  season: 1,
+  number,
+  title: null,
+  airDate: null,
+  monitored: true,
+  hasFile,
+  aired: true,
+  file: null,
+  status: hasFile ? 'imported' : 'ready',
+  download: null,
+  pack: null,
+  synthetic: false,
+});
+
+const jsonResponse = (body: unknown): Response =>
+  ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    text: async () => JSON.stringify(body),
+  }) as unknown as Response;
+
+const stubDetail = (body: unknown): ReturnType<typeof vi.fn> => {
+  const mock = vi.fn(() => Promise.resolve(jsonResponse(body)));
+  vi.stubGlobal('fetch', mock);
+  return mock;
+};
+
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -287,5 +325,118 @@ describe('SeriesCard', () => {
     );
 
     expect(container.querySelector('.series-card-countdown')?.textContent).toBe('E07 agora');
+  });
+
+  it('opens the episode menu from the card action menu without navigating (T49)', async () => {
+    stubDetail({
+      ...series,
+      episodes: [episode(1, { hasFile: true }), episode(3, { hasFile: false })],
+      relations: [],
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <SeriesCard
+                series={series}
+                onOpenMode={vi.fn()}
+                onRemove={vi.fn()}
+                onLibraryChanged={vi.fn()}
+              />
+            }
+          />
+          <Route path="/series/:id" element={<div>detalhe da série</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ações de Yagate Kimi ni Naru' }));
+    const menu = screen.getByRole('menu', { name: 'Ações de Yagate Kimi ni Naru' });
+    expect(within(menu).getByRole('menuitem', { name: 'Remover da biblioteca' })).toBeTruthy();
+
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Episódios' }));
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Episódios de Yagate Kimi ni Naru',
+    });
+    // The api's episode list is the source; the label is the one the whole library uses.
+    expect(await within(dialog).findByText('T1 · EP03')).toBeTruthy();
+    // The already-imported episode has nothing to download.
+    expect(
+      (within(dialog).getByRole('button', { name: 'Baixar T1 · EP01' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    // A dialog, never a route change: the poster's title still points at the detail page.
+    expect(container.textContent).not.toContain('detalhe da série');
+  });
+});
+
+describe('the card episode helpers (T49)', () => {
+  it('names what an episode already has before offering a download', () => {
+    expect(episodeAvailability(episode(1, { hasFile: true }))).toBe('Já está na biblioteca');
+    expect(episodeAvailability(episode(2, { hasFile: false }))).toBe('Pronto para baixar');
+    expect(
+      episodeAvailability({
+        ...episode(2, { hasFile: false }),
+        aired: false,
+      }),
+    ).toBe('Ainda não foi ao ar');
+    expect(
+      episodeAvailability({
+        ...episode(2, { hasFile: false }),
+        download: { queueItemId: 'queue-1', state: 'queued' },
+      }),
+    ).toBe('Na fila de downloads');
+    // A terminal row is not a queue: the label names what actually happened to the last attempt.
+    expect(
+      episodeAvailability({
+        ...episode(2, { hasFile: false }),
+        download: { queueItemId: 'queue-1', state: 'cancelled' },
+      }),
+    ).toBe('O último download foi cancelado');
+    expect(
+      episodeAvailability({
+        ...episode(2, { hasFile: false }),
+        download: { queueItemId: 'queue-1', state: 'failed' },
+      }),
+    ).toBe('O último download falhou');
+  });
+
+  it('opens the episode itself when the api gave it an id, else the queue row it queued', () => {
+    const playback = {
+      enabled: true,
+      mode: 'live',
+      hash: 'abc',
+      file_index: 0,
+      title: '',
+      hls_url: null,
+      subtitle: { state: 'none', source: 'none' },
+    } as PlaybackDTO;
+
+    expect(
+      episodePlaybackTarget(series, episode(3, { hasFile: false }), {
+        queueItemId: 'queue-1',
+        playback,
+      }),
+    ).toEqual({ kind: 'episode', id: 3, title: 'Yagate Kimi ni Naru · T1 · EP03' });
+
+    expect(
+      episodePlaybackTarget(
+        series,
+        { ...episode(3, { hasFile: false }), id: null, synthetic: true },
+        { queueItemId: 'queue-1', playback },
+      ),
+    ).toEqual({ kind: 'queue', id: 'queue-1', title: 'Yagate Kimi ni Naru · T1 · EP03' });
+
+    expect(
+      episodePlaybackTarget(
+        series,
+        { ...episode(3, { hasFile: false }), id: null, synthetic: true },
+        { queueItemId: null, playback },
+      ),
+    ).toBeNull();
   });
 });
