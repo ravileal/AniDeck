@@ -34,22 +34,35 @@ import type { AnimeMetadata } from './types.js';
 export const ANILIST_QUERY_TOKEN_WINDOW = 3;
 
 /** Where a candidate stands against the query; the integer part of `matchScore`. */
-export type SearchMatchTier = 'exact' | 'prefix' | 'tokens' | 'partial';
+export type SearchMatchTier = 'exact' | 'prefix' | 'wordPrefix' | 'tokens' | 'partial';
 
 const TIER_RANK: Readonly<Record<SearchMatchTier, number>> = {
-  exact: 3,
-  prefix: 2,
+  exact: 4,
+  prefix: 3,
+  wordPrefix: 2,
   tokens: 1,
   partial: 0,
 };
 
+/**
+ * Shortest typed prefix that counts as evidence of a title.
+ *
+ * One character opens most of the library (`a` → *Attack on Titan*, *Ano Hana*, …), so a
+ * single-letter query keeps the pre-prefix behaviour (whole words only) and never floods the answer
+ * with every title that happens to start with that letter.
+ */
+export const MIN_PREFIX_LENGTH = 2;
+
 /** A candidate plus the two numbers the route sorts on (never persisted). */
 export interface RankedAnime {
   media: AnimeMetadata;
-  /** `tierRank + titleScore`, so the range is 0.0–4.0 and the integer part is the tier. */
+  /** `tierRank + titleScore`, so the range is 0.0–5.0 and the integer part is the tier. */
   matchScore: number;
   tier: SearchMatchTier;
-  /** The best `titleMatchScore` of any title field/synonym against the query (0–1). */
+  /**
+   * How strongly the title itself matches the query (0–1): the best `titleMatchScore` of any title
+   * field/synonym, or, for the prefix tiers, the share of the title the typed prefix explains.
+   */
   titleScore: number;
 }
 
@@ -108,6 +121,11 @@ interface TitleProfile {
   normalized: string[];
   /** Every token of every alias, for the token-coverage tiers. */
   tokens: Set<string>;
+  /**
+   * The words of every alias, one list per normalised alias and in the same order, so a typed
+   * prefix can be measured against the word it opens (`ble` → `bleach`).
+   */
+  words: string[][];
 }
 
 function titleProfile(media: {
@@ -118,22 +136,43 @@ function titleProfile(media: {
 }): TitleProfile {
   const normalized: string[] = [];
   const tokens = new Set<string>();
+  const words: string[][] = [];
   for (const alias of titleAliases(media)) {
     const value = normalizeTitle(alias);
     if (value === '') continue;
     normalized.push(value);
-    for (const token of value.split(' ')) tokens.add(token);
+    const aliasWords = value.split(' ');
+    words.push(aliasWords);
+    for (const token of aliasWords) tokens.add(token);
   }
-  return { normalized, tokens };
+  return { normalized, tokens, words };
+}
+
+/**
+ * The word of one alias a query token opens, or `null`.
+ *
+ * A prefix shorter than {@link MIN_PREFIX_LENGTH} is not evidence, and a token that *is* the word
+ * belongs to the whole-word tiers instead — this predicate is only about typing the start of a word.
+ */
+function wordOpenedBy(words: readonly string[], token: string): string | null {
+  if (token.length < MIN_PREFIX_LENGTH) return null;
+  return words.find((word) => word.startsWith(token)) ?? null;
 }
 
 /**
  * The tier of one candidate, or `null` when it shares not even one query token.
  *
- * `prefix` covers both directions on purpose: the user typed the start of a title (`yagate` against
- * *Yagate Kimi ni Naru*) and typed a whole title before the second name of the same show (`yagate
+ * `prefix` covers both directions on purpose: the user typed the start of a title (`yagate`,
+ * `ble` → *Bleach*) and typed a whole title before the second name of the same show (`yagate
  * kimi ni naru` against `… bloom into you`). Both say "this is the show", which is why both price
- * as a prefix rather than as a loose token hit.
+ * above a word hit.
+ *
+ * `wordPrefix` is the tier T48 added to the dropdown on the web and this is the same rule on the
+ * server: every typed word opens a word of a title field, but not all of them are whole words
+ * (`naru` → *Naruto* is `prefix`; `one pie` → *One Piece* is `wordPrefix`). It is a tier **below**
+ * `prefix` and `exact` — a typed fragment is weaker evidence than the whole word or a whole title —
+ * and above `tokens`, a whole word the user did not type at the front (`naru` also matches
+ * *Ane Naru Mono*, which is why `naru` must put *Naruto* first).
  */
 export function matchTier(
   media: {
@@ -146,20 +185,69 @@ export function matchTier(
   normalizedQuery: string,
 ): SearchMatchTier | null {
   if (tokens.length === 0) return null;
-  const profile = titleProfile(media);
+  return tierForProfile(titleProfile(media), tokens, normalizedQuery);
+}
+
+/** {@link matchTier} on an already-built profile, so `scoreCandidate` builds it once. */
+function tierForProfile(
+  profile: TitleProfile,
+  tokens: readonly string[],
+  normalizedQuery: string,
+): SearchMatchTier | null {
+  if (tokens.length === 0) return null;
 
   if (profile.normalized.some((alias) => alias === normalizedQuery)) return 'exact';
   if (
+    normalizedQuery.length >= MIN_PREFIX_LENGTH &&
     profile.normalized.some(
-      (alias) => alias.startsWith(`${normalizedQuery} `) || normalizedQuery.startsWith(`${alias} `),
+      (alias) => alias.startsWith(normalizedQuery) || normalizedQuery.startsWith(`${alias} `),
     )
   ) {
     return 'prefix';
   }
 
   const hits = tokens.filter((token) => profile.tokens.has(token)).length;
-  if (hits === 0) return null;
-  return hits === tokens.length ? 'tokens' : 'partial';
+  if (hits === tokens.length) return 'tokens';
+  if (tokens.every((token) => profile.words.some((words) => wordOpenedBy(words, token) !== null))) {
+    return 'wordPrefix';
+  }
+  return hits > 0 ? 'partial' : null;
+}
+
+/**
+ * How much of the title the typed text already explains (0–1), the fraction the prefix tiers sort on.
+ *
+ * The tier alone cannot separate *Bleach* from *Bleach: Thousand-Year Blood War* for `ble`, and
+ * `titleMatchScore` cannot price them either: a one-word literal below the head scores 0 by design
+ * (T18.1). So the prefix tiers are separated by coverage instead — the share of that title the query
+ * already spells, counting the words it opens when it does not open the title itself. `0` when
+ * nothing prefix-like was typed, so a whole-word tier keeps whatever `titleMatchScore` gave it.
+ */
+function prefixCoverage(
+  profile: TitleProfile,
+  tokens: readonly string[],
+  normalizedQuery: string,
+): number {
+  let best = 0;
+  profile.normalized.forEach((alias, index) => {
+    if (alias === normalizedQuery) return;
+    const words = profile.words[index]!;
+    let explained = alias.startsWith(normalizedQuery) ? normalizedQuery.length : 0;
+    if (tokens.length > 0) {
+      let opened = 0;
+      let allOpened = true;
+      for (const token of tokens) {
+        if (wordOpenedBy(words, token) === null) {
+          allOpened = false;
+          break;
+        }
+        opened += token.length;
+      }
+      if (allOpened) explained = Math.max(explained, opened);
+    }
+    best = Math.max(best, explained / alias.length);
+  });
+  return best;
 }
 
 /** Best `titleMatchScore` over the candidate's title fields, read in both directions. */
@@ -184,9 +272,11 @@ function titleMatch(media: AnimeMetadata, query: string): number {
 /**
  * Score one candidate. `null` when it is not a match at all.
  *
- * The integer part of `matchScore` is the tier (3 exact, 2 prefix, 1 all tokens, 0 partial) and the
- * fraction is `titleMatchScore` on the four fields + synonyms, so the live proof can print a single
- * number whose order matches the documented rule: exact > prefix > every token > some tokens.
+ * The integer part of `matchScore` is the tier (4 exact, 3 title prefix, 2 every typed word opens a
+ * word, 1 every token a whole word, 0 some tokens) and the fraction is `titleMatchScore` on the four
+ * fields + synonyms — or, for the two prefix tiers, how much of the title the typed prefix already
+ * covers. So the live proof can print a single number whose order matches the documented rule:
+ * exact > title prefix > word prefix > every token > some tokens.
  */
 export function scoreCandidate(
   media: AnimeMetadata,
@@ -194,11 +284,17 @@ export function scoreCandidate(
 ): { matchScore: number; tier: SearchMatchTier; titleScore: number } | null {
   const tokens = tokenizeQuery(query);
   const normalizedQuery = normalizeTitle(query);
-  const tier = matchTier(media, tokens, normalizedQuery);
+  const profile = titleProfile(media);
+  const tier = tierForProfile(profile, tokens, normalizedQuery);
   if (tier === null) return null;
-  const titleScore = titleMatch(media, query);
-  // The fraction is capped below 1 so the integer part stays the tier: 3.x exact, 2.x prefix,
-  // 1.x every token, 0.x some tokens. Two exact matches still separate on their own title score.
+  const prefixTier = tier === 'prefix' || tier === 'wordPrefix';
+  const titleScore = Math.max(
+    titleMatch(media, query),
+    prefixTier ? prefixCoverage(profile, tokens, normalizedQuery) : 0,
+  );
+  // The fraction is capped below 1 so the integer part stays the tier: 4.x exact, 3.x title
+  // prefix, 2.x word prefix, 1.x every token, 0.x some tokens. Two exact matches still separate on
+  // their own title score.
   return { matchScore: TIER_RANK[tier] + Math.min(titleScore, 0.99), tier, titleScore };
 }
 

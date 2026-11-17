@@ -41,8 +41,9 @@ export const METADATA_SEARCH_MAX_LIMIT = 20;
 /** One search answer: the `AnimeMetadata` DTO plus the ranking number (T42). */
 export interface MetadataSearchResultDto extends AnimeMetadata {
   /**
-   * `tier + titleScore`: 3.x exact title, 2.x prefix, 1.x every token, 0.x some tokens. The route
-   * sorts on it and the live proof prints it; it is not stored anywhere.
+   * `tier + titleScore`: 4.x exact title, 3.x title prefix, 2.x every typed word opens a word, 1.x
+   * every token, 0.x some tokens. The route sorts on it and the live proof prints it; it is not
+   * stored anywhere.
    */
   matchScore: number;
 }

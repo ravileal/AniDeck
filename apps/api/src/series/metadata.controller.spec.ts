@@ -110,8 +110,8 @@ describe('GET /api/v1/metadata/search (T42)', () => {
     expect(test.search).toHaveBeenCalledWith('yagate', 10);
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({ anilistId: 101_573, titleRomaji: 'Yagate Kimi ni Naru' });
-    expect(result[0]?.matchScore).toBeGreaterThanOrEqual(2);
-    expect(result[0]?.matchScore).toBeLessThan(3);
+    expect(result[0]?.matchScore).toBeGreaterThanOrEqual(3);
+    expect(result[0]?.matchScore).toBeLessThan(4);
   });
 
   it('honours limit=3 and clamps a ceiling request to 20', async () => {
