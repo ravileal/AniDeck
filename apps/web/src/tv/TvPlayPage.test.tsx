@@ -131,7 +131,7 @@ const stubApi = (options: { next?: PlaybackDTO | null; series?: TvSeriesDetail }
 const playState = (overrides: Partial<TvPlayState> = {}): TvPlayState =>
   tvPlayState({
     playback: playback(),
-    title: 'T4 · EP06 · Tokyo Revengers',
+    title: { episode: 'T4 · EP06', series: 'Tokyo Revengers' },
     seriesId: 2,
     episodeId: 19,
     ...overrides,
@@ -200,7 +200,9 @@ describe('/tv/play — mounting the library', () => {
     // 0.3.12 has no subtitle option: the library reads the track list of the file and confirms the
     // choice itself. The route's verdict (`playback.subtitle`) is data, not a mount option.
     expect('translate' in mount.options).toBe(false);
-    expect(mount.options.title).toBe('T4 · EP06 · Tokyo Revengers');
+    // 0.4.0 paints the host's label as the hierarchy it was given, episode first (T55): the two
+    // halves travel as a pair, so the bar never has to guess where the episode ends.
+    expect(mount.options.title).toEqual({ episode: 'T4 · EP06', series: 'Tokyo Revengers' });
     // No frame anywhere: the library paints into this app's own document.
     expect(document.querySelector('iframe')).toBeNull();
   });
@@ -403,7 +405,7 @@ describe('/tv/play — TV mode and the next episode (T40 §2)', () => {
     expect(second.options.target).toEqual({ kind: 'torrent', hash: NEXT_HASH, index: 0 });
     expect(second.options.tv).toBe(true);
     // T46 §7: the next episode's bar also leads with season + episode, then the series.
-    expect(second.options.title).toBe('T4 · EP07 · Tokyo Revengers');
+    expect(second.options.title).toEqual({ episode: 'T4 · EP07', series: 'Tokyo Revengers' });
     // The episode it reports is the new one, on the same series.
     const calls: string[] = [];
     vi.stubGlobal(

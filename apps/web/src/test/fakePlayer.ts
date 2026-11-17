@@ -69,5 +69,18 @@ export const mountPlayer = (container: HTMLElement, options: PlayerMountOptions)
       kind: options.target.kind,
       key: options.target.kind === 'torrent' ? options.target.hash : options.target.ref,
     },
+    // 0.4.0 exposes the bar's label as plain text; the real library answers `—` until it paints,
+    // which is also what a mount with no title ends up showing.
+    get title(): string {
+      const label = options.title;
+      if (typeof label === 'object' && label !== null) {
+        const text = [label.episode, label.series]
+          .map((part) => (typeof part === 'string' ? part.trim() : ''))
+          .filter((part) => part !== '')
+          .join(' · ');
+        return text === '' ? '—' : text;
+      }
+      return typeof label === 'string' && label.trim() !== '' ? label.trim() : '—';
+    },
   };
 };
