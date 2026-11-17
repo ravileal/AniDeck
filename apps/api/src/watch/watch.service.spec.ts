@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem, QueueState } from '../db/types.js';
@@ -82,6 +82,8 @@ interface Recorder {
   prepared: PreparePlaybackInput[];
   /** `forEpisode`/`forQueue` reads (only the library-file path still goes through them). */
   playbackFor: string[];
+  /** Episodes whose stopwatch the route re-armed (T53: an explicit download re-monitors). */
+  monitored: { seriesId: number; season: number; number: number }[];
 }
 
 const build = (
@@ -96,13 +98,22 @@ const build = (
     row?: QueueItem | null;
   } = {},
 ) => {
-  const record: Recorder = { grabbed: [], prepared: [], playbackFor: [] };
+  const record: Recorder = { grabbed: [], prepared: [], playbackFor: [], monitored: [] };
   const list = options.episodes ?? [episode()];
   const queueItemId = options.queueItemId ?? 'q-new';
   const answer = options.prepared ?? { status: 'added', playback: playback() };
 
   const series = {
     listEpisodes: async (): Promise<EpisodeDto[]> => list,
+    updateEpisode: async (
+      seriesId: number,
+      season: number,
+      number: number,
+    ): Promise<EpisodeDto> => {
+      record.monitored.push({ seriesId, season, number });
+      const row = list.find((item) => item.season === season && item.number === number);
+      return row === undefined ? episode() : { ...row, monitored: true };
+    },
   } as unknown as SeriesService;
   const player = {
     forEpisode: async (id: string): Promise<PlaybackDto> => {
@@ -178,7 +189,7 @@ describe('WatchService', () => {
     expect(harness.record.playbackFor).toEqual(['episode:11']);
   });
 
-  it.each<QueueState>(['queued', 'published', 'downloading', 'importing', 'imported'])(
+  it.each<QueueState>(['queued', 'published', 'downloading'])(
     'answers 200 without a second queue item while the row is %s',
     async (state) => {
       const harness = build({
@@ -193,8 +204,14 @@ describe('WatchService', () => {
     },
   );
 
-  it.each<QueueState>(['failed', 'cancelled', 'swapped'])(
-    'grabs again when the only row is the terminal %s',
+  /**
+   * T53, the measured complaint: the row that imported an episode stays behind after its file is
+   * deleted, and treating it as "already queued" answered 200 with a row that would never produce a
+   * file again — downloading the episode a second time was impossible. A settled row is not a
+   * download in flight, so the episode is grabbed again.
+   */
+  it.each<QueueState>(['imported', 'importing', 'failed', 'cancelled', 'swapped'])(
+    'grabs again when the only row is the settled %s and the episode has no file',
     async (state) => {
       const harness = build({
         episodes: [episode({ download: { queueItemId: 'q-dead', state, infoHash: 'hash123' } })],
@@ -242,14 +259,46 @@ describe('WatchService', () => {
     expect(harness.record.prepared[0]?.queueItemId).toBe('q-new');
   });
 
-  it('refuses to queue an episode the user unmonitored (T45)', async () => {
+  /**
+   * T53: `409 not_monitored` used to make "baixar e assistir" refuse an episode the user had
+   * unmonitored, while the library card's `Baixar` ignored the same flag — two verbs, two answers
+   * for one situation. An explicit download is the user's decision: the episode is monitored again
+   * and the grab proceeds.
+   */
+  it('re-monitors an unmonitored episode and grabs it instead of refusing (T53)', async () => {
     const harness = build({
       episodes: [episode({ monitored: false, download: null })],
     });
 
-    await expect(harness.service.watch(1, 1, 3)).rejects.toBeInstanceOf(ConflictException);
-    expect(harness.record.grabbed).toEqual([]);
-    expect(harness.record.prepared).toEqual([]);
+    const outcome = await watchOf(harness);
+
+    expect(outcome.status).toBe(202);
+    expect(harness.record.monitored).toEqual([{ seriesId: 1, season: 1, number: 3 }]);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+    expect(outcome.body.queueItemId).toBe('q-new');
+  });
+
+  it('grabs an unmonitored synthetic row without inventing a write for it', async () => {
+    const harness = build({
+      episodes: [episode({ id: null, synthetic: true, monitored: false, download: null })],
+    });
+
+    const outcome = await watchOf(harness);
+
+    expect(outcome.status).toBe(202);
+    expect(harness.record.monitored).toEqual([]);
+    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+  });
+
+  it('writes nothing when an unmonitored episode has no release to grab', async () => {
+    // The flag follows a download that happened; a 404 `no_release` is not a reason to flip it.
+    const harness = build({
+      episodes: [episode({ monitored: false, download: null })],
+      releases: [],
+    });
+
+    await expect(watchOf(harness)).rejects.toMatchObject({ response: { error: 'no_release' } });
+    expect(harness.record.monitored).toEqual([]);
   });
 
   it('answers 404 for an episode the season does not have, before touching the indexers', async () => {

@@ -1,3 +1,6 @@
+import { ApiError } from '../api/client';
+import { episodeFailureNotice } from '../api/series';
+import type { EpisodeFailureNotice } from '../api/series';
 import type { PlaybackDTO, PlaybackSubtitleState } from '../api/types';
 import { playbackTarget } from '../player/playbackTarget';
 import type { TvDownloadSnapshot, TvEpisodeProgress, TvSeriesDetail } from './tvSeriesApi';
@@ -701,13 +704,20 @@ export const WATCH_TIMEOUT_MESSAGE = 'o player não liberou a tempo';
  * - `queued` is a grab whose publish the hub has not accepted yet. It is a download in flight (the
  *   api reads it as one too, see `DOWNLOADING_QUEUE_STATES`), and the 2 min budget is the only clock
  *   that should ever call it over.
+ *
+ * **T53:** `imported` is ready only when the file is really there. The row that imported an episode
+ * stays behind after the user deletes the file, and reading it as ready opened a player on nothing
+ * (or left the wait spinning until the budget) — the same settled-row mistake the api had. An
+ * `imported` row without a file means the download is not coming from it; `watchFailureReason` says
+ * so in words.
  */
 export function watchPollVerdict(
   snapshot: TvDownloadSnapshot | null,
   elapsedMs: number,
 ): WatchVerdict {
   const state = snapshot?.state ?? null;
-  if (snapshot !== null && (snapshot.hasFile || state === 'imported')) return 'ready';
+  if (snapshot !== null && snapshot.hasFile) return 'ready';
+  if (state === 'imported') return 'failed';
   if (state === 'failed' || state === 'cancelled') return 'failed';
   if (Number.isFinite(elapsedMs) && elapsedMs >= WATCH_POLL_TIMEOUT_MS) return 'failed';
   return 'wait';
@@ -728,6 +738,10 @@ export function watchFailureReason(snapshot: TvDownloadSnapshot | null): string 
   const state = snapshot?.state ?? null;
   const error = (snapshot?.lastError ?? '').trim();
   if (state === 'cancelled' || error === 'cancelled_by_user') return 'download cancelado';
+  // T53: the settled row that outlived its file. It is not a timeout and not an importer error:
+  // the download finished and there is nothing in the library to play, so asking again is the next
+  // step (the row's own `Baixar` now works).
+  if (state === 'imported' && snapshot?.hasFile !== true) return 'o download terminou sem arquivo';
   if (error.includes('no_peers')) return 'release sem peers';
   if (/import/i.test(error)) return 'erro ao importar o arquivo';
   if (state === 'failed' || state === 'swapped' || error !== '') {
@@ -739,18 +753,18 @@ export function watchFailureReason(snapshot: TvDownloadSnapshot | null): string 
 }
 
 /**
- * Why `POST …/watch` did not start a wait, from the api's own status and code.
+ * Why `POST …/watch` did not start a wait, as the **shared** per-reason notice (T53).
  *
- * `no_release` is its own answer — there is nothing to download, and the viewer should pick another
- * episode rather than wait — while a hub that refuses to take the publish (502/503) or a queue that
- * is already busy with the episode (409) are preparation errors with different next steps. One
- * blanket "não foi possível preparar o player" for all of them, which is what the screen said
- * before T40, hid exactly the distinction that decides whether pressing again is worth it.
+ * Before this function the screen collapsed every 409 into "a fila já tem este download", so an
+ * unmonitored episode and a blocklisted release both blamed a queue that had nothing to do with
+ * them — the measured complaint. The table itself is `episodeFailureNotice`, the one the library
+ * card renders, so a reason can never be two different sentences on two screens, and the caller
+ * decides how much of it a 10-foot row prints (`title` on the row, `description` under it).
  */
-export function watchStartReason(status: number | null, code: string | null): string {
-  if (code === 'no_release' || status === 404) return 'nenhum release disponível';
-  if (status === 409) return 'a fila já tem este download';
-  if (status === 502 || status === 503) return 'o hub não respondeu';
-  if (status === 0) return 'sem conexão com o tracker';
-  return 'não foi possível preparar o player';
+export function watchStartNotice(
+  status: number | null,
+  code: string | null,
+  message = '',
+): EpisodeFailureNotice {
+  return episodeFailureNotice(new ApiError(status ?? 0, code ?? '', message));
 }

@@ -33,7 +33,7 @@ import {
   stillSeal,
   watchFailureReason,
   watchPollVerdict,
-  watchStartReason,
+  watchStartNotice,
   WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
   WATCH_TIMEOUT_MESSAGE,
@@ -116,11 +116,16 @@ import './tvSeries.css';
  * no control carries a red confirmation state any more.
  */
 
-/** How the last \"assistir enquanto baixa\" went, for the item that asked. */
+/** How the last "assistir enquanto baixa" went, for the item that asked. */
 interface PendingState {
   key: string;
   phase: 'queuing' | 'waiting' | 'error';
   message: string;
+  /**
+   * The sentence under `message` (T53): the reason the shared failure table carries, so a 409 that
+   * names a blocklist reason or a busy queue prints *that* instead of one blanket sentence.
+   */
+  detail?: string | null;
 }
 
 /** One episode, as the list renders it. */
@@ -183,6 +188,11 @@ export function episodeRow(
   const known = episode.id !== null;
   const upcoming = isUpcoming(episode.airDate, now);
   const download = episode.download ?? null;
+  // T53: the covering row is only "busy" while it is a download the queue would still let the
+  // viewer cancel — `imported`/`importing` are settled and must not paint the row as in flight.
+  const cancelItemId =
+    !playable && download !== null && canCancel(download.state) ? download.queueItemId : null;
+  const downloading = cancelItemId !== null;
 
   return {
     key: episodeKey(episode),
@@ -204,8 +214,7 @@ export function episodeRow(
     progress: episode.progress,
     stateLabel: playable ? progressLabel(episode.progress) : null,
     // A playable episode has its file: there is nothing in flight left to cancel.
-    cancelItemId:
-      !playable && download !== null && canCancel(download.state) ? download.queueItemId : null,
+    cancelItemId,
     percent: playable ? progressPercent(episode.progress) : null,
     orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
     // T46 §2: a still with a file says "ready to watch"; "ao vivo" is only for an episode that is
@@ -220,7 +229,9 @@ export function episodeRow(
         ? null
         : !aired
           ? 'ainda não foi ao ar'
-          : playedReason(episode, playback),
+          : downloading
+            ? 'Baixando…'
+            : playedReason(episode, playback),
   };
 }
 
@@ -787,10 +798,12 @@ export function TvSeriesPage(): ReactElement {
       } catch (reason: unknown) {
         if (!alive.current) return;
         const error = toApiError(reason);
+        const notice = watchStartNotice(error.status, error.code, error.message);
         setPending({
           key: row.key,
           phase: 'error',
-          message: watchStartReason(error.status, error.code),
+          message: notice.title,
+          detail: notice.description,
         });
       }
     },
@@ -868,6 +881,11 @@ export function TvSeriesPage(): ReactElement {
    * api answers playable, which is exactly what a viewer who pressed the download icon did *not* ask
    * for. The spinner is the item's own, and it ends at the answer — no poll, because nothing here
    * waits for the player to be ready.
+   *
+   * T53: the answer is a queue row, so the season is re-read before the spinner clears — the row
+   * then shows the download that really exists (`Baixando…` plus the `Cancelar` action) instead of
+   * looking like nothing happened, which is what made "baixar" look broken from the sofa. A refusal
+   * prints the shared per-reason notice; the generic "não foi possível baixar" is gone.
    */
   const downloadOnly = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
@@ -878,19 +896,20 @@ export function TvSeriesPage(): ReactElement {
         await watchEpisode(seriesId, row.season, row.number);
         if (!alive.current) return;
         setPending(null);
+        reload();
       } catch (reason: unknown) {
         if (!alive.current) return;
+        const error = toApiError(reason);
+        const notice = watchStartNotice(error.status, error.code, error.message);
         setPending({
           key: row.key,
           phase: 'error',
-          message:
-            toApiError(reason).code === 'no_release'
-              ? 'nenhum release disponível'
-              : 'não foi possível baixar',
+          message: notice.title,
+          detail: notice.description,
         });
       }
     },
-    [seriesId, stopPolling],
+    [reload, seriesId, stopPolling],
   );
 
   /**
@@ -1553,6 +1572,9 @@ export function TvSeriesPage(): ReactElement {
           {rows.map((row) => {
             const here = pending !== null && pending.key === row.key ? pending : null;
             const state = here === null ? null : here.message;
+            // T53: the reason under a failed action, printed as its own line instead of being
+            // folded into the title (the blocklist reason is the whole point of that 409).
+            const reason = here !== null && here.phase === 'error' ? (here.detail ?? null) : null;
             const downloadFocused = isInsideDownload(row.key);
             const cancelFocused = isInsideCancel(row.key);
             const deleteFocused = isInsideDelete(row.key);
@@ -1674,6 +1696,11 @@ export function TvSeriesPage(): ReactElement {
                         </span>
                       )}
                     </span>
+                    {reason === null ? null : (
+                      <span className="tv-series-item-detail" data-tv-detail>
+                        {reason}
+                      </span>
+                    )}
                   </span>
 
                   <EpisodeOrbView orb={row.orb} />

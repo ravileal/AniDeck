@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { ConflictException } from '@nestjs/common';
 import type {
   AppTopic,
   EventPublisherPort,
@@ -11,6 +12,7 @@ import { loadConfig } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import type { DatabaseContext } from '../db/index.js';
 import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import { ACTIVE_QUEUE_STATES } from '../db/types.js';
 import type {
   DownloadSwap,
   ImportedFileEpisode,
@@ -127,6 +129,12 @@ class FakePublisher implements EventPublisherPort {
 
 class FakeQueue implements QueueRepository {
   item: QueueItem | null;
+  /**
+   * T53: the row that is genuinely downloading an episode. The fake answers it only when the
+   * series/season/episode really match, so a test can prove the grab refuses one episode and not
+   * the neighbour.
+   */
+  occupied: QueueItem | null = null;
   /** T29.1: the grab writes a row, so the port carries the mutation hook; nothing listens here. */
   onMutation(): void {}
   readonly created: NewQueueItem[] = [];
@@ -156,8 +164,27 @@ class FakeQueue implements QueueRepository {
     return this.item;
   }
 
+  /**
+   * T53: only a row that is still working on the release counts as "already queued" — the same
+   * `ACTIVE_QUEUE_STATES` filter the knex repository applies, so a settled row is modelled as what
+   * it is: history, not a download.
+   */
   async findActiveByRelease(): Promise<QueueItem | null> {
-    return this.item;
+    const row = this.item;
+    if (row === null) return null;
+    return (ACTIVE_QUEUE_STATES as readonly string[]).includes(row.state) ? row : null;
+  }
+
+  async findActiveByEpisode(
+    seriesId: number,
+    season: number,
+    episode: number,
+  ): Promise<QueueItem | null> {
+    const row = this.occupied;
+    if (row === null) return null;
+    const matches =
+      row.seriesId === seriesId && row.season === season && row.episodes.includes(episode);
+    return matches ? row : null;
   }
 
   /** The swap's adoption of an already-queued candidate (T28.3); the fake records it in place. */
@@ -308,6 +335,8 @@ const database = {
 const createHarness = (
   options: {
     active?: QueueItem | null;
+    /** T53: a row genuinely downloading an episode (per-episode occupancy). */
+    occupied?: QueueItem | null;
     release?: Release;
     publish?: PublishResult | Error;
     config?: AppConfig;
@@ -317,6 +346,7 @@ const createHarness = (
   const releases = { findById: async () => release } as unknown as ReleaseRepository;
   const series = { findById: async () => seriesRow() } as unknown as SeriesRepository;
   const queue = new FakeQueue(options.active ?? null);
+  queue.occupied = options.occupied ?? null;
   const publisher = new FakePublisher(options.publish);
   // In-place is the shipped default; a test that cares passes `ANIME_INPLACE=0` explicitly.
   const config = options.config ?? loadConfig({ LIBRARY_PATH: '/animes', ANIME_INPLACE: '1' });
@@ -426,6 +456,84 @@ describe('GrabService — an episode grab narrows the pack (T19.3)', () => {
       episodes: [3, 4],
       options: { lastError: 'hub_unavailable' },
     });
+  });
+});
+
+describe('GrabService — a settled row never blocks a re-grab (T53)', () => {
+  /**
+   * The measured complaint: an episode whose file was deleted could never be downloaded again,
+   * because the `imported` row that produced that file was read as "already in the queue". A
+   * settled row is history; the grab creates a new one and the hub gets a fresh download id.
+   */
+  it.each<QueueState>(['imported', 'importing', 'cancelled', 'failed', 'swapped'])(
+    'creates a new row when the release has a settled %s row',
+    async (state) => {
+      const settled = queueRow({ id: 'queue-old', state, episodes: [3] });
+      const fake = createHarness({ active: settled });
+
+      const outcome = await fake.service.grab({ releaseId: 5, season: 1, episodes: [3] });
+
+      expect(outcome.created).toBe(true);
+      expect(fake.queue.created).toHaveLength(1);
+      expect(fake.queue.created[0]?.episodes).toEqual([3]);
+      // The hub deduplicates idempotency keys globally, so a fresh download id is the only way the
+      // download can actually start again.
+      expect(fake.queue.item?.id).not.toBe(settled.id);
+      expect(fake.publisher.calls.some((entry) => entry.topic === 'download.queued')).toBe(true);
+    },
+  );
+
+  it('refuses an episode another row is genuinely downloading, with 409 already_active', async () => {
+    const downloading = queueRow({
+      id: 'queue-live',
+      releaseId: 9,
+      state: 'downloading',
+      episodes: [3],
+    });
+    const fake = createHarness({ occupied: downloading });
+
+    const failure = await fake.service
+      .grab({ releaseId: 5, season: 1, episodes: [3] })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ConflictException);
+    expect((failure as ConflictException).getResponse()).toMatchObject({
+      error: 'already_active',
+      downloadId: 'queue-live',
+      state: 'downloading',
+      episode: 3,
+    });
+    // Nothing was written and nothing was published: the row in flight is the answer.
+    expect(fake.queue.created).toEqual([]);
+    expect(fake.publisher.calls).toEqual([]);
+  });
+
+  it('still refuses a paused row: paused is a state of a download, not the end of it', async () => {
+    const paused = queueRow({
+      id: 'queue-paused',
+      releaseId: 9,
+      state: 'downloading',
+      pausedAt: NOW,
+      episodes: [3],
+    });
+    const fake = createHarness({ occupied: paused });
+
+    await expect(
+      fake.service.grab({ releaseId: 5, season: 1, episodes: [3] }),
+    ).rejects.toMatchObject({ response: { error: 'already_active', downloadId: 'queue-paused' } });
+  });
+
+  it('lets a season grab cover an episode another row is downloading', async () => {
+    // A bulk grab must not die on one episode already in flight: the bulk path has its own
+    // per-episode skip rule, so the whole-pack request keeps creating its row.
+    const fake = createHarness({
+      occupied: queueRow({ id: 'queue-live', releaseId: 9, state: 'downloading', episodes: [2] }),
+    });
+
+    const outcome = await fake.service.grab({ releaseId: 5 });
+
+    expect(outcome.created).toBe(true);
+    expect(fake.queue.created[0]?.episodes).toEqual(PACK);
   });
 });
 

@@ -209,6 +209,52 @@ describe('KnexQueueRepository.setEpisodes', () => {
   });
 });
 
+describe('KnexQueueRepository.findActiveByEpisode (T53)', () => {
+  const itemNaming = async (
+    episode: number,
+    state: QueueState,
+    options: { season?: number } = {},
+  ): Promise<{ seriesId: number; id: string }> => {
+    const { series } = await seed();
+    const item = await context.queue.create({
+      seriesId: series.id,
+      season: options.season ?? 1,
+      episodes: [episode],
+    });
+    if (state !== 'queued') await context.queue.transition(item.id, state, {});
+    return { seriesId: series.id, id: item.id };
+  };
+
+  it.each<QueueState>(['queued', 'published', 'downloading'])(
+    'answers the in-flight %s row that names the episode',
+    async (state) => {
+      const { seriesId, id } = await itemNaming(3, state);
+
+      const found = await context.queue.findActiveByEpisode(seriesId, 1, 3);
+
+      expect(found?.id).toBe(id);
+    },
+  );
+
+  /** The measured bug: the row that imported an episode is history once its file is gone. */
+  it.each<QueueState>(['imported', 'importing', 'failed', 'cancelled', 'swapped'])(
+    'answers null for a settled %s row, so a re-grab is never blocked',
+    async (state) => {
+      const { seriesId } = await itemNaming(3, state);
+
+      await expect(context.queue.findActiveByEpisode(seriesId, 1, 3)).resolves.toBeNull();
+    },
+  );
+
+  it('matches the episode number as a value, not a neighbour, season or substring', async () => {
+    const { seriesId } = await itemNaming(3, 'downloading', { season: 2 });
+
+    await expect(context.queue.findActiveByEpisode(seriesId, 1, 3)).resolves.toBeNull();
+    await expect(context.queue.findActiveByEpisode(seriesId, 1, 13)).resolves.toBeNull();
+    await expect(context.queue.findActiveByEpisode(seriesId, 2, 3)).resolves.not.toBeNull();
+  });
+});
+
 describe('KnexQueueRepository removal markers (T25.1)', () => {
   it('appends the removed episode sorted and de-duplicated, answering null for an unknown id', async () => {
     const { series } = await seed();

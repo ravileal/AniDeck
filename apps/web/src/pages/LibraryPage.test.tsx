@@ -915,6 +915,53 @@ describe('LibraryPage', () => {
     expect(within(dialog).queryByRole('button', { name: 'Procurar de novo' })).toBeNull();
   });
 
+  it('names a download already in flight for that episode, not the queue in general (T53)', async () => {
+    const release = releaseFixture(44, 'Yagate Kimi ni Naru - 03');
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series' && method === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({
+          body: {
+            ...yagateSeries,
+            episodes: [episode(3, { aired: true, hasFile: false })],
+            relations: [],
+          },
+        });
+      }
+      if (url.startsWith('/api/v1/series/7/releases')) {
+        return jsonResponse({ body: [release] });
+      }
+      if (url === '/api/v1/queue' && method === 'POST') {
+        return jsonResponse({
+          status: 409,
+          body: {
+            error: 'already_active',
+            downloadId: 'queue-live',
+            state: 'downloading',
+            episode: 3,
+            message: 'episode 3 is already downloading',
+          },
+        });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ações de Yagate Kimi ni Naru' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Episódios' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Episódios de Yagate Kimi ni Naru' });
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Baixar T1 · EP03' }));
+
+    expect(await within(dialog).findByText('Este episódio já está baixando')).toBeTruthy();
+    expect(within(dialog).queryByText(/não foi possível baixar/i)).toBeNull();
+    // There is a download to wait for, so pressing again is not the next step.
+    expect(within(dialog).queryByRole('button', { name: 'Procurar de novo' })).toBeNull();
+  });
+
   it('opens the player of that episode from "Baixar e assistir" (T49)', async () => {
     const playback = playbackFixture();
     const watched: string[] = [];

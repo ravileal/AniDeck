@@ -788,6 +788,16 @@
   font-weight: 600;
 }
 
+/* The reason under a failed download action (T53). A second line rather than one long title: the
+   blocklist reason and the "already downloading" sentence are what the viewer needs to act, and the
+   still's own words must stay readable at three metres. */
+.tv-series-item-detail {
+  color: rgb(255 184 184 / 92%);
+  font-size: 15px;
+  line-height: 1.35;
+  max-width: 56ch;
+}
+
 .tv-series-item-state[data-tone='danger'] {
   color: var(--danger, #ff6b6b);
   font-weight: 600;

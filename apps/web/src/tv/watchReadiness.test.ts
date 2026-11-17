@@ -86,11 +86,12 @@ describe('downloadSnapshotFromQueue', () => {
     });
   });
 
-  it('keeps hasFile false for an imported row with no files, and the verdict still says ready', () => {
+  it('keeps hasFile false for an imported row with no files, and the verdict ends the wait (T53)', () => {
     const snapshot = downloadSnapshotFromQueue([row({ state: 'imported', files: [] })], target);
     expect(snapshot).toEqual({ state: 'imported', hasFile: false, lastError: null });
-    // The verdict owns `imported`; this module must not duplicate that rule.
-    expect(watchPollVerdict(snapshot, 4_000)).toBe('ready');
+    // T53: the row that imported the episode is settled — with no file there is nothing to open, so
+    // the wait must end with a reason instead of spinning until the budget.
+    expect(watchPollVerdict(snapshot, 4_000)).toBe('failed');
   });
 
   it('answers null when no row is there at all: still waiting, never a failure', () => {

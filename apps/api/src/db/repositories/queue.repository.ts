@@ -234,6 +234,30 @@ export class KnexQueueRepository implements QueueRepository {
   }
 
   /**
+   * T53: an explicit download of one episode is only blocked by a row that is still working on it.
+   * The candidate rows are the active ones of the same series/season — a handful — and the episode
+   * list is matched in TypeScript because `episodes` is a JSON column and the number must match a
+   * *value* of that array, not a substring of it.
+   */
+  async findActiveByEpisode(
+    seriesId: number,
+    season: number,
+    episode: number,
+  ): Promise<QueueItem | null> {
+    const rows = await this.db<QueueItemRow>(ITEMS)
+      .where('series_id', seriesId)
+      .where('season', season)
+      .whereIn('state', [...ACTIVE_QUEUE_STATES])
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc');
+    for (const row of rows) {
+      const item = mapQueueItem(row);
+      if (item.episodes.includes(episode)) return item;
+    }
+    return null;
+  }
+
+  /**
    * Every row of one watchdog chain, root included (T28.3): the root is the row whose `id` is the
    * chain id and whose `chain_id` is `NULL`, its replacements carry `chain_id = <root>`.
    */

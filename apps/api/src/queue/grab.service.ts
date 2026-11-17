@@ -100,7 +100,9 @@ export interface GrabChainOptions {
  * 1. the release row is loaded; a missing id is 404 `release_not_found` (nothing written);
  * 2. an active queue item for the same `release_id` (`queued|published|downloading`) is returned
  *    as-is: the endpoint is idempotent per release while the download is in flight, and the
- *    second POST publishes nothing, so the hub never sees a duplicate delivery;
+ *    second POST publishes nothing, so the hub never sees a duplicate delivery. A **settled** row
+ *    of the same release does not block anything, and an episode another row is genuinely
+ *    downloading answers 409 `already_active` (T53);
  * 3. the row is inserted as `queued` with a fresh uuid — that uuid is the `download_id` of both
  *    hub events; `download.queued` uses it as its idempotency key, `episode.grabbed` appends
  *    `:grabbed` because the hub deduplicates keys across topics;
@@ -157,6 +159,12 @@ export class GrabService {
     // answer; `1` remains the last resort for a row that predates the column.
     const season = seasonOverride ?? parsedSeason(release.parsed) ?? series.seasonIndex;
     const episodes = episodesOverride ?? parsedEpisodes(release.parsed);
+
+    // T53: only a row that is still working on the episode can refuse the request. A settled row
+    // (`imported`/`importing`/`failed`/`cancelled`/`swapped`) never blocks it: the file it produced
+    // is gone, or the user gave up on that attempt — and "baixar de novo" is exactly the request a
+    // terminal row used to make impossible.
+    await this.rejectEpisodeAlreadyActive(release.seriesId, season, episodesOverride);
     const magnet = release.infoHash === null ? null : `magnet:?xt=urn:btih:${release.infoHash}`;
     // Without an infohash the feed's guid is the only download handle the executor can use.
     const torrentUrl = release.infoHash === null ? release.guid : null;
@@ -279,6 +287,35 @@ export class GrabService {
       error: 'release_blocked',
       message: `release_blocked: ${reason}`,
     });
+  }
+
+  /**
+   * 409 `already_active` — the one conflict an explicit download can still hit (T53).
+   *
+   * The check is per **episode**, not per release: the same episode being downloaded by another
+   * release would fetch the same bytes twice, and the row already in flight is the answer the
+   * caller should watch instead. Only a request that names its episodes is checked; a season/pack
+   * grab keeps the bulk download's own per-episode skip rule, which already knows which episodes
+   * are covered. The `state` and `downloadId` ride in the body so the screen can name the download
+   * it found instead of a generic "já está na fila".
+   */
+  private async rejectEpisodeAlreadyActive(
+    seriesId: number,
+    season: number,
+    requested: readonly number[] | undefined,
+  ): Promise<void> {
+    if (requested === undefined) return;
+    for (const episode of sortedUnique(requested)) {
+      const occupied = await this.queue.findActiveByEpisode(seriesId, season, episode);
+      if (occupied === null) continue;
+      throw new ConflictException({
+        error: 'already_active',
+        downloadId: occupied.id,
+        state: occupied.state,
+        episode,
+        message: `episode ${episode} is already ${occupied.state}`,
+      });
+    }
   }
 
   private queuedPayload(

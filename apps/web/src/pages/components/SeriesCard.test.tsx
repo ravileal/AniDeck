@@ -429,6 +429,20 @@ describe('the card episode helpers (T49)', () => {
         download: { queueItemId: 'queue-1', state: 'failed' },
       }),
     ).toBe('O último download falhou');
+    // T53: `imported` is settled too — the row that placed the file stays behind after the user
+    // deletes it, so "Na fila de downloads" painted a deleted episode as busy forever.
+    expect(
+      episodeAvailability({
+        ...episode(2, { hasFile: false }),
+        download: { queueItemId: 'queue-1', state: 'imported' },
+      }),
+    ).toBe('Pronto para baixar');
+    expect(
+      episodeAvailability({
+        ...episode(2, { hasFile: false }),
+        download: { queueItemId: 'queue-1', state: 'importing' },
+      }),
+    ).toBe('Importando o arquivo');
   });
 
   it('opens the episode itself when the api gave it an id, else the queue row it queued', () => {

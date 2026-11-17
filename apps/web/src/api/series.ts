@@ -320,6 +320,11 @@ export const downloadEpisode = async (
  * mixed together. Each of them gets its own title, and `retry` says whether pressing again is
  * worth it: `no_release` means the indexers answered without an approved row (the retry is a fresh
  * search), a blocked hash must not be retried, and a transport/hub failure is transient.
+ *
+ * T53 extends the table with the reasons the download actions were silently folding together:
+ * `already_active` (a download really is in flight for that episode), `indexers_unavailable` and a
+ * player that is off the air. The TV reads this same table through `watchStartNotice`, so one
+ * reason is never two different sentences on two screens.
  */
 export interface EpisodeFailureNotice {
   title: string;
@@ -344,6 +349,13 @@ export const episodeFailureNotice = (error: ApiError): EpisodeFailureNotice => {
         description: error.message,
         retry: false,
       };
+    case 'already_active':
+      return {
+        title: 'Este episódio já está baixando',
+        description:
+          'A fila já tem um download deste episódio. Aguarde ele terminar ou cancele o download atual antes de pedir outro.',
+        retry: false,
+      };
     case 'not_monitored':
     case 'episode_unmonitored':
       return {
@@ -351,6 +363,27 @@ export const episodeFailureNotice = (error: ApiError): EpisodeFailureNotice => {
         description:
           'O episódio está fora do monitoramento da série. Marque o episódio e tente de novo.',
         retry: false,
+      };
+    case 'indexers_unavailable':
+      return {
+        title: 'Os indexadores não responderam',
+        description:
+          'A busca por lançamentos falhou: nenhum indexador respondeu. Tente de novo em instantes.',
+        retry: true,
+      };
+    case 'player_disabled':
+      return {
+        title: 'O player está fora do ar',
+        description:
+          'O player não está habilitado nesta instalação, então o episódio não pode ser aberto agora.',
+        retry: false,
+      };
+    case 'hub_unavailable':
+      return {
+        title: 'O hub não respondeu',
+        description:
+          'O download foi registrado, mas o hub não aceitou a publicação. Tente de novo.',
+        retry: true,
       };
     case 'not_found':
       return {
@@ -364,8 +397,19 @@ export const episodeFailureNotice = (error: ApiError): EpisodeFailureNotice => {
   if (error.status === 0) {
     return { title: 'Sem conexão com o tracker', description: error.message, retry: true };
   }
-  if (error.status === 502 || error.status === 503) {
-    return { title: 'O hub não respondeu', description: error.message, retry: true };
+  if (error.status === 502) {
+    return {
+      title: 'O hub não respondeu',
+      description: error.message,
+      retry: true,
+    };
+  }
+  if (error.status === 503) {
+    return {
+      title: 'O player está fora do ar',
+      description: error.message,
+      retry: false,
+    };
   }
   if (error.status === 409) {
     return { title: 'Download bloqueado', description: error.message, retry: false };

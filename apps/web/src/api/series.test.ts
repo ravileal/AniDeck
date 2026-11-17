@@ -272,14 +272,36 @@ describe('episodeFailureNotice (T49)', () => {
     expect(notice.retry).toBe(false);
   });
 
-  it('separates a tracker that did not answer from a hub that did not answer', () => {
+  it('separates a tracker that did not answer from the hub, the indexers and the player', () => {
     const offline = episodeFailureNotice(new ApiError(0, 'network', 'Network request failed'));
-    const hub = episodeFailureNotice(new ApiError(503, 'service_unavailable', 'hub down'));
+    const hub = episodeFailureNotice(new ApiError(502, 'hub_unavailable', 'hub down'));
+    const indexers = episodeFailureNotice(
+      new ApiError(502, 'indexers_unavailable', 'no indexer answered'),
+    );
+    const player = episodeFailureNotice(new ApiError(503, 'player_disabled', 'player off'));
 
     expect(offline.title).toBe('Sem conexão com o tracker');
     expect(offline.retry).toBe(true);
     expect(hub.title).toBe('O hub não respondeu');
     expect(hub.retry).toBe(true);
+    // T53: the two 502s and the 503 are not one sentence — each names who did not answer.
+    expect(indexers.title).toBe('Os indexadores não responderam');
+    expect(indexers.retry).toBe(true);
+    expect(player.title).toBe('O player está fora do ar');
+    expect(player.retry).toBe(false);
+  });
+
+  it('names a download already in flight for the same episode, without offering a retry', () => {
+    const notice = episodeFailureNotice(
+      new ApiError(409, 'already_active', 'episode 3 is already downloading'),
+    );
+
+    expect(notice.title).toBe('Este episódio já está baixando');
+    expect(notice.description).toContain('A fila já tem um download');
+    expect(notice.retry).toBe(false);
+    // The old blanket "a fila já tem este download" lived on the TV only; both surfaces now name
+    // the situation, and neither ever says it could not download.
+    expect(notice.title).not.toBe('a fila já tem este download');
   });
 
   it('falls back to the api message without ever claiming it could not download', () => {

@@ -4,6 +4,7 @@ import { toApiError } from '../../api/client';
 import type { ApiError } from '../../api/client';
 import { grabRelease } from '../../api/queue';
 import type { GrabSelection } from '../../api/queue';
+import { episodeFailureNotice } from '../../api/series';
 import type { QueueItemDTO, ReleaseDTO } from '../../api/types';
 
 /**
@@ -52,9 +53,12 @@ export const useGrabRelease = (): GrabReleaseHook => {
         if (error.status === 409 && error.code === 'release_blocked') {
           return { ok: false, blocked: error };
         }
+        // T53: the shared per-reason table, never one generic sentence. `already_active` is the
+        // 409 a released grab can now hit, and it names the download that is already running.
+        const notice = episodeFailureNotice(error);
         toast.showToast({
-          title: 'Não foi possível baixar',
-          description: error.message,
+          title: notice.title,
+          description: notice.description,
           tone: 'danger',
         });
         return { ok: false, blocked: null };

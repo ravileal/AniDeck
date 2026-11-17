@@ -301,6 +301,11 @@ export const episodeAvailability = (episode: EpisodeDTO): string => {
     if (download.state === 'failed') return 'O último download falhou';
     if (download.state === 'cancelled') return 'O último download foi cancelado';
     if (download.state === 'swapped') return 'O último torrent foi trocado';
+    // T53: `importing` is the importer working right now, and `imported` is a row that already
+    // finished — its file is gone, so the episode is downloadable again, not "na fila". Reading
+    // the two as one state is what kept a deleted episode painted as still downloading.
+    if (download.state === 'importing') return 'Importando o arquivo';
+    if (download.state === 'imported') return 'Pronto para baixar';
     return 'Na fila de downloads';
   }
   if (episode.aired === true) return 'Pronto para baixar';

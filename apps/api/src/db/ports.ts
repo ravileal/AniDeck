@@ -198,6 +198,12 @@ export interface QueueRepository {
   /** Idempotency key for `POST /api/v1/queue`: the live row for a release, if any. */
   findActiveByRelease(releaseId: number): Promise<QueueItem | null>;
   /**
+   * The in-flight row (`queued|published|downloading`) whose `episodes` names this number, whatever
+   * release it came from (T53). A settled row — `imported`, `importing`, `failed`, `cancelled`,
+   * `swapped` — is never answered: it is not a download working on the episode any more.
+   */
+  findActiveByEpisode(seriesId: number, season: number, episode: number): Promise<QueueItem | null>;
+  /**
    * Every row of one watchdog chain, root included (T28.3), ascending by `swap_index`. The chain id
    * is the root's `id`; the root row itself stores `chain_id = NULL`.
    */

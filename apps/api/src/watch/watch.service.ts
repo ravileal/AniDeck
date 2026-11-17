@@ -1,6 +1,7 @@
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
+import { ACTIVE_QUEUE_STATES } from '../db/types.js';
 import type { QueueState } from '../db/types.js';
 import type { PlaybackDto } from '../player/dto/playback.dto.js';
 import { PlayerService } from '../player/player.service.js';
@@ -30,16 +31,24 @@ import { magnetForRelease, torrentUrlOf } from './watch.magnet.js';
  *
  * Three outcomes, and no fourth:
  *
- * 1. **200** — the episode is already playable, or a queue item already exists for it. Nothing is
- *    written: a second call must never put a second row in the queue for the same episode, and the
- *    player already carries the torrent.
+ * 1. **200** — the episode is already playable, or a download for it is in flight (`queued`,
+ *    `published`, `downloading`, paused or not). Nothing is written: a second call must never put a
+ *    second row in the queue for the same episode, and the player already carries the torrent.
  * 2. **202** — a release was grabbed now (the same selection rule and the same grab path the
  *    desktop bulk download uses, narrowed to this episode so the client only fetches the file it
  *    needs) and the answer names the new queue item. The playback already carries `hash` and the
- *    HLS/deep-link URLs when the player took the magnet.
+ *    HLS/deep-link URLs when the player took the magnet. A **settled** row of the episode
+ *    (`imported`/`importing`/`failed`/`cancelled`/`swapped`) does not answer 200: an episode with no
+ *    file is grabbed again, which is what makes "baixar de novo" work after a file was deleted
+ *    (T53).
  * 3. **404** — the episode is not in this series' list (`not_found`), or no accepted release covers
  *    it (`no_release`). `409 release_blocked` comes from the grab itself, when the release is
- *    blocked by an earlier import failure.
+ *    blocked by an earlier import failure; `409 already_active` when another row is genuinely
+ *    downloading the same episode.
+ *
+ * An episode the user unmonitored is **not** refused (T53): an explicit download is the user's
+ * decision, so the episode is monitored again and the grab goes ahead — the same rule the library
+ * card's `Baixar` follows, because both verbs must answer the same way.
  *
  * A player that cannot be reached (offline, 401, short timeout) is **not** an error here: the
  * answer is the same 202/200 with `playback.mode:"none"` and a `reason` (`player_unavailable`),
@@ -88,9 +97,11 @@ export class WatchService {
       };
     }
 
-    // T45: the row's stopwatch is read by the download path too. Asking to watch an episode the
-    // user explicitly unmonitored is refused with a reason instead of quietly queueing it.
-    if (!episode.monitored) throw new ConflictException({ error: 'not_monitored' });
+    // T53: an explicit download is the user's decision, so the stopwatch follows it instead of
+    // refusing the action. The episode is monitored again **once the grab is real** — below, after
+    // the release was found — and the flag exists to say "the tracker follows this on its own",
+    // not "the user may not ask for it". A synthetic row has no id to write (T45), so nothing is
+    // persisted for it: the series flag is what governs a row the api never materialised.
 
     let status: 200 | 202 = 200;
     let itemId = queueItemId;
@@ -121,6 +132,11 @@ export class WatchService {
           ? { releaseId: release.id, episodes: [number] }
           : { releaseId: release.id },
       );
+      // T53: the download is real now, so an explicit ask re-arms the episode's stopwatch too —
+      // the one write the old `409 not_monitored` refusal used to forbid.
+      if (!episode.monitored) {
+        await this.reenableMonitoring(episode, seriesId, season, number);
+      }
       this.logger.log(
         `watch queued ${grabbed.item.id} for series ${seriesId} S${season}E${number} (release ${release.id})`,
       );
@@ -155,6 +171,24 @@ export class WatchService {
   }
 
   /**
+   * Re-arms the row's stopwatch after an explicit download of an episode the user had unmonitored
+   * (T53). The write is the `PATCH …/episodes` one, so the derived status and the screen agree
+   * with the api instead of the flag silently staying off.
+   */
+  private async reenableMonitoring(
+    episode: EpisodeDto,
+    seriesId: number,
+    season: number,
+    number: number,
+  ): Promise<void> {
+    if (episode.id === null) return;
+    await this.series.updateEpisode(seriesId, season, number, { monitored: true });
+    this.logger.log(
+      `watch re-enabled monitoring for series ${seriesId} S${season}E${number} (explicit download)`,
+    );
+  }
+
+  /**
    * The playback of the episode being watched when it already has a file.
    *
    * An episode with a persisted row is asked for by id (that route also understands the library
@@ -175,18 +209,18 @@ export class WatchService {
 /**
  * States that mean "the queue already has work for this episode".
  *
- * `cancelled`, `failed` and `swapped` are deliberately out: they are terminal rows the user (or the
- * watchdog) already gave up on, and an explicit "watch this" is exactly the request that justifies a
- * fresh grab. Everything else — including `imported`, which still owes the library file — answers
- * 200 instead of queueing the same torrent twice.
+ * `queued`, `published` and `downloading` are the api's own `ACTIVE_QUEUE_STATES`: a row the grab
+ * would refuse to duplicate, and the row whose playback the player can carry while it downloads.
+ * A paused row is one of them with `pausedAt` set — it is still a download the user has not given
+ * up on, and the wait is exactly what "assistir enquanto baixa" has to honour.
+ *
+ * **T53 removed `importing` and `imported` from this list.** They are settled rows: the row that
+ * imported an episode stays behind after the user deletes the file, and treating it as "already
+ * queued" made the re-download impossible — the screen answered 200 with a row that would never
+ * produce a file again, and the episode could never be downloaded a second time. An episode with
+ * no file is grabbed again; the settled row keeps its history and the new one carries the download.
  */
-const LIVE_QUEUE_STATES: readonly QueueState[] = [
-  'queued',
-  'published',
-  'downloading',
-  'importing',
-  'imported',
-];
+const LIVE_QUEUE_STATES: readonly QueueState[] = ACTIVE_QUEUE_STATES;
 
 const isLiveQueueRow = (state: QueueState | undefined): boolean =>
   state !== undefined && LIVE_QUEUE_STATES.includes(state);

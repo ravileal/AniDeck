@@ -25,6 +25,7 @@ import {
   // The undo of a file delete downloads the episode again (T54); the local state below is the
   // download-details modal's row, hence the explicit name.
   downloadEpisode as downloadEpisodeAgain,
+  episodeFailureNotice,
   patchEpisodeWatched,
   seriesWatchProgress,
   setEpisodeMonitored,
@@ -793,9 +794,12 @@ export function SeriesPage(): ReactElement {
       },
       (reason: unknown) => {
         setDownloadingAll(false);
+        // T53: the bulk route's refusals are reasons too — a 502 `indexers_unavailable` says the
+        // indexers did not answer instead of one generic "não foi possível baixar".
+        const notice = episodeFailureNotice(toApiError(reason));
         toast.showToast({
-          title: 'Não foi possível baixar',
-          description: toApiError(reason).message,
+          title: notice.title,
+          description: notice.description,
           tone: 'danger',
         });
       },

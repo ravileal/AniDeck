@@ -27,7 +27,7 @@ import {
   situationOf,
   watchFailureReason,
   watchPollVerdict,
-  watchStartReason,
+  watchStartNotice,
   WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
   WATCH_TIMEOUT_MESSAGE,
@@ -490,6 +490,43 @@ describe('what a still says', () => {
     });
   });
 
+  /**
+   * T53: the row must say what the api says. An in-flight download is `Baixando…` and earns the
+   * cancel action; the `imported` row that outlived its deleted file is settled, so the row goes
+   * back to offering the action instead of pretending a download is still coming.
+   */
+  it('paints an in-flight download as Baixando… and a settled row as the action it offers', () => {
+    const noPlayback = {
+      ...playable(),
+      mode: 'none' as const,
+      hash: null,
+      file_index: null,
+      reason: 'no_download',
+    };
+
+    const downloading = episodeRow(
+      episode({
+        hasFile: false,
+        download: { queueItemId: 'queue-1', state: 'downloading' },
+      }),
+      noPlayback,
+    );
+    expect(downloading.note).toBe('Baixando…');
+    expect(downloading.cancelItemId).toBe('queue-1');
+    expect(downloading.downloadable).toBe(true);
+
+    const settled = episodeRow(
+      episode({
+        hasFile: false,
+        download: { queueItemId: 'queue-old', state: 'imported' },
+      }),
+      noPlayback,
+    );
+    expect(settled.note).toBe('Assistir enquanto baixa');
+    expect(settled.cancelItemId).toBeNull();
+    expect(settled.downloadable).toBe(true);
+  });
+
   it('calls an episode whose airDate is ahead "Em breve", and offers no download', () => {
     const far = episodeRow(episode({ aired: false, hasFile: false, airDate: inDays(3) }), {
       ...playable(),
@@ -609,8 +646,19 @@ describe('the watch polling verdict', () => {
 
   it('waits while the torrent is in flight and is ready once the file landed', () => {
     expect(watchPollVerdict(snapshot(), 4_000)).toBe('wait');
-    expect(watchPollVerdict(snapshot({ state: 'imported' }), 4_000)).toBe('ready');
     expect(watchPollVerdict(snapshot({ hasFile: true }), 4_000)).toBe('ready');
+    // T53: `imported` is ready only with the file. The row that imported the episode stays behind
+    // after the user deletes the file, and reading it as ready opened a player on nothing.
+    expect(watchPollVerdict(snapshot({ state: 'imported', hasFile: true }), 4_000)).toBe('ready');
+    expect(watchPollVerdict(snapshot({ state: 'imported' }), 4_000)).toBe('failed');
+  });
+
+  it('says the settled row without a file ended the wait, not that it timed out (T53)', () => {
+    const settled = snapshot({ state: 'imported', hasFile: false });
+
+    expect(watchPollVerdict(settled, 4_000)).toBe('failed');
+    expect(watchFailureReason(settled)).toBe('o download terminou sem arquivo');
+    expect(watchFailureReason(settled)).not.toBe(WATCH_TIMEOUT_MESSAGE);
   });
 
   it('waits on a queued grab, which is a download in flight even before the hub answers', () => {
@@ -672,10 +720,24 @@ describe('why "assistir enquanto baixa" ended (T40 §6)', () => {
   });
 
   it('separates a missing release from the preparation errors of the POST', () => {
-    expect(watchStartReason(404, 'no_release')).toBe('nenhum release disponível');
-    expect(watchStartReason(409, 'conflict')).toBe('a fila já tem este download');
-    expect(watchStartReason(502, 'bad_gateway')).toBe('o hub não respondeu');
-    expect(watchStartReason(500, 'internal_error')).toBe('não foi possível preparar o player');
+    // T53: the TV reads the *shared* table, so every reason the library names has the same words
+    // here — and no 409 is ever collapsed into "a fila já tem este download" again.
+    expect(watchStartNotice(404, 'no_release').title).toBe('Nenhum lançamento aprovado');
+    expect(watchStartNotice(409, 'already_active', 'episode 1 is already downloading').title).toBe(
+      'Este episódio já está baixando',
+    );
+    expect(
+      watchStartNotice(409, 'release_blocked', 'release_blocked: no_video_files'),
+    ).toMatchObject({ title: 'Release bloqueado', description: 'release_blocked: no_video_files' });
+    expect(watchStartNotice(409, 'not_monitored').title).toBe('Episódio desmarcado');
+    expect(watchStartNotice(502, 'indexers_unavailable').title).toBe(
+      'Os indexadores não responderam',
+    );
+    expect(watchStartNotice(503, 'player_disabled').title).toBe('O player está fora do ar');
+    expect(watchStartNotice(0, 'network').title).toBe('Sem conexão com o tracker');
+    expect(watchStartNotice(500, 'internal_error', 'banco fora').title).toBe(
+      'O download não começou',
+    );
   });
 });
 
@@ -1502,6 +1564,73 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(focusedCardId()).toBe('4:1');
   });
 
+  it('re-reads the season after Baixar so the row shows the download it just queued (T53)', async () => {
+    const idle = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const queued = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          thumbUrl: null,
+          download: {
+            queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+            state: 'downloading',
+          },
+        }),
+      ],
+    });
+    let reads = 0;
+    let answer = idle;
+    stubFetch({
+      '/api/v1/series/2': () => {
+        reads += 1;
+        return jsonResponse({ body: answer });
+      },
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        answer = queued;
+        return jsonResponse({
+          status: 202,
+          body: {
+            queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+            // The player is not serving it yet: "Baixar" must not open anything.
+            playback: { ...playable(), mode: 'none', hash: null, file_index: null },
+          },
+        });
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(reads).toBe(1);
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-download-id="4:1"]')?.getAttribute('data-download-focused'),
+      ).toBe('true'),
+    );
+    press('Enter');
+
+    // The season is read again: the row must say what the api says, not what it guessed.
+    await waitFor(() => expect(reads).toBe(2));
+    const row = await waitFor(() => nodeOf('[data-card-id="4:1"]'));
+    expect(await within(row).findByText('Baixando…')).toBeTruthy();
+    expect(row.getAttribute('aria-label')).toContain('Baixando…');
+    // And the download it just queued is the one the viewer can cancel.
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeTruthy();
+    expect(playState()).toBeNull();
+  });
+
   it('says the release is missing instead of spinning forever', async () => {
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null })],
@@ -1524,7 +1653,7 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
     press('Enter');
-    expect(await screen.findByText('nenhum release disponível')).toBeTruthy();
+    expect(await screen.findByText('Nenhum lançamento aprovado')).toBeTruthy();
   });
 
   it('restores the episode the viewer left when the screen comes back from the player', async () => {
@@ -2056,31 +2185,62 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
     expect(state.episodeId).toBe(14);
   });
 
-  it('tells a missing release from a hub that refused the publish', async () => {
+  it('tells one refusal reason from another and never blames the queue for all of them (T53)', async () => {
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
     });
-    const answers: Record<string, () => Response> = {
-      no_release: () => jsonResponse({ status: 404, body: { error: 'no_release' } }),
-      refused: () => jsonResponse({ status: 502, body: { error: 'bad_gateway' } }),
-      busy: () => jsonResponse({ status: 409, body: { error: 'conflict' } }),
-    };
+    const cases: { name: string; answer: () => Response; title: string }[] = [
+      {
+        name: 'no_release',
+        answer: () => jsonResponse({ status: 404, body: { error: 'no_release' } }),
+        title: 'Nenhum lançamento aprovado',
+      },
+      {
+        name: 'indexers',
+        answer: () => jsonResponse({ status: 502, body: { error: 'indexers_unavailable' } }),
+        title: 'Os indexadores não responderam',
+      },
+      {
+        name: 'player',
+        answer: () => jsonResponse({ status: 503, body: { error: 'player_disabled' } }),
+        title: 'O player está fora do ar',
+      },
+      {
+        name: 'busy',
+        answer: () =>
+          jsonResponse({
+            status: 409,
+            body: { error: 'already_active', message: 'episode 1 is already downloading' },
+          }),
+        title: 'Este episódio já está baixando',
+      },
+      {
+        name: 'blocked',
+        answer: () =>
+          jsonResponse({
+            status: 409,
+            body: { error: 'release_blocked', message: 'release_blocked: no_video_files' },
+          }),
+        title: 'Release bloqueado',
+      },
+    ];
 
-    for (const [name, answer] of Object.entries(answers)) {
+    for (const entry of cases) {
       cleanup();
       renderScreen({
         ...screenHandlers(series),
-        'POST /api/v1/series/2/episodes/4/1/watch': answer,
+        'POST /api/v1/series/2/episodes/4/1/watch': entry.answer,
       });
       await waitFor(() => expect(focusedCardId()).toBe('4:1'));
       press('Enter');
-      const expected =
-        name === 'no_release'
-          ? 'nenhum release disponível'
-          : name === 'refused'
-            ? 'o hub não respondeu'
-            : 'a fila já tem este download';
-      expect(await screen.findByText(expected)).toBeTruthy();
+      expect(await screen.findByText(entry.title)).toBeTruthy();
+      // The generic sentences do not exist on this screen any more.
+      expect(screen.queryByText('não foi possível baixar')).toBeNull();
+      expect(screen.queryByText('a fila já tem este download')).toBeNull();
+      // The blocklist reason is the whole point of that 409: it is printed under the title.
+      if (entry.name === 'blocked') {
+        expect(screen.getByText('release_blocked: no_video_files')).toBeTruthy();
+      }
     }
   });
 
