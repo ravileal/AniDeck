@@ -168,6 +168,13 @@ export interface EpisodeDownloadRefDTO {
   state: QueueState;
 }
 
+/** Where playback stopped, as the api derives it (T37 F5); `watched` is the 15% verdict. */
+export interface EpisodeProgressDTO {
+  positionSeconds: number;
+  durationSeconds: number;
+  watched: boolean;
+}
+
 /** Where the episode sits inside the pack its covering download names (task T9.17). */
 export interface EpisodePackDTO {
   /** 1-based position inside `episodes`, ascending. */
@@ -194,6 +201,15 @@ export interface EpisodeDTO {
   aired: boolean;
   file?: EpisodeFileDTO | null;
   status: EpisodeStatus;
+  /**
+   * The user's own "assistido" marker (T45), answered by the api together with the player's
+   * watched verdict. Independent of `hasFile`: an episode with no file can be watched.
+   */
+  watched?: boolean;
+  /** Where playback stopped; `null` when nobody played it or the row has no file (T37 F5). */
+  progress?: EpisodeProgressDTO | null;
+  /** Absolute frame URL the TV list paints; the series table does not use it (T37 F5). */
+  thumbUrl?: string | null;
   /** The queue row covering this episode (active, or the newest in any state); `null` when none. */
   download?: EpisodeDownloadRefDTO | null;
   /** Non-null only when the covering download is a pack. */

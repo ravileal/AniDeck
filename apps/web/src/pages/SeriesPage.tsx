@@ -22,6 +22,8 @@ import type { EpisodeOptionsResult } from '../api/releases';
 import {
   deleteEpisodeFile,
   downloadAllEpisodes,
+  patchEpisodeWatched,
+  seriesWatchProgress,
   setEpisodeMonitored,
   titleInitials,
   titleMetaLabel,
@@ -29,15 +31,14 @@ import {
 import type {
   DownloadAllResultDTO,
   EpisodeDTO,
-  EpisodeStatus,
   SeriesDetailDTO,
   SeriesRelationDTO,
 } from '../api/types';
 import { useApi } from '../state/useApi';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
+import { EpisodeActionsCell, EpisodeStatusCell } from './components/EpisodeRow';
 import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
-import { ClockIcon, DownloadIcon } from './components/icons';
-import { PlaybackButton } from './components/PlaybackButton';
+import { DownloadIcon } from './components/icons';
 import { useGrabRelease } from './components/useGrabRelease';
 
 /**
@@ -56,63 +57,6 @@ import { useGrabRelease } from './components/useGrabRelease';
  * whether the player is configured before it draws itself, so the screen is identical on a stack
  * without a player.
  */
-
-/** Status column labels (tasks T9.17, T20.1), PT-BR because they are user-facing. */
-export const EPISODE_STATUS_LABELS: Record<EpisodeStatus, string> = {
-  imported: 'Baixado',
-  downloading: 'Baixando',
-  failed: 'Falhou',
-  ready: 'Pronto para baixar',
-  // `upcoming` is only the *not yet aired* half of the truth (T26.3): the label says what the row
-  // is, and an aired row overrides it with a label the user can act on (T27).
-  upcoming: 'Lançamento futuro',
-  // Kept as the record's honest name for the status; `episodeStatusLabel` reads it through the
-  // airing axis instead (`Lançado` on a closed series / `Lançamento futuro`), because a row no
-  // longer says "not monitored" about an episode that already aired (T26.3, T27).
-  untracked: 'Não monitorado',
-};
-
-const EPISODE_STATUS_TONES: Record<
-  EpisodeStatus,
-  'success' | 'info' | 'warning' | 'neutral' | 'danger'
-> = {
-  imported: 'success',
-  downloading: 'info',
-  failed: 'danger',
-  ready: 'warning',
-  upcoming: 'neutral',
-  untracked: 'neutral',
-};
-
-/**
- * `aired` is the only thing that separates a released episode from a future one on an unmonitored
- * series (every row of one is `untracked`, aired or not). An aired row is not a fact to read, it is
- * a promise the user can act on — the download — so it says the same thing a `ready` row says, and
- * the airing axis only decides the *future* label (T27). A closed series has no future row at all,
- * so every one of its rows reads through this table too.
- */
-const AIRED_STATUS_LABELS: Partial<Record<EpisodeStatus, string>> = {
-  upcoming: 'Pronto para baixar',
-  untracked: 'Pronto para baixar',
-};
-
-/** An aired row that is waiting for a download wears the same warning tone as `ready`. */
-export const episodeStatusTone = (
-  episode: EpisodeDTO,
-  finished = false,
-): 'success' | 'info' | 'warning' | 'neutral' | 'danger' => {
-  const tone = EPISODE_STATUS_TONES[episode.status];
-  // Only the two waiting statuses are neutral; an aired one is waiting for a download, not for the
-  // calendar, so it takes the warning tone `ready` wears. A closed series (T27) has no future row,
-  // so nothing of it waits for the calendar either.
-  return (episode.aired === true || finished) && tone === 'neutral' ? 'warning' : tone;
-};
-
-/** `true` while the episode is still ahead of us: the status column shows a clock, not a promise. */
-export const isFutureEpisode = (episode: EpisodeDTO, finished = false): boolean =>
-  !finished &&
-  episode.aired !== true &&
-  (episode.status === 'upcoming' || episode.status === 'untracked');
 
 /** AniList airing status as the header badge prints it; `null` (unknown) draws no badge (T26.3). */
 export const AIRING_STATUS_LABELS: Record<string, string> = {
@@ -187,47 +131,10 @@ export const formatAirDate = (value: string | null): string => {
   }).format(date);
 };
 
-/**
- * A pack replaces `Baixando` with the position of this episode inside it (`2 de 3`), which tells
- * the user where the torrent is without opening the modal (T9.17). The pack override runs first:
- * an aired episode inside a pack is still downloading, so it keeps its position (T26.3).
- */
-export const episodeStatusLabel = (episode: EpisodeDTO, finished = false): string => {
-  const pack = episode.pack ?? null;
-  if (episode.status === 'downloading' && pack !== null) {
-    return `${pack.position} de ${pack.total}`;
-  }
-  // An aired row — and every row of a closed series (T27), which has nothing ahead of it — is a
-  // download to make, not a date to read: `Pronto para baixar`, while `Baixado`/`Baixando` keep
-  // their own names.
-  if (finished || episode.aired === true) {
-    return AIRED_STATUS_LABELS[episode.status] ?? EPISODE_STATUS_LABELS[episode.status];
-  }
-  // Not aired yet: whatever the tracker did with the row, the episode is ahead of us, and neither
-  // `upcoming` nor `untracked` should read as a state the user can act on today (T26.3).
-  if (episode.status === 'upcoming' || episode.status === 'untracked') {
-    return EPISODE_STATUS_LABELS.upcoming;
-  }
-  return EPISODE_STATUS_LABELS[episode.status];
-};
-
 /** The episode number: plain text since T26.3 — the picker moved to its own leading column. */
 const episodeCodeStyle = {
   fontWeight: 600,
   fontVariantNumeric: 'tabular-nums',
-} as const;
-
-/** A badge that opens the download details keeps the badge's look and adds no layout on focus. */
-const statusTriggerStyle = {
-  display: 'inline-flex',
-  background: 'none',
-  border: 0,
-  padding: 0,
-  font: 'inherit',
-  color: 'inherit',
-  cursor: 'pointer',
-  textDecoration: 'none',
-  borderRadius: 999,
 } as const;
 
 /**
@@ -251,19 +158,14 @@ const episodeCode = (episode: EpisodeDTO, movie: boolean): string =>
 /** Stable identity of an episode row across synthetic and persisted rows (T19.2). */
 const rowKey = (episode: EpisodeDTO): string => `${episode.season}:${episode.number}`;
 
-const actionGroupStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 6,
-} as const;
-
 interface EpisodeActionHandlers {
   onDetails: (episode: EpisodeDTO) => void;
   onGrab: (episode: EpisodeDTO) => void;
   onOptions: (episode: EpisodeDTO) => void;
   /** `PATCH …/episodes/:season/:number`; never called for a synthetic row (T20.1). */
   onMonitor: (episode: EpisodeDTO, monitored: boolean) => void;
+  /** The user's own watched marker, also for an episode with no file (T45). */
+  onWatched: (episode: EpisodeDTO, watched: boolean) => void;
   /** Opens the confirm that owns the DELETE (T20.1). */
   onDeleteFile: (episode: EpisodeDTO) => void;
   onCancel: (episode: EpisodeDTO) => void;
@@ -281,6 +183,7 @@ const buildEpisodeColumns = ({
   onGrab,
   onOptions,
   onMonitor,
+  onWatched,
   onDeleteFile,
   onCancel,
   onRetry,
@@ -340,206 +243,38 @@ const buildEpisodeColumns = ({
     header: 'Status',
     width: 170,
     align: 'center',
-    render: (episode) => {
-      const code = episodeCode(episode, movie);
-      const badge = (
-        <Badge variant="soft" tone={episodeStatusTone(episode, finished)}>
-          {isFutureEpisode(episode, finished) ? <ClockIcon /> : null}
-          {episodeStatusLabel(episode, finished)}
-        </Badge>
-      );
-      // A row with a file or a queue item carries its download behind the badge (T26.3): the `⋯`
-      // button is gone, so one fact has one entry point, and the badge stays a real button so the
-      // row is still keyboard reachable.
-      const hasDetails =
-        episode.hasFile || (episode.download !== null && episode.download !== undefined);
-      if (!hasDetails) return badge;
-      return (
-        <button
-          type="button"
-          style={statusTriggerStyle}
-          aria-label={`Detalhes do download de ${code}`}
-          title={`Detalhes do download de ${code}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDetails(episode);
-          }}
-        >
-          {badge}
-        </button>
-      );
-    },
+    render: (episode) => (
+      <EpisodeStatusCell
+        episode={episode}
+        code={episodeCode(episode, movie)}
+        finished={finished}
+        onDetails={onDetails}
+      />
+    ),
   },
   {
     key: 'action',
     header: 'Ação',
-    // Wider than the other cells because the leading `▶ Assistir` (T36) sits beside the state's own
-    // action: the player is a second verb on the row, not a replacement for it.
-    width: 300,
+    // Wider than the other cells because the player, the state's action and the row's icon controls
+    // share it: the watched marker, the per-episode stopwatch and the file delete (T45).
+    width: 360,
     align: 'center',
-    render: (episode) => {
-      const code = episodeCode(episode, movie);
-      const busy = busyKey === rowKey(episode);
-      const disabled = busyKey !== null && !busy;
-
-      /*
-       * `▶ Assistir` (T36) leads the cell for a row that has something to play: an imported file or
-       * a download in flight. A `ready` or future row has no video, so it never asks the api, and a
-       * synthetic row has no id — therefore no playback route. The button reads `enabled` itself
-       * and disappears when the stack has no player, so this gate only decides who may ask.
-       */
-      const watch =
-        episode.id !== null && (episode.hasFile || episode.status === 'downloading') ? (
-          <PlaybackButton
-            kind="episode"
-            id={episode.id}
-            title={`${seriesTitle} ${code}`.trim()}
-            code={code}
-            disabled={disabled}
-          />
-        ) : null;
-
-      // A released episode with no file is something to download, not something to monitor: an
-      // unmonitored series has every row `untracked`, aired or not, so `status` alone cannot
-      // decide it (T26.3). A future row keeps its monitor toggles exactly as before.
-      // A closed series (T27) has no episode left to come, so every row without a file offers the
-      // download instead of a monitor toggle AniList can no longer answer.
-      const aired = episode.aired === true || finished;
-      const noFile =
-        episode.status === 'ready' ||
-        episode.status === 'untracked' ||
-        episode.status === 'upcoming';
-      const grab = (
-        <Button
-          size="sm"
-          variant="secondary"
-          loading={busy}
-          loadingLabel="Buscando"
-          disabled={disabled}
-          aria-label={`Baixar ${code}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onGrab(episode);
-          }}
-        >
-          Baixar
-        </Button>
-      );
-
-      const actions = ((): ReactElement => {
-        /*
-         * T44: a row with a file can always be deleted, whatever `status` happens to say, and this
-         * decision comes first. The gate used to be `status === 'imported'`, a derived word for the
-         * same fact — the api derives `imported` *from* `hasFile` — so the two only disagreed when
-         * the row and its file were read a moment apart, and then the screen hid the only way to
-         * delete the episode. The route answers `204` for a file that is already gone (ENOENT counts
-         * as removed), so offering it on `hasFile` alone is honest and idempotent.
-         */
-        const deleteFile = (
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={busy}
-            loadingLabel="Excluindo"
-            disabled={disabled}
-            aria-label={`Excluir ${code}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onDeleteFile(episode);
-            }}
-          >
-            Excluir
-          </Button>
-        );
-        if (episode.hasFile) return deleteFile;
-
-        // A synthetic row has no id: its primary action is never a monitor write, so it keeps the
-        // grab only (T20.1). Same for any aired row without a file (T26.3).
-        if (noFile && (episode.id === null || aired)) return grab;
-
-        switch (episode.status) {
-          case 'imported':
-            return deleteFile;
-          case 'downloading':
-            return (
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={busy}
-                loadingLabel="Cancelando"
-                disabled={disabled}
-                aria-label={`Cancelar ${code}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onCancel(episode);
-                }}
-              >
-                Cancelar
-              </Button>
-            );
-          case 'failed':
-            return (
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={busy}
-                loadingLabel="Tentando"
-                disabled={disabled}
-                aria-label={`Tentar novamente ${code}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onRetry(episode);
-                }}
-              >
-                Tentar novamente
-              </Button>
-            );
-          case 'ready':
-            return grab;
-          case 'upcoming':
-            return (
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={busy}
-                loadingLabel="Atualizando"
-                disabled={disabled}
-                aria-label={`Não monitorar ${code}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onMonitor(episode, false);
-                }}
-              >
-                Não monitorar
-              </Button>
-            );
-          case 'untracked':
-            return (
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={busy}
-                loadingLabel="Atualizando"
-                disabled={disabled}
-                aria-label={`Monitorar ${code}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onMonitor(episode, true);
-                }}
-              >
-                Monitorar
-              </Button>
-            );
-        }
-      })();
-
-      return (
-        <div style={actionGroupStyle}>
-          {watch}
-          {actions}
-        </div>
-      );
-    },
+    render: (episode) => (
+      <EpisodeActionsCell
+        episode={episode}
+        code={episodeCode(episode, movie)}
+        finished={finished}
+        seriesTitle={seriesTitle}
+        busy={busyKey === rowKey(episode)}
+        disabled={busyKey !== null && busyKey !== rowKey(episode)}
+        onGrab={onGrab}
+        onCancel={onCancel}
+        onRetry={onRetry}
+        onDeleteFile={onDeleteFile}
+        onMonitor={onMonitor}
+        onWatched={onWatched}
+      />
+    ),
   },
 ];
 
@@ -816,6 +551,16 @@ export function SeriesPage(): ReactElement {
     [runRowAction, series],
   );
 
+  const handleWatchedEpisode = useCallback(
+    (row: EpisodeDTO, watched: boolean): void => {
+      if (series === null || row.id === null) return;
+      runRowAction(row, 'Não foi possível atualizar', () =>
+        patchEpisodeWatched(series.id, row.season, row.number, watched),
+      );
+    },
+    [runRowAction, series],
+  );
+
   const handleConfirmDeleteFile = useCallback((): void => {
     const row = fileToDelete;
     if (series === null || row === null) return;
@@ -832,6 +577,7 @@ export function SeriesPage(): ReactElement {
         onGrab: handleGrabEpisode,
         onOptions: handleOpenOptions,
         onMonitor: handleMonitorEpisode,
+        onWatched: handleWatchedEpisode,
         onDeleteFile: setFileToDelete,
         onCancel: handleCancelEpisode,
         onRetry: handleRetryEpisode,
@@ -845,6 +591,7 @@ export function SeriesPage(): ReactElement {
       handleGrabEpisode,
       handleOpenOptions,
       handleMonitorEpisode,
+      handleWatchedEpisode,
       handleCancelEpisode,
       handleRetryEpisode,
       busyKey,
@@ -1028,6 +775,9 @@ export function SeriesPage(): ReactElement {
       : (AIRING_STATUS_TONES[series.airingStatus] ?? 'neutral');
   const nextEpisode = nextEpisodeLabel(series);
   const finished = isFinishedAiring(series.airingStatus);
+  // T45: a season with no watched episode prints no progress at all — the label only exists when
+  // there is something to report.
+  const watchedProgress = seriesWatchProgress(seasonEpisodes);
 
   return (
     <section className="series-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -1160,7 +910,9 @@ export function SeriesPage(): ReactElement {
 
       <Section
         title="Episódios"
-        subtitle={`${listedCount} ${listedCount === 1 ? 'episódio' : 'episódios'}`}
+        subtitle={`${listedCount} ${listedCount === 1 ? 'episódio' : 'episódios'}${
+          watchedProgress === null ? '' : ` · ${watchedProgress.label}`
+        }`}
       >
         {seasonEpisodes.length === 0 ? (
           <EmptyState
@@ -1226,7 +978,7 @@ export function SeriesPage(): ReactElement {
             : `Remover o arquivo de ${episodeCode(
                 fileToDelete,
                 isMovie === true,
-              )}? O episódio volta a ficar sem arquivo.`
+              )} de "${series.titleRomaji}"? O episódio volta a ficar sem arquivo.`
         }
         confirmLabel="Excluir"
         cancelLabel="Cancelar"

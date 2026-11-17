@@ -66,10 +66,16 @@ export class EpisodeListEnricher {
 
     return episodes.map((episode) => {
       const stored = episode.id === null ? null : (progressRows.get(episode.id) ?? null);
+      // The stored row is the progress of the *episode*, not of a file: playback while downloading
+      // has no library file yet and still reports a position. Deleting the file through the api
+      // drops this row (T45), so a deleted episode answers `null` here without this layer having to
+      // guess from `hasFile` — a guess that would also erase the progress of a live download.
       const progress = progressOf(stored, ratio);
       return {
         ...episode,
         progress,
+        // One answer for the row's icon: the user's own marker or the player's watched verdict.
+        watched: episode.watched === true || progress?.watched === true,
         thumbUrl: this.thumbUrlOf(
           episode,
           stored,

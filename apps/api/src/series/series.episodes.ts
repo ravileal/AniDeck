@@ -370,6 +370,8 @@ const syntheticRow = (
     airDate,
     monitored: context.monitored,
     hasFile: false,
+    // A synthetic row has no persisted id, so no row can hold a watched marker for it (T45).
+    watched: false,
     file: null,
     status: episodeStatus(false, context.monitored, match, airDate, now, unaired),
     // T26.1: an announced episode that has not aired yet answers `false`; a row with no date and no

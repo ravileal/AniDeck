@@ -642,6 +642,7 @@ describe('PlayerService — index, mode and the unplayable cases', () => {
     });
     const { service } = build({
       rows: [regrab, imported],
+      episodes: [episode({ hasFile: true })],
       torrents: [torrent({ percentDone: 1 })],
     });
 
@@ -1098,6 +1099,21 @@ describe('PlayerService — an episode already on disk plays as a file (library_
     const answer = await service.forEpisode('3');
 
     expect(answer.reason).toBe('no_download');
+  });
+
+  it('answers no_file after a delete even when the player still lists the torrent (T45)', async () => {
+    // The file was deleted; the queue row that imported it and the player's torrent list are both
+    // history. `has_file` is the only fact that can still say "there is something to play".
+    const { service } = build({
+      rows: [queueRow({ state: 'imported' })],
+      episodes: [episode({ hasFile: false, file: null })],
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer).toMatchObject({ mode: 'none', hash: null, hls_url: null });
+    expect(answer.reason).toBe('no_file');
   });
 });
 

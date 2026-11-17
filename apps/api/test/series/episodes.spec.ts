@@ -140,6 +140,7 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
         airDate: null,
         monitored: true,
         hasFile: false,
+        watched: false,
         file: null,
         status: 'ready',
         // T26.1: no date and no announced next episode is an unknown date, never "aired".
@@ -154,6 +155,33 @@ describe('GET /api/v1/series/:id and /:id/episodes — one complete list (T9.10)
     expect(detail.body.episodes).toEqual(expected);
     expect(episodes.body).toEqual(expected);
     expect(episodes.headers['x-total-count']).toBe('1');
+  });
+
+  it('PATCHes the watched marker and the next list read carries it (T45)', async () => {
+    const app = await boot();
+
+    const marked = await request(app.app.getHttpServer())
+      .patch('/api/v1/series/1/episodes/1/1')
+      .send({ watched: true })
+      .expect(200);
+    expect(marked.body).toMatchObject({ number: 1, watched: true, hasFile: false });
+
+    const list = await request(app.app.getHttpServer())
+      .get('/api/v1/series/1/episodes')
+      .expect(200);
+    expect(list.body[0]).toMatchObject({ number: 1, watched: true });
+
+    const unmarked = await request(app.app.getHttpServer())
+      .patch('/api/v1/series/1/episodes/1/1')
+      .send({ watched: false })
+      .expect(200);
+    expect(unmarked.body).toMatchObject({ number: 1, watched: false });
+
+    const invalid = await request(app.app.getHttpServer())
+      .patch('/api/v1/series/1/episodes/1/1')
+      .send({ watched: 'yes' })
+      .expect(400);
+    expect(invalid.body.message).toBe('watched must be a boolean');
   });
 
   it('keeps the 13-episode series at 13 when a release names E14', async () => {

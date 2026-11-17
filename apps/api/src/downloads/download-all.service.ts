@@ -103,8 +103,12 @@ export class DownloadAllService {
     const inFlight = await this.inFlightEpisodes(seriesId);
 
     const ordered = [...episodes].sort((left, right) => left.number - right.number);
+    // T45: the per-episode stopwatch is a real gate. An episode the user unmonitored is skipped
+    // even when the series is still monitored, which is what makes the row icon mean something.
     const missing = series.monitored
-      ? ordered.filter((episode) => !episode.hasFile && !inFlight.has(episode.number))
+      ? ordered.filter(
+          (episode) => episode.monitored && !episode.hasFile && !inFlight.has(episode.number),
+        )
       : [];
 
     /** Episode numbers this call already put in the queue, one or many per grab. */

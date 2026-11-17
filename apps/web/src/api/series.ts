@@ -5,6 +5,7 @@ import type {
   AnimePreviewDTO,
   DownloadAllResultDTO,
   EpisodeDTO,
+  EpisodeProgressDTO,
   MediaSeason,
   SeriesDTO,
   SeriesDetailDTO,
@@ -191,22 +192,92 @@ const episodePath = (seriesId: number, season: number, number: number): string =
     String(season),
   )}/${encodeURIComponent(String(number))}`;
 
-/**
- * `PATCH /api/v1/series/:id/episodes/:season/:number` — the episode's monitor flag (T20.1). The
- * answer is the re-read row, so the caller gets the derived status (`ready`/`untracked`/…).
- */
-export const setEpisodeMonitored = (
+const patchEpisode = (
   seriesId: number,
   season: number,
   number: number,
-  monitored: boolean,
+  body: { monitored?: boolean; watched?: boolean },
   options: RequestOptions = {},
 ): Promise<EpisodeDTO> =>
   request<EpisodeDTO>(episodePath(seriesId, season, number), {
     ...options,
     method: 'PATCH',
-    body: JSON.stringify({ monitored }),
+    body: JSON.stringify(body),
   });
+
+/**
+ * `PATCH /api/v1/series/:id/episodes/:season/:number` — the episode's monitor flag (T20.1, T45).
+ * The answer is the re-read row, so the caller gets the derived status (`ready`/`untracked`/…).
+ */
+export const patchEpisodeMonitored = (
+  seriesId: number,
+  season: number,
+  number: number,
+  monitored: boolean,
+  options: RequestOptions = {},
+): Promise<EpisodeDTO> => patchEpisode(seriesId, season, number, { monitored }, options);
+
+/** The spelling the series screen has always used; kept so callers do not churn. */
+export const setEpisodeMonitored = patchEpisodeMonitored;
+
+/**
+ * `PATCH …/episodes/:season/:number` with `{watched}` (T45). The marker is a server fact, never
+ * `localStorage`: it survives a reload and is available for an episode that has no file at all.
+ */
+export const patchEpisodeWatched = (
+  seriesId: number,
+  season: number,
+  number: number,
+  watched: boolean,
+  options: RequestOptions = {},
+): Promise<EpisodeDTO> => patchEpisode(seriesId, season, number, { watched }, options);
+
+/**
+ * The one "assistido" answer the row uses (T45): the user's marker, or the player's own watched
+ * verdict once the remaining-15% rule is met. A row with neither is unwatched.
+ */
+export const isEpisodeWatched = (
+  episode: Pick<EpisodeDTO, 'hasFile' | 'watched' | 'progress'>,
+): boolean => episode.watched === true || episode.progress?.watched === true;
+
+/**
+ * The row's resume timing (T45): how long is left, never a percentage and never a claim about a
+ * file that is gone. `null` when there is nothing to resume — no file, no progress, or an episode
+ * the user/player already considers watched (the watched icon says that instead).
+ */
+export const episodeProgressLabel = (
+  episode: Pick<EpisodeDTO, 'hasFile' | 'watched' | 'progress'>,
+): string | null => {
+  if (!episode.hasFile) return null;
+  if (isEpisodeWatched(episode)) return null;
+
+  const progress: EpisodeProgressDTO | null | undefined = episode.progress;
+  if (progress === null || progress === undefined) return null;
+  if (!Number.isFinite(progress.positionSeconds) || !Number.isFinite(progress.durationSeconds)) {
+    return null;
+  }
+  if (progress.durationSeconds <= 0) return null;
+
+  const remaining = progress.durationSeconds - progress.positionSeconds;
+  if (remaining <= 0) return null;
+  const minutes = Math.max(1, Math.ceil(remaining / 60));
+  return minutes === 1 ? 'Falta 1 min' : `Faltam ${minutes} min`;
+};
+
+/** How much of the season the user has watched, or `null` when nothing is watched yet (T45). */
+export const seriesWatchProgress = (
+  episodes: readonly Pick<EpisodeDTO, 'hasFile' | 'watched' | 'progress'>[],
+): { watched: number; total: number; label: string } | null => {
+  if (episodes.length === 0) return null;
+  const watched = episodes.filter(isEpisodeWatched).length;
+  if (watched === 0) return null;
+  const total = episodes.length;
+  return {
+    watched,
+    total,
+    label: `${watched} de ${total} ${total === 1 ? 'assistido' : 'assistidos'}`,
+  };
+};
 
 /**
  * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1, T44) — unlinks the imported file,

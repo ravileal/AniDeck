@@ -7,6 +7,7 @@ import type { Episode, EpisodeFile, EpisodeFilter, NewEpisode, NewEpisodeFile } 
 
 const EPISODES = 'episodes';
 const FILES = 'episode_files';
+const PROGRESS = 'episode_progress';
 
 /**
  * knex implementation of `EpisodeRepository`.
@@ -80,6 +81,25 @@ export class KnexEpisodeRepository implements EpisodeRepository {
     return this.findById(id);
   }
 
+  /**
+   * The user's own watched marker (T45). Unmarking clears the playback progress in the same
+   * transaction: the derived verdict would otherwise keep the episode watched and the click would
+   * look like it did nothing.
+   */
+  async setWatched(id: number, watched: boolean): Promise<Episode | null> {
+    const updated = await this.db.transaction(async (trx) => {
+      const count = await trx(EPISODES)
+        .where('id', id)
+        .update({ watched: toBooleanFlag(watched, false) });
+      if (count > 0 && !watched) {
+        await trx(PROGRESS).where('episode_id', id).del();
+      }
+      return count;
+    });
+    if (updated === 0) return null;
+    return this.findById(id);
+  }
+
   async saveFile(input: NewEpisodeFile): Promise<EpisodeFile> {
     const row = {
       episode_id: input.episodeId,
@@ -106,9 +126,18 @@ export class KnexEpisodeRepository implements EpisodeRepository {
     return row ? mapEpisodeFile(row) : null;
   }
 
+  /**
+   * Removes the file row and the playback progress that described it (T45). Without a file there
+   * is nothing to resume, and a later re-import must start from zero instead of inheriting the
+   * position of a file that no longer exists. One transaction, so a row can never say "no file"
+   * while still carrying the timing of one.
+   */
   async deleteFile(episodeId: number): Promise<boolean> {
-    const deleted = await this.db(FILES).where('episode_id', episodeId).del();
-    return deleted > 0;
+    return this.db.transaction(async (trx) => {
+      await trx(PROGRESS).where('episode_id', episodeId).del();
+      const deleted = await trx(FILES).where('episode_id', episodeId).del();
+      return deleted > 0;
+    });
   }
 
   async countBySeries(seriesId: number): Promise<number> {

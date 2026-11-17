@@ -159,15 +159,18 @@ export class SeriesController {
     return enriched;
   }
 
-  /** The episode's monitor flag (task T20.1). */
+  /** The episode's monitor and watched flags (tasks T20.1, T45). */
   @Patch(':id/episodes/:season/:number')
   updateEpisode(
     @Param('id', ParseIntPipe) id: number,
     @Param('season', ParseIntPipe) season: number,
     @Param('number', ParseIntPipe) number: number,
-    @Body() body: { monitored?: unknown },
+    @Body() body: { monitored?: unknown; watched?: unknown },
   ): Promise<EpisodeDto> {
-    return this.service.updateEpisodeMonitored(id, season, number, body?.monitored);
+    return this.service.updateEpisode(id, season, number, {
+      monitored: body?.monitored,
+      watched: body?.watched,
+    });
   }
 
   /** Removes one episode's imported file (task T20.1). */

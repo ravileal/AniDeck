@@ -285,6 +285,10 @@ class FakeEpisodeRepository implements EpisodeRepository {
     return null;
   }
 
+  async setWatched(): Promise<Episode | null> {
+    return null;
+  }
+
   async saveFile(): Promise<never> {
     throw new Error('FakeEpisodeRepository.saveFile is not used by the releases pipeline');
   }

@@ -81,6 +81,7 @@ describe('migrations', () => {
       '20261116000001_blocklist_transient_peers',
       '20261116000002_series_description_pt',
       '20261116000003_queue_paused_at',
+      '20261116000004_episode_watched',
     ]);
 
     const tables = await tableNames(temp.context);
@@ -180,6 +181,22 @@ describe('migrations', () => {
     expect(column?.dflt_value).toBeNull();
   });
 
+  it('adds the watched marker to the episode row with a truthful default (T45)', async () => {
+    const rows = (await temp.context.knex.raw('pragma table_info(episodes)')) as {
+      name: string;
+      notnull: number;
+      dflt_value: unknown;
+    }[];
+    const column = rows.find((candidate) => candidate.name === 'watched');
+
+    // Not nullable and defaulting to 0: every episode written before the control existed is
+    // honestly unwatched, and no backfill is needed.
+    expect(column).toBeDefined();
+    expect(column?.notnull).toBe(1);
+    // SQLite reports the literal default as a quoted string (`'0'`).
+    expect(String(column?.dflt_value)).toBe("'0'");
+  });
+
   it('is idempotent: a second up applies nothing', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.migrations).toEqual([]);
@@ -199,7 +216,7 @@ describe('migrations', () => {
 
   it('migrates down: every plan table and index is dropped', async () => {
     const result = await rollbackMigrations(temp.context.knex);
-    expect(result.migrations).toHaveLength(26);
+    expect(result.migrations).toHaveLength(27);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).not.toContain(table);
@@ -216,7 +233,7 @@ describe('migrations', () => {
   it('re-migrates up after the down', async () => {
     const result = await runMigrations(temp.context.knex);
     expect(result.batch).toBe(1);
-    expect(result.migrations).toHaveLength(26);
+    expect(result.migrations).toHaveLength(27);
 
     const tables = await tableNames(temp.context);
     for (const table of PLAN_TABLES) expect(tables).toContain(table);
@@ -254,6 +271,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261116000001_blocklist_transient_peers',
         '20261116000002_series_description_pt',
         '20261116000003_queue_paused_at',
+        '20261116000004_episode_watched',
       ]);
       const before = migrations.filter((migration) => !held.has(migration.name));
       expect(before.at(-1)?.name).toBe('20261113000005_series_description');
@@ -292,6 +310,7 @@ describe('20261116000001_blocklist_transient_peers', () => {
         '20261116000001_blocklist_transient_peers',
         '20261116000002_series_description_pt',
         '20261116000003_queue_paused_at',
+        '20261116000004_episode_watched',
       ]);
       expect(await blocklistRows(temp)).toEqual([
         { info_hash: 'b'.repeat(40), reason: 'no_video_files' },

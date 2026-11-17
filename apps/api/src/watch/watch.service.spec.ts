@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem, QueueState } from '../db/types.js';
@@ -44,6 +44,7 @@ const episode = (overrides: Partial<EpisodeDto> = {}): EpisodeDto => ({
   airDate: null,
   monitored: true,
   hasFile: false,
+  watched: false,
   file: null,
   status: 'ready',
   aired: true,
@@ -239,6 +240,16 @@ describe('WatchService', () => {
 
     expect(harness.record.prepared[0]?.episodeId).toBeNull();
     expect(harness.record.prepared[0]?.queueItemId).toBe('q-new');
+  });
+
+  it('refuses to queue an episode the user unmonitored (T45)', async () => {
+    const harness = build({
+      episodes: [episode({ monitored: false, download: null })],
+    });
+
+    await expect(harness.service.watch(1, 1, 3)).rejects.toBeInstanceOf(ConflictException);
+    expect(harness.record.grabbed).toEqual([]);
+    expect(harness.record.prepared).toEqual([]);
   });
 
   it('answers 404 for an episode the season does not have, before touching the indexers', async () => {

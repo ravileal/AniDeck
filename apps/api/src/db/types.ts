@@ -267,6 +267,13 @@ export interface Episode {
   airDate: string | null;
   monitored: boolean;
   hasFile: boolean;
+  /**
+   * The user's own "assistido" marker (T45). Independent of `hasFile` on purpose: an episode with
+   * no file at all can still be watched, and the flag is never derived from a download.
+   * Optional only so fixtures written before the column existed stay valid; the repository always
+   * answers a boolean.
+   */
+  watched?: boolean;
   /** One file per episode today; the nullable shape matches `EpisodeDTO.file`. */
   file: EpisodeFile | null;
 }

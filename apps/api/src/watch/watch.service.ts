@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueState } from '../db/types.js';
@@ -80,12 +80,17 @@ export class WatchService {
     const queueItemId = episode.download?.queueItemId ?? null;
     if (episode.hasFile) {
       // A library file needs no torrent: the player serves it from the path, and the answer is the
-      // one the playback route gives (`mode:"file"`, no hash).
+      // one the playback route gives (`mode:"file"`, no hash). A file that already exists is never
+      // gated by the stopwatch — playing it downloads nothing.
       return {
         status: 200,
         body: { queueItemId, playback: await this.playbackOf(episode, queueItemId, origin) },
       };
     }
+
+    // T45: the row's stopwatch is read by the download path too. Asking to watch an episode the
+    // user explicitly unmonitored is refused with a reason instead of quietly queueing it.
+    if (!episode.monitored) throw new ConflictException({ error: 'not_monitored' });
 
     let status: 200 | 202 = 200;
     let itemId = queueItemId;

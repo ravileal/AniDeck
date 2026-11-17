@@ -231,6 +231,25 @@ describe('DownloadAllService.run', () => {
     expect(fake.grab).not.toHaveBeenCalled();
   });
 
+  it('skips one unmonitored episode of a monitored series (T45)', async () => {
+    const fake = createService({
+      series: seriesRow({ episodesTotal: 2 }),
+      episodes: [episodeRow(1, { monitored: false }), episodeRow(2)],
+      releases: [releaseDto(11, 1), releaseDto(12, 2)],
+    });
+
+    const result = await fake.service.run(7);
+
+    expect(result).toEqual({
+      seriesId: 7,
+      queued: 1,
+      skipped: 1,
+      episodes: [2],
+      failed: [],
+    });
+    expect(fake.grab.mock.calls.map(([input]) => input)).toEqual([{ releaseId: 12 }]);
+  });
+
   it('reports no_release for an episode without an approved release', async () => {
     const fake = createService({
       series: seriesRow({ episodesTotal: 2 }),

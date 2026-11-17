@@ -469,6 +469,7 @@ class FakeEpisodeRepository {
   readonly rows: Episode[];
   readonly monitoredWrites: { id: number; monitored: boolean }[] = [];
   readonly hasFileWrites: { id: number; hasFile: boolean }[] = [];
+  readonly watchedWrites: { id: number; watched: boolean }[] = [];
   readonly deletedFiles: number[] = [];
 
   constructor(rows: Episode[]) {
@@ -492,6 +493,14 @@ class FakeEpisodeRepository {
     const row = this.rows.find((entry) => entry.id === id);
     if (row === undefined) return null;
     row.hasFile = hasFile;
+    return row;
+  }
+
+  async setWatched(id: number, watched: boolean): Promise<Episode | null> {
+    this.watchedWrites.push({ id, watched });
+    const row = this.rows.find((entry) => entry.id === id);
+    if (row === undefined) return null;
+    row.watched = watched;
     return row;
   }
 
@@ -623,6 +632,41 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
       { id: 11, monitored: true },
     ]);
     expect(back).toMatchObject({ monitored: true, status: 'ready' });
+  });
+
+  it('PATCH writes watched and answers the re-read row, with no file involved (T45)', async () => {
+    const row = seriesRow({ id: 1 });
+    const { service, episodes } = buildEpisodeHarness(row, [
+      episode({ monitored: true, hasFile: false, watched: false }),
+    ]);
+
+    const marked = await service.updateEpisode(1, 1, 1, { watched: true });
+
+    expect(episodes.watchedWrites).toEqual([{ id: 11, watched: true }]);
+    expect(marked).toMatchObject({ id: 11, number: 1, watched: true, hasFile: false });
+
+    const unmarked = await service.updateEpisode(1, 1, 1, { watched: false });
+
+    expect(episodes.watchedWrites).toEqual([
+      { id: 11, watched: true },
+      { id: 11, watched: false },
+    ]);
+    expect(unmarked).toMatchObject({ watched: false });
+  });
+
+  it('PATCH validates the watched flag like the monitor flag', async () => {
+    const { service } = buildEpisodeHarness(seriesRow({ id: 1 }), [episode()]);
+
+    expect(await errorBody(service.updateEpisode(1, 1, 1, { watched: 'true' }))).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: 'watched must be a boolean',
+    });
+    expect(await errorBody(service.updateEpisode(1, 1, 1, {}))).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: 'monitored or watched must be a boolean',
+    });
   });
 
   it('PATCH answers 400 when the body is not a boolean', async () => {

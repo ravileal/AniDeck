@@ -210,6 +210,10 @@ class FakeEpisodeRepository implements EpisodeRepository {
     throw new Error('the scan never touches episode files');
   }
 
+  async setWatched(): Promise<Episode | null> {
+    throw new Error('the scan never touches the watched marker');
+  }
+
   async saveFile(): Promise<never> {
     throw new Error('the scan never touches episode files');
   }
@@ -587,6 +591,33 @@ describe('AiringScanService — due', () => {
       { seriesId: 7, episode: 1 },
       { seriesId: 7, episode: 2 },
     ]);
+  });
+
+  it('skips an episode the user unmonitored even on a monitored series (T45)', async () => {
+    const episodes = new Map<number, Episode[]>([
+      [
+        1,
+        [
+          episodeRow({
+            id: 41,
+            seriesId: 1,
+            number: 1,
+            airDate: iso(-3 * HOUR),
+            monitored: false,
+          }),
+          episodeRow({ id: 42, seriesId: 1, number: 2, airDate: iso(-2 * HOUR) }),
+        ],
+      ],
+    ]);
+    const { service } = harness(
+      [seriesRow({ id: 1, anilistId: 1001, nextEpisodeNumber: 3, nextEpisodeAt: iso(-HOUR) })],
+      new Map([[1001, media({ anilistId: 1001 })]]),
+      episodes,
+    );
+
+    const result = await service.run(NOW);
+
+    expect(result.due).toEqual([{ seriesId: 1, episode: 2 }]);
   });
 
   it('answers an empty due list when the candidate is not monitored', async () => {

@@ -67,3 +67,14 @@ repo do player.
 - Marcar assistido → desmarcar: o valor sobrevive a um reload (ler a API, não só a tela).
 - Cronômetro: `PATCH monitored=false` no episódio e o `POST …/download` daquele EP responde 409/404 com
   motivo, provando que o flag é lido pelo caminho de download.
+
+## Medido
+
+- `node scripts/gate.sh` → `GATE: PASS` (lint, typecheck, test, player-contract).
+- `api`: 1257 testes passando, 1 pulado; `web`: 607 testes passando.
+- O PATCH de assistido é exercitado por HTTP: marcar, ler a lista e desmarcar devolvem o mesmo
+  `watched` do servidor; um valor não booleano responde `400 watched must be a boolean`.
+- O caminho de download lê o cronômetro: um episódio com `monitored=false` é pulado pelo download em
+  lote e o `POST …/watch` responde `409 {error:'not_monitored'}` em vez de enfileirar.
+- Playback após exclusão: com `hasFile:false` e uma linha de fila `imported`, a leitura responde
+  `mode:"none", reason:"no_file"` mesmo que o player ainda liste o torrent.

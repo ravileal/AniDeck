@@ -66,6 +66,9 @@ export const toEpisodeDto = (episode: Episode, context: EpisodeDtoContext = {}):
   airDate: episode.airDate ?? context.airDates?.[episode.number] ?? context.publishedAt ?? null,
   monitored: episode.monitored,
   hasFile: episode.hasFile,
+  // The manual marker only (T45). The enricher ORs the derived progress verdict on top, so this
+  // stays a persistence fact instead of reading a clock or a progress table.
+  watched: episode.watched === true,
   file: episode.file === null ? null : toEpisodeFileDto(episode.file),
   status:
     context.status ?? (episode.hasFile ? 'imported' : episode.monitored ? 'ready' : 'untracked'),

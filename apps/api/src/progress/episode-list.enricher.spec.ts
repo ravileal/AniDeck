@@ -134,6 +134,25 @@ describe('EpisodeListEnricher', () => {
       watched: true,
     });
     expect(enriched[1]?.progress).toBeNull();
+    // The same verdict answers the row's watched icon (T45), with no second rule.
+    expect(enriched[0]?.watched).toBe(true);
+    expect(enriched[1]?.watched).toBe(false);
+  });
+
+  it('keeps the user marker as watched without any progress (T45)', async () => {
+    const { seriesId, rows } = await seed(null);
+    const first = rows[0];
+    if (first === undefined) throw new Error('missing row');
+    await context.episodes.setWatched(first.id, true);
+    const marked = await context.episodes.listBySeries(seriesId);
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      marked.map((row) => dto(row)),
+    );
+
+    expect(enriched[0]?.progress).toBeNull();
+    expect(enriched[0]?.watched).toBe(true);
   });
 
   it('points the thumbnail at the library file, at 10% of the known duration', async () => {

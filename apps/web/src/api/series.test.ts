@@ -4,10 +4,15 @@ import {
   addAnimeToLibrary,
   currentSeasonWindow,
   deleteEpisodeFile,
+  episodeProgressLabel,
   fetchSeasonalAnime,
   fetchSeriesDetail,
+  isEpisodeWatched,
+  patchEpisodeMonitored,
+  patchEpisodeWatched,
   removeSeries,
   seasonWindowFor,
+  seriesWatchProgress,
   setEpisodeMonitored,
   setSeriesTracking,
 } from './series';
@@ -85,6 +90,61 @@ describe('setEpisodeMonitored', () => {
     expect(String(input)).toBe('/api/v1/series/7/episodes/1/3');
     expect((init?.method ?? '').toUpperCase()).toBe('PATCH');
     expect(init?.body).toBe(JSON.stringify({ monitored: false }));
+  });
+});
+
+describe('patchEpisodeMonitored and patchEpisodeWatched (T45)', () => {
+  it('PATCHes {monitored} and {watched} through the same episode path', async () => {
+    const fetchMock = stubApi(() => jsonResponse(episode));
+
+    await patchEpisodeMonitored(7, 1, 3, false);
+    await patchEpisodeWatched(7, 1, 3, true);
+
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      '/api/v1/series/7/episodes/1/3',
+      '/api/v1/series/7/episodes/1/3',
+    ]);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.body)).toEqual([
+      JSON.stringify({ monitored: false }),
+      JSON.stringify({ watched: true }),
+    ]);
+  });
+});
+
+describe('episode watched/progress helpers (T45)', () => {
+  const withFile: EpisodeDTO = {
+    ...episode,
+    hasFile: true,
+    status: 'imported',
+    progress: { positionSeconds: 60, durationSeconds: 600, watched: false },
+  };
+
+  it('reads the player verdict and the user marker as the same watched fact', () => {
+    expect(isEpisodeWatched(withFile)).toBe(false);
+    expect(isEpisodeWatched({ ...withFile, watched: true })).toBe(true);
+    expect(
+      isEpisodeWatched({
+        ...withFile,
+        progress: { positionSeconds: 580, durationSeconds: 600, watched: true },
+      }),
+    ).toBe(true);
+  });
+
+  it('shows the time left only while there is a file and it is not watched', () => {
+    expect(episodeProgressLabel(withFile)).toBe('Faltam 9 min');
+    // A stale progress row on an episode without a file is not something to resume.
+    expect(episodeProgressLabel({ ...withFile, hasFile: false })).toBeNull();
+    expect(episodeProgressLabel({ ...withFile, watched: true })).toBeNull();
+    expect(episodeProgressLabel({ ...withFile, progress: null })).toBeNull();
+  });
+
+  it('shows no series progress until one episode is watched', () => {
+    expect(seriesWatchProgress([withFile, episode])).toBeNull();
+    expect(seriesWatchProgress([{ ...withFile, watched: true }, episode])).toEqual({
+      watched: 1,
+      total: 2,
+      label: '1 de 2 assistidos',
+    });
   });
 });
 

@@ -32,8 +32,8 @@ export const MAX_SCAN = 25;
 /** AniList status that can still produce a future episode; every other value is skipped. */
 const RELEASING = 'RELEASING';
 
-/** The two facts a due decision reads, whichever way the episode list was built. */
-type OwedEpisode = Pick<Episode, 'number' | 'airDate' | 'hasFile'>;
+/** The facts a due decision reads, whichever way the episode list was built. */
+type OwedEpisode = Pick<Episode, 'number' | 'airDate' | 'hasFile' | 'monitored'>;
 
 /** A series worth asking AniList about: still airing, and either due or with unknown state. */
 const isCandidate = (series: Series, now: Date): boolean => {
@@ -183,6 +183,9 @@ export class AiringScanService {
       const episodes = await this.owedEpisodes(series, airing, airDates.get(series.id) ?? {});
       for (const episode of episodes) {
         if (episode.hasFile) continue;
+        // T45: the per-episode stopwatch also decides what the sweep owes. An episode the user
+        // unmonitored is skipped even while its series is monitored.
+        if (!episode.monitored) continue;
         // The only gate to being owed. An episode whose known air date is still ahead is never due,
         // so the rows that exist to be seen are never rows that can be queued early.
         if (!isAired(episode.number, episode.airDate, airing, now)) continue;

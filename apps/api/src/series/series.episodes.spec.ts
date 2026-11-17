@@ -24,6 +24,7 @@ const episodeRow = (overrides: Partial<Episode> = {}): Episode => ({
   airDate: null,
   monitored: true,
   hasFile: false,
+  watched: false,
   file: null,
   ...overrides,
 });
@@ -110,6 +111,7 @@ describe('buildEpisodeList — one complete season', () => {
         airDate: null,
         monitored: true,
         hasFile: false,
+        watched: false,
         file: null,
         status: 'ready',
         // T26.1: no date and no announced next episode is an unknown date, never "aired".
@@ -148,6 +150,7 @@ describe('buildEpisodeList — one complete season', () => {
       airDate: '2018-10-05',
       monitored: false,
       hasFile: true,
+      watched: false,
       file,
     });
 
@@ -163,6 +166,7 @@ describe('buildEpisodeList — one complete season', () => {
         airDate: '2018-10-05',
         monitored: false,
         hasFile: true,
+        watched: false,
         file,
         status: 'imported',
         // T26.1: the row's own air date is in the past, so the episode has aired.
@@ -640,6 +644,7 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         airDate: '2026-11-07T15:30:00.000Z',
         monitored: true,
         hasFile: false,
+        watched: false,
         file: null,
         status: 'upcoming',
         // T26.1: the projected date is still in the future, so the episode has not aired.
@@ -659,6 +664,7 @@ describe('buildEpisodeList — a releasing season without a known count', () => 
         airDate: '2026-11-14T15:30:00.000Z',
         monitored: true,
         hasFile: false,
+        watched: false,
         file: null,
         status: 'upcoming',
         aired: false,

@@ -852,7 +852,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    fireEvent.click(within(table).getByRole('button', { name: 'Excluir E01' }));
+    fireEvent.click(within(table).getByRole('button', { name: 'Excluir arquivo do episódio' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Excluir arquivo')).toBeTruthy();
@@ -885,15 +885,22 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    expect(within(table).getByRole('button', { name: 'Excluir E01' })).toBeTruthy();
+    expect(
+      within(table).getAllByRole('button', { name: 'Excluir arquivo do episódio' }),
+    ).toHaveLength(2);
     // A file and an in-flight row: the file's verb wins, because it is the one that survives the
     // download and the cancel is for a torrent that is not the episode's content.
-    expect(within(table).getByRole('button', { name: 'Excluir E02' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Cancelar E02' })).toBeNull();
 
-    fireEvent.click(within(table).getByRole('button', { name: 'Excluir E01' }));
+    const firstRow = within(table)
+      .getByRole('button', { name: 'Opções de download de E01' })
+      .closest('tr') as HTMLElement;
+    fireEvent.click(within(firstRow).getByRole('button', { name: 'Excluir arquivo do episódio' }));
     const dialog = await screen.findByRole('dialog');
     expect(
-      within(dialog).getByText(/Remover o arquivo de E01\? O episódio volta a ficar sem arquivo\./),
+      within(dialog).getByText(
+        /Remover o arquivo de E01 de "Yagate Kimi ni Naru"\? O episódio volta a ficar sem arquivo\./,
+      ),
     ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
 
@@ -937,7 +944,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    fireEvent.click(within(table).getByRole('button', { name: 'Excluir E01' }));
+    fireEvent.click(within(table).getByRole('button', { name: 'Excluir arquivo do episódio' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
 
@@ -945,7 +952,9 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     const refreshed = await screen.findByRole('table', { name: 'Episódios' });
     await waitFor(() => expect(within(refreshed).getByText('Pronto para baixar')).toBeTruthy());
     expect(within(refreshed).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
-    expect(within(refreshed).queryByRole('button', { name: 'Excluir E01' })).toBeNull();
+    expect(
+      within(refreshed).queryByRole('button', { name: 'Excluir arquivo do episódio' }),
+    ).toBeNull();
   });
 
   it('never offers a monitor write on a synthetic row: the primary action stays the grab', async () => {
@@ -979,6 +988,242 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
  * left to follow, and an aired episode of an unmonitored series is something to download, not
  * something to watch for.
  */
+/**
+ * T45 — the row tells the truth and its own icons control it.
+ *
+ * The delete is a trash glyph; after the file is gone the row carries no timing and offers the
+ * download again; watched is a server marker available without a file; the stopwatch toggles the
+ * per-episode monitor flag. Each test reads the same PATCH/DELETE the screen sends.
+ */
+describe('SeriesPage — episode row controls (T45)', () => {
+  const rowOfEpisode = (table: HTMLElement, code: string): HTMLElement =>
+    within(table)
+      .getByRole('button', { name: `Opções de download de ${code}` })
+      .closest('tr') as HTMLElement;
+
+  it('draws the file delete as a trash icon labelled with its whole sentence', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const row = rowOfEpisode(table, 'E01');
+    const trash = within(row).getByRole('button', { name: 'Excluir arquivo do episódio' });
+
+    expect(trash.getAttribute('title')).toBe('Excluir arquivo do episódio');
+    // An icon, not a text button: the visible label is the glyph alone.
+    expect(trash.textContent).toBe('');
+    expect(within(row).queryByText('Excluir')).toBeNull();
+
+    fireEvent.click(trash);
+    const dialog = await screen.findByRole('dialog');
+    // The confirm names the episode and the series it belongs to.
+    expect(
+      within(dialog).getByText(
+        /Remover o arquivo de E01 de "Yagate Kimi ni Naru"\? O episódio volta a ficar sem arquivo\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('drops the resume timing and offers the download again after the file is deleted', async () => {
+    let current: SeriesDetailDTO = {
+      ...series,
+      episodes: [
+        realEpisode(1, {
+          hasFile: true,
+          status: 'imported',
+          progress: { positionSeconds: 60, durationSeconds: 600, watched: false },
+        }),
+      ],
+    };
+    const base = pageHandler(current);
+    let deletes = 0;
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({ body: current });
+      }
+      if (url === '/api/v1/series/7/episodes/1/1/file' && method === 'DELETE') {
+        deletes += 1;
+        current = {
+          ...series,
+          episodes: [
+            realEpisode(1, {
+              hasFile: false,
+              status: 'ready',
+              file: null,
+              progress: null,
+              watched: false,
+            }),
+          ],
+        };
+        return jsonResponse({ status: 204 });
+      }
+      return base(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    // Time left is shown while the file exists...
+    expect(within(table).getByText('Faltam 9 min')).toBeTruthy();
+
+    fireEvent.click(
+      within(rowOfEpisode(table, 'E01')).getByRole('button', {
+        name: 'Excluir arquivo do episódio',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+
+    await waitFor(() => expect(deletes).toBe(1));
+    const refreshed = await screen.findByRole('table', { name: 'Episódios' });
+    await waitFor(() =>
+      expect(within(refreshed).getByRole('button', { name: 'Baixar E01' })).toBeTruthy(),
+    );
+    // ...and gone with it: no resume timing, no player.
+    expect(within(refreshed).queryByText(/Faltam \d+ min/)).toBeNull();
+    await waitFor(() =>
+      expect(within(refreshed).queryByRole('button', { name: 'Assistir E01' })).toBeNull(),
+    );
+  });
+
+  it('never shows a resume timing for a row the server says has no file', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      episodes: [
+        realEpisode(1, {
+          hasFile: false,
+          status: 'ready',
+          // A stale progress row, exactly what a file deleted outside the api leaves behind.
+          progress: { positionSeconds: 60, durationSeconds: 600, watched: false },
+        }),
+      ],
+    };
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    expect(within(table).queryByText(/Faltam \d+ min/)).toBeNull();
+    expect(within(table).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
+  });
+
+  it('marks and unmarks an episode with no file through the server PATCH', async () => {
+    let current = realEpisode(1, { hasFile: false, status: 'ready', watched: false });
+    const writes: { monitored?: boolean; watched?: boolean }[] = [];
+    const base = pageHandler({ ...series, episodes: [current] });
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({ body: { ...series, episodes: [current] } });
+      }
+      if (/\/episodes\/1\/1$/.test(url) && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body)) as {
+          monitored?: boolean;
+          watched?: boolean;
+        };
+        writes.push(body);
+        current = { ...current, watched: body.watched ?? current.watched };
+        return jsonResponse({ body: current });
+      }
+      return base(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(
+      within(rowOfEpisode(table, 'E01')).getByRole('button', {
+        name: 'Marcar E01 como assistido',
+      }),
+    );
+
+    await waitFor(() => expect(writes).toEqual([{ watched: true }]));
+    const marked = await screen.findByRole('button', { name: 'Desmarcar E01 como assistido' });
+    expect(marked.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(marked);
+
+    await waitFor(() => expect(writes).toEqual([{ watched: true }, { watched: false }]));
+    const unmarked = await screen.findByRole('button', { name: 'Marcar E01 como assistido' });
+    expect(unmarked.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('toggles the per-episode stopwatch and shows its state', async () => {
+    let current = realEpisode(1, { hasFile: false, status: 'ready', monitored: true });
+    const writes: { monitored?: boolean; watched?: boolean }[] = [];
+    const base = pageHandler({ ...series, episodes: [current] });
+
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series/7' && method === 'GET') {
+        return jsonResponse({ body: { ...series, episodes: [current] } });
+      }
+      if (/\/episodes\/1\/1$/.test(url) && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body)) as {
+          monitored?: boolean;
+          watched?: boolean;
+        };
+        writes.push(body);
+        const monitored = body.monitored ?? current.monitored;
+        current = {
+          ...current,
+          monitored,
+          status: monitored ? 'ready' : 'untracked',
+        };
+        return jsonResponse({ body: current });
+      }
+      return base(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const on = within(table).getByRole('button', { name: 'Não monitorar E01' });
+    expect(on.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(on);
+
+    await waitFor(() => expect(writes).toEqual([{ monitored: false }]));
+    const off = await screen.findByRole('button', { name: 'Monitorar E01' });
+    expect(off.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(off);
+    await waitFor(() => expect(writes).toEqual([{ monitored: false }, { monitored: true }]));
+  });
+
+  it('shows the watched count only when the season has a watched episode', async () => {
+    const none: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true }), realEpisode(2)],
+    };
+    stubApi(pageHandler(none));
+    renderPage();
+    expect(await screen.findByText('2 episódios')).toBeTruthy();
+    expect(screen.queryByText(/assistidos?/)).toBeNull();
+    cleanup();
+
+    stubApi(
+      pageHandler({
+        ...series,
+        episodes: [
+          realEpisode(1, { hasFile: true, watched: true }),
+          realEpisode(2, { hasFile: true }),
+        ],
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText('2 episódios · 1 de 2 assistidos')).toBeTruthy();
+  });
+});
+
 describe('SeriesPage — airing status and released episodes (T26.3)', () => {
   it('shows Finalizado and drops the monitor switch on a finished series', async () => {
     stubApi(pageHandler({ ...series, airingStatus: 'FINISHED' }));
@@ -1038,10 +1283,13 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    // `untracked` used to mean "offer Monitorar" even for an episode that aired in 2018.
+    // `untracked` used to mean "offer a Monitorar *button*" even for an episode that aired in 2018.
+    // The stopwatch icon remains, because it is a row control, not the primary action.
     expect(within(table).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
-    expect(within(table).queryByRole('button', { name: 'Monitorar E01' })).toBeNull();
-    expect(within(table).queryByRole('button', { name: 'Não monitorar E01' })).toBeNull();
+    const stopwatch = within(table).getByRole('button', { name: 'Monitorar E01' });
+    expect(stopwatch.getAttribute('aria-pressed')).toBe('false');
+    expect(stopwatch.textContent).toBe('');
+    expect(within(table).queryByText('Monitorar')).toBeNull();
     // The airing axis only decides the *future* label: an aired row promises the download (T27),
     // exactly like a `ready` row, instead of printing the bare fact that it was released.
     expect(within(table).getByText('Pronto para baixar')).toBeTruthy();
@@ -1069,7 +1317,11 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
     expect(within(table).getAllByText('Pronto para baixar').length).toBeGreaterThan(0);
     expect(within(table).queryByText('Lançamento futuro')).toBeNull();
     expect(within(table).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
-    expect(within(table).queryByRole('button', { name: 'Monitorar E01' })).toBeNull();
+    // The per-episode stopwatch is an icon, not a text action: it says "Monitorar" to a screen
+    // reader while the row's visible verb stays Baixar.
+    const stopwatch = within(table).getByRole('button', { name: 'Monitorar E01' });
+    expect(stopwatch.textContent).toBe('');
+    expect(stopwatch.getAttribute('aria-pressed')).toBe('false');
     // The download states keep their own names beside it.
     expect(within(table).getByText('Baixado')).toBeTruthy();
   });
@@ -1285,7 +1537,9 @@ describe('SeriesPage — player (T36)', () => {
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
     // The screen is unchanged: the rows, the status and the actions are all still there.
-    expect(within(rowOf(table, 'E01')).getByRole('button', { name: 'Excluir E01' })).toBeTruthy();
+    expect(
+      within(rowOf(table, 'E01')).getByRole('button', { name: 'Excluir arquivo do episódio' }),
+    ).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Assistir / })).toBeNull());
   });
 

@@ -74,6 +74,8 @@ export interface EpisodeRow {
   air_date: string | null;
   monitored: number;
   has_file: number;
+  /** The user's own "assistido" marker (T45); `0` for every row written before the column. */
+  watched: number;
 }
 
 export interface EpisodeFileRow {
@@ -270,6 +272,7 @@ export const mapEpisode = (row: EpisodeRow, file: EpisodeFile | null): Episode =
   airDate: row.air_date,
   monitored: fromBooleanFlag(row.monitored),
   hasFile: fromBooleanFlag(row.has_file),
+  watched: fromBooleanFlag(row.watched),
   file,
 });
 

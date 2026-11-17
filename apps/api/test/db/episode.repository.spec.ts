@@ -123,10 +123,43 @@ describe('KnexEpisodeRepository', () => {
     expect((await temp.context.episodes.findById(episodeId))?.file).toBeNull();
   });
 
+  it('writes the watched marker and drops the playback progress on unmark (T45)', async () => {
+    const [episode] = await temp.context.episodes.createMany(series.id, [{ season: 1, number: 1 }]);
+    const episodeId = episode?.id ?? 0;
+    await temp.context.progress.upsert({
+      episodeId,
+      positionSeconds: 900,
+      durationSeconds: 1000,
+    });
+
+    expect((await temp.context.episodes.setWatched(episodeId, true))?.watched).toBe(true);
+    // Marking is a user fact, not a progress rewrite: the stored position is untouched.
+    expect(await temp.context.progress.find(episodeId)).not.toBeNull();
+
+    expect((await temp.context.episodes.setWatched(episodeId, false))?.watched).toBe(false);
+    // Unmarking clears the derived verdict with it, or the 15% rule would re-mark the episode.
+    expect(await temp.context.progress.find(episodeId)).toBeNull();
+  });
+
+  it('clears the playback progress when the episode file is deleted (T45)', async () => {
+    const [episode] = await temp.context.episodes.createMany(series.id, [{ season: 1, number: 1 }]);
+    const episodeId = episode?.id ?? 0;
+    await temp.context.episodes.saveFile({ episodeId, path: '/x.mkv', size: 1 });
+    await temp.context.progress.upsert({
+      episodeId,
+      positionSeconds: 60,
+      durationSeconds: 600,
+    });
+
+    expect(await temp.context.episodes.deleteFile(episodeId)).toBe(true);
+    expect(await temp.context.progress.find(episodeId)).toBeNull();
+  });
+
   it('returns null for unknown episode ids', async () => {
     expect(await temp.context.episodes.findById(4242)).toBeNull();
     expect(await temp.context.episodes.setMonitored(4242, true)).toBeNull();
     expect(await temp.context.episodes.setHasFile(4242, true)).toBeNull();
+    expect(await temp.context.episodes.setWatched(4242, true)).toBeNull();
     expect(await temp.context.episodes.findFile(4242)).toBeNull();
   });
 

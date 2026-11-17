@@ -322,21 +322,31 @@ export class SeriesService {
   }
 
   /**
-   * `PATCH /api/v1/series/:id/episodes/:season/:number` (T20.1).
+   * `PATCH /api/v1/series/:id/episodes/:season/:number` (T20.1, T45).
+   *
+   * Two independent flags share the route: `monitored` (the stopwatch that follows future
+   * releases) and `watched` (the user's own "assistido" marker, which is not the same fact as
+   * "downloaded"). At least one has to be present, and each value has to be a boolean.
    *
    * The row has to exist in the complete list the screen sees, so an out-of-season number is a 404
    * just like an unknown episode. A synthetic row has no persisted id — there is nothing to write
    * and the api never invents one — so it answers 409 `synthetic`. The updated row, re-read from
    * the same complete list, is the answer: the client never has to guess the derived status.
    */
-  async updateEpisodeMonitored(
+  async updateEpisode(
     id: number,
     season: number,
     number: number,
-    monitored: unknown,
+    patch: { monitored?: unknown; watched?: unknown },
   ): Promise<EpisodeDto> {
-    if (typeof monitored !== 'boolean') {
+    if (patch.monitored === undefined && patch.watched === undefined) {
+      throw new BadRequestException('monitored or watched must be a boolean');
+    }
+    if (patch.monitored !== undefined && typeof patch.monitored !== 'boolean') {
       throw new BadRequestException('monitored must be a boolean');
+    }
+    if (patch.watched !== undefined && typeof patch.watched !== 'boolean') {
+      throw new BadRequestException('watched must be a boolean');
     }
 
     const series = await this.findSeriesOrThrow(id);
@@ -345,12 +355,27 @@ export class SeriesService {
     if (row === undefined) throw new NotFoundException({ error: 'not_found' });
     if (row.id === null) throw new ConflictException({ error: 'synthetic' });
 
-    await this.episodeRepo.setMonitored(row.id, monitored);
+    if (patch.monitored !== undefined) {
+      await this.episodeRepo.setMonitored(row.id, patch.monitored);
+    }
+    if (patch.watched !== undefined) {
+      await this.episodeRepo.setWatched(row.id, patch.watched);
+    }
 
     const after = await this.completeEpisodeList(series);
     const updated = after.find((episode) => episode.season === season && episode.number === number);
     if (updated === undefined) throw new NotFoundException({ error: 'not_found' });
     return updated;
+  }
+
+  /** The monitor-only spelling the existing callers and tests use (T20.1). */
+  updateEpisodeMonitored(
+    id: number,
+    season: number,
+    number: number,
+    monitored: unknown,
+  ): Promise<EpisodeDto> {
+    return this.updateEpisode(id, season, number, { monitored });
   }
 
   /**

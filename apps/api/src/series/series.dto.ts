@@ -91,6 +91,12 @@ export interface EpisodeDto {
   airDate: string | null;
   monitored: boolean;
   hasFile: boolean;
+  /**
+   * The user's own "assistido" marker (T45), independent of `hasFile`: an episode with no file can
+   * be watched. It is `true` when the user marked it OR when the stored playback progress reached
+   * the watched threshold, so the row has one honest answer for its icon.
+   */
+  watched: boolean;
   file: EpisodeFileDto | null;
   /** Derived server-side, in the order the contract pins (T9.17, T20.1). */
   status: EpisodeStatus;

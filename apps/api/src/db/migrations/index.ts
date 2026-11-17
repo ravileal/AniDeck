@@ -25,6 +25,7 @@ import * as seriesDescription from './20261113000005_series_description.js';
 import * as blocklistTransientPeers from './20261116000001_blocklist_transient_peers.js';
 import * as seriesDescriptionPt from './20261116000002_series_description_pt.js';
 import * as queuePausedAt from './20261116000003_queue_paused_at.js';
+import * as episodeWatched from './20261116000004_episode_watched.js';
 
 /**
  * Migrations are exported as a typed list rather than discovered from the filesystem.
@@ -72,6 +73,7 @@ const NAMED: NamedMigration[] = [
   { name: '20261116000001_blocklist_transient_peers', ...blocklistTransientPeers },
   { name: '20261116000002_series_description_pt', ...seriesDescriptionPt },
   { name: '20261116000003_queue_paused_at', ...queuePausedAt },
+  { name: '20261116000004_episode_watched', ...episodeWatched },
 ];
 
 export const migrations: readonly NamedMigration[] = [...NAMED].sort((left, right) =>

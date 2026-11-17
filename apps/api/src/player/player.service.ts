@@ -11,7 +11,7 @@ import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
-import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';
+import type { Episode, QueueItem, QueueItemWithContext, QueueState } from '../db/types.js';
 import type {
   PlaybackDto,
   PlaybackSubtitleDto,
@@ -105,6 +105,14 @@ export class PlayerService {
         (await this.libraryPlayback(episode, episode.title, origin)) ??
         this.unplayable('no_download', episode.title, origin)
       );
+    }
+
+    // T45: the server's `has_file` is the only authority on whether there is a library file to
+    // play. A queue row that imported the episode stays in the history after the file is deleted,
+    // and the player may still list its torrent; neither makes the episode playable again. A
+    // download still in flight keeps `assistir enquanto baixa` exactly as before.
+    if (!episode.hasFile && !isDownloadInFlight(row.state)) {
+      return this.unplayable('no_file', episode.title, origin);
     }
 
     const translation = await this.translationOf(row.id);
@@ -791,6 +799,21 @@ const normalizeHash = (infoHash: string | null): string | null => {
 /** A finished torrent is the only one that plays as a file; `downloading` is live by definition. */
 const isLive = (row: QueueItem, torrent: PlayerTorrent): boolean =>
   row.state === 'downloading' || torrent.percentDone < 1;
+
+/**
+ * States that legitimately have no library file yet (T45): the download is still on its way, so
+ * `assistir enquanto baixa` may play it. Anything else — `imported` above all — with no file is a
+ * file that was deleted, and no cached torrent identity may bring it back.
+ */
+const DOWNLOAD_IN_FLIGHT_STATES: readonly QueueState[] = [
+  'queued',
+  'published',
+  'downloading',
+  'importing',
+];
+
+const isDownloadInFlight = (state: QueueState): boolean =>
+  DOWNLOAD_IN_FLIGHT_STATES.includes(state);
 
 /** The translator's success value is `ok`; `done` is accepted for the contract's own wording. */
 const isTranslationDone = (translation: { status: string } | null): boolean => {

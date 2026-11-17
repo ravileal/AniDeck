@@ -118,6 +118,12 @@ export interface EpisodeRepository {
   createMany(seriesId: number, episodes: NewEpisode[]): Promise<Episode[]>;
   setMonitored(id: number, monitored: boolean): Promise<Episode | null>;
   setHasFile(id: number, hasFile: boolean): Promise<Episode | null>;
+  /**
+   * Writes the user's own "assistido" marker (T45). Unmarking also drops the stored playback
+   * progress, so the derived watched verdict cannot immediately re-assert what the user just
+   * cleared.
+   */
+  setWatched(id: number, watched: boolean): Promise<Episode | null>;
   /** One file per episode; re-importing replaces the row (same `episode_id`). */
   saveFile(input: NewEpisodeFile): Promise<EpisodeFile>;
   findFile(episodeId: number): Promise<EpisodeFile | null>;
