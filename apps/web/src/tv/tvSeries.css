@@ -393,6 +393,24 @@
 .tv-series-item-wrap {
   flex: 0 0 auto;
   list-style: none;
+  max-height: 200px;
+  overflow: hidden;
+  transition:
+    max-height 220ms ease-in,
+    margin 220ms ease-in,
+    opacity 220ms ease-in;
+}
+
+/*
+ * T54: the item that just lost its file collapses instead of blinking away — and eases back if the
+ * viewer undoes it. The -5px margins cancel the list's own 10px gap on both sides, so the row below
+ * really takes the space. `prefers-reduced-motion` keeps the state change and drops the animation.
+ */
+.tv-series-item-wrap[data-removing='true'] {
+  max-height: 0;
+  margin-block: -5px;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* --- one episode ------------------------------------------------------------ */
@@ -612,6 +630,54 @@
   opacity: 1;
 }
 
+/*
+ * The episode's `Excluir` (T54): the same round shape as the `Baixar` icon, because it is the same
+ * kind of control — a verb that belongs to the still and never a word on the row. No red: the press
+ * deletes and the toast explains what undoing it means, so nothing here has to ask.
+ */
+.tv-series-delete {
+  flex: 0 0 auto;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 8%);
+  color: var(--text, #f5f7fa);
+  font: inherit;
+  cursor: pointer;
+  opacity: 0.66;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tv-series-delete:focus,
+.tv-series-delete:focus-visible {
+  outline: none;
+}
+
+.tv-series-delete-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+/* The ring entered the control: accent, never a danger frame (same rule as every control here). */
+.tv-series-delete[data-delete-focused='true'] {
+  border-color: var(--accent, #63a4ff);
+  background: rgb(255 255 255 / 18%);
+  opacity: 1;
+  transform: scale(1.06);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
+  outline: none;
+}
+
 .tv-series-thumb {
   position: relative;
   flex: 0 0 176px;
@@ -804,4 +870,36 @@
     width: 128px;
     height: 72px;
   }
+}
+
+/* --- the undo toast, at sofa distance (T54) --------------------------------- */
+
+/*
+ * The shared `.undo-toast` (src/components/undo.css) at 1080p: same words, same 5 s window, same
+ * button — only the type and the corner grow, because the viewer reads it from three metres away.
+ */
+.undo-toast--tv {
+  left: 48px;
+  bottom: 48px;
+  gap: 20px;
+  padding: 18px 24px 20px;
+  border-width: 2px;
+  border-radius: 16px;
+}
+
+.undo-toast--tv .undo-toast-label {
+  font-size: 22px;
+}
+
+.undo-toast--tv .undo-toast-detail {
+  font-size: 18px;
+}
+
+.undo-toast--tv .undo-toast-action {
+  padding: 10px 22px;
+  font-size: 18px;
+}
+
+.undo-toast--tv .undo-toast-timer {
+  height: 3px;
 }

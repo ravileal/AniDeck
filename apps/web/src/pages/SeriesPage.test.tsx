@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UNDO_WINDOW_MS } from '../components/undo';
 import { SeriesPage } from './SeriesPage';
 
 /** The player library is a recorder here: the assertions are about the mount options (T38). */
@@ -303,6 +304,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('SeriesPage — episodes', () => {
@@ -631,7 +633,7 @@ describe('SeriesPage — header and actions', () => {
     expect(await screen.findByText('Não foi possível atualizar')).toBeTruthy();
   });
 
-  it('puts Baixar todos os episódios under Monitorado and above Excluir série', async () => {
+  it('puts Baixar todos os episódios under Monitorado and above the removal icon', async () => {
     stubApi(pageHandler(series));
 
     renderPage();
@@ -639,14 +641,18 @@ describe('SeriesPage — header and actions', () => {
     const monitored = await screen.findByRole('switch', { name: 'Monitorar Yagate Kimi ni Naru' });
     const actions = monitored.closest('.ui-switch-row')?.parentElement as HTMLElement;
     const downloadButton = screen.getByRole('button', { name: 'Baixar todos os episódios' });
-    const remove = screen.getByRole('button', { name: 'Excluir série' });
+    // T54: the removal is an icon now, named for the series it removes.
+    const remove = screen.getByRole('button', {
+      name: 'Excluir Yagate Kimi ni Naru da biblioteca',
+    });
+    const removeGroup = remove.parentElement as Element;
     const children = Array.from(actions.children);
 
     expect(actions.contains(downloadButton)).toBe(true);
     expect(children.indexOf(downloadButton)).toBeGreaterThan(
       children.indexOf(monitored.closest('.ui-switch-row') as Element),
     );
-    expect(children.indexOf(downloadButton)).toBeLessThan(children.indexOf(remove));
+    expect(children.indexOf(downloadButton)).toBeLessThan(children.indexOf(removeGroup));
   });
 
   it('posts download-all and reports queued, skipped and missing releases', async () => {
@@ -674,23 +680,30 @@ describe('SeriesPage — header and actions', () => {
     ).toBeTruthy();
   });
 
-  it('deletes with deleteFiles=false after the ConfirmModal confirmation', async () => {
+  it('deletes on a single click, with deleteFiles=false and no dialog in the way (T54)', async () => {
     const fetchMock = stubApi(pageHandler(series));
 
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Excluir série' }));
-    expect(await screen.findByRole('dialog')).toBeTruthy();
+    // The data decision is stated next to the control instead of asked in a modal.
+    expect(screen.getByText('os arquivos ficam no disco')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Excluir' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Excluir Yagate Kimi ni Naru da biblioteca' }),
+    );
 
-    expect(await screen.findByText('Biblioteca voltou')).toBeTruthy();
+    // No question: the request is already out on the first press.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The card is the surface of the removal: it fades and the route waits for it (T54).
+    expect(document.querySelector('.series-card-wrap')?.getAttribute('data-removing')).toBe('true');
     const remove = fetchMock.mock.calls.find(
       ([input, init]) =>
         String(input) === '/api/v1/series/7?deleteFiles=false' && methodOf(init) === 'DELETE',
     );
     expect(remove).toBeTruthy();
+
+    expect(await screen.findByText('Biblioteca voltou')).toBeTruthy();
   });
 
   it('links a tracked sequel internally and an untracked prequel to the in-app preview', async () => {
@@ -846,19 +859,22 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     expect(monitorOn?.[1]?.body).toBe(JSON.stringify({ monitored: true }));
   });
 
-  it('deletes the imported file only after the ConfirmModal round-trip', async () => {
+  it('deletes the imported file on one click, with no dialog in the way (T54)', async () => {
     const fetchMock = stubApi(pageHandler(detail));
 
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    fireEvent.click(within(table).getByRole('button', { name: 'Excluir arquivo do episódio' }));
+    // The control is a trash glyph named for the episode *and* the series: no visible word left.
+    const button = within(table).getByRole('button', {
+      name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+    });
+    expect(button.textContent).toBe('');
 
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Excluir arquivo')).toBeTruthy();
+    fireEvent.click(button);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
-
+    // One press is the decision: no question, and the DELETE is already out.
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(
@@ -867,6 +883,44 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
         ),
       ).toBe(true),
     );
+
+    // The row is on its way out, and the toast is the second chance — never a confirmation.
+    expect(document.querySelector('[data-removing="true"]')).toBeTruthy();
+    expect(document.querySelector('[data-undo="true"]')).toBeTruthy();
+    const toast = document.querySelector('[data-undo-toast]');
+    expect(toast?.textContent).toContain('E01');
+    expect(toast?.textContent).toContain('desfazer baixa o episódio de novo');
+    expect(within(toast as HTMLElement).getByRole('button', { name: 'Desfazer' })).toBeTruthy();
+    expect(document.querySelector('.undo-toast-timer')?.getAttribute('style')).toContain(
+      `${UNDO_WINDOW_MS}ms`,
+    );
+  });
+
+  it('undoes the file delete by downloading the episode again (T54)', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    const fetchMock = stubApi(acceptingQueue(detail, () => [release()]));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    fireEvent.click(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
+    const undoButton = await screen.findByRole('button', { name: 'Desfazer' });
+    expect(grabs(fetchMock)).toHaveLength(0);
+
+    fireEvent.click(undoButton);
+
+    // The one thing the toast promised: the same `Baixar` chain, narrowed to this episode.
+    await waitFor(() => expect(grabs(fetchMock)).toHaveLength(1));
+    expect(grabs(fetchMock)[0]).toMatchObject({ season: 1, episodes: [1] });
+    expect(await screen.findByText('Baixando de novo')).toBeTruthy();
+    expect(document.querySelector('[data-undo-toast]')).toBeNull();
   });
 
   it('offers Excluir for any row with a file, not only for status=imported (T44)', async () => {
@@ -885,9 +939,9 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    expect(
-      within(table).getAllByRole('button', { name: 'Excluir arquivo do episódio' }),
-    ).toHaveLength(2);
+    expect(within(table).getAllByRole('button', { name: /^Excluir o arquivo de E0/ })).toHaveLength(
+      2,
+    );
     // A file and an in-flight row: the file's verb wins, because it is the one that survives the
     // download and the cancel is for a torrent that is not the episode's content.
     expect(within(table).queryByRole('button', { name: 'Cancelar E02' })).toBeNull();
@@ -895,14 +949,11 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     const firstRow = within(table)
       .getByRole('button', { name: 'Opções de download de E01' })
       .closest('tr') as HTMLElement;
-    fireEvent.click(within(firstRow).getByRole('button', { name: 'Excluir arquivo do episódio' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(
-      within(dialog).getByText(
-        /Remover o arquivo de E01 de "Yagate Kimi ni Naru"\? O episódio volta a ficar sem arquivo\./,
-      ),
-    ).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+    fireEvent.click(
+      within(firstRow).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
 
     await waitFor(() =>
       expect(
@@ -917,7 +968,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
   it('switches the row to "Pronto para baixar" once the file is gone (T44)', async () => {
     // The measured acceptance, in the screen's own words: the row offers Excluir, the call answers
     // 204, and the next read of the season says ready — no file, nothing to delete, a download
-    // offered instead.
+    // offered instead. T54 moved that read to the end of the undo window: until then the row is out.
     let current: SeriesDetailDTO = {
       ...series,
       episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
@@ -944,17 +995,28 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    fireEvent.click(within(table).getByRole('button', { name: 'Excluir arquivo do episódio' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+    vi.useFakeTimers();
+    fireEvent.click(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(deletes).toBe(1);
 
-    await waitFor(() => expect(deletes).toBe(1));
-    const refreshed = await screen.findByRole('table', { name: 'Episódios' });
-    await waitFor(() => expect(within(refreshed).getByText('Pronto para baixar')).toBeTruthy());
-    expect(within(refreshed).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
+    // The window runs out with no undo: the season is read again, and the row returns as a download.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS + 50);
+    });
+
+    expect(screen.queryByText('Pronto para baixar')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
     expect(
-      within(refreshed).queryByRole('button', { name: 'Excluir arquivo do episódio' }),
+      screen.queryByRole('button', { name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru' }),
     ).toBeNull();
+    expect(document.querySelector('[data-undo-toast]')).toBeNull();
   });
 
   it('never offers a monitor write on a synthetic row: the primary action stays the grab', async () => {
@@ -1001,7 +1063,7 @@ describe('SeriesPage — episode row controls (T45)', () => {
       .getByRole('button', { name: `Opções de download de ${code}` })
       .closest('tr') as HTMLElement;
 
-  it('draws the file delete as a trash icon labelled with its whole sentence', async () => {
+  it('draws the file delete as a trash icon labelled with its whole sentence (T54)', async () => {
     const detail: SeriesDetailDTO = {
       ...series,
       episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
@@ -1012,21 +1074,14 @@ describe('SeriesPage — episode row controls (T45)', () => {
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
     const row = rowOfEpisode(table, 'E01');
-    const trash = within(row).getByRole('button', { name: 'Excluir arquivo do episódio' });
+    const trash = within(row).getByRole('button', {
+      name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+    });
 
-    expect(trash.getAttribute('title')).toBe('Excluir arquivo do episódio');
-    // An icon, not a text button: the visible label is the glyph alone.
+    // The name says the episode and the series; the paint says nothing at all.
+    expect(trash.getAttribute('title')).toBe('Excluir o arquivo de E01 de Yagate Kimi ni Naru');
     expect(trash.textContent).toBe('');
     expect(within(row).queryByText('Excluir')).toBeNull();
-
-    fireEvent.click(trash);
-    const dialog = await screen.findByRole('dialog');
-    // The confirm names the episode and the series it belongs to.
-    expect(
-      within(dialog).getByText(
-        /Remover o arquivo de E01 de "Yagate Kimi ni Naru"\? O episódio volta a ficar sem arquivo\./,
-      ),
-    ).toBeTruthy();
   });
 
   it('drops the resume timing and offers the download again after the file is deleted', async () => {
@@ -1073,24 +1128,26 @@ describe('SeriesPage — episode row controls (T45)', () => {
     // Time left is shown while the file exists...
     expect(within(table).getByText('Faltam 9 min')).toBeTruthy();
 
+    vi.useFakeTimers();
     fireEvent.click(
       within(rowOfEpisode(table, 'E01')).getByRole('button', {
-        name: 'Excluir arquivo do episódio',
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
       }),
     );
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(deletes).toBe(1);
+    // The window closes with no undo, and the season is read again (T54).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS + 50);
+    });
 
-    await waitFor(() => expect(deletes).toBe(1));
-    const refreshed = await screen.findByRole('table', { name: 'Episódios' });
-    await waitFor(() =>
-      expect(within(refreshed).getByRole('button', { name: 'Baixar E01' })).toBeTruthy(),
-    );
+    const refreshed = screen.getByRole('table', { name: 'Episódios' });
+    expect(within(refreshed).getByRole('button', { name: 'Baixar E01' })).toBeTruthy();
     // ...and gone with it: no resume timing, no player.
     expect(within(refreshed).queryByText(/Faltam \d+ min/)).toBeNull();
-    await waitFor(() =>
-      expect(within(refreshed).queryByRole('button', { name: 'Assistir E01' })).toBeNull(),
-    );
+    expect(within(refreshed).queryByRole('button', { name: 'Assistir E01' })).toBeNull();
   });
 
   it('never shows a resume timing for a row the server says has no file', async () => {
@@ -1411,8 +1468,10 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
 
     const rules = await screen.findByRole('link', { name: 'Regras de pontuação' });
     expect(rules.getAttribute('href')).toBe('/series/7/scoring');
-    const actions = screen.getByRole('button', { name: 'Excluir série' })
-      .parentElement as HTMLElement;
+    // T54: the removal is an icon inside its own little group (the icon plus the data hint).
+    const actions = screen.getByRole('button', {
+      name: 'Excluir Yagate Kimi ni Naru da biblioteca',
+    }).parentElement?.parentElement as HTMLElement;
     expect(actions.contains(rules)).toBe(true);
     const children = Array.from(actions.children);
     const downloadAll = screen.getByRole('button', { name: 'Baixar todos os episódios' });
@@ -1538,7 +1597,9 @@ describe('SeriesPage — player (T36)', () => {
     const table = await screen.findByRole('table', { name: 'Episódios' });
     // The screen is unchanged: the rows, the status and the actions are all still there.
     expect(
-      within(rowOf(table, 'E01')).getByRole('button', { name: 'Excluir arquivo do episódio' }),
+      within(rowOf(table, 'E01')).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
     ).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Assistir / })).toBeNull());
   });

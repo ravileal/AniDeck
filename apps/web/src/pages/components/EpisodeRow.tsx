@@ -216,12 +216,17 @@ export interface EpisodeActionsCellProps {
   episode: EpisodeDTO;
   code: string;
   finished: boolean;
-  /** Series title, so the player and the confirm name what they open/delete. */
+  /** Series title, so the player and the file delete name what they open/delete. */
   seriesTitle: string;
   /** Another row has an action in flight. */
   disabled: boolean;
   /** This row has an action in flight. */
   busy: boolean;
+  /**
+   * T54: this row's file has just been deleted and the undo window is open. The cell keeps the mark
+   * (`data-removing`/`data-undo`) and nothing else: the row is leaving, and its verbs with it.
+   */
+  removing?: boolean;
   onGrab: (episode: EpisodeDTO) => void;
   onCancel: (episode: EpisodeDTO) => void;
   onRetry: (episode: EpisodeDTO) => void;
@@ -241,7 +246,7 @@ export interface EpisodeActionsCellProps {
  * watched, the per-episode stopwatch and the file delete (T45).
  *
  * The delete is an icon because it is a property of the file, not the row's primary verb; its
- * accessible name still says exactly what it does and the confirm still names episode and series.
+ * accessible name still says exactly what it does: the episode *and* the series it belongs to (T54).
  */
 export function EpisodeActionsCell({
   episode,
@@ -250,6 +255,7 @@ export function EpisodeActionsCell({
   seriesTitle,
   disabled,
   busy,
+  removing = false,
   onGrab,
   onCancel,
   onRetry,
@@ -263,6 +269,15 @@ export function EpisodeActionsCell({
   // T47: the file is in the library but the player could not open it — a preparation failure, never
   // "pronto". It is not something to play, and the retry probes the player again (no re-download).
   const prepareFailed = episode.playback?.state === 'player_unavailable';
+
+  /*
+   * T54: the file was deleted on the press, and the row is on its way out for the length of the undo
+   * window. The mark is the whole cell — no verbs on a row that is leaving — and it is what both the
+   * CSS animation and the undo read.
+   */
+  if (removing) {
+    return <div style={actionGroupStyle} data-removing="true" data-undo="true" />;
+  }
 
   /*
    * `▶ Assistir` (T36) leads the cell for a row that has something to play: an imported file or a
@@ -423,8 +438,8 @@ export function EpisodeActionsCell({
     <IconButton
       size="sm"
       variant="ghost"
-      aria-label="Excluir arquivo do episódio"
-      title="Excluir arquivo do episódio"
+      aria-label={`Excluir o arquivo de ${code} de ${seriesTitle}`}
+      title={`Excluir o arquivo de ${code} de ${seriesTitle}`}
       disabled={disabled}
       style={{ color: 'var(--ui-red)' }}
       onClick={(event) => {

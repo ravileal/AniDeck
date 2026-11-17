@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import {
   Alert,
   Badge,
   Button,
   Card,
-  ConfirmModal,
   DataTable,
   EmptyState,
   IconButton,
@@ -23,6 +22,9 @@ import type { EpisodeOptionsResult } from '../api/releases';
 import {
   deleteEpisodeFile,
   downloadAllEpisodes,
+  // The undo of a file delete downloads the episode again (T54); the local state below is the
+  // download-details modal's row, hence the explicit name.
+  downloadEpisode as downloadEpisodeAgain,
   patchEpisodeWatched,
   seriesWatchProgress,
   setEpisodeMonitored,
@@ -35,6 +37,7 @@ import type {
   SeriesDetailDTO,
   SeriesRelationDTO,
 } from '../api/types';
+import { REMOVAL_MS, UndoToast, useUndoWindow } from '../components/undo';
 import { useApi } from '../state/useApi';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
 import {
@@ -43,7 +46,7 @@ import {
   playerFailureReason,
 } from './components/EpisodeRow';
 import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
-import { DownloadIcon } from './components/icons';
+import { DownloadIcon, TrashIcon } from './components/icons';
 import { useGrabRelease } from './components/useGrabRelease';
 
 /**
@@ -157,6 +160,19 @@ const secondaryLinkStyle = {
   textDecoration: 'none',
 } as const;
 
+/** The series' removal control and the one data fact next to it (T54). */
+const removeGroupStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+} as const;
+
+const removeHintStyle = {
+  color: 'var(--muted)',
+  fontSize: 12,
+  whiteSpace: 'nowrap',
+} as const;
+
 const episodeCode = (episode: EpisodeDTO, movie: boolean): string =>
   movie ? 'Filme' : `E${String(episode.number).padStart(2, '0')}`;
 
@@ -171,7 +187,10 @@ interface EpisodeActionHandlers {
   onMonitor: (episode: EpisodeDTO, monitored: boolean) => void;
   /** The user's own watched marker, also for an episode with no file (T45). */
   onWatched: (episode: EpisodeDTO, watched: boolean) => void;
-  /** Opens the confirm that owns the DELETE (T20.1). */
+  /**
+   * Deletes the episode's file **now** (T54). The old contract opened a confirm that owned the
+   * DELETE; the press is the decision now, and the undo window is the second chance.
+   */
   onDeleteFile: (episode: EpisodeDTO) => void;
   onCancel: (episode: EpisodeDTO) => void;
   onRetry: (episode: EpisodeDTO) => void;
@@ -181,6 +200,8 @@ interface EpisodeActionHandlers {
    */
   onRetryPrepare: (episode: EpisodeDTO) => void;
   busyKey: string | null;
+  /** `season:number` of the row that is leaving, while its undo window is open (T54). */
+  removingKey: string | null;
   movie: boolean;
   /** The series already ended: no row of it is ahead of the user (T27). */
   finished: boolean;
@@ -199,6 +220,7 @@ const buildEpisodeColumns = ({
   onRetry,
   onRetryPrepare,
   busyKey,
+  removingKey,
   movie,
   finished,
   seriesTitle,
@@ -277,6 +299,7 @@ const buildEpisodeColumns = ({
         finished={finished}
         seriesTitle={seriesTitle}
         busy={busyKey === rowKey(episode)}
+        removing={removingKey === rowKey(episode)}
         disabled={busyKey !== null && busyKey !== rowKey(episode)}
         onGrab={onGrab}
         onCancel={onCancel}
@@ -402,19 +425,53 @@ export function SeriesPage(): ReactElement {
   );
 
   const [series, setSeries] = useState<SeriesDetailDTO | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  /** The series removal is in flight: the header card fades and no second press is sent (T54). */
   const [deleting, setDeleting] = useState(false);
   const [downloadingAll, setDownloadingAll] = useState(false);
   /** The row whose download detail is open; `null` keeps the modal closed (T9.17). */
   const [downloadEpisode, setDownloadEpisode] = useState<EpisodeDTO | null>(null);
   /** The row whose approved-release options are open; `null` keeps the modal closed (T19.2). */
   const [optionsEpisode, setOptionsEpisode] = useState<EpisodeDTO | null>(null);
-  /** The row whose file delete waits for the confirm; `null` keeps the modal closed (T20.1). */
-  const [fileToDelete, setFileToDelete] = useState<EpisodeDTO | null>(null);
   /** `season:number` of the row with an action in flight; siblings stay disabled (T20.1). */
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const { grab } = useGrabRelease();
   const isMovie = series?.format === 'MOVIE';
+
+  /**
+   * The row whose file just left, kept for the undo: `Desfazer` downloads the episode again, so it
+   * needs the season, the number and the title the toast only carries as a sentence (T54).
+   */
+  const removedRow = useRef<EpisodeDTO | null>(null);
+
+  /**
+   * The shared undo window (T54), the same one the television uses.
+   *
+   * The file is already gone when this opens — the `DELETE` ran on the press — so the toast only
+   * ever says what it can honestly restore: the bytes are not coming back from the disk, and undoing
+   * means downloading the episode again, which is exactly what the button does.
+   */
+  const undo = useUndoWindow({
+    onUndo: async (notice): Promise<void> => {
+      const row =
+        removedRow.current !== null && rowKey(removedRow.current) === notice.key
+          ? removedRow.current
+          : null;
+      if (row === null || series === null)
+        throw new Error('este episódio não está mais na temporada');
+      const outcome = await downloadEpisodeAgain(series.id, row.season, row.number);
+      if (!outcome.ok) throw new Error(outcome.error.message);
+      removedRow.current = null;
+      reload();
+      toast.showToast({ title: 'Baixando de novo', description: notice.label, tone: 'success' });
+    },
+    onExpire: (notice): void => {
+      if (removedRow.current !== null && rowKey(removedRow.current) === notice.key) {
+        removedRow.current = null;
+      }
+      // No undo: the api is asked again, and the row comes back as "pronto para baixar".
+      reload();
+    },
+  });
 
   useEffect(() => {
     if (data !== null) setSeries(data);
@@ -594,14 +651,46 @@ export function SeriesPage(): ReactElement {
     [runRowAction, series],
   );
 
-  const handleConfirmDeleteFile = useCallback((): void => {
-    const row = fileToDelete;
-    if (series === null || row === null) return;
-    setFileToDelete(null);
-    runRowAction(row, 'Não foi possível excluir o arquivo', () =>
-      deleteEpisodeFile(series.id, row.season, row.number),
-    );
-  }, [fileToDelete, runRowAction, series]);
+  /**
+   * `Excluir` on a row (T54): one click, one `DELETE`.
+   *
+   * The confirm that used to own the request is gone. The row is marked as leaving while the write is
+   * in flight (`data-removing`/`data-undo` in the action cell), and the shared toast opens with the
+   * only honest sentence there is: the file does not come back from the disk, so "Desfazer" downloads
+   * the episode again. A refused write closes the window and says why — never a silent removal.
+   */
+  const handleDeleteFileNow = useCallback(
+    (row: EpisodeDTO): void => {
+      if (series === null) return;
+      const movie = series.format === 'MOVIE';
+      const code = episodeCode(row, movie);
+      const episodeTitle = (row.title ?? '').trim();
+      // A second removal inside the open window: the earlier row must not come back as "downloaded"
+      // when its mark is replaced, so the api is asked again first (T54).
+      if (undo.notice !== null) reload();
+      removedRow.current = row;
+      undo.open({
+        key: rowKey(row),
+        label: `${code} · ${episodeTitle === '' ? series.titleRomaji : episodeTitle}`,
+        detail: 'o arquivo não volta do disco; desfazer baixa o episódio de novo',
+      });
+      setBusyKey(rowKey(row));
+      void deleteEpisodeFile(series.id, row.season, row.number).then(
+        () => setBusyKey(null),
+        (reason: unknown) => {
+          undo.close();
+          removedRow.current = null;
+          setBusyKey(null);
+          toast.showToast({
+            title: 'Não foi possível excluir o arquivo',
+            description: toApiError(reason).message,
+            tone: 'danger',
+          });
+        },
+      );
+    },
+    [reload, series, toast, undo],
+  );
 
   const episodeColumns = useMemo(
     () =>
@@ -611,11 +700,12 @@ export function SeriesPage(): ReactElement {
         onOptions: handleOpenOptions,
         onMonitor: handleMonitorEpisode,
         onWatched: handleWatchedEpisode,
-        onDeleteFile: setFileToDelete,
+        onDeleteFile: handleDeleteFileNow,
         onCancel: handleCancelEpisode,
         onRetry: handleRetryEpisode,
         onRetryPrepare: handleRetryPrepare,
         busyKey,
+        removingKey: undo.notice?.key ?? null,
         movie: isMovie ?? false,
         finished: isFinishedAiring(series?.airingStatus ?? null),
         seriesTitle: series?.titleRomaji ?? '',
@@ -626,10 +716,12 @@ export function SeriesPage(): ReactElement {
       handleOpenOptions,
       handleMonitorEpisode,
       handleWatchedEpisode,
+      handleDeleteFileNow,
       handleCancelEpisode,
       handleRetryEpisode,
       handleRetryPrepare,
       busyKey,
+      undo.notice,
       isMovie,
       series?.airingStatus,
       series?.titleRomaji,
@@ -710,14 +802,24 @@ export function SeriesPage(): ReactElement {
     );
   }, [downloadingAll, series, toast]);
 
+  /**
+   * `Excluir série` (T54): one press removes the tracked series, and the header card leaves while the
+   * write is in flight.
+   *
+   * `deleteFiles=false` is spelled out — removing the tracked series must never silently unlink the
+   * user's files — and it is stated on the screen next to the control instead of being asked in a
+   * dialog. The route that no longer exists cannot be re-read, so the navigation waits for the
+   * animation and then goes to the library.
+   */
   const handleDelete = useCallback((): void => {
+    if (deleting) return;
     setDeleting(true);
-    // `deleteFiles=false` is the contract default the spec asks for: removing the tracked series
-    // must never silently unlink the user's files.
-    void api.deleteSeries(seriesId, { deleteFiles: false }).then(
+    void Promise.all([
+      api.deleteSeries(seriesId, { deleteFiles: false }),
+      new Promise<void>((resolve) => window.setTimeout(resolve, REMOVAL_MS)),
+    ]).then(
       () => {
         setDeleting(false);
-        setDeleteOpen(false);
         toast.showToast({
           title: 'Série removida',
           description: series?.titleRomaji,
@@ -727,7 +829,6 @@ export function SeriesPage(): ReactElement {
       },
       (reason: unknown) => {
         setDeleting(false);
-        setDeleteOpen(false);
         toast.showToast({
           title: 'Não foi possível excluir',
           description: toApiError(reason).message,
@@ -735,7 +836,7 @@ export function SeriesPage(): ReactElement {
         });
       },
     );
-  }, [navigate, series, seriesId, toast]);
+  }, [deleting, navigate, series, seriesId, toast]);
 
   if (!validId) {
     return (
@@ -816,132 +917,154 @@ export function SeriesPage(): ReactElement {
 
   return (
     <section className="series-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Card padding="md">
-        <div style={headerStyle}>
-          {series.coverImage !== null ? (
-            <img src={series.coverImage} alt="" style={coverStyle} />
-          ) : (
-            <div style={coverFallbackStyle} aria-hidden="true">
-              {titleInitials(series.titleRomaji)}
-            </div>
-          )}
+      {/* The card leaves while the write is in flight (T54): one press, one animation, no dialog. */}
+      <div className="series-card-wrap" data-removing={deleting ? 'true' : 'false'}>
+        <Card padding="md" className="series-card">
+          <div style={headerStyle}>
+            {series.coverImage !== null ? (
+              <img src={series.coverImage} alt="" style={coverStyle} />
+            ) : (
+              <div style={coverFallbackStyle} aria-hidden="true">
+                {titleInitials(series.titleRomaji)}
+              </div>
+            )}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 240 }}>
-            {/* The left row keeps only the back link (T26.3): the scoring rules moved to the
+            <div
+              style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 240 }}
+            >
+              {/* The left row keeps only the back link (T26.3): the scoring rules moved to the
                 right-hand action column, where the screen's commands live. */}
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-              <Link className="app-link" to="/" style={glyphLinkStyle}>
-                ← Voltar para a biblioteca
-              </Link>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <h2 style={{ margin: 0, fontSize: 24 }}>{series.titleRomaji}</h2>
-              {airingLabel !== null ? (
-                <Badge variant="soft" tone={airingTone}>
-                  {airingLabel}
-                </Badge>
+              <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                <Link className="app-link" to="/" style={glyphLinkStyle}>
+                  ← Voltar para a biblioteca
+                </Link>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h2 style={{ margin: 0, fontSize: 24 }}>{series.titleRomaji}</h2>
+                {airingLabel !== null ? (
+                  <Badge variant="soft" tone={airingTone}>
+                    {airingLabel}
+                  </Badge>
+                ) : null}
+              </div>
+              {synonyms.length > 0 ? (
+                <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
+                  Também conhecido como: {synonyms.join(' · ')}
+                </p>
+              ) : null}
+              <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
+                {titleMetaLabel(series)}
+              </p>
+              <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
+                {seasonLabel}
+                {nextEpisode !== null ? ` · ${nextEpisode}` : ''}
+              </p>
+              {synopsis.trim() !== '' ? (
+                <p data-testid="series-synopsis" style={synopsisStyle}>
+                  {synopsis}
+                </p>
+              ) : null}
+              {relations.length > 0 ? (
+                <ul aria-label="Sequências e predecessoras" style={relationListStyle}>
+                  {relations.map((relation) => {
+                    const label = RELATION_LABELS[relation.relationType] ?? relation.relationType;
+                    const title =
+                      relation.titleRomaji.trim() !== ''
+                        ? relation.titleRomaji
+                        : (relation.titleEnglish ?? `AniList ${relation.anilistId}`);
+
+                    return (
+                      <li key={`${relation.relationType}:${relation.anilistId}`}>
+                        <span>{label}: </span>
+                        {relation.trackedSeriesId !== null ? (
+                          <Link className="app-link" to={`/series/${relation.trackedSeriesId}`}>
+                            {title}
+                          </Link>
+                        ) : (
+                          <Link className="app-link" to={`/anilist/${relation.anilistId}`}>
+                            {title}
+                          </Link>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
               ) : null}
             </div>
-            {synonyms.length > 0 ? (
-              <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
-                Também conhecido como: {synonyms.join(' · ')}
-              </p>
-            ) : null}
-            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
-              {titleMetaLabel(series)}
-            </p>
-            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13 }}>
-              {seasonLabel}
-              {nextEpisode !== null ? ` · ${nextEpisode}` : ''}
-            </p>
-            {synopsis.trim() !== '' ? (
-              <p data-testid="series-synopsis" style={synopsisStyle}>
-                {synopsis}
-              </p>
-            ) : null}
-            {relations.length > 0 ? (
-              <ul aria-label="Sequências e predecessoras" style={relationListStyle}>
-                {relations.map((relation) => {
-                  const label = RELATION_LABELS[relation.relationType] ?? relation.relationType;
-                  const title =
-                    relation.titleRomaji.trim() !== ''
-                      ? relation.titleRomaji
-                      : (relation.titleEnglish ?? `AniList ${relation.anilistId}`);
 
-                  return (
-                    <li key={`${relation.relationType}:${relation.anilistId}`}>
-                      <span>{label}: </span>
-                      {relation.trackedSeriesId !== null ? (
-                        <Link className="app-link" to={`/series/${relation.trackedSeriesId}`}>
-                          {title}
-                        </Link>
-                      ) : (
-                        <Link className="app-link" to={`/anilist/${relation.anilistId}`}>
-                          {title}
-                        </Link>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-          </div>
-
-          {/* Right-hand actions: the monitor switch and the destructive action hug their content
+            {/* Right-hand actions: the monitor switch and the destructive action hug their content
               instead of stretching across the header, so the label and its track read as one
               control (T9.14). `marginLeft: auto` keeps the block right-aligned when the header
               wraps under a narrow viewport. */}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'flex-end',
-              gap: 10,
-              marginLeft: 'auto',
-            }}
-          >
-            {/* The scoring rules sit above `Baixar todos` and are styled as the secondary small
-                button they read as; the anchor keeps the route machine-readable (T26.3). */}
-            <Link
-              className="ui-button ui-button--secondary ui-button--sm"
-              style={secondaryLinkStyle}
-              to={`/series/${series.id}/scoring`}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'flex-end',
+                gap: 10,
+                marginLeft: 'auto',
+              }}
             >
-              Regras de pontuação
-            </Link>
-            {/* A finished or cancelled show has no future episodes to monitor, so the switch is
+              {/* The scoring rules sit above `Baixar todos` and are styled as the secondary small
+                button they read as; the anchor keeps the route machine-readable (T26.3). */}
+              <Link
+                className="ui-button ui-button--secondary ui-button--sm"
+                style={secondaryLinkStyle}
+                to={`/series/${series.id}/scoring`}
+              >
+                Regras de pontuação
+              </Link>
+              {/* A finished or cancelled show has no future episodes to monitor, so the switch is
                 not drawn at all; the header carries the badge instead (T26.3). `Download
                 automático` stays: it is about releases, not about airing. */}
-            {finished ? null : (
+              {finished ? null : (
+                <Switch
+                  size="sm"
+                  checked={series.monitored}
+                  onChange={handleToggleMonitored}
+                  label="Monitorado"
+                  ariaLabel={`Monitorar ${series.titleRomaji}`}
+                />
+              )}
               <Switch
                 size="sm"
-                checked={series.monitored}
-                onChange={handleToggleMonitored}
-                label="Monitorado"
-                ariaLabel={`Monitorar ${series.titleRomaji}`}
+                checked={series.autoDownload}
+                onChange={handleToggleAutoDownload}
+                label="Download automático"
+                ariaLabel="Download automático"
               />
-            )}
-            <Switch
-              size="sm"
-              checked={series.autoDownload}
-              onChange={handleToggleAutoDownload}
-              label="Download automático"
-              ariaLabel="Download automático"
-            />
-            <Button
-              variant="secondary"
-              loading={downloadingAll}
-              loadingLabel="Baixando"
-              onClick={handleDownloadAll}
-            >
-              Baixar todos os episódios
-            </Button>
-            <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-              Excluir série
-            </Button>
+              <Button
+                variant="secondary"
+                loading={downloadingAll}
+                loadingLabel="Baixando"
+                onClick={handleDownloadAll}
+              >
+                Baixar todos os episódios
+              </Button>
+              {/*
+              T54: an icon, not a sentence, and no confirmation block behind it. The data decision is
+              written under the control — the files stay on the disk — instead of being asked in a
+              dialog, which is the one fact the old red modal existed to state.
+            */}
+              <div style={removeGroupStyle}>
+                <IconButton
+                  variant="ghost"
+                  aria-label={`Excluir ${series.titleRomaji} da biblioteca`}
+                  title={`Excluir ${series.titleRomaji} da biblioteca — os arquivos ficam no disco`}
+                  disabled={deleting}
+                  data-remove-series
+                  onClick={handleDelete}
+                >
+                  <TrashIcon />
+                </IconButton>
+                <span style={removeHintStyle} data-delete-hint>
+                  os arquivos ficam no disco
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
-      </Card>
+        </Card>
+      </div>
 
       <Section
         title="Episódios"
@@ -990,36 +1113,8 @@ export function SeriesPage(): ReactElement {
         onGrabbed={reload}
       />
 
-      <ConfirmModal
-        open={deleteOpen}
-        danger
-        title="Excluir série"
-        message={`Remover "${series.titleRomaji}" da biblioteca? ${listedCount} ${
-          listedCount === 1 ? 'episódio sai' : 'episódios saem'
-        } junto com a série; os arquivos em disco serão mantidos.`}
-        confirmLabel={deleting ? 'Excluindo' : 'Excluir'}
-        cancelLabel="Cancelar"
-        onCancel={() => setDeleteOpen(false)}
-        onConfirm={handleDelete}
-      />
-
-      <ConfirmModal
-        open={fileToDelete !== null}
-        danger
-        title="Excluir arquivo"
-        message={
-          fileToDelete === null
-            ? ''
-            : `Remover o arquivo de ${episodeCode(
-                fileToDelete,
-                isMovie === true,
-              )} de "${series.titleRomaji}"? O episódio volta a ficar sem arquivo.`
-        }
-        confirmLabel="Excluir"
-        cancelLabel="Cancelar"
-        onCancel={() => setFileToDelete(null)}
-        onConfirm={handleConfirmDeleteFile}
-      />
+      {/* The second chance (T54): the same toast, the same 5 s window, as the sofa. */}
+      <UndoToast notice={undo.notice} phase={undo.phase} error={undo.error} onUndo={undo.undo} />
     </section>
   );
 }

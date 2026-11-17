@@ -1126,11 +1126,6 @@
   font-size: 19px;
 }
 
-.tv-series-remove[data-remove-confirm='true'] {
-  /* The second step is spoken by the label and the hint, not by a red block. */
-  color: var(--text);
-}
-
 @keyframes tv-card-leave {
   from {
     opacity: 1;
