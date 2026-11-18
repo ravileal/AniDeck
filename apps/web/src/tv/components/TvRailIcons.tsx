@@ -34,27 +34,6 @@ export function LibraryIcon(): ReactElement {
   );
 }
 
-/** Continuar assistindo: a play mark inside a ring, the verb of the shelf. */
-export function PlayIcon(): ReactElement {
-  return (
-    <svg {...GLYPH}>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M10 8.6l5.2 3.4-5.2 3.4z" />
-    </svg>
-  );
-}
-
-/** Lançando recentemente: a broadcast mark, the schedule the shelf watches. */
-export function RecentIcon(): ReactElement {
-  return (
-    <svg {...GLYPH}>
-      <circle cx="12" cy="12" r="2.1" />
-      <path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4" />
-      <path d="M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2" />
-    </svg>
-  );
-}
-
 /** Lançamentos: the cour's calendar with the day it is on. */
 export function LaunchIcon(): ReactElement {
   return (

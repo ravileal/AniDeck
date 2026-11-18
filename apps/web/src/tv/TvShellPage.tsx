@@ -145,9 +145,9 @@ export function useTvReady(): () => void {
  * its first answer through `onReady`, which is the only signal the splash needs.
  *
  * `pickSection` is "go to this part of the library": from `/tv/season` the anchor does not exist, so
- * the rail's Biblioteca/Continuar/Lançando items first come back to `/tv` (keeping the query string)
- * and the shelf opens at the top. It never scrolls the *rail* — that is the T46 §5 rule this task
- * keeps.
+ * the rail's Biblioteca item first comes back to `/tv` (keeping the query string) and the shelf opens
+ * at the top. It never scrolls the *rail* — that is the T46 §5 rule this task keeps. Since T62 the
+ * rail only carries navigation, so this is the one section destination left.
  */
 export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const [ready, setReady] = useState(false);

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
-import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SUGGESTION_LIMIT, searchAnime, titleInitials, titleMetaCardLabel } from '../../api/series';
 import type { AnimeMetadataDTO } from '../../api/types';
@@ -8,7 +7,7 @@ import { rankSuggestions } from '../../pages/components/AnimeSearchPanel';
 import { SearchIcon } from './TvRailIcons';
 
 /**
- * The anime search **inside the TV rail** (T51 §2).
+ * The anime search **inside the TV rail** (T51 §2, cards since T62 §1).
  *
  * The field used to be a sticky bar on top of the shelf. That is a mouse shape: on a 10-foot screen
  * it ate the band a card had to land in, and it made the rail a list of labels while the one control
@@ -17,13 +16,28 @@ import { SearchIcon } from './TvRailIcons';
  *
  * - suggestions while the viewer types (250 ms of silence, at least two characters — the same floors
  *   the desktop uses), ranked by partial word match so `ble` leads with Bleach;
- * - Enter opens the highlighted suggestion, or the first one when nothing is highlighted;
- * - the × button and Escape are the same "limpar tudo": term, list and focus back in the field.
+ * - Enter opens the highlighted card, or the first one when nothing is highlighted;
+ * - the × button and Escape are the same "limpar tudo": term, cards and focus back in the field.
  *
- * Choosing a result navigates to `/tv/anilist/:id`, the **TV** preview — never the desktop page —
- * and keeps the current query string so a laptop preview stays in the 10-foot layout (`?tv=1`).
- * The search never adds anything: adding lives on that preview page, which asks which mode the
- * viewer wants (T42).
+ * ## The results are cards, not a text list
+ *
+ * T62 §1: a viewer who searches on a television is looking for a **cover**. The results are
+ * therefore the rail's own poster cards — a vertical strip of them inside the expanded rail, two per
+ * row, in the shelf's own language (poster, title, status) — and not a dropdown of text rows hanging
+ * under the field. The strip is the only part of the rail that scrolls (`overflow-y: auto` on the
+ * panel itself), which keeps the T46 §5 rule intact for the rail as a whole.
+ *
+ * ## The remote
+ *
+ * ↑/↓ move the highlight through the strip while the caret stays in the field (the field is the
+ * combobox and names the active card through `aria-activedescendant`), Enter opens it, Escape clears
+ * the term and puts the caret back. With the field empty, ↓ belongs to the rail's own items — that is
+ * how a viewer reaches «Lançamentos» without a pointer.
+ *
+ * Choosing a result navigates to `/tv/anilist/:id`, the **TV** preview — never the desktop page — and
+ * keeps the current query string so a laptop preview stays in the 10-foot layout (`?tv=1`). The
+ * search never adds anything: adding lives on that preview page, which asks which mode the viewer
+ * wants (T42).
  */
 
 /** `250 ms` of silence before the rail asks AniList — the desktop's suggestion debounce. */
@@ -53,13 +67,8 @@ export function TvRailSearch({ focusToken = 0, onDismiss }: TvRailSearchProps = 
   const [failed, setFailed] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
-  /**
-   * The listbox is **portalled** to `document.body`: the rail clips its own overflow (that is the
-   * no-scroller rule), so a dropdown living inside it would be cut off at the rail's edge. It is
-   * positioned against the field with `position: fixed`, and the caret stays in the field because
-   * the option's `mousedown` is prevented.
-   */
-  const [anchor, setAnchor] = useState<{ top: number; left: number; width: number } | null>(null);
+  /** The cards, in paint order — a remote that walks past row three still sees it. */
+  const cardRefs = useRef<Array<HTMLElement | null>>([]);
   const listId = useRef(`tv-rail-search-${Math.random().toString(36).slice(2, 8)}`).current;
   const optionId = (index: number): string => `${listId}-option-${index}`;
 
@@ -109,18 +118,16 @@ export function TvRailSearch({ focusToken = 0, onDismiss }: TvRailSearchProps = 
     input?.focus();
   }, [focusToken]);
 
-  /** Keeps the portalled listbox under the field while the rail animates open or the window moves. */
+  /**
+   * Keeps the highlighted card visible inside the strip. `scrollIntoView` is optional on purpose:
+   * jsdom has no scroller, and a remote walk must never depend on one existing.
+   */
   useEffect(() => {
-    const place = (): void => {
-      const input = inputRef.current;
-      if (input === null) return;
-      const rect = input.getBoundingClientRect();
-      setAnchor({ top: rect.bottom + 6, left: rect.left, width: rect.width });
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [open, term, focusToken, suggestions.length]);
+    if (active < 0) return;
+    const card = cardRefs.current[active];
+    if (card === null || card === undefined) return;
+    if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
+  }, [active, suggestions.length]);
 
   const openResult = useCallback(
     (anime: AnimeMetadataDTO): void => {
@@ -182,38 +189,40 @@ export function TvRailSearch({ focusToken = 0, onDismiss }: TvRailSearchProps = 
 
   return (
     <div className="tv-rail-search" data-tv-rail-search>
-      <span className="tv-rail-search-icon" aria-hidden="true">
-        <SearchIcon />
-      </span>
-      <input
-        ref={inputRef}
-        className="tv-rail-search-input"
-        type="search"
-        role="combobox"
-        aria-label="Buscar anime no AniList"
-        aria-autocomplete="list"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        aria-haspopup="listbox"
-        aria-activedescendant={expanded && active >= 0 ? optionId(active) : undefined}
-        placeholder="Buscar anime"
-        value={term}
-        onChange={(event) => setTerm(event.target.value)}
-        onKeyDown={onKeyDown}
-        onFocus={() => {
-          if (suggestions.length > 0) setOpen(true);
-        }}
-      />
-      {term === '' ? null : (
-        <button
-          type="button"
-          className="tv-rail-search-clear"
-          aria-label="Limpar busca"
-          onClick={clearTerm}
-        >
-          ×
-        </button>
-      )}
+      <div className="tv-rail-search-field">
+        <span className="tv-rail-search-icon" aria-hidden="true">
+          <SearchIcon />
+        </span>
+        <input
+          ref={inputRef}
+          className="tv-rail-search-input"
+          type="search"
+          role="combobox"
+          aria-label="Buscar anime no AniList"
+          aria-autocomplete="list"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-haspopup="listbox"
+          aria-activedescendant={expanded && active >= 0 ? optionId(active) : undefined}
+          placeholder="Buscar anime"
+          value={term}
+          onChange={(event) => setTerm(event.target.value)}
+          onKeyDown={onKeyDown}
+          onFocus={() => {
+            if (suggestions.length > 0) setOpen(true);
+          }}
+        />
+        {term === '' ? null : (
+          <button
+            type="button"
+            className="tv-rail-search-clear"
+            aria-label="Limpar busca"
+            onClick={clearTerm}
+          >
+            ×
+          </button>
+        )}
+      </div>
 
       {searching ? (
         <p className="tv-rail-search-status" role="status">
@@ -229,52 +238,44 @@ export function TvRailSearch({ focusToken = 0, onDismiss }: TvRailSearchProps = 
         </p>
       ) : null}
 
-      {expanded
-        ? createPortal(
-            <ul
-              id={listId}
-              role="listbox"
-              aria-label="Sugestões de anime"
-              className="tv-rail-search-list"
-              style={
-                anchor === null
-                  ? undefined
-                  : { top: anchor.top, left: anchor.left, width: anchor.width }
-              }
+      {expanded ? (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Resultados da busca"
+          className="tv-rail-results"
+          data-tv-rail-results
+        >
+          {suggestions.map((anime, index) => (
+            <li
+              key={anime.anilistId}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === active}
+              className="tv-rail-card"
+              data-tv-rail-card
+              data-anilist-id={String(anime.anilistId)}
+              data-active={index === active ? 'true' : 'false'}
+              ref={(element) => {
+                cardRefs.current[index] = element;
+              }}
+              // Keep the field focused: the click is the choice, not a blur then a closed strip.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => openResult(anime)}
             >
-              {suggestions.map((anime, index) => (
-                <li
-                  key={anime.anilistId}
-                  id={optionId(index)}
-                  role="option"
-                  aria-selected={index === active}
-                >
-                  <button
-                    type="button"
-                    className="tv-rail-search-option"
-                    data-active={index === active ? 'true' : 'false'}
-                    // Keep the field focused: the click is the choice, not a blur then a closed list.
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => openResult(anime)}
-                  >
-                    <span className="tv-rail-search-cover">
-                      {anime.coverImage === null ? (
-                        titleInitials(anime.titleRomaji)
-                      ) : (
-                        <img src={anime.coverImage} alt="" loading="lazy" />
-                      )}
-                    </span>
-                    <span className="tv-rail-search-text">
-                      <span className="tv-rail-search-title">{anime.titleRomaji}</span>
-                      <span className="tv-rail-search-meta">{titleMetaCardLabel(anime)}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>,
-            document.body,
-          )
-        : null}
+              <span className="tv-rail-card-cover">
+                {anime.coverImage === null ? (
+                  titleInitials(anime.titleRomaji)
+                ) : (
+                  <img src={anime.coverImage} alt="" loading="lazy" />
+                )}
+              </span>
+              <span className="tv-rail-card-title">{anime.titleRomaji}</span>
+              <span className="tv-rail-card-meta">{titleMetaCardLabel(anime)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

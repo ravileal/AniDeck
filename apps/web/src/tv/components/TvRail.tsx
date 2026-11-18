@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { LaunchIcon, LibraryIcon, PlayIcon, RailChevronIcon, RecentIcon } from './TvRailIcons';
+import { LaunchIcon, LibraryIcon, RailChevronIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
 
 /**
@@ -59,14 +59,16 @@ export interface TvRailItem {
 }
 
 /**
- * The rail, in the order the viewer reads it: the library first (it is the home screen), then the
- * two live shelves it holds, and then the cour's own catalogue, which is the only item that is not
- * a section of the shelf.
+ * The rail is **navigation only** (T62 §2). The two content rows the shelf paints — «Continuar
+ * assistindo» and «Lançando recentemente» — are the library's, and they live there and nowhere
+ * else: a sidebar is a way around the app, not a second, narrower copy of the screen it sits next
+ * to. What is left is the library itself (a scroll target on `/tv`) and the cour (its own route).
+ *
+ * There is deliberately no «Fila» or «Regras» item: the TV shell has no such screen yet, and a
+ * destination that drops a viewer into the mouse layout is worse than a shorter rail.
  */
 export const DEFAULT_TV_RAIL_ITEMS: readonly TvRailItem[] = Object.freeze([
   { id: 'library', label: 'Biblioteca', icon: <LibraryIcon />, section: 'library' },
-  { id: 'continue', label: 'Continuar assistindo', icon: <PlayIcon />, section: 'continue' },
-  { id: 'recent', label: 'Lançando recentemente', icon: <RecentIcon />, section: 'recent' },
   { id: 'season', label: 'Lançamentos', icon: <LaunchIcon />, path: '/tv/season' },
 ]);
 
