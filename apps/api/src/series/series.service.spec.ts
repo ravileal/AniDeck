@@ -545,11 +545,18 @@ class FakeEpisodeRepository {
     return row;
   }
 
+  /**
+   * T64: a write that "succeeded" and left the row intact — the half-done delete the api must never
+   * answer as a success.
+   */
+  leaveFileAfterRemove = false;
+
   /** One transaction in production; the double records it as one call and applies both writes. */
   async removeFile(id: number): Promise<boolean> {
     this.removedFiles.push(id);
     const row = this.rows.find((entry) => entry.id === id);
     if (row === undefined) return false;
+    if (this.leaveFileAfterRemove) return true;
     row.file = null;
     row.hasFile = false;
     return true;
@@ -1028,6 +1035,49 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
         torrent_path: null,
         torrent_action: 'remove',
       });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * T64 — the golden rule of the episode controls, enforced on the server: a `DELETE` that answers ok
+   * means the episode really has no file.
+   *
+   * The client asks "is it over?" after every removal (file, progress, player) and only takes the card
+   * out on a yes. The reverse has to hold too: if the write left the row with a file, the route must
+   * not answer `204` — a success the screen would act on and the api would then contradict.
+   */
+  it('answers 500 file_not_removed when the write left the episode with its file (T64)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'anime-episode-'));
+    const path = join(directory, 'E01.mkv');
+    await writeFile(path, 'video');
+    try {
+      const { service, episodes, published } = buildEpisodeHarness(
+        seriesRow({ id: 1 }),
+        [
+          episode({
+            hasFile: true,
+            file: {
+              id: 9,
+              episodeId: 11,
+              path,
+              size: 5,
+              quality: '1080p',
+              releaseGroup: 'SubsPlease',
+              importedAt: '2026-10-30T03:10:00.000Z',
+            },
+          }),
+        ],
+        directory,
+      );
+      episodes.leaveFileAfterRemove = true;
+
+      expect(await errorBody(service.deleteEpisodeFile(1, 1, 1))).toEqual({
+        error: 'file_not_removed',
+      });
+      // Nothing is published: the executor must not drop a torrent for a removal that did not happen.
+      expect(published).toHaveLength(0);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

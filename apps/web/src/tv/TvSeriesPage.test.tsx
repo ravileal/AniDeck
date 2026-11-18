@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackDTO, QueueItemDTO, QueueSnapshotDTO } from '../api/types';
 import { UNDO_WINDOW_MS } from '../components/undo';
-import { episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
+import { DELETE_ARM_MS, episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
 import {
   episodeOrb,
   EPISODE_ACTION_LEGEND,
@@ -1896,7 +1896,9 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     renderScreen(cancelHandlers(inFlightSeries(), cancels));
 
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
-    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('aria-label')).toBe('Cancelar S04E01');
+    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('aria-label')).toBe(
+      'Cancelar o download de S04E01',
+    );
 
     press('ArrowRight');
     await waitFor(() =>
@@ -2465,18 +2467,84 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// remover: o arquivo do episódio e a série, do sofá (T54)
+// excluir o episódio: two-stage confirm, ring progress, leave on server proof (T64)
 // ---------------------------------------------------------------------------
 
-/** The screen inside a router that has a shelf and an api that accepts the removals. */
-const renderRemovalScreen = (series: TvSeriesDetail): { deletes: string[]; watch: string[] } => {
+/**
+ * The screen with a removal whose server answer the test owns.
+ *
+ * `holdDelete` keeps the `DELETE` promise open, so the test can look at the screen *while* the write
+ * runs; `holdConfirm` does the same for the season read that follows it, which is the only thing
+ * allowed to take the card out; `keepFile` makes the api keep reporting the file, the state a server
+ * bug would leave behind.
+ */
+interface RemovalScreen {
+  deletes: string[];
+  watch: string[];
+  /** Reads of `GET /api/v1/series/2` seen after the `DELETE` was sent. */
+  seasonReads: () => number;
+  releaseDelete: () => void;
+  releaseConfirm: () => void;
+}
+
+const renderRemovalScreen = (
+  series: TvSeriesDetail,
+  {
+    holdDelete = false,
+    holdConfirm = false,
+    keepFile = false,
+  }: { holdDelete?: boolean; holdConfirm?: boolean; keepFile?: boolean } = {},
+): RemovalScreen => {
   const deletes: string[] = [];
   const watch: string[] = [];
+  let sent = false;
+  let postDeleteReads = 0;
+  let releaseDelete: () => void = () => {};
+  let releaseConfirm: () => void = () => {};
+  const deleteGate = new Promise<void>((resolve) => {
+    releaseDelete = resolve;
+  });
+  const confirmGate = new Promise<void>((resolve) => {
+    releaseConfirm = resolve;
+  });
+
+  /** The season once the file is gone: no file, no progress, the settled download row still there. */
+  const removedSeason = (): TvSeriesDetail => ({
+    ...series,
+    episodes: series.episodes.map((row) =>
+      row.number === 2
+        ? { ...row, hasFile: false, file: null, progress: null, status: 'ready' }
+        : row,
+    ),
+  });
+
+  const answer = (): Response => {
+    if (!sent) return jsonResponse({ body: series });
+    if (keepFile) return jsonResponse({ body: series });
+    return jsonResponse({ body: removedSeason() });
+  };
+
   stubFetch({
     ...screenHandlers(series),
+    'GET /api/v1/series/2': () => {
+      if (!sent) return answer();
+      // Every season read the screen makes *after* the DELETE is one attempt at the proof.
+      postDeleteReads += 1;
+      if (holdConfirm) {
+        return confirmGate.then(() => answer()) as unknown as Response;
+      }
+      return answer();
+    },
+    // The player's own verdict once the file is gone: nothing to play, whatever it cached before.
+    '/api/v1/episodes/15/playback': () =>
+      jsonResponse({
+        body: { ...playable(), mode: 'none', hash: null, file_index: null, reason: 'no_file' },
+      }),
     'DELETE /api/v1/series/2/episodes/4/2/file': () => {
       deletes.push('/api/v1/series/2/episodes/4/2/file');
-      return jsonResponse({ status: 204 });
+      sent = true;
+      if (!holdDelete) return jsonResponse({ status: 204 });
+      return deleteGate.then(() => jsonResponse({ status: 204 })) as unknown as Response;
     },
     'DELETE /api/v1/series/2/episodes/4/1/file': () => {
       deletes.push('/api/v1/series/2/episodes/4/1/file');
@@ -2503,84 +2571,51 @@ const renderRemovalScreen = (series: TvSeriesDetail): { deletes: string[]; watch
     </MemoryRouter>,
   );
 
-  return { deletes, watch };
+  return {
+    deletes,
+    watch,
+    seasonReads: () => postDeleteReads,
+    releaseDelete: () => releaseDelete(),
+    releaseConfirm: () => releaseConfirm(),
+  };
 };
 
-describe('<TvSeriesPage /> — excluir o episódio (T54)', () => {
-  it('deletes on the first OK: a trash icon, named for the episode and the series, no question', async () => {
+/** Two presses on the same still's trash: the arm, then the decision. */
+const armAndDelete = async (): Promise<void> => {
+  const button = nodeOf('[data-delete-id="4:2"]');
+  fireEvent.click(button);
+  fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
+};
+
+describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
+  it('arms on the first OK without sending anything, and deletes on the second', async () => {
     const { deletes } = renderRemovalScreen(detail());
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
-
-    const button = nodeOf('[data-delete-id="4:2"]');
-    expect(button.tagName).toBe('BUTTON');
-    // The complaint, answered: no visible word on the control and no danger state anywhere on it.
-    expect(button.textContent).toBe('');
-    expect(button.hasAttribute('data-delete-confirm')).toBe(false);
-    expect(button.getAttribute('aria-label')).toBe(
-      'Excluir o arquivo de S04E02 · Episódio 2 · Tokyo Revengers: Santen Sensou-hen',
-    );
-    expect(button.getAttribute('title')).toBe(
-      'Excluir o arquivo de S04E02 de Tokyo Revengers: Santen Sensou-hen',
-    );
 
     press('ArrowRight');
     await waitFor(() =>
       expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('true'),
     );
 
-    // One OK is the decision: the DELETE goes out and nothing asks anything first.
+    // The first OK is the question, on the control itself: the same button changes face.
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+    expect(deletes).toHaveLength(0);
+    const armed = nodeOf('[data-delete-id="4:2"]');
+    expect(armed.textContent).toBe('');
+    expect(armed.getAttribute('aria-label')).toBe(
+      'Confirmar a exclusão do arquivo de S04E02 · Episódio 2 · Tokyo Revengers: Santen Sensou-hen',
+    );
+    // A glyph change is the whole confirmation: no sentence on the row.
+    expect(armed.querySelectorAll('svg')).toHaveLength(1);
+
     press('Enter');
     await waitFor(() => expect(deletes).toEqual(['/api/v1/series/2/episodes/4/2/file']));
-    expect(document.querySelector('[data-tv-delete-confirm]')).toBeNull();
-    expect(screen.queryByText('Excluir o arquivo? OK confirma')).toBeNull();
-    expect(nodeOf('[data-card-id="4:2"]').querySelector('[data-tone="danger"]')).toBeNull();
   });
 
-  it('takes the item out with data-removing/data-undo, moves the ring to the next still, offers undo', async () => {
-    const { deletes } = renderRemovalScreen(detail());
-    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
-
-    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
-    await waitFor(() => expect(deletes).toHaveLength(1));
-
-    const card = nodeOf('[data-card-id="4:2"]');
-    expect(card.getAttribute('data-removing')).toBe('true');
-    expect(card.getAttribute('data-undo')).toBe('true');
-    // Out of the ring, so the viewer does not walk onto a row that is leaving.
-    expect(card.getAttribute('aria-hidden')).toBe('true');
-    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-focused')).toBe('false');
-
-    // The natural neighbour: the still below it takes the ring.
-    await waitFor(() => expect(focusedCardId()).toBe('4:3'));
-
-    // The second chance names the episode and the one thing it can do.
-    const toast = document.querySelector('[data-undo-toast]');
-    expect(toast?.textContent).toContain('S04E02 · Episódio 2');
-    expect(toast?.textContent).toContain(
-      'o arquivo não volta do disco; desfazer baixa o episódio de novo',
-    );
-    expect(within(toast as HTMLElement).getByRole('button', { name: 'Desfazer' })).toBeTruthy();
-    // The window is the shared 5 s one, and it is drawn as a countdown.
-    const timer = document.querySelector<HTMLElement>('.undo-toast-timer');
-    expect(timer?.style.animationDuration).toBe(`${UNDO_WINDOW_MS}ms`);
-  });
-
-  it('undoes by downloading the episode again, and says so', async () => {
-    const { deletes, watch } = renderRemovalScreen(detail());
-    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
-
-    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
-    await waitFor(() => expect(deletes).toHaveLength(1));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }));
-    await waitFor(() => expect(watch).toEqual(['/api/v1/series/2/episodes/4/2/watch']));
-    // The truth in the screen's own words: it did not restore a file, it downloaded it again.
-    expect(await screen.findByText('Baixando S04E02 de novo')).toBeTruthy();
-    expect(document.querySelector('[data-undo-toast]')).toBeNull();
-    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-removing')).toBe('false');
-  });
-
-  it("closes the window by itself and puts the row back in the api's own shape", async () => {
+  it('disarms itself after 3 s without a second OK', async () => {
     const { deletes } = renderRemovalScreen(detail());
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
@@ -2589,19 +2624,210 @@ describe('<TvSeriesPage /> — excluir o episódio (T54)', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(deletes).toHaveLength(1);
-    expect(document.querySelector('[data-undo-toast]')).toBeTruthy();
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true');
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS - 1);
+      await vi.advanceTimersByTimeAsync(DELETE_ARM_MS - 1);
     });
-    expect(document.querySelector('[data-undo-toast]')).toBeTruthy();
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
+    // Back to the plain trash: the next press asks again instead of deleting.
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('false');
+    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(deletes).toHaveLength(0);
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true');
+  });
+
+  it('disarms when the ring moves to another still', async () => {
+    const { deletes } = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+
+    // Moving to another item is the answer "not this one": the armed window closes with it.
+    press('ArrowDown');
+    await waitFor(() => expect(focusedCardId()).toBe('4:3'));
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('false'),
+    );
+    expect(deletes).toHaveLength(0);
+  });
+
+  it('keeps the card in place with data-removing while the write runs, and blocks the player', async () => {
+    const view = renderRemovalScreen(detail(), { holdDelete: true });
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+
+    const card = nodeOf('[data-card-id="4:2"]');
+    // Still on screen — that is the complaint about the card vanishing and coming back.
+    expect(card.isConnected).toBe(true);
+    expect(card.getAttribute('data-removing')).toBe('true');
+    // Nothing left yet: the undo window only opens on the api's confirmation.
+    expect(card.getAttribute('data-undo')).toBe('false');
     expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    // The control shows the removal running, and it takes no second command.
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-busy')).toBe('true');
+    expect(nodeOf('[data-delete-id="4:2"]').hasAttribute('disabled')).toBe(true);
+
+    // Play is dead while the removal is in flight, by pointer and by remote.
+    fireEvent.click(nodeOf('[data-card-id="4:2"]'));
+    press('Enter');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(playState()).toBeNull();
+
+    view.releaseDelete();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-undo')).toBe('true'),
+    );
+    // And the player is still shut once it left: no stale answer survives the removal.
+    fireEvent.click(nodeOf('[data-card-id="4:2"]'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(playState()).toBeNull();
+  });
+
+  it('leaves only after the api says the file, the progress and the player are gone', async () => {
+    const view = renderRemovalScreen(detail(), { holdConfirm: true });
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+    // The `204` is not the proof: the card stays until the season read confirms the removal.
+    await waitFor(() => expect(view.seasonReads()).toBeGreaterThan(0));
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-undo')).toBe('false');
+    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+
+    view.releaseConfirm();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-undo')).toBe('true'),
+    );
+    const toast = document.querySelector('[data-undo-toast]');
+    expect(toast?.textContent).toContain('S04E02 · Episódio 2');
+    // The second chance is the shared 5 s window, drawn as a countdown.
+    const timer = document.querySelector<HTMLElement>('.undo-toast-timer');
+    expect(timer?.style.animationDuration).toBe(`${UNDO_WINDOW_MS}ms`);
+    // Out of the ring, and the player answer the screen held before the delete is gone with it.
+    await waitFor(() => expect(focusedCardId()).toBe('4:3'));
+    expect(playState()).toBeNull();
+  });
+
+  it('keeps the card and says why when the api still reports the file', async () => {
+    const view = renderRemovalScreen(detail(), { keepFile: true });
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+
+    expect(await screen.findByText(/ainda reporta o arquivo deste episódio/)).toBeTruthy();
+    // The card never left: a failed removal is never a silent one.
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-undo')).toBe('false');
+    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    // And it is not left looking like the deletion is still running.
     expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-removing')).toBe('false');
+  });
+
+  it('fills the play ring with the download percent pushed by the queue stream', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const series = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          download: { queueItemId: 'q-1', state: 'downloading' },
+        }),
+      ],
+    });
+    renderScreen(screenHandlers(series));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    const stream = FakeEventSource.instances[0];
+    if (stream === undefined) throw new Error('the screen did not listen to the queue stream');
+    await act(async () => {
+      stream.emit(
+        'queue',
+        queueFrame([
+          queueRow({
+            state: 'downloading',
+            source: {
+              indexer: 'nyaa',
+              title: 'Tokyo Revengers S04E01',
+              pageUrl: null,
+              infoHash: HASH.toLowerCase(),
+              size: 1_400_000_000,
+              category: null,
+            },
+          }),
+        ]),
+      );
+      stream.emit('progress', {
+        topic: 'download.progress',
+        seq: 1,
+        receivedAt: '2026-11-14T12:00:00.000Z',
+        payload: {
+          source: 'hub',
+          sampledAt: '2026-11-14T12:00:00.000Z',
+          count: 1,
+          torrents: [
+            {
+              infoHash: HASH.toLowerCase(),
+              name: 'Tokyo Revengers S04E01',
+              percent: 42.6,
+              rateDownload: 2_000_000,
+              rateUpload: 0,
+              etaSeconds: 30,
+              status: 4,
+              leftBytes: 800,
+              totalBytes: 1_400,
+              downloadedBytes: 600,
+              downloadDir: '/downloads/anime',
+              error: 0,
+              errorString: '',
+            },
+          ],
+        },
+      });
+    });
+
+    const orb = nodeOf('[data-card-id="4:1"] [data-tv-orb]');
+    // The play glyph with the download share as its border — not the state circle it wore before.
+    expect(orb.getAttribute('data-tv-orb')).toBe('download');
+    expect(orb.getAttribute('data-ring-percent')).toBe('43');
+    expect(orb.style.getPropertyValue('--tv-ring')).toBe('43');
+    expect(orb.getAttribute('aria-label') ?? orb.getAttribute('title')).toContain('43');
+    // The card still opens the player: watching while it downloads is the whole point.
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-playable')).toBe('false');
+  });
+
+  it('draws Cancelar as an icon in the same box as Excluir, with its whole sentence as the name', async () => {
+    renderScreen(cancelHandlers(inFlightSeries(), []));
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    const cancel = nodeOf('[data-cancel-id="4:1"]');
+    expect(cancel.tagName).toBe('BUTTON');
+    expect(cancel.textContent).toBe('');
+    expect(cancel.getAttribute('aria-label')).toBe('Cancelar o download de S04E01');
+    const deleteBox = cssRule('.tv-series-delete');
+    const cancelBox = cssRule('.tv-series-cancel');
+    for (const rule of [deleteBox, cancelBox]) {
+      expect(rule).toMatch(/width:\s*46px/);
+      expect(rule).toMatch(/height:\s*46px/);
+    }
   });
 
   it('offers no Excluir on an episode without a file', async () => {

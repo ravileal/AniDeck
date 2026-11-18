@@ -2,8 +2,9 @@ import type { ReactElement } from 'react';
 import { Badge, Button, IconButton } from '@ravileal/ui';
 import { episodeProgressLabel, isEpisodeWatched } from '../../api/series';
 import type { EpisodeDTO, EpisodeStatus } from '../../api/types';
-import { CheckIcon, ClockIcon, EyeIcon, TrashIcon } from './icons';
+import { CheckIcon, ClockIcon, CloseIcon, EyeIcon, TrashIcon } from './icons';
 import { PlaybackButton } from './PlaybackButton';
+import './episodeActions.css';
 
 /**
  * The two row cells that carry behaviour: `Status` (what the tracker did with the episode plus the
@@ -223,14 +224,29 @@ export interface EpisodeActionsCellProps {
   /** This row has an action in flight. */
   busy: boolean;
   /**
-   * T54: this row's file has just been deleted and the undo window is open. The cell keeps the mark
-   * (`data-removing`/`data-undo`) and nothing else: the row is leaving, and its verbs with it.
+   * T64: this row's `DELETE …/file` is in flight. The row stays exactly where it is — the complaint
+   * was a card that vanished and came back — the trash wears the removal's ring, and no verb here
+   * answers until the api confirms the episode has no file, no progress and no player.
    */
   removing?: boolean;
+  /**
+   * T54/T64: the file is gone and the undo window is open. The cell keeps the mark
+   * (`data-removing`/`data-undo`) and nothing else: the row is leaving, and its verbs with it.
+   */
+  removed?: boolean;
+  /** T64: the trash is armed — the first press asked, the second one inside 3 s deletes. */
+  armed?: boolean;
+  /**
+   * T64: the download share (`0`–`100`) of an episode the queue says is downloading, for the play
+   * button's filled border. `null` keeps the plain button.
+   */
+  progressPercent?: number | null;
   onGrab: (episode: EpisodeDTO) => void;
   onCancel: (episode: EpisodeDTO) => void;
   onRetry: (episode: EpisodeDTO) => void;
   onDeleteFile: (episode: EpisodeDTO) => void;
+  /** T64: the first press, which only arms the trash. */
+  onArmDelete: (episode: EpisodeDTO) => void;
   onMonitor: (episode: EpisodeDTO, monitored: boolean) => void;
   onWatched: (episode: EpisodeDTO, watched: boolean) => void;
   /**
@@ -256,10 +272,14 @@ export function EpisodeActionsCell({
   disabled,
   busy,
   removing = false,
+  removed = false,
+  armed = false,
+  progressPercent = null,
   onGrab,
   onCancel,
   onRetry,
   onDeleteFile,
+  onArmDelete,
   onMonitor,
   onWatched,
   onRetryPrepare,
@@ -269,13 +289,17 @@ export function EpisodeActionsCell({
   // T47: the file is in the library but the player could not open it — a preparation failure, never
   // "pronto". It is not something to play, and the retry probes the player again (no re-download).
   const prepareFailed = episode.playback?.state === 'player_unavailable';
+  /** T64: the removal owns the row — nothing here answers until the api confirms it finished. */
+  const locked = disabled || removing;
 
   /*
-   * T54: the file was deleted on the press, and the row is on its way out for the length of the undo
-   * window. The mark is the whole cell — no verbs on a row that is leaving — and it is what both the
-   * CSS animation and the undo read.
+   * T54: the file was deleted and the row is on its way out for the length of the undo window. The
+   * mark is the whole cell — no verbs on a row that is leaving — and it is what both the CSS
+   * animation and the undo read. T64 keeps this for the *undo window only*: while the DELETE is in
+   * flight the row is still here, with its ring and no verbs (`locked` above), because a card that
+   * leaves before the api answered is the bug the user reported.
    */
-  if (removing) {
+  if (removed) {
     return <div style={actionGroupStyle} data-removing="true" data-undo="true" />;
   }
 
@@ -294,7 +318,8 @@ export function EpisodeActionsCell({
         id={episode.id}
         title={`${seriesTitle} ${code}`.trim()}
         code={code}
-        disabled={disabled}
+        disabled={locked}
+        progressPercent={episode.status === 'downloading' ? progressPercent : null}
       />
     ) : null;
 
@@ -304,7 +329,7 @@ export function EpisodeActionsCell({
       variant="secondary"
       loading={busy}
       loadingLabel="Buscando"
-      disabled={disabled}
+      disabled={locked}
       aria-label={`Baixar ${code}`}
       onClick={(event) => {
         event.stopPropagation();
@@ -352,21 +377,28 @@ export function EpisodeActionsCell({
 
     switch (episode.status) {
       case 'downloading':
+        /*
+         * T64: the cancel is an icon in the same box as the other row controls — no word on the row,
+         * the whole sentence in `aria-label`. While the cancellation runs the arc in its border is
+         * the progress, exactly like the trash during a removal.
+         */
         return (
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={busy}
-            loadingLabel="Cancelando"
-            disabled={disabled}
-            aria-label={`Cancelar ${code}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onCancel(episode);
-            }}
-          >
-            Cancelar
-          </Button>
+          <span className="episode-verb" data-busy={busy ? 'true' : 'false'}>
+            {busy ? <span className="episode-verb-ring" aria-hidden="true" /> : null}
+            <IconButton
+              size="sm"
+              variant="ghost"
+              aria-label={`Cancelar o download de ${code}`}
+              title={`Cancelar o download de ${code}`}
+              disabled={locked}
+              onClick={(event) => {
+                event.stopPropagation();
+                onCancel(episode);
+              }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </span>
         );
       case 'failed':
         return (
@@ -404,7 +436,7 @@ export function EpisodeActionsCell({
         aria-label={watched ? `Desmarcar ${code} como assistido` : `Marcar ${code} como assistido`}
         title={watched ? 'Desmarcar como assistido' : 'Marcar como assistido'}
         aria-pressed={watched}
-        disabled={disabled}
+        disabled={locked}
         style={watched ? { color: 'var(--accent)' } : undefined}
         onClick={(event) => {
           event.stopPropagation();
@@ -423,7 +455,7 @@ export function EpisodeActionsCell({
         aria-label={episode.monitored ? `Não monitorar ${code}` : `Monitorar ${code}`}
         title={episode.monitored ? 'Monitorando este episódio' : 'Episódio não monitorado'}
         aria-pressed={episode.monitored}
-        disabled={disabled}
+        disabled={locked}
         style={episode.monitored ? undefined : { color: 'var(--muted)' }}
         onClick={(event) => {
           event.stopPropagation();
@@ -434,25 +466,56 @@ export function EpisodeActionsCell({
       </IconButton>
     );
 
+  /*
+   * T44/T64: the file's delete. It is a trash glyph that asks on its own face — the first click arms
+   * it (`data-armed`, the danger ring around the same control, the glyph a check) and the second one
+   * inside the window deletes; while the DELETE runs it is a turning arc and the row stays put.
+   */
   const deleteButton = episode.hasFile ? (
-    <IconButton
-      size="sm"
-      variant="ghost"
-      aria-label={`Excluir o arquivo de ${code} de ${seriesTitle}`}
-      title={`Excluir o arquivo de ${code} de ${seriesTitle}`}
-      disabled={disabled}
-      style={{ color: 'var(--ui-red)' }}
-      onClick={(event) => {
-        event.stopPropagation();
-        onDeleteFile(episode);
-      }}
+    <span
+      className="episode-verb"
+      data-armed={armed && !removing ? 'true' : 'false'}
+      data-busy={removing ? 'true' : 'false'}
     >
-      <TrashIcon />
-    </IconButton>
+      {removing ? <span className="episode-verb-ring" aria-hidden="true" /> : null}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        aria-label={
+          removing
+            ? `Excluindo o arquivo de ${code}…`
+            : armed
+              ? `Confirmar a exclusão do arquivo de ${code} de ${seriesTitle}`
+              : `Excluir o arquivo de ${code} de ${seriesTitle}`
+        }
+        title={
+          armed ? 'Clique de novo para excluir' : `Excluir o arquivo de ${code} de ${seriesTitle}`
+        }
+        disabled={locked}
+        style={{ color: 'var(--ui-red)' }}
+        onClick={(event) => {
+          event.stopPropagation();
+          // One click arms, the next one deletes: the screen decides which of the two this is.
+          if (armed) onDeleteFile(episode);
+          else onArmDelete(episode);
+        }}
+      >
+        {armed && !removing ? <CheckIcon /> : <TrashIcon />}
+      </IconButton>
+    </span>
   ) : null;
 
   return (
-    <div style={actionGroupStyle}>
+    <div
+      style={actionGroupStyle}
+      /*
+       * T64: the row is here, and it is not answering. `data-removing` without `data-undo` is the
+       * write in flight — the state the user asked for instead of a card that vanishes and returns.
+       */
+      data-removing={removing ? 'true' : 'false'}
+      data-undo="false"
+      aria-busy={removing ? true : undefined}
+    >
       {watch}
       {primary}
       <div style={iconGroupStyle}>

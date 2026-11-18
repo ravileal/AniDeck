@@ -1,6 +1,7 @@
 import { ApiError, api, request, toApiError, withQuery } from './client';
 import type { RequestOptions } from './client';
 import { grabRelease } from './queue';
+import { getPlayback } from './playback';
 import { fetchEpisodeOptions } from './releases';
 import type {
   AnimeMetadataDTO,
@@ -14,6 +15,7 @@ import type {
   RemoveSeriesResultDTO,
   SeriesDTO,
   SeriesDetailDTO,
+  TorrentProgressDTO,
   WatchEpisodeDTO,
 } from './types';
 
@@ -539,6 +541,146 @@ export const deleteEpisodeFile = (
     ...options,
     method: 'DELETE',
   });
+
+/**
+ * `PUT`/`DELETE`-side proof of a removal (T64).
+ *
+ * The golden rule of the episode controls is that the client never decides by itself that a removal
+ * is over: it asks the api. The `204` of `DELETE …/file` says the write was accepted; what the
+ * viewer needs is that the *episode* really has nothing left — no library file, no progress row and
+ * no playback the player would still serve. This function is that question, in the same words the
+ * screen prints when the answer is "not yet".
+ */
+export interface EpisodeRemovalTarget {
+  seriesId: number;
+  season: number;
+  number: number;
+  /** `episodes.id`, so the player can be asked about the same episode (`null`: no such route). */
+  episodeId: number | null;
+}
+
+/** Why the api would not confirm a removal. Each one is a different sentence on the screen. */
+export type EpisodeRemovalBlocker =
+  'file_still_there' | 'progress_still_there' | 'player_still_plays' | 'unanswered';
+
+export type EpisodeRemovalProof =
+  { removed: true } | { removed: false; reason: EpisodeRemovalBlocker };
+
+/** How many times the proof is asked for, and the pause between two asks, in ms. */
+export const REMOVAL_CONFIRM_ATTEMPTS = 4;
+export const REMOVAL_CONFIRM_DELAY_MS = 250;
+
+const pause = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/**
+ * A playback that can be opened right now — the same rule the TV's player uses, kept here so this
+ * module has no dependency on a screen.
+ */
+const PLAYABLE = (playback: { enabled?: boolean; mode?: string }): boolean =>
+  playback.enabled === true && playback.mode !== 'none';
+
+/**
+ * Asks the api whether a removal finished: file, progress and player session.
+ *
+ * `file_still_there` is final — the api writes those three facts in one transaction, so a file that
+ * is still reported is not a write in flight but a removal that did not happen (the case the screen
+ * must not paper over). The other three are retried for a short budget: an `ENOENT` unlink, a
+ * database beat and the player's own session release are three separate machines.
+ */
+export const confirmEpisodeRemoval = async (
+  target: EpisodeRemovalTarget,
+  {
+    attempts = REMOVAL_CONFIRM_ATTEMPTS,
+    delayMs = REMOVAL_CONFIRM_DELAY_MS,
+    signal,
+  }: RequestOptions & { attempts?: number; delayMs?: number } = {},
+): Promise<EpisodeRemovalProof> => {
+  let verdict: EpisodeRemovalProof = { removed: false, reason: 'unanswered' };
+  const budget = Math.max(1, attempts);
+
+  for (let attempt = 0; attempt < budget; attempt += 1) {
+    if (attempt > 0 && delayMs > 0) await pause(delayMs);
+
+    let detail: SeriesDetailDTO;
+    try {
+      detail = await fetchSeriesDetail(target.seriesId, { signal });
+    } catch {
+      // A season that cannot be read is not proof of anything; the last answer stands.
+      verdict = { removed: false, reason: 'unanswered' };
+      continue;
+    }
+
+    const row = detail.episodes.find(
+      (episode) => episode.season === target.season && episode.number === target.number,
+    );
+    // The row itself is gone: there is nothing left that could be played or re-downloaded from it.
+    if (row === undefined) return { removed: true };
+    if (row.hasFile) return { removed: false, reason: 'file_still_there' };
+    if (row.progress !== null && row.progress !== undefined) {
+      verdict = { removed: false, reason: 'progress_still_there' };
+      continue;
+    }
+
+    if (target.episodeId === null) return { removed: true };
+    try {
+      const playback = await getPlayback('episode', target.episodeId, { signal });
+      if (PLAYABLE(playback)) {
+        verdict = { removed: false, reason: 'player_still_plays' };
+        continue;
+      }
+    } catch {
+      // A player that does not answer is not blocking by itself (T52): the file is gone, and the
+      // screen already dropped the answer it held, so nothing here can be opened any more.
+    }
+    return { removed: true };
+  }
+
+  return verdict;
+};
+
+/**
+ * `QueueState`s that are not a download any more: `importing` is already the copy into the library,
+ * the others are settled. The ring is about bytes coming down, so none of them paints one.
+ */
+const SETTLED_QUEUE_STATES: ReadonlySet<string> = new Set([
+  'importing',
+  'imported',
+  'failed',
+  'cancelled',
+  'swapped',
+]);
+
+/**
+ * The live download share of one episode, from the queue as the api pushes it (T64).
+ *
+ * Two facts that already exist on the screen are joined here, and nothing is polled: the `queue`
+ * frame names the rows (and, through `source.infoHash`, the torrent each one is), the
+ * `download.progress` sample carries Transmission's `percent`. A row that already settled is
+ * skipped — its torrent may still be seeding at 100 % and that is not a download — so the only
+ * number that can ever be painted is one of a download really in flight. `null` means "not known
+ * yet", never "0 %".
+ */
+export const downloadPercentFor = (
+  rows: readonly QueueItemDTO[],
+  torrents: ReadonlyMap<string, TorrentProgressDTO>,
+  target: { seriesId: number; season: number; number: number },
+): number | null => {
+  for (const row of rows) {
+    if (row.series?.id !== target.seriesId) continue;
+    if (row.season !== target.season) continue;
+    if (!Array.isArray(row.episodes) || !row.episodes.includes(target.number)) continue;
+    if (SETTLED_QUEUE_STATES.has(row.state)) continue;
+    const hash = row.source?.infoHash?.toLowerCase() ?? '';
+    if (hash === '') continue;
+    const sample = torrents.get(hash);
+    if (sample === undefined || !Number.isFinite(sample.percent)) continue;
+    return Math.max(0, Math.min(100, Math.round(sample.percent)));
+  }
+  return null;
+};
 
 /** Fields shared by `SeriesDTO` and `AnimeMetadataDTO` that build the one-line summary. */
 export interface TitleMeta {

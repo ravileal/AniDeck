@@ -5,6 +5,7 @@ import { getPlayback } from '../../api/playback';
 import type { PlaybackKind } from '../../api/types';
 import { PlayerModal } from './PlayerModal';
 import type { PlaybackTarget } from './PlayerModal';
+import './episodeActions.css';
 
 /**
  * `▶ Assistir` — the row's entry to the player (task T36).
@@ -19,6 +20,11 @@ import type { PlaybackTarget } from './PlayerModal';
  *   enabled while the tab is open, and no request for a row that is not rendered;
  * - the modal re-reads on open. This payload only decides *whether* to offer the button; the
  *   subtitle verdict is the api's at the moment of play, and the modal is where that is honoured.
+ *
+ * T64: while the episode is downloading, the same button carries its own progress — the border of
+ * the control is filled to `progressPercent` (`--playback-progress`), so "assistir enquanto baixa"
+ * is one control that says how much is already there. The number comes from the queue stream the
+ * screen already reads; nothing here polls.
  */
 
 export interface PlaybackButtonProps {
@@ -31,6 +37,11 @@ export interface PlaybackButtonProps {
   code?: string;
   /** True while the row has another action in flight, so the two never race. */
   disabled?: boolean;
+  /**
+   * Download share of this episode, `0`–`100`, when the queue says it is in flight. `null` is "not
+   * known", and it keeps the plain button — a border filled to a guessed number is worse than none.
+   */
+  progressPercent?: number | null;
 }
 
 type Availability = 'unknown' | 'enabled' | 'disabled';
@@ -41,6 +52,7 @@ export function PlaybackButton({
   title,
   code,
   disabled = false,
+  progressPercent = null,
 }: PlaybackButtonProps): ReactElement | null {
   const [availability, setAvailability] = useState<Availability>('unknown');
   const [target, setTarget] = useState<PlaybackTarget | null>(null);
@@ -81,18 +93,39 @@ export function PlaybackButton({
 
   if (availability !== 'enabled' || id === null) return null;
 
+  // Clamped and whole: a bar or a ring at 102 % is a bug on screen, not a number.
+  const progress =
+    progressPercent === null || !Number.isFinite(progressPercent)
+      ? null
+      : Math.max(0, Math.min(100, Math.round(progressPercent)));
+  const label = code === undefined ? 'Assistir' : `Assistir ${code}`;
+
+  const button = (
+    <Button
+      size="sm"
+      variant="secondary"
+      disabled={disabled}
+      aria-label={label}
+      title={progress === null ? 'Abrir no player' : `Abrir no player · ${progress}% baixado`}
+      onClick={open}
+    >
+      ▶ Assistir
+    </Button>
+  );
+
   return (
     <>
-      <Button
-        size="sm"
-        variant="secondary"
-        disabled={disabled}
-        aria-label={code === undefined ? 'Assistir' : `Assistir ${code}`}
-        title="Abrir no player"
-        onClick={open}
-      >
-        ▶ Assistir
-      </Button>
+      {progress === null ? (
+        button
+      ) : (
+        <span
+          className="playback-progress"
+          data-playback-progress={String(progress)}
+          style={{ ['--playback-progress' as string]: String(progress) }}
+        >
+          {button}
+        </span>
+      )}
       <PlayerModal target={target} onClose={close} />
     </>
   );

@@ -28,6 +28,16 @@ export const REMOVAL_MS = 220;
 /** How long the undo window stays open, in ms (5 s). */
 export const UNDO_WINDOW_MS = 5000;
 
+/**
+ * How long a destructive control stays **armed** after its first press (T64), in ms.
+ *
+ * Both surfaces ask the removal question on the button itself: the first press turns the trash into
+ * a check with the danger ring, and the second one inside this window does the write. It lives here
+ * with the rest of the removal vocabulary so the desktop and the television cannot drift into two
+ * different pauses for the same question.
+ */
+export const DELETE_ARM_MS = 3000;
+
 /** What left, in the viewer's words, and what undoing it really does. */
 export interface UndoNotice {
   /** Identity of the item, so a list can mark exactly the row/card that left. */

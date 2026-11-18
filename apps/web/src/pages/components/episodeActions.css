@@ -1,0 +1,93 @@
+/*
+ * The episode row's verbs, as the browser draws them (T64).
+ *
+ * Two things the row could not say before live here:
+ *
+ * 1. **A removal is in flight.** `data-busy` turns the trash into a ring in its own border — an
+ *    unlink has no percentage, so the animation is the progress — and the row stays where it is
+ *    until the api confirms the file, the progress and the player session are gone.
+ * 2. **The trash is armed.** `data-armed` puts the danger colour on the same control for the three
+ *    seconds the viewer has to press it again; nothing else on the row turns red.
+ *
+ * The play button's filled border while downloading is `.playback-progress`, at the bottom: a
+ * conic-gradient frame around the kit's own button, filled to `--playback-progress` percent.
+ */
+
+.episode-verb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  transition:
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
+
+/* The first press asked: the same control, in the danger tone, until the second one or 3 s. */
+.episode-verb[data-armed='true'] {
+  background: rgb(255 107 107 / 20%);
+  box-shadow: 0 0 0 2px var(--ui-red, #ff6b6b);
+}
+
+.episode-verb[data-armed='true'] button {
+  color: var(--ui-red, #ff6b6b);
+}
+
+/* The write in flight: a turning arc where the control's border is. */
+.episode-verb[data-busy='true'] {
+  cursor: progress;
+}
+
+.episode-verb-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0turn,
+    var(--ui-red, #ff6b6b) 0turn 0.32turn,
+    rgb(255 107 107 / 18%) 0.32turn 1turn
+  );
+  -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, #0000 calc(100% - 3px), #000 calc(100% - 2px));
+  animation: episode-verb-spin 900ms linear infinite;
+}
+
+@keyframes episode-verb-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .episode-verb-ring {
+    animation: none;
+  }
+}
+
+/*
+ * The play button while the episode downloads (T64): the same button, with its border filled to the
+ * share the queue stream pushes. `--playback-progress` is the only number React knows; the frame is
+ * the paint's business, and `data-progress` carries it for the tests and for assistive tools.
+ */
+.playback-progress {
+  --playback-progress: 0;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: conic-gradient(
+    from -0.25turn,
+    var(--accent, #63a4ff) calc(var(--playback-progress) * 1%),
+    rgb(99 164 255 / 22%) 0
+  );
+}
+
+/* The inner face covers the middle of the ring, so the fill reads as a border and not as a pie. */
+.playback-progress > button {
+  border-radius: 8px;
+  background: var(--ui-surface-1, #14161c);
+}
+
+.playback-progress > button:hover {
+  background: var(--ui-surface-2, #1b1f27);
+}

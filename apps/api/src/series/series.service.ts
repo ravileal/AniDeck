@@ -5,6 +5,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   Optional,
@@ -473,6 +474,16 @@ export class SeriesService {
     // Re-read after the writes above: the sibling verdict has to see the row that just lost its
     // file, so a pack of two that lost both episodes answers `remove`, not `keep` (T25.3).
     const remaining = await this.episodeRepo.listBySeries(series.id);
+    // T64: the golden rule of the episode controls, enforced where it can be. The screens ask "is it
+    // over?" after every removal and only take the card out on a yes, so a `204` may never describe a
+    // row that still has a file — that contradiction is exactly the "deleted episode still plays" the
+    // user reported. A write that did not clear the row is a 500, not a success.
+    if (stillHasFile(remaining, episode.season, episode.number)) {
+      this.logger.error(
+        `episode file delete: ${file.path} is gone but episode ${episode.id} still reports a file (series ${series.id} S${episode.season}E${episode.number})`,
+      );
+      throw new InternalServerErrorException({ error: 'file_not_removed' });
+    }
     const torrentAction = packTorrentAction(remaining, torrent, episode.season, episode.number);
 
     await this.publish<FileRemovedPayload>(

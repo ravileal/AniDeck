@@ -20,8 +20,10 @@ import { getPlayback } from '../api/playback';
 import { fetchEpisodeOptions } from '../api/releases';
 import type { EpisodeOptionsResult } from '../api/releases';
 import {
+  confirmEpisodeRemoval,
   deleteEpisodeFile,
   downloadAllEpisodes,
+  downloadPercentFor,
   // The undo of a file delete downloads the episode again (T54); the local state below is the
   // download-details modal's row, hence the explicit name.
   downloadEpisode as downloadEpisodeAgain,
@@ -38,7 +40,7 @@ import type {
   SeriesDetailDTO,
   SeriesRelationDTO,
 } from '../api/types';
-import { REMOVAL_MS, UndoToast, useUndoWindow } from '../components/undo';
+import { DELETE_ARM_MS, REMOVAL_MS, UndoToast, useUndoWindow } from '../components/undo';
 import { useApi } from '../state/useApi';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
 import {
@@ -49,6 +51,7 @@ import {
 import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
 import { DownloadIcon, TrashIcon } from './components/icons';
 import { useGrabRelease } from './components/useGrabRelease';
+import { useQueueStream } from './useQueueStream';
 
 /**
  * `/series/:id` — series detail and episode list (task T7.3).
@@ -189,10 +192,12 @@ interface EpisodeActionHandlers {
   /** The user's own watched marker, also for an episode with no file (T45). */
   onWatched: (episode: EpisodeDTO, watched: boolean) => void;
   /**
-   * Deletes the episode's file **now** (T54). The old contract opened a confirm that owned the
-   * DELETE; the press is the decision now, and the undo window is the second chance.
+   * Deletes the episode's file (T44, two clicks since T64): called only for a trash that is already
+   * armed, so the `DELETE` is the second click and never the first.
    */
   onDeleteFile: (episode: EpisodeDTO) => void;
+  /** T64: the first click on the trash — it arms the control and writes nothing. */
+  onArmDelete: (episode: EpisodeDTO) => void;
   onCancel: (episode: EpisodeDTO) => void;
   onRetry: (episode: EpisodeDTO) => void;
   /**
@@ -201,8 +206,14 @@ interface EpisodeActionHandlers {
    */
   onRetryPrepare: (episode: EpisodeDTO) => void;
   busyKey: string | null;
-  /** `season:number` of the row that is leaving, while its undo window is open (T54). */
+  /** `season:number` of the row whose file is being deleted right now (T64). */
   removingKey: string | null;
+  /** `season:number` of the row that is leaving, while its undo window is open (T54/T64). */
+  removedKey: string | null;
+  /** `season:number` of the row whose trash is armed and waiting for the second click (T64). */
+  armedKey: string | null;
+  /** Download share per `season:number`, for the play button's filled border (T64). */
+  progressFor: ReadonlyMap<string, number>;
   movie: boolean;
   /** The series already ended: no row of it is ahead of the user (T27). */
   finished: boolean;
@@ -217,11 +228,15 @@ const buildEpisodeColumns = ({
   onMonitor,
   onWatched,
   onDeleteFile,
+  onArmDelete,
   onCancel,
   onRetry,
   onRetryPrepare,
   busyKey,
   removingKey,
+  removedKey,
+  armedKey,
+  progressFor,
   movie,
   finished,
   seriesTitle,
@@ -301,11 +316,15 @@ const buildEpisodeColumns = ({
         seriesTitle={seriesTitle}
         busy={busyKey === rowKey(episode)}
         removing={removingKey === rowKey(episode)}
+        removed={removedKey === rowKey(episode)}
+        armed={armedKey === rowKey(episode)}
+        progressPercent={progressFor.get(rowKey(episode)) ?? null}
         disabled={busyKey !== null && busyKey !== rowKey(episode)}
         onGrab={onGrab}
         onCancel={onCancel}
         onRetry={onRetry}
         onDeleteFile={onDeleteFile}
+        onArmDelete={onArmDelete}
         onMonitor={onMonitor}
         onWatched={onWatched}
         onRetryPrepare={onRetryPrepare}
@@ -435,6 +454,17 @@ export function SeriesPage(): ReactElement {
   const [optionsEpisode, setOptionsEpisode] = useState<EpisodeDTO | null>(null);
   /** `season:number` of the row with an action in flight; siblings stay disabled (T20.1). */
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  /**
+   * `season:number` of the row whose file is being deleted right now (T64).
+   *
+   * The row stays on screen while this is set — the complaint was a card that vanished and came back
+   * — and the cell locks every verb it has until the api confirms the removal.
+   */
+  const [removingKey, setRemovingKey] = useState<string | null>(null);
+  /** `season:number` of the row whose trash is armed: the first click asked, the second deletes. */
+  const [armedKey, setArmedKey] = useState<string | null>(null);
+  /** The armed window's one timer; a second arm replaces it instead of stacking. */
+  const armTimer = useRef<number | null>(null);
   const { grab } = useGrabRelease();
   const isMovie = series?.format === 'MOVIE';
 
@@ -492,6 +522,27 @@ export function SeriesPage(): ReactElement {
 
   /** The single season, so the count next to the list is never a sum over seasons (T9.15). */
   const listedCount = seasonEpisodes.length;
+
+  /*
+   * T64: the download share of every in-flight row, from the queue stream the api already serves.
+   * The number is only ever painted for a row the api says is `downloading`, and a sample that is not
+   * there yet leaves the button plain — a border filled to a guessed percentage is worse than none.
+   */
+  const stream = useQueueStream();
+  const progressFor = useMemo<ReadonlyMap<string, number>>(() => {
+    const map = new Map<string, number>();
+    if (series === null || stream.items === null) return map;
+    for (const episode of seasonEpisodes) {
+      if (episode.status !== 'downloading') continue;
+      const percent = downloadPercentFor(stream.items, stream.torrents, {
+        seriesId: series.id,
+        season: series.season,
+        number: episode.number,
+      });
+      if (percent !== null) map.set(rowKey(episode), percent);
+    }
+    return map;
+  }, [seasonEpisodes, series, stream.items, stream.torrents]);
 
   const handleOpenDownload = useCallback((row: EpisodeDTO): void => {
     setDownloadEpisode(row);
@@ -652,45 +703,128 @@ export function SeriesPage(): ReactElement {
     [runRowAction, series],
   );
 
+  /** Drops the armed window: on the timeout, on a click elsewhere, and on unmount (T64). */
+  const disarmDelete = useCallback((): void => {
+    if (armTimer.current !== null) {
+      window.clearTimeout(armTimer.current);
+      armTimer.current = null;
+    }
+    setArmedKey(null);
+  }, []);
+
+  useEffect(() => () => disarmDelete(), [disarmDelete]);
+
+  /*
+   * T64: a click anywhere else is the answer "not this one" — the armed trash goes back to plain on
+   * the first press outside it. Capture phase, so it runs before the click that would arm another
+   * row; a press *on* the armed control is the exception (that one is the decision).
+   */
+  useEffect(() => {
+    if (armedKey === null) return;
+    const onPointerDown = (event: Event): void => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest('.episode-verb[data-armed="true"]') !== null
+      ) {
+        return;
+      }
+      disarmDelete();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [armedKey, disarmDelete]);
+
   /**
-   * `Excluir` on a row (T54): one click, one `DELETE`.
+   * The first click on a trash (T64): nothing is written, the control itself becomes the question.
    *
-   * The confirm that used to own the request is gone. The row is marked as leaving while the write is
-   * in flight (`data-removing`/`data-undo` in the action cell), and the shared toast opens with the
-   * only honest sentence there is: the file does not come back from the disk, so "Desfazer" downloads
-   * the episode again. A refused write closes the window and says why — never a silent removal.
+   * Nothing else needs to know which row is armed — the cell draws it from `armedKey` — and one timer
+   * puts the plain trash back. A click on another row's trash re-arms there, which is the desktop's
+   * version of "an OK somewhere else disarms".
+   */
+  const handleArmDelete = useCallback(
+    (row: EpisodeDTO): void => {
+      disarmDelete();
+      setArmedKey(rowKey(row));
+      armTimer.current = window.setTimeout(() => {
+        armTimer.current = null;
+        setArmedKey((current) => (current === rowKey(row) ? null : current));
+      }, DELETE_ARM_MS);
+    },
+    [disarmDelete],
+  );
+
+  /**
+   * `Excluir` on a row (T44, two clicks since T64).
+   *
+   * The first click only **arms** the trash — {@link handleArmDelete} — and the screen remembers
+   * which row it is, so the question lives on the control and never outlives 3 s or a click
+   * somewhere else. The second click sends the `DELETE` and then asks the api whether the removal
+   * really finished (`confirmEpisodeRemoval`: file, progress and player session). Only that answer
+   * opens the undo window and lets the row leave; a removal the api does not confirm keeps the row
+   * where it is, with the reason in the toast.
    */
   const handleDeleteFileNow = useCallback(
     (row: EpisodeDTO): void => {
-      if (series === null) return;
+      if (series === null || removingKey !== null) return;
+      const key = rowKey(row);
+      disarmDelete();
       const movie = series.format === 'MOVIE';
       const code = episodeCode(row, movie);
       const episodeTitle = (row.title ?? '').trim();
       // A second removal inside the open window: the earlier row must not come back as "downloaded"
       // when its mark is replaced, so the api is asked again first (T54).
       if (undo.notice !== null) reload();
+      setBusyKey(key);
+      setRemovingKey(key);
       removedRow.current = row;
-      undo.open({
-        key: rowKey(row),
-        label: `${code} · ${episodeTitle === '' ? series.titleRomaji : episodeTitle}`,
-        detail: 'o arquivo não volta do disco; desfazer baixa o episódio de novo',
-      });
-      setBusyKey(rowKey(row));
-      void deleteEpisodeFile(series.id, row.season, row.number).then(
-        () => setBusyKey(null),
-        (reason: unknown) => {
-          undo.close();
-          removedRow.current = null;
+
+      void (async (): Promise<void> => {
+        try {
+          await deleteEpisodeFile(series.id, row.season, row.number);
+          const proof = await confirmEpisodeRemoval({
+            seriesId: series.id,
+            season: row.season,
+            number: row.number,
+            episodeId: row.id,
+          });
+          setRemovingKey(null);
           setBusyKey(null);
+          if (!proof.removed) {
+            removedRow.current = null;
+            toast.showToast({
+              title: 'A remoção não terminou',
+              description:
+                proof.reason === 'file_still_there'
+                  ? 'O servidor ainda reporta o arquivo deste episódio; nada foi alterado na tela.'
+                  : proof.reason === 'progress_still_there'
+                    ? 'O progresso deste episódio ainda está gravado no servidor.'
+                    : proof.reason === 'player_still_plays'
+                      ? 'O player ainda consegue abrir este episódio.'
+                      : 'O servidor não respondeu para confirmar a remoção.',
+              tone: 'danger',
+            });
+            return;
+          }
+          undo.open({
+            key,
+            label: `${code} · ${episodeTitle === '' ? series.titleRomaji : episodeTitle}`,
+            detail: 'o arquivo não volta do disco; desfazer baixa o episódio de novo',
+          });
+          reload();
+        } catch (reason: unknown) {
+          setRemovingKey(null);
+          setBusyKey(null);
+          removedRow.current = null;
           toast.showToast({
             title: 'Não foi possível excluir o arquivo',
             description: toApiError(reason).message,
             tone: 'danger',
           });
-        },
-      );
+        }
+      })();
     },
-    [reload, series, toast, undo],
+    [disarmDelete, reload, removingKey, series, toast, undo],
   );
 
   const episodeColumns = useMemo(
@@ -702,11 +836,15 @@ export function SeriesPage(): ReactElement {
         onMonitor: handleMonitorEpisode,
         onWatched: handleWatchedEpisode,
         onDeleteFile: handleDeleteFileNow,
+        onArmDelete: handleArmDelete,
         onCancel: handleCancelEpisode,
         onRetry: handleRetryEpisode,
         onRetryPrepare: handleRetryPrepare,
         busyKey,
-        removingKey: undo.notice?.key ?? null,
+        removingKey,
+        removedKey: undo.notice?.key ?? null,
+        armedKey,
+        progressFor,
         movie: isMovie ?? false,
         finished: isFinishedAiring(series?.airingStatus ?? null),
         seriesTitle: series?.titleRomaji ?? '',
@@ -718,10 +856,14 @@ export function SeriesPage(): ReactElement {
       handleMonitorEpisode,
       handleWatchedEpisode,
       handleDeleteFileNow,
+      handleArmDelete,
       handleCancelEpisode,
       handleRetryEpisode,
       handleRetryPrepare,
       busyKey,
+      removingKey,
+      armedKey,
+      progressFor,
       undo.notice,
       isMovie,
       series?.airingStatus,

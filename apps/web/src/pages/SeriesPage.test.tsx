@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UNDO_WINDOW_MS } from '../components/undo';
+import { DELETE_ARM_MS, UNDO_WINDOW_MS } from '../components/undo';
 import { SeriesPage } from './SeriesPage';
 
 /** The player library is a recorder here: the assertions are about the mount options (T38). */
@@ -163,6 +163,39 @@ const stubApi = (handler: ApiHandler): ReturnType<typeof vi.fn> => {
 
 const methodOf = (init?: RequestInit): string => (init?.method ?? 'GET').toUpperCase();
 
+type StreamListener = (event: Event) => void;
+
+/**
+ * jsdom has no `EventSource`, and the row's download percentage arrives on the queue stream (T64).
+ * The test owns the transport and emits the two frames the api relay really writes.
+ */
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+
+  readonly url: string;
+  closed = false;
+  private readonly listeners = new Map<string, StreamListener[]>();
+
+  constructor(url: string) {
+    this.url = url;
+    FakeEventSource.instances.push(this);
+  }
+
+  addEventListener(name: string, listener: StreamListener): void {
+    const current = this.listeners.get(name) ?? [];
+    this.listeners.set(name, [...current, listener]);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  emit(name: string, data: unknown): void {
+    const event = { data: JSON.stringify(data) } as MessageEvent<string>;
+    for (const listener of this.listeners.get(name) ?? []) listener(event as unknown as Event);
+  }
+}
+
 const renderPage = (): ReturnType<typeof render> =>
   render(
     <ToastProvider>
@@ -226,6 +259,47 @@ const pageHandler =
     }
     throw new Error(`unexpected request: ${method} ${url}`);
   };
+
+/** Two clicks on the same trash: the arm, then the decision. */
+const armAndDelete = (button: HTMLElement | null): void => {
+  if (button === null) throw new Error('the row has no trash');
+  fireEvent.click(button);
+  fireEvent.click(button);
+};
+
+/** A page whose `DELETE …/file` really changes the season, the way the api's write does. */
+const removalApi = (
+  initial: SeriesDetailDTO,
+  episodeNumber = 1,
+  {
+    keepFile = false,
+    releaseForEpisode,
+  }: { keepFile?: boolean; releaseForEpisode?: (episode: string) => ReleaseDTO[] } = {},
+): { handler: ApiHandler; deletes: () => number } => {
+  let current = initial;
+  let deletes = 0;
+  const base = pageHandler(initial, releaseForEpisode);
+  const handler: ApiHandler = (url, init) => {
+    const method = methodOf(init);
+    if (url === '/api/v1/series/7' && method === 'GET') return jsonResponse({ body: current });
+    if (url === `/api/v1/series/7/episodes/1/${episodeNumber}/file` && method === 'DELETE') {
+      deletes += 1;
+      if (!keepFile) {
+        current = {
+          ...initial,
+          episodes: initial.episodes.map((episode) =>
+            episode.number === episodeNumber
+              ? { ...episode, hasFile: false, file: null, progress: null, status: 'ready' }
+              : episode,
+          ),
+        };
+      }
+      return jsonResponse({ status: 204 });
+    }
+    return base(url, init);
+  };
+  return { handler, deletes: () => deletes };
+};
 
 const realEpisode = (number: number, overrides: Partial<EpisodeDTO> = {}): EpisodeDTO => ({
   id: 200 + number,
@@ -790,7 +864,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    fireEvent.click(within(table).getByRole('button', { name: 'Cancelar E02' }));
+    fireEvent.click(within(table).getByRole('button', { name: 'Cancelar o download de E02' }));
 
     await waitFor(() =>
       expect(
@@ -859,58 +933,390 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     expect(monitorOn?.[1]?.body).toBe(JSON.stringify({ monitored: true }));
   });
 
-  it('deletes the imported file on one click, with no dialog in the way (T54)', async () => {
-    const fetchMock = stubApi(pageHandler(detail));
+  /**
+   * T64 — the two clicks and the api's proof.
+   *
+   * The complaint was a removal with no confirmation and a card that left before the write was over.
+   * The screen now asks on the control itself (the trash turns into a check with the danger ring for
+   * 3 s) and leaves only after the season read confirms the file, the progress and the player are gone.
+   */
+
+  it('asks on the trash itself: the first click arms, the second deletes (T64)', async () => {
+    const withFile: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    const { handler, deletes } = removalApi(withFile);
+    stubApi(handler);
 
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
-    // The control is a trash glyph named for the episode *and* the series: no visible word left.
+    // The control is a trash glyph named for the episode *and* the series: no visible word on it.
     const button = within(table).getByRole('button', {
       name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
     });
     expect(button.textContent).toBe('');
+    expect(button.closest('.episode-verb')?.getAttribute('data-armed')).toBe('false');
 
     fireEvent.click(button);
 
-    // One press is the decision: no question, and the DELETE is already out.
+    // The first click asked: nothing was sent, and the same control now wants the second one.
+    expect(deletes()).toBe(0);
     expect(screen.queryByRole('dialog')).toBeNull();
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(
-          ([input, init]) =>
-            String(input) === '/api/v1/series/7/episodes/1/1/file' && methodOf(init) === 'DELETE',
-        ),
-      ).toBe(true),
-    );
+    const armed = within(table).getByRole('button', {
+      name: 'Confirmar a exclusão do arquivo de E01 de Yagate Kimi ni Naru',
+    });
+    expect(armed.textContent).toBe('');
+    expect(armed.closest('.episode-verb')?.getAttribute('data-armed')).toBe('true');
 
-    // The row is on its way out, and the toast is the second chance — never a confirmation.
-    expect(document.querySelector('[data-removing="true"]')).toBeTruthy();
-    expect(document.querySelector('[data-undo="true"]')).toBeTruthy();
-    const toast = document.querySelector('[data-undo-toast]');
-    expect(toast?.textContent).toContain('E01');
-    expect(toast?.textContent).toContain('desfazer baixa o episódio de novo');
-    expect(within(toast as HTMLElement).getByRole('button', { name: 'Desfazer' })).toBeTruthy();
+    fireEvent.click(armed);
+    await waitFor(() => expect(deletes()).toBe(1));
+
+    // The toast is the second chance, and it opens on the api's confirmation — never before it.
+    const toast = await waitFor(() => {
+      const node = document.querySelector('[data-undo-toast]');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(toast.textContent).toContain('E01');
+    expect(toast.textContent).toContain('desfazer baixa o episódio de novo');
+    expect(within(toast).getByRole('button', { name: 'Desfazer' })).toBeTruthy();
     expect(document.querySelector('.undo-toast-timer')?.getAttribute('style')).toContain(
       `${UNDO_WINDOW_MS}ms`,
     );
   });
 
-  it('undoes the file delete by downloading the episode again (T54)', async () => {
-    const detail: SeriesDetailDTO = {
+  it('disarms after 3 s, and arming another row disarms the first (T64)', async () => {
+    const withFiles: SeriesDetailDTO = {
       ...series,
-      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+      episodes: [
+        realEpisode(1, { hasFile: true, status: 'imported' }),
+        realEpisode(2, { hasFile: true, status: 'imported' }),
+      ],
     };
-    const fetchMock = stubApi(acceptingQueue(detail, () => [release()]));
+    const { handler, deletes } = removalApi(withFiles);
+    stubApi(handler);
 
     renderPage();
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
+    vi.useFakeTimers();
     fireEvent.click(
       within(table).getByRole('button', {
         name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
       }),
     );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      within(table).queryByRole('button', {
+        name: 'Confirmar a exclusão do arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    ).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DELETE_ARM_MS + 1);
+    });
+    // Back to the plain trash, and nothing was written.
+    expect(
+      within(table).queryByRole('button', {
+        name: 'Confirmar a exclusão do arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    ).toBeNull();
+    expect(deletes()).toBe(0);
+
+    // One armed control at a time: arming row 2 puts row 1's trash back.
+    fireEvent.click(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
+    fireEvent.click(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E02 de Yagate Kimi ni Naru',
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      within(table).queryByRole('button', {
+        name: 'Confirmar a exclusão do arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    ).toBeNull();
+    expect(
+      within(table).queryByRole('button', {
+        name: 'Confirmar a exclusão do arquivo de E02 de Yagate Kimi ni Naru',
+      }),
+    ).toBeTruthy();
+
+    // A press anywhere else puts it back too: the question never outlives the click that made it.
+    fireEvent.pointerDown(document.body);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      within(table).queryByRole('button', {
+        name: 'Confirmar a exclusão do arquivo de E02 de Yagate Kimi ni Naru',
+      }),
+    ).toBeNull();
+    expect(deletes()).toBe(0);
+  });
+
+  it('keeps the row in place and locks it while the DELETE runs (T64)', async () => {
+    const withFile: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    const { handler } = removalApi(withFile);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sent = false;
+    stubApi((url, init) => {
+      const method = methodOf(init);
+      if (url === '/api/v1/series/7/episodes/1/1/file' && method === 'DELETE') {
+        sent = true;
+        // Released, the write lands and the season read that follows reports the file gone.
+        return gate.then(() => handler(url, init) as Response) as unknown as Response;
+      }
+      // The player answers before the removal and refuses after it, like the api really does.
+      if (url === '/api/v1/episodes/201/playback') {
+        return jsonResponse({
+          body: sent
+            ? {
+                enabled: true,
+                mode: 'none',
+                hash: null,
+                file_index: null,
+                title: 'E01',
+                hls_url: null,
+                subtitle: { state: 'none', source: 'none' },
+              }
+            : {
+                enabled: true,
+                mode: 'file',
+                hash: 'abc',
+                file_index: 0,
+                title: 'E01',
+                hls_url: null,
+                subtitle: { state: 'ptbr', source: 'embedded' },
+              },
+        });
+      }
+      return handler(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    await waitFor(() =>
+      expect(within(table).getByRole('button', { name: 'Assistir E01' })).toBeTruthy(),
+    );
+    armAndDelete(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
+
+    await waitFor(() => expect(sent).toBe(true));
+    // The row did not leave and no undo window opened: the api has not answered yet.
+    expect(document.querySelector('tbody [data-removing="true"]')).toBeTruthy();
+    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    expect(within(table).getByRole('button', { name: 'Opções de download de E01' })).toBeTruthy();
+    // The control wears the removal's ring, and the row answers nothing — play included.
+    expect(document.querySelector('.episode-verb[data-busy="true"]')).toBeTruthy();
+    expect(
+      (within(table).getByRole('button', { name: 'Assistir E01' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(document.querySelector('[data-undo-toast]')).toBeTruthy());
+  });
+
+  it('keeps the row and says why when the api still reports the file (T64)', async () => {
+    const withFile: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    const { handler, deletes } = removalApi(withFile, 1, { keepFile: true });
+    stubApi(handler);
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    armAndDelete(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
+    await waitFor(() => expect(deletes()).toBe(1));
+
+    expect(await screen.findByText(/ainda reporta o arquivo deste episódio/)).toBeTruthy();
+    // The row never left, nothing was offered for undo, and the trash is usable again.
+    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    expect(document.querySelector('tbody [data-removing="true"]')).toBeNull();
+    expect(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('fills the play border with the download percent the queue stream pushes (T64)', async () => {
+    const downloading: SeriesDetailDTO = {
+      ...series,
+      episodes: [
+        realEpisode(2, { status: 'downloading', download: download({ state: 'downloading' }) }),
+      ],
+    };
+    const base = pageHandler(downloading);
+    stubApi((url, init) => {
+      if (url === '/api/v1/episodes/202/playback') {
+        return jsonResponse({
+          body: {
+            enabled: true,
+            mode: 'live',
+            hash: 'abc',
+            file_index: 0,
+            title: 'E02',
+            hls_url: null,
+            subtitle: { state: 'none', source: 'none' },
+          },
+        });
+      }
+      return base(url, init);
+    });
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    await waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThan(0));
+    const stream = FakeEventSource.instances[0];
+    if (stream === undefined) throw new Error('the page did not listen to the queue stream');
+
+    await act(async () => {
+      stream.emit('queue', {
+        revision: 1,
+        generatedAt: '2026-11-14T12:00:00.000Z',
+        count: 1,
+        items: [
+          {
+            id: 'q-2',
+            seriesId: 7,
+            releaseId: 41,
+            season: 1,
+            episodes: [2],
+            state: 'downloading',
+            attempts: 0,
+            lastError: null,
+            createdAt: '2026-11-14T12:00:00.000Z',
+            updatedAt: '2026-11-14T12:00:00.000Z',
+            series: { id: 7, title: 'Yagate Kimi ni Naru' },
+            source: {
+              indexer: 'nyaa',
+              title: 'Yagate Kimi ni Naru S01E02',
+              pageUrl: null,
+              infoHash: 'abc',
+              size: 1_400_000_000,
+              category: null,
+            },
+            timeline: [],
+            files: [],
+            translation: null,
+          },
+        ],
+      });
+      stream.emit('progress', {
+        topic: 'download.progress',
+        seq: 1,
+        receivedAt: '2026-11-14T12:00:00.000Z',
+        payload: {
+          source: 'hub',
+          sampledAt: '2026-11-14T12:00:00.000Z',
+          count: 1,
+          torrents: [
+            {
+              infoHash: 'abc',
+              name: 'Yagate Kimi ni Naru S01E02',
+              percent: 42.6,
+              rateDownload: 2_000_000,
+              rateUpload: 0,
+              etaSeconds: 30,
+              status: 4,
+              leftBytes: 800,
+              totalBytes: 1_400,
+              downloadedBytes: 600,
+              downloadDir: '/downloads/anime',
+              error: 0,
+              errorString: '',
+            },
+          ],
+        },
+      });
+    });
+
+    const ring = await waitFor(() => {
+      const node = document.querySelector('.playback-progress');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(ring.getAttribute('data-playback-progress')).toBe('43');
+    expect(ring.style.getPropertyValue('--playback-progress')).toBe('43');
+    // The action stays "watch while it downloads".
+    expect(within(ring).getByRole('button', { name: 'Assistir E02' })).toBeTruthy();
+    expect(within(table).getByRole('button', { name: 'Assistir E02' })).toBeTruthy();
+  });
+
+  it('draws the cancel of a downloading row as an icon with the whole sentence (T64)', async () => {
+    const downloading: SeriesDetailDTO = {
+      ...series,
+      episodes: [
+        realEpisode(2, { status: 'downloading', download: download({ state: 'downloading' }) }),
+      ],
+    };
+    stubApi(pageHandler(downloading));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const cancel = within(table).getByRole('button', { name: 'Cancelar o download de E02' });
+    // An icon in the row's own control box, like the trash: no word on the row.
+    expect(cancel.textContent).toBe('');
+    expect(cancel.closest('.episode-verb')).toBeTruthy();
+    expect(within(table).queryByText('Cancelar')).toBeNull();
+  });
+
+  it('undoes the file delete by downloading the episode again (T54/T64)', async () => {
+    const detail: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    const { handler, deletes } = removalApi(detail, 1, { releaseForEpisode: () => [release()] });
+    const fetchMock = stubApi((url, init) => {
+      if (url === '/api/v1/queue' && methodOf(init) === 'POST') {
+        return jsonResponse({ status: 202, body: queueItem });
+      }
+      return handler(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    armAndDelete(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
+    await waitFor(() => expect(deletes()).toBe(1));
     const undoButton = await screen.findByRole('button', { name: 'Desfazer' });
     expect(grabs(fetchMock)).toHaveLength(0);
 
@@ -934,7 +1340,8 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
         realEpisode(2, { hasFile: true, status: 'downloading' }),
       ],
     };
-    const fetchMock = stubApi(pageHandler(withFile));
+    const { handler, deletes } = removalApi(withFile);
+    stubApi(handler);
 
     renderPage();
 
@@ -944,25 +1351,18 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     );
     // A file and an in-flight row: the file's verb wins, because it is the one that survives the
     // download and the cancel is for a torrent that is not the episode's content.
-    expect(within(table).queryByRole('button', { name: 'Cancelar E02' })).toBeNull();
+    expect(within(table).queryByRole('button', { name: 'Cancelar o download de E02' })).toBeNull();
 
     const firstRow = within(table)
       .getByRole('button', { name: 'Opções de download de E01' })
       .closest('tr') as HTMLElement;
-    fireEvent.click(
+    armAndDelete(
       within(firstRow).getByRole('button', {
         name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
       }),
     );
 
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(
-          ([input, init]) =>
-            String(input) === '/api/v1/series/7/episodes/1/1/file' && methodOf(init) === 'DELETE',
-        ),
-      ).toBe(true),
-    );
+    await waitFor(() => expect(deletes()).toBe(1));
   });
 
   it('switches the row to "Pronto para baixar" once the file is gone (T44)', async () => {
@@ -996,13 +1396,14 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
 
     const table = await screen.findByRole('table', { name: 'Episódios' });
     vi.useFakeTimers();
-    fireEvent.click(
+    armAndDelete(
       within(table).getByRole('button', {
         name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
       }),
     );
+    // The arm is instant; the DELETE and the proof are promises the fake clock has to flush.
     await act(async () => {
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(1);
     });
     expect(deletes).toBe(1);
 
@@ -1129,13 +1530,13 @@ describe('SeriesPage — episode row controls (T45)', () => {
     expect(within(table).getByText('Faltam 9 min')).toBeTruthy();
 
     vi.useFakeTimers();
-    fireEvent.click(
+    armAndDelete(
       within(rowOfEpisode(table, 'E01')).getByRole('button', {
         name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
       }),
     );
     await act(async () => {
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(1);
     });
     expect(deletes).toBe(1);
     // The window closes with no undo, and the season is read again (T54).
