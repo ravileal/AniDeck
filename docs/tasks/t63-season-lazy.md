@@ -21,7 +21,31 @@ Regra: a rota de temporada passa a cachear por janela: **corrente 1 dia**, **fut
 
 ## 4. Conferir a listagem (medir antes de mudar)
 
-Antes de mexer, meça e registre: quantos animes a AniList devolve para a temporada corrente (todas as páginas), quantos a nossa aba mostra com o teto atual, e qual filtro está cortando (`RELEASING`, `POPULARITY_DESC`, `perPage`, estreia-do-dia). Traga a tabela: `fonte=N, mostrado=M, descartado=K por <motivo>`. A correção é remover qualquer corte que não seja "pertence a esta temporada" — ordenação por popularidade pode ficar, corte por popularidade não.
+Antes de mexer, meça e registre: quantos animes a AniList devolve para a temporada corrente (todas as páginas), quantos a nossa aba mostra com o teto atual, e qual filtro está cortando (`RELEASING`, `POPULARITY_DESC`, `perPage`, estreia-do-dia). Traga a tabela: `fonte=N, mostrado=M, descartado=K por <motivo>`. A correção é remover qualquer corte que não seja "pertenece a esta temporada" — ordenação por popularidade pode ficar, corte por popularidade não.
+
+### Medição (antes da mudança)
+
+Sessão de 18/11/2026, cour corrente `FALL 2026`, medidas feitas na ordem pedida.
+
+Fonte — AniList `Page(season: FALL, seasonYear: 2026, type: ANIME, sort: [POPULARITY_DESC])`, todas as páginas com `perPage: 50` (3 páginas: 50 + 50 + 17, `hasNextPage: false` na última): **117** títulos, 117 ids únicos, sem repetição entre páginas. Por status: `RELEASING` 89, `FINISHED` 12, `NOT_YET_RELEASED` 16.
+
+Nossa rota — `curl 'http://127.0.0.1:8481/api/v1/metadata/season?season=FALL&year=2026&limit=30'` devolve **30** (o teto `MAX_SEASONAL_LIMIT = 30` da api, abaixo do `perPage` 50 da AniList; a rota não tem `page`, sempre `Page(page: 1)`). Os 30 ids são exatamente os 30 primeiros da AniList, na mesma ordem.
+
+Aba Lançamentos — `seasonEntries('current', …)` mantém só `status === 'RELEASING'`, então pinta **24** dos 30 (3 `FINISHED` e 3 `NOT_YET_RELEASED` caem fora do filtro mesmo tendo voltado da rota).
+
+| fonte (AniList, todas as páginas) | mostrado (aba) | descartado | motivo |
+| --- | --- | --- | --- |
+| 117 | 24 | 93 | ver as três linhas abaixo |
+| 117 | 24 | **87** | `perPage`/teto de 30 da rota — 65 deles são `RELEASING`, ou seja, títulos do cour que nunca chegam à tela |
+| 117 | 24 | **6** | filtro `status === 'RELEASING'` da tela (3 `FINISHED` + 3 `NOT_YET_RELEASED` dentro dos 30 que voltaram) |
+| 117 | 24 | **0** | `POPULARITY_DESC` — só ordena: os 30 ids e a ordem batem com a página 1 da AniList |
+| 117 | 24 | **0** | estreia-do-dia — nada no caminho olha o dia da semana ou `airingSchedule` |
+
+Veredito da medição: **fonte=117, mostrado=24, descartado=93** — 87 pelo teto de página e 6 pelo filtro de status. Popularidade não corta nada, e "estreia do dia" não existe neste caminho. Correção: a rota passa a aceitar `page` (até `perPage` 50, o teto da AniList) e a tela deixa de filtrar por status — os 117 ficam alcançáveis pela rolagem. Nota de campo para o cliente: `pageInfo.total`/`lastPage` da AniList só são confiáveis na **última** página (nas páginas 1 e 2 desta consulta ela respondeu `total: 5000, lastPage: 100`); quem decide o fim é `hasNextPage`.
+
+### Depois da correção (mesma sessão, api local do worktree na 8482)
+
+`curl '…/season?season=FALL&year=2026&limit=50&page=1..3'` → 50 + 50 + 17 = **117 títulos, 117 ids únicos**, com `x-season-has-next: true, true, false` — o cour inteiro, sem corte. Cabeçalhos de cache observados na mesma bateria: `x-season-window: current` com `x-season-cache-ttl-ms: 86400000` (1 dia), `WINTER 2027` com `900000` (15 min) e `SUMMER 2026` com `259200000` (3 dias); a segunda leitura do mesmo cour respondeu `x-season-cache: hit` com `x-season-cache-age-ms: 7040`, `refresh=1` respondeu `miss` e voltou a `hit` 31 ms depois, e depois de **matar e subir outro processo** o mesmo pedido respondeu `hit` com `age-ms: 20787` lendo `season-cache.json` do disco.
 
 ## Owner paths
 

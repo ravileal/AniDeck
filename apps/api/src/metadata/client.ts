@@ -16,10 +16,15 @@
 import { normalizeQuery, TtlCache } from './cache.js';
 import { BY_ID_QUERY, SEARCH_QUERY, SEASON_QUERY } from './documents.js';
 import { AniListRequestError, AniListResponseError, AniListUnavailableError } from './errors.js';
-import { parseMediaResponse, parseSearchResponse, readGraphQLErrors } from './parse.js';
+import {
+  parseMediaResponse,
+  parseSearchResponse,
+  parseSeasonPageResponse,
+  readGraphQLErrors,
+} from './parse.js';
 import { DEFAULT_MIN_INTERVAL_MS, RequestQueue } from './rate-limit.js';
 import { deriveAniListQuery } from './search-rank.js';
-import type { AnimeMetadata } from './types.js';
+import type { AnimeMetadata, AniListSeasonPage } from './types.js';
 
 export const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 export const ANILIST_USER_AGENT = 'anime-tracker/0.1';
@@ -29,11 +34,13 @@ export const DEFAULT_RETRY_AFTER_MS = 1_000;
 export const DEFAULT_SEARCH_LIMIT = 10;
 /** AniList's own `perPage` ceiling. */
 export const MAX_SEARCH_LIMIT = 50;
-/** T42: the seasonal column asks for 20 entries and the route's ceiling is 30. */
+/**
+ * T42: the seasonal column asks for 20 entries. T63 raises the route's own ceiling to AniList's
+ * `perPage` maximum: a cour holds more than 30 entries (117 for FALL 2026), and a ceiling below the
+ * source is a silent cut — the screen asks for 50 and walks the pages.
+ */
 export const DEFAULT_SEASONAL_LIMIT = 20;
-export const MAX_SEASONAL_LIMIT = 30;
-/** T42: a cour does not change during the day, so the seasonal page lives six hours in memory. */
-export const SEASONAL_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+export const MAX_SEASONAL_LIMIT = 50;
 
 /** AniList `MediaSeason` values, in calendar order. */
 export const MEDIA_SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'] as const;
@@ -111,8 +118,6 @@ export interface AniListClientOptions {
   minIntervalMs?: number;
   /** Shared cache (the api wants one instance per process); a private one is created otherwise. */
   cache?: TtlCache<CacheValue>;
-  /** Six-hour seasonal cache (T42); a private one is created from `now` otherwise. */
-  seasonalCache?: TtlCache<CacheValue>;
   queue?: RequestQueue;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -121,6 +126,14 @@ export interface AniListClientOptions {
 
 /** What the cache stores: a search page, one media, or a `null` "id not found" answer. */
 export type CacheValue = AnimeMetadata | AnimeMetadata[] | null;
+
+/** T63 — what one seasonal page request asks for. */
+export interface SeasonPageOptions {
+  /** AniList `perPage`, clamped to 1..`MAX_SEASONAL_LIMIT`. Defaults to `DEFAULT_SEASONAL_LIMIT`. */
+  perPage?: number;
+  /** 1-based AniList page. Defaults to 1; a smaller/absurd value is clamped instead of failing. */
+  page?: number;
+}
 
 export type { AnimeMetadata } from './types.js';
 
@@ -133,7 +146,6 @@ export class AniListClient {
   private readonly retryAfterCapMs: number;
   private readonly maxRateLimitWaitMs: number;
   private readonly cache: TtlCache<CacheValue>;
-  private readonly seasonCache: TtlCache<CacheValue>;
   private readonly queue: RequestQueue;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -163,9 +175,6 @@ export class AniListClient {
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? defaultSleep;
     this.cache = options.cache ?? new TtlCache<CacheValue>({ now: this.now });
-    this.seasonCache =
-      options.seasonalCache ??
-      new TtlCache<CacheValue>({ ttlMs: SEASONAL_CACHE_TTL_MS, now: this.now });
     this.queue =
       options.queue ??
       new RequestQueue({
@@ -198,28 +207,46 @@ export class AniListClient {
   }
 
   /**
-   * T42 — one AniList season page (`GET /api/v1/metadata/season`).
+   * T63 — one AniList season page (`GET /api/v1/metadata/season`).
    *
-   * The season/year are validated by the controller; the client only clamps the page size and owns
-   * the six-hour cache. A cour does not change during the day, so a second visit to the library
-   * costs nothing, while the ordinary 30-minute search cache is left untouched.
+   * The client owns no cache here any more: the season cache is per *window* (1 day current,
+   * 15 min future, 3 days past), it survives a restart, and it has to report its own age — none of
+   * which an in-memory 30-minute map can do. `season-listing.ts` is that cache; this method is the
+   * single queued HTTP page it fills from, so a miss costs exactly one AniList call.
+   *
+   * The season/year are validated by the controller; the client clamps the page size and the page
+   * index (AniList rejects `page: 0`).
    */
-  async season(
+  async seasonPage(
     season: MediaSeason,
     year: number,
-    limit: number = DEFAULT_SEASONAL_LIMIT,
-  ): Promise<AnimeMetadata[]> {
+    options: SeasonPageOptions = {},
+  ): Promise<AniListSeasonPage> {
     if (!Number.isInteger(year) || year < 1) {
       throw new AniListRequestError(`invalid season year: ${String(year)}`, {
         url: this.endpoint,
       });
     }
 
-    const perPage = clampSeasonalLimit(limit);
-    return this.loadFrom(this.seasonCache, `season:${season}:${year}:${perPage}`, async () => {
-      const payload = await this.send(SEASON_QUERY, { season, seasonYear: year, perPage });
-      return parseSearchResponse(payload);
-    });
+    const perPage = seasonalPageSize(options.perPage ?? DEFAULT_SEASONAL_LIMIT);
+    const page = clampSeasonalPage(options.page ?? 1);
+    const payload = await this.send(SEASON_QUERY, { season, seasonYear: year, perPage, page });
+    return parseSeasonPageResponse(payload, { page, perPage });
+  }
+
+  /**
+   * T42 — the entries of one cour page, without the paging answer.
+   *
+   * Kept as the small surface other callers (and the `AniListPort` stubs) already know. It goes
+   * through `seasonPage`, so it is the same query and the same clamp.
+   */
+  async season(
+    season: MediaSeason,
+    year: number,
+    limit: number = DEFAULT_SEASONAL_LIMIT,
+  ): Promise<AnimeMetadata[]> {
+    const result = await this.seasonPage(season, year, { perPage: limit });
+    return result.entries;
   }
 
   /** One media by AniList id; `null` when AniList answers `data.Media: null`. */
@@ -247,7 +274,6 @@ export class AniListClient {
   /** Drops every cached answer (used by tests and by a manual "refresh" route later). */
   clearCache(): void {
     this.cache.clear();
-    this.seasonCache.clear();
   }
 
   private load<T>(key: string, loader: () => Promise<T>): Promise<T> {
@@ -440,9 +466,24 @@ const clampLimit = (limit: number): number => {
   return Math.min(Math.max(Math.trunc(limit), 1), MAX_SEARCH_LIMIT);
 };
 
-const clampSeasonalLimit = (limit: number): number => {
+/**
+ * An effective `perPage`: a non-numeric/absurd value falls back to the default and anything past
+ * AniList's ceiling is clamped, so no caller can ask a cour for more than the source can answer in
+ * one page (or for zero entries by sending `limit=0`).
+ *
+ * Exported because the season cache keys on the *effective* page size: `season-listing.ts` has to
+ * produce the same number the client will actually send, or a hit would be stored under a key no
+ * later request asks for.
+ */
+export function seasonalPageSize(limit: number): number {
   if (!Number.isFinite(limit)) return DEFAULT_SEASONAL_LIMIT;
   return Math.min(Math.max(Math.trunc(limit), 1), MAX_SEASONAL_LIMIT);
+}
+
+/** AniList pages are 1-based and reject `page: 0`; a caller that sends nonsense gets page 1. */
+const clampSeasonalPage = (page: number): number => {
+  if (!Number.isFinite(page)) return 1;
+  return Math.max(Math.trunc(page), 1);
 };
 
 /**

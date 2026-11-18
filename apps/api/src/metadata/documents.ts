@@ -63,11 +63,15 @@ export const BY_ID_QUERY = `query AnimeById($id: Int!) {
  * filter — and no `status:` either: "this season" already means the entries of that cour, and a
  * show that just finished still belongs to the season the viewer is browsing.
  *
+ * T63 — `$page` is a variable: a cour holds more than one `perPage` (117 entries for FALL 2026 at
+ * `perPage: 50`), so the route walks the pages instead of pretending the cour fits in one
+ * (`Page(page: 1)` used to be hard-coded, which is how 87 titles became unreachable).
+ *
  * Kept beside `SEARCH_QUERY`/`BY_ID_QUERY` (not built at call time) for the same reason: the
  * selection set is reviewable and the fixtures can be checked against exactly these fields.
  */
-export const SEASON_QUERY = `query SeasonalAnime($season: MediaSeason!, $seasonYear: Int!, $perPage: Int!) {
-  Page(page: 1, perPage: $perPage) {
+export const SEASON_QUERY = `query SeasonalAnime($season: MediaSeason!, $seasonYear: Int!, $perPage: Int!, $page: Int!) {
+  Page(page: $page, perPage: $perPage) {
     pageInfo { total currentPage lastPage hasNextPage }
     media(season: $season, seasonYear: $seasonYear, type: ANIME, sort: [POPULARITY_DESC]) {${MEDIA_FIELDS}
     }

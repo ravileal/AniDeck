@@ -8,7 +8,9 @@ import {
   NotFoundException,
   Param,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { SEARCH_CANDIDATE_CAP } from '../db/repositories/series.repository.js';
 import { SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { SeriesRepository } from '../db/ports.js';
@@ -24,6 +26,7 @@ import {
   isMediaSeason,
   localSeriesToMetadata,
   rankSearchResults,
+  SeasonListing,
   tokenizeQuery,
 } from '../metadata/index.js';
 import type { AnimeMetadata, RankedAnime } from '../metadata/index.js';
@@ -67,11 +70,15 @@ export interface MetadataSearchResultDto extends AnimeMetadata {
 @Controller('api/v1/metadata')
 export class MetadataController {
   private readonly logger = new Logger(MetadataController.name);
+  /** T63: the per-window, disk-backed season cache. One instance per process. */
+  private readonly seasons: SeasonListing;
 
   constructor(
     @Inject(ANILIST_CLIENT) private readonly aniList: AniListPort,
     @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
-  ) {}
+  ) {
+    this.seasons = new SeasonListing({ source: this.aniList });
+  }
 
   @Get('search')
   async search(
@@ -98,17 +105,34 @@ export class MetadataController {
   }
 
   /**
-   * `GET /api/v1/metadata/season?season=&year=&limit=` — the "Lançando agora" column (T42).
+   * `GET /api/v1/metadata/season?season=&year=&limit=&page=&refresh=` — the cour, page by page.
    *
    * Without arguments the current calendar cour is answered (`currentSeason`), which is also the
    * default the browser uses before the library read supplies the year the tracker is watching.
    * A season name that is not AniList's vocabulary is a 400, never an empty AniList query.
+   *
+   * T63 — three things this route gained, and why:
+   *
+   * - **`page`**: a cour does not fit in one `perPage` (117 entries for FALL 2026 at 50 a page), so
+   *   the answer is one page of it and `x-season-has-next` says whether there is another. That is
+   *   what makes the whole cour reachable from the screen's lazy loading.
+   * - **per-window caching** (1 day current, 15 min future, 3 days past): `SeasonListing` owns it,
+   *   on disk, keyed by `season:year:page:perPage`. The headers are the proof, not a claim:
+   *   `x-season-cache` (`hit`/`miss`), `x-season-cache-age-ms`, `x-season-cache-ttl-ms` and
+   *   `x-season-window` (`current`/`future`/`past`).
+   * - **`refresh=1`**: read past the cache and replace the stored page with the fresh answer.
+   *
+   * The payload stays `AnimeMetadata[]` — every existing caller (the desktop Temporada tab, the side
+   * column) keeps working unchanged; only the headers are new.
    */
   @Get('season')
   async season(
     @Query('season') seasonRaw: string | undefined,
     @Query('year') yearRaw: string | undefined,
     @Query('limit') limitRaw: string | undefined,
+    @Query('page') pageRaw: string | undefined,
+    @Query('refresh') refreshRaw: string | undefined,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<AnimeMetadata[]> {
     const fallback = currentSeason();
 
@@ -122,7 +146,26 @@ export class MetadataController {
     const year = yearValue === '' ? fallback.year : parseSeasonYear(yearValue);
     const limit = parseLimit(limitRaw, DEFAULT_SEASONAL_LIMIT, MAX_SEASONAL_LIMIT);
 
-    return this.aniList.season(season, year, limit);
+    const answer = await this.seasons.page({
+      season,
+      year,
+      perPage: limit,
+      page: parsePage(pageRaw),
+      refresh: parseFlag(refreshRaw),
+    });
+
+    response.setHeader('x-season-window', answer.cache.window);
+    response.setHeader('x-season-cache', answer.cache.hit ? 'hit' : 'miss');
+    response.setHeader('x-season-cache-age-ms', String(Math.max(0, answer.cache.ageMs)));
+    response.setHeader('x-season-cache-ttl-ms', String(answer.cache.ttlMs));
+    response.setHeader('x-season-page', String(answer.pageInfo.page));
+    response.setHeader('x-season-per-page', String(answer.pageInfo.perPage));
+    response.setHeader('x-season-has-next', answer.pageInfo.hasNextPage ? 'true' : 'false');
+    if (answer.pageInfo.total !== null) {
+      response.setHeader('x-season-total', String(answer.pageInfo.total));
+    }
+
+    return answer.entries;
   }
 
   @Get('anilist/:id')
@@ -180,6 +223,27 @@ function parseLimit(raw: string | undefined, fallback: number, max: number): num
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.min(Math.max(Math.trunc(parsed), 1), max);
+}
+
+/** Hard stop for the page index: AniList caps a cour well below this, and the key is a string. */
+const MAX_SEASON_PAGE = 500;
+
+/**
+ * `page` is 1-based and forgiving like `limit`: a blank/non-numeric value is page 1, and an absurd
+ * index is clamped, so a broken URL still answers the first page instead of a 400.
+ */
+function parsePage(raw: string | undefined): number {
+  const value = raw?.trim() ?? '';
+  if (value === '') return 1;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 1;
+  return Math.min(Math.max(Math.trunc(parsed), 1), MAX_SEASON_PAGE);
+}
+
+/** `refresh=1` / `refresh=true` (T63): read past the cache. Anything else is "use the cache". */
+function parseFlag(raw: string | undefined): boolean {
+  const value = raw?.trim().toLowerCase() ?? '';
+  return value === '1' || value === 'true' || value === 'yes';
 }
 
 /** Four-digit release year; anything else is a 400 `{error:'invalid_year'}`. */

@@ -10,6 +10,7 @@ change this file in the same branch and say so in the commit body — never dive
 | `API_PORT` | `8481` | `apps/api` listen port |
 | `API_HOST` | `0.0.0.0` | `apps/api` bind address |
 | `DB_PATH` | `./data/anime-tracker.db` | knex/better-sqlite3 file (dir is created if missing) |
+| `SEASON_CACHE_PATH` | beside `DB_PATH` (`season-cache.json`) | file of the season listing cache (T63): per-window TTLs that must survive a restart; `:memory:` keeps it in the process |
 | `HUB_URL` | `http://127.0.0.1:8095` | event-hub client (sandbox: `http://hub:8095`) |
 | `TRANSMISSION_URL` | `http://127.0.0.1:9091/transmission/rpc` | Transmission RPC read by pack-file selection (sandbox: `http://transmission:9091/transmission/rpc`) |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
@@ -355,6 +356,14 @@ bookmarks): a click on "Adicionar à biblioteca" opens the three choices instead
 api's `monitored`/`autoDownload` defaults. The TV shelf obeys the same rule: OK on a search result
 opens the preview (`/anilist/:id`) instead of minting a local id with `POST /series`.
 
+**The TV season screen (T63).** `/tv/season` («Lançamentos») is the same discovery route, walked page
+by page instead of paged on screen: it asks for 50 entries at a time and loads the next page when the
+wall reaches its end (a sentinel leaf plus the focus ring landing on the last tile), so there is no
+pager and no cut — measured on FALL 2026, the cour is 117 entries and the screen paints all 117. It
+offers three windows (current / next / the four most recent past cours) and keeps each window's pages
+and scroll position while the viewer moves between them, which is why the cache above is per window
+rather than a single 6-hour page.
+
 The **Temporada tab** (T48, `/season`) reads this same discovery route twice: the current calendar
 cour filtered to the entries whose `airDates` name today (an entry marked `RELEASING` without a
 schedule is admitted — the page cannot know its weekday and hiding it would be a worse lie), and the
@@ -383,7 +392,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | GET | `/health` | – | 200 `{status:'ok',db:'ok'\|'down',hub:'ok'\|'down',version}` | never throws; hub/db failures are reported, not fatal |
 | GET | `/config` | – | 200 `{libraryPath,downloadsPath,hubUrl,importMode,version,indexers}` | no secrets |
 | GET | `/api/v1/metadata/search?q=&limit=` | – | 200 `AnimeMetadata[]` **plus `matchScore`** | T42: `q` is tokenised, the phrase AniList's `search:` can answer is the first three tokens (`yagate kimi ni naru bloom into you` → `yagate kimi ni`), and the answer is merged with a local fallback (every token across `title_romaji`/`title_english`/`title_native`/`synonyms` of the tracked rows) and ranked: exact title > prefix (in either direction) > every token > some tokens. `matchScore` is `tier + titleScore` (3.x/2.x/1.x/0.x) and is only present on this route. `limit` defaults to 10 and is clamped to 1..20; a non-numeric value falls back to 10. The client caches per derived prefix (30 min), so a longer query that starts with an already-answered one costs no AniList call. `400` is never raised for `q`; a blank query answers `[]` without calling AniList |
-| GET | `/api/v1/metadata/season?season=&year=&limit=` | – | 200 `AnimeMetadata[]` | T42 discovery (never a refresh, never a write): `Page(season:, seasonYear:, sort: POPULARITY_DESC)` of that cour, cached 6 h. `season` is `WINTER\|SPRING\|SUMMER\|FALL` (case-insensitive) and `year` a four-digit year; both default to the current calendar cour. `limit` defaults to 20 and is clamped to 1..30. 400 `{error:'invalid_season'}` / `{error:'invalid_year'}` |
+| GET | `/api/v1/metadata/season?season=&year=&limit=&page=&refresh=` | – | 200 `AnimeMetadata[]` + cache/page headers | T42/T63 discovery (never a refresh, never a write, never a cut): `Page(page:, season:, seasonYear:, sort: POPULARITY_DESC)` of that cour — ordering by popularity, **no** filter by popularity or status, so every entry of the cour is reachable by walking `page` 1..n. `season` is `WINTER\|SPRING\|SUMMER\|FALL` (case-insensitive) and `year` a four-digit year; both default to the current calendar cour. `limit` defaults to 20 and is clamped to 1..50 (AniList's own `perPage`); `page` defaults to 1 and is clamped to 1..500. Server-side cache **per window**, keyed by `season:year:page:perPage`, persisted on disk beside `DB_PATH` (`SEASON_CACHE_PATH`, default `season-cache.json`): **current 1 day, future 15 minutes, past 3 days**. Answers `x-season-window` (`current\|future\|past`), `x-season-cache` (`hit\|miss`), `x-season-cache-age-ms`, `x-season-cache-ttl-ms`, `x-season-page`, `x-season-per-page`, `x-season-has-next` (`true\|false`) and `x-season-total` (only when the source reported it; AniList's own `total`/`lastPage` are unreliable before the last page, so `x-season-has-next` is what a client must trust). `refresh=1` reads past the cache and replaces the stored page. 400 `{error:'invalid_season'}` / `{error:'invalid_year'}` |
 | GET | `/api/v1/metadata/anilist/:id` | – | 200 `AnimeMetadata & {trackedSeriesId:number\|null}` | one AniList entry plus the local series id when tracked; 400 `{error:'invalid_id'}` for anything but a positive integer, 404 `{error:'anilist_not_found'}` when AniList has no such entry, 502 `{error:'anilist_unavailable'}` on an AniList failure |
 | GET | `/api/v1/series` | `?monitored=` | 200 `SeriesDTO[]` | |
 | POST | `/api/v1/series` | `{anilistId:number, monitored?:boolean, autoDownload?:boolean, rootFolder?:string, mode?:'all'\|'future'\|'none'}` | 201 `SeriesDTO` | fetches AniList, resolves `season` from its `PREQUEL` chain, materialises that season's `episodes`, publishes `media.added`; `autoDownload` defaults to `true` and, when on, launches the bulk download in the background (`201` never waits for the indexers; a failure is logged, never a failed add); `mode` wins over `monitored`/`autoDownload` — `all` monitors, enables `autoDownload` and sweeps the missing backlog now, `future` monitors and follows the airing scan without sweeping the backlog, `none` leaves it unmonitored and never sweeps (an unknown value is a 400 from the DTO); 409 `{error:'already_tracked'}` when `anilist_id` exists |

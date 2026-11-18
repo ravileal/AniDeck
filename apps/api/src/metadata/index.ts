@@ -16,7 +16,7 @@ export {
   MAX_SEASONAL_LIMIT,
   MEDIA_SEASONS,
   parseRetryAfter,
-  SEASONAL_CACHE_TTL_MS,
+  seasonalPageSize,
   currentSeason,
   isMediaSeason,
 } from './client.js';
@@ -30,6 +30,7 @@ export type {
   AniListResponseLike,
   CacheValue,
   MediaSeason,
+  SeasonPageOptions,
 } from './client.js';
 export {
   DEFAULT_CACHE_MAX_ENTRIES,
@@ -47,7 +48,35 @@ export {
 } from './errors.js';
 export type { AniListErrorDetails, AniListErrorKind } from './errors.js';
 export { mapAnimeMetadata, mapRelations, numberOrNull, textOrNull } from './mapper.js';
-export { parseMediaResponse, parseSearchResponse, readGraphQLErrors } from './parse.js';
+export {
+  parseMediaResponse,
+  parseSearchResponse,
+  parseSeasonPageResponse,
+  readGraphQLErrors,
+} from './parse.js';
+export {
+  DEFAULT_SEASON_CACHE_MAX_ENTRIES,
+  DEFAULT_SEASON_CACHE_PATH,
+  SEASON_WINDOW_TTL_MS,
+  SeasonCacheStore,
+  seasonCacheKey,
+  seasonOrdinal,
+  seasonWindowKind,
+  seasonWindowTtlMs,
+} from './season-cache.js';
+export type {
+  SeasonCacheEntry,
+  SeasonCacheHit,
+  SeasonCacheStoreOptions,
+  SeasonWindowKind,
+} from './season-cache.js';
+export { SeasonListing } from './season-listing.js';
+export type {
+  SeasonListingOptions,
+  SeasonListingSource,
+  SeasonPageAnswer,
+  SeasonPageRequest,
+} from './season-listing.js';
 export { DEFAULT_MIN_INTERVAL_MS, RequestQueue } from './rate-limit.js';
 export type { RequestQueueOptions } from './rate-limit.js';
 export {
@@ -61,4 +90,10 @@ export {
   tokenizeQuery,
 } from './search-rank.js';
 export type { LocalTitleSource, RankedAnime, SearchMatchTier } from './search-rank.js';
-export type { AnimeMetadata, AnimeRelation, AniListMediaNode } from './types.js';
+export type {
+  AnimeMetadata,
+  AnimeRelation,
+  AniListMediaNode,
+  AniListPageInfo,
+  AniListSeasonPage,
+} from './types.js';

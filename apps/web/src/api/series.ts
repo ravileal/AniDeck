@@ -49,6 +49,12 @@ export const SEASONAL_DISCOVERY_LIMIT = 12;
 /** How many cards the Temporada tab asks for (T48): the route's own default, 20. */
 export const SEASONAL_TAB_LIMIT = 20;
 
+/**
+ * How many entries the TV season screen asks for per page (T63): the api's ceiling, which is
+ * AniList's own `perPage` maximum. A cour of 117 entries is three pages, not one.
+ */
+export const TV_SEASON_DISCOVERY_LIMIT = 50;
+
 /** The four AniList seasons, in calendar order (the route's own vocabulary). */
 export const MEDIA_SEASONS: readonly MediaSeason[] = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
 
@@ -122,6 +128,28 @@ export const fetchSeasonalAnime = (
   limit: number = SEASONAL_DISCOVERY_LIMIT,
 ): Promise<AnimeMetadataDTO[]> =>
   api.seasonalMetadata({ season: window.season, year: window.year, limit }, options);
+
+/**
+ * One page of a cour plus "is there more" (T63) — what the TV season screen's lazy loading walks.
+ *
+ * `hasNext` is the route's own answer (`x-season-has-next`), so the screen stops asking exactly
+ * when the cour ends instead of guessing from a short page.
+ */
+export const fetchSeasonalAnimePage = (
+  window: { season: MediaSeason; year: number },
+  query: { page: number; limit?: number; refresh?: boolean } = { page: 1 },
+  options: RequestOptions = {},
+): Promise<{ entries: AnimeMetadataDTO[]; hasNext: boolean }> =>
+  api.seasonalMetadataPage(
+    {
+      season: window.season,
+      year: window.year,
+      page: query.page,
+      limit: query.limit ?? TV_SEASON_DISCOVERY_LIMIT,
+      refresh: query.refresh,
+    },
+    options,
+  );
 
 /** `GET /api/v1/metadata/anilist/:id` — one entry plus its relations and local id (T9.16). */
 export const fetchAnimePreview = (

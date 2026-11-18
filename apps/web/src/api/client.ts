@@ -203,16 +203,24 @@ const fetchWithBudget = async (
   }
 };
 
+/** One answered exchange: the parsed body plus the headers the route wrote (T63). */
+export interface ApiExchange<T> {
+  body: T;
+  headers: Headers;
+  status: number;
+}
+
 /**
- * `request<T>` — the single entry point to the api.
+ * `requestWithHeaders<T>` — `request` without throwing the response headers away.
  *
- * - JSON in/out, `accept: application/json`, `content-type` set when a body is present.
- * - 204 resolves to `undefined as T`.
- * - Non-2xx throws `ApiError` parsed from the Nest error shape.
- * - GETs are retried exactly once on a transport failure (`TypeError` from `fetch`); HTTP errors
- *   and timeouts are never retried.
+ * The season route proves its server-side cache in headers (`x-season-has-next`,
+ * `x-season-cache-age-ms`, …), so the TV screen needs both halves of the answer. Same contract as
+ * `request` in every other respect; `request` is this function with the headers dropped.
  */
-export async function request<T>(path: string, init: RequestInitWithTimeout = {}): Promise<T> {
+export async function requestWithHeaders<T>(
+  path: string,
+  init: RequestInitWithTimeout = {},
+): Promise<ApiExchange<T>> {
   const { timeoutMs = REQUEST_TIMEOUT_MS, signal, ...rest } = init;
   const method = (rest.method ?? 'GET').toUpperCase();
   const headers = new Headers(rest.headers);
@@ -236,8 +244,28 @@ export async function request<T>(path: string, init: RequestInitWithTimeout = {}
   }
 
   if (!response.ok) throw apiErrorFromResponse(response.status, await readBody(response));
-  if (response.status === 204) return undefined as T;
-  return (await readBody(response)) as T;
+  if (response.status === 204) {
+    return { body: undefined as T, headers: response.headers, status: response.status };
+  }
+  return {
+    body: (await readBody(response)) as T,
+    headers: response.headers,
+    status: response.status,
+  };
+}
+
+/**
+ * `request<T>` — the single entry point to the api.
+ *
+ * - JSON in/out, `accept: application/json`, `content-type` set when a body is present.
+ * - 204 resolves to `undefined as T`.
+ * - Non-2xx throws `ApiError` parsed from the Nest error shape.
+ * - GETs are retried exactly once on a transport failure (`TypeError` from `fetch`); HTTP errors
+ *   and timeouts are never retried.
+ */
+export async function request<T>(path: string, init: RequestInitWithTimeout = {}): Promise<T> {
+  const answer = await requestWithHeaders<T>(path, init);
+  return answer.body;
 }
 
 const get = <T>(path: string, options: RequestOptions): Promise<T> => request<T>(path, options);
@@ -302,8 +330,9 @@ export const api = {
 
   /**
    * `GET /api/v1/metadata/season?season=&year=&limit=` (T42) — the current cour's popular
-   * entries. The api caches the page for six hours; the browser sends the season the library is
-   * watching so the column and the grid describe the same cour.
+   * entries. The api caches each page for its *window* (T63: 1 day current, 15 min future, 3 days
+   * past); the browser sends the season the library is watching so the column and the grid
+   * describe the same cour.
    */
   seasonalMetadata(
     query: SeasonalAnimeQuery = {},
@@ -314,9 +343,43 @@ export const api = {
         season: query.season,
         year: query.year,
         limit: query.limit,
+        page: query.page,
+        refresh: query.refresh,
       }),
       options,
     );
+  },
+
+  /**
+   * `GET /api/v1/metadata/season` with the paging verdict (T63) — one page of a cour and whether
+   * the cour continues.
+   *
+   * `hasNext` comes from the route's `x-season-has-next` header and *not* from "the page came back
+   * short": a cour whose length is an exact multiple of the page size would otherwise cost one
+   * empty request (and one cached empty answer) before the screen could say "end of season". A
+   * response without the header (an api older than the screen) falls back to that guess.
+   */
+  async seasonalMetadataPage(
+    query: SeasonalAnimeQuery = {},
+    options: RequestOptions = {},
+  ): Promise<{ entries: AnimeMetadataDTO[]; hasNext: boolean }> {
+    const answer = await requestWithHeaders<AnimeMetadataDTO[]>(
+      withQuery('/api/v1/metadata/season', {
+        season: query.season,
+        year: query.year,
+        limit: query.limit,
+        page: query.page,
+        refresh: query.refresh,
+      }),
+      options,
+    );
+    const entries = Array.isArray(answer.body) ? answer.body : [];
+    const header = answer.headers.get('x-season-has-next');
+    const limit = query.limit ?? entries.length;
+    return {
+      entries,
+      hasNext: header === null ? entries.length >= limit && entries.length > 0 : header === 'true',
+    };
   },
 
   /**

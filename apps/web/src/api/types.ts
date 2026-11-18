@@ -89,6 +89,10 @@ export interface SeasonalAnimeQuery {
   season?: MediaSeason;
   year?: number;
   limit?: number;
+  /** 1-based AniList page of the cour (T63); omitted means page 1. */
+  page?: number;
+  /** `refresh=1` (T63): read past the api's per-window cache. */
+  refresh?: boolean;
 }
 
 /** One `Media.relations` edge of the preview endpoint (api `AnimeRelation`, task T9.16). */

@@ -1,0 +1,97 @@
+/*
+ * `/tv/season` — the pieces T63 added to the screen (lazy list + window selector).
+ *
+ * `tv.css` owns the screen itself (header, tabs, wall, tiles, the add verb) and belongs to another
+ * lane, so this file only carries what did not exist before: the wrapper that stacks the window
+ * rows, the foot of the list (loading / "more below" / end of season), the retry verb and the
+ * sentinel the scroll trigger observes. Everything reuses the tokens those rules already use, so a
+ * themed install looks the same either way.
+ */
+
+/* The header's right side: the tab line, and — while «passadas» is on — the past-cour chips. */
+.tv-season-windows {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+/* The past chips are the same `.tv-season-tab` button: smaller, because they are a second level. */
+.tv-season-pasts .tv-season-tab {
+  font-size: 0.9rem;
+  padding: 0.35rem 0.75rem;
+}
+
+/*
+ * The foot of the list. It sits right after the wall, so it *is* the end of the list on screen —
+ * a spinner word while the next page is in flight, an invitation while there is more, and the one
+ * line the viewer reads when the cour is over.
+ */
+.tv-season-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 4.5rem;
+  padding: 1rem 0 2rem;
+  text-align: center;
+}
+
+.tv-season-loading,
+.tv-season-more,
+.tv-season-end {
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+  color: rgb(255 255 255 / 72%);
+}
+
+.tv-season-loading {
+  animation: tv-season-pulse 1.4s ease-in-out infinite;
+}
+
+.tv-season-end {
+  color: rgb(255 255 255 / 55%);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.95rem;
+}
+
+@keyframes tv-season-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Retry is pointer-only on purpose: the ring never lands on a verb that only exists after a fault. */
+.tv-season-retry {
+  appearance: none;
+  border: 2px solid rgb(255 255 255 / 45%);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0.6rem 1.2rem;
+  cursor: pointer;
+}
+
+.tv-season-retry:hover,
+.tv-season-retry:focus-visible {
+  border-color: rgb(255 255 255 / 90%);
+}
+
+/* Watched by the `IntersectionObserver`: it has no size, it only marks "the end is on screen". */
+.tv-season-sentinel {
+  width: 100%;
+  height: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-season-loading {
+    animation: none;
+  }
+}

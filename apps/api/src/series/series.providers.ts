@@ -1,6 +1,11 @@
 import type { Provider } from '@nestjs/common';
 import { AniListClient } from '../metadata/index.js';
-import type { AnimeMetadata, MediaSeason } from '../metadata/index.js';
+import type {
+  AnimeMetadata,
+  AniListSeasonPage,
+  MediaSeason,
+  SeasonPageOptions,
+} from '../metadata/index.js';
 
 /**
  * AniList provider wiring for the tracking module (task T2.2).
@@ -20,6 +25,16 @@ export interface AniListPort {
   search(query: string, limit?: number): Promise<AnimeMetadata[]>;
   /** T42: one `POPULARITY_DESC` page of a cour. */
   season(season: MediaSeason, year: number, limit?: number): Promise<AnimeMetadata[]>;
+  /**
+   * T63: the same page plus `pageInfo` (`hasNextPage`, the real `total`), which is what the season
+   * route needs to say "there is more" without guessing. Optional only because doubles written
+   * before T63 implement the port without it; the real client always has it.
+   */
+  seasonPage?(
+    season: MediaSeason,
+    year: number,
+    options?: SeasonPageOptions,
+  ): Promise<AniListSeasonPage>;
 }
 
 /** Real client provider: one instance per process, with its own 30 min cache and pacer. */

@@ -79,6 +79,30 @@ export interface AnimeMetadata {
   relations: AnimeRelation[];
 }
 
+/**
+ * One `Page.pageInfo` as far as this api trusts it (T63).
+ *
+ * Only `hasNextPage` is load-bearing: for a season query AniList answers `total: 5000, lastPage:
+ * 100` on pages 1 and 2 and the real `117/3` only on the last page, so `total` is recorded for the
+ * log and never used to decide when the list ends.
+ */
+export interface AniListPageInfo {
+  /** `Page.currentPage`, or the page that was asked for when AniList omits it. */
+  page: number;
+  /** Entries per page the request asked for. */
+  perPage: number;
+  /** AniList `total`; unreliable before the last page (see above). */
+  total: number | null;
+  lastPage: number | null;
+  hasNextPage: boolean;
+}
+
+/** One page of a cour: the entries plus the paging answer (T63). */
+export interface AniListSeasonPage {
+  entries: AnimeMetadata[];
+  pageInfo: AniListPageInfo;
+}
+
 /** One `Media` node as AniList sends it. Every leaf is nullable in the schema. */
 export interface AniListMediaNode {
   id: number;

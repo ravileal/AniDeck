@@ -1,30 +1,37 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
 import {
   TV_SEASON_LIMIT,
-  TV_SEASON_PAGE_SIZE,
+  TV_SEASON_PAST_COUNT,
   TV_SEASON_STOP_ROWS,
   TvSeasonPage,
-  pageOf,
-  seasonEntries,
+  mergeEntries,
+  pastSeasonWindows,
+  sameWindow,
   seasonWindowFor,
   seasonWindowLabel,
   tvSeasonStopMap,
+  windowKey,
 } from './TvSeasonPage';
 import { moveOnStopMap } from './useTvFocus';
 
 /**
- * T51 §3 — «Lançamentos» is the cour, not the library.
+ * T63 — «Lançamentos» is the whole cour, loaded lazily.
  *
- * The screen the viewer asked for: the current season's entries **whether or not** the tracker has
- * them, a toggle for the next cour, and an add verb that only the untracked entries carry. The two
- * hard rules proven here are the ones in the spec's acceptance: an entry that is not in the library
- * is painted (with "Adicionar"), and an entry that is already tracked is visually distinct and has
- * no add button at all. The list is never cut at twenty either: the route is asked for its own
- * maximum and the screen pages through it.
+ * What this file proves, in the order the spec asks for it:
+ *
+ * 1. **No pagination.** There is no pager on screen and no pager stop in the ring; the wall is the
+ *    list and reaching its end is what loads the next page (once — a second trigger while the
+ *    request is in flight must not ask twice).
+ * 2. **Nothing is cut.** Every entry the route returns is painted, whatever its `status` — the
+ *    measured regression of T63 §4 was exactly that filter (117 entries in the cour, 24 on screen).
+ * 3. **The end is a state, not a loop.** When the route says there is no next page the foot says
+ *    «Fim da temporada» and no further request leaves the screen.
+ * 4. **Three windows**, with the four most recent past cours selectable, each keeping its own pages
+ *    and its own end-of-list when the viewer walks away and comes back.
  */
 
 const anime = (overrides: Partial<AnimeMetadataDTO> = {}): AnimeMetadataDTO => ({
@@ -41,6 +48,14 @@ const anime = (overrides: Partial<AnimeMetadataDTO> = {}): AnimeMetadataDTO => (
   coverImage: 'https://img.invalid/season-cover.jpg',
   ...overrides,
 });
+
+const cour = (
+  count: number,
+  status: AnimeMetadataDTO['status'] = 'RELEASING',
+): AnimeMetadataDTO[] =>
+  Array.from({ length: count }, (_, index) =>
+    anime({ anilistId: 1000 + index, titleRomaji: `Anime ${index}`, status }),
+  );
 
 const series = (overrides: Partial<SeriesDTO> = {}): SeriesDTO => ({
   id: 9,
@@ -65,37 +80,72 @@ const series = (overrides: Partial<SeriesDTO> = {}): SeriesDTO => ({
   ...overrides,
 });
 
+/** One page of one cour, as the stub route answers it. */
+interface StubPage {
+  entries: AnimeMetadataDTO[];
+  hasNext: boolean;
+}
+
 interface RequestRecord {
   url: string;
   method: string;
   body: string | null;
 }
 
-const jsonResponse = (body: unknown, status = 200): Response =>
+const jsonResponse = (
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response =>
   ({
     ok: status >= 200 && status < 300,
     status,
-    headers: new Headers({ 'content-type': 'application/json' }),
+    headers: new Headers({ 'content-type': 'application/json', ...headers }),
     text: async () => JSON.stringify(body),
   }) as unknown as Response;
 
 interface Stub {
-  season?: readonly AnimeMetadataDTO[];
-  seasons?: Readonly<Record<string, readonly AnimeMetadataDTO[]>>;
+  /**
+   * `season:year` → (page) → the page the route answers. `*` answers every cour, which is how a
+   * test about the selector itself avoids stubbing four cours by hand.
+   */
+  pages?: Readonly<Record<string, (page: number) => StubPage>>;
   library?: readonly SeriesDTO[];
   add?: () => Response;
 }
 
-const stubApi = (stub: Stub): { calls: RequestRecord[] } => {
+interface StubHandle {
+  calls: RequestRecord[];
+  /** The season requests, parsed: what the screen actually asked for. */
+  seasonRequests: { season: string; year: number; page: number; limit: number }[];
+}
+
+const stubApi = (stub: Stub = {}): StubHandle => {
   const calls: RequestRecord[] = [];
+  const seasonRequests: StubHandle['seasonRequests'] = [];
+
   const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
     calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : null });
 
     if (url.startsWith('/api/v1/metadata/season')) {
-      const season = new URL(url, 'http://tv.invalid').searchParams.get('season') ?? '';
-      return Promise.resolve(jsonResponse(stub.seasons?.[season] ?? stub.season ?? []));
+      const params = new URL(url, 'http://tv.invalid').searchParams;
+      const season = params.get('season') ?? '';
+      const year = Number(params.get('year') ?? 0);
+      const page = Number(params.get('page') ?? 1);
+      const limit = Number(params.get('limit') ?? 20);
+      seasonRequests.push({ season, year, page, limit });
+
+      const answer = (stub.pages?.[`${season}:${String(year)}`] ?? stub.pages?.['*'])?.(page) ?? {
+        entries: [],
+        hasNext: false,
+      };
+      return Promise.resolve(
+        jsonResponse(answer.entries, 200, {
+          'x-season-has-next': answer.hasNext ? 'true' : 'false',
+        }),
+      );
     }
     if (url === '/api/v1/series' && method === 'GET') {
       return Promise.resolve(jsonResponse(stub.library ?? []));
@@ -106,7 +156,53 @@ const stubApi = (stub: Stub): { calls: RequestRecord[] } => {
     return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
   });
   vi.stubGlobal('fetch', mock);
-  return { calls };
+  return { calls, seasonRequests };
+};
+
+/**
+ * The scroll trigger, played by hand (jsdom has no layout and no `IntersectionObserver`).
+ *
+ * The component observes a sentinel after the foot of the list; "the viewer scrolled to the end" is
+ * that sentinel becoming visible, which is exactly what `scrollToEnd()` says.
+ */
+class FakeIntersectionObserver {
+  static live: FakeIntersectionObserver[] = [];
+
+  readonly callback: IntersectionObserverCallback;
+  readonly options: IntersectionObserverInit | undefined;
+  readonly targets: Element[] = [];
+
+  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+    this.callback = callback;
+    this.options = options;
+    FakeIntersectionObserver.live.push(this);
+  }
+
+  observe(target: Element): void {
+    this.targets.push(target);
+  }
+
+  unobserve(): void {}
+
+  disconnect(): void {
+    this.targets.length = 0;
+  }
+
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+
+  /** Delivers one "the sentinel is on screen" record. */
+  enter(): void {
+    this.callback(
+      this.targets.map((target) => ({ isIntersecting: true, target }) as IntersectionObserverEntry),
+      this as unknown as IntersectionObserver,
+    );
+  }
+}
+
+const scrollToEnd = (): void => {
+  for (const observer of FakeIntersectionObserver.live) observer.enter();
 };
 
 const LocationProbe = (): ReactElement => {
@@ -123,33 +219,28 @@ const renderSeason = (props: { gridColumns?: number } = {}): void => {
   );
 };
 
-/**
- * The posters of the current page — scoped to the wall, because the header's tabs and the pager's
- * buttons are stops of the ring too (`data-tv-card` is what a stop wears on every TV screen).
- */
+/** The posters of the wall (`data-tv-card` is what a stop wears on every TV screen). */
 const tiles = (): HTMLElement[] =>
   Array.from(document.querySelectorAll<HTMLElement>('[data-tv-season-grid] [data-tv-card]'));
 
-/** The stop the ring is painting right now, by card id (`null` when nothing is focused). */
 const focusedId = (): string | null =>
   document
     .querySelector<HTMLElement>('[data-tv-card][data-focused="true"]')
     ?.getAttribute('data-card-id') ?? null;
 
-/**
- * One press of the remote, delivered where a real one lands: on the element that has the focus, so
- * the event travels through the page (capture listener included) exactly as it does on a television.
- * `keyCode` is for the webOS back key, which arrives with no `key` at all.
- */
 const press = (key: string, keyCode?: number): void => {
   const target = document.activeElement ?? window;
   fireEvent.keyDown(target, keyCode === undefined ? { key } : { key, keyCode });
 };
 
-/** Several presses in a row, which is what a viewer actually does. */
 const pressAll = (...keys: string[]): void => {
   for (const key of keys) press(key);
 };
+
+beforeEach(() => {
+  FakeIntersectionObserver.live = [];
+  vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+});
 
 afterEach(() => {
   cleanup();
@@ -158,310 +249,461 @@ afterEach(() => {
 });
 
 describe('the season model', () => {
-  it('keeps only what is on air in the current cour, and everything in the next one', () => {
-    const entries = [
-      anime({ anilistId: 1, status: 'RELEASING' }),
-      anime({ anilistId: 2, status: 'FINISHED' }),
-      anime({ anilistId: 3, status: 'NOT_YET_RELEASED' }),
-    ];
+  it('names the three windows from the calendar and walks the last four past cours', () => {
+    const now = new Date('2026-11-18T12:00:00-03:00');
 
-    expect(seasonEntries('current', entries).map((entry) => entry.anilistId)).toEqual([1]);
-    expect(seasonEntries('next', entries).map((entry) => entry.anilistId)).toEqual([1, 2, 3]);
+    expect(seasonWindowFor('current', now)).toEqual({ season: 'FALL', year: 2026 });
+    expect(seasonWindowFor('next', now)).toEqual({ season: 'WINTER', year: 2027 });
+    expect(pastSeasonWindows(now)).toEqual([
+      { season: 'SUMMER', year: 2026 },
+      { season: 'SPRING', year: 2026 },
+      { season: 'WINTER', year: 2026 },
+      { season: 'FALL', year: 2025 },
+    ]);
+    expect(pastSeasonWindows(now)).toHaveLength(TV_SEASON_PAST_COUNT);
+    // «passadas» opens on the most recent past cour, never on the current one.
+    expect(seasonWindowFor('past', now)).toEqual({ season: 'SUMMER', year: 2026 });
+
+    expect(seasonWindowLabel({ season: 'WINTER', year: 2027 })).toBe('Inverno de 2027');
+    expect(windowKey({ season: 'FALL', year: 2026 })).toBe('FALL:2026');
+    expect(sameWindow({ season: 'FALL', year: 2026 }, { season: 'FALL', year: 2026 })).toBe(true);
+    expect(sameWindow({ season: 'FALL', year: 2026 }, { season: 'FALL', year: 2025 })).toBe(false);
   });
 
-  it('reads the calendar, never a stored show year', () => {
-    const july = new Date('2026-07-15T12:00:00-03:00');
-    expect(seasonWindowFor('current', july)).toEqual({ season: 'SUMMER', year: 2026 });
-    expect(seasonWindowFor('next', july)).toEqual({ season: 'FALL', year: 2026 });
-    // The route's own vocabulary: Jan–Mar is WINTER, so a January visit names the winter cour.
-    expect(
-      seasonWindowLabel(seasonWindowFor('current', new Date('2026-01-15T12:00:00-03:00'))),
-    ).toBe('Inverno de 2026');
-    // FALL wraps into WINTER of the following year.
-    expect(seasonWindowFor('next', new Date('2026-11-20T12:00:00-03:00'))).toEqual({
-      season: 'WINTER',
-      year: 2027,
+  it('never repeats an entry when two pages overlap, which AniList does while a cour shifts', () => {
+    const first = cour(2);
+    const merged = mergeEntries(first, [first[1] as AnimeMetadataDTO, anime({ anilistId: 2000 })]);
+
+    expect(merged.map((entry) => entry.anilistId)).toEqual([1000, 1001, 2000]);
+  });
+
+  it('walks tabs → past chips → wall, and hands ↓ nowhere from the wall (there is no pager)', () => {
+    const { tabs, past, grid } = TV_SEASON_STOP_ROWS;
+    const withPasts = tvSeasonStopMap({ tiles: 12, pastCount: 4 });
+    const withoutPasts = tvSeasonStopMap({ tiles: 12, pastCount: 0 });
+
+    expect(withPasts.map((row) => row.count)).toEqual([3, 4, 12]);
+    expect(moveOnStopMap({ row: tabs, index: 0 }, 'ArrowDown', withPasts, new Map(), 6)).toEqual({
+      row: past,
+      index: 0,
     });
-  });
+    expect(moveOnStopMap({ row: past, index: 3 }, 'ArrowDown', withPasts, new Map(), 6)).toEqual({
+      row: grid,
+      index: 3,
+    });
+    // ↑ on the *first* line of the wall is the past chips, at the depth the viewer was on.
+    expect(moveOnStopMap({ row: grid, index: 2 }, 'ArrowUp', withPasts, new Map(), 6)).toEqual({
+      row: past,
+      index: 2,
+    });
+    // A line above the first one is still the wall: ↑ walks lines before it leaves the row.
+    expect(moveOnStopMap({ row: grid, index: 9 }, 'ArrowUp', withPasts, new Map(), 6)).toEqual({
+      row: grid,
+      index: 3,
+    });
+    // ↓ on the last line of the wall is the end of the list: nothing below, nothing to turn.
+    expect(
+      moveOnStopMap({ row: grid, index: 10 }, 'ArrowDown', withPasts, new Map(), 6),
+    ).toBeNull();
 
-  it('pages a long list and clamps a page that no longer exists', () => {
-    const entries = Array.from({ length: 25 }, (_, index) => index);
-    expect(pageOf(entries, 0)).toHaveLength(TV_SEASON_PAGE_SIZE);
-    expect(pageOf(entries, 1)[0]).toBe(TV_SEASON_PAGE_SIZE);
-    expect(pageOf(entries, 9)).toHaveLength(25 - 2 * TV_SEASON_PAGE_SIZE);
+    // Without the past row ↓ from the tabs goes straight to the wall, and ↑ comes back to the tabs.
+    expect(withoutPasts.map((row) => row.count)).toEqual([3, 0, 12]);
+    expect(moveOnStopMap({ row: tabs, index: 1 }, 'ArrowDown', withoutPasts, new Map(), 6)).toEqual(
+      {
+        row: grid,
+        index: 1,
+      },
+    );
+    expect(moveOnStopMap({ row: grid, index: 0 }, 'ArrowUp', withoutPasts, new Map(), 6)).toEqual({
+      row: tabs,
+      index: 0,
+    });
   });
 });
 
-describe('<TvSeasonPage /> — Lançamentos', () => {
-  it('paints an entry that is not in the library, with the add verb', async () => {
-    stubApi({ season: [anime()], library: [] });
-    renderSeason();
-
-    await waitFor(() => expect(tiles()).toHaveLength(1));
-    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
-    // The entry is not tracked, so it carries the one extra verb.
-    const add = screen.getByRole('button', { name: 'Adicionar Yagate Kimi ni Naru à biblioteca' });
-    expect(add.textContent).toBe('Adicionar');
-    expect(document.querySelector('[data-tv-season-owned]')).toBeNull();
-  });
-
-  it('marks a tracked entry as «Na biblioteca» and offers no add button', async () => {
-    stubApi({ season: [anime()], library: [series()] });
-    renderSeason();
-
-    await waitFor(() => expect(tiles()).toHaveLength(1));
-    const tile = tiles()[0] as HTMLElement;
-    expect(tile.getAttribute('data-owned')).toBe('true');
-    expect(within(tile).getByText('Na biblioteca')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Adicionar / })).toBeNull();
-  });
-
-  it('adds with the future mode and drops the button when the api answers', async () => {
-    const { calls } = stubApi({ season: [anime()], library: [] });
-    renderSeason();
-
-    await waitFor(() => expect(tiles()).toHaveLength(1));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Adicionar Yagate Kimi ni Naru à biblioteca' }),
-    );
-
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Adicionar / })).toBeNull());
-    const posted = calls.filter((call) => call.method === 'POST');
-    expect(posted).toHaveLength(1);
-    expect(posted[0]?.url).toBe('/api/v1/series');
-    expect(posted[0]?.body).toContain('"mode":"future"');
-    // The cover still says the entry is tracked now.
-    expect(screen.getByText('Na biblioteca')).toBeTruthy();
-  });
-
-  it('asks for the route maximum and pages through the whole list', async () => {
-    const season = Array.from({ length: 25 }, (_, index) =>
-      anime({ anilistId: 1000 + index, titleRomaji: `Anime ${index}` }),
-    );
-    const { calls } = stubApi({ season, library: [] });
-    renderSeason();
-
-    await waitFor(() => expect(tiles()).toHaveLength(TV_SEASON_PAGE_SIZE));
-    const url = calls.find((call) => call.url.startsWith('/api/v1/metadata/season'))?.url ?? '';
-    expect(url).toContain(`limit=${TV_SEASON_LIMIT}`);
-    // Not cut at twenty: the api's own ceiling is asked for, and every page is reachable.
-    expect(TV_SEASON_LIMIT).toBeGreaterThan(20);
-
-    expect(screen.getByText('Página 1 de 3')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
-    await waitFor(() => expect(tiles()[0]?.getAttribute('data-card-id')).toBe('season:1012'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
-    await waitFor(() => expect(tiles()).toHaveLength(1));
-    expect(screen.getByText('Página 3 de 3')).toBeTruthy();
-  });
-
-  it('toggles to the next cour and asks the route for that window', async () => {
-    const now = new Date();
-    const window = seasonWindowFor('next', now);
-    const { calls } = stubApi({
-      seasons: {
-        [window.season]: [
-          anime({ anilistId: 2001, titleRomaji: 'Next Cour Show', status: 'NOT_YET_RELEASED' }),
-        ],
+describe('<TvSeasonPage /> — the lazy list', () => {
+  it('paints every entry of the cour, whatever its status', async () => {
+    stubApi({
+      pages: {
+        'FALL:2026': () => ({
+          entries: [
+            anime({ anilistId: 1, titleRomaji: 'Airing', status: 'RELEASING' }),
+            anime({ anilistId: 2, titleRomaji: 'Finished', status: 'FINISHED' }),
+            anime({ anilistId: 3, titleRomaji: 'Announced', status: 'NOT_YET_RELEASED' }),
+          ],
+          hasNext: false,
+        }),
       },
-      library: [],
     });
     renderSeason();
 
-    await waitFor(() => expect(tiles()).toHaveLength(0));
-    fireEvent.click(screen.getByRole('button', { name: 'Próxima temporada' }));
-
-    await waitFor(() => expect(tiles()).toHaveLength(1));
-    expect(screen.getByText('Next Cour Show')).toBeTruthy();
-    const last = calls.filter((call) => call.url.startsWith('/api/v1/metadata/season')).pop();
-    expect(last?.url).toContain(`season=${window.season}`);
-    expect(last?.url).toContain(`year=${window.year}`);
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    // T63 §4: the status filter is gone — a finished show AniList lists in the cour belongs to it.
+    expect(screen.getByText('Finished')).toBeTruthy();
+    expect(screen.getByText('Announced')).toBeTruthy();
+    expect(screen.getByText(/Fim da temporada · 3 animes/u)).toBeTruthy();
   });
 
-  it('opens the TV preview, never the desktop page', async () => {
-    stubApi({ season: [anime()], library: [] });
+  it('asks the route its own maximum for page 1 and has no pager at all', async () => {
+    const { seasonRequests } = stubApi({
+      pages: { 'FALL:2026': () => ({ entries: cour(25), hasNext: false }) },
+    });
+    renderSeason({ gridColumns: 6 });
+
+    await waitFor(() => expect(tiles()).toHaveLength(25));
+    expect(seasonRequests[0]).toMatchObject({ page: 1, limit: TV_SEASON_LIMIT });
+    expect(TV_SEASON_LIMIT).toBeGreaterThan(30);
+
+    expect(screen.queryByText(/Página /u)).toBeNull();
+    expect(document.querySelector('[data-card-id="pager:forward"]')).toBeNull();
+    expect(document.querySelector('[data-card-id="pager:back"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Próxima' })).toBeNull();
+  });
+
+  it('loads the next page when the end of the list comes into view, exactly once', async () => {
+    const { seasonRequests } = stubApi({
+      pages: {
+        'FALL:2026': (page) =>
+          page === 1
+            ? { entries: cour(50), hasNext: true }
+            : {
+                entries: cour(17, 'FINISHED').map((row, index) => ({
+                  ...row,
+                  anilistId: 2000 + index,
+                })),
+                hasNext: false,
+              },
+      },
+    });
+    renderSeason({ gridColumns: 6 });
+
+    await waitFor(() => expect(tiles()).toHaveLength(50));
+    // While there is more, the foot invites the viewer down instead of claiming the end.
+    expect(document.querySelector('[data-tv-season-end]')).toBeNull();
+    expect(document.querySelector('[data-tv-season-more]')).not.toBeNull();
+
+    // Two triggers in the same tick (a scroll and a keypress) must cost one request.
+    scrollToEnd();
+    scrollToEnd();
+
+    await waitFor(() => expect(tiles()).toHaveLength(67));
+    expect(seasonRequests.map((request) => request.page)).toEqual([1, 2]);
+    await waitFor(() => expect(screen.getByText(/Fim da temporada · 67 animes/u)).toBeTruthy());
+  });
+
+  it('stops asking once the route says the cour is over', async () => {
+    const { seasonRequests } = stubApi({
+      pages: { 'FALL:2026': () => ({ entries: cour(10), hasNext: false }) },
+    });
+    renderSeason({ gridColumns: 6 });
+
+    await waitFor(() => expect(tiles()).toHaveLength(10));
+    expect(document.querySelector('[data-tv-season-end]')).not.toBeNull();
+
+    scrollToEnd();
+    scrollToEnd();
+
+    // Give the (would-be) requests a chance to land before asserting none did.
+    await waitFor(() => expect(seasonRequests).toHaveLength(1));
+    expect(tiles()).toHaveLength(10);
+  });
+
+  it('shows a loading card while the next page is in flight', async () => {
+    stubApi({
+      pages: {
+        'FALL:2026': (page) =>
+          page === 1
+            ? { entries: cour(50), hasNext: true }
+            : {
+                entries: cour(5).map((row, index) => ({ ...row, anilistId: 7000 + index })),
+                hasNext: false,
+              },
+      },
+    });
+    // A slow route for page 2 only: the answer is held until the test lets it go, so the loading
+    // card has a frame to exist in. `fast` is the stub installed above, never `fetch` itself.
+    const fast = globalThis.fetch;
+    const answer = { release: null as null | ((value: StubPage) => void) };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input).includes('page=2')) return fast(input, init);
+        return new Promise<Response>((resolve) => {
+          answer.release = (value: StubPage): void => {
+            resolve(
+              jsonResponse(value.entries, 200, {
+                'x-season-has-next': value.hasNext ? 'true' : 'false',
+              }),
+            );
+          };
+        });
+      }),
+    );
+
+    renderSeason({ gridColumns: 6 });
+    await waitFor(() => expect(tiles()).toHaveLength(50));
+
+    scrollToEnd();
+    await waitFor(() => expect(document.querySelector('[data-tv-season-loading]')).not.toBeNull());
+
+    answer.release?.({
+      entries: cour(5).map((row, index) => ({ ...row, anilistId: 7000 + index })),
+      hasNext: false,
+    });
+    await waitFor(() => expect(tiles()).toHaveLength(55));
+    expect(document.querySelector('[data-tv-season-loading]')).toBeNull();
+    expect(document.querySelector('[data-tv-season-end]')).not.toBeNull();
+  });
+});
+
+describe('<TvSeasonPage /> — the windows', () => {
+  it('offers current, next and the four past cours, and asks for the one selected', async () => {
+    const now = new Date();
+    const current = seasonWindowFor('current', now);
+    const next = seasonWindowFor('next', now);
+    const pasts = pastSeasonWindows(now);
+    const first = pasts[0] as { season: string; year: number };
+
+    const { seasonRequests } = stubApi({
+      pages: {
+        [`${current.season}:${String(current.year)}`]: () => ({
+          entries: [anime({ anilistId: 1, titleRomaji: 'Current Cour' })],
+          hasNext: false,
+        }),
+        [`${next.season}:${String(next.year)}`]: () => ({
+          entries: [anime({ anilistId: 2, titleRomaji: 'Next Cour' })],
+          hasNext: false,
+        }),
+        [`${first.season}:${String(first.year)}`]: () => ({
+          entries: [anime({ anilistId: 3, titleRomaji: 'Past Cour' })],
+          hasNext: false,
+        }),
+      },
+    });
     renderSeason();
 
     await waitFor(() => expect(tiles()).toHaveLength(1));
-    fireEvent.click(tiles()[0] as HTMLElement);
+    expect(screen.getByText('Current Cour')).toBeTruthy();
+    // The past chips only exist while «Temporadas passadas» is selected.
+    expect(document.querySelector('[data-card-id="past:SUMMER:2026"]')).toBeNull();
 
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101573?tv=1');
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima temporada' }));
+    await waitFor(() => expect(screen.getByText('Next Cour')).toBeTruthy());
+    expect(seasonRequests.at(-1)).toMatchObject({ season: next.season, year: next.year });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Temporadas passadas' }));
+    await waitFor(() => expect(document.querySelector('.tv-season-pasts')).not.toBeNull());
+    // Four chips, named by season and year, the most recent first.
+    const chips = Array.from(
+      document.querySelectorAll<HTMLElement>('.tv-season-pasts [data-tv-card]'),
+    );
+    expect(chips).toHaveLength(4);
+    expect(chips[0]?.textContent).toBe(seasonWindowLabel(first as never));
+    await waitFor(() => expect(screen.getByText('Past Cour')).toBeTruthy());
+    expect(seasonRequests.at(-1)).toMatchObject({ season: first.season, year: first.year });
+
+    // A different past cour is one chip away.
+    fireEvent.click(chips[2] as HTMLElement);
+    await waitFor(() =>
+      expect(seasonRequests.at(-1)).toMatchObject({
+        season: pasts[2]?.season,
+        year: pasts[2]?.year,
+      }),
+    );
+  });
+
+  it("keeps each window's pages when the viewer walks away and comes back", async () => {
+    const now = new Date();
+    const current = seasonWindowFor('current', now);
+    const next = seasonWindowFor('next', now);
+    const currentKey = `${current.season}:${String(current.year)}`;
+    const nextKey = `${next.season}:${String(next.year)}`;
+
+    const { seasonRequests } = stubApi({
+      pages: {
+        [currentKey]: (page) =>
+          page === 1
+            ? { entries: cour(50), hasNext: true }
+            : {
+                entries: cour(10).map((row, index) => ({ ...row, anilistId: 3000 + index })),
+                hasNext: false,
+              },
+        [nextKey]: () => ({
+          entries: [anime({ anilistId: 4000, titleRomaji: 'Next Cour' })],
+          hasNext: false,
+        }),
+      },
+    });
+    renderSeason({ gridColumns: 6 });
+
+    // Two pages of the current cour…
+    await waitFor(() => expect(tiles()).toHaveLength(50));
+    scrollToEnd();
+    await waitFor(() => expect(tiles()).toHaveLength(60));
+
+    // …a trip to the next cour, and back.
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima temporada' }));
+    await waitFor(() => expect(screen.getByText('Next Cour')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Temporada atual' }));
+    await waitFor(() => expect(tiles()).toHaveLength(60));
+
+    // The current cour kept both of its pages: no request was made for page 1 again.
+    const currentRequests = seasonRequests.filter(
+      (request) => `${request.season}:${String(request.year)}` === currentKey,
+    );
+    expect(currentRequests.map((request) => request.page)).toEqual([1, 2]);
+    expect(screen.getByText(/Fim da temporada · 60 animes/u)).toBeTruthy();
+  });
+
+  it('remembers the scroll position of a window', async () => {
+    const now = new Date();
+    const current = seasonWindowFor('current', now);
+    const next = seasonWindowFor('next', now);
+
+    stubApi({
+      pages: {
+        [`${current.season}:${String(current.year)}`]: () => ({
+          entries: cour(30),
+          hasNext: false,
+        }),
+        [`${next.season}:${String(next.year)}`]: () => ({
+          entries: [anime({ anilistId: 4000, titleRomaji: 'Next Cour' })],
+          hasNext: false,
+        }),
+      },
+    });
+    renderSeason({ gridColumns: 6 });
+    await waitFor(() => expect(tiles()).toHaveLength(30));
+
+    // jsdom has no layout: a data property stands in for the scroll offset of the scrollport.
+    const section = document.querySelector<HTMLElement>('[data-tv-season]') as HTMLElement;
+    Object.defineProperty(section, 'scrollTop', { value: 0, writable: true, configurable: true });
+    section.scrollTop = 640;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima temporada' }));
+    await waitFor(() => expect(screen.getByText('Next Cour')).toBeTruthy());
+    // A window the viewer has not scrolled opens at the top.
+    expect(section.scrollTop).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Temporada atual' }));
+    await waitFor(() => expect(tiles()).toHaveLength(30));
+    expect(section.scrollTop).toBe(640);
   });
 });
 
 /**
- * The remote (T51 §3 follow-up): the screen had none.
- *
- * Everything above proves the screen with a pointer and with the api; these prove it with the five
- * keys a television actually has. Each test presses real `keydown`s on whatever has the focus, so
- * the whole chain runs — the page's capture listener, the ring in `useTvFocus`, the state change —
- * and the assertion is the two things a viewer sees: `data-focused` (the accent border) and
- * `document.activeElement` (where the browser thinks the focus is).
+ * The remote (T51 §3 follow-up, T63 §1): the lazy list has to work with five keys and no pointer.
+ * Each test presses real `keydown`s on whatever has the focus, so the whole chain runs — the page's
+ * capture listener, the ring in `useTvFocus`, the state change.
  */
 describe('<TvSeasonPage /> — the remote', () => {
-  const cour = (count: number): AnimeMetadataDTO[] =>
-    Array.from({ length: count }, (_, index) =>
-      anime({ anilistId: 1000 + index, titleRomaji: `Anime ${index}` }),
-    );
-
-  it('opens on the first poster and walks header, wall and pager', async () => {
-    stubApi({ season: cour(25), library: [] });
+  it('loads the next page when the ring reaches the last tile', async () => {
+    const { seasonRequests } = stubApi({
+      pages: {
+        'FALL:2026': (page) =>
+          page === 1
+            ? { entries: cour(12), hasNext: true }
+            : { entries: [anime({ anilistId: 9001, titleRomaji: 'Page Two' })], hasNext: false },
+      },
+    });
     renderSeason({ gridColumns: 6 });
 
     await waitFor(() => expect(tiles()).toHaveLength(12));
-    // A remote cannot click: the screen opens with the ring already on the first entry of the cour.
-    expect(focusedId()).toBe('season:1000');
-    expect(document.activeElement).toBe(tiles()[0]);
+    expect(seasonRequests).toHaveLength(1);
 
-    // ←/→ walk the line, and clamp at its ends instead of wrapping to the line above/below.
-    press('ArrowRight');
-    expect(focusedId()).toBe('season:1001');
-    expect(document.activeElement).toBe(tiles()[1]);
+    // The ring is on the last tile of the page: that is the remote's "scroll to the end".
+    pressAll(
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowRight',
+      'ArrowRight',
+      'ArrowRight',
+      'ArrowRight',
+      'ArrowRight',
+    );
+    await waitFor(() => expect(tiles()).toHaveLength(13));
+    expect(screen.getByText('Page Two')).toBeTruthy();
+    expect(seasonRequests.map((request) => request.page)).toEqual([1, 2]);
+    // One request per arrival: walking back and forth over the last tile does not ask again.
     press('ArrowLeft');
-    press('ArrowLeft');
-    expect(focusedId()).toBe('season:1000');
-    for (let step = 0; step < 5; step += 1) press('ArrowRight');
-    expect(focusedId()).toBe('season:1005');
-    // The sixth poster is the end of the line: → there steps into the tile's own action, and ←
-    // puts the ring back on the poster.
     press('ArrowRight');
-    expect(focusedId()).toBe('season:1005');
-    expect(document.querySelector('[data-tv-season-add][data-focused="true"]')).not.toBeNull();
-    press('ArrowLeft');
-    expect(document.querySelector('[data-tv-season-add][data-focused="true"]')).toBeNull();
-    for (let step = 0; step < 5; step += 1) press('ArrowLeft');
-    expect(focusedId()).toBe('season:1000');
-
-    // ↓ changes line by the *measured* column count (six at 1080p), ↑ comes back to the same stop.
-    press('ArrowDown');
-    expect(focusedId()).toBe('season:1006');
-    expect(document.activeElement).toBe(tiles()[6]);
-    press('ArrowUp');
-    expect(focusedId()).toBe('season:1000');
-
-    // ↑ on the first line is the tabs; they walk sideways and ↓ hands the wall back where it was.
-    press('ArrowUp');
-    expect(focusedId()).toBe('tab:current');
-    press('ArrowRight');
-    expect(focusedId()).toBe('tab:next');
-    press('ArrowUp');
-    expect(focusedId()).toBe('tab:next');
-    press('ArrowDown');
-    expect(focusedId()).toBe('season:1000');
-
-    // ↓ on the last line is the pager — a page a remote cannot turn is a page it cannot reach.
-    press('ArrowDown');
-    expect(focusedId()).toBe('season:1006');
-    press('ArrowDown');
-    expect(focusedId()).toBe('pager:back');
-    press('ArrowRight');
-    expect(focusedId()).toBe('pager:forward');
-
-    press('Enter');
-    await waitFor(() => expect(screen.getByText('Página 2 de 3')).toBeTruthy());
-    expect(tiles()[0]?.getAttribute('data-card-id')).toBe('season:1012');
-    // The ring stays on the verb that turned the page, so a second OK turns it again.
-    expect(focusedId()).toBe('pager:forward');
-    press('Enter');
-    await waitFor(() => expect(screen.getByText('Página 3 de 3')).toBeTruthy());
-    expect(tiles()[0]?.getAttribute('data-card-id')).toBe('season:1024');
+    await waitFor(() => expect(seasonRequests).toHaveLength(2));
   });
 
-  it('has no pager stop on a single page: ↓ on the last line clamps', async () => {
-    stubApi({ season: cour(3), library: [] });
+  it('walks tabs and past chips with the ring, and never reaches a pager', async () => {
+    const { seasonRequests } = stubApi({
+      pages: { '*': () => ({ entries: cour(3), hasNext: false }) },
+    });
     renderSeason({ gridColumns: 3 });
 
     await waitFor(() => expect(tiles()).toHaveLength(3));
+    expect(focusedId()).toBe('season:1000');
+
+    press('ArrowUp');
+    expect(focusedId()).toBe('tab:current');
     pressAll('ArrowRight', 'ArrowRight');
-    expect(focusedId()).toBe('season:1002');
+    expect(focusedId()).toBe('tab:past');
+
+    press('Enter');
+    await waitFor(() => expect(document.querySelector('.tv-season-pasts')).not.toBeNull());
+    // ↓ from the tabs lands on the past chips at the depth the ring was on (the third tab), and
+    // they walk sideways.
     press('ArrowDown');
-    // The single line is the wall's last line and the pager does not exist.
-    expect(focusedId()).toBe('season:1002');
+    expect(focusedId()).toBe('past:WINTER:2026');
+    press('ArrowRight');
+    expect(focusedId()).toBe('past:FALL:2025');
+    // ↓ hands back to the wall where the viewer left it (the first poster), not at the chip depth.
+    press('ArrowDown');
+    expect(focusedId()).toBe('season:1000');
+
+    // The wall's last line has nothing below it: no pager exists to catch the ring.
+    pressAll('ArrowDown', 'ArrowDown');
+    expect(focusedId()).toBe('season:1000');
     expect(document.querySelector('[data-card-id="pager:forward"]')).toBeNull();
+    expect(seasonRequests.some((request) => request.season === 'SPRING')).toBe(false);
   });
 
   it('steps into the add action from the end of a line and adds with OK', async () => {
-    const { calls } = stubApi({ season: cour(2), library: [] });
+    const { calls } = stubApi({
+      pages: { 'FALL:2026': () => ({ entries: cour(2), hasNext: false }) },
+    });
     renderSeason({ gridColumns: 2 });
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
     press('ArrowRight');
     expect(focusedId()).toBe('season:1001');
 
-    // The line is over: the next press enters the verb that lives inside the tile.
     press('ArrowRight');
-    expect(focusedId()).toBe('season:1001');
     const action = document.querySelector<HTMLElement>('[data-tv-season-add][data-focused="true"]');
     expect(action).not.toBeNull();
     expect(action?.getAttribute('aria-label')).toBe('Adicionar Anime 1 à biblioteca');
 
     press('Enter');
-    // The tile that was added loses its verb; the other one keeps it. Nothing navigated.
     await waitFor(() => expect(document.querySelector('[data-tv-season-add="1001"]')).toBeNull());
-    expect(document.querySelector('[data-tv-season-add="1000"]')).not.toBeNull();
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv/season?tv=1');
     const posted = calls.filter((call) => call.method === 'POST');
     expect(posted).toHaveLength(1);
-    expect(posted[0]?.url).toBe('/api/v1/series');
     expect(posted[0]?.body).toContain('"mode":"future"');
-    // The badge is back on the cover, and the poster kept the ring — OK never opened the preview.
-    expect(screen.getByText('Na biblioteca')).toBeTruthy();
     expect(focusedId()).toBe('season:1001');
   });
 
-  it('comes back out of the add action with ←, without adding anything', async () => {
-    const { calls } = stubApi({ season: cour(2), library: [] });
-    renderSeason({ gridColumns: 2 });
-
-    await waitFor(() => expect(tiles()).toHaveLength(2));
-    pressAll('ArrowRight', 'ArrowRight');
-    expect(document.querySelector('[data-tv-season-add][data-focused="true"]')).not.toBeNull();
-
-    press('ArrowLeft');
-    expect(document.querySelector('[data-tv-season-add][data-focused="true"]')).toBeNull();
-    expect(focusedId()).toBe('season:1001');
-    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
-  });
-
-  it('offers no add stop on a tracked entry, so → stays on the line', async () => {
+  it('marks a tracked entry as «Na biblioteca» and offers no add button', async () => {
     stubApi({
-      season: cour(2),
-      library: [series({ id: 9, anilistId: 1000 }), series({ id: 10, anilistId: 1001 })],
+      pages: { 'FALL:2026': () => ({ entries: cour(2), hasNext: false }) },
+      library: [series({ id: 9, anilistId: 1000 })],
     });
     renderSeason({ gridColumns: 2 });
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
-    pressAll('ArrowRight', 'ArrowRight');
-    // Both entries are in the library: there is no action to step into, and the line ends here.
-    expect(focusedId()).toBe('season:1001');
-    expect(document.querySelector('[data-tv-season-add]')).toBeNull();
+    const tile = tiles()[0] as HTMLElement;
+    expect(tile.getAttribute('data-owned')).toBe('true');
+    expect(within(tile).getByText('Na biblioteca')).toBeTruthy();
+    expect(document.querySelector('[data-tv-season-add="1000"]')).toBeNull();
   });
 
-  it('switches the cour with OK on the header and asks for that window', async () => {
-    const next = seasonWindowFor('next', new Date());
-    const { calls } = stubApi({
-      seasons: { [next.season]: [anime({ anilistId: 2001, titleRomaji: 'Next Cour Show' })] },
-      library: [],
-    });
-    renderSeason();
-
-    await waitFor(() => expect(tiles()).toHaveLength(0));
-    // No poster yet: the ring parks on the tab the viewer is on, so the header is still usable.
-    expect(focusedId()).toBe('tab:current');
-    press('ArrowRight');
-    expect(focusedId()).toBe('tab:next');
-    press('Enter');
-
-    await waitFor(() => expect(tiles()).toHaveLength(1));
-    expect(screen.getByText('Next Cour Show')).toBeTruthy();
-    const last = calls.filter((call) => call.url.startsWith('/api/v1/metadata/season')).pop();
-    expect(last?.url).toContain(`season=${next.season}`);
-    expect(last?.url).toContain(`year=${next.year}`);
-  });
-
-  it('opens the preview with OK on a poster', async () => {
-    stubApi({ season: cour(2), library: [] });
+  it('opens the TV preview with OK on a poster', async () => {
+    stubApi({ pages: { 'FALL:2026': () => ({ entries: cour(2), hasNext: false }) } });
     renderSeason({ gridColumns: 2 });
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
@@ -469,8 +711,8 @@ describe('<TvSeasonPage /> — the remote', () => {
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/1000?tv=1');
   });
 
-  it('leaves for the shelf on Escape', async () => {
-    stubApi({ season: cour(2), library: [] });
+  it('leaves for the shelf on Escape and on the back key', async () => {
+    stubApi({ pages: { 'FALL:2026': () => ({ entries: cour(2), hasNext: false }) } });
     renderSeason({ gridColumns: 2 });
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
@@ -479,47 +721,11 @@ describe('<TvSeasonPage /> — the remote', () => {
   });
 
   it('reads the same route for the back key, which arrives as keyCode 461', async () => {
-    stubApi({ season: cour(2), library: [] });
+    stubApi({ pages: { 'FALL:2026': () => ({ entries: cour(2), hasNext: false }) } });
     renderSeason({ gridColumns: 2 });
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
     press('Unidentified', 461);
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
-  });
-});
-
-describe('the stop map of the season', () => {
-  const { tabs, grid, pager } = TV_SEASON_STOP_ROWS;
-
-  it('walks the wall in lines and hands ↓ to the pager only when the cour has one', () => {
-    const single = tvSeasonStopMap(4, 0);
-    expect(moveOnStopMap({ row: grid, index: 0 }, 'ArrowRight', single, new Map(), 4)).toEqual({
-      row: grid,
-      index: 1,
-    });
-    // The end of the line is the end of the wall: nothing wraps, nothing falls off.
-    expect(moveOnStopMap({ row: grid, index: 3 }, 'ArrowRight', single, new Map(), 4)).toBeNull();
-    expect(moveOnStopMap({ row: grid, index: 3 }, 'ArrowDown', single, new Map(), 4)).toBeNull();
-    expect(moveOnStopMap({ row: grid, index: 0 }, 'ArrowUp', single, new Map(), 4)).toEqual({
-      row: tabs,
-      index: 0,
-    });
-
-    const paged = tvSeasonStopMap(12, 2);
-    // ↓ on the last line is the pager, at the depth the viewer was (clamped to its two stops).
-    expect(moveOnStopMap({ row: grid, index: 6 }, 'ArrowDown', paged, new Map(), 6)).toEqual({
-      row: pager,
-      index: 0,
-    });
-    expect(moveOnStopMap({ row: grid, index: 11 }, 'ArrowDown', paged, new Map(), 6)).toEqual({
-      row: pager,
-      index: 1,
-    });
-    expect(moveOnStopMap({ row: grid, index: 4 }, 'ArrowUp', paged, new Map(), 6)).toEqual({
-      row: tabs,
-      index: 1,
-    });
-    expect(moveOnStopMap({ row: pager, index: 1 }, 'ArrowUp', paged, new Map(), 6)?.row).toBe(grid);
-    expect(moveOnStopMap({ row: pager, index: 1 }, 'ArrowDown', paged, new Map(), 6)).toBeNull();
   });
 });

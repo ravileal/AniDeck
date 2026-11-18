@@ -8,7 +8,7 @@
  */
 import { AniListResponseError } from './errors.js';
 import { mapAnimeMetadata } from './mapper.js';
-import type { AnimeMetadata, AniListMediaNode } from './types.js';
+import type { AnimeMetadata, AniListMediaNode, AniListSeasonPage } from './types.js';
 
 /** Human-readable GraphQL errors, or `[]` when the body has none. */
 export function readGraphQLErrors(body: unknown): string[] {
@@ -50,6 +50,51 @@ export function parseMediaResponse(body: unknown): AnimeMetadata | null {
   const media = data.Media;
   if (media === null) return null;
   return mapAnimeMetadata(requireMediaNode(media));
+}
+
+/**
+ * T63 — one seasonal page: the same `Page.media` parsing plus the `pageInfo` the pager needs.
+ *
+ * `hasNextPage` is the only field the route acts on (see `AniListPageInfo`); a body that omits
+ * `pageInfo` is treated as "no next page", which is the safe reading: an api that cannot prove
+ * there is more must not make the screen ask again forever.
+ */
+export function parseSeasonPageResponse(
+  body: unknown,
+  requested: { page: number; perPage: number },
+): AniListSeasonPage {
+  const entries = parseSearchResponse(body);
+  const page = asRecord(asRecord(requireData(body))?.Page);
+
+  return {
+    entries,
+    pageInfo: {
+      page: numberOr(requested.page, page?.pageInfo) ?? requested.page,
+      perPage: requested.perPage,
+      total: nullableNumber(page?.pageInfo, 'total'),
+      lastPage: nullableNumber(page?.pageInfo, 'lastPage'),
+      hasNextPage:
+        page?.pageInfo !== null && page?.pageInfo !== undefined
+          ? readHasNext(page.pageInfo)
+          : false,
+    },
+  };
+}
+
+/** `pageInfo.hasNextPage`, absent or non-boolean meaning "no". */
+function readHasNext(pageInfo: unknown): boolean {
+  const record = asRecord(pageInfo);
+  return record !== null && record.hasNextPage === true;
+}
+
+function numberOr(fallback: number, pageInfo: unknown): number | null {
+  const value = asRecord(pageInfo)?.currentPage;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback;
+}
+
+function nullableNumber(pageInfo: unknown, key: string): number | null {
+  const value = asRecord(pageInfo)?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : null;
 }
 
 function requireData(body: unknown): Record<string, unknown> {

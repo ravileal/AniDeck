@@ -5,101 +5,98 @@ import { toApiError } from '../api/client';
 import {
   addAnimeToLibrary,
   currentSeasonWindow,
-  fetchSeasonalAnime,
+  fetchSeasonalAnimePage,
   fetchSeries,
+  MEDIA_SEASONS,
   nextSeasonWindow,
   titleInitials,
   titleMetaCardLabel,
+  TV_SEASON_DISCOVERY_LIMIT,
 } from '../api/series';
 import type { AnimeMetadataDTO, MediaSeason } from '../api/types';
 import { useApi } from '../state/useApi';
 import { useTvReady } from './TvShellPage';
 import { columnOf, gridColumnsOf, useTvFocus } from './useTvFocus';
 import type { TvFocus, TvStopMap, TvStopMapRow } from './useTvFocus';
+import './tvSeason.css';
 
 /**
- * `/tv/season` — «Lançamentos» (T51 §3).
+ * `/tv/season` — «Lançamentos» (T51 §3), now a lazy list over every cour of the calendar (T63).
  *
  * The rail's fourth item is **not** a section of the library: it is the cour itself. The screen asks
  * the same discovery route the desktop's Temporada tab uses
- * (`GET /api/v1/metadata/season?season=&year=&limit=`) and paints **every** entry the cour lists,
- * whether the tracker has it or not — that is the whole point of the entry. Two consequences shape
- * everything below:
+ * (`GET /api/v1/metadata/season?season=&year=&limit=&page=`) and paints **every** entry the cour
+ * lists, whether the tracker has it or not — that is the whole point of the entry.
  *
- * - **No popularity filter and no silent cut.** The api asks AniList for the route's own maximum page
- *   (`TV_SEASON_LIMIT`, AniList's `perPage` ceiling) and the screen *pages* through that answer
- *   twelve at a time with an explicit pager. Nothing is dropped because it is not popular, and
- *   nothing is unreachable because it fell past the first screenful.
- * - **Ownership is visible, and the add verb disappears.** The library is read once and joined by
- *   `anilistId`; an entry already tracked paints a «Na biblioteca» badge and has **no** add button,
- *   while an untracked one offers "Adicionar". A successful add joins the set immediately, so the
- *   button goes away the moment the api answered.
+ * ## No pagination, no cut (T63 §1 and §4)
  *
- * "Airing today" is `status === 'RELEASING'` — a show whose cour is running. The weekday of its next
- * episode is not a reason to hide it from the season: the desktop's «lançando hoje» filter is a
- * different question, and this screen is the catalogue. The next-cour toggle drops the filter
- * entirely, because nothing in the next cour has started.
+ * The screen used to fetch the route's ceiling of 30 once and page *that answer* twelve at a time —
+ * measured on FALL 2026, a cour of **117** entries ended up as **24** tiles (87 dropped by the
+ * request cap, 6 more by a `status === 'RELEASING'` filter). Both cuts are gone:
  *
- * An entry opens the TV preview (`/tv/anilist/:id`), never the desktop page, and never mints a series
- * row: adding is the explicit second verb here (mode `future`, the same one the desktop season page
- * uses), and the preview remains the place that asks which mode.
+ * - the route now answers one page of up to 50 (AniList's own `perPage` ceiling) and says whether
+ *   the cour continues (`x-season-has-next`), so the screen walks pages **1..n** of the real cour;
+ * - nothing is filtered by status any more. A finished show AniList still lists in a cour *belongs*
+ *   to the cour; the only filter left is "this season", which is what the request already says.
  *
- * ## The remote (the screen had none)
+ * Loading the next page is triggered two ways, because the screen is watched with a remote and with
+ * a mouse: the sentinel after the wall is observed (`IntersectionObserver`, so scrolling to the end
+ * loads more) and the ring's focus does it too — when the ring reaches the last tile the next page
+ * is already in flight. Both go through the same guard, so a page costs exactly one request. When
+ * the route answers "no more", the foot says «Fim da temporada» and nothing is asked again.
  *
- * The viewer watches on a television, so every control on the page has to be a *stop* of the ring,
- * and the ring has to be the project's own (`useTvFocus`, T37 §F2) instead of the browser's Tab
- * order. The screen states its stops as an explicit map — never as DOM order, which is why the
- * header, the wall and the footer can be walked in one gesture:
+ * ## Three windows (T63 §2)
+ *
+ * **Atual** (the calendar cour), **próxima** and **passadas** — the four most recent cours before
+ * the current one, as a second row of chips that only exists while «Temporadas passadas» is on.
+ * Every window keeps its own pages, its own end-of-list and its own scroll position: leaving a cour
+ * halfway down and coming back puts the viewer where they were, which is the difference between a
+ * selector and a reload.
+ *
+ * ## The remote
+ *
+ * The viewer watches on a television, so every control is a *stop* of the ring, stated as the
+ * project's explicit map (`useTvFocus`, T37 §2 / T46 §1) instead of DOM order:
  *
  * ```
- *   row 0  tabs     ←/→ «Temporada atual» / «Próxima temporada», ↓ into the wall
- *   row 1  wall     ←/→ walk the line, ↑/↓ change line by the *measured* column count
- *                   (↑ on the first line is the tabs, ↓ on the last one is the pager)
- *   row 2  pager    ←/→ Anterior/Próxima, ↑ back to the last line of the wall
+ *   row 0  tabs     ←/→ «Temporada atual» / «Próxima temporada» / «Temporadas passadas»
+ *   row 1  pasts    ←/→ the four past cours (only while «passadas» is selected)
+ *   row 2  wall     ←/→ walk the line, ↑/↓ change line by the *measured* column count
  * ```
  *
- * The wall is a `grid` row of the map (`moveOnStopMap`, T51 §3) because it wraps: six posters per
- * line at 1920, four at 1280, three at 900 — the count is read back off the painted
- * `grid-template-columns`, never hard-coded. Paging is respected in both directions: the pager is a
- * stop of its own (a page that a remote cannot turn is the same bug as a button a remote cannot
- * press), and the ring lands back on the wall of the page it just turned. Both pager buttons are
- * stops even when one of them is disabled at an end of the cour — the ring paints where it is, and
- * OK on the disabled verb does nothing, which is the same honesty as the greyed button itself.
+ * The pager is gone, and so are its stops: ↓ on the last line of the wall clamps (there is nothing
+ * below to page), and reaching the last tile *is* how the remote asks for more.
  *
  * The one verb that does not fit a grid — "Adicionar", which belongs *inside* one tile — is reached
  * the way the series screen reaches `Baixar` (T40 §4): `→` at the right end of a line enters the
- * action of the tile the ring is on, `←` puts the ring back on the poster, and Enter there adds. The
- * action is a sub-focus of the page (`inAdd`), not a map row: a wall's stop addresses a poster, and
- * only *some* posters have the action. A poster in the middle of a line keeps the shortcut out of
- * reach — `→` there is how the line is walked — and that is not a dead end: OK opens the entry, and
- * the preview is the screen that has always asked how the title joins the library. Every key the
- * page does not claim stays the ring's, and the mouse is untouched — pointerdown moves the ring to
- * the stop under the cursor and the click does the thing, one gesture.
+ * action of the tile the ring is on, `←` puts the ring back on the poster, and Enter there adds.
  *
  * Escape and webOS' back key (keyCode 461) leave for the shelf, which is the page one level up.
  */
 
 /**
- * How many entries one request asks for: AniList's own `perPage` ceiling, which the api clamps to.
- * The screen pages the answer instead of pretending the cour is smaller than it is.
+ * How many entries one request asks for: AniList's `perPage` ceiling, which the api clamps to.
+ * Three pages for the 117-entry cour measured on 18/11/2026 — every one of them reachable here.
  */
-export const TV_SEASON_LIMIT = 30;
+export const TV_SEASON_LIMIT = TV_SEASON_DISCOVERY_LIMIT;
 
-/** How many tiles one page of the screen paints. */
-export const TV_SEASON_PAGE_SIZE = 12;
+/** How many past cours the selector offers (T63 §2 asks for at least the last four). */
+export const TV_SEASON_PAST_COUNT = 4;
 
-export type TvSeasonTab = 'current' | 'next';
+export type TvSeasonTab = 'current' | 'next' | 'past';
 
-/** The two halves of the calendar, named the way a viewer reads them. */
+/** The three halves of the calendar, named the way a viewer reads them. */
 export const TV_SEASON_TABS: Readonly<Record<TvSeasonTab, string>> = Object.freeze({
   current: 'Temporada atual',
   next: 'Próxima temporada',
+  past: 'Temporadas passadas',
 });
 
 /** The tabs in ring order (object key order is an implementation detail of the map above). */
 export const TV_SEASON_TAB_IDS: readonly TvSeasonTab[] = Object.freeze<TvSeasonTab[]>([
   'current',
   'next',
+  'past',
 ]);
 
 const SEASON_LABELS: Record<MediaSeason, string> = {
@@ -109,80 +106,125 @@ const SEASON_LABELS: Record<MediaSeason, string> = {
   FALL: 'Outono',
 };
 
-/** The window a tab asks the route for; the calendar is the only clock in the decision. */
-export function seasonWindowFor(
-  tab: TvSeasonTab,
-  now: Date = new Date(),
-): {
+/** One cour of the calendar: what the route is asked for and what the chips name. */
+export interface SeasonWindow {
   season: MediaSeason;
   year: number;
-} {
-  return tab === 'current' ? currentSeasonWindow(now) : nextSeasonWindow(now);
 }
 
-/** `Verão de 2026` — the line under the title. */
-export function seasonWindowLabel(window: { season: MediaSeason; year: number }): string {
-  return `${SEASON_LABELS[window.season]} de ${window.year}`;
+/** A window's identity in the per-window state map (`FALL:2026`). */
+export const windowKey = (window: SeasonWindow): string => `${window.season}:${window.year}`;
+
+/** Same cour, by value (the windows are rebuilt on every render). */
+export const sameWindow = (left: SeasonWindow, right: SeasonWindow): boolean =>
+  left.season === right.season && left.year === right.year;
+
+/**
+ * The window a tab asks the route for; the calendar is the only clock in the decision.
+ *
+ * `past` has no single answer — it opens on the most recent past cour, and the chips below the tabs
+ * let the viewer walk the rest (`pastSeasonWindows`).
+ */
+export function seasonWindowFor(tab: TvSeasonTab, now: Date = new Date()): SeasonWindow {
+  if (tab === 'current') return currentSeasonWindow(now);
+  if (tab === 'next') return nextSeasonWindow(now);
+  return pastSeasonWindows(now)[0] ?? currentSeasonWindow(now);
 }
 
 /**
- * The entries a tab paints.
- *
- * The current cour keeps only what is on air right now (`RELEASING`): a finished show that AniList
- * still lists in the cour is not «lançando». The next cour keeps everything the route answered —
- * it has not started, so "airing" cannot be the filter.
+ * The `count` cours before the current one, newest first: from FALL 2026 that is SUMMER 2026,
+ * SPRING 2026, WINTER 2026 and FALL 2025. The ordinal (`year * 4 + seasonIndex`) is what makes the
+ * walk cross the year boundary without special cases.
  */
-export function seasonEntries(
-  tab: TvSeasonTab,
-  entries: readonly AnimeMetadataDTO[],
-): AnimeMetadataDTO[] {
-  if (tab === 'next') return [...entries];
-  return entries.filter((anime) => anime.status === 'RELEASING');
+export function pastSeasonWindows(
+  now: Date = new Date(),
+  count: number = TV_SEASON_PAST_COUNT,
+): SeasonWindow[] {
+  const current = currentSeasonWindow(now);
+  const index = MEDIA_SEASONS.indexOf(current.season);
+  const base = current.year * MEDIA_SEASONS.length + (index < 0 ? 0 : index);
+
+  const windows: SeasonWindow[] = [];
+  for (let step = 1; step <= count; step += 1) {
+    const ordinal = base - step;
+    const season =
+      MEDIA_SEASONS[
+        ((ordinal % MEDIA_SEASONS.length) + MEDIA_SEASONS.length) % MEDIA_SEASONS.length
+      ];
+    if (season === undefined) continue;
+    windows.push({ season, year: Math.floor(ordinal / MEDIA_SEASONS.length) });
+  }
+  return windows;
 }
 
-/** One page of `entries`, clamped so a shrinking list never paints an empty page. */
-export function pageOf<T>(entries: readonly T[], page: number, size = TV_SEASON_PAGE_SIZE): T[] {
-  const pages = Math.max(1, Math.ceil(entries.length / size));
-  const safe = Math.min(Math.max(page, 0), pages - 1);
-  return entries.slice(safe * size, safe * size + size);
+/** `Verão de 2026` — the line under the title and the label of a past-cour chip. */
+export function seasonWindowLabel(window: SeasonWindow): string {
+  return `${SEASON_LABELS[window.season]} de ${window.year}`;
 }
 
 /* --- the stops of the screen -------------------------------------------------- */
 
-const TAB_ROW = 0;
-const GRID_ROW = 1;
-const PAGER_ROW = 2;
-
 /** The rows the ring walks, exported so a test reads the same statement the screen uses. */
-export const TV_SEASON_STOP_ROWS = Object.freeze({
-  tabs: TAB_ROW,
-  grid: GRID_ROW,
-  pager: PAGER_ROW,
-});
+export const TV_SEASON_STOP_ROWS = Object.freeze({ tabs: 0, past: 1, grid: 2 });
 
 /**
- * The explicit stop map of the page (T46 §1's map, extended with a `grid` row by T51 §3).
+ * The explicit stop map of the page (T46 §1's map, T51 §3's `grid` row, T63's window rows).
  *
- * - **tabs**: two stops on one line; ↓ is the wall, ↑ is the top of the screen.
- * - **wall**: `tileCount` posters laid out in lines of the measured column count. ↑ on its first
- *   line is the tabs, ↓ on its last one is the pager — and with a single page there is no pager row
- *   at all, so ↓ simply clamps.
- * - **pager**: `Anterior`/`Próxima`, with ↑ back to the wall and nothing below.
+ * - **tabs**: three stops on one line; ↓ is the past chips row when it exists, else the wall.
+ * - **pasts**: the four past cours, one line; ↑ is the tabs, ↓ is the wall. An empty row (no past
+ *   selected, or a calendar with no past) holds no stop and is simply skipped by the map.
+ * - **wall**: `tileCount` posters in lines of the measured column count. ↑ on its first line is the
+ *   row above it, and there is nothing below: the pager row is gone with the pagination.
  *
  * Exported as a pure function of what the page holds: no counts are hidden inside the component.
  */
-export function tvSeasonStopMap(tileCount: number, pagerCount: number): TvStopMap {
+export function tvSeasonStopMap(input: { tiles: number; pastCount: number }): TvStopMap {
+  const above = input.pastCount > 0 ? TV_SEASON_STOP_ROWS.past : TV_SEASON_STOP_ROWS.tabs;
   const rows: TvStopMapRow[] = [
-    { axis: 'horizontal', count: TV_SEASON_TAB_IDS.length, down: GRID_ROW },
     {
-      axis: 'grid',
-      count: Math.max(0, tileCount),
-      up: TAB_ROW,
-      down: pagerCount > 0 ? PAGER_ROW : undefined,
+      axis: 'horizontal',
+      count: TV_SEASON_TAB_IDS.length,
+      down: input.pastCount > 0 ? TV_SEASON_STOP_ROWS.past : TV_SEASON_STOP_ROWS.grid,
     },
+    {
+      axis: 'horizontal',
+      count: Math.max(0, input.pastCount),
+      up: TV_SEASON_STOP_ROWS.tabs,
+      down: TV_SEASON_STOP_ROWS.grid,
+    },
+    { axis: 'grid', count: Math.max(0, input.tiles), up: above },
   ];
-  if (pagerCount > 0) rows.push({ axis: 'horizontal', count: pagerCount, up: GRID_ROW });
   return rows;
+}
+
+/* --- one window's state ------------------------------------------------------- */
+
+/** Everything one cour remembers while the viewer is elsewhere on the screen. */
+export interface SeasonWindowState {
+  entries: readonly AnimeMetadataDTO[];
+  /** Last page that arrived; `0` until the first answer. */
+  page: number;
+  /** Whether the route said the cour continues (`x-season-has-next`). */
+  hasNext: boolean;
+  loading: boolean;
+  error: string | null;
+}
+
+const emptyWindow = (): SeasonWindowState => ({
+  entries: [],
+  page: 0,
+  hasNext: false,
+  loading: false,
+  error: null,
+});
+
+/** Appends a page, dropping entries the cour already showed (AniList can shift between pages). */
+export function mergeEntries(
+  current: readonly AnimeMetadataDTO[],
+  page: readonly AnimeMetadataDTO[],
+): AnimeMetadataDTO[] {
+  const seen = new Set(current.map((anime) => anime.anilistId));
+  return [...current, ...page.filter((anime) => !seen.has(anime.anilistId))];
 }
 
 export interface TvSeasonPageProps {
@@ -198,7 +240,6 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
   const navigate = useNavigate();
   const { search } = useLocation();
   const [tab, setTab] = useState<TvSeasonTab>('current');
-  const [page, setPage] = useState(0);
   const [adding, setAdding] = useState<number | null>(null);
   const [added, setAdded] = useState<readonly number[]>([]);
   const [addError, setAddError] = useState<string | null>(null);
@@ -208,20 +249,143 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
   const [now] = useState(() => new Date());
   const ready = useTvReady();
 
-  const cour = seasonWindowFor(tab, now);
-  const seasonal = useApi((signal) => fetchSeasonalAnime(cour, { signal }, TV_SEASON_LIMIT), [tab]);
+  const pasts = useMemo(() => pastSeasonWindows(now), [now]);
+  /** The cour on screen; the tabs choose its family, the past chips choose inside «passadas». */
+  const [selected, setSelected] = useState<SeasonWindow>(() => currentSeasonWindow(now));
+
+  /**
+   * Every window the viewer has opened, by `season:year` (T63 §2): pages, end-of-list, error and
+   * whether a request is in flight all live here, so coming back to a cour costs no request.
+   */
+  const [windows, setWindows] = useState<Record<string, SeasonWindowState>>({});
+
+  const activeKey = windowKey(selected);
+  const active = windows[activeKey] ?? emptyWindow();
+
+  /** The section is the page's scrollport (`.tv-home`): that is what the scroll pass moves. */
+  const sectionRef = useRef<HTMLElement | null>(null);
+  /** The painted wall, whose `grid-template-columns` is the column count of the grid row. */
+  const gridRef = useRef<HTMLDivElement | null>(null);
+
+  /** Requests in flight, by `window#page`: the one guard both triggers share (T63 §1). */
+  const inFlight = useRef(new Set<string>());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const loadPage = useCallback((window: SeasonWindow, page: number): void => {
+    const key = windowKey(window);
+    const token = `${key}#${String(page)}`;
+    if (inFlight.current.has(token)) return;
+    inFlight.current.add(token);
+
+    setWindows((current) => ({
+      ...current,
+      [key]: { ...(current[key] ?? emptyWindow()), loading: true, error: null },
+    }));
+
+    void fetchSeasonalAnimePage(window, { page, limit: TV_SEASON_LIMIT }).then(
+      ({ entries, hasNext }) => {
+        inFlight.current.delete(token);
+        if (!mounted.current) return;
+        setWindows((current) => {
+          const previous = current[key] ?? emptyWindow();
+          return {
+            ...current,
+            [key]: {
+              entries: page <= 1 ? [...entries] : mergeEntries(previous.entries, entries),
+              page,
+              hasNext,
+              loading: false,
+              error: null,
+            },
+          };
+        });
+      },
+      (reason: unknown) => {
+        inFlight.current.delete(token);
+        if (!mounted.current) return;
+        setWindows((current) => ({
+          ...current,
+          [key]: {
+            ...(current[key] ?? emptyWindow()),
+            loading: false,
+            error: toApiError(reason).message,
+          },
+        }));
+      },
+    );
+  }, []);
+
+  /* --- the lazy list --------------------------------------------------------- */
+
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  /** The next page of the cour on screen — the one trigger the mouse, the sentinel and the ring use. */
+  const loadMore = useCallback((): void => {
+    const state = activeRef.current;
+    if (state.loading || !state.hasNext || state.error !== null || state.page === 0) return;
+    loadPage(selectedRef.current, state.page + 1);
+  }, [loadPage]);
+
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
+
+  /** First page of a window that was never opened (or whose last attempt failed before page 1). */
+  useEffect(() => {
+    const state = windows[activeKey];
+    if (state !== undefined && (state.page > 0 || state.loading || state.error !== null)) return;
+    loadPage(selected, 1);
+  }, [activeKey, loadPage, selected, windows]);
+
+  const hasEntries = active.entries.length > 0;
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  /**
+   * The mouse/scroll trigger: the sentinel sits after the foot of the list, so "the viewer scrolled
+   * to the end" is exactly "the sentinel entered the scrollport". jsdom has no
+   * `IntersectionObserver` — the ring's focus trigger and the tests' fake observer cover it there.
+   */
+  useEffect(() => {
+    if (!hasEntries) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const target = sentinelRef.current;
+    if (target === null) return;
+    const observer = new IntersectionObserver(
+      (records) => {
+        if (records.some((record) => record.isIntersecting)) loadMoreRef.current();
+      },
+      { root: sectionRef.current, rootMargin: '240px 0px' },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasEntries]);
+
+  /* --- ownership ------------------------------------------------------------- */
+
   const library = useApi((signal) => fetchSeries({ signal }));
 
   /**
    * The shell's splash leaves on the first answer: this screen is a `/tv` destination too, and a
    * viewer who deep-links to /tv/season must not stare at the opening frame for a full second.
+   * "Answered" includes answering with an error — the screen has something to say either way.
    */
   const reported = useRef(false);
+  const initialKey = windowKey(currentSeasonWindow(now));
+  const initial = windows[initialKey];
   useEffect(() => {
-    if (reported.current || seasonal.loading) return;
+    if (reported.current) return;
+    if (initial === undefined || (initial.loading && initial.page === 0)) return;
     reported.current = true;
     ready();
-  }, [ready, seasonal.loading]);
+  }, [initial, ready]);
 
   const tracked = useMemo(
     () => new Set((library.data ?? []).map((series) => series.anilistId)),
@@ -229,14 +393,8 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
   );
   const addedSet = useMemo(() => new Set(added), [added]);
 
-  const entries = useMemo(() => seasonEntries(tab, seasonal.data ?? []), [seasonal.data, tab]);
-  const pages = Math.max(1, Math.ceil(entries.length / TV_SEASON_PAGE_SIZE));
-  const safePage = Math.min(page, pages - 1);
-  // Memoised: the pointer/keys handlers below close over it, and a fresh array on every render
-  // would re-attach the capture listener (and drop a press that lands between the two).
-  const visible = useMemo(() => pageOf(entries, safePage), [entries, safePage]);
+  const visible = active.entries;
 
-  /** Whether the tile at `index` of the current page carries the extra verb. */
   const hasAdd = useCallback(
     (index: number): boolean => {
       const anime = visible[index];
@@ -275,40 +433,48 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
     [navigate, search],
   );
 
-  const emptyLabel =
-    tab === 'current'
-      ? 'Nenhum anime em exibição nesta temporada.'
-      : 'O AniList ainda não listou animes para a próxima temporada.';
+  /* --- the windows ----------------------------------------------------------- */
 
-  /** How many stops the pager row holds: both buttons when the cour needs more than one page. */
-  const pagerStops = pages > 1 ? 2 : 0;
+  const selectWindow = useCallback((window: SeasonWindow): void => {
+    setSelected((current) => (sameWindow(current, window) ? current : window));
+    setInAdd(null);
+  }, []);
+
+  const selectTab = useCallback(
+    (id: TvSeasonTab): void => {
+      setTab(id);
+      selectWindow(seasonWindowFor(id, now));
+    },
+    [now, selectWindow],
+  );
+
+  const emptyLabel =
+    active.error !== null
+      ? `Não foi possível carregar a temporada: ${active.error}`
+      : active.loading
+        ? 'Carregando…'
+        : 'Nenhum anime nesta temporada.';
 
   /* --- the ring -------------------------------------------------------------- */
 
-  /** The section is the page's scrollport (`.tv-home`): that is what the scroll pass moves. */
-  const sectionRef = useRef<HTMLElement | null>(null);
-  /** The painted wall, whose `grid-template-columns` is the column count of the grid row. */
-  const gridRef = useRef<HTMLDivElement | null>(null);
-
-  /**
-   * The column count of the wall, read at the moment of the press. A `number` prop wins (tests, and
-   * a screen that ever has to pin its layout); otherwise the painted tracks answer, which is what
-   * makes the same code correct at 1920, at 1280 and on a rotated phone.
-   */
   const columnsForRow = useCallback(
     (row: number): number =>
-      row === GRID_ROW ? (gridColumns ?? gridColumnsOf(gridRef.current)) : 1,
+      row === TV_SEASON_STOP_ROWS.grid ? (gridColumns ?? gridColumnsOf(gridRef.current)) : 1,
     [gridColumns],
   );
 
   const ringRows = useMemo<readonly number[]>(
-    () => [TV_SEASON_TAB_IDS.length, visible.length, pagerStops],
-    [pagerStops, visible.length],
+    () => [TV_SEASON_TAB_IDS.length, tab === 'past' ? pasts.length : 0, visible.length],
+    [pasts.length, tab, visible.length],
   );
 
   const ringMap = useMemo<TvStopMap>(
-    () => tvSeasonStopMap(visible.length, pagerStops),
-    [pagerStops, visible.length],
+    () =>
+      tvSeasonStopMap({
+        tiles: visible.length,
+        pastCount: tab === 'past' ? pasts.length : 0,
+      }),
+    [pasts.length, tab, visible.length],
   );
 
   /**
@@ -319,34 +485,32 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
   const ringInitial = useMemo<TvFocus>(
     () =>
       visible.length > 0
-        ? { row: GRID_ROW, index: 0 }
-        : { row: TAB_ROW, index: TV_SEASON_TAB_IDS.indexOf(tab) },
+        ? { row: TV_SEASON_STOP_ROWS.grid, index: 0 }
+        : { row: TV_SEASON_STOP_ROWS.tabs, index: TV_SEASON_TAB_IDS.indexOf(tab) },
     [tab, visible.length],
   );
 
   const leaveForShelf = useCallback((): void => {
-    // The season lives inside the shell, so the shelf is one level up and one known route away.
     navigate({ pathname: '/tv', search });
   }, [navigate, search]);
 
   const activate = useCallback(
     (focus: TvFocus): void => {
-      if (focus.row === TAB_ROW) {
+      if (focus.row === TV_SEASON_STOP_ROWS.tabs) {
         const id = TV_SEASON_TAB_IDS[focus.index];
-        if (id === undefined) return;
-        setTab(id);
-        setPage(0);
+        if (id !== undefined) selectTab(id);
         return;
       }
-      if (focus.row === PAGER_ROW) {
-        if (focus.index === 0) setPage(Math.max(0, safePage - 1));
-        else setPage(Math.min(pages - 1, safePage + 1));
+      if (focus.row === TV_SEASON_STOP_ROWS.past) {
+        const window = pasts[focus.index];
+        if (window !== undefined) selectWindow(window);
         return;
       }
       const anime = visible[focus.index];
-      if (anime !== undefined) openPreview(anime);
+      if (anime === undefined) return;
+      openPreview(anime);
     },
-    [openPreview, pages, safePage, visible],
+    [openPreview, pasts, selectTab, selectWindow, visible],
   );
 
   const ring = useTvFocus({
@@ -361,22 +525,57 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
     onBack: leaveForShelf,
   });
 
-  /**
-   * The click's way in (T40 §1): a pointer press picks the stop it landed on and then does the
-   * thing, so a mouse and the ring never disagree about what is selected.
-   */
+  /** The click's way in (T40 §1): a pointer press picks the stop it landed on, then does the thing. */
   const focusStop = ring.focusOn;
 
   /**
-   * The action inside a tile, and the two keys it owns (S2 pedido 6, T51 §3).
-   *
-   * A capture listener on `window` runs **before** the ring's own bubble listener, and
-   * `stopPropagation` keeps the press from ever reaching it: on the poster, `→` at the right end of
-   * a line hands the ring to the tile's `Adicionar`; inside the action, Enter adds, `←` goes back to
-   * the poster and `→` has nowhere to go. Every other key (↑/↓ to another line, Escape/461 out of
-   * the page) is still the ring's — which is why the clear effect below puts the action away as soon
-   * as the ring moves.
+   * The remote's lazy-loading trigger (T63 §1): when the ring lands on the last tile, the cour has
+   * more to show and the page is already being fetched — one request, because `loadMore` refuses
+   * while one is in flight. The viewer never has to "scroll" to the end with a remote: walking
+   * there is the gesture.
    */
+  const gridRow = TV_SEASON_STOP_ROWS.grid;
+  const focusedRow = ring.focused?.row ?? -1;
+  const focusedIndex = ring.focused?.index ?? -1;
+  useEffect(() => {
+    if (focusedRow !== gridRow || focusedIndex < 0) return;
+    if (focusedIndex < visible.length - 1) return;
+    loadMore();
+  }, [focusedIndex, focusedRow, gridRow, loadMore, visible.length]);
+
+  /* --- per-window scroll ----------------------------------------------------- */
+
+  /**
+   * Where each window was left (T63 §2). Kept outside React state: it is a scroll offset, not a
+   * reason to re-render, and it is read/written exactly when the window changes.
+   */
+  const scrollMemory = useRef(new Map<string, number>());
+  const previousKey = useRef(activeKey);
+  const pendingRestore = useRef<string | null>(null);
+
+  useEffect(() => {
+    const element = sectionRef.current;
+    const previous = previousKey.current;
+    if (previous === activeKey) return;
+    if (element !== null) scrollMemory.current.set(previous, element.scrollTop);
+    previousKey.current = activeKey;
+
+    const remembered = scrollMemory.current.get(activeKey) ?? 0;
+    pendingRestore.current = remembered > 0 ? activeKey : null;
+    if (element !== null) element.scrollTop = 0;
+  }, [activeKey]);
+
+  /** The first page of the window we just returned to lands after the switch: restore then. */
+  useEffect(() => {
+    if (pendingRestore.current !== activeKey) return;
+    if (active.entries.length === 0) return;
+    const element = sectionRef.current;
+    pendingRestore.current = null;
+    if (element !== null) element.scrollTop = scrollMemory.current.get(activeKey) ?? 0;
+  }, [active.entries.length, activeKey]);
+
+  /* --- the add action inside a tile ------------------------------------------ */
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (inAdd !== null) {
@@ -402,10 +601,10 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
       }
 
       const focused = ring.focused;
-      if (event.key !== 'ArrowRight' || focused === null || focused.row !== GRID_ROW) return;
+      if (event.key !== 'ArrowRight' || focused === null || focused.row !== gridRow) return;
       if (!hasAdd(focused.index)) return;
       // Only the right end of a line hands over: everywhere else `→` walks the wall.
-      const width = columnsForRow(GRID_ROW);
+      const width = columnsForRow(gridRow);
       const atLineEnd =
         columnOf(focused.index, width) === width - 1 || focused.index === visible.length - 1;
       if (!atLineEnd) return;
@@ -416,34 +615,26 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [columnsForRow, handleAdd, hasAdd, inAdd, ring.focused, visible]);
+  }, [columnsForRow, gridRow, handleAdd, hasAdd, inAdd, ring.focused, visible]);
 
-  /** A move of the ring — or a new page, or the other tab — puts the action away. */
-  const focusedRow = ring.focused?.row ?? -1;
-  const focusedIndex = ring.focused?.index ?? -1;
+  /** A move of the ring — or another window — puts the action away. */
   useEffect(() => {
     setInAdd(null);
-  }, [focusedIndex, focusedRow, page, tab]);
+  }, [focusedIndex, focusedRow, activeKey]);
 
-  /**
-   * Keeps the focused stop inside the page's band.
-   *
-   * The page is its own scrollport (`.tv-home`, `overflow-y: auto`) with `scroll-padding-top`, and
-   * the ring focuses with `preventScroll` so the browser never does this itself. `block: 'nearest'`
-   * leaves a stop that is already visible exactly where it is, which is what keeps the wall from
-   * drifting while the ring walks a line.
-   */
+  /** Keeps the focused stop inside the page's band (the section is its own scrollport). */
   useEffect(() => {
     if (focusedRow < 0) return;
     const card = sectionRef.current?.querySelector<HTMLElement>(
       '[data-tv-card][data-focused="true"]',
     );
     if (card === null || card === undefined) return;
-    // jsdom has no layout and no `scrollIntoView`; nothing to scroll, nothing to do.
     if (typeof card.scrollIntoView === 'function') {
       card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }, [focusedIndex, focusedRow, visible.length]);
+
+  /* --- paint ----------------------------------------------------------------- */
 
   return (
     <section className="tv-home tv-season" aria-label="Lançamentos" data-tv-season ref={sectionRef}>
@@ -451,31 +642,61 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
         <div className="tv-season-titles">
           <h2 className="tv-home-heading">Lançamentos</h2>
           <p className="tv-season-subtitle">
-            {`${seasonWindowLabel(cour)} · todos os animes da temporada, estejam na biblioteca ou não`}
+            {`${seasonWindowLabel(selected)} · todos os animes da temporada, estejam na biblioteca ou não`}
           </p>
         </div>
-        <div className="tv-season-tabs" role="group" aria-label="Temporada">
-          {TV_SEASON_TAB_IDS.map((id, index) => (
-            <button
-              key={id}
-              type="button"
-              className="tv-season-tab"
-              data-tv-card
-              data-card-id={`tab:${id}`}
-              data-active={tab === id ? 'true' : 'false'}
-              data-focused={ring.isFocused(TAB_ROW, index) ? 'true' : 'false'}
-              aria-pressed={tab === id}
-              ref={ring.registerCard(TAB_ROW, index)}
-              onPointerDown={() => focusStop(TAB_ROW, index)}
-              onClick={() => {
-                focusStop(TAB_ROW, index);
-                setTab(id);
-                setPage(0);
-              }}
+        <div className="tv-season-windows">
+          <div className="tv-season-tabs" role="group" aria-label="Temporada">
+            {TV_SEASON_TAB_IDS.map((id, index) => (
+              <button
+                key={id}
+                type="button"
+                className="tv-season-tab"
+                data-tv-card
+                data-card-id={`tab:${id}`}
+                data-active={tab === id ? 'true' : 'false'}
+                data-focused={ring.isFocused(TV_SEASON_STOP_ROWS.tabs, index) ? 'true' : 'false'}
+                aria-pressed={tab === id}
+                ref={ring.registerCard(TV_SEASON_STOP_ROWS.tabs, index)}
+                onPointerDown={() => focusStop(TV_SEASON_STOP_ROWS.tabs, index)}
+                onClick={() => {
+                  focusStop(TV_SEASON_STOP_ROWS.tabs, index);
+                  selectTab(id);
+                }}
+              >
+                {TV_SEASON_TABS[id]}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'past' ? (
+            <div
+              className="tv-season-tabs tv-season-pasts"
+              role="group"
+              aria-label="Temporadas passadas"
             >
-              {TV_SEASON_TABS[id]}
-            </button>
-          ))}
+              {pasts.map((window, index) => (
+                <button
+                  key={windowKey(window)}
+                  type="button"
+                  className="tv-season-tab"
+                  data-tv-card
+                  data-card-id={`past:${windowKey(window)}`}
+                  data-active={sameWindow(window, selected) ? 'true' : 'false'}
+                  data-focused={ring.isFocused(TV_SEASON_STOP_ROWS.past, index) ? 'true' : 'false'}
+                  aria-pressed={sameWindow(window, selected)}
+                  ref={ring.registerCard(TV_SEASON_STOP_ROWS.past, index)}
+                  onPointerDown={() => focusStop(TV_SEASON_STOP_ROWS.past, index)}
+                  onClick={() => {
+                    focusStop(TV_SEASON_STOP_ROWS.past, index);
+                    selectWindow(window);
+                  }}
+                >
+                  {seasonWindowLabel(window)}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       </header>
 
@@ -485,19 +706,13 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
         </p>
       )}
 
-      {seasonal.error === null ? null : (
+      {active.error !== null && hasEntries ? (
         <p className="tv-home-status" role="alert">
-          Não foi possível carregar a temporada: {seasonal.error.message}
-        </p>
-      )}
-
-      {seasonal.loading && entries.length === 0 ? (
-        <p className="tv-home-status" role="status">
-          Carregando…
+          Não foi possível carregar mais lançamentos: {active.error}
         </p>
       ) : null}
 
-      {!seasonal.loading && entries.length === 0 ? (
+      {visible.length === 0 ? (
         <p className="tv-home-status" role="status">
           {emptyLabel}
         </p>
@@ -521,11 +736,11 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
                   data-tv-card
                   data-card-id={`season:${anime.anilistId}`}
                   data-owned={owned ? 'true' : 'false'}
-                  data-focused={ring.isFocused(GRID_ROW, index) ? 'true' : 'false'}
-                  ref={ring.registerCard(GRID_ROW, index)}
-                  onPointerDown={() => focusStop(GRID_ROW, index)}
+                  data-focused={ring.isFocused(gridRow, index) ? 'true' : 'false'}
+                  ref={ring.registerCard(gridRow, index)}
+                  onPointerDown={() => focusStop(gridRow, index)}
                   onClick={() => {
-                    focusStop(GRID_ROW, index);
+                    focusStop(gridRow, index);
                     openPreview(anime);
                   }}
                   aria-label={[anime.titleRomaji, meta].filter(Boolean).join(', ')}
@@ -566,45 +781,43 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
         </div>
       )}
 
-      {pages <= 1 ? null : (
-        <nav className="tv-season-pager" aria-label="Páginas da temporada">
-          <button
-            type="button"
-            className="tv-season-page"
-            data-tv-card
-            data-card-id="pager:back"
-            data-focused={ring.isFocused(PAGER_ROW, 0) ? 'true' : 'false'}
-            ref={ring.registerCard(PAGER_ROW, 0)}
-            disabled={safePage === 0}
-            onPointerDown={() => focusStop(PAGER_ROW, 0)}
-            onClick={() => {
-              focusStop(PAGER_ROW, 0);
-              setPage(Math.max(0, safePage - 1));
-            }}
-          >
-            Anterior
-          </button>
-          <span className="tv-season-page-count" role="status">
-            {`Página ${safePage + 1} de ${pages}`}
-          </span>
-          <button
-            type="button"
-            className="tv-season-page"
-            data-tv-card
-            data-card-id="pager:forward"
-            data-focused={ring.isFocused(PAGER_ROW, 1) ? 'true' : 'false'}
-            ref={ring.registerCard(PAGER_ROW, 1)}
-            disabled={safePage >= pages - 1}
-            onPointerDown={() => focusStop(PAGER_ROW, 1)}
-            onClick={() => {
-              focusStop(PAGER_ROW, 1);
-              setPage(Math.min(pages - 1, safePage + 1));
-            }}
-          >
-            Próxima
-          </button>
-        </nav>
+      {visible.length === 0 ? null : (
+        <div className="tv-season-foot" data-tv-season-foot>
+          {active.loading ? (
+            <p className="tv-season-loading" role="status" data-tv-season-loading>
+              Carregando mais lançamentos…
+            </p>
+          ) : null}
+          {active.error === null && !active.loading && active.hasNext ? (
+            <p className="tv-season-more" role="status" data-tv-season-more>
+              Desça até o fim para carregar mais
+            </p>
+          ) : null}
+          {!active.hasNext && !active.loading ? (
+            <p className="tv-season-end" role="status" data-tv-season-end>
+              {`Fim da temporada · ${String(visible.length)} ${
+                visible.length === 1 ? 'anime' : 'animes'
+              }`}
+            </p>
+          ) : null}
+          {active.error !== null ? (
+            <button
+              type="button"
+              className="tv-season-retry"
+              onClick={() => loadPage(selected, Math.max(1, active.page + 1))}
+            >
+              Tentar de novo
+            </button>
+          ) : null}
+        </div>
       )}
+
+      <div
+        ref={sentinelRef}
+        className="tv-season-sentinel"
+        aria-hidden="true"
+        data-tv-season-sentinel
+      />
     </section>
   );
 }
