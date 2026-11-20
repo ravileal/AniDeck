@@ -1140,6 +1140,62 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     await waitFor(() => expect(document.querySelector('[data-undo-toast]')).toBeTruthy());
   });
 
+  it('keeps the row in removal state until the read that paints the answer lands (T67)', async () => {
+    const withFile: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    const api = removalApi(withFile, 1);
+    let postDeleteReads = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    stubApi(async (url, init) => {
+      // The proof is read #1; read #2 is the one the row is drawn from, and the test holds it.
+      if (url === '/api/v1/series/7' && methodOf(init) === 'GET' && api.deletes() > 0) {
+        postDeleteReads += 1;
+        if (postDeleteReads > 1) await gate;
+      }
+      return api.handler(url, init);
+    });
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    armAndDelete(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
+
+    await waitFor(() => expect(api.deletes()).toBe(1));
+    await waitFor(() => expect(postDeleteReads).toBe(2));
+
+    // The api confirmed the removal, but the row is drawn from a read that has not landed: no undo
+    // window, the ring still up, and every verb of the row shut.
+    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    const busy = document.querySelector<HTMLElement>('tbody [data-removing="true"]');
+    expect(busy).not.toBeNull();
+    expect(busy?.getAttribute('aria-busy')).toBe('true');
+    expect(document.querySelector('.episode-verb[data-busy="true"]')).toBeTruthy();
+    expect(
+      within(table)
+        .getAllByRole('button')
+        .filter((button) => (button as HTMLButtonElement).disabled === false)
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).not.toContain('Assistir E01');
+
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+
+    // It ends on the answer itself, and the row it paints is the deleted one: re-grabbable, no play.
+    await waitFor(() => expect(document.querySelector('[data-undo-toast]')).toBeTruthy());
+    expect(within(table).queryByRole('button', { name: 'Assistir E01' })).toBeNull();
+  });
+
   it('keeps the row and says why when the api still reports the file (T64)', async () => {
     const withFile: SeriesDetailDTO = {
       ...series,

@@ -9,7 +9,9 @@ import type { ApiError } from '../api/client';
  * - the loader receives the effect's `AbortSignal`, so fetch is cancelled on unmount/reload;
  * - a rejected loader becomes an `ApiError` (never a raw throw) in `error`;
  * - `reload()` re-runs the same loader, keeping the previous data visible while it loads (that is
- *   what makes "Tentar novamente" feel instant instead of blanking the screen);
+ *   what makes "Tentar novamente" feel instant instead of blanking the screen), and returns a promise
+ *   that settles with the fresh value — the screens that must paint a write's answer (T67) need to
+ *   know *when* the read landed, not merely that it was asked for;
  * - responses that arrive after unmount are ignored.
  *
  * `deps` behaves like an effect dependency list: pass the values the loader closes over (a series
@@ -22,7 +24,14 @@ export interface ApiState<T> {
   data: T | null;
   error: ApiError | null;
   loading: boolean;
+  /** Re-runs the loader, keeping the previous data visible (`void`: the answer is in `data`). */
   reload: () => void;
+  /**
+   * The same re-read, answered: resolves with the fresh value once *that* read has landed, or `null`
+   * when it failed or the screen went away. A screen that must paint a write's answer before it stops
+   * showing a busy state (T67) awaits this instead of guessing how long a read takes.
+   */
+  refresh: () => Promise<T | null>;
 }
 
 export function useApi<T>(loader: ApiLoader<T>, deps: readonly unknown[] = []): ApiState<T> {
@@ -33,6 +42,17 @@ export function useApi<T>(loader: ApiLoader<T>, deps: readonly unknown[] = []): 
 
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
+
+  /**
+   * `refresh()` callers waiting for *this* generation's answer. One array, drained on every settle:
+   * two reads asked in the same tick are both answered by the read that follows them.
+   */
+  const waiters = useRef<Array<(value: T | null) => void>>([]);
+  const settle = useCallback((value: T | null): void => {
+    const pending = waiters.current;
+    waiters.current = [];
+    for (const resolve of pending) resolve(value);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -46,11 +66,13 @@ export function useApi<T>(loader: ApiLoader<T>, deps: readonly unknown[] = []): 
         if (!active) return;
         setData(result);
         setLoading(false);
+        settle(result);
       },
       (reason: unknown) => {
         if (!active || controller.signal.aborted) return;
         setError(toApiError(reason));
         setLoading(false);
+        settle(null);
       },
     );
 
@@ -60,9 +82,23 @@ export function useApi<T>(loader: ApiLoader<T>, deps: readonly unknown[] = []): 
     };
   }, [generation, ...deps]);
 
-  const reload = useCallback(() => {
-    setGeneration((current) => current + 1);
-  }, []);
+  // Unmount: a caller still awaiting a read that will never settle gets its answer instead of a
+  // promise that outlives the screen.
+  useEffect(() => () => settle(null), [settle]);
 
-  return { data, error, loading, reload };
+  const refresh = useCallback(
+    () =>
+      new Promise<T | null>((resolve) => {
+        waiters.current.push(resolve);
+        setGeneration((current) => current + 1);
+      }),
+    [],
+  );
+
+  /** `void` on purpose: a plain `reload()` is not a thenable, so `act(() => reload())` cannot await it. */
+  const reload = useCallback((): void => {
+    void refresh();
+  }, [refresh]);
+
+  return { data, error, loading, reload, refresh };
 }

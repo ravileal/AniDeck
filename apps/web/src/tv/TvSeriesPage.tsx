@@ -5,7 +5,8 @@ import { toApiError } from '../api/client';
 import { canCancel } from '../api/queue';
 import { indexProgress, openQueueStream } from '../api/queueStream';
 import { playerSrc } from '../api/playback';
-import { confirmEpisodeRemoval, downloadPercentFor } from '../api/series';
+import { confirmEpisodeRemoval, awaitEpisodeAction, downloadPercentFor } from '../api/series';
+import type { EpisodeRemovalBlocker } from '../api/series';
 import type { PlaybackDTO, QueueItemDTO, TorrentProgressDTO } from '../api/types';
 import { playbackTarget } from '../player/playbackTarget';
 import { useApi } from '../state/useApi';
@@ -573,6 +574,26 @@ export function tvSeriesStopMap(chipCount: number, episodeCount: number): TvStop
   ];
 }
 
+/**
+ * Why a removal did not finish, in the viewer's words (T64, T67).
+ *
+ * One sentence per reason the api can give, because a blanket "não foi possível" hides the only
+ * thing that differs between them: a file the server still reports, a progress row left behind, a
+ * player that still serves the deleted episode, or a read that never came back.
+ */
+const removalNotice = (reason: EpisodeRemovalBlocker): string => {
+  switch (reason) {
+    case 'file_still_there':
+      return 'A remoção não terminou: o servidor ainda reporta o arquivo deste episódio.';
+    case 'progress_still_there':
+      return 'A remoção não terminou: o progresso deste episódio ainda está gravado no servidor.';
+    case 'player_still_plays':
+      return 'A remoção não terminou: o player ainda consegue abrir este episódio.';
+    default:
+      return 'Não foi possível confirmar a remoção: o servidor não respondeu.';
+  }
+};
+
 export function TvSeriesPage(): ReactElement {
   const { id } = useParams<{ id: string }>();
   const seriesId = Number(id);
@@ -607,7 +628,7 @@ export function TvSeriesPage(): ReactElement {
    * and back is a fresh document, and `pageshow` is the moment the browser says the page is live
    * again — that is when the episode the viewer just watched needs its new position.
    */
-  const { reload } = detail;
+  const { reload, refresh: refreshDetail } = detail;
   useEffect(() => {
     let seen = false;
     const refresh = (): void => {
@@ -643,6 +664,9 @@ export function TvSeriesPage(): ReactElement {
     .join(',');
   const [playbacks, setPlaybacks] = useState<Readonly<Record<number, PlaybackDTO>>>({});
   const [answeredKey, setAnsweredKey] = useState<string | null>(null);
+  /** The same answers, for the removal's settle loop (T67): it runs outside a render of its own. */
+  const playbacksRef = useRef(playbacks);
+  playbacksRef.current = playbacks;
 
   useEffect(() => {
     if (playbackKey === '') return;
@@ -742,6 +766,12 @@ export function TvSeriesPage(): ReactElement {
 
   const [pending, setPending] = useState<PendingState | null>(null);
   const alive = useRef(true);
+  /**
+   * The row whose removal owns it right now (T67), readable from callbacks defined above the state
+   * that holds it: while it is set, that episode answers no verb at all — play, download, cancel and
+   * a second delete are ignored instead of being sent against a file the api is unlinking.
+   */
+  const removingRef = useRef<string | null>(null);
 
   /** The wait in flight: the episode, and when it started (the budget's origin). */
   const watching = useRef<{ row: TvEpisodeRow; startedAt: number } | null>(null);
@@ -775,13 +805,19 @@ export function TvSeriesPage(): ReactElement {
     watching.current = null;
     if (close !== null) close();
   }, []);
-  useEffect(
-    () => () => {
+  /**
+   * The screen is alive while it is mounted. The flag is set on **every** mount, not only on the
+   * first: React (StrictMode, and any re-mount of the same document) runs the cleanup once without
+   * unmounting the screen for good, and a flag left `false` by that pass quietly turned every async
+   * continuation of this screen — the watch wait, a download, a removal — into a no-op.
+   */
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
       stopPolling();
-    },
-    [stopPolling],
-  );
+    };
+  }, [stopPolling]);
 
   /**
    * Opens the player — **in this app**, on its own route (T38).
@@ -945,6 +981,9 @@ export function TvSeriesPage(): ReactElement {
   const startWatch = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.episodeId === null) return;
+      // T67: a removal owns the episode — an OK here is ignored, never sent as a download of the
+      // file that is being unlinked.
+      if (removingRef.current === row.key) return;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', message: 'Preparando o player…' });
 
@@ -1002,10 +1041,11 @@ export function TvSeriesPage(): ReactElement {
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
   /**
    * The row whose file is being deleted right now (T64). The still stays exactly where it is — the
-   * complaint was a card that vanished and came back — and, until the api confirms, the row answers
-   * no play, download or cancel.
+   * complaint was a card that vanished and came back — and, until the api confirms **and this screen
+   * has read the answer it paints**, the row answers no play, download or cancel (T67).
    */
   const [removingDelete, setRemovingDelete] = useState<string | null>(null);
+  removingRef.current = removingDelete;
   /** The armed window's one timer; a second arm replaces it instead of stacking. */
   const armTimer = useRef<number | null>(null);
   /** The removal write is in flight; a second press must not send another DELETE. */
@@ -1065,6 +1105,7 @@ export function TvSeriesPage(): ReactElement {
   const downloadOnly = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.episodeId === null) return;
+      if (removingRef.current === row.key) return;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', message: 'Baixando…' });
       try {
@@ -1098,6 +1139,7 @@ export function TvSeriesPage(): ReactElement {
   const cancelRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.cancelItemId === null) return;
+      if (removingRef.current === row.key) return;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', message: 'Cancelando…' });
       try {
@@ -1124,6 +1166,7 @@ export function TvSeriesPage(): ReactElement {
   /** First press on `Cancelar`: nothing destructive happens, the row asks (T40 §5). */
   const askCancel = useCallback((row: TvEpisodeRow): void => {
     if (row.cancelItemId === null) return;
+    if (removingRef.current === row.key) return;
     setInDownload(null);
     setInCancel(row.key);
     setConfirmCancel(row.key);
@@ -1174,11 +1217,16 @@ export function TvSeriesPage(): ReactElement {
    * 3. **The card leaves only when the api says the removal is over** — the file, the progress row
    *    and the player session (`confirmEpisodeRemoval`). The screen never decides that by itself,
    *    which is exactly what made a deleted episode still play while the card blinked out and back.
-   * 4. **A removal that the api does not confirm is not a removal**: the card stays, the reason is
+   * 4. **T67: and only when the screen's own read paints the answer.** The proof is about the disk;
+   *    the buttons are drawn from the season read, so the ring stays until that read has landed with
+   *    the episode coherently actionable again (`awaitEpisodeAction`). Ending it on the `204` left a
+   *    window where the card was no longer removing and the play/download it showed answered
+   *    nothing — the "travado por um instante" the user reported.
+   * 5. **A removal that the api does not confirm is not a removal**: the card stays, the reason is
    *    printed, and nothing was opened for undo.
    *
-   * The undo window still opens after the write — but only after the proof, and its `Desfazer` is a
-   * download, because the bytes are not coming back from the disk.
+   * The undo window still opens after the write — but only after the proof *and* the read, and its
+   * `Desfazer` is a download, because the bytes are not coming back from the disk.
    */
   const deleteRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
@@ -1198,7 +1246,7 @@ export function TvSeriesPage(): ReactElement {
       setNotice(null);
       // A second removal while the first window is still open: the earlier row must not come back as
       // "downloaded" the moment its mark is replaced, so the season is read again first.
-      if (undo.notice !== null) reload();
+      if (undo.notice !== null) void reload();
 
       try {
         await deleteEpisodeFile(seriesId, row.season, row.number);
@@ -1215,15 +1263,7 @@ export function TvSeriesPage(): ReactElement {
         if (!proof.removed) {
           // Not over: the card goes back to what it was, with the reason. No undo, no leaving.
           setRemovingDelete(null);
-          setNotice(
-            proof.reason === 'file_still_there'
-              ? 'A remoção não terminou: o servidor ainda reporta o arquivo deste episódio.'
-              : proof.reason === 'progress_still_there'
-                ? 'A remoção não terminou: o progresso deste episódio ainda está gravado no servidor.'
-                : proof.reason === 'player_still_plays'
-                  ? 'A remoção não terminou: o player ainda consegue abrir este episódio.'
-                  : 'Não foi possível confirmar a remoção: o servidor não respondeu.',
-          );
+          setNotice(removalNotice(proof.reason));
           return;
         }
 
@@ -1235,6 +1275,26 @@ export function TvSeriesPage(): ReactElement {
           delete next[episodeId];
           return next;
         });
+
+        // T67: the removal indicator ends on the read that makes the card usable, not on the write.
+        const settlement = await awaitEpisodeAction(refreshDetail, {
+          season: row.season,
+          number: row.number,
+          playbackFor: (episode) =>
+            episode.id === null ? null : (playbacksRef.current[episode.id] ?? null),
+        });
+        if (!alive.current) return;
+
+        if (settlement.action === null) {
+          // The read that paints the card did not come back, or still reports a file: the card is
+          // not usable, so it stops pretending it is — and says why.
+          setRemovingDelete(null);
+          setNotice(removalNotice(settlement.reason ?? 'unanswered'));
+          return;
+        }
+
+        // The read landed in the same commit as this state change (`reload` sets the data before it
+        // resolves), so the card is never painted outside `data-removing` while its verbs are dead.
         setRemovingDelete(null);
         removed.current = row;
         undo.open({
@@ -1242,9 +1302,6 @@ export function TvSeriesPage(): ReactElement {
           label: `${row.code} · ${row.title}`,
           detail: 'o arquivo não volta do disco; desfazer baixa o episódio de novo',
         });
-        // The api is the source of truth for every other row too: the season is re-read now, and the
-        // leaving row stays out of the list until the undo window closes (`pendingKey`).
-        reload();
       } catch (reason: unknown) {
         if (!alive.current) return;
         // The write failed: nothing left, nothing to undo — put the row back and say why.
@@ -1258,7 +1315,17 @@ export function TvSeriesPage(): ReactElement {
         });
       }
     },
-    [armDelete, armedDelete, disarmDelete, reload, removingDelete, seriesId, stopPolling, undo],
+    [
+      armDelete,
+      armedDelete,
+      disarmDelete,
+      refreshDetail,
+      reload,
+      removingDelete,
+      seriesId,
+      stopPolling,
+      undo,
+    ],
   );
 
   /**
@@ -1985,6 +2052,7 @@ export function TvSeriesPage(): ReactElement {
                       className="tv-series-download"
                       data-download-id={row.key}
                       data-download-focused={downloadFocused ? 'true' : 'false'}
+                      disabled={deleting}
                       tabIndex={-1}
                       onClick={(event) => {
                         event.stopPropagation();

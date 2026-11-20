@@ -3,9 +3,11 @@ import { ApiError } from './client';
 import {
   addAnime,
   addAnimeToLibrary,
+  awaitEpisodeAction,
   currentSeasonWindow,
   deleteEpisodeFile,
   downloadEpisode,
+  episodeAction,
   episodeFailureNotice,
   episodeLabel,
   episodeProgressLabel,
@@ -21,7 +23,7 @@ import {
   setSeriesTracking,
   watchEpisode,
 } from './series';
-import type { EpisodeDTO, QueueItemDTO, ReleaseDTO } from './types';
+import type { EpisodeDTO, PlaybackDTO, QueueItemDTO, ReleaseDTO, SeriesDetailDTO } from './types';
 
 /**
  * T20.1 — the two write calls the episode row owns; T26.4 adds the three calls the library's mode
@@ -463,5 +465,74 @@ describe('the Lançando agora window (T42)', () => {
 
     const [input] = fetchMock.mock.calls[0] ?? [];
     expect(String(input)).toBe('/api/v1/metadata/season?season=SPRING&year=2026&limit=12');
+  });
+});
+
+describe('what an episode accepts after a removal (T67)', () => {
+  /** The player's answer for a file it can open right now. */
+  const playable = (): PlaybackDTO =>
+    ({
+      enabled: true,
+      mode: 'stream',
+      hash: 'abc',
+      file_index: 0,
+      reason: null,
+    }) as unknown as PlaybackDTO;
+
+  /** A one-episode season as the screen paints it, with the file kept or gone. */
+  const detailWith = (hasFile: boolean): SeriesDetailDTO =>
+    ({
+      id: 7,
+      titleRomaji: 'Tokyo Revengers',
+      episodes: [{ ...episode, hasFile, file: null }],
+    }) as unknown as SeriesDetailDTO;
+
+  it('offers download for a row without a file and play only for a file the player opens', () => {
+    expect(episodeAction({ hasFile: false }, null)).toBe('download');
+    expect(episodeAction({ hasFile: true }, playable())).toBe('play');
+    // A file the player will not open is neither verb: the card would be a dead button.
+    expect(episodeAction({ hasFile: true }, null)).toBeNull();
+    expect(episodeAction({ hasFile: true }, { ...playable(), enabled: false })).toBeNull();
+    expect(episodeAction({ hasFile: true }, { ...playable(), mode: 'none' })).toBeNull();
+  });
+
+  it('settles only on the read that paints an actionable episode', async () => {
+    const read = vi
+      .fn<() => Promise<SeriesDetailDTO | null>>()
+      // The write's own answer is not the screen's: a read that has not landed yet answers nothing.
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(detailWith(false));
+
+    await expect(awaitEpisodeAction(read, { season: 1, number: 3 })).resolves.toMatchObject({
+      action: 'download',
+      reason: null,
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up with the reason when the file is still reported or no read lands', async () => {
+    const keepFile = vi.fn<() => Promise<SeriesDetailDTO | null>>(async () => detailWith(true));
+    await expect(awaitEpisodeAction(keepFile, { season: 1, number: 3 })).resolves.toMatchObject({
+      action: null,
+      reason: 'file_still_there',
+    });
+
+    const silent = vi.fn<() => Promise<SeriesDetailDTO | null>>(async () => null);
+    await expect(awaitEpisodeAction(silent, { season: 1, number: 3 }, 2)).resolves.toMatchObject({
+      action: null,
+      reason: 'unanswered',
+    });
+    expect(silent).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a row that left the season as re-grabbable', async () => {
+    const read = vi.fn<() => Promise<SeriesDetailDTO | null>>(async () => ({
+      ...detailWith(true),
+      episodes: [],
+    }));
+
+    await expect(awaitEpisodeAction(read, { season: 1, number: 3 })).resolves.toMatchObject({
+      action: 'download',
+    });
   });
 });

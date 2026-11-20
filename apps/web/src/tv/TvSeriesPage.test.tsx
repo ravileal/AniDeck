@@ -2475,8 +2475,9 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
  *
  * `holdDelete` keeps the `DELETE` promise open, so the test can look at the screen *while* the write
  * runs; `holdConfirm` does the same for the season read that follows it, which is the only thing
- * allowed to take the card out; `keepFile` makes the api keep reporting the file, the state a server
- * bug would leave behind.
+ * allowed to take the card out; `holdSettle` lets the api confirm the removal and holds only the read
+ * that *paints* it (T67), which is the window the card must stay in removal state; `keepFile` makes
+ * the api keep reporting the file, the state a server bug would leave behind.
  */
 interface RemovalScreen {
   deletes: string[];
@@ -2485,6 +2486,7 @@ interface RemovalScreen {
   seasonReads: () => number;
   releaseDelete: () => void;
   releaseConfirm: () => void;
+  releaseSettle: () => void;
 }
 
 const renderRemovalScreen = (
@@ -2492,8 +2494,9 @@ const renderRemovalScreen = (
   {
     holdDelete = false,
     holdConfirm = false,
+    holdSettle = false,
     keepFile = false,
-  }: { holdDelete?: boolean; holdConfirm?: boolean; keepFile?: boolean } = {},
+  }: { holdDelete?: boolean; holdConfirm?: boolean; holdSettle?: boolean; keepFile?: boolean } = {},
 ): RemovalScreen => {
   const deletes: string[] = [];
   const watch: string[] = [];
@@ -2501,11 +2504,15 @@ const renderRemovalScreen = (
   let postDeleteReads = 0;
   let releaseDelete: () => void = () => {};
   let releaseConfirm: () => void = () => {};
+  let releaseSettle: () => void = () => {};
   const deleteGate = new Promise<void>((resolve) => {
     releaseDelete = resolve;
   });
   const confirmGate = new Promise<void>((resolve) => {
     releaseConfirm = resolve;
+  });
+  const settleGate = new Promise<void>((resolve) => {
+    releaseSettle = resolve;
   });
 
   /** The season once the file is gone: no file, no progress, the settled download row still there. */
@@ -2532,6 +2539,10 @@ const renderRemovalScreen = (
       postDeleteReads += 1;
       if (holdConfirm) {
         return confirmGate.then(() => answer()) as unknown as Response;
+      }
+      // The proof itself is the first read; `holdSettle` holds the read that paints the answer.
+      if (holdSettle && postDeleteReads > 1) {
+        return settleGate.then(() => answer()) as unknown as Response;
       }
       return answer();
     },
@@ -2577,6 +2588,7 @@ const renderRemovalScreen = (
     seasonReads: () => postDeleteReads,
     releaseDelete: () => releaseDelete(),
     releaseConfirm: () => releaseConfirm(),
+    releaseSettle: () => releaseSettle(),
   };
 };
 
@@ -2723,6 +2735,58 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     // Out of the ring, and the player answer the screen held before the delete is gone with it.
     await waitFor(() => expect(focusedCardId()).toBe('4:3'));
     expect(playState()).toBeNull();
+  });
+
+  it('keeps the removal state until the read that paints the answer lands (T67)', async () => {
+    const view = renderRemovalScreen(detail(), { holdSettle: true });
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+    // The api's proof is read #1; read #2 is the one that paints the card, and it is still out.
+    await waitFor(() => expect(view.seasonReads()).toBe(2));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const card = nodeOf('[data-card-id="4:2"]');
+    // Still the removal's card: ring up, busy, and nothing painted as removed yet.
+    expect(card.getAttribute('data-removing')).toBe('true');
+    expect(card.getAttribute('aria-busy')).toBe('true');
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-busy')).toBe('true');
+    expect(card.getAttribute('data-undo')).toBe('false');
+    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+
+    // And it answers no OK in that state — neither the player nor a download.
+    fireEvent.click(card);
+    press('Enter');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(playState()).toBeNull();
+    expect(view.watch).toHaveLength(0);
+
+    view.releaseSettle();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-undo')).toBe('true'),
+    );
+  });
+
+  it('ends the removal on the answer itself, with the episode already re-grabbable (T67)', async () => {
+    const view = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-undo')).toBe('true'),
+    );
+
+    // The first frame that paints the removal as over is already the api's answer: the row offers
+    // the download again, which only a read with `hasFile: false` can paint.
+    expect(document.querySelector('[data-download-id="4:2"]')).not.toBeNull();
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-busy')).toBe('false');
+    expect(document.querySelector('[data-delete-id="4:2"]')).toBeNull();
   });
 
   it('keeps the card and says why when the api still reports the file', async () => {

@@ -10,6 +10,7 @@ import type {
   EpisodeDTO,
   EpisodeProgressDTO,
   MediaSeason,
+  PlaybackDTO,
   QueueItemDTO,
   ReleaseDTO,
   RemoveSeriesResultDTO,
@@ -639,6 +640,95 @@ export const confirmEpisodeRemoval = async (
   }
 
   return verdict;
+};
+
+/**
+ * What an episode accepts right now, once the api has answered about it (T67).
+ *
+ * Two answers are coherent, and they are mutually exclusive: a file remains and the player opens it
+ * (`play`), or there is no file left and the episode can be downloaded again (`download`). Anything
+ * else — a file the player will not open, a deleted file the player still serves — is `null`, and
+ * `null` is exactly the state that must keep a removal indicator up: the card would be painted as a
+ * dead button.
+ */
+export type EpisodeAction = 'play' | 'download';
+
+export const episodeAction = (
+  episode: Pick<EpisodeDTO, 'hasFile'>,
+  playback: PlaybackDTO | null,
+): EpisodeAction | null => {
+  if (episode.hasFile !== true) return 'download';
+  return playback !== null && PLAYABLE(playback) ? 'play' : null;
+};
+
+/** How many times the screen's own read is asked before the removal stops waiting for it (T67). */
+export const REMOVAL_SETTLE_READS = 3;
+
+/**
+ * The episode as the screen paints it, after a removal (T67).
+ *
+ * The `204` of the DELETE and {@link confirmEpisodeRemoval}'s verdict are about the disk; the card is
+ * only usable when the *read that feeds it* has landed, because that is the data its buttons are
+ * drawn from. This is that read, asked through the caller's own loader — the same one the screen
+ * paints — and answered only when the episode is coherently actionable again:
+ *
+ * - the row left the season → `download` (there is nothing left to play or grab);
+ * - no file → `download`, the same offer the screen paints for a deleted episode;
+ * - the file is still reported → `file_still_there`, a removal the api did not perform;
+ * - the read never lands → `unanswered`, after {@link REMOVAL_SETTLE_READS} attempts.
+ *
+ * The caller keeps its removal indicator up for the whole of it and ends it on this answer, never
+ * before: the window the user felt as "travado" is exactly the gap between the write's `204` and
+ * this read.
+ */
+export interface EpisodeSettlement {
+  /** What the episode accepts now; `null` when it accepts nothing yet (a failed removal). */
+  action: EpisodeAction | null;
+  /** Why there is no action, when there is none. */
+  reason: EpisodeRemovalBlocker | null;
+  /** The season the read returned (the caller paints it), or `null` when no read landed. */
+  detail: SeriesDetailDTO | null;
+}
+
+export interface EpisodeSettlementTarget {
+  season: number;
+  number: number;
+  /**
+   * The playback answer the screen holds for an episode, when it holds one. A row that still has a
+   * file is only actionable if that answer says the player opens it.
+   */
+  playbackFor?: (episode: EpisodeDTO) => PlaybackDTO | null;
+}
+
+export const awaitEpisodeAction = async (
+  read: () => Promise<SeriesDetailDTO | null>,
+  target: EpisodeSettlementTarget,
+  attempts: number = REMOVAL_SETTLE_READS,
+): Promise<EpisodeSettlement> => {
+  const budget = Math.max(1, attempts);
+  const playbackFor = target.playbackFor ?? ((): PlaybackDTO | null => null);
+  let settlement: EpisodeSettlement = { action: null, reason: 'unanswered', detail: null };
+
+  for (let attempt = 0; attempt < budget; attempt += 1) {
+    const detail = await read();
+    if (detail === null) {
+      // The screen has nothing fresh to paint: asking again is the only honest answer.
+      settlement = { action: null, reason: 'unanswered', detail: null };
+      continue;
+    }
+
+    const episode =
+      detail.episodes.find((row) => row.season === target.season && row.number === target.number) ??
+      null;
+    if (episode === null) return { action: 'download', reason: null, detail };
+
+    const playback = episode.hasFile === true ? playbackFor(episode) : null;
+    const action = episodeAction(episode, playback);
+    if (action === null) return { action: null, reason: 'file_still_there', detail };
+    return { action, reason: null, detail };
+  }
+
+  return settlement;
 };
 
 /**

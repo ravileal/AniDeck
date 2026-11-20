@@ -20,6 +20,7 @@ import { getPlayback } from '../api/playback';
 import { fetchEpisodeOptions } from '../api/releases';
 import type { EpisodeOptionsResult } from '../api/releases';
 import {
+  awaitEpisodeAction,
   confirmEpisodeRemoval,
   deleteEpisodeFile,
   downloadAllEpisodes,
@@ -439,7 +440,7 @@ export function SeriesPage(): ReactElement {
   const seriesId = Number(params.id ?? '');
   const validId = Number.isInteger(seriesId) && seriesId > 0;
 
-  const { data, error, loading, reload } = useApi<SeriesDetailDTO | null>(
+  const { data, error, loading, reload, refresh } = useApi<SeriesDetailDTO | null>(
     (signal) => (validId ? api.getSeries(seriesId, { signal }) : Promise.resolve(null)),
     [seriesId, validId],
   );
@@ -760,9 +761,14 @@ export function SeriesPage(): ReactElement {
    * The first click only **arms** the trash — {@link handleArmDelete} — and the screen remembers
    * which row it is, so the question lives on the control and never outlives 3 s or a click
    * somewhere else. The second click sends the `DELETE` and then asks the api whether the removal
-   * really finished (`confirmEpisodeRemoval`: file, progress and player session). Only that answer
-   * opens the undo window and lets the row leave; a removal the api does not confirm keeps the row
-   * where it is, with the reason in the toast.
+   * really finished (`confirmEpisodeRemoval`: file, progress and player session).
+   *
+   * T67: the proof is not enough to let the row answer again. The verbs are drawn from the season
+   * read, so the row keeps its ring until that read has landed with the episode coherently
+   * actionable (`awaitEpisodeAction`) — ending the state on the `204` or on the proof left a window
+   * where the row looked ready and every button answered nothing. Only then does the undo window
+   * open and the row leave; a removal the api does not confirm, or a read that never lands, keeps the
+   * row where it is with the reason in the toast.
    */
   const handleDeleteFileNow = useCallback(
     (row: EpisodeDTO): void => {
@@ -774,7 +780,7 @@ export function SeriesPage(): ReactElement {
       const episodeTitle = (row.title ?? '').trim();
       // A second removal inside the open window: the earlier row must not come back as "downloaded"
       // when its mark is replaced, so the api is asked again first (T54).
-      if (undo.notice !== null) reload();
+      if (undo.notice !== null) void reload();
       setBusyKey(key);
       setRemovingKey(key);
       removedRow.current = row;
@@ -788,9 +794,9 @@ export function SeriesPage(): ReactElement {
             number: row.number,
             episodeId: row.id,
           });
-          setRemovingKey(null);
-          setBusyKey(null);
           if (!proof.removed) {
+            setRemovingKey(null);
+            setBusyKey(null);
             removedRow.current = null;
             toast.showToast({
               title: 'A remoção não terminou',
@@ -806,12 +812,41 @@ export function SeriesPage(): ReactElement {
             });
             return;
           }
+
+          // T67: the ring lasts until the read that feeds the row answers for the episode.
+          const settlement = await awaitEpisodeAction(refresh, {
+            season: row.season,
+            number: row.number,
+            // The row's own verbs come from the season read, so a file that is still reported is not
+            // playable here, whatever the player cached before the delete.
+            playbackFor: () => null,
+          });
+
+          if (settlement.action === null) {
+            setRemovingKey(null);
+            setBusyKey(null);
+            removedRow.current = null;
+            toast.showToast({
+              title: 'A remoção não terminou',
+              description:
+                settlement.reason === 'file_still_there'
+                  ? 'O servidor ainda reporta o arquivo deste episódio; nada foi alterado na tela.'
+                  : 'O servidor não respondeu para confirmar a remoção.',
+              tone: 'danger',
+            });
+            return;
+          }
+
+          // The read is already in hand: painting it in this same commit is what keeps the row from
+          // appearing actionable one render before its data does.
+          if (settlement.detail !== null) setSeries(settlement.detail);
+          setRemovingKey(null);
+          setBusyKey(null);
           undo.open({
             key,
             label: `${code} · ${episodeTitle === '' ? series.titleRomaji : episodeTitle}`,
             detail: 'o arquivo não volta do disco; desfazer baixa o episódio de novo',
           });
-          reload();
         } catch (reason: unknown) {
           setRemovingKey(null);
           setBusyKey(null);
@@ -824,7 +859,7 @@ export function SeriesPage(): ReactElement {
         }
       })();
     },
-    [disarmDelete, reload, removingKey, series, toast, undo],
+    [disarmDelete, refresh, reload, removingKey, series, toast, undo],
   );
 
   const episodeColumns = useMemo(

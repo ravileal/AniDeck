@@ -55,4 +55,45 @@ describe('useApi', () => {
 
     expect(received?.aborted).toBe(true);
   });
+
+  /**
+   * T67: the screens that hold a busy state until the read lands need the *answer*, not just the
+   * request. `refresh()` is that promise; `reload()` stays a plain `void` call so nothing that only
+   * wants to ask again has to deal with it.
+   */
+  it('answers refresh with the value of the read it asked for', async () => {
+    const loader = vi
+      .fn<(signal: AbortSignal) => Promise<string>>()
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('second');
+
+    const { result } = renderHook(() => useApi(loader));
+    await waitFor(() => expect(result.current.data).toBe('first'));
+
+    let pending: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      pending = result.current.refresh();
+    });
+
+    await waitFor(() => expect(result.current.data).toBe('second'));
+    await expect(pending).resolves.toBe('second');
+  });
+
+  it('answers refresh with null when that read fails', async () => {
+    const loader = vi
+      .fn<(signal: AbortSignal) => Promise<string>>()
+      .mockResolvedValueOnce('first')
+      .mockRejectedValueOnce(new ApiError(503, 'service_unavailable', 'fora do ar'));
+
+    const { result } = renderHook(() => useApi(loader));
+    await waitFor(() => expect(result.current.data).toBe('first'));
+
+    let pending: Promise<string | null> = Promise.resolve('first');
+    act(() => {
+      pending = result.current.refresh();
+    });
+
+    await waitFor(() => expect(result.current.error).toMatchObject({ status: 503 }));
+    await expect(pending).resolves.toBeNull();
+  });
 });

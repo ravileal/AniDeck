@@ -1010,3 +1010,16 @@
 .undo-toast--tv .undo-toast-timer {
   height: 3px;
 }
+
+/*
+ * T67: while the removal owns the card, its ring is the only living state. The orb and the verbs
+ * behind it keep their place but read as unavailable — the complaint was a card that still looked
+ * pressable while every press was ignored. The removal's own control is the one thing that stays lit,
+ * and it is what the viewer reads as "wait".
+ */
+.tv-series-item[data-removing='true']:not([data-undo='true']) .tv-series-orb,
+.tv-series-item[data-removing='true']:not([data-undo='true']) .tv-series-download,
+.tv-series-item[data-removing='true']:not([data-undo='true']) .tv-series-cancel {
+  opacity: 0.22;
+  pointer-events: none;
+}
