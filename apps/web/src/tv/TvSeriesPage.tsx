@@ -1046,6 +1046,12 @@ export function TvSeriesPage(): ReactElement {
    */
   const [removingDelete, setRemovingDelete] = useState<string | null>(null);
   removingRef.current = removingDelete;
+  /**
+   * T68: the row whose undo window is open — the file is gone and the row is on its way out. It is
+   * a state of its own, never `removing`: the guards read it like `removingRef` so a stray click or
+   * OK inside a collapsing row still reaches nothing.
+   */
+  const undoKeyRef = useRef<string | null>(null);
   /** The armed window's one timer; a second arm replaces it instead of stacking. */
   const armTimer = useRef<number | null>(null);
   /** The removal write is in flight; a second press must not send another DELETE. */
@@ -1062,8 +1068,8 @@ export function TvSeriesPage(): ReactElement {
    *
    * Both endings re-read the season, because both change what the api says about the episode: an
    * undone removal queues the download again, and an expired one leaves the row in its honest
-   * "sem arquivo" shape. The row wears `data-removing`/`data-undo` while the window is open, which
-   * is how it stays out of the ring and out of the way.
+   * "sem arquivo" shape. The row wears `data-undo` while the window is open — never `data-removing`,
+   * which is the write in flight (T68) — which is how it stays out of the ring and out of the way.
    */
   const undo = useUndoWindow({
     onUndo: async (notice: UndoNotice): Promise<void> => {
@@ -1106,6 +1112,8 @@ export function TvSeriesPage(): ReactElement {
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.episodeId === null) return;
       if (removingRef.current === row.key) return;
+      // T68: the row is on its way out — the undo window takes no new write from it.
+      if (undoKeyRef.current === row.key) return;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', message: 'Baixando…' });
       try {
@@ -1140,6 +1148,7 @@ export function TvSeriesPage(): ReactElement {
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.cancelItemId === null) return;
       if (removingRef.current === row.key) return;
+      if (undoKeyRef.current === row.key) return;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', message: 'Cancelando…' });
       try {
@@ -1386,6 +1395,7 @@ export function TvSeriesPage(): ReactElement {
    * viewer sees the item go instead of watching a selection stay on something that is gone.
    */
   const pendingKey = undo.notice?.key ?? null;
+  undoKeyRef.current = pendingKey;
   const liveRows = useMemo<TvEpisodeRow[]>(
     () => rows.filter((row) => row.key !== pendingKey),
     [pendingKey, rows],
@@ -1915,9 +1925,9 @@ export function TvSeriesPage(): ReactElement {
             const awaitingConfirm = confirmCancel === row.key;
             /*
              * T54: a row whose file was just deleted is out of the ring (`stopIndex` has no entry for
-             * it) but stays in the list for the length of the undo window, wearing `data-removing` and
-             * `data-undo` — that is the element the collapse animates, and the one "Desfazer" puts
-             * back. `null` means "this row is not a stop": no focus, no pointer target, no key.
+             * it) but stays in the list for the length of the undo window, wearing `data-undo` on the
+             * wrapper — that is the element the collapse animates, and the one "Desfazer" puts back.
+             * `null` means "this row is not a stop": no focus, no pointer target, no key.
              */
             const stop = stopIndex.get(row.key) ?? null;
             const leaving = stop === null;
@@ -1933,11 +1943,20 @@ export function TvSeriesPage(): ReactElement {
             ]
               .filter((part): part is string => part !== null)
               .join(', ');
+            /*
+             * T68: the wrapper owns the removal state, because it is the element the stylesheet
+             * collapses. The two states are exclusive, and each has its own attribute: `data-removing`
+             * is only the write in flight (the card keeps its place, busy, and deaf); `data-undo` is
+             * only the window that follows the api's confirmation (collapsed, out of the pointer's
+             * reach). One is never true at the same time as the other.
+             */
             return (
               <li
                 key={row.key}
                 className="tv-series-item-wrap"
-                data-removing={leaving || deleting ? 'true' : 'false'}
+                data-removing={deleting ? 'true' : 'false'}
+                data-undo={leaving ? 'true' : 'false'}
+                aria-busy={deleting ? 'true' : 'false'}
               >
                 {/*
                   A `div` and not a `button`: the still now *contains* buttons (the `Baixar` icon and
@@ -1958,8 +1977,6 @@ export function TvSeriesPage(): ReactElement {
                   }
                   data-playable={row.playable ? 'true' : 'false'}
                   data-pending={here?.phase ?? 'none'}
-                  data-removing={leaving || deleting ? 'true' : 'false'}
-                  data-undo={leaving ? 'true' : 'false'}
                   aria-hidden={leaving ? 'true' : undefined}
                   aria-busy={deleting || (here !== null && here.phase !== 'error')}
                   tabIndex={-1}
@@ -2052,7 +2069,7 @@ export function TvSeriesPage(): ReactElement {
                       className="tv-series-download"
                       data-download-id={row.key}
                       data-download-focused={downloadFocused ? 'true' : 'false'}
-                      disabled={deleting}
+                      disabled={deleting || leaving}
                       tabIndex={-1}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -2079,7 +2096,7 @@ export function TvSeriesPage(): ReactElement {
                       data-cancel-id={row.key}
                       data-cancel-confirm={awaitingConfirm ? 'true' : 'false'}
                       data-cancel-focused={cancelFocused ? 'true' : 'false'}
-                      disabled={deleting}
+                      disabled={deleting || leaving}
                       tabIndex={-1}
                       onClick={(event) => {
                         event.stopPropagation();

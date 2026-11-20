@@ -295,12 +295,13 @@ export function EpisodeActionsCell({
   /*
    * T54: the file was deleted and the row is on its way out for the length of the undo window. The
    * mark is the whole cell — no verbs on a row that is leaving — and it is what both the CSS
-   * animation and the undo read. T64 keeps this for the *undo window only*: while the DELETE is in
-   * flight the row is still here, with its ring and no verbs (`locked` above), because a card that
-   * leaves before the api answered is the bug the user reported.
+   * animation and the undo read. T68 keeps the window as `data-undo` alone: the write is over, so
+   * `data-removing` must not survive into it.
    */
   if (removed) {
-    return <div style={actionGroupStyle} data-removing="true" data-undo="true" />;
+    return (
+      <div style={actionGroupStyle} data-removing="false" data-undo="true" aria-busy="false" />
+    );
   }
 
   /*
@@ -509,8 +510,9 @@ export function EpisodeActionsCell({
     <div
       style={actionGroupStyle}
       /*
-       * T64: the row is here, and it is not answering. `data-removing` without `data-undo` is the
-       * write in flight — the state the user asked for instead of a card that vanishes and returns.
+       * T64/T68: the row is here, and it is not answering. `data-removing` alone is the write in
+       * flight — the state the user asked for instead of a card that vanishes and returns — so the
+       * row keeps its place and the stylesheet only takes the pointer away from it.
        */
       data-removing={removing ? 'true' : 'false'}
       data-undo="false"

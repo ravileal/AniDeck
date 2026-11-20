@@ -11,9 +11,9 @@ import './undo.css';
  *
  * 1. **The press is the decision.** `DELETE` goes out on the first OK; nothing on the screen asks
  *    anything before it.
- * 2. **The item leaves.** It carries `data-removing`/`data-undo` for the length of the undo window
- *    and CSS fades + collapses it in {@link REMOVAL_MS}, so the gap closes instead of the item
- *    blinking out.
+ * 2. **The item leaves.** During the undo window it carries `data-undo` (and never `data-removing`,
+ *    the write still in flight), and CSS fades + collapses it in {@link REMOVAL_MS}, so the gap
+ *    closes instead of the item blinking out.
  * 3. **The window is the second chance.** {@link UNDO_WINDOW_MS} of "Desfazer" — and the toast says
  *    plainly what undoing can restore, because a file that was unlinked does not come back: the
  *    undo re-downloads it.

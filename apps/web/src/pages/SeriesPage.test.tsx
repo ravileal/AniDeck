@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { existsSync, readFileSync } from 'node:fs';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1194,6 +1195,49 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     // It ends on the answer itself, and the row it paints is the deleted one: re-grabbable, no play.
     await waitFor(() => expect(document.querySelector('[data-undo-toast]')).toBeTruthy());
     expect(within(table).queryByRole('button', { name: 'Assistir E01' })).toBeNull();
+  });
+
+  /*
+   * T68: the same split as the television — `data-removing` only while the write is in flight, and
+   * `data-undo` for the window that follows it, which is the state the stylesheet animates. The row
+   * used to be marked `data-removing` for both, so the in-flight row faded away (the very blink T64
+   * removed) and the undo window was never named in the DOM.
+   */
+  it('opens the undo window as data-undo, not as data-removing (T68)', async () => {
+    const withFile: SeriesDetailDTO = {
+      ...series,
+      episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
+    };
+    const api = removalApi(withFile, 1);
+    stubApi(api.handler);
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    armAndDelete(
+      within(table).getByRole('button', {
+        name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru',
+      }),
+    );
+
+    await waitFor(() => expect(api.deletes()).toBe(1));
+    await waitFor(() => expect(document.querySelector('[data-undo-toast]')).toBeTruthy());
+
+    // The window is the attribute of its own, on the cell the row's stylesheet looks at.
+    const leaving = document.querySelector<HTMLElement>('tbody [data-undo="true"]');
+    expect(leaving).not.toBeNull();
+    expect(leaving?.getAttribute('data-removing')).toBe('false');
+    expect(leaving?.getAttribute('aria-busy')).not.toBe('true');
+    // Nothing on the row still claims a removal is running.
+    expect(document.querySelector('tbody [data-removing="true"]')).toBeNull();
+
+    // And the CSS joins the two: the leave animation keys on data-undo, the lock on both.
+    const css = ['src/components/undo.css', 'apps/web/src/components/undo.css']
+      .map((relative) => `${process.cwd()}/${relative}`)
+      .find((candidate) => existsSync(candidate));
+    const sheet = css === undefined ? '' : readFileSync(css, 'utf8');
+    expect(sheet).toMatch(/tr:has\(\[data-undo='true'\]\)\s*\{[^}]*undo-row-leave/s);
+    expect(sheet).not.toMatch(/tr:has\(\[data-removing='true'\]\)\s*\{[^}]*undo-row-leave/s);
   });
 
   it('keeps the row and says why when the api still reports the file (T64)', async () => {

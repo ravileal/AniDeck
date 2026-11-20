@@ -406,8 +406,9 @@
  * viewer undoes it. The -5px margins cancel the list's own 10px gap on both sides, so the row below
  * really takes the space. `prefers-reduced-motion` keeps the state change and drops the animation.
  *
- * T64 keeps the collapse for the undo window only (`data-undo`): a removal *in flight* must not move
- * the card at all — it stays where it is, wearing its own ring, until the api confirms the write.
+ * T68 keeps the two states apart, and each one on the element that owns it: `data-undo` is the
+ * window *after* the api confirmed (collapsed, and no pointer), `data-removing` is the write still in
+ * flight (card in place, ring up, and no pointer either). The `li` carries both.
  */
 .tv-series-item-wrap[data-undo='true'] {
   max-height: 0;
@@ -419,9 +420,10 @@
 /* The write in flight: the card holds its place, and it says it is not answering anything. */
 .tv-series-item-wrap[data-removing='true']:not([data-undo='true']) {
   opacity: 0.82;
+  pointer-events: none;
 }
 
-.tv-series-item[data-removing='true']:not([data-undo='true']) .tv-series-item-body {
+.tv-series-item-wrap[data-removing='true'] .tv-series-item-body {
   opacity: 0.6;
 }
 
@@ -1015,11 +1017,11 @@
  * T67: while the removal owns the card, its ring is the only living state. The orb and the verbs
  * behind it keep their place but read as unavailable — the complaint was a card that still looked
  * pressable while every press was ignored. The removal's own control is the one thing that stays lit,
- * and it is what the viewer reads as "wait".
+ * and it is what the viewer reads as "wait". T68 reads the state off the wrapper, where it lives.
  */
-.tv-series-item[data-removing='true']:not([data-undo='true']) .tv-series-orb,
-.tv-series-item[data-removing='true']:not([data-undo='true']) .tv-series-download,
-.tv-series-item[data-removing='true']:not([data-undo='true']) .tv-series-cancel {
+.tv-series-item-wrap[data-removing='true'] .tv-series-orb,
+.tv-series-item-wrap[data-removing='true'] .tv-series-download,
+.tv-series-item-wrap[data-removing='true'] .tv-series-cancel {
   opacity: 0.22;
   pointer-events: none;
 }

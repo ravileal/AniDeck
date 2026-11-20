@@ -124,9 +124,18 @@
  * the mark and `:has()` lets it speak for its `<tr>`. A table row cannot collapse its height without
  * breaking the columns, so the exit is the fade — the row comes back in the api's own shape (no file)
  * when the window closes.
+ *
+ * T68: the fade belongs to the undo window (`data-undo`) only. `data-removing` is the write still in
+ * flight: the row holds its place, dimmed, and takes no pointer — a row that faded while the DELETE
+ * ran was the blink T64 removed.
  */
-.ui-data-table tbody tr:has([data-removing='true']) {
+.ui-data-table tbody tr:has([data-undo='true']) {
   animation: undo-row-leave 220ms ease-in both;
+  pointer-events: none;
+}
+
+.ui-data-table tbody tr:has([data-removing='true']) {
+  opacity: 0.82;
   pointer-events: none;
 }
 
@@ -160,7 +169,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-data-table tbody tr:has([data-removing='true']),
+  .ui-data-table tbody tr:has([data-undo='true']),
   .series-card-wrap[data-removing='true'] {
     animation: none;
     opacity: 0.35;
