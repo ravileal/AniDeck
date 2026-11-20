@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useTvStage } from '../tvStage';
+import { useTvSearch } from '../tvSearch';
 import { LaunchIcon, LibraryIcon, RailChevronIcon } from './TvRailIcons';
 import { TvRailSearch } from './TvRailSearch';
 
@@ -30,16 +32,27 @@ import { TvRailSearch } from './TvRailSearch';
  * ## The search, and the remote
  *
  * The expanded rail opens with `TvRailSearch` (T51 §2): the anime field lives here now, not in a bar
- * over the wall. The remote's path through it is one dedicated key — `s` opens the rail and puts the
- * caret in the field — and ↓ on an empty field walks down into the items, which is how a viewer
- * reaches «Lançamentos» without a pointer. Escape empties the field first and closes the rail on the
- * second press, so the key never becomes a dead end.
+ * over the wall. Since T66 §2 the rail carries the field and **only** the field — the answers are
+ * painted by the main area as the shelf's own tiles, so nothing in this sidebar is ever a list of
+ * results. The remote's path through it is one dedicated key — `s` opens the rail and puts the caret
+ * in the field — and ↓ on the field hands the ring to the results on the wall (or, with no query, to
+ * the items below). Escape empties the field first and closes the rail on the second press, so the
+ * key never becomes a dead end.
  *
  * ## No scroller
  *
  * §5 of the T46 spec is still law here: `overflow-y: hidden` in the stylesheet, and more items than
  * `TV_SIDEBAR_MAX_ITEMS` are **paged** by the `+N` control instead of growing a scrollbar a remote
  * cannot operate.
+ *
+ * ## The far left, and back (T66 §1)
+ *
+ * The rail *is* the left edge of the screen, so it is where a `←` pressed on the leftmost column of
+ * a grid lands: the wall asks the shell for the hand-over, the shell bumps a counter, and the rail
+ * focuses the item it was last on (Biblioteca the first time) — focusing an item expands the rail,
+ * which is the visual answer the viewer asked for. `→` on an item is the way back: the shell tells
+ * the grid to take the ring on the line it left from. Both halves are counts on the shell's stage
+ * (`tvStage.ts`), so the rail never holds a reference to the wall.
  */
 
 /** How many rail items one page paints; the rest are paged, never scrolled. */
@@ -96,15 +109,25 @@ export interface TvSidebarProps {
 export function TvSidebar({ items = DEFAULT_TV_RAIL_ITEMS, onPick }: TvSidebarProps): ReactElement {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
+  const stage = useTvStage();
+  const tvSearch = useTvSearch();
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [page, setPage] = useState(0);
-  /** Bumped when the remote asks for the field; `0` means "nobody asked yet". */
-  const [searchFocusToken, setSearchFocusToken] = useState(0);
+  /** `true` while the rail is asking the field for the caret (the `s` key, a cleared query). */
+  const [fieldRequest, setFieldRequest] = useState(false);
   /** The item buttons, in paint order — the rail's own ring, kept as refs, never as a query. */
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  /** The item the ring was last on, by id: a page change must not lose the way back (T66 §1). */
+  const lastItemId = useRef<string | null>(null);
 
+  /*
+   * Two widths, and the rail gets out of the wall's way when the ring leaves it (T66 §2): a ↓ that
+   * hands the ring to the results closes the rail, because the expanded rail paints *over* the wall
+   * (T51 §1) and a query's answers are read there, not behind the sidebar. Escape and `s` bring the
+   * field back.
+   */
   const expanded = pinned || hovered || focused;
   const pages = Math.max(1, Math.ceil(items.length / TV_SIDEBAR_MAX_ITEMS));
   const safePage = Math.min(page, pages - 1);
@@ -158,7 +181,7 @@ export function TvSidebar({ items = DEFAULT_TV_RAIL_ITEMS, onPick }: TvSidebarPr
         event.preventDefault();
         // One key does both halves of §2: the rail opens and the field is ready to type into.
         setPinned(true);
-        setSearchFocusToken((current) => current + 1);
+        setFieldRequest(true);
         return;
       }
       if (event.key === 'Escape' && expanded) {
@@ -173,6 +196,47 @@ export function TvSidebar({ items = DEFAULT_TV_RAIL_ITEMS, onPick }: TvSidebarPr
     return () => window.removeEventListener('keydown', listener);
   }, [expanded]);
 
+  /**
+   * The grid's `←` landed here (T66 §1): the rail takes the ring. The item it was last on wins, so
+   * a viewer who left from «Lançamentos» comes back to «Lançamentos»; the first item is the answer
+   * the first time. Focusing the button is also what expands the rail — `onFocus` below.
+   */
+  useEffect(() => {
+    if (stage.railToken <= 0) return;
+    const painted = visible.map((item) => item.id);
+    const index = lastItemId.current === null ? -1 : painted.indexOf(lastItemId.current);
+    const target = index >= 0 ? index : 0;
+    lastItemId.current = visible[target]?.id ?? null;
+    // The ring came from the wall: it lands on an item, not in the field.
+    setFieldRequest(false);
+    itemRefs.current[target]?.focus();
+    // `visible` is deliberately not a dependency: the hand-over happens on the counter, and a page
+    // change while the rail is focused must not move the ring on its own.
+  }, [stage.railToken]);
+
+  /**
+   * A cleared search asks for the caret (T66 §2). The field only exists while the rail is expanded —
+   * it *is* the rail's first row — so the request is also what opens it: Escape on a result must not
+   * leave the viewer holding a wall and no way to type the next query.
+   */
+  useEffect(() => {
+    if (tvSearch.fieldToken <= 0) return;
+    setPinned(true);
+    setFieldRequest(true);
+  }, [tvSearch.fieldToken]);
+
+  /**
+   * The ring went to the results (T66 §2): the rail steps back to its 88px so the wall it just
+   * answered is readable. Nothing is lost — the query stays in the shell, so the answers stay on the
+   * wall and `s`/Escape reopen the field on the same term.
+   */
+  useEffect(() => {
+    if (stage.gridToken <= 0 || stage.gridIntent !== 'field') return;
+    setPinned(false);
+    setHovered(false);
+    setFocused(false);
+  }, [stage.gridIntent, stage.gridToken]);
+
   return (
     <aside
       className="tv-sidebar"
@@ -185,10 +249,23 @@ export function TvSidebar({ items = DEFAULT_TV_RAIL_ITEMS, onPick }: TvSidebarPr
       onMouseLeave={() => setHovered(false)}
       onKeyDown={(event) => {
         /*
+         * `→` on an item is the way back to the wall (T66 §1): the shell tells the grid to take the
+         * ring on the line it left from. `←` is the left edge of the screen and has nowhere to go.
+         */
+        if (event.key === 'ArrowRight' && stage.hasRail) {
+          const inside = itemRefs.current.indexOf(document.activeElement as HTMLButtonElement) >= 0;
+          if (!inside) return;
+          event.preventDefault();
+          event.stopPropagation();
+          stage.leaveRail();
+          return;
+        }
+
+        /*
          * The rail's own ring: ↑/↓ walk the painted items, in paint order. A press the search field
-         * already handled stops propagating (it calls `preventDefault`), so ↓ with suggestions open
-         * stays in the listbox and ↓ on an empty field lands here — that is how a remote leaves the
-         * field for Lançamentos without a pointer.
+         * already handled stops propagating (it calls `preventDefault`), so ↓ with results on the
+         * wall stays the field's and ↓ on an empty one lands here — that is how a remote leaves the
+         * search for Lançamentos without a pointer.
          */
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
         if (event.defaultPrevented) return;
@@ -229,7 +306,8 @@ export function TvSidebar({ items = DEFAULT_TV_RAIL_ITEMS, onPick }: TvSidebarPr
 
       {expanded ? (
         <TvRailSearch
-          focusToken={searchFocusToken}
+          autoFocus={fieldRequest}
+          onAutoFocus={() => setFieldRequest(false)}
           onDismiss={() => {
             setPinned(false);
             setHovered(false);
@@ -250,6 +328,9 @@ export function TvSidebar({ items = DEFAULT_TV_RAIL_ITEMS, onPick }: TvSidebarPr
               data-section-id={item.id}
               data-active={activeId === item.id ? 'true' : 'false'}
               title={item.label}
+              onFocus={() => {
+                lastItemId.current = item.id;
+              }}
               onClick={() => activate(item)}
             >
               <span className="tv-sidebar-icon" aria-hidden="true">

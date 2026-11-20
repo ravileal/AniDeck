@@ -3,10 +3,12 @@ import type { ReactElement } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { api } from '../api/client';
 import { fetchSeries, titleMetaCardLabel, titleInitials } from '../api/series';
-import type { EpisodeDTO, SeriesDTO } from '../api/types';
+import type { AnimeMetadataDTO, EpisodeDTO, SeriesDTO } from '../api/types';
 import { useApi } from '../state/useApi';
 import type { TvEpisode, TvEpisodeProgress, TvSeriesSummary } from './tvSeriesApi';
 import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
+import { useTvStage } from './tvStage';
+import { useTvSearch } from './tvSearch';
 import { columnOf, gridColumnsOf, lineOf, tvActionFor } from './useTvFocus';
 
 /**
@@ -24,9 +26,11 @@ import { columnOf, gridColumnsOf, lineOf, tvActionFor } from './useTvFocus';
  * `GET /api/v1/series` for the library and `GET /api/v1/series/:id/episodes` for the two per-episode
  * facts F5 added (`progress`, `thumbUrl`). Nothing here exists only for the television.
  *
- * Since T51 the search is **not** on this screen: it lives inside the TV rail (`components/TvRail`),
- * where a 10-foot viewer can reach it without a bar sitting on top of the wall. This page is the
- * library and its three shelves, which is exactly what it showed before the rail was rebuilt.
+ * Since T51 the search field is **not** on this screen: it lives inside the TV rail (`components/
+ * TvRail`), where a 10-foot viewer can reach it without a bar sitting on top of the wall. Since T66 §2
+ * the *answers* are this screen's: a query replaces the three shelves with one wall of the same
+ * `tv-tile` cards under a «Resultados para …» heading, which is what the viewer asked for — the wall
+ * answers the search, the rail only holds the field.
  *
  * ## The artwork
  *
@@ -139,10 +143,10 @@ export interface TvHomeCard {
    */
   memoryId: string;
   /**
-   * `series` opens `/tv/series/:id`. The search is no longer a card on this page (T51 §2 moved it
-   * into the rail), so the only kind left is the library row.
+   * `series` opens `/tv/series/:id`. `result` is one answer of the rail's search (T66 §2): the same
+   * tile, opening `/tv/anilist/:id` — the TV preview, which is where adding lives.
    */
-  kind: 'series';
+  kind: 'series' | 'result';
   title: string;
   /** The episode this card is about (`S01E07`), or `null` for a plain library card. */
   episode: string | null;
@@ -167,9 +171,12 @@ export interface TvHomeCard {
 
 /** One stacked group of the home, in the order the page renders. */
 export interface TvHomeSection {
-  id: 'recent' | 'continue' | 'library';
+  /** `search` is the wall a query paints in place of the three shelves (T66 §2). */
+  id: 'recent' | 'continue' | 'library' | 'search';
   title: string;
   cards: TvHomeCard[];
+  /** A line under the heading, before the cards: the search's status, when it has one. */
+  note?: string;
 }
 
 /** A line always holds at least one card; the same floor `useTvFocus` applies to its own count. */
@@ -432,10 +439,34 @@ export function libraryCard(series: TvSeriesSummary): TvHomeCard {
 }
 
 /**
- * A search answer as a tile used to live here. T51 §2 moved the search into the TV rail, so the
- * shelf is only ever a library: the rail's suggestions open `/tv/anilist/:id` directly, and the one
- * page that adds a series with a mode is still that preview.
+ * One answer of the rail's search as a tile of the wall (T66 §2).
+ *
+ * The whole point of the correction: a viewer searching on a television is looking for a **cover**,
+ * so an answer is not a text row under the field — it is the same `tv-tile` the library paints, at
+ * the same size, in the same three tracks, and OK opens the TV preview. The card never writes the
+ * shelf's focus memory: `series:4` is a library stop, and remembering `search:…` would send the way
+ * back from a preview to the top of the library.
  */
+export function resultCard(anime: AnimeMetadataDTO): TvHomeCard {
+  return {
+    id: `search:${String(anime.anilistId)}`,
+    memoryId: `anilist:${String(anime.anilistId)}`,
+    kind: 'result',
+    title: anime.titleRomaji,
+    episode: null,
+    meta: titleMetaCardLabel({
+      format: anime.format,
+      year: anime.year,
+      episodesTotal: anime.episodesTotal,
+    }),
+    badge: null,
+    progress: null,
+    cover: anime.coverImage,
+    href: `/tv/anilist/${String(anime.anilistId)}`,
+    anilistId: anime.anilistId,
+    seriesId: null,
+  };
+}
 
 export interface BuildSectionsInput {
   series: readonly TvSeriesSummary[];
@@ -545,6 +576,7 @@ export interface TvShelfPageProps {
 export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): ReactElement {
   const navigate = useNavigate();
   const { search } = useLocation();
+  const stage = useTvStage();
   const library = useApi((signal) => fetchSeries({ signal }));
 
   /**
@@ -634,19 +666,51 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
     [episodesById, now, series],
   );
 
+  const tvSearch = useTvSearch();
+
+  /**
+   * The wall a query paints in place of the shelves (T66 §2).
+   *
+   * One section, the search's own: same heading style, same `tv-home-grid`, same tiles — so the ring,
+   * the column measurement and the scroll pass need no second path. The note under the heading is
+   * the status the rail used to paint inside itself («Buscando…», the failure, «Nenhum resultado»).
+   */
+  const searchSection = useMemo<TvHomeSection | null>(() => {
+    if (!tvSearch.active) return null;
+    const note = tvSearch.searching
+      ? 'Buscando…'
+      : tvSearch.failed
+        ? 'A busca falhou.'
+        : tvSearch.results.length === 0
+          ? `Nenhum resultado para «${tvSearch.query}».`
+          : undefined;
+    return {
+      id: 'search',
+      title: `Resultados para “${tvSearch.query}”`,
+      cards: tvSearch.results.map(resultCard),
+      note,
+    };
+  }, [tvSearch.active, tvSearch.failed, tvSearch.query, tvSearch.results, tvSearch.searching]);
+
+  /** What the screen is showing right now: the shelves, or the one wall that answers a query. */
+  const view = useMemo<TvHomeSection[]>(
+    () => (searchSection === null ? sections : [searchSection]),
+    [searchSection, sections],
+  );
+
   // ---- the ring -----------------------------------------------------------
 
   const flat = useMemo<FlatStop[]>(() => {
     const stops: FlatStop[] = [];
-    sections.forEach((section, sectionIndex) => {
+    view.forEach((section, sectionIndex) => {
       section.cards.forEach((card, index) => {
         stops.push({ id: card.id, memoryId: card.memoryId, section: sectionIndex, index });
       });
     });
     return stops;
-  }, [sections]);
+  }, [view]);
 
-  const sectionsKey = sections
+  const sectionsKey = view
     .map((section) => `${section.id}:${section.cards.map((card) => card.id).join('|')}`)
     .join(';');
 
@@ -701,6 +765,42 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
     setFocusedId(flat[0]?.id ?? null);
   }, [flat, focusedId]);
 
+  /**
+   * The shelf's stop, kept for the way back from a search (T66 §2).
+   *
+   * A query replaces the shelves, so `focusedId` stops pointing at a shelf card the moment the
+   * results arrive. This ref remembers which card the viewer was on *before* that, which is what
+   * "Escape puts the shelf back as it was" means in practice — the same card, and the scroll pass
+   * below then brings the page back to the same offset.
+   */
+  const shelfStop = useRef<string | null>(null);
+  useEffect(() => {
+    if (tvSearch.active || focusedId === null) return;
+    if (flat.some((stop) => stop.id === focusedId)) shelfStop.current = focusedId;
+  }, [flat, focusedId, tvSearch.active]);
+
+  /**
+   * A query is the viewer steering the screen, and a query that just ended gives the wall back.
+   *
+   * Both halves matter: without the first, the page's own `defaultStop` (the first card, or the one
+   * in `tvFocusMemory`) would pull the ring to the top of the library as soon as the results left;
+   * without the second, a cleared search would land on whatever card happened to be first. The
+   * effect is declared after the "card stopped existing" one on purpose: both answer the same
+   * commit, and the stop the viewer left is the one that has to win.
+   */
+  const wasSearching = useRef(false);
+  useEffect(() => {
+    const previous = wasSearching.current;
+    wasSearching.current = tvSearch.active;
+    if (previous === tvSearch.active) return;
+    if (tvSearch.active) {
+      steered.current = true;
+      return;
+    }
+    const back = shelfStop.current;
+    if (back !== null && flat.some((stop) => stop.id === back)) setFocusedId(back);
+  }, [flat, tvSearch.active]);
+
   // ---- the verbs ----------------------------------------------------------
 
   const focusCard = useCallback((id: string): void => {
@@ -708,8 +808,9 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   }, []);
 
   /**
-   * OK on a card (T51: a library card only). The search lives in the rail now and its suggestions
-   * open `/tv/anilist/:id` themselves, so this screen has one destination: the TV series page.
+   * OK on a card. A library card opens the TV series page; a search result (T66 §2) opens the TV
+   * preview at `/tv/anilist/:id`, which is where adding lives. Only the library writes the shelf's
+   * focus memory — a `search:…` stop is not a place the shelf can come back to.
    */
   const activateCard = useCallback(
     (card: TvHomeCard): void => {
@@ -717,7 +818,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
       if (card.href === null) return;
       // Written before leaving: the series screen hands the same card back on 461. The id is the
       // *section-qualified* one, so the way back lands on the exact card that was opened.
-      tvFocusMemory.remember(TV_SHELF_FOCUS, card.id);
+      if (card.kind === 'series') tvFocusMemory.remember(TV_SHELF_FOCUS, card.id);
       // The query travels with the route: `?tv=1` is how a laptop (no webOS user agent) keeps the
       // 10-foot layout, and dropping it on the first OK would hand the series screen the mouse shell.
       navigate({ pathname: card.href, search });
@@ -727,10 +828,10 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   const activateAt = useCallback(
     (section: number, index: number): void => {
-      const card = sections[section]?.cards[index];
+      const card = view[section]?.cards[index];
       if (card !== undefined) activateCard(card);
     },
-    [activateCard, sections],
+    [activateCard, view],
   );
 
   // -- the geometry of the grids -------------------------------------------
@@ -756,12 +857,12 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   /** How many cards one line of `sectionIndex` holds. */
   const columnsForSection = useCallback(
     (sectionIndex: number): number => {
-      const section = sections[sectionIndex];
+      const section = view[sectionIndex];
       if (section === undefined) return 1;
       if (gridColumns !== undefined) return normaliseColumns(gridColumns);
       return gridColumnsOf(gridElements.current.get(section.id) ?? null);
     },
-    [gridColumns, sections],
+    [gridColumns, view],
   );
 
   /**
@@ -771,7 +872,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
    */
   const enterAt = useCallback(
     (target: number, fromIndex: number, fromColumns: number, direction: -1 | 1): number => {
-      const section = sections[target];
+      const section = view[target];
       const count = section?.cards.length ?? 0;
       if (section === undefined || count === 0) return 0;
       const columns = columnsForSection(target);
@@ -780,7 +881,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
       const column = Math.min(columnOf(fromIndex, fromColumns), columns - 1);
       return Math.min(line * columns + column, count - 1);
     },
-    [columnsForSection, sections],
+    [columnsForSection, view],
   );
 
   /** ↓ on a page with no ring: the first card of the page. */
@@ -806,7 +907,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
       const here = flat[at];
       if (here === undefined) return;
-      const section = sections[here.section];
+      const section = view[here.section];
       if (section === undefined) return;
       const count = section.cards.length;
       const columns = columnsForSection(here.section);
@@ -825,18 +926,23 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
         return;
       }
 
-      const target = sections[here.section + direction];
+      const target = view[here.section + direction];
       if (target === undefined || target.cards.length === 0) return;
       const card = target.cards[enterAt(here.section + direction, here.index, columns, direction)];
       if (card !== undefined) focusCard(card.id);
     },
-    [columnsForSection, enterAt, enterFromField, flat, focusCard, focusedId, sections],
+    [columnsForSection, enterAt, enterFromField, flat, focusCard, focusedId, view],
   );
 
   /**
    * ←/→. Inside a grid they walk the line and stay there; at either end of a line they leave for the
    * previous/next section, keeping the position (clamped), which is what makes the whole page
    * reachable with two keys. The first/last section has no neighbour on its outside.
+   *
+   * The one exception is the left edge, and it is T66 §1: a `←` on the leftmost column belongs to the
+   * rail that sits there. The grid hands the ring over (remembering the line), and `→` on a rail item
+   * comes back to that line's first column. Only a screen mounted inside a shell has a rail to hand
+   * it to — a page rendered alone keeps the section hop, which is the only place left for it to go.
    */
   const moveSection = useCallback(
     (direction: -1 | 1): void => {
@@ -845,12 +951,20 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
       const here = at < 0 ? undefined : flat[at];
       if (here === undefined) return;
 
-      const section = sections[here.section];
+      const section = view[here.section];
       if (section === undefined) return;
       const count = section.cards.length;
       const columns = columnsForSection(here.section);
+      const column = columnOf(here.index, columns);
+      const line = lineOf(here.index, columns);
+
+      if (direction < 0 && column === 0 && stage.hasRail) {
+        handedOver.current = { section: here.section, line };
+        stage.enterRail(line);
+        return;
+      }
+
       if (columns > 1) {
-        const column = columnOf(here.index, columns);
         const next = here.index + direction;
         const insideLine = direction > 0 ? column < columns - 1 : column > 0;
         if (insideLine && next >= 0 && next < count) {
@@ -860,19 +974,22 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
         }
       }
 
-      const target = sections[here.section + direction];
+      const target = view[here.section + direction];
       if (target === undefined || target.cards.length === 0) return;
       const card = target.cards[enterAt(here.section + direction, here.index, columns, direction)];
       if (card !== undefined) focusCard(card.id);
     },
-    [columnsForSection, enterAt, flat, focusCard, focusedId, sections],
+    [columnsForSection, enterAt, flat, focusCard, focusedId, view, stage],
   );
 
   /**
    * The key handler, kept in a ref so the listener is attached once. Since T51 the field lives in the
-   * rail, so this screen reads only the ring's four arrows and OK; a press that belongs to a text
-   * field (the rail's search) is not the shelf's to interpret, and neither is Escape — the rail owns
-   * closing itself.
+   * rail, so this screen reads only the ring's four arrows, OK and Escape; a press that belongs to a
+   * text field (the rail's search) is not the shelf's to interpret.
+   *
+   * Escape is the search's way out (T66 §2): while a query stands it clears it — the shelves come
+   * back and the caret goes to the field, which is the one place the next query can be typed. With
+   * no query there is nothing to clear and leaving the app is the platform's call.
    */
   const onKeyDown = (event: KeyboardEvent): void => {
     const action = tvActionFor(event);
@@ -895,8 +1012,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
     }
 
     if (action === 'back') {
-      // Ascending out of the app is the platform's call: 461/Escape does nothing here instead of
-      // leaving the television on a black screen.
+      if (tvSearch.active) tvSearch.clear();
       return;
     }
 
@@ -934,6 +1050,11 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   useEffect(() => {
     if (focusedId === null) return;
+    /*
+     * A field owns the focus while it has it (T66 §2): the rail's search is a field, and the shelf
+     * repaints itself under a query — stealing the caret mid-word would stop the search dead.
+     */
+    if (isTypingTarget(document.activeElement)) return;
 
     const element = cardElements.current.get(focusedId);
     if (element === undefined) return;
@@ -957,37 +1078,84 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
     // it down the page, and the scroll has to follow even though the stop itself did not change.
   }, [focusedId, sectionsKey]);
 
+  /**
+   * The line the grid handed to the rail, and the last hand-over the page has already answered
+   * (T66 §1). A counter, not a callback: the rail never holds a reference to this component.
+   */
+  const handedOver = useRef<{ section: number; line: number } | null>(null);
+  const answeredToken = useRef(0);
+
+  /**
+   * The ring comes back from the rail: `→` on a rail item lands on the leftmost card of the line
+   * this grid left from. The element is focused directly as well — when the landing stop is the one
+   * the ring was already on, a state update is a no-op and the browser's focus would stay in the
+   * rail, which is exactly the "focus is somewhere I cannot see" the viewer reported.
+   */
+  useEffect(() => {
+    if (stage.gridToken === answeredToken.current) return;
+    answeredToken.current = stage.gridToken;
+    if (stage.gridToken === 0) return;
+
+    const handed = handedOver.current;
+    handedOver.current = null;
+    const section = handed === null ? undefined : view[handed.section];
+    if (handed === null || section === undefined || section.cards.length === 0) {
+      const first = flat[0];
+      if (first === undefined) return;
+      focusCard(first.id);
+      cardElements.current.get(first.id)?.focus({ preventScroll: true });
+      return;
+    }
+
+    const columns = columnsForSection(handed.section);
+    const card = section.cards[Math.min(handed.line * columns, section.cards.length - 1)];
+    if (card === undefined) return;
+    focusCard(card.id);
+    cardElements.current.get(card.id)?.focus({ preventScroll: true });
+    // The hand-over is the counter: re-running on a data change would yank the ring without a press.
+  }, [stage.gridIntent, stage.gridToken]);
+
   const loading = library.loading && series.length === 0;
   const empty = !loading && series.length === 0;
 
   return (
     <section className="tv-home" aria-label="Estante da TV" ref={scrollerRef}>
-      {library.error === null ? null : (
+      {/* The library's own status lines belong to the library: while a query owns the wall they
+          would sit above the results talking about a shelf that is not there (T66 §2). */}
+      {library.error === null || tvSearch.active ? null : (
         <p className="tv-home-status" role="alert">
           Não foi possível carregar a biblioteca: {library.error.message}
         </p>
       )}
 
-      {loading ? (
+      {loading && !tvSearch.active ? (
         <p className="tv-home-status" role="status">
           Carregando…
         </p>
       ) : null}
 
-      {empty ? (
+      {empty && !tvSearch.active ? (
         <p className="tv-home-status" role="status">
           Nada por aqui ainda. Use a busca na barra lateral para adicionar um anime.
         </p>
       ) : null}
 
-      {sections.map((section, sectionIndex) => (
+      {view.map((section, sectionIndex) => (
         <section
           className="tv-home-section"
           aria-label={section.title}
           id={`tv-section-${section.id}`}
           key={section.id}
+          data-section={section.id}
         >
           <h2 className="tv-home-heading">{section.title}</h2>
+          {/* The search's own line (T66 §2): «Buscando…», the failure, «Nenhum resultado». It sits
+              under the heading and above the wall, which is where the viewer looks for an answer. */}
+          {section.note === undefined ? null : (
+            <p className="tv-home-status" role="status" data-tv-search-status>
+              {section.note}
+            </p>
+          )}
           {/* The container is what the ring measures (`grid-template-columns`), registered by
               section id so a section inserted above never moves the key. */}
           <div className="tv-home-grid" data-tv-grid ref={registerGrid(section.id)}>

@@ -16,6 +16,7 @@ import {
   tvSeasonStopMap,
   windowKey,
 } from './TvSeasonPage';
+import { TvShellPage } from './TvShellPage';
 import { moveOnStopMap } from './useTvFocus';
 
 /**
@@ -727,5 +728,60 @@ describe('<TvSeasonPage /> — the remote', () => {
     await waitFor(() => expect(tiles()).toHaveLength(2));
     press('Unidentified', 461);
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv?tv=1');
+  });
+});
+
+/**
+ * T66 §1 — «Lançamentos» is a grid too, and its leftmost column belongs to the rail.
+ *
+ * The hand-over is the shell's: the wall says which line it was on, the rail takes the ring (and
+ * expands), and `→` on a rail item lands back on that same line's first poster.
+ */
+describe('← on the wall opens the rail (T66 §1)', () => {
+  it('hands the ring to the rail and → comes back to the line it left from', async () => {
+    stubApi({ pages: { '*': () => ({ entries: cour(7), hasNext: false }) } });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/season?tv=1']}>
+        <TvShellPage>
+          <TvSeasonPage gridColumns={3} />
+        </TvShellPage>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(tiles()).toHaveLength(7));
+    expect(focusedId()).toBe('season:1000');
+
+    // Second line, first column.
+    press('ArrowDown');
+    expect(focusedId()).toBe('season:1003');
+
+    press('ArrowLeft');
+
+    const rail = document.querySelector('[data-tv-sidebar]') as HTMLElement;
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+    expect(document.activeElement).toBe(library);
+    expect(rail.getAttribute('data-expanded')).toBe('true');
+    // The wall keeps its stop while the rail has the ring: coming back lands on it.
+    expect(focusedId()).toBe('season:1003');
+
+    fireEvent.keyDown(library, { key: 'ArrowRight' });
+
+    expect(document.activeElement).toBe(tiles()[3]);
+    expect(focusedId()).toBe('season:1003');
+    expect(rail.getAttribute('data-expanded')).toBe('false');
+  });
+
+  it('leaves the wall alone when the screen is rendered without a rail', async () => {
+    stubApi({ pages: { '*': () => ({ entries: cour(7), hasNext: false }) } });
+    renderSeason({ gridColumns: 3 });
+    await waitFor(() => expect(tiles()).toHaveLength(7));
+
+    press('ArrowDown');
+    expect(focusedId()).toBe('season:1003');
+    // No shell, no rail: the ring clamps on the left edge exactly as it always did.
+    press('ArrowLeft');
+    expect(focusedId()).toBe('season:1003');
+    expect(document.activeElement).toBe(tiles()[3]);
   });
 });

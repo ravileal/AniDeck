@@ -467,9 +467,10 @@
 /* --- the search inside the rail (T51 §2, cards since T62 §1) ---------------- */
 
 /*
- * The search is the expanded rail's first block: a field the system keyboard types into, with the
- * accent ring on `:focus-within`, and — under it — the result strip (T62 §1). Both live inside the
- * rail's own box; nothing about the search is a dropdown floating over the wall any more.
+ * The search is the expanded rail's first block — and, since T66 §2, its **only** block: a field the
+ * system keyboard types into, with the accent ring on `:focus-within`. The answers are not painted
+ * here at all; they replace the wall in the main area (`TvShelfPage`), because a strip of cards
+ * inside a 227px sidebar reads as a list hanging under the field, not as an answer.
  */
 .tv-rail-search {
   display: flex;
@@ -550,103 +551,6 @@
   outline: none;
   background: var(--accent);
   color: #04121f;
-}
-
-.tv-rail-search-status {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 15px;
-}
-
-/*
- * The result strip (T62 §1): a vertical band of poster cards inside the expanded rail, two per row,
- * in the shelf's language — cover, title, status. **This panel is the only scroller in the rail**:
- * the rail itself stays `overflow: hidden` (T46 §5), and shrinking the strip is how it fits, never a
- * scrollbar on the sidebar.
- */
-.tv-rail-results {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  flex: 1 1 auto;
-  min-height: 0;
-  max-height: min(52vh, 420px);
-  margin: 0;
-  /*
-   * The padding is the room the active card's ring needs: 3px of outline plus its 2px offset fit
-   * inside it, so the strip's own clipping never eats the highlight of the card it marks.
-   */
-  padding: 6px 6px 10px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  list-style: none;
-}
-
-/* One card: the poster is the object, the two lines under it are the caption. */
-.tv-rail-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 6px;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 4%);
-  color: var(--muted);
-  cursor: pointer;
-  /* The ring is drawn outside the card and outside its poster: an outline can never eat the art. */
-  outline: 3px solid transparent;
-  outline-offset: 2px;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.tv-rail-card[data-active='true'] {
-  outline-color: var(--accent);
-  background: rgb(255 255 255 / 9%);
-  color: var(--text);
-}
-
-.tv-rail-card-cover {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  width: 100%;
-  aspect-ratio: 2 / 3;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 8%);
-  color: var(--muted);
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.tv-rail-card-cover img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.tv-rail-card-title {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.25;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.tv-rail-card-meta {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.3;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .tv-sidebar-list {

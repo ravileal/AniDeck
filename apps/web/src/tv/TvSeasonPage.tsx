@@ -16,7 +16,8 @@ import {
 import type { AnimeMetadataDTO, MediaSeason } from '../api/types';
 import { useApi } from '../state/useApi';
 import { useTvReady } from './TvShellPage';
-import { columnOf, gridColumnsOf, useTvFocus } from './useTvFocus';
+import { useTvStage } from './tvStage';
+import { columnOf, gridColumnsOf, lineOf, useTvFocus } from './useTvFocus';
 import type { TvFocus, TvStopMap, TvStopMapRow } from './useTvFocus';
 import './tvSeason.css';
 
@@ -457,6 +458,8 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
 
   /* --- the ring -------------------------------------------------------------- */
 
+  const stage = useTvStage();
+
   const columnsForRow = useCallback(
     (row: number): number =>
       row === TV_SEASON_STOP_ROWS.grid ? (gridColumns ?? gridColumnsOf(gridRef.current)) : 1,
@@ -576,6 +579,10 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
 
   /* --- the add action inside a tile ------------------------------------------ */
 
+  /** The line `←` handed to the rail; the rail's `→` lands back on it (T66 §1). */
+  const handedOver = useRef(0);
+  const answeredToken = useRef(0);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (inAdd !== null) {
@@ -601,7 +608,25 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
       }
 
       const focused = ring.focused;
-      if (event.key !== 'ArrowRight' || focused === null || focused.row !== gridRow) return;
+      if (focused === null) return;
+
+      /*
+       * The left edge of the wall is the rail (T66 §1): `←` on the first column of a line hands the
+       * ring over and remembers the line, and the rail's `→` brings it back to that same line. The
+       * press is taken in the capture phase so the ring never sees it and never clamps on the edge.
+       */
+      if (event.key === 'ArrowLeft' && focused.row === gridRow && stage.hasRail) {
+        const width = columnsForRow(gridRow);
+        if (columnOf(focused.index, width) === 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          handedOver.current = lineOf(focused.index, width);
+          stage.enterRail(handedOver.current);
+          return;
+        }
+      }
+
+      if (event.key !== 'ArrowRight' || focused.row !== gridRow) return;
       if (!hasAdd(focused.index)) return;
       // Only the right end of a line hands over: everywhere else `→` walks the wall.
       const width = columnsForRow(gridRow);
@@ -615,12 +640,34 @@ export function TvSeasonPage({ gridColumns }: TvSeasonPageProps = {}): ReactElem
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [columnsForRow, gridRow, handleAdd, hasAdd, inAdd, ring.focused, visible]);
+  }, [columnsForRow, gridRow, handleAdd, hasAdd, inAdd, ring.focused, stage, visible]);
 
   /** A move of the ring — or another window — puts the action away. */
   useEffect(() => {
     setInAdd(null);
   }, [focusedIndex, focusedRow, activeKey]);
+
+  /**
+   * The ring comes back from the rail (T66 §1): `→` on a rail item lands on the leftmost poster of
+   * the line that handed over. The element is focused directly as well — landing on the tile the
+   * ring was already on is a no-op state update, and the browser's focus would stay in the rail.
+   */
+  useEffect(() => {
+    if (stage.gridToken === answeredToken.current) return;
+    answeredToken.current = stage.gridToken;
+    if (stage.gridToken === 0 || stage.gridIntent !== 'rail') return;
+    if (visible.length === 0) return;
+
+    const width = columnsForRow(gridRow);
+    const index = Math.min(handedOver.current * width, visible.length - 1);
+    focusStop(gridRow, index);
+    const anime = visible[index];
+    if (anime === undefined) return;
+    const card = sectionRef.current?.querySelector<HTMLElement>(
+      `[data-card-id="season:${String(anime.anilistId)}"]`,
+    );
+    card?.focus({ preventScroll: true });
+  }, [columnsForRow, focusStop, gridRow, stage.gridIntent, stage.gridToken, visible]);
 
   /** Keeps the focused stop inside the page's band (the section is its own scrollport). */
   useEffect(() => {

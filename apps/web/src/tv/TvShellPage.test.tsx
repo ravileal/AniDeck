@@ -15,7 +15,7 @@ import {
   TvSidebar,
   TvSplash,
 } from './TvShellPage';
-import { TV_RAIL_SEARCH_DEBOUNCE_MS } from './components/TvRailSearch';
+import { TvShelfPage } from './TvShelfPage';
 
 /**
  * T46 §4 and §5 — the opening frame and the section rail.
@@ -267,7 +267,7 @@ describe('the rail is navigation only (T62 §2)', () => {
   });
 });
 
-describe('the search inside the rail (T51 §2)', () => {
+describe('the search of the rail paints its answers on the wall (T66 §2)', () => {
   const jsonResponse = (body: unknown): Response =>
     ({
       ok: true,
@@ -290,7 +290,44 @@ describe('the search inside the rail (T51 §2)', () => {
     coverImage: 'https://img.invalid/search-cover.jpg',
   };
 
-  const stubSearch = (rows: readonly unknown[] = [anime]): { calls: string[] } => {
+  /**
+   * Three rows, none of them ranked by accident: the query `ble` is a substring of all three, so the
+   * ranking is stable and a test can talk about «the second card» without guessing.
+   */
+  const threeAnimes = [
+    { ...anime, anilistId: 101, titleRomaji: 'Bleach' },
+    { ...anime, anilistId: 202, titleRomaji: 'Bleach: Sennen Kessen-hen' },
+    { ...anime, anilistId: 303, titleRomaji: 'Bleach the Movie' },
+  ];
+
+  const librarySeries = (id: number): unknown => ({
+    id,
+    anilistId: 5000 + id,
+    malId: null,
+    titleRomaji: `Anime ${String(id)}`,
+    titleEnglish: null,
+    titleNative: null,
+    synonyms: [],
+    format: 'TV',
+    year: 2018,
+    episodesTotal: 12,
+    season: 1,
+    rootFolder: '/animes',
+    monitored: true,
+    autoDownload: true,
+    airingStatus: 'FINISHED',
+    nextEpisodeNumber: null,
+    nextEpisodeAt: null,
+    coverImage: `https://img.invalid/library-${String(id)}.jpg`,
+    bannerImage: null,
+    createdAt: '2026-10-30T03:00:00.000Z',
+  });
+
+  /** One `fetch` for the whole shell: search answers, the library, and the per-series episode reads. */
+  const stub = (
+    rows: readonly unknown[] = [anime],
+    library: readonly unknown[] = [],
+  ): { calls: string[] } => {
     const calls: string[] = [];
     vi.stubGlobal(
       'fetch',
@@ -298,6 +335,9 @@ describe('the search inside the rail (T51 §2)', () => {
         const url = String(input);
         calls.push(url);
         if (url.startsWith('/api/v1/metadata/search')) return Promise.resolve(jsonResponse(rows));
+        if (/^\/api\/v1\/series\/\d+\/episodes$/.test(url))
+          return Promise.resolve(jsonResponse([]));
+        if (url.startsWith('/api/v1/series')) return Promise.resolve(jsonResponse(library));
         return Promise.resolve(jsonResponse([]));
       }),
     );
@@ -309,219 +349,199 @@ describe('the search inside the rail (T51 §2)', () => {
     return <span data-testid="tv-location">{`${location.pathname}${location.search}`}</span>;
   };
 
-  const renderRail = (): void => {
+  const renderTv = (columns?: number): void => {
     render(
       <MemoryRouter initialEntries={['/tv?tv=1']}>
-        <TvSidebar />
+        <TvShellPage>
+          {columns === undefined ? undefined : <TvShelfPage gridColumns={columns} />}
+        </TvShellPage>
         <LocationProbe />
       </MemoryRouter>,
     );
   };
 
   const rail = (): HTMLElement => document.querySelector('[data-tv-sidebar]') as HTMLElement;
+  const main = (): HTMLElement => document.querySelector('.tv-shell-main') as HTMLElement;
   const field = (): HTMLInputElement =>
     screen.getByLabelText('Buscar anime no AniList') as HTMLInputElement;
-  /** The cards the rail paints for the current term, in paint order. */
-  const cards = (): HTMLElement[] =>
-    Array.from(rail().querySelectorAll('[data-tv-rail-card]')) as HTMLElement[];
+  /** The tiles of the main area, in paint order: what the viewer is looking at. */
+  const wallCards = (): HTMLElement[] =>
+    Array.from(main().querySelectorAll<HTMLElement>('[data-tv-card]'));
+  /** What the rail paints. Since T66 §2 the answer is always zero cards. */
+  const railCards = (): HTMLElement[] =>
+    Array.from(rail().querySelectorAll<HTMLElement>('[data-tv-card]'));
 
-  /**
-   * Three rows, none of them ranked by accident: the query `ble` is a substring of all three, so the
-   * ranking is stable and the test can talk about «the second card» without guessing.
-   */
-  const threeAnimes = [
-    { ...anime, anilistId: 101, titleRomaji: 'Bleach' },
-    { ...anime, anilistId: 202, titleRomaji: 'Bleach: Sennen Kessen-hen' },
-    { ...anime, anilistId: 303, titleRomaji: 'Bleach the Movie' },
-  ];
+  /** The wall card at `index`; a missing one is a broken test, not a silent skip. */
+  const cardAt = (index: number): HTMLElement => {
+    const card = wallCards()[index];
+    if (card === undefined) throw new Error(`no wall card at ${String(index)}`);
+    return card;
+  };
 
-  it('shows the field inside the rail, and only once the rail is expanded', () => {
-    stubSearch();
-    renderRail();
+  const search = async (term: string, expected = 3): Promise<void> => {
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: term } });
+    await waitFor(() => expect(wallCards()).toHaveLength(expected));
+  };
+
+  it('keeps the field in the rail and nothing else, and gives the query to the wall', async () => {
+    stub(threeAnimes, [librarySeries(1)]);
+    renderTv();
+
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
 
     // Collapsed: icons only, no field on the screen.
     expect(screen.queryByLabelText('Buscar anime no AniList')).toBeNull();
-
     fireEvent.keyDown(window, { key: 's' });
+    expect(document.activeElement).toBe(field());
+    expect(rail().contains(field())).toBe(true);
 
-    const input = field();
-    expect(rail().contains(input)).toBe(true);
-    // The rail's own box is where the field lives — not a band over the wall.
-    expect(document.querySelector('.tv-home-search')).toBeNull();
-    expect(document.activeElement).toBe(input);
+    fireEvent.change(field(), { target: { value: 'ble' } });
+    await waitFor(() => expect(wallCards()).toHaveLength(3));
+
+    // The rail is the field and only the field: no strip, no cards, no listbox.
+    expect(railCards()).toHaveLength(0);
+    expect(document.querySelector('[data-tv-rail-results]')).toBeNull();
+    expect(document.querySelector('.tv-rail-results')).toBeNull();
+    expect(rail().querySelectorAll('.tv-rail-card')).toHaveLength(0);
+
+    // The answers are the wall's own tiles, under the query's heading.
+    expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy();
+    expect(wallCards().map((card) => card.getAttribute('data-card-id'))).toEqual([
+      'search:101',
+      'search:202',
+      'search:303',
+    ]);
+    for (const card of wallCards()) {
+      expect(card.classList.contains('tv-tile')).toBe(true);
+      expect(card.getAttribute('data-kind')).toBe('result');
+      expect(card.querySelector('.tv-tile-thumb img')?.getAttribute('src')).toBe(anime.coverImage);
+      expect(card.querySelector('.tv-tile-title')?.textContent).not.toBe('');
+    }
+
+    // And the shelf is gone while the query stands: it is the same wall, answered.
+    expect(screen.queryByRole('region', { name: 'Biblioteca' })).toBeNull();
   });
 
-  it('asks AniList after the debounce and opens the first suggestion with Enter', async () => {
-    const { calls } = stubSearch();
-    renderRail();
+  it('asks AniList only after the debounce', async () => {
+    const { calls } = stub(threeAnimes);
+    renderTv();
     fireEvent.keyDown(window, { key: 's' });
 
-    fireEvent.change(field(), { target: { value: 'yagate' } });
+    fireEvent.change(field(), { target: { value: 'ble' } });
     // Nothing reaches AniList on the keystroke itself: the debounce is the whole point.
     expect(calls.filter((url) => url.startsWith('/api/v1/metadata/search'))).toHaveLength(0);
 
     const searches = (): string[] =>
       calls.filter((url) => url.startsWith('/api/v1/metadata/search'));
     await waitFor(() => expect(searches()).toHaveLength(1));
-    expect(searches()[0]).toBe('/api/v1/metadata/search?q=yagate');
-
-    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
-
-    fireEvent.keyDown(field(), { key: 'Enter' });
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/101573?tv=1');
-    // The search never creates a series: adding is the preview page's verb.
-    expect(calls.filter((url) => url === '/api/v1/series')).toHaveLength(0);
+    expect(searches()[0]).toBe('/api/v1/metadata/search?q=ble');
   });
 
-  it('clears the term with the × button and with Escape, without collapsing the rail', async () => {
-    stubSearch();
-    renderRail();
-    fireEvent.keyDown(window, { key: 's' });
+  it('hands the ring to the answers on ↓, and Enter opens the TV preview of the one it lands on', async () => {
+    const { calls } = stub(threeAnimes);
+    renderTv();
+    await search('ble');
 
-    fireEvent.change(field(), { target: { value: 'bleach' } });
-    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
-    expect(field().value).toBe('bleach');
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(wallCards()[0]);
+    // The rail steps back so the wall it answered is readable, and the query stays on screen.
+    expect(rail().getAttribute('data-expanded')).toBe('false');
+    expect(screen.getByRole('heading', { name: 'Resultados para “ble”' })).toBeTruthy();
+
+    fireEvent.keyDown(cardAt(0), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(wallCards()[1]);
+    expect(wallCards()[1]?.getAttribute('data-focused')).toBe('true');
+
+    // The left edge of the answers is the rail too — and it lands on an item, never in the field:
+    // a field that took the caret back would swallow the ← the viewer just pressed.
+    fireEvent.keyDown(cardAt(1), { key: 'ArrowLeft' });
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+    expect(document.activeElement).toBe(library);
+    expect(rail().getAttribute('data-expanded')).toBe('true');
+
+    // → from there comes back to the answers, on the line the wall left.
+    fireEvent.keyDown(library, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(cardAt(1));
+
+    fireEvent.keyDown(cardAt(1), { key: 'Enter' });
+    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/202?tv=1');
+
+    // Enter is a read: one query, one answer, no write of any kind on the way out.
+    expect(calls.filter((url) => url.startsWith('/api/v1/metadata/search'))).toHaveLength(1);
+  });
+
+  it('clears with Escape on a result: the shelf comes back on the card it left', async () => {
+    stub(threeAnimes, [librarySeries(1), librarySeries(2), librarySeries(3), librarySeries(4)]);
+    // Two tracks, so «the line the viewer was on» is a real position and not the first card.
+    renderTv(2);
+
+    await waitFor(() => expect(wallCards()).toHaveLength(4));
+    await waitFor(() => expect(wallCards()[0]?.getAttribute('data-focused')).toBe('true'));
+
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(wallCards()[2]?.getAttribute('data-focused')).toBe('true');
+
+    await search('ble');
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(wallCards()[0]);
+
+    fireEvent.keyDown(cardAt(0), { key: 'Escape' });
+
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
+    // Same wall, same line: the card the viewer was on before the query.
+    expect(wallCards()).toHaveLength(4);
+    expect(wallCards()[2]?.getAttribute('data-focused')).toBe('true');
+    // And the caret is back in the field, which is where the next query is typed.
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe('');
+    expect(rail().getAttribute('data-expanded')).toBe('true');
+  });
+
+  it('clears with the × button, and Escape on an empty field closes the rail', async () => {
+    stub(threeAnimes, [librarySeries(1)]);
+    renderTv();
+    await search('ble');
 
     fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }));
     expect(field().value).toBe('');
     expect(document.activeElement).toBe(field());
-    expect(screen.queryByRole('listbox')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Biblioteca' })).toBeTruthy());
 
-    fireEvent.change(field(), { target: { value: 'naru' } });
-    fireEvent.keyDown(field(), { key: 'Escape' });
-    expect(field().value).toBe('');
-    // First Escape inside the field is "limpar tudo", never "fechar a barra".
+    // «limpar» is not «fechar»: the rail stays open with the caret in the field. The next Escape,
+    // on an already-empty field, is the way out.
     expect(rail().getAttribute('data-expanded')).toBe('true');
-
-    // On an already-empty field the same key is the way out: the rail collapses again.
     fireEvent.keyDown(field(), { key: 'Escape' });
     expect(rail().getAttribute('data-expanded')).toBe('false');
     expect(screen.queryByLabelText('Buscar anime no AniList')).toBeNull();
   });
 
-  it('hands the ring to the rail items on ↓, so a remote reaches Lançamentos', () => {
-    const onPick = vi.fn();
-    stubSearch();
+  it('says when nothing was found, under the heading on the wall', async () => {
+    stub([]);
+    renderTv();
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.change(field(), { target: { value: 'zzzz' } });
+
+    await waitFor(() => expect(main().textContent).toContain('Nenhum resultado para «zzzz»'));
+    expect(wallCards()).toHaveLength(0);
+    // The status is the wall's, not the rail's: the sidebar says nothing about results any more.
+    expect(rail().textContent).not.toContain('Nenhum resultado');
+  });
+
+  it('keeps the rail items one ↓ away when the field is empty', () => {
+    stub();
     render(
       <MemoryRouter initialEntries={['/tv?tv=1']}>
-        <TvSidebar onPick={onPick} />
+        <TvSidebar />
       </MemoryRouter>,
     );
 
     fireEvent.keyDown(window, { key: 's' });
     expect(document.activeElement).toBe(field());
 
-    // Empty field, no listbox: ↓ is the way out of the search and onto the rail's own items.
+    // Empty field, no answers: ↓ is the way out of the search and onto the rail's own items.
     fireEvent.keyDown(field(), { key: 'ArrowDown' });
-    const library = screen.getByRole('button', { name: 'Biblioteca' });
-    expect(document.activeElement).toBe(library);
-
-    fireEvent.click(library);
-    expect(onPick).toHaveBeenCalledWith('library');
-
-    fireEvent.keyDown(library, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(library);
-  });
-
-  it('says when nothing was found instead of leaving the field silent', async () => {
-    stubSearch([]);
-    renderRail();
-    fireEvent.keyDown(window, { key: 's' });
-
-    vi.useFakeTimers();
-    fireEvent.change(field(), { target: { value: 'zzzz' } });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TV_RAIL_SEARCH_DEBOUNCE_MS);
-    });
-
-    expect(rail().textContent).toContain('Nenhum resultado para «zzzz»');
-    expect(screen.queryByRole('listbox')).toBeNull();
-  });
-
-  /*
-   * T62 §1: the results are the rail's own cards. A viewer searching on a television is looking for
-   * a cover, the way the shelf shows one — not for a line of text tucked under the field.
-   */
-  it('paints the results as cover cards inside the rail', async () => {
-    stubSearch(threeAnimes);
-    renderRail();
-    fireEvent.keyDown(window, { key: 's' });
-    fireEvent.change(field(), { target: { value: 'ble' } });
-
-    await waitFor(() => expect(cards()).toHaveLength(3));
-
-    // The panel is part of the sidebar — not a dropdown floating over the wall.
-    const panel = document.querySelector('[data-tv-rail-results]') as HTMLElement;
-    expect(panel).not.toBeNull();
-    expect(rail().contains(panel)).toBe(true);
-    expect(panel.getAttribute('role')).toBe('listbox');
-
-    for (const card of cards()) {
-      // Card language: poster, title, status — the same three things a shelf tile carries.
-      const cover = card.querySelector('.tv-rail-card-cover');
-      expect(cover).not.toBeNull();
-      expect(cover?.querySelector('img')?.getAttribute('src')).toBe(anime.coverImage);
-      expect(card.querySelector('.tv-rail-card-title')?.textContent).not.toBe('');
-      expect(card.querySelector('.tv-rail-card-meta')?.textContent).not.toBe('');
-      expect(card.getAttribute('role')).toBe('option');
-      expect(card.getAttribute('data-anilist-id')).not.toBeNull();
-    }
-
-    // One card per row the api answered, in the order the ranking put them.
-    expect(cards().map((card) => card.getAttribute('data-anilist-id'))).toEqual([
-      '101',
-      '202',
-      '303',
-    ]);
-  });
-
-  it('walks the cards with ↑/↓ and opens the highlighted one with Enter', async () => {
-    stubSearch(threeAnimes);
-    renderRail();
-    fireEvent.keyDown(window, { key: 's' });
-    fireEvent.change(field(), { target: { value: 'ble' } });
-    await waitFor(() => expect(cards()).toHaveLength(3));
-
-    // ↓ from the field enters the strip at the first card, without leaving the field.
-    fireEvent.keyDown(field(), { key: 'ArrowDown' });
-    expect(cards()[0]?.getAttribute('data-active')).toBe('true');
-    expect(document.activeElement).toBe(field());
-
-    fireEvent.keyDown(field(), { key: 'ArrowDown' });
-    expect(cards()[1]?.getAttribute('data-active')).toBe('true');
-    expect(cards()[0]?.getAttribute('data-active')).toBe('false');
-    // The field still says which card the remote is on.
-    expect(field().getAttribute('aria-activedescendant')).toBe(cards()[1]?.id);
-
-    fireEvent.keyDown(field(), { key: 'Enter' });
-    expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/202?tv=1');
-  });
-
-  it('wraps from the field onto the last card with ↑', async () => {
-    stubSearch(threeAnimes);
-    renderRail();
-    fireEvent.keyDown(window, { key: 's' });
-    fireEvent.change(field(), { target: { value: 'ble' } });
-    await waitFor(() => expect(cards()).toHaveLength(3));
-
-    fireEvent.keyDown(field(), { key: 'ArrowUp' });
-    expect(cards()[2]?.getAttribute('data-active')).toBe('true');
-  });
-
-  it('clears the cards with Escape and hands the caret back to the field', async () => {
-    stubSearch(threeAnimes);
-    renderRail();
-    fireEvent.keyDown(window, { key: 's' });
-    fireEvent.change(field(), { target: { value: 'ble' } });
-    await waitFor(() => expect(cards()).toHaveLength(3));
-
-    fireEvent.keyDown(field(), { key: 'Escape' });
-
-    expect(field().value).toBe('');
-    expect(cards()).toHaveLength(0);
-    expect(document.activeElement).toBe(field());
-    // «limpar» is not «fechar»: the rail stays open with the caret in the field.
-    expect(rail().getAttribute('data-expanded')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' }));
   });
 });
 
@@ -833,18 +853,14 @@ describe('rail icon geometry (T62 §3)', () => {
     }
   });
 
-  it('keeps the active card ring inside the strip that clips it', () => {
-    const panel = declaration('.tv-rail-results');
-    const card = declaration('.tv-rail-card');
-    const padding = pair(panel.padding);
-    const ring = px(card.outline) + px(card['outline-offset']);
-
-    expect(ring).toBeGreaterThan(0);
-    // The strip is the rail's only scroller, and a scroller clips: its padding is the whole room the
-    // ring has. Without it the highlighted card loses three of its four sides.
-    expect(panel['overflow-x']).toBe('hidden');
-    expect(padding.x, 'strip padding must hold the ring').toBeGreaterThanOrEqual(ring);
-    expect(padding.y, 'strip padding must hold the ring').toBeGreaterThanOrEqual(ring);
+  /**
+   * T66 §2 removed the strip, and the removal is measured here rather than trusted: the rail paints
+   * the field and nothing else, so no rule may describe a result card inside it any more.
+   */
+  it('declares no result strip inside the rail', () => {
+    for (const selector of ['.tv-rail-results', '.tv-rail-card', '.tv-rail-search-status']) {
+      expect(css(), `${selector} still styled`).not.toContain(selector);
+    }
   });
 
   it('clips the word, never the glyph: no state rule declares box geometry', () => {
@@ -862,5 +878,145 @@ describe('rail icon geometry (T62 §3)', () => {
     const base = declaration('.tv-sidebar-link');
     expect(px(base.border)).toBe(0);
     expect(base.overflow, 'the word clips itself, the button does not clip').not.toBe('hidden');
+  });
+});
+
+/**
+ * T66 §1 — the leftmost column of the wall is the door to the rail.
+ *
+ * Measured on the television: the focus started on the first card of the library and four `←` in a
+ * row left it on that same card, with the rail still `data-expanded="false"`. The wall owns its ring
+ * and the rail owns its items, so what is tested here is exactly what the viewer sees: the keys a
+ * remote sends and where `document.activeElement` ends up.
+ */
+describe('← on the leftmost column opens the rail (T66 §1)', () => {
+  const jsonResponse = (body: unknown): Response =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify(body),
+    }) as unknown as Response;
+
+  const series = (id: number): unknown => ({
+    id,
+    anilistId: 1000 + id,
+    malId: null,
+    titleRomaji: `Anime ${String(id).padStart(2, '0')}`,
+    titleEnglish: null,
+    titleNative: null,
+    synonyms: [],
+    format: 'TV',
+    year: 2018,
+    episodesTotal: 12,
+    season: 1,
+    rootFolder: '/animes',
+    monitored: true,
+    autoDownload: true,
+    airingStatus: 'FINISHED',
+    nextEpisodeNumber: null,
+    nextEpisodeAt: null,
+    coverImage: `https://img.invalid/cover-${String(id)}.jpg`,
+    bannerImage: null,
+    createdAt: '2026-10-30T03:00:00.000Z',
+  });
+
+  /** Seven series, no episodes: one «Biblioteca» wall of seven posters in three tracks. */
+  const stubWall = (count = 7): void => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (/^\/api\/v1\/series\/\d+\/episodes$/.test(url))
+          return Promise.resolve(jsonResponse([]));
+        if (url.startsWith('/api/v1/series'))
+          return Promise.resolve(
+            jsonResponse(Array.from({ length: count }, (_, index) => series(index + 1))),
+          );
+        return Promise.resolve(jsonResponse([]));
+      }),
+    );
+  };
+
+  const renderWall = (columns = 3): void => {
+    render(
+      <MemoryRouter initialEntries={['/tv?tv=1']}>
+        <TvShellPage>
+          <TvShelfPage gridColumns={columns} />
+        </TvShellPage>
+      </MemoryRouter>,
+    );
+  };
+
+  const rail = (): HTMLElement => document.querySelector('[data-tv-sidebar]') as HTMLElement;
+  const cards = (): HTMLElement[] =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-tv-card]'));
+  const cardId = (): string | null | undefined =>
+    document.querySelector('[data-tv-card][data-focused="true"]')?.getAttribute('data-card-id');
+
+  it('hands the ring to the rail, expands it, and → lands back on the same line', async () => {
+    stubWall();
+    renderWall(3);
+
+    await waitFor(() => expect(cards()).toHaveLength(7));
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+    expect(rail().getAttribute('data-expanded')).toBe('false');
+
+    // Second line, first column: the exact case that used to be a dead end.
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(cardId()).toBe('library:series:4');
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+
+    const library = screen.getByRole('button', { name: 'Biblioteca' });
+    expect(document.activeElement).toBe(library);
+    expect(rail().getAttribute('data-expanded')).toBe('true');
+    // The wall's own selection did not move: the ring is remembered, not lost.
+    expect(cardId()).toBe('library:series:4');
+
+    fireEvent.keyDown(library, { key: 'ArrowRight' });
+
+    expect(document.activeElement).toBe(cards()[3]);
+    expect(cardId()).toBe('library:series:4');
+    expect(rail().getAttribute('data-expanded')).toBe('false');
+  });
+
+  it('opens the rail on the very first card, so the edge is never a dead end', async () => {
+    stubWall();
+    renderWall(3);
+
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+
+    // Four presses, the measured gesture: the first one already left the wall.
+    for (let press = 0; press < 4; press += 1) {
+      const target = (document.activeElement ?? window) as Element;
+      if (rail().contains(target)) {
+        expect(rail().getAttribute('data-expanded')).toBe('true');
+        continue;
+      }
+      fireEvent.keyDown(target, { key: 'ArrowLeft' });
+    }
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Biblioteca' }));
+    expect(rail().getAttribute('data-expanded')).toBe('true');
+  });
+
+  it('comes back to the rail item that was last focused', async () => {
+    stubWall();
+    renderWall(3);
+
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+
+    // The viewer walks the rail down to «Lançamentos» with ↑/↓, then leaves and comes back.
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    const season = screen.getByRole('button', { name: 'Lançamentos' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Biblioteca' }), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(season);
+
+    fireEvent.keyDown(season, { key: 'ArrowRight' });
+    expect(cardId()).toBe('library:series:1');
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(season);
   });
 });

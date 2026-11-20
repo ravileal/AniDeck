@@ -664,6 +664,11 @@ describe('<TvShelfPage /> — the vertical home', () => {
     expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
   });
 
+  /**
+   * The fallback of a page mounted **without** a shell (this suite, and any host that has no rail):
+   * the left edge hops to the previous section because there is no rail to hand the ring to. Inside
+   * `/tv` the leftmost column opens the rail instead — `TvShellPage.test.tsx` measures that.
+   */
   it('jumps between sections with ←/→ keeping the row, clamped to what the section holds', async () => {
     stubApi(seed());
     // One track per line: every ←/→ at a line's edge is a section move, whatever the section holds.

@@ -577,6 +577,21 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
 };
 
 /**
+ * `true` while the browser's focus sits in the TV rail (T66 §1).
+ *
+ * A `←` on the leftmost column of a grid hands the ring to the rail; the hold below re-asserts the
+ * card for up to two seconds after a move, and without this guard it pulled the focus straight back
+ * out of the sidebar — the rail painted `data-expanded="true"` for one frame and the card was
+ * selected again, which is the same dead end the viewer reported, one frame later.
+ */
+const isInRail = (target: EventTarget | null): boolean => {
+  if (target === null || typeof target !== 'object') return false;
+  const element = target as { closest?: unknown };
+  if (typeof element.closest !== 'function') return false;
+  return (element.closest as (selector: string) => Element | null)('[data-tv-rail]') !== null;
+};
+
+/**
  * How many presses the ring keeps while it has no stop to move (T40 §1).
  *
  * The series screen installs the ring while the season is still being fetched: a viewer who presses
@@ -971,6 +986,8 @@ export function useTvFocus({
       if (document.activeElement !== (card as unknown as Element)) {
         // Never steal it from a field: a screen with an input owns its own keys (and its own focus).
         if (isTypingTarget(document.activeElement)) return;
+        // Nor from the rail: a ← on the wall's left edge handed the ring over on purpose (T66 §1).
+        if (isInRail(document.activeElement)) return;
         card.focus({ preventScroll: true });
       }
       attempt += 1;
