@@ -20,6 +20,7 @@ Status: **implementação concluída, aguardando re-revisão independente** — 
 | T80 — foco não sobrevive ao lixeira removido | feito (`8817fde`) | 3 remoções reais: 0/390-430 amostras com foco em controle ausente; 1 OK → 202 |
 | T81 — foco segue qualquer troca de controle no mesmo slot | feito (`2a397b3`) | `Baixar→Cancelar`, `Excluir→Baixar`, `Cancelar→Baixar` com 0 violações em 246/444/643 amostras |
 | T83 — as seis reprovações da revisão | feito (seção 9) | 0 quadros de falha na carga de `/tv/series/3`, 6/6 remoções com anel e faixa, 0 códigos na tela |
+| T84 — selo de sucesso sobre arquivo sumido; retentativa que desistia | feito (`e4b1f0e`) | 171 linhas com 0 selos sobre a frase de arquivo sumido; leitura bloqueada por 110 s se corrigindo sozinha sem recarregar |
 
 
 
