@@ -631,8 +631,10 @@ describe('TvSidebar (T46 §5, T51 §1 and §5)', () => {
     expect(rule).toMatch(/width:\s*88px/);
     expect(rule).toMatch(/transition:[^;]*width/);
     expect(ruleBlock(".tv-sidebar[data-expanded='true']")).toMatch(/width:\s*264px/);
-    // The expansion overlays the wall instead of reserving a new column for it.
-    expect(ruleBlock('.tv-rail-slot')).toMatch(/flex:\s*0 0 88px/);
+    // T69: the slot reserves the rail's current width (88 ↔ 264), on the rail's own clock.
+    expect(ruleBlock('.tv-rail-slot')).toMatch(/width:\s*88px/);
+    expect(ruleBlock('.tv-rail-slot')).toMatch(/transition:[^;]*width/);
+    expect(ruleBlock(".tv-rail-slot[data-expanded='true']")).toMatch(/width:\s*264px/);
   });
 });
 
@@ -1018,5 +1020,155 @@ describe('← on the leftmost column opens the rail (T66 §1)', () => {
 
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(season);
+  });
+});
+
+/**
+ * T69 — an open rail pushes the content instead of covering it.
+ *
+ * Measured on the television: expanded, the rail was 264px and `.tv-shell-main` still started at
+ * 88px, so the rail sat on top of 176px of the wall and `overflow: hidden` cropped the first column
+ * of cards. The rule is that the main area follows the rail's *current* width, with the rail's own
+ * 180 ms, and the wall reflows inside whatever is left.
+ *
+ * jsdom paints nothing, so the boxes come from `tv.css` — the same method T62 §3 used: parse the
+ * rule blocks and apply them to a 1920×1080 frame. Change a width, a gap, a padding or a column
+ * count and these numbers move the way the television would show them.
+ */
+describe('an open rail pushes the wall (T69)', () => {
+  const VIEWPORT = 1920;
+
+  /** The declarations of one rule block, its comments stripped. */
+  const declarations = (selector: string): Record<string, string> => {
+    const block = ruleBlock(selector);
+    if (block === '') return {};
+    const body = block
+      .slice(block.indexOf('{') + 1, block.lastIndexOf('}'))
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    return Object.fromEntries(
+      body
+        .split(';')
+        .map((line) => line.trim())
+        .filter((line) => line !== '' && line.includes(':'))
+        .map((line) => [
+          line.slice(0, line.indexOf(':')).trim(),
+          line.slice(line.indexOf(':') + 1).trim(),
+        ]),
+    );
+  };
+
+  const px = (value: string | undefined, fallback = 0): number => {
+    const found = /(-?\d+(?:\.\d+)?)px/.exec(value ?? '');
+    return found === null ? fallback : Number(found[1]);
+  };
+
+  /** One state's rules: the resting block plus, when expanded, the `[data-expanded]` block. */
+  const stateRule = (selector: string, expanded: boolean): Record<string, string> => ({
+    ...declarations(selector),
+    ...(expanded ? declarations(`${selector}[data-expanded='true']`) : {}),
+  });
+
+  /** The width the rail paints, from `.tv-sidebar`. */
+  const railWidth = (expanded: boolean): number => px(stateRule('.tv-sidebar', expanded).width);
+
+  /** The width the content reserves for the rail, from `.tv-rail-slot`. */
+  const slotWidth = (expanded: boolean): number => px(stateRule('.tv-rail-slot', expanded).width);
+
+  /**
+   * The wall at 1920: the number of tracks comes from `grid-template-columns`, the padding and the
+   * gap from the same rule — no number here is a copy of a number in the stylesheet.
+   */
+  const wall = (expanded: boolean): { tracks: number; firstX: number; lastRight: number } => {
+    const grid = declarations('.tv-home-grid');
+    const repeat = /repeat\(\s*(\d+)\s*,/.exec(grid['grid-template-columns'] ?? '');
+    const tracks = repeat === null ? 0 : Number(repeat[1]);
+    const gap = px(grid.gap);
+    const padding = (grid.padding ?? '0').split(/\s+/).filter((part) => part !== '');
+    const paddingX = px(padding[1] ?? padding[0]);
+    const mainX = slotWidth(expanded);
+    const mainWidth = VIEWPORT - mainX;
+    const trackWidth = (mainWidth - 2 * paddingX - (tracks - 1) * gap) / tracks;
+    return {
+      tracks,
+      firstX: mainX + paddingX,
+      lastRight: mainX + paddingX + tracks * trackWidth + (tracks - 1) * gap,
+    };
+  };
+
+  const renderShell = (): void => {
+    render(
+      <MemoryRouter initialEntries={['/tv']}>
+        <TvShellPage>
+          <div />
+        </TvShellPage>
+      </MemoryRouter>,
+    );
+  };
+
+  const slot = (): HTMLElement => document.querySelector('[data-tv-rail-slot]') as HTMLElement;
+
+  it('reserves exactly the rail’s current width, in both states', () => {
+    for (const expanded of [false, true]) {
+      // Two boxes that must never disagree: the rail and the slot it lives in.
+      expect(slotWidth(expanded), `slot vs rail (expanded: ${String(expanded)})`).toBe(
+        railWidth(expanded),
+      );
+    }
+  });
+
+  it('collapsed, leaves today’s frame untouched: 88px of rail, 1832 of wall, six tracks', () => {
+    expect(slotWidth(false)).toBe(88);
+    expect(VIEWPORT - slotWidth(false)).toBe(1832);
+    expect(wall(false).tracks).toBe(6);
+    expect(wall(false).firstX).toBe(136);
+    expect(wall(false).lastRight).toBe(1872);
+  });
+
+  it('expanded, moves the wall to 264 instead of painting over the first column', () => {
+    const { tracks, firstX, lastRight } = wall(true);
+    // The defect: this was 88 while the rail painted 264.
+    expect(slotWidth(true)).toBe(264);
+    expect(VIEWPORT - slotWidth(true)).toBe(1656);
+
+    // The first column starts after the rail, and the last card ends inside the main area.
+    expect(firstX).toBeGreaterThanOrEqual(264);
+    expect(lastRight).toBeLessThanOrEqual(VIEWPORT);
+    expect(lastRight).toBeLessThanOrEqual(slotWidth(true) + (VIEWPORT - slotWidth(true)));
+
+    // Six tracks still fit the narrower wall, so the grid keeps its rhythm instead of scrolling.
+    expect(tracks).toBe(6);
+    expect(firstX).toBe(312);
+    expect(lastRight).toBe(1872);
+  });
+
+  it('animates the slot with the rail’s own 180 ms, so the push and the width agree', () => {
+    const slotRule = declarations('.tv-rail-slot');
+    expect(slotRule.width, 'the slot needs a width to animate').toBe('88px');
+    expect(slotRule.transition ?? '').toMatch(/width\s+180ms\s+ease/);
+
+    const railRule = declarations('.tv-sidebar');
+    const duration = (value: string | undefined): string => /(\d+)ms/.exec(value ?? '')?.[1] ?? '';
+    expect(duration(slotRule.transition)).toBe(duration(railRule.transition));
+  });
+
+  it('mirrors the rail’s state onto the slot, so the push is driven by the rail itself', () => {
+    renderShell();
+    const rail = document.querySelector('[data-tv-sidebar]') as HTMLElement;
+    expect(rail.getAttribute('data-expanded')).toBe('false');
+    expect(slot().getAttribute('data-expanded')).toBe('false');
+
+    fireEvent.keyDown(window, { key: 's' });
+    expect(rail.getAttribute('data-expanded')).toBe('true');
+    expect(slot().getAttribute('data-expanded')).toBe('true');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(rail.getAttribute('data-expanded')).toBe('false');
+    expect(slot().getAttribute('data-expanded')).toBe('false');
+
+    // A pointer crossing the rail is the same push: the slot reads the rail, not the other way.
+    fireEvent.mouseEnter(rail);
+    expect(slot().getAttribute('data-expanded')).toBe('true');
+    fireEvent.mouseLeave(rail);
+    expect(slot().getAttribute('data-expanded')).toBe('false');
   });
 });

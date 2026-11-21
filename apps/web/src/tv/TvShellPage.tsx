@@ -18,7 +18,7 @@ import { TvSearchProvider } from './tvSearch';
 
 /**
  * The television shell (T46 §4 and §5; the rail rebuilt by T51): a splash that opens the mode once,
- * a real sidebar that expands over the shelf, and the shelf inside it.
+ * a real sidebar that expands and pushes the shelf (T69), and the shelf inside it.
  *
  * ## The splash
  *
@@ -220,6 +220,13 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const markReady = useCallback((): void => setReady(true), []);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
+  /*
+   * T69: the room the rail gets. The rail owns its two widths; this is only the mirror the slot
+   * needs, so `.tv-shell-main` starts after the rail instead of under it. `setState` bails out on an
+   * unchanged value, so a rail that re-reports its state costs this screen nothing.
+   */
+  const [railExpanded, setRailExpanded] = useState(false);
+  const handleRailExpanded = useCallback((next: boolean): void => setRailExpanded(next), []);
 
   const pickSection = useCallback(
     (id: string): void => {
@@ -252,11 +259,17 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
         */}
         <TvSearchProvider>
           {/*
-            The slot reserves the collapsed width and never moves; the rail inside it is positioned
-            against the slot, so expanding on hover paints over the wall instead of reflowing it.
+            The slot reserves the rail's **current** width (T69): the rail reports its expansion,
+            the slot animates the same 180 ms step, and the main area is simply what is left. The
+            rail inside it is still positioned against the slot, so the push costs the flex row one
+            width transition and nothing else.
           */}
-          <div className="tv-rail-slot" data-tv-rail-slot>
-            <TvSidebar onPick={pickSection} />
+          <div
+            className="tv-rail-slot"
+            data-tv-rail-slot
+            data-expanded={railExpanded ? 'true' : 'false'}
+          >
+            <TvSidebar onPick={pickSection} onExpandedChange={handleRailExpanded} />
           </div>
           <div className="tv-shell-main">
             <TvReadyContext.Provider value={markReady}>

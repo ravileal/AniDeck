@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTvStage } from '../tvStage';
@@ -9,14 +9,19 @@ import { TvRailSearch } from './TvRailSearch';
 /**
  * The TV rail (T51 §1) — a real sidebar, not a column of labels.
  *
- * ## Collapsed by default, two widths, no reflow
+ * ## Collapsed by default, two widths, and the wall follows
  *
  * The rail paints 88px of icons and grows to 264px when the viewer actually wants it: the pointer
  * enters it, something inside it takes focus, or the remote presses its dedicated key. The
- * expansion is a **CSS** transition on a box that is positioned over the content
- * (`.tv-sidebar` inside `.tv-rail-slot`), so walking the mouse across the screen never reschedules
- * the grid and never reflows the wall: the content keeps its 88px reservation and the expanded rail
- * slides over it on an opaque background.
+ * expansion is a **CSS** transition on the rail's own box, and since T69 the slot beside it
+ * (`.tv-rail-slot`) animates the same 88→264 step with the same 180 ms, so the main area starts
+ * after whichever width the rail is painting and the grids reflow inside it. Before T69 the slot
+ * reserved only the collapsed 88px and the open rail painted over the first column of cards.
+ *
+ * The rail itself stays `position: absolute` inside the slot on an opaque background: the push
+ * comes from the single slot box, and the rail never becomes a transparent sheet over content that
+ * is still reflowing. The state is reported up through `onExpandedChange` and is never mirrored
+ * into a local copy of the width — one owner, one box.
  *
  * ## Items
  *
@@ -96,6 +101,12 @@ export interface TvSidebarProps {
   items?: readonly TvRailItem[];
   /** A section item was picked: the shell scrolls the matching anchor into view. */
   onPick?: (id: string) => void;
+  /**
+   * The rail's expansion, reported to whoever shares its row (T69). The rail owns the state — the
+   * pointer, the focus and the remote all move it — and the shell owns the box that reserves the
+   * room, so this is the one wire between them.
+   */
+  onExpandedChange?: (expanded: boolean) => void;
 }
 
 /**
@@ -103,10 +114,14 @@ export interface TvSidebarProps {
  *
  * `pinned` is the viewer's own decision (the toggle), while `hovered`/`focused` are transient
  * readings of where the pointer and the keyboard are. `expanded` is their union, which is what the
- * stylesheet paints — the state is deliberately not mirrored into a local width so a hover costs
- * one class change, not a layout of the wall.
+ * stylesheet paints — the state is never mirrored into a local width: the slot that reserves the
+ * room reads it through `onExpandedChange` and the two boxes animate one step (T69).
  */
-export function TvSidebar({ items = DEFAULT_TV_RAIL_ITEMS, onPick }: TvSidebarProps): ReactElement {
+export function TvSidebar({
+  items = DEFAULT_TV_RAIL_ITEMS,
+  onPick,
+  onExpandedChange,
+}: TvSidebarProps): ReactElement {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const stage = useTvStage();
@@ -136,6 +151,21 @@ export function TvSidebar({ items = DEFAULT_TV_RAIL_ITEMS, onPick }: TvSidebarPr
     safePage * TV_SIDEBAR_MAX_ITEMS + TV_SIDEBAR_MAX_ITEMS,
   );
   const hidden = Math.max(0, items.length - visible.length - safePage * TV_SIDEBAR_MAX_ITEMS);
+
+  /*
+   * T69: the wall follows the rail. The rail is still the source of truth for its own width — the
+   * pointer, the focus and the remote all set `pinned`/`hovered`/`focused` here — but the *room* it
+   * gets is the shell's flex row, so the state is reported up and the slot that reserves it animates
+   * with the same 180 ms.
+   *
+   * A **layout** effect, not a passive one: the shell's state update lands in a re-render before the
+   * browser paints, so the rail's attribute and the slot's arrive in the same frame and the two
+   * width transitions start together. With a passive effect the slot started a frame late and the
+   * rail visibly led it for the first ~80 ms of the push.
+   */
+  useLayoutEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
 
   const toggle = useCallback((): void => {
     // The toggle flips **pinned**, never the derived state: a click focuses this button first and

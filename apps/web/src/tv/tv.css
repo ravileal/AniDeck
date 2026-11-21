@@ -342,15 +342,29 @@
 }
 
 /*
- * The rail's slot reserves the **collapsed** width and never moves. The rail itself is positioned
- * against this slot, so expanding paints over the wall instead of pushing it: a pointer crossing the
- * screen costs a class change, not a re-layout of three grids (T51 §1).
+ * The rail's slot reserves the rail's **current** width, and the content owns what is left (T69).
+ *
+ * Before T69 the slot was pinned to the collapsed 88px and the rail expanded over the wall: the
+ * viewer's complaint was the first column of cards disappearing under the open sidebar, and
+ * `overflow: hidden` on the main area is what cropped it instead of scrolling. The slot now
+ * animates with the rail — same 88/264 widths, same 180 ms ease — so `.tv-shell-main` starts after
+ * whichever width the rail is painting and the grids reflow inside it.
+ *
+ * The rail is still `position: absolute` inside the slot (`.tv-sidebar` below) on an opaque
+ * background: it costs the flex row no layout of its own, the push comes from this one box, and the
+ * two widths are declared side by side so they cannot drift apart.
  */
 .tv-rail-slot {
   position: relative;
-  flex: 0 0 88px;
+  flex: 0 0 auto;
   width: 88px;
   min-height: 0;
+  transition: width 180ms ease;
+}
+
+/* The same step the rail takes, on the same clock: the wall never waits for it. */
+.tv-rail-slot[data-expanded='true'] {
+  width: 264px;
 }
 
 /*
@@ -358,6 +372,9 @@
  * is deliberate — neither `auto` nor `scroll` may appear here. More items than
  * `TV_SIDEBAR_MAX_ITEMS` are paged by the `+N` control, so the content that is painted always fits
  * this box (T46 §5, kept by T51 §5).
+ *
+ * The width is the slot's width (T69): the two boxes animate the same 180 ms, so the rail fills the
+ * slot it sits in on every frame of the push instead of hanging over the wall.
  */
 .tv-sidebar {
   position: absolute;
@@ -383,7 +400,9 @@
     padding 180ms ease;
 }
 
-/* Expanded: the same box, wider, on an opaque background that covers the wall underneath it. */
+/* Expanded: the same box, wider, on an opaque background — the wall has already moved out of the way
+   (T69), and the opaque fill keeps the rail from ever being a transparent sheet over content that is
+   still reflowing. */
 .tv-sidebar[data-expanded='true'] {
   width: 264px;
   padding: 28px 18px;
