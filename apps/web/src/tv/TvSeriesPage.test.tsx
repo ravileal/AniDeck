@@ -2513,7 +2513,15 @@ const renderRemovalScreen = (
     holdConfirm = false,
     holdSettle = false,
     keepFile = false,
-  }: { holdDelete?: boolean; holdConfirm?: boolean; holdSettle?: boolean; keepFile?: boolean } = {},
+    failPlaybacks = false,
+  }: {
+    holdDelete?: boolean;
+    holdConfirm?: boolean;
+    holdSettle?: boolean;
+    keepFile?: boolean;
+    /** T74: the playback reads of the stills that keep their file fail after the DELETE. */
+    failPlaybacks?: boolean;
+  } = {},
 ): RemovalScreen => {
   const deletes: string[] = [];
   const watch: string[] = [];
@@ -2548,7 +2556,7 @@ const renderRemovalScreen = (
     return jsonResponse({ body: removedSeason() });
   };
 
-  stubFetch({
+  const handlers: Record<string, Handler> = {
     ...screenHandlers(series),
     'GET /api/v1/series/2': () => {
       if (!sent) return answer();
@@ -2587,7 +2595,26 @@ const renderRemovalScreen = (
       watch.push('/api/v1/series/2/episodes/4/2/watch');
       return jsonResponse({ status: 202, body: { queueItemId: '0da84a61', playback: null } });
     },
-  });
+  };
+
+  /*
+   * T74: the removal changes the season, so the screen re-reads every still's playback. This is the
+   * failure that made "todos aparecem sem download" possible: the stills that keep their file answer
+   * nothing, and the screen must keep what it already knew instead of blanking them.
+   */
+  if (failPlaybacks) {
+    for (const row of series.episodes) {
+      if (row.id === null || !row.hasFile || row.number === 2) continue;
+      const answered = handlers[`/api/v1/episodes/${row.id}/playback`];
+      if (answered === undefined) continue;
+      handlers[`/api/v1/episodes/${row.id}/playback`] = (init) =>
+        sent
+          ? (Promise.reject(new Error('playback read failed')) as unknown as Response)
+          : answered(init);
+    }
+  }
+
+  stubFetch(handlers);
 
   render(
     <MemoryRouter initialEntries={['/tv/series/2']}>
@@ -2734,16 +2761,19 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
   });
 
   /**
-   * The invariant the whole rule rests on (T70): the removal state and the `Baixar` verb never
-   * disagree — the loading is up exactly while the verb is off, and the verb is enabled exactly when
-   * the loading is gone. Sampled from the live DOM, not from a flag the screen keeps for itself.
+   * The invariant the whole rule rests on (T70/T74): the removal state and the `Baixar` verb never
+   * disagree — the loading is on the trash exactly while the verb is off, and the verb is back, on
+   * and pressable, exactly when the loading is gone. Sampled from the live DOM, not from a flag the
+   * screen keeps for itself.
    */
   const expectRemovalGovernsDownload = (key: string): void => {
     const wrap = wrapOf(key);
     const removal = wrap.getAttribute('data-removing') === 'true';
     const download = document.querySelector<HTMLButtonElement>(`[data-download-id="${key}"]`);
-    const ring = document.querySelector(`[data-card-id="${key}"] [data-tv-removal-ring]`);
-    expect(download?.disabled ?? false).toBe(removal);
+    const trash = document.querySelector(`[data-delete-id="${key}"]`);
+    const ring = trash?.querySelector('.tv-series-delete-ring') ?? null;
+    expect(download === null).toBe(removal);
+    expect(trash === null).toBe(!removal);
     expect(ring === null).toBe(!removal);
     expect(wrap.getAttribute('aria-busy')).toBe(removal ? 'true' : 'false');
   };
@@ -2792,16 +2822,19 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     // selection, and it stays the row the viewer is looking at.
     expect(focusedCardId()).toBe('4:2');
 
-    // The loading is legible on the card itself — the trash that held the ring is gone with the file.
-    expect(nodeOf('[data-card-id="4:2"] [data-tv-removal-ring]')).toBeTruthy();
+    // The loading is legible on the trash itself, which keeps its place even though the file is
+    // already gone from the read (T74: one indicator, on the button, never on the card).
+    expect(document.querySelector('[data-tv-removal-ring]')).toBeNull();
+    expect(nodeOf('[data-delete-id="4:2"] .tv-series-delete-ring')).toBeTruthy();
 
     // The undo lives on the card, as a band, and it does not hide the card to offer itself.
     const band = nodeOf('[data-tv-undo-hint]');
     expect(band.textContent?.toLowerCase()).toContain('desfazer');
     expect(wrapOf('4:2').querySelector('[data-tv-undo-hint]')).toBe(band);
 
-    // The `Baixar` icon of a removed row is off — the verb is not offered while the loading runs.
-    expect((nodeOf('[data-download-id="4:2"]') as HTMLButtonElement).disabled).toBe(true);
+    // The `Baixar` icon of a removed row is not offered while the loading runs — the trash holds
+    // that corner until the episode is downloadable again (T74).
+    expect(document.querySelector('[data-download-id="4:2"]')).toBeNull();
 
     // And the ring's OK on that card is the undo, never a play: the one decision a removed card
     // still carries is the second chance, on the row the viewer is looking at.
@@ -2817,9 +2850,9 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
 
     await armAndDelete();
     await waitFor(() => expect(wrapOf('4:2').getAttribute('data-undo')).toBe('true'));
-    // During the window the verb is off and the loading is up — the two travel together.
+    // During the window the verb is gone and the loading is on the trash — the two travel together.
     expectRemovalGovernsDownload('4:2');
-    expect((nodeOf('[data-download-id="4:2"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-download-id="4:2"]')).toBeNull();
 
     // The window is the shared 5 s; when it runs out the card is a normal card again.
     await waitFor(() => expect(wrapOf('4:2').getAttribute('data-undo')).toBe('false'), {
@@ -2867,15 +2900,16 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     expect(windowRule).not.toMatch(/margin/);
     expect(windowRule).not.toMatch(/(^|[^-])opacity/);
 
-    // No verb inside the removed row answers: the `Baixar` icon included. A click anywhere on that
-    // card is the undo (the wrapper is deaf, the card's one live decision is `Desfazer`), and the
-    // removal keeps its own card — it does not open a player.
-    const download = nodeOf('[data-download-id="4:2"]') as HTMLButtonElement;
-    expect(download.disabled).toBe(true);
-    fireEvent.click(download);
+    // No verb inside the removed row answers, and there is no `Baixar` to press at all while the
+    // removal owns it (T74): the only control in that corner is the busy trash. A click anywhere on
+    // that card is the undo (the wrapper is deaf, the card's one live decision is `Desfazer`), and
+    // the removal keeps its own card — it does not open a player.
+    expect(document.querySelector('[data-download-id="4:2"]')).toBeNull();
+    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
     await act(async () => {
       await Promise.resolve();
     });
+    expect(view.deletes).toHaveLength(1);
     expect(playState()).toBeNull();
   });
 
@@ -2939,7 +2973,7 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     expect(wrapOf('4:2').getAttribute('aria-busy')).toBe('true');
   });
 
-  it('paints the re-grabbable episode under the ring instead of ending the removal on the read (T67/T70)', async () => {
+  it('paints the re-grabbable episode only when the window closes, not on the read (T67/T70/T74)', async () => {
     const view = renderRemovalScreen(detail());
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
@@ -2947,14 +2981,21 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     await waitFor(() => expect(view.deletes).toHaveLength(1));
     await waitFor(() => expect(wrapOf('4:2').getAttribute('data-undo')).toBe('true'));
 
-    // The read landed: the row offers `Baixar` again — only a read with `hasFile: false` paints it.
-    expect(document.querySelector('[data-download-id="4:2"]')).not.toBeNull();
-    expect(document.querySelector('[data-delete-id="4:2"]')).toBeNull();
-    // T70: and the card is still the removal's card until the window closes: ring up, verb off.
+    // The read landed — the episode is `hasFile: false` now — but the window still owns it: the
+    // trash keeps the corner with the ring, and `Baixar` is not offered over a dead verb (T74).
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-busy')).toBe('true');
+    expect(document.querySelector('[data-download-id="4:2"]')).toBeNull();
     expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-busy')).toBe('true');
-    expect((nodeOf('[data-download-id="4:2"]') as HTMLButtonElement).disabled).toBe(true);
-    expect(nodeOf('[data-tv-removal-ring]')).toBeTruthy();
-  });
+    expect(document.querySelector('[data-tv-removal-ring]')).toBeNull();
+
+    // The window closes: the trash gives way to a live `Baixar` in that same commit.
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removing')).toBe('false'), {
+      timeout: UNDO_WINDOW_MS + 2000,
+    });
+    expect(document.querySelector('[data-delete-id="4:2"]')).toBeNull();
+    const download = nodeOf('[data-download-id="4:2"]') as HTMLButtonElement;
+    expect(download.disabled).toBe(false);
+  }, 15000);
 
   it('keeps the card and says why when the api still reports the file', async () => {
     const view = renderRemovalScreen(detail(), { keepFile: true });
@@ -3071,6 +3112,140 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
         name: /Excluir o arquivo de S04E01/,
       }),
     ).toBeNull();
+  });
+});
+
+describe('<TvSeriesPage /> — o loading da remoção é no botão (T74)', () => {
+  /**
+   * T74, first complaint: "o ícone de remoção tá girando o próprio card". The card is not the
+   * surface of the wait — the trash is, and it keeps its place while the episode is not downloadable
+   * again. The card itself is untouched: no card ring, no card spin, no dimming.
+   */
+  it('leaves the card untouched and draws the wait on the trash’s own border (T74)', async () => {
+    const view = renderRemovalScreen(detail(), { holdDelete: true });
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+
+    const card = nodeOf('[data-card-id="4:2"]');
+    // The card is exactly the card: still the removal's row, nowhere decorated by it.
+    expect(wrapOf('4:2').getAttribute('data-removing')).toBe('true');
+    expect(card.isConnected).toBe(true);
+    expect(card.getBoundingClientRect().height).toBeGreaterThanOrEqual(0);
+    expect(document.querySelector('[data-tv-removal-ring]')).toBeNull();
+    // Nothing in the sheet paints the card for a removal either: no ring element, no dim, no spin.
+    expect(seriesCss()).not.toMatch(/tv-series-removal-ring/);
+    expect(cssRule(".tv-series-item-wrap[data-removing='true'] .tv-series-item")).toBe('');
+    expect(cssRule(".tv-series-item-wrap[data-removing='true'] .tv-series-item-body")).toBe('');
+    expect(seriesCss()).not.toMatch(/data-removing='true'\][^{]*\{[^}]*(animation|rotate)/);
+
+    // The trash stays where it was, non-interactive, with the ring on its own border.
+    const trash = nodeOf('[data-delete-id="4:2"]');
+    expect(trash.getAttribute('data-delete-busy')).toBe('true');
+    expect(trash.getAttribute('aria-busy')).toBe('true');
+    expect(trash.hasAttribute('disabled')).toBe(true);
+    expect(trash.querySelector('.tv-series-delete-ring')).not.toBeNull();
+    expect(cssRule('.tv-series-delete-ring')).toMatch(/position:\s*absolute/);
+    // One control on the right, one indicator: `Baixar` only takes the place over when the
+    // episode is downloadable again.
+    expect(document.querySelector('[data-download-id="4:2"]')).toBeNull();
+
+    view.releaseDelete();
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-undo')).toBe('true'));
+    // The undo window is the same wait on the television: still the trash, still no card ring.
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-busy')).toBe('true');
+    expect(document.querySelector('[data-tv-removal-ring]')).toBeNull();
+    expect(document.querySelector('[data-download-id="4:2"]')).toBeNull();
+
+    // The window closes: the trash gives way to `Baixar`, on and pressable, in that same commit.
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removing')).toBe('false'), {
+      timeout: UNDO_WINDOW_MS + 2000,
+    });
+    expect(document.querySelector('[data-delete-id="4:2"]')).toBeNull();
+    const download = nodeOf('[data-download-id="4:2"]') as HTMLButtonElement;
+    expect(download.disabled).toBe(false);
+  }, 15000);
+
+  /**
+   * T74, second complaint: "ao remover, todos os itens aparecem como se não tivessem baixados."
+   * It could not be reproduced 174 times on the live TV, so the guarantee is nailed here instead of
+   * argued about: sampled on **every** DOM mutation of the removal, from the press to the end, no
+   * still other than the removed one loses `data-playable` or grows a `Baixar` icon.
+   */
+  it('keeps every other still playable and without a Baixar from the press to the end (T74)', async () => {
+    const view = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    const others = ['4:1', '4:3', '4:4'];
+    const playableOf = (key: string): string =>
+      document.querySelector(`[data-card-id="${key}"]`)?.getAttribute('data-playable') ?? 'gone';
+    expect(others.map(playableOf)).toEqual(['true', 'true', 'true']);
+    expect(others.map((key) => document.querySelector(`[data-download-id="${key}"]`))).toEqual([
+      null,
+      null,
+      null,
+    ]);
+
+    // One sample per commit: a row that lost its state or grew a verb is recorded, not reasoned.
+    const samples: Array<{ playable: string[]; baixar: string[] }> = [];
+    const sample = (): void => {
+      samples.push({
+        playable: others.map(playableOf),
+        baixar: others.filter(
+          (key) => document.querySelector(`[data-download-id="${key}"]`) !== null,
+        ),
+      });
+    };
+    sample();
+    const observer = new MutationObserver(sample);
+    observer.observe(nodeOf('[data-tv-shelf]'), {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-playable'],
+    });
+
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-undo')).toBe('true'));
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removing')).toBe('false'), {
+      timeout: UNDO_WINDOW_MS + 2000,
+    });
+    observer.disconnect();
+    sample();
+
+    // The removal really happened — otherwise "nothing changed" would be an empty victory.
+    expect(view.deletes).toEqual(['/api/v1/series/2/episodes/4/2/file']);
+    expect(playableOf('4:2')).toBe('false');
+    // And no frame in between touched the other rows.
+    expect(samples.length).toBeGreaterThan(3);
+    expect(samples.filter((frame) => frame.playable.some((value) => value !== 'true'))).toEqual([]);
+    expect(samples.filter((frame) => frame.baixar.length > 0)).toEqual([]);
+  }, 15000);
+
+  /**
+   * The one code path that *could* blank the whole list: the playback answers are re-read after the
+   * removal (the season changed), and a failed read used to replace the whole map with the entries
+   * that answered — every still left over looked undownloaded at once. The screen keeps the last
+   * known answer instead, and the removed still's own answer is dropped by the delete, explicitly.
+   */
+  it('keeps the last known answer of the other stills when the playback read fails (T74)', async () => {
+    const view = renderRemovalScreen(detail(), { failPlaybacks: true });
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-undo')).toBe('true'));
+    // Let the failed playback read settle into the screen.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    for (const key of ['4:1', '4:3', '4:4']) {
+      expect(nodeOf(`[data-card-id="${key}"]`).getAttribute('data-playable')).toBe('true');
+      expect(document.querySelector(`[data-download-id="${key}"]`)).toBeNull();
+    }
   });
 });
 

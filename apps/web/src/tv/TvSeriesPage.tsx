@@ -687,9 +687,23 @@ export function TvSeriesPage(): ReactElement {
       }),
     ).then((entries) => {
       if (!active) return;
-      const next: Record<number, PlaybackDTO> = {};
-      for (const [episodeId, answer] of entries) if (answer !== null) next[episodeId] = answer;
-      setPlaybacks(next);
+      /*
+       * T74: the answer is merged into what the screen already knew, never substituted for it.
+       * Removing an episode changes the season, so this read runs again during a removal; a still
+       * whose read failed here answered `null`, and replacing the map with it dropped every other
+       * still of the season at once — the list that "looked like nothing was downloaded". A read
+       * that did not answer keeps the last known answer; the removed still is dropped by the delete
+       * itself, explicitly, so it never comes back playable.
+       */
+      setPlaybacks((current) => {
+        let next: Record<number, PlaybackDTO> | null = null;
+        for (const [episodeId, answer] of entries) {
+          if (answer === null) continue;
+          next ??= { ...current };
+          next[episodeId] = answer;
+        }
+        return next ?? current;
+      });
       setAnsweredKey(playbackKey);
     });
 
@@ -1112,10 +1126,10 @@ export function TvSeriesPage(): ReactElement {
    *
    * The write owns the first half (`removingDelete`, ended on the read that paints the answer, T67)
    * and the undo window owns the second. They are joined here instead of being two flags that the
-   * screen could leave disagreeing: while either is up the card wears the removal ring, stays in its
-   * place, answers nothing but the undo, and `Baixar` is off. The moment the window closes this
-   * expression falls back to `null`, in the same commit that re-enables the verb — which is the
-   * acceptance criterion in one line.
+   * screen could leave disagreeing: while either is up the card keeps its place and its paint, the
+   * trash keeps its ring, the row answers nothing but the undo, and `Baixar` is off. The moment the
+   * window closes this expression falls back to `null`, in the same commit that re-enables the verb
+   * — which is the acceptance criterion in one line.
    */
   const undoKey = undo.notice?.key ?? null;
   const removalKey = removingDelete ?? undoKey;
@@ -1249,7 +1263,8 @@ export function TvSeriesPage(): ReactElement {
    *
    * 1. **The first OK asks on the control** — {@link armDelete}; nothing is sent.
    * 2. **The second OK deletes**, and the still does not move. It wears `data-removing`, the trash
-   *    turns into a ring in its own border and the row stops answering play/download/cancel.
+   *    keeps its place with the ring in its own border (T74) and the row stops answering
+   *    play/download/cancel.
    * 3. **The card leaves only when the api says the removal is over** — the file, the progress row
    *    and the player session (`confirmEpisodeRemoval`). The screen never decides that by itself,
    *    which is exactly what made a deleted episode still play while the card blinked out and back.
@@ -1263,9 +1278,9 @@ export function TvSeriesPage(): ReactElement {
    *
    * The undo window opens after the write — but only after the proof *and* the read, and its
    * `Desfazer` is a download, because the bytes are not coming back from the disk. T70: the window is
-   * **not** the end of the removal on the television. `removalKey` keeps the card in removal (ring up,
-   * verbs dead) until that window closes, and the window closes in the same commit that re-enables
-   * `Baixar` — the card never leaves the flow to wait for anything.
+   * **not** the end of the removal on the television. `removalKey` keeps the row in removal (trash
+   * still there with its ring, verbs dead) until that window closes, and the window closes in the
+   * same commit that re-enables `Baixar` — the card never leaves the flow to wait for anything.
    */
   const deleteRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
@@ -1969,13 +1984,14 @@ export function TvSeriesPage(): ReactElement {
             /*
              * T70: every row of the season is a stop, always. The undo window used to take the row
              * out of the ring and collapse it (T54/T68); the viewer asked for the opposite — the card
-             * the removal owns stays where it is, under the ring, until it is downloadable again.
+             * the removal owns stays where it is, undecorated, until it is downloadable again.
              */
             const stop = stopIndex.get(row.key) ?? null;
             /**
              * T70: the removal owns this card — the write, the proof, the read that paints the
              * answer, and the undo window that follows. One state, worn for its whole length: the
-             * card keeps its place, its height and its ring, and answers nothing but the undo.
+             * card keeps its place, its height and its paint, the trash keeps the ring, and the row
+             * answers nothing but the undo.
              */
             const removal = removalKey === row.key;
             /** T70: the undo window is open on this card — the band that offers `Desfazer`. */
@@ -2038,19 +2054,6 @@ export function TvSeriesPage(): ReactElement {
                   }
                   aria-label={cardLabel}
                 >
-                  {/*
-                    T70: the removal's ring lives on the card, not only on the trash. The trash's own
-                    border ring disappears as soon as the episode has no file left, and the wait the
-                    viewer sees must not disappear with it — this is the one indicator that spans the
-                    whole removal, from the press to the moment `Baixar` comes back on.
-                  */}
-                  {removal ? (
-                    <span
-                      className="tv-series-removal-ring"
-                      data-tv-removal-ring
-                      aria-hidden="true"
-                    />
-                  ) : null}
                   <span className="tv-series-thumb">
                     {row.thumbUrl === null ? (
                       <span className="tv-series-thumb-fallback" aria-hidden="true">
@@ -2108,15 +2111,7 @@ export function TvSeriesPage(): ReactElement {
                           removido
                           <span className="tv-series-undo-band-action">desfazer</span>
                         </button>
-                      ) : removal ? (
-                        <span
-                          className="tv-series-item-state"
-                          data-tone="progress"
-                          data-tv-removal-state
-                        >
-                          Removendo…
-                        </span>
-                      ) : state !== null ? (
+                      ) : removal ? null : state !== null ? (
                         <span
                           className="tv-series-item-state"
                           data-tone={here?.phase === 'error' ? 'danger' : 'progress'}
@@ -2151,7 +2146,7 @@ export function TvSeriesPage(): ReactElement {
                     downloadPercent={downloadPercents.get(row.key) ?? null}
                   />
 
-                  {row.downloadable && row.cancelItemId === null ? (
+                  {row.downloadable && row.cancelItemId === null && !removal ? (
                     <button
                       type="button"
                       className="tv-series-download"
@@ -2177,7 +2172,7 @@ export function TvSeriesPage(): ReactElement {
                     </button>
                   ) : null}
 
-                  {row.cancelItemId === null ? null : (
+                  {row.cancelItemId === null || removal ? null : (
                     <button
                       type="button"
                       className="tv-series-cancel"
@@ -2202,12 +2197,19 @@ export function TvSeriesPage(): ReactElement {
 
                   {/*
                     T44/T64: the episode's file, deleted in two stages on this button. The first OK
-                    arms it (danger ring, the glyph becomes a check); the second one deletes. While
-                    the write runs the control wears a ring in its own border and takes nothing more.
+                    arms it (danger ring, the glyph becomes a check); the second one deletes.
+
+                    T74: the button is the surface of the wait, never the card. It stays exactly
+                    where it is for the whole removal — the write, the proof, the read and the undo
+                    window — non-interactive, with the ring spinning in its own border, and it gives
+                    way to `Baixar` only when the episode is downloadable again. That is why it is
+                    rendered on `removal` too: the file is already gone from the read halfway through,
+                    and the loading must not go with it.
+
                     No label, no question in words: the accessible name says exactly what it deletes
                     and from which series, and it says which of the two presses it is waiting for.
                   */}
-                  {row.hasFile ? (
+                  {row.hasFile || removal ? (
                     <button
                       type="button"
                       className="tv-series-delete"
@@ -2216,6 +2218,7 @@ export function TvSeriesPage(): ReactElement {
                       data-delete-armed={armed ? 'true' : 'false'}
                       data-delete-busy={removal ? 'true' : 'false'}
                       disabled={removal}
+                      aria-busy={removal ? 'true' : 'false'}
                       tabIndex={-1}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -2241,7 +2244,12 @@ export function TvSeriesPage(): ReactElement {
                       }
                     >
                       {removal ? (
-                        <span className="tv-series-delete-ring" aria-hidden="true" />
+                        <>
+                          <span className="tv-series-delete-glyph-icon">
+                            <DeleteGlyph />
+                          </span>
+                          <span className="tv-series-delete-ring" aria-hidden="true" />
+                        </>
                       ) : armed ? (
                         <ConfirmGlyph />
                       ) : (
