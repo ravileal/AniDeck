@@ -137,6 +137,79 @@ describe('the sentence of each state', () => {
   });
 });
 
+describe('the success badge is part of the resolved state (T84 §1)', () => {
+  /**
+   * The measured defect: 133 rows printed the success badge "pronto para assistir" directly above
+   * "O arquivo deste episódio não está mais no disco.", because the badge was read from the api's
+   * raw `hasFile` while the player had already answered `file_missing` for that very file. A badge
+   * is a statement about what the row offers, so it is read from the same union the sentence is.
+   */
+  it('never prints a success badge above a file the player says is gone', () => {
+    const display = displayOf(
+      { hasFile: true },
+      playing({
+        enabled: false,
+        mode: 'none',
+        hash: null,
+        file_index: null,
+        reason: 'file_missing',
+      }),
+    );
+    expect(display.note).toBe('O arquivo deste episódio não está mais no disco.');
+    expect(display.noteTone).toBe('danger');
+    expect(display.seal).toBeNull();
+  });
+
+  it('keeps the badge for a file nobody has answered for yet (unanswered is not a failure)', () => {
+    const display = displayOf({ hasFile: true }, null);
+    expect(display.note).toBeNull();
+    expect(display.seal).toEqual({ label: 'pronto para assistir', tone: 'success' });
+  });
+
+  it('keeps the badge for a file the player proved it can open', () => {
+    const display = displayOf({ hasFile: true }, playing());
+    expect(display.seal).toEqual({ label: 'pronto para assistir', tone: 'success' });
+  });
+
+  it('offers no badge on a row whose file is being removed', () => {
+    // The removal is the row's own state (`episodeRow`'s options), not a display context: that is
+    // where the badge has to see it. The label reads the same removal from the context.
+    const removal = { active: true, undoOpen: false, busy: true };
+    const busy = episodeDisplay(
+      episodeRow(episode({ hasFile: true }), playing(), NOW, { removal }),
+      { removal },
+    );
+    expect(busy.label).toContain('removendo o arquivo');
+    expect(busy.seal).toBeNull();
+
+    const undoneRemoval = { active: true, undoOpen: true, busy: false };
+    const undone = episodeDisplay(
+      episodeRow(episode({ hasFile: true }), playing(), NOW, { removal: undoneRemoval }),
+      { removal: undoneRemoval },
+    );
+    expect(undone.label).toContain('removido, desfazer');
+    expect(undone.seal).toBeNull();
+  });
+
+  it('has no row at all that pairs a success badge with a file-gone sentence', () => {
+    // The whole class, swept: every answer the api can send for a file that is on disk.
+    const answers: Array<PlaybackDTO | null> = [
+      null,
+      playing(),
+      playing({ mode: 'live' }),
+      playing({ enabled: false, mode: 'none', reason: 'file_missing' }),
+      playing({ enabled: false, mode: 'none', reason: 'no_file' }),
+      playing({ enabled: false, mode: 'none', reason: 'player_refused' }),
+      playing({ enabled: false, mode: 'none', reason: 'player_unavailable' }),
+    ];
+    for (const answer of answers) {
+      const display = displayOf({ hasFile: true }, answer);
+      const claimsGone = display.note !== null && /não está mais no disco/.test(display.note);
+      if (claimsGone) expect(display.seal?.tone).not.toBe('success');
+    }
+  });
+});
+
 describe('the removal owns the row', () => {
   it('describes the wait, and the undo once the window is open', () => {
     const busy = displayOf({}, playing(), {

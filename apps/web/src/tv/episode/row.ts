@@ -5,9 +5,10 @@ import {
   episodeKey,
   episodeOrb,
   isUpcoming,
+  LIBRARY_SEAL,
   progressLabel,
   progressPercent,
-  stillSeal,
+  subtitleSeal,
 } from '../seriesNavigation';
 import type { EpisodeOrb } from '../seriesNavigation';
 import type { TvEpisode, TvEpisodeProgress } from '../tvSeriesApi';
@@ -179,6 +180,40 @@ const controlsOf = (state: EpisodeCardState): EpisodeControl[] => {
 };
 
 /**
+ * The still's seal, as a reading of the resolved state (T84 §1).
+ *
+ * It used to be read from the api's raw `hasFile`, which is how 133 rows of one measured load
+ * printed the success badge `pronto para assistir` **directly above** "O arquivo deste episódio não
+ * está mais no disco.": the api still claimed a file the player had already answered `file_missing`
+ * for. A badge is a statement about what the row offers, so it comes from the same union the
+ * sentence does:
+ *
+ * - `downloaded` — the file is on disk *and* the player proved it opens it: the success badge.
+ * - `unanswered` — the file is on disk and nobody has answered yet. That is not a failure (T83 §1),
+ *   so the row keeps the badge it always had; the absence of an answer is not a denial.
+ * - `preparing`/`downloading` — no file of its own yet: only a stream that really plays carries a
+ *   seal (`ao vivo`).
+ * - every other kind (a negative answer, a removal, a date, nothing to watch) carries none: the
+ *   row's own sentence is the whole truth there.
+ */
+const sealOf = (
+  state: EpisodeCardState,
+  playable: boolean,
+  subtitle: PlaybackDTO['subtitle']['state'] | null,
+): { label: string; tone: 'success' | 'warning' | 'neutral' } | null => {
+  switch (state.kind) {
+    case 'downloaded':
+    case 'unanswered':
+      return LIBRARY_SEAL;
+    case 'preparing':
+    case 'downloading':
+      return playable ? subtitleSeal(subtitle) : null;
+    default:
+      return null;
+  }
+};
+
+/**
  * The row of one episode.
  *
  * `playback` must already be the answer that applies to **this** identity (see
@@ -238,9 +273,8 @@ export function episodeRow(
     percent: playable ? progressPercent(episode.progress) : null,
     downloadPercent: options.downloadPercent ?? null,
     orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
-    // T46 §2: a still with a file says "pronto para assistir"; "ao vivo" is only for an episode
-    // that is not downloaded, where the track really is a live translation.
-    seal: stillSeal({ hasFile, playable, subtitle: playback?.subtitle?.state ?? null }),
+    // T46 §2 + T84 §1: the badge is the union's, not the api's `hasFile` — see `sealOf`.
+    seal: sealOf(state, playable, playback?.subtitle?.state ?? null),
     note: stillNote(state, episode, playback),
     synthetic: episode.synthetic === true,
   };

@@ -440,6 +440,58 @@ describe('a read that fails is not an answer (T83 §1)', () => {
   });
 });
 
+describe('the read is attempted for as long as the row is on screen (T84 §2)', () => {
+  /**
+   * The measured defect: the retry stopped after 8 rounds (~82 s), so a longer block of `/playback`
+   * left the rows neutral until a mutation or a navigation — the screen gave up silently, and the
+   * viewer had no way to make it ask again. The only thing allowed to stop the loop is the row
+   * leaving the screen.
+   */
+  it('keeps asking past the eighth failed round and heals without a reload', async () => {
+    let attempts = 0;
+    const api = stubApi(series([episode({ id: 14 })]), {
+      14: () => {
+        attempts += 1;
+        // Nine rounds refuse, the tenth answers: past the old cap of eight, well before anything a
+        // viewer would call a reload.
+        return attempts <= 9 ? jsonResponse({ error: 'boom' }, 500) : jsonResponse(playback());
+      },
+    });
+    const hook = mount({ retryMs: 2, maxRetryMs: 4 });
+
+    await waitFor(() => expect(hook.current.series).not.toBeNull());
+    // The row was asked more times than the old cap allowed, by itself.
+    await waitFor(() =>
+      expect(api.calls.playback.filter((id) => id === 14).length).toBeGreaterThan(9),
+    );
+    await waitFor(() => expect(hook.current.answered).toBe(true));
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).not.toBeNull();
+    // And it never needed the season to be read again: the healing is the read's own retry.
+    expect(api.calls.season).toBe(1);
+  });
+
+  it('stops the moment the row leaves the screen, and not before', async () => {
+    const api = stubApi(series([episode({ id: 14 })]), {
+      14: () => jsonResponse({ error: 'boom' }, 500),
+    });
+    const view = renderHook(() => useEpisodeData(2, { retryMs: 5, maxRetryMs: 10 }));
+    const hook = view.result;
+
+    await waitFor(() =>
+      expect(api.calls.playback.filter((id) => id === 14).length).toBeGreaterThanOrEqual(3),
+    );
+    // Still failing and still on screen: the loop is alive, and it is the screen that ends it.
+    expect(hook.current.answered).toBe(false);
+    view.unmount();
+
+    const atUnmount = api.calls.playback.length;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(api.calls.playback.length).toBe(atUnmount);
+  });
+});
+
 describe('the season read itself', () => {
   it('answers refresh() with the fresh season, and keeps the last one while a read runs', async () => {
     const api = stubApi(series([episode({ id: 14 })]), { 14: () => jsonResponse(playback()) });

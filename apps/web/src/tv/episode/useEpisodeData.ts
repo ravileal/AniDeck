@@ -38,15 +38,17 @@ export const PLAYBACK_READ_TIMEOUT_MS = 4000;
 /** The pause before the first retry of the identities that failed. Doubles every round. */
 export const PLAYBACK_RETRY_MS = 400;
 
-/** The ceiling of that pause: a season whose reads keep failing is asked once per ceiling. */
-export const PLAYBACK_RETRY_MAX_MS = 30_000;
-
 /**
- * How many consecutive failed rounds are retried. A transient failure (a restart of the player, a
- * dropped request) recovers long before this; an api that is down for good must not be hammered by
- * 171 rows every 30 s for the rest of the evening.
+ * The ceiling of that pause: a season whose reads keep failing is asked once per ceiling.
+ *
+ * This ceiling is the only brake, and it is deliberate (T84 §2): the loop has **no round limit**.
+ * The reviewed bundle stopped after 8 rounds (~82 s), so a block of `/playback` longer than that
+ * left the rows neutral until a mutation or a navigation — the screen had given up without saying
+ * so, and the viewer could not make it ask again. A read is now attempted for as long as the row is
+ * on screen (the effect's cleanup is the only stop), and the cap keeps a long outage civil at one
+ * round per 30 s instead of a request every 400 ms.
  */
-export const PLAYBACK_RETRY_ROUNDS = 8;
+export const PLAYBACK_RETRY_MAX_MS = 30_000;
 
 /** The season's episodes, ascending: the list's order is the season's order, whatever the read sent. */
 const sortedEpisodes = (episodes: readonly TvEpisode[]): TvEpisode[] =>
@@ -123,12 +125,11 @@ export function useEpisodeData(
    * The timings, as parameters: a suite states them instead of waiting four seconds for a budget it
    * is not testing. The screen passes none and gets the defaults.
    */
-  options: { readTimeoutMs?: number; retryMs?: number; maxRetryMs?: number; rounds?: number } = {},
+  options: { readTimeoutMs?: number; retryMs?: number; maxRetryMs?: number } = {},
 ): EpisodeData {
   const readTimeoutMs = options.readTimeoutMs ?? PLAYBACK_READ_TIMEOUT_MS;
   const retryMs = options.retryMs ?? PLAYBACK_RETRY_MS;
   const maxRetryMs = options.maxRetryMs ?? PLAYBACK_RETRY_MAX_MS;
-  const rounds = options.rounds ?? PLAYBACK_RETRY_ROUNDS;
 
   const detail = useApi((signal) => fetchTvSeries(seriesId, { signal }), [seriesId]);
   const series = detail.data;
@@ -178,10 +179,12 @@ export function useEpisodeData(
         return;
       }
       // A read that failed is not an answer: the season stays unanswered and the identity is asked
-      // again — without a reload, without dropping the answers that did land.
+      // again — without a reload, without dropping the answers that did land, and **without a round
+      // limit** (T84 §2). The pause grows only up to `PLAYBACK_RETRY_MAX_MS`, and the cleanup below
+      // is what ends the loop when the row leaves the screen.
       failedRounds.current += 1;
-      if (failedRounds.current > rounds) return;
-      const delay = Math.min(maxRetryMs, retryMs * 2 ** (failedRounds.current - 1));
+      const backoff = retryMs * 2 ** Math.min(failedRounds.current - 1, 16);
+      const delay = Math.min(maxRetryMs, backoff);
       retryTimer.current = window.setTimeout(() => setGeneration((value) => value + 1), delay);
     });
 
@@ -192,7 +195,7 @@ export function useEpisodeData(
         retryTimer.current = null;
       }
     };
-  }, [generation, maxRetryMs, readTimeoutMs, retryMs, rounds, signature]);
+  }, [generation, maxRetryMs, readTimeoutMs, retryMs, signature]);
 
   /**
    * The season is answered when every identity holds an answer read for that identity — the one

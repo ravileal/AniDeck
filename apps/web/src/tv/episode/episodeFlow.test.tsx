@@ -294,6 +294,65 @@ describe('the whole journey of one episode (onda 4)', () => {
 });
 
 describe('an episode whose file was deleted elsewhere', () => {
+  /**
+   * The measured defect, at the screen (T84 §1): the api kept `hasFile: true` for a file the player
+   * answered `file_missing` for, so 133 rows of one measured load painted the success badge
+   * "pronto para assistir" directly above "O arquivo deste episódio não está mais no disco.". The
+   * badge belongs to the resolved state, so a negative answer may not carry it.
+   */
+  it('says the file is gone without a success badge over it', async () => {
+    stubApi(
+      episode({ id: 194, hasFile: true, status: 'imported' }),
+      playback({
+        enabled: false,
+        mode: 'none',
+        hash: null,
+        file_index: null,
+        reason: 'file_missing',
+      }),
+    );
+    renderPage();
+
+    const node = await card();
+    await waitFor(() => expect(kindOf(node)).toBe('failed'));
+    expect(node.getAttribute('data-playable')).toBe('false');
+    expect(within(node).getByText('O arquivo deste episódio não está mais no disco.')).toBeTruthy();
+    // No success badge anywhere on the card: the badge describes what the row offers, and this row
+    // offers nothing to watch.
+    expect(within(node).queryByText('pronto para assistir')).toBeNull();
+    expect(node.querySelector('.tv-series-seal')).toBeNull();
+  });
+
+  it('keeps the badge while the answer has not arrived yet (unanswered is not a failure)', async () => {
+    const api = stubApi(episode({ id: 194, hasFile: true, status: 'imported' }), playback());
+    // The answer is held on the wire: the row is on screen with its file and no answer at all.
+    const held: { release: () => void } = { release: () => {} };
+    const wait = new Promise<void>((resolve) => {
+      held.release = resolve;
+    });
+    const mocked = vi.mocked(fetch);
+    const original = mocked.getMockImplementation();
+    mocked.mockImplementation((input: RequestInfo | URL, init: RequestInit = {}) => {
+      if (/\/episodes\/194\/playback$/.test(String(input)))
+        return wait.then(() => (original as NonNullable<typeof original>)(input, init));
+      return (original as NonNullable<typeof original>)(input, init);
+    });
+    renderPage();
+
+    const node = await card();
+    await waitFor(() => expect(kindOf(node)).toBe('unanswered'));
+    expect(within(node).getByText('pronto para assistir')).toBeTruthy();
+    expect(api.reads).toBeGreaterThanOrEqual(1);
+
+    // The answer lands and the row keeps the same badge, now backed by the player itself.
+    await act(async () => {
+      held.release();
+      await wait;
+    });
+    await waitFor(() => expect(kindOf(node)).toBe('downloaded'));
+    expect(within(node).getByText('pronto para assistir')).toBeTruthy();
+  });
+
   it('stops offering play and gets Baixar back on the next read, with no reload of the document', async () => {
     const api = stubApi(episode({ id: 194, hasFile: true, status: 'imported' }), playback());
     renderPage();

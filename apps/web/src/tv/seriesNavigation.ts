@@ -370,22 +370,16 @@ export function subtitleSeal(state: PlaybackSubtitleState | null | undefined): {
  * already imported is not live in that sense: it is a file on disk, ready to play, and the still says
  * what it is. The same sentence replaces the live seal in both the still's footer and its accessible
  * label, so the row never claims two different states.
+ *
+ * Since T84 §1 this badge is never read from the api's raw `hasFile`: it belongs to the resolved
+ * state, which is why `episode/row.ts` decides it (a file the player answered `file_missing` for
+ * must not wear it). This constant is the label itself, and stays here so the TV vocabulary is one
+ * place.
  */
 export const LIBRARY_SEAL = Object.freeze({
   label: 'pronto para assistir',
   tone: 'success' as const,
 });
-
-/** The subtitle seal for an episode, with the library state winning whenever a file exists. */
-export function stillSeal(input: {
-  hasFile: boolean;
-  playable: boolean;
-  subtitle: PlaybackSubtitleState | null | undefined;
-}): { label: string; tone: 'success' | 'warning' | 'neutral' } | null {
-  if (input.hasFile) return LIBRARY_SEAL;
-  if (!input.playable) return null;
-  return subtitleSeal(input.subtitle);
-}
 
 /**
  * The player URL, plus the deep-link param the contract asked for (F5 §Tocar).
