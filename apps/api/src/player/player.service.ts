@@ -63,10 +63,18 @@ import { pickVideoIndex } from './thumb.js';
  * playable file — and in that last case `hls_url` is `null`.
  *
  * `file` has two flavours, and they are told apart by `hash`: a complete torrent keeps its infohash
- * and file index, while a *library file* — the episode already on disk, with no torrent in the queue
- * or in the player — answers `hash:null`, `file_index:null` and a `/hls/local/<ref>/master.m3u8` URL
- * plus a `?local=<ref>` deep link (`reason:"library_file"`). When the recorded file is gone the
- * answer is `none` + `reason:"file_missing"`: an absent file is never dressed up as `live`.
+ * and file index, while a *library file* answers `hash:null`, `file_index:null` and a
+ * `/hls/local/<ref>/master.m3u8` URL plus a `?local=<ref>` deep link (`reason:"library_file"`). When
+ * the recorded file is gone the answer is `none` + `reason:"file_missing"`: an absent file is never
+ * dressed up as `live`.
+ *
+ * T73: an episode that has a file **always** gets the library-file flavour, even while the player
+ * still carries the finished torrent of the row that imported it, and both routes obey it. That
+ * torrent is the player's own remux of the download: it serves only the part already segmented (a
+ * duration that grows in jumps) and its subtitle probe never sees the file's embedded tracks, which
+ * is the regression the user hit — `mode:"file"` with a `/hls/<hash>/…` URL and no subtitle at all.
+ * The torrent stream keeps exactly one legitimate case: a row still `downloading`, where the file on
+ * disk is not the complete copy yet and `assistir enquanto baixa` plays the stream being produced.
  *
  * Errors are the three the contract names and nothing else: `503 player_disabled` (feature off,
  * checked before any read), `404 not_found` (episode/queue row does not exist) and
@@ -221,6 +229,17 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     const notes: string[] = [];
     const hash = normalizeHash(target.row.infoHash);
     const title = target.episode?.title ?? '';
+
+    // T73: the library file answers first, before the torrent is even looked at. An imported episode
+    // used to fall through to its row's torrent — `mode:"file"` with a `/hls/<hash>/…` URL — and the
+    // player's stream of that torrent carries neither the file's tracks nor its duration: the user
+    // saw an episode with no subtitle at all whose length grew with the segmentation. The one case
+    // that keeps the torrent is a row still *downloading*, where the bytes on disk are not the
+    // complete copy yet (`assistir enquanto baixa` plays the stream being produced).
+    if (target.row.state !== 'downloading') {
+      const library = await this.libraryOf(target, title, origin);
+      if (library !== null) return library;
+    }
 
     if (hash === null) {
       return (
@@ -577,6 +596,26 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
   }
 
   /**
+   * The library file behind a playback target, or `null` when the target has no file on disk (T73).
+   *
+   * Two shapes reach here: an episode route, which carries the episode (and its `has_file`), and a
+   * queue route, which carries the row and the files that row imported — a row that imported a file
+   * and still lists a torrent is exactly the case that used to stream the torrent.
+   */
+  private async libraryOf(
+    target: PlaybackTarget,
+    title: string,
+    origin?: string,
+  ): Promise<PlaybackDto | null> {
+    if (target.episode !== null) return this.libraryFilePlayback(target.episode, title, origin);
+    const path = target.libraryPath;
+    if (path === null || path.trim() === '') return null;
+    const file = this.libraryFile(path);
+    if (file === null) return null;
+    return this.filePlayback(file, title, origin);
+  }
+
+  /**
    * Fallback of `playbackOf` for the routes that reach it with a queue row: a row still downloading
    * is left to the torrent branch (a half-copied file must never be served as "complete"), every
    * other verdict asks the library.
@@ -599,9 +638,11 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
    * is a regular file — the player repeats that check against its own `LIBRARY_ROOT`, so a stale row
    * cannot talk either side into reading outside the library.
    *
-   * `null` means "this episode has no library file to speak of" (the caller keeps its own verdict);
-   * a file that was recorded but is gone answers `mode:"none"` with `reason:"file_missing"` — never
-   * `live`: there is nothing downloading.
+   * T73: this is the answer every episode that has a file gets, whether or not a queue row still
+   * names a torrent for it (see `libraryOf`). `null` means only one thing — there is no file to
+   * serve — and the caller keeps its own verdict; a path that was recorded and has since vanished
+   * answers `mode:"none"` with `reason:"file_missing"` instead, never `live`: there is nothing
+   * downloading.
    */
   private async libraryPlayback(
     episode: Episode | null,
@@ -609,9 +650,29 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     origin?: string,
   ): Promise<PlaybackDto | null> {
     if (episode === null) return null;
-    const candidates = [episode.file?.path, episode.file?.sourcePath].filter(
-      (candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '',
-    );
+    const playable = await this.libraryFilePlayback(episode, title, origin);
+    if (playable !== null) return playable;
+    if (!episode.hasFile) return null;
+    if (libraryCandidates(episode).length === 0) return null;
+    return { ...this.base('none', null, null, title, origin), reason: 'file_missing' };
+  }
+
+  /**
+   * The library file of an episode as a playback, or `null` when there is no usable file on disk.
+   *
+   * T73: this is the answer that wins over the torrent. A queue row is a *download* record — the
+   * torrent it names, which the player may still carry, is the remuxed stream of whatever that
+   * download produced: its duration is only the part already segmented, and its subtitle probe sees
+   * the segmenter's tracks instead of the file's. The imported file is the complete copy, with the
+   * full duration and every embedded track, so an episode that has one never plays the torrent.
+   */
+  private async libraryFilePlayback(
+    episode: Episode | null,
+    title: string | null,
+    origin?: string,
+  ): Promise<PlaybackDto | null> {
+    if (episode === null) return null;
+    const candidates = libraryCandidates(episode);
     // T47: `has_file` is the server's own statement that this episode has a file. A row that says
     // otherwise never plays from a path left on disk, and the verdict/probe of that path is dropped
     // so a later import cannot inherit it.
@@ -619,7 +680,6 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
       this.forgetFiles(candidates);
       return null;
     }
-    if (candidates.length === 0) return null;
 
     for (const candidate of candidates) {
       const file = this.libraryFile(candidate);
@@ -628,7 +688,7 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     // The recorded file is gone: its cached probe (and any failure verdict) is a fact about a file
     // that no longer exists, so it goes away with it.
     this.forgetFiles(candidates);
-    return { ...this.base('none', null, null, title, origin), reason: 'file_missing' };
+    return null;
   }
 
   /** Absolute real path of a library file inside `LIBRARY_PATH`, or `null` when unusable. */
@@ -1131,6 +1191,18 @@ const DOWNLOAD_IN_FLIGHT_STATES: readonly QueueState[] = [
 
 const isDownloadInFlight = (state: QueueState): boolean =>
   DOWNLOAD_IN_FLIGHT_STATES.includes(state);
+
+/**
+ * Paths an episode records for its library file, in the order they are tried (T73).
+ *
+ * `path` is where the importer put the file, `source_path` the name the torrent gave it — an
+ * in-place download writes the same absolute path in both, a scan may fill only one. Empty strings
+ * are dropped here so the loop that stats them has nothing to special-case.
+ */
+const libraryCandidates = (episode: Episode): string[] =>
+  [episode.file?.path, episode.file?.sourcePath].filter(
+    (candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '',
+  );
 
 /**
  * Whether the library file of this episode was deleted after its torrent imported it (T47).

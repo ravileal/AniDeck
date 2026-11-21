@@ -1061,7 +1061,14 @@ describe('PlayerService — an episode already on disk plays as a file (library_
     expect(answer.hls_url).toBeNull();
   });
 
-  it('keeps the torrent answer when the torrent is still in the player', async () => {
+  /**
+   * T73, the regression the user hit: an imported episode answered `mode:"file"` with the
+   * **torrent** URL while the player still carried the finished torrent of its row. The torrent
+   * stream is the player's own remux, so it only knows what it has produced (a duration that grew
+   * in jumps) and its segmenter never sees the library file's embedded tracks (no English, no PT).
+   * The library file is the complete copy: it answers, always, whatever the player still carries.
+   */
+  it('plays the library file even while the player still carries the finished torrent (T73)', async () => {
     const imported = {
       ...libraryEpisode(),
       // the torrent's own name for the file, which is the index hint `pickIndex` matches
@@ -1080,13 +1087,53 @@ describe('PlayerService — an episode already on disk plays as a file (library_
     const answer = await service.forEpisode('19');
 
     expect(answer.mode).toBe('file');
-    expect(answer.hash).toBe(LOWER_HASH);
-    expect(answer.file_index).toBe(1);
+    expect(answer.hash).toBeNull();
+    expect(answer.file_index).toBeNull();
     expect(answer.hls_url).toBe(
-      `https://player.example/hls/${LOWER_HASH}/1/master.m3u8?token=secret`,
+      `https://player.example/hls/local/${refOf(movie)}/master.m3u8?token=secret`,
     );
-    expect(answer.hls_url).not.toContain('/hls/local/');
-    expect(player.translateCalls).toHaveLength(1);
+    expect(answer.hls_url).not.toContain(`/hls/${LOWER_HASH}/`);
+    expect(answer.reason).toContain('library_file');
+    // The file is probed for its own tracks; the torrent pair is never touched, so the answer
+    // cannot name a track of a stream that is not the one being played.
+    expect(player.localSubtitleCalls).toEqual([refOf(movie)]);
+    expect(player.subtitleCalls).toEqual([]);
+    expect(player.translateCalls).toEqual([]);
+  });
+
+  it('answers the queue route from the library file of an imported row (T73)', async () => {
+    const { service } = build({
+      config: config(),
+      item: queueRow({ season: 4, episodes: [6], state: 'imported' }),
+      files: new Map([[QUEUE_ID, [{ episode: 6, path: movie, size: 471_345_200 }]]]),
+      torrents: [torrent({ percentDone: 1 })],
+    });
+
+    const answer = await service.forQueue(QUEUE_ID);
+
+    expect(answer.mode).toBe('file');
+    expect(answer.hash).toBeNull();
+    expect(answer.hls_url).toBe(
+      `https://player.example/hls/local/${refOf(movie)}/master.m3u8?token=secret`,
+    );
+    expect(answer.reason).toBe('library_file');
+  });
+
+  it('keeps the torrent stream for an episode with no file and a live torrent (T73)', async () => {
+    const { service } = build({
+      rows: [queueRow({ season: 4, episodes: [6], state: 'downloading' })],
+      config: config(),
+      episodes: [episode({ id: 19, season: 4, number: 6, hasFile: false, file: null })],
+      torrents: [torrent({ percentDone: 0.3 })],
+    });
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer.mode).toBe('live');
+    expect(answer.hash).toBe(LOWER_HASH);
+    expect(answer.hls_url).toBe(
+      `https://player.example/hls/${LOWER_HASH}/2/master.m3u8?token=secret`,
+    );
   });
 
   it('falls back to the library file when the finished torrent was removed from the player', async () => {
