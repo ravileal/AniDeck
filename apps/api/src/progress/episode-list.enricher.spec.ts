@@ -175,7 +175,15 @@ describe('EpisodeListEnricher', () => {
 
     const enriched = await enricher().enrich(
       seriesId,
-      rows.map((row) => dto(row, { queueItemId: 'q-1', state: 'imported', infoHash: null })),
+      rows.map((row) =>
+        dto(row, {
+          queueItemId: 'q-1',
+          state: 'imported',
+          infoHash: null,
+          phase: 'imported',
+          prepareError: null,
+        }),
+      ),
     );
 
     expect(enriched[0]?.thumbUrl).toBe(
@@ -208,6 +216,8 @@ describe('EpisodeListEnricher', () => {
           queueItemId: 'q-1',
           state: 'downloading',
           infoHash: index === 0 ? 'HASH123' : 'other',
+          phase: 'downloading',
+          prepareError: null,
         }),
       ),
     );
@@ -237,7 +247,13 @@ describe('EpisodeListEnricher', () => {
     const enriched = await enricher().enrich(
       seriesId,
       rows.map((row) =>
-        dto(row, { queueItemId: 'q-1', state: 'downloading', infoHash: 'hash123' }),
+        dto(row, {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: 'hash123',
+          phase: 'downloading',
+          prepareError: null,
+        }),
       ),
     );
 
@@ -251,6 +267,8 @@ describe('EpisodeListEnricher', () => {
       queueItemId: 'q-1',
       state: 'downloading',
       infoHash: 'hash123',
+      phase: 'downloading',
+      prepareError: null,
     };
 
     await enricher(buildConfig({ PLAYER_ENABLED: '0' })).enrich(

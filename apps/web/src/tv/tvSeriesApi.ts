@@ -1,7 +1,14 @@
 import { ApiError, apiErrorFromResponse } from '../api/client';
 import type { RequestOptions } from '../api/client';
 import { request } from '../api/client';
-import type { EpisodeDTO, PlaybackDTO, QueueState, SeriesDTO, SeriesDetailDTO } from '../api/types';
+import type {
+  EpisodeDTO,
+  PlaybackDTO,
+  QueuePhase,
+  QueueState,
+  SeriesDTO,
+  SeriesDetailDTO,
+} from '../api/types';
 
 /**
  * The TV series screen's view of the api contract (T37 F5, `/tmp/t37-f5-contract.md`).
@@ -53,18 +60,34 @@ export interface TvSeriesSummary extends SeriesDTO {
   bannerImage: string | null;
 }
 
-/** What `POST …/watch` answers: the playback plus the row it queued (202) or found (200). */
+/** What `POST …/watch` answers: the phase plus the playback (T71: `null` while preparing). */
 export interface TvWatchAnswer {
-  /** `202` when a release was grabbed now, `200` when the episode was already playable. */
+  /** `202` when a release was grabbed now, `200` when nothing was queued (or it already was). */
   status: number;
   /** `queue_items.id` (uuid), or `null` when there was nothing to queue. */
   queueItemId: string | null;
+  /** The row's phase at answer time; `null` only from an api deployed before T71. */
+  state: QueuePhase | null;
+  /**
+   * T71: `null` whenever the api did not wait for the player — the normal `preparing` answer. The
+   * screen reads `/playback` once the phase says the torrent is ready.
+   */
   playback: PlaybackDTO | null;
+  /**
+   * The submission budget expired while the api was still preparing. Not an error: the wait
+   * continues on the queue, exactly like a 202.
+   */
+  timedOut: boolean;
 }
 
 /** The download read the polling loop uses; only the facts that decide \"playable yet\" matter. */
 export interface TvDownloadSnapshot {
   state: QueueState | null;
+  /**
+   * T71: the derived phase of the row — `preparing` while the player accepts the torrent, then
+   * `downloading`. `null` from an api that predates the field, where the state alone answers.
+   */
+  phase: QueuePhase | null;
   /** `true` once the importer placed a library file — the moment `/playback` starts answering. */
   hasFile: boolean;
   /**
@@ -73,10 +96,18 @@ export interface TvDownloadSnapshot {
    * (T40): a cancellation and an importer blow-up are not the same wait.
    */
   lastError: string | null;
+  /** Why the player's preparation failed (`player_unavailable`, …), or `null` (T71). */
+  prepareError: string | null;
 }
 
-/** Request budget of `POST …/watch`: it searches indexers and grabs, so 8 s is not enough. */
-export const WATCH_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * Request budget of `POST …/watch` (T71).
+ *
+ * The route answers as soon as the queue row exists, so this is a transport guard and nothing else.
+ * An expired budget is read as "still preparing" — never as an error: the screen keeps waiting on
+ * the queue, which is what the user asked for in the first place.
+ */
+export const WATCH_REQUEST_TIMEOUT_MS = 15_000;
 
 const segment = (value: number | string): string => encodeURIComponent(String(value));
 
@@ -107,6 +138,21 @@ const stringList = (value: unknown): string[] => {
 /** AniList's 0–100 score, or `null`: anything that is not a finite number in range is "unknown". */
 const score = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+
+/** The phases the api derives (T71). A value outside the list is "this api does not say". */
+const QUEUE_PHASES: readonly string[] = [
+  'queued',
+  'preparing',
+  'downloading',
+  'importing',
+  'imported',
+  'failed',
+  'cancelled',
+  'swapped',
+];
+
+const readPhase = (value: unknown): QueuePhase | null =>
+  typeof value === 'string' && QUEUE_PHASES.includes(value) ? (value as QueuePhase) : null;
 
 const readProgress = (value: unknown): TvEpisodeProgress | null => {
   if (!isRecord(value)) return null;
@@ -222,7 +268,12 @@ export async function watchEpisode(
   const abort = (): void => controller.abort();
   if (options.signal?.aborted === true) controller.abort();
   else options.signal?.addEventListener('abort', abort);
-  const timer = setTimeout(abort, options.timeoutMs ?? WATCH_REQUEST_TIMEOUT_MS);
+  /** The budget fired: the api is still preparing, which is an answer and not an error (T71). */
+  let budgetExpired = false;
+  const timer = setTimeout(() => {
+    budgetExpired = true;
+    controller.abort();
+  }, options.timeoutMs ?? WATCH_REQUEST_TIMEOUT_MS);
 
   try {
     const response = await fetch(path, {
@@ -239,8 +290,19 @@ export async function watchEpisode(
     return {
       status: response.status,
       queueItemId: typeof queueItemId === 'string' && queueItemId !== '' ? queueItemId : null,
+      state: readPhase(record['state']),
       playback: readPlayback(record['playback']),
+      timedOut: false,
     };
+  } catch (reason: unknown) {
+    // The submission outlived the budget. That is exactly the case that used to paint "Sem conexão
+    // com o tracker / signal is aborted without reason" over a download that was in fact running:
+    // answer what is true and let the queue drive the wait. A caller abort (the screen went away)
+    // is rethrown — nobody is waiting for an answer any more.
+    if (budgetExpired && options.signal?.aborted !== true) {
+      return { status: 202, queueItemId: null, state: 'preparing', playback: null, timedOut: true };
+    }
+    throw reason;
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', abort);
@@ -278,9 +340,13 @@ export async function fetchDownloadSnapshot(
     const state = body['state'];
     return {
       state: typeof state === 'string' ? (state as QueueState) : null,
+      // T71: the phase the row answers with. Read defensively: an api without it still works,
+      // because `watchPollVerdict` falls back to the state and the file.
+      phase: readPhase(body['phase']),
       hasFile: isRecord(body['file']) && body['file'] !== null,
       // A read that predates the field answers `null`, never `undefined`.
       lastError: optionalString(body['lastError']),
+      prepareError: optionalString(body['prepareError']),
     };
   } catch (error: unknown) {
     if (error instanceof ApiError && error.status === 404) return null;

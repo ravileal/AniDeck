@@ -17,6 +17,7 @@ import type {
   DownloadSwap,
   ImportedFileEpisode,
   NewQueueItem,
+  PrepareState,
   QueueFileInfo,
   QueueHealthUpdate,
   QueueItem,
@@ -270,6 +271,15 @@ class FakeQueue implements QueueRepository {
   async markPaused(_id: string, at: string | null): Promise<QueueItem | null> {
     if (this.item === null) return null;
     this.item = { ...this.item, pausedAt: at };
+    return this.item;
+  }
+  async markPrepareState(
+    _id: string,
+    state: PrepareState,
+    error: string | null = null,
+  ): Promise<QueueItem | null> {
+    if (this.item === null) return null;
+    this.item = { ...this.item, prepareState: state, prepareError: error };
     return this.item;
   }
   async unblockSeries(): Promise<number> {

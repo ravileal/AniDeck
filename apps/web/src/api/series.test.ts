@@ -312,6 +312,27 @@ describe('episodeFailureNotice (T49)', () => {
     expect(notice.title).toBe('O download não começou');
     expect(notice.description).toBe('banco fora');
   });
+
+  /**
+   * T71: the raw transport message is gone. "signal is aborted without reason" was what the DOM
+   * threw when the watch call outlived the client budget, and it was both unreadable and false —
+   * the api finished the add and playback worked afterwards.
+   */
+  it('never prints the transport abort message (T71)', () => {
+    const aborted = episodeFailureNotice(
+      new ApiError(0, 'aborted', 'signal is aborted without reason'),
+    );
+    const timedOut = episodeFailureNotice(
+      new ApiError(0, 'timeout', 'Request timed out after 15000 ms'),
+    );
+
+    for (const notice of [aborted, timedOut]) {
+      expect(notice.title).toBe('Sem conexão com o tracker');
+      expect(notice.description).not.toContain('aborted');
+      expect(notice.description).not.toContain('timed out');
+      expect(notice.description).not.toContain('signal');
+    }
+  });
 });
 
 const release: ReleaseDTO = {
@@ -418,6 +439,29 @@ describe('watchEpisode (T49)', () => {
     const [input, init] = fetchMock.mock.calls[0] ?? [];
     expect(String(input)).toBe('/api/v1/series/7/episodes/1/3/watch');
     expect((init?.method ?? '').toUpperCase()).toBe('POST');
+  });
+
+  /**
+   * T71: the submission budget expiring is not a failure. The old call blocked on the player and
+   * outlived the budget, so this case threw an `ApiError(0, 'timeout')` and the screen printed
+   * "Sem conexão com o tracker / signal is aborted without reason" over a download that was running.
+   */
+  it('reads an expired submission budget as still preparing, never as an abort', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('signal is aborted without reason', 'AbortError')),
+            );
+          }),
+      ),
+    );
+
+    const answer = await watchEpisode(7, 1, 3, { timeoutMs: 5 });
+
+    expect(answer).toEqual({ queueItemId: null, state: 'preparing', playback: null });
   });
 });
 

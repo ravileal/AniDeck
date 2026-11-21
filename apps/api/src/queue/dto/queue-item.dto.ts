@@ -8,7 +8,8 @@ import type {
   QueueTransition,
   Release,
 } from '../../db/types.js';
-import { isActiveQueueState } from '../../db/types.js';
+import { isActiveQueueState, queuePhaseOf } from '../../db/types.js';
+import type { QueuePhase } from '../../db/types.js';
 
 /**
  * Response shape of the queue endpoints. Mirrors `QueueItemDTO` in docs/contracts.md field for
@@ -80,6 +81,14 @@ export interface QueueItemDto {
   season: number;
   episodes: number[];
   state: QueueState;
+  /**
+   * The row as the screens read it (T71): the pipeline state with the player's preparation leg
+   * folded in — `queued → preparing → downloading → importing → imported`, or `failed` with
+   * `prepareError` as the reason. Always present, so a client never has to derive it.
+   */
+  phase: QueuePhase;
+  /** Why the preparation failed (`player_unavailable`, …); `null` while it did not. */
+  prepareError: string | null;
   attempts: number;
   lastError: string | null;
   /** Episodes whose library file was deleted after this row imported them (T25.1). */
@@ -203,6 +212,8 @@ export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): Queu
   season: item.season,
   episodes: [...item.episodes],
   state: item.state,
+  phase: queuePhaseOf(item.state, item.prepareState ?? null),
+  prepareError: item.prepareError ?? null,
   attempts: item.attempts,
   lastError: item.lastError,
   removedEpisodes: [...(item.removedEpisodes ?? [])],

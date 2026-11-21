@@ -14,6 +14,7 @@ import type {
   NewQueueItem,
   NewRelease,
   NewSeries,
+  PrepareState,
   QueueFileInfo,
   QueueHealthUpdate,
   QueueItem,
@@ -288,6 +289,17 @@ export interface QueueRepository {
    * `state`: a paused download is still the live download of its release.
    */
   markPaused(id: string, at: string | null): Promise<QueueItem | null>;
+  /**
+   * Writes the player preparation leg of a row (T71): `preparing` while the player accepts the
+   * torrent, `ready` once it carries it, `failed` with the reason. Never touches `state`: the
+   * download client's pipeline is not the player's business, and a player that never accepted the
+   * magnet must not mark a live download as failed.
+   */
+  markPrepareState(
+    id: string,
+    state: PrepareState,
+    error?: string | null,
+  ): Promise<QueueItem | null>;
   /**
    * Drops every `target_exists` refusal for a series (T25.1). The conflict means "a different file
    * already occupies the target path", which a user fixing the conflict by hand (or by deleting the

@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
-import { ACTIVE_QUEUE_STATES } from '../db/types.js';
-import type { QueueState } from '../db/types.js';
+import { ACTIVE_QUEUE_STATES, queuePhaseOf } from '../db/types.js';
+import type { QueuePhase, QueueState } from '../db/types.js';
 import type { PlaybackDto } from '../player/dto/playback.dto.js';
 import { PlayerService } from '../player/player.service.js';
 import { ReleasesService } from '../releases/releases.service.js';
@@ -12,54 +12,41 @@ import { SeriesService } from '../series/series.service.js';
 import { isPackRelease, selectBestReleaseForEpisode } from '../series/series.selection.js';
 import type { WatchEpisodeDto } from './watch.dto.js';
 import { magnetForRelease, torrentUrlOf } from './watch.magnet.js';
+import { WatchPreparer } from './watch.preparer.js';
 
 /**
  * `POST /api/v1/series/:id/episodes/:season/:number/watch` — "assistir enquanto baixa"
- * (T37 F5, `/tmp/t37-f5-contract.md` §Assistir enquanto baixa; player half in T37 F6 S3).
+ * (T37 F5, reworked by T71).
  *
- * The TV screen calls this on an episode that has nothing to play yet: the endpoint guarantees a
- * queue item for that episode **and** the torrent in the player's own client, then answers with the
- * playback the screen opens while the torrent is still finding peers ("Aguardando dados" is the
- * player's screen, not a spinner on the api side).
+ * The route guarantees a queue item for that episode and hands the torrent to the player's own
+ * client, but it **never waits for the player**. That wait was the measured defect: the add alone
+ * may take a minute for the player to answer, the sum of the player calls passed the web client's
+ * 30 s budget, and the screen showed "Sem conexão com o tracker / signal is aborted without reason"
+ * while the server finished the add and playback worked afterwards.
  *
- * The second half is the part that used to be missing: `download.queued` goes to the stack's
- * Transmission through the hub, and the player — a different process with its own torrent client
- * — never heard of that torrent, so `playback` stayed `mode:"none"` forever. Every answer below
- * therefore goes through `PlayerService.preparePlayback`, which hands the magnet over when the
- * player does not carry it yet (idempotent: `GET /api/torrents` first) and never lets a player
- * outage become a 5xx.
+ * So the answer is one of three, and none of them waits on the player:
  *
- * Three outcomes, and no fourth:
+ * 1. **200 + playback** — the episode already has a library file. Nothing is queued and nothing is
+ *    downloaded: the player serves the path, and the answer is the `/playback` one.
+ * 2. **200 + phase, no playback** — a download for this episode is already in flight. The row is the
+ *    answer; the player is (re)engaged in the background when the row was not prepared yet, and the
+ *    screen keeps its loading while the phase is `preparing`.
+ * 3. **202 + `state:'preparing'`** — a release was grabbed now (the same selection rule and the same
+ *    grab path the bulk download uses, narrowed to this episode). The background preparation runs
+ *    the player half and moves the row to `ready` (phase `downloading`) or `failed` with a reason.
  *
- * 1. **200** — the episode is already playable, or a download for it is in flight (`queued`,
- *    `published`, `downloading`, paused or not). Nothing is written: a second call must never put a
- *    second row in the queue for the same episode, and the player already carries the torrent.
- * 2. **202** — a release was grabbed now (the same selection rule and the same grab path the
- *    desktop bulk download uses, narrowed to this episode so the client only fetches the file it
- *    needs) and the answer names the new queue item. The playback already carries `hash` and the
- *    HLS/deep-link URLs when the player took the magnet. A **settled** row of the episode
- *    (`imported`/`importing`/`failed`/`cancelled`/`swapped`) does not answer 200: an episode with no
- *    file is grabbed again, which is what makes "baixar de novo" work after a file was deleted
- *    (T53).
- * 3. **404** — the episode is not in this series' list (`not_found`), or no accepted release covers
- *    it (`no_release`). `409 release_blocked` comes from the grab itself, when the release is
- *    blocked by an earlier import failure; `409 already_active` when another row is genuinely
- *    downloading the same episode.
+ * A **settled** row of the episode (`imported`/`importing`/`failed`/`cancelled`/`swapped`) never
+ * answers 200: an episode with no file is grabbed again, which is what makes "baixar de novo" work
+ * after a file was deleted (T53).
  *
- * An episode the user unmonitored is **not** refused (T53): an explicit download is the user's
- * decision, so the episode is monitored again and the grab goes ahead — the same rule the library
- * card's `Baixar` follows, because both verbs must answer the same way.
+ * Release selection reads the **stored** rows first: the indexer search behind `refresh:true`
+ * measured ~20 s on this stack, which alone would break the sub-second submission. Only a series
+ * whose stored rows do not cover the episode pays one refresh, and that path still finishes well
+ * inside the client budget because the player is no longer part of it.
  *
- * A player that cannot be reached (offline, 401, short timeout) is **not** an error here: the
- * answer is the same 202/200 with `playback.mode:"none"` and a `reason` (`player_unavailable`),
- * because the download is real and the screen still has to learn what happened. `magnet_unavailable`
- * is the other honest refusal: nothing in the release (neither magnet nor infohash) can be given to
- * the player, and the log line names the `.torrent` URL it did have.
- *
- * The playback in the answer is the `GET /api/v1/episodes/:id/playback` body, produced by the same
- * service, so the two routes cannot disagree about mode, hash, file index or the HLS URL. That also
- * means the route inherits that contract's `503 player_disabled` — an endpoint whose whole answer is
- * a player URL is meaningless on a stack without a player.
+ * A player that cannot be reached (offline, 401, slow) is no longer visible here at all: the phase
+ * becomes `failed` with `player_unavailable` on the queue row, which is the one place the screen
+ * reads a reason from.
  */
 @Injectable()
 export class WatchService {
@@ -71,6 +58,7 @@ export class WatchService {
     @Inject(ReleasesService) private readonly releases: ReleasesService,
     @Inject(GrabService) private readonly grabs: GrabService,
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
+    @Inject(WatchPreparer) private readonly preparer: WatchPreparer,
   ) {}
 
   /** `origin` is the request's `Host`, passed through to the playback URL fixing. */
@@ -93,81 +81,189 @@ export class WatchService {
       // gated by the stopwatch — playing it downloads nothing.
       return {
         status: 200,
-        body: { queueItemId, playback: await this.playbackOf(episode, queueItemId, origin) },
+        body: {
+          queueItemId,
+          state: episode.download?.phase ?? 'imported',
+          playback: await this.playbackOf(episode, queueItemId, origin),
+        },
       };
     }
 
     // T53: an explicit download is the user's decision, so the stopwatch follows it instead of
-    // refusing the action. The episode is monitored again **once the grab is real** — below, after
-    // the release was found — and the flag exists to say "the tracker follows this on its own",
-    // not "the user may not ask for it". A synthetic row has no id to write (T45), so nothing is
-    // persisted for it: the series flag is what governs a row the api never materialised.
-
-    let status: 200 | 202 = 200;
-    let itemId = queueItemId;
-    let hash = episode.download?.infoHash ?? null;
-    let title = episode.title ?? '';
-    let guid: string | null = null;
-
-    if (!isLiveQueueRow(episode.download?.state)) {
-      const candidates = await this.releases.list(seriesId, {
-        refresh: true,
-        season,
-        episode: number,
-      });
-      const best = selectBestReleaseForEpisode(candidates, number);
-      // The rule ranks by `SelectableRelease`'s four fields; the row that carries the infohash,
-      // the title and the feed handle is the DTO of the same id in the list it was chosen from.
-      const release = best === null ? undefined : candidates.find((row) => row.id === best.id);
-      if (release === undefined) throw new NotFoundException({ error: 'no_release' });
-
-      hash = release.infoHash;
-      title = release.title;
-      guid = release.guid;
-
-      // The claim names the episode, so a pack release only fetches the file being watched
-      // (`narrow_to_episodes`); the queue row records the full list the release itself carries.
-      const grabbed = await this.grabs.grab(
-        isPackRelease(release)
-          ? { releaseId: release.id, episodes: [number] }
-          : { releaseId: release.id },
-      );
-      // T53: the download is real now, so an explicit ask re-arms the episode's stopwatch too —
-      // the one write the old `409 not_monitored` refusal used to forbid.
-      if (!episode.monitored) {
-        await this.reenableMonitoring(episode, seriesId, season, number);
-      }
-      this.logger.log(
-        `watch queued ${grabbed.item.id} for series ${seriesId} S${season}E${number} (release ${release.id})`,
-      );
-      itemId = grabbed.item.id;
-      status = 202;
+    // refusing the action. The flag exists to say "the tracker follows this on its own", not "the
+    // user may not ask for it"; a synthetic row has no id to write (T45).
+    if (isLiveQueueRow(episode.download?.state) && queueItemId !== null) {
+      return this.resume(episode, queueItemId, origin);
     }
+
+    return this.grab(episode, seriesId, season, number, origin);
+  }
+
+  /**
+   * A download for this episode is already in flight: the row is the answer, and the player is
+   * engaged in the background.
+   *
+   * The preparation is claimed (phase `preparing`) only when the row was never prepared or its last
+   * attempt failed — a row the player already carries keeps its `downloading` phase while the call
+   * re-checks it, so a second click cannot make the screen fall back from progress to the holding
+   * state.
+   */
+  private async resume(
+    episode: EpisodeDto,
+    queueItemId: string,
+    origin?: string,
+  ): Promise<{ status: 200; body: WatchEpisodeDto }> {
+    const row = await this.queue.findById(queueItemId);
+    const hash = episode.download?.infoHash ?? row?.infoHash ?? null;
+    const title = episode.title ?? '';
+    const phase =
+      episode.download?.phase ??
+      queuePhaseOf(episode.download?.state ?? 'queued', row?.prepareState ?? null);
+    const built = magnetForRelease({
+      magnet: row?.magnet ?? null,
+      infoHash: hash,
+      title,
+      guid: null,
+    });
+    if (built === null) {
+      this.logger.warn(
+        `watch: queue row ${queueItemId} has no magnet for the player (episode ${episode.number})`,
+      );
+    }
+
+    this.preparer.start(
+      {
+        queueItemId,
+        hash,
+        magnet: built?.magnet ?? null,
+        episodeId: episode.id === null ? null : String(episode.id),
+        title,
+        ...(origin === undefined ? {} : { origin }),
+      },
+      // A row still waiting for its first preparation goes back to `preparing`; one the player
+      // already accepted keeps its phase and is only re-verified.
+      { claim: phase !== 'downloading' },
+    );
+    this.logger.log(
+      `watch: episode ${episode.number} is already ${episode.download?.state}: preparation of ${queueItemId} runs in the background`,
+    );
+
+    return {
+      status: 200,
+      body: {
+        queueItemId,
+        state: phase,
+        playback: null,
+        reason: episode.download?.prepareError ?? null,
+      },
+    };
+  }
+
+  /**
+   * Nothing playable and nothing in flight: pick a release, queue it, answer — then prepare.
+   *
+   * The order matters for the promise this route makes. The row is written and marked `preparing`
+   * **before** the answer, so the 202 names a row whose phase the screen can immediately read; the
+   * player starts work only after the response is on its way.
+   */
+  private async grab(
+    episode: EpisodeDto,
+    seriesId: number,
+    season: number,
+    number: number,
+    origin?: string,
+  ): Promise<{ status: 202; body: WatchEpisodeDto }> {
+    const selected = await this.selectRelease(seriesId, season, number);
+    const release = selected.release;
+
+    // The claim names the episode, so a pack release only fetches the file being watched
+    // (`narrow_to_episodes`); the queue row records the full list the release itself carries.
+    const grabbed = await this.grabs.grab(
+      isPackRelease(release)
+        ? { releaseId: release.id, episodes: [number] }
+        : { releaseId: release.id },
+    );
+    const queueItemId = grabbed.item.id;
+
+    // T53: the download is real now, so an explicit ask re-arms the episode's stopwatch too — the
+    // one write the old `409 not_monitored` refusal used to forbid.
+    if (!episode.monitored) {
+      await this.reenableMonitoring(episode, seriesId, season, number);
+    }
+
+    // The phase the 202 answers is durable before the response: a screen that reads the queue the
+    // instant it gets the id sees `preparing`, never a row with no preparation leg.
+    await this.queue.markPrepareState(queueItemId, 'preparing', null);
+    this.logger.log(
+      `watch queued ${queueItemId} for series ${seriesId} S${season}E${number} (release ${release.id}, stored=${selected.stored})`,
+    );
 
     // The row's own magnet is the release's, as the grab stored it (rule 1 of `watch.magnet.ts`):
     // the player gets the torrent the tracker actually published, not a second guess at it.
-    const row = itemId === null ? null : await this.queue.findById(itemId);
-    const built = magnetForRelease({ magnet: row?.magnet ?? null, infoHash: hash, title, guid });
+    const row = await this.queue.findById(queueItemId);
+    const built = magnetForRelease({
+      magnet: row?.magnet ?? null,
+      infoHash: release.infoHash,
+      title: release.title,
+      guid: release.guid,
+    });
     if (built === null) {
       this.logger.warn(
         `watch: series ${seriesId} S${season}E${number} has no magnet for the player ` +
-          `(torrent_url=${torrentUrlOf(guid) ?? 'none'})`,
+          `(torrent_url=${torrentUrlOf(release.guid) ?? 'none'})`,
       );
     }
 
-    const prepared = await this.player.preparePlayback({
-      hash,
+    this.preparer.start({
+      queueItemId,
+      hash: release.infoHash,
       magnet: built?.magnet ?? null,
       episodeId: episode.id === null ? null : String(episode.id),
-      queueItemId: itemId,
-      title,
-      origin,
+      title: release.title,
+      ...(origin === undefined ? {} : { origin }),
     });
-    this.logger.log(
-      `watch ${prepared.status} torrent ${hash ?? 'none'} for series ${seriesId} S${season}E${number}`,
-    );
 
-    return { status, body: { queueItemId: itemId, playback: prepared.playback } };
+    return {
+      status: 202,
+      body: { queueItemId, state: 'preparing', playback: null, reason: null },
+    };
+  }
+
+  /**
+   * The release to grab: the stored rows first, one indexer refresh when they cover nothing.
+   *
+   * `stored` is reported so the log line and the tests can tell the two paths apart — the fast path
+   * is the one the submission promises, and a 20 s refresh is exactly what it must not do on an
+   * episode the series screen already knows about.
+   */
+  private async selectRelease(
+    seriesId: number,
+    season: number,
+    number: number,
+  ): Promise<{ release: ReleaseDtoOfWatch; stored: boolean }> {
+    const stored = await this.releases.list(seriesId, { season, episode: number, refresh: false });
+    const fromStored = this.best(stored, number);
+    if (fromStored !== null) return { release: fromStored, stored: true };
+
+    this.logger.log(
+      `watch: no stored release covers series ${seriesId} S${season}E${number}; searching the indexers once`,
+    );
+    const refreshed = await this.releases.list(seriesId, {
+      season,
+      episode: number,
+      refresh: true,
+    });
+    const fromSearch = this.best(refreshed, number);
+    if (fromSearch === null) throw new NotFoundException({ error: 'no_release' });
+    return { release: fromSearch, stored: false };
+  }
+
+  /** The best served row for the episode, as the full DTO the grab needs (id, hash, guid, title). */
+  private best(candidates: readonly ReleaseDtoOfWatch[], number: number): ReleaseDtoOfWatch | null {
+    const best = selectBestReleaseForEpisode(candidates, number);
+    // The rule ranks by `SelectableRelease`'s four fields; the row that carries the infohash, the
+    // title and the feed handle is the DTO of the same id in the list it was chosen from.
+    return best === null ? null : (candidates.find((row) => row.id === best.id) ?? null);
   }
 
   /**
@@ -206,6 +302,9 @@ export class WatchService {
   }
 }
 
+/** The release DTO the selection returns; named so the file reads without importing the class. */
+type ReleaseDtoOfWatch = Awaited<ReturnType<ReleasesService['list']>>[number];
+
 /**
  * States that mean "the queue already has work for this episode".
  *
@@ -224,3 +323,7 @@ const LIVE_QUEUE_STATES: readonly QueueState[] = ACTIVE_QUEUE_STATES;
 
 const isLiveQueueRow = (state: QueueState | undefined): boolean =>
   state !== undefined && LIVE_QUEUE_STATES.includes(state);
+
+/** Phase of a row the caller already read; `queued` is the honest answer for a missing one. */
+export const phaseOfState = (state: QueueState | undefined): QueuePhase =>
+  queuePhaseOf(state ?? 'queued', null);

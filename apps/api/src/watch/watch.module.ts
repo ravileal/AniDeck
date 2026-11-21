@@ -6,6 +6,7 @@ import { WatchdogClockModule } from '../queue/watchdog-clock.module.js';
 import { ReleasesModule } from '../releases/releases.module.js';
 import { SeriesModule } from '../series/series.module.js';
 import { EpisodeWatchController } from './watch.controller.js';
+import { WatchPreparer } from './watch.preparer.js';
 import { WatchService } from './watch.service.js';
 
 /**
@@ -20,10 +21,14 @@ import { WatchService } from './watch.service.js';
  * `GrabService` is provided here as well as in `AppModule` and `DownloadsModule`: it is a stateless
  * class that writes through the shared repositories and publisher, so a third instance is not a
  * third publish path.
+ *
+ * `WatchPreparer` is the part that outlives the request (T71): it runs the player add and the
+ * playback resolution after the 202 is sent, and records the outcome on the queue row. It lives in
+ * this module so the route, its controller and the background half are one deployable unit.
  */
 @Module({
   imports: [DatabaseModule, SeriesModule, ReleasesModule, PlayerModule, WatchdogClockModule],
   controllers: [EpisodeWatchController],
-  providers: [WatchService, GrabService],
+  providers: [WatchService, WatchPreparer, GrabService],
 })
 export class WatchModule {}

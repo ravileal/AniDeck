@@ -22,6 +22,8 @@ import type {
   ReleaseVerdict,
   Series,
 } from './types.js';
+import type { PrepareState } from './types.js';
+import { isPrepareState } from './types.js';
 
 /**
  * Row shapes are internal to the persistence layer: repositories translate them into domain types
@@ -138,6 +140,10 @@ export interface QueueItemRow {
   download_removed_at: string | null;
   /** Set when the user paused the torrent (T43); `NULL` means not paused. */
   paused_at: string | null;
+  /** Player preparation leg (T71); `NULL` for a row no submission prepared. */
+  prepare_state: string | null;
+  /** Why that preparation failed (`player_unavailable`, …); `NULL` otherwise. */
+  prepare_error: string | null;
   /** Root of the watchdog's swap chain (T28.3); `NULL` means this row is the root. */
   chain_id: string | null;
   swap_index: number;
@@ -317,6 +323,8 @@ export const mapQueueItem = (row: QueueItemRow): QueueItem => ({
   removedEpisodes: parseNumberArray(row.removed_episodes),
   downloadRemovedAt: row.download_removed_at,
   pausedAt: row.paused_at ?? null,
+  prepareState: parsePrepareState(row.prepare_state),
+  prepareError: row.prepare_error ?? null,
   chainId: row.chain_id ?? null,
   swapIndex: row.swap_index ?? 0,
   swapReason: row.swap_reason ?? null,
@@ -327,6 +335,12 @@ export const mapQueueItem = (row: QueueItemRow): QueueItem => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
+
+/**
+ * `prepare_state` as a value (T71). An unknown string is a row written by a newer api: it is read as
+ * "no preparation" instead of throwing, because a queue list must never fail over one column.
+ */
+const parsePrepareState = (raw: unknown): PrepareState | null => (isPrepareState(raw) ? raw : null);
 
 /** A JSON object column, or `null` when the column is empty/malformed (never `{}` by accident). */
 const parseNullableObject = (raw: unknown): Record<string, unknown> | null => {

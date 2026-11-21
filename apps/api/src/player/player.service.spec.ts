@@ -663,6 +663,35 @@ describe('PlayerService — index, mode and the unplayable cases', () => {
 
     expect(answer.mode).toBe('file');
   });
+
+  /**
+   * T71, the re-download: the imported row that outlived its file must not answer for the episode
+   * while a new download of it is in flight — it can only say `no_file`, and the TV would spin on
+   * that answer even though the player already carries the torrent being prepared.
+   */
+  it('answers with the live re-grab when the imported row lost its file (T71)', async () => {
+    const imported = queueRow({
+      id: 'aaaaaaaa-1111-2222-3333-444444444444',
+      state: 'imported',
+      createdAt: '2026-11-01T00:00:00.000Z',
+    });
+    const regrab = queueRow({
+      id: 'bbbbbbbb-1111-2222-3333-444444444444',
+      state: 'published',
+      createdAt: '2026-11-20T00:00:00.000Z',
+      prepareState: 'ready',
+    });
+    const { service } = build({
+      rows: [regrab, imported],
+      episodes: [episode({ hasFile: false, file: null })],
+      torrents: [torrent({ percentDone: 0.2 })],
+    });
+
+    const answer = await service.forEpisode('3');
+
+    expect(answer.mode).toBe('live');
+    expect(answer.reason).not.toBe('no_file');
+  });
 });
 
 describe('PlayerService — the playerUrl handed to the web carries the token (B2)', () => {

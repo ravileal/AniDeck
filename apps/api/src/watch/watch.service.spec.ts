@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import type { QueueRepository } from '../db/ports.js';
-import type { QueueItem, QueueState } from '../db/types.js';
+import type { NewQueueItem, PrepareState, QueueItem, QueuePhase, QueueState } from '../db/types.js';
 import type { PlaybackDto } from '../player/dto/playback.dto.js';
 import type { PlayerService, PreparePlaybackInput } from '../player/player.service.js';
 import type { ReleasesService } from '../releases/releases.service.js';
@@ -9,17 +9,26 @@ import type { ReleaseDto } from '../releases/releases.dto.js';
 import type { GrabService } from '../queue/grab.service.js';
 import type { EpisodeDto } from '../series/series.dto.js';
 import type { SeriesService } from '../series/series.service.js';
+import { WatchPreparer } from './watch.preparer.js';
 import { WatchService } from './watch.service.js';
 
 /**
- * T37 F5/F6 — "assistir enquanto baixa" (POST …/watch).
+ * T71 — the submission that never waits on the player.
  *
- * The answers pinned here: an episode that already plays (or already has a file) comes back 200
- * **without** a grab, an episode with nothing playable is grabbed and comes back 202 with the new
- * queue item, and a number the season does not have is a 404 before any indexer is touched. On top
- * of that, every path that has no file must hand the torrent to the player (T37 F6 S3): which
- * magnet it sends, the identity it names, and the fact that a player which cannot be reached costs
- * a reason instead of the answer.
+ * The defect being pinned: `POST …/watch` used to run the whole player chain inside the request
+ * (`listTorrents`, `addTorrent` — which the player may only answer after a minute of metadata —
+ * `listTorrents` again, then the playback), so the web client's 30 s budget expired, the UI printed
+ * "Sem conexão com o tracker / signal is aborted without reason", and playback worked afterwards
+ * because the server had finished the add.
+ *
+ * What the tests below hold:
+ *
+ * - a **hung player** still gets a 202 in the same tick, with the row in `preparing` and no error;
+ * - the phase flips to `ready` (read as `downloading`) by itself when the player resolves;
+ * - a player that fails writes `failed` + the reason on the row instead of failing the request;
+ * - an episode that already plays is still answered from the library file, with no grab;
+ * - a download already in flight is answered from the row, and the player is engaged in the
+ *   background instead of inside the request.
  */
 
 const playback = (mode: PlaybackDto['mode'] = 'live'): PlaybackDto => ({
@@ -84,24 +93,51 @@ interface Recorder {
   playbackFor: string[];
   /** Episodes whose stopwatch the route re-armed (T53: an explicit download re-monitors). */
   monitored: { seriesId: number; season: number; number: number }[];
+  /** Every phase write on a row, in order — what the screens read as `phase` (T71). */
+  phases: { id: string; state: PrepareState; error: string | null }[];
+  /** `release` list calls, so the stored-first rule is provable. */
+  listed: { refresh: boolean }[];
 }
+
+/** A player answer that never comes until the test says so — the measured ~4 s+ add. */
+const deferredPlayer = () => {
+  let resolve: (status: string) => void = () => {};
+  let reject: (error: unknown) => void = () => {};
+  const answer = new Promise<string>((settle, fail) => {
+    resolve = settle;
+    reject = fail;
+  });
+  return {
+    answer,
+    resolve: (status = 'added') => resolve(status),
+    reject: (error: unknown) => reject(error),
+  };
+};
 
 const build = (
   options: {
     episodes?: EpisodeDto[];
     releases?: ReleaseDto[];
+    /** Rows the stored read answers; defaults to none (a fresh grab). */
+    refreshed?: ReleaseDto[];
     queueItemId?: string;
     /** Answer of the player's `preparePlayback`; defaults to "the player took the magnet". */
-    prepared?: { status: string; playback: PlaybackDto };
+    prepared?: { status: string; playback: PlaybackDto } | Promise<string>;
     /** Magnet the queue row carries (`null` for a row that has none, e.g. a TokyoTosho grab). */
     rowMagnet?: string | null;
     row?: QueueItem | null;
   } = {},
 ) => {
-  const record: Recorder = { grabbed: [], prepared: [], playbackFor: [], monitored: [] };
+  const record: Recorder = {
+    grabbed: [],
+    prepared: [],
+    playbackFor: [],
+    monitored: [],
+    phases: [],
+    listed: [],
+  };
   const list = options.episodes ?? [episode()];
   const queueItemId = options.queueItemId ?? 'q-new';
-  const answer = options.prepared ?? { status: 'added', playback: playback() };
 
   const series = {
     listEpisodes: async (): Promise<EpisodeDto[]> => list,
@@ -115,6 +151,7 @@ const build = (
       return row === undefined ? episode() : { ...row, monitored: true };
     },
   } as unknown as SeriesService;
+
   const player = {
     forEpisode: async (id: string): Promise<PlaybackDto> => {
       record.playbackFor.push(`episode:${id}`);
@@ -124,22 +161,34 @@ const build = (
       record.playbackFor.push(`queue:${id}`);
       return playback('none');
     },
-    preparePlayback: async (
-      input: PreparePlaybackInput,
-    ): Promise<{ status: string; playback: PlaybackDto }> => {
+    preparePlayback: async (input: PreparePlaybackInput): Promise<unknown> => {
       record.prepared.push(input);
-      return answer;
+      if (options.prepared !== undefined) {
+        if (options.prepared instanceof Promise) {
+          const status = await options.prepared;
+          return { status, playback: playback() };
+        }
+        return options.prepared;
+      }
+      return { status: 'added', playback: playback() };
     },
   } as unknown as PlayerService;
+
   const releases = {
-    list: async (): Promise<ReleaseDto[]> => options.releases ?? [release()],
+    list: async (_seriesId: number, query: { refresh: boolean }): Promise<ReleaseDto[]> => {
+      record.listed.push({ refresh: query.refresh });
+      if (!query.refresh) return options.releases ?? [release()];
+      return options.refreshed ?? options.releases ?? [release()];
+    },
   } as unknown as ReleasesService;
+
   const grabs = {
     grab: async (input: unknown) => {
       record.grabbed.push(input);
       return { item: { id: queueItemId }, created: true };
     },
   } as unknown as GrabService;
+
   const queue = {
     findById: async (id: string): Promise<QueueItem | null> =>
       options.row === undefined
@@ -147,12 +196,32 @@ const build = (
             id,
             magnet:
               options.rowMagnet === undefined ? 'magnet:?xt=urn:btih:hash123' : options.rowMagnet,
+            prepareState: null,
           } as QueueItem)
         : options.row,
+    markPrepareState: async (
+      id: string,
+      state: PrepareState,
+      error: string | null = null,
+    ): Promise<QueueItem> => {
+      record.phases.push({ id, state, error });
+      return { id, prepareState: state, prepareError: error } as QueueItem;
+    },
+    create: async (input: NewQueueItem): Promise<QueueItem> =>
+      ({ id: 'q-new', ...input }) as QueueItem,
   } as unknown as QueueRepository;
 
-  return { service: new WatchService(series, player, releases, grabs, queue), record };
+  const preparer = new WatchPreparer(player, queue);
+  return {
+    service: new WatchService(series, player, releases, grabs, queue, preparer),
+    preparer,
+    record,
+  };
 };
+
+/** The phase a pipeline state reads as when nothing prepared the row (T71's mapping). */
+const phaseOf = (state: QueueState): QueuePhase =>
+  state === 'published' || state === 'queued' ? 'queued' : state;
 
 const watchOf = async (harness: ReturnType<typeof build>) => harness.service.watch(1, 1, 3);
 
@@ -172,7 +241,13 @@ describe('WatchService', () => {
             releaseGroup: null,
             importedAt: '2026-11-13T00:00:00.000Z',
           },
-          download: { queueItemId: 'q-old', state: 'imported', infoHash: 'hash123' },
+          download: {
+            queueItemId: 'q-old',
+            state: 'imported',
+            infoHash: 'hash123',
+            phase: 'imported',
+            prepareError: null,
+          },
         }),
       ],
     });
@@ -181,7 +256,8 @@ describe('WatchService', () => {
 
     expect(outcome.status).toBe(200);
     expect(outcome.body.queueItemId).toBe('q-old');
-    expect(outcome.body.playback.mode).toBe('live');
+    expect(outcome.body.playback?.mode).toBe('live');
+    expect(outcome.body.state).toBe('imported');
     expect(harness.record.grabbed).toEqual([]);
     // A file is served from its path: the player is never asked for a torrent.
     expect(harness.record.prepared).toEqual([]);
@@ -193,13 +269,25 @@ describe('WatchService', () => {
     'answers 200 without a second queue item while the row is %s',
     async (state) => {
       const harness = build({
-        episodes: [episode({ download: { queueItemId: 'q-live', state, infoHash: 'hash123' } })],
+        episodes: [
+          episode({
+            download: {
+              queueItemId: 'q-live',
+              state,
+              infoHash: 'hash123',
+              phase: state === 'downloading' ? 'downloading' : 'queued',
+              prepareError: null,
+            },
+          }),
+        ],
       });
 
       const outcome = await watchOf(harness);
 
       expect(outcome.status).toBe(200);
       expect(outcome.body.queueItemId).toBe('q-live');
+      // The row is the answer: nothing is grabbed and nothing is awaited.
+      expect(outcome.body.playback).toBeNull();
       expect(harness.record.grabbed).toEqual([]);
     },
   );
@@ -214,7 +302,17 @@ describe('WatchService', () => {
     'grabs again when the only row is the settled %s and the episode has no file',
     async (state) => {
       const harness = build({
-        episodes: [episode({ download: { queueItemId: 'q-dead', state, infoHash: 'hash123' } })],
+        episodes: [
+          episode({
+            download: {
+              queueItemId: 'q-dead',
+              state,
+              infoHash: 'hash123',
+              phase: phaseOf(state),
+              prepareError: null,
+            },
+          }),
+        ],
       });
 
       const outcome = await watchOf(harness);
@@ -225,15 +323,21 @@ describe('WatchService', () => {
     },
   );
 
-  it('answers 202 with the new queue item and the playback after a grab', async () => {
+  it('answers 202 with the new row already in preparing, before the player says anything', async () => {
     const harness = build();
 
     const outcome = await harness.service.watch(1, 1, 3, '192.168.1.12:8481');
 
     expect(outcome.status).toBe(202);
-    expect(outcome.body.queueItemId).toBe('q-new');
-    expect(outcome.body.playback).toEqual(playback());
+    expect(outcome.body).toEqual({
+      queueItemId: 'q-new',
+      state: 'preparing',
+      playback: null,
+      reason: null,
+    });
     expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+    // The phase is durable on the row before the response leaves.
+    expect(harness.record.phases[0]).toEqual({ id: 'q-new', state: 'preparing', error: null });
   });
 
   it('narrows a pack claim to the episode being watched', async () => {
@@ -250,10 +354,30 @@ describe('WatchService', () => {
     expect(harness.record.grabbed).toEqual([{ releaseId: 5, episodes: [3] }]);
   });
 
+  it('selects from the stored rows and never searches the indexers for a known episode', async () => {
+    const harness = build();
+
+    await watchOf(harness);
+
+    // One read, no refresh: the indexer search measured ~20 s on this stack and would alone break
+    // the sub-second submission.
+    expect(harness.record.listed).toEqual([{ refresh: false }]);
+  });
+
+  it('searches once when no stored row covers the episode', async () => {
+    const harness = build({ releases: [], refreshed: [release()] });
+
+    const outcome = await watchOf(harness);
+
+    expect(outcome.status).toBe(202);
+    expect(harness.record.listed).toEqual([{ refresh: false }, { refresh: true }]);
+  });
+
   it('names the queue route for a synthetic row (no id to play by episode)', async () => {
     const harness = build({ episodes: [episode({ id: null, synthetic: true })] });
 
     await watchOf(harness);
+    await harness.preparer.whenIdle();
 
     expect(harness.record.prepared[0]?.episodeId).toBeNull();
     expect(harness.record.prepared[0]?.queueItemId).toBe('q-new');
@@ -295,6 +419,7 @@ describe('WatchService', () => {
     const harness = build({
       episodes: [episode({ monitored: false, download: null })],
       releases: [],
+      refreshed: [],
     });
 
     await expect(watchOf(harness)).rejects.toMatchObject({ response: { error: 'no_release' } });
@@ -310,7 +435,7 @@ describe('WatchService', () => {
   });
 
   it('answers 404 no_release when nothing accepted covers the episode', async () => {
-    const harness = build({ releases: [] });
+    const harness = build({ releases: [], refreshed: [] });
 
     await expect(harness.service.watch(1, 1, 3)).rejects.toMatchObject({
       response: { error: 'no_release' },
@@ -319,14 +444,91 @@ describe('WatchService', () => {
   });
 });
 
-describe('WatchService — the player half (T37 F6 S3)', () => {
-  it('hands the row magnet to the player on a fresh grab, with the identity of the episode', async () => {
+describe('WatchService — the background preparation (T71)', () => {
+  /**
+   * The measured complaint, as a test: the player's add takes longer than the web client's whole
+   * 30 s budget. The submission must answer anyway, and the row must say `preparing` until the add
+   * finishes — not fail, and not carry an abort.
+   */
+  it('answers 202 immediately with preparing while the player add hangs, then flips to ready', async () => {
+    const player = deferredPlayer();
+    const harness = build({ prepared: player.answer });
+
+    const startedAt = Date.now();
+    const outcome = await watchOf(harness);
+    const elapsed = Date.now() - startedAt;
+
+    // The request never awaited the player: it answered while the add was still open.
+    expect(outcome.status).toBe(202);
+    expect(outcome.body.state).toBe('preparing');
+    expect(outcome.body.playback).toBeNull();
+    expect(elapsed).toBeLessThan(1_000);
+    expect(harness.record.prepared).toHaveLength(1);
+    expect(harness.preparer.isPreparing('q-new')).toBe(true);
+    // `preparing` is the last phase written: nothing has failed while the add is open.
+    expect(harness.record.phases.at(-1)).toEqual({
+      id: 'q-new',
+      state: 'preparing',
+      error: null,
+    });
+
+    // ... and well past the client's budget, the player finally answers.
+    player.resolve('added');
+    await harness.preparer.whenIdle();
+
+    expect(harness.record.phases.at(-1)).toEqual({ id: 'q-new', state: 'ready', error: null });
+    expect(harness.preparer.isPreparing('q-new')).toBe(false);
+  });
+
+  it('records failed with the player reason instead of failing the request', async () => {
+    const harness = build({
+      prepared: {
+        status: 'unavailable',
+        playback: {
+          ...playback('none'),
+          hash: 'hash123',
+          hls_url: null,
+          reason: 'player_unavailable',
+        },
+      },
+    });
+
+    const outcome = await watchOf(harness);
+    expect(outcome.status).toBe(202);
+    expect(outcome.body.state).toBe('preparing');
+
+    await harness.preparer.whenIdle();
+
+    expect(harness.record.phases.at(-1)).toEqual({
+      id: 'q-new',
+      state: 'failed',
+      error: 'player_unavailable',
+    });
+  });
+
+  it('records failed when the player is disabled outright', async () => {
+    const harness = build();
+    const player = harness.service as unknown as { player: { preparePlayback: unknown } };
+    player.player.preparePlayback = async () => {
+      throw new Error('player_disabled');
+    };
+
+    await watchOf(harness);
+    await harness.preparer.whenIdle();
+
+    expect(harness.record.phases.at(-1)).toEqual({
+      id: 'q-new',
+      state: 'failed',
+      error: 'player_disabled',
+    });
+  });
+
+  it('hands the row magnet to the player, with the identity of the episode', async () => {
     const harness = build();
 
-    const outcome = await harness.service.watch(1, 1, 3, '192.168.1.12:8481');
+    await harness.service.watch(1, 1, 3, '192.168.1.12:8481');
+    await harness.preparer.whenIdle();
 
-    expect(outcome.status).toBe(202);
-    expect(harness.record.prepared).toHaveLength(1);
     expect(harness.record.prepared[0]).toMatchObject({
       hash: 'hash123',
       episodeId: '11',
@@ -343,6 +545,7 @@ describe('WatchService — the player half (T37 F6 S3)', () => {
     const harness = build({ rowMagnet: null });
 
     await watchOf(harness);
+    await harness.preparer.whenIdle();
 
     const magnet = harness.record.prepared[0]?.magnet ?? '';
     expect(magnet.startsWith('magnet:?xt=urn:btih:hash123')).toBe(true);
@@ -350,14 +553,23 @@ describe('WatchService — the player half (T37 F6 S3)', () => {
     expect(magnet).toContain('tr=');
   });
 
-  it('prepares the player for a row that already exists, without a second queue item', async () => {
+  it('prepares a row that already exists, without a second queue item', async () => {
     const harness = build({
       episodes: [
-        episode({ download: { queueItemId: 'q-live', state: 'published', infoHash: 'hash123' } }),
+        episode({
+          download: {
+            queueItemId: 'q-live',
+            state: 'published',
+            infoHash: 'hash123',
+            phase: 'queued',
+            prepareError: null,
+          },
+        }),
       ],
     });
 
     const outcome = await watchOf(harness);
+    await harness.preparer.whenIdle();
 
     expect(outcome.status).toBe(200);
     expect(outcome.body.queueItemId).toBe('q-live');
@@ -367,29 +579,31 @@ describe('WatchService — the player half (T37 F6 S3)', () => {
       queueItemId: 'q-live',
       episodeId: '11',
     });
+    // The row was never prepared, so the claim is honest: it goes back to preparing while it runs.
+    expect(harness.record.phases[0]).toEqual({ id: 'q-live', state: 'preparing', error: null });
   });
 
-  it('still answers 202 with mode:none and a reason when the player is unreachable', async () => {
+  it('re-verifies a row the player already carries without dropping it out of downloading', async () => {
     const harness = build({
-      prepared: {
-        status: 'unavailable',
-        playback: {
-          ...playback('none'),
-          hash: 'hash123',
-          hls_url: null,
-          reason: 'player_unavailable',
-        },
-      },
+      episodes: [
+        episode({
+          download: {
+            queueItemId: 'q-live',
+            state: 'downloading',
+            infoHash: 'hash123',
+            phase: 'downloading',
+            prepareError: null,
+          },
+        }),
+      ],
     });
 
-    const outcome = await harness.service.watch(1, 1, 3);
+    const outcome = await watchOf(harness);
+    await harness.preparer.whenIdle();
 
-    expect(outcome.status).toBe(202);
-    expect(outcome.body.queueItemId).toBe('q-new');
-    expect(outcome.body.playback.mode).toBe('none');
-    expect(outcome.body.playback.reason).toBe('player_unavailable');
-    // The grab is real: the download was queued even though the player said nothing.
-    expect(harness.record.grabbed).toEqual([{ releaseId: 5 }]);
+    expect(outcome.body.state).toBe('downloading');
+    // No `preparing` write: a second click cannot make the screen fall back from progress.
+    expect(harness.record.phases.map((phase) => phase.state)).toEqual(['ready']);
   });
 
   it('sends a null magnet when the release has no infohash, keeping the reason honest', async () => {
@@ -403,9 +617,14 @@ describe('WatchService — the player half (T37 F6 S3)', () => {
     });
 
     const outcome = await watchOf(harness);
+    await harness.preparer.whenIdle();
 
     expect(harness.record.prepared[0]).toMatchObject({ hash: null, magnet: null });
     expect(outcome.status).toBe(202);
-    expect(outcome.body.playback).toMatchObject({ mode: 'none', reason: 'magnet_unavailable' });
+    expect(harness.record.phases.at(-1)).toEqual({
+      id: 'q-new',
+      state: 'failed',
+      error: 'magnet_unavailable',
+    });
   });
 });

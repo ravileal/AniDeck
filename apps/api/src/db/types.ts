@@ -46,6 +46,64 @@ export const isActiveQueueState = (value: unknown): value is QueueState =>
 export const isTerminalQueueState = (value: unknown): value is QueueState =>
   typeof value === 'string' && (TERMINAL_QUEUE_STATES as readonly string[]).includes(value);
 
+/**
+ * Player preparation leg of a queue row (T71).
+ *
+ * The pipeline state above is about the download client; this is about the *player*: the moment a
+ * submission grabbed a row, the player still has to accept the torrent and resolve a playback the
+ * screen can open. That wait is what used to block `POST …/watch` past the client's budget.
+ *
+ * - `preparing` — the add is in flight (or the player is still waiting for metadata);
+ * - `ready` — the player carries the torrent and a playback exists, so the bytes are on their way;
+ * - `failed` — the add/playback did not work; `prepareError` carries the reason
+ *   (`player_unavailable`, `magnet_unavailable`).
+ *
+ * `null` is "this row never went through a submission": a bulk grab is downloaded by the stack's
+ * own client and never claims anything about the player.
+ */
+export const PREPARE_STATES = ['preparing', 'ready', 'failed'] as const;
+
+export type PrepareState = (typeof PREPARE_STATES)[number];
+
+export const isPrepareState = (value: unknown): value is PrepareState =>
+  typeof value === 'string' && (PREPARE_STATES as readonly string[]).includes(value);
+
+/**
+ * Phases the screens read (T71): the pipeline state with the preparation leg folded in.
+ *
+ * `queued → preparing → downloading → importing → imported`, plus `failed` (with a reason),
+ * `cancelled` and `swapped`. A row the download client already moved on from answers its own state:
+ * once the bytes are being fetched by the stack, the player's preparation is no longer the story.
+ */
+export const QUEUE_PHASES = [
+  'queued',
+  'preparing',
+  'downloading',
+  'importing',
+  'imported',
+  'failed',
+  'cancelled',
+  'swapped',
+] as const;
+
+export type QueuePhase = (typeof QUEUE_PHASES)[number];
+
+/**
+ * The phase of one row: preparation decides while the pipeline is still at its first two states,
+ * and the state itself answers from `downloading` on.
+ */
+export const queuePhaseOf = (
+  state: QueueState,
+  prepare: PrepareState | null | undefined,
+): QueuePhase => {
+  if (state !== 'queued' && state !== 'published') return state;
+  if (prepare === 'preparing') return 'preparing';
+  if (prepare === 'failed') return 'failed';
+  if (prepare === 'ready') return 'downloading';
+  // Both `queued` and `published` are "waiting for the download to start" on screen.
+  return 'queued';
+};
+
 /** Scoring verdicts from contracts `ReleaseDTO.verdict`. */
 export const RELEASE_VERDICTS = ['accepted', 'rejected', 'unsure'] as const;
 
@@ -415,6 +473,14 @@ export interface QueueItem {
   healthDetails?: Record<string, unknown> | null;
   /** Consecutive bad probes; reset to 0 by `healthy`/`complete`/`stopped` (T28.3). */
   strikes?: number;
+  /**
+   * Player preparation leg (T71): `preparing` while the player is accepting the torrent, `ready`
+   * once it carries it with a resolved playback, `failed` with `prepareError` as the reason.
+   * `null`/absent for a row no submission prepared.
+   */
+  prepareState?: PrepareState | null;
+  /** Why the preparation failed, in the api's own vocabulary (`player_unavailable`, …). */
+  prepareError?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -486,6 +552,11 @@ export interface NewQueueItem {
   /** Defaults to `queued`; validated against the plan enum, invalid values persist nothing. */
   state?: QueueState;
   attempts?: number;
+  /**
+   * Player preparation leg (T71). A submission creates its row already `preparing`, so the phase the
+   * 202 answers is the row's own value instead of a second write before the response.
+   */
+  prepareState?: PrepareState | null;
   /** Watchdog chain root (T28.3); omitted/null means this row is the root. */
   chainId?: string | null;
   /** Defaults to 0; the swap service writes the previous row's index + 1. */

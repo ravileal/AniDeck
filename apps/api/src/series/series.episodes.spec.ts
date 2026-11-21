@@ -545,11 +545,14 @@ describe('buildEpisodeList — the six states and the covering download (T20.1)'
     });
 
     expect(list[0]?.status).toBe('downloading');
-    // T25.1 carries the torrent hash so the screen can join the live progress sample.
+    // T25.1 carries the torrent hash so the screen can join the live progress sample; T71 adds the
+    // phase the screens read (`downloading` here: the row is past the preparation leg).
     expect(list[0]?.download).toEqual({
       queueItemId: 'active-older',
       state: 'downloading',
       infoHash: null,
+      phase: 'downloading',
+      prepareError: null,
     });
   });
 

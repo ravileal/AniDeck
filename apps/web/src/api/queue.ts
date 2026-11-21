@@ -151,15 +151,29 @@ export const canDeleteQueueFiles = (
 /**
  * The badge text of one row: a paused download is still `published`/`downloading` in the API
  * vocabulary, but the screen says what the user did (T43). Everything else keeps the state label.
+ *
+ * T71: the *phase* wins where the state would lie. A row whose player is still accepting the
+ * torrent is `published` (so the state alone reads "Baixando" while nothing is being fetched), and
+ * a preparation that failed is `published` too — the row must say both things.
  */
-export const queueRowStateLabel = (item: Pick<QueueItemDTO, 'state' | 'pausedAt'>): string =>
-  isPausedQueueItem(item) && canCancel(item.state) ? 'Pausado' : queueStateLabel(item.state);
+export const queueRowStateLabel = (
+  item: Pick<QueueItemDTO, 'state' | 'pausedAt' | 'phase'>,
+): string => {
+  if (isPausedQueueItem(item) && canCancel(item.state)) return 'Pausado';
+  if (item.phase === 'preparing') return 'Preparando';
+  if (item.phase === 'failed' && item.state !== 'failed') return 'Falhou';
+  return queueStateLabel(item.state);
+};
 
 /** A paused row is a settled, non-error situation: the badge never paints danger/warning. */
 export const queueRowStateTone = (
-  item: Pick<QueueItemDTO, 'state' | 'pausedAt'>,
-): 'neutral' | 'info' | 'success' | 'warning' | 'danger' =>
-  isPausedQueueItem(item) && canCancel(item.state) ? 'neutral' : queueStateTone(item.state);
+  item: Pick<QueueItemDTO, 'state' | 'pausedAt' | 'phase'>,
+): 'neutral' | 'info' | 'success' | 'warning' | 'danger' => {
+  if (isPausedQueueItem(item) && canCancel(item.state)) return 'neutral';
+  if (item.phase === 'preparing') return 'info';
+  if (item.phase === 'failed' && item.state !== 'failed') return 'danger';
+  return queueStateTone(item.state);
+};
 
 /** Queue state badge text (PT-BR; the API keeps the English machine state). */
 export const queueStateLabel = (state: QueueState): string => {

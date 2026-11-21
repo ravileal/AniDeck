@@ -434,8 +434,14 @@ export function QueueRow({
           </div>
         ) : null}
 
-        {item.lastError !== null && item.lastError !== '' ? (
-          <span style={errorStyle}>{item.lastError}</span>
+        {/*
+         * T71: the player's refusal lives on `prepareError` — the download row itself never failed,
+         * so `lastError` says nothing about it. Both are printed the same way: the queue's reason
+         * is the only error sentence this screen ever shows for a waiting row.
+         */}
+        {(item.prepareError ?? item.lastError) !== null &&
+        (item.prepareError ?? item.lastError) !== '' ? (
+          <span style={errorStyle}>{item.prepareError ?? item.lastError}</span>
         ) : null}
       </div>
 

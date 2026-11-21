@@ -639,8 +639,11 @@ describe('the player URL', () => {
 describe('the watch polling verdict', () => {
   const snapshot = (overrides: Partial<TvDownloadSnapshot> = {}): TvDownloadSnapshot => ({
     state: 'downloading',
+    // T71: no phase means "read the state", which is exactly what the older assertions pin.
+    phase: null,
     hasFile: false,
     lastError: null,
+    prepareError: null,
     ...overrides,
   });
 
@@ -692,8 +695,10 @@ describe('the watch polling verdict', () => {
 describe('why "assistir enquanto baixa" ended (T40 §6)', () => {
   const snapshot = (overrides: Partial<TvDownloadSnapshot> = {}): TvDownloadSnapshot => ({
     state: 'failed',
+    phase: null,
     hasFile: false,
     lastError: null,
+    prepareError: null,
     ...overrides,
   });
 
@@ -3135,5 +3140,128 @@ describe('<TvSeriesPage /> — remover a série (T54)', () => {
     // Still on the series, and back to its normal face: a failed removal is never a silent one.
     expect(screen.queryByText('estante')).toBeNull();
     expect(nodeOf('[data-tv-series]').getAttribute('data-removing')).toBe('false');
+  });
+});
+
+/**
+ * T71 — the screen while the api is preparing the player.
+ *
+ * The complaint these tests pin: pressing "baixar / assistir" showed a spinner, then "Sem conexão
+ * com o tracker" with the raw DOM abort text, and playback worked afterwards — because the api had
+ * finished the add while the client gave up. Now the submission answers `202 preparing`, the screen
+ * keeps its loading on that phase, and the only error it can ever print is the queue's own reason.
+ */
+describe('<TvSeriesPage /> — the preparing phase holds the loading (T71)', () => {
+  beforeEach(() => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+
+  /**
+   * The same screen as `renderWaiting`, with the answer T71 made normal: the 202 names the row and
+   * says `preparing`, and carries **no** playback — nobody waited for the player.
+   */
+  const renderPreparing = (): { downloads: string[] } => {
+    const series = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const downloads: string[] = [];
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      'POST /api/v1/series/2/episodes/4/1/watch': () =>
+        jsonResponse({
+          status: 202,
+          body: {
+            queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+            state: 'preparing',
+            playback: null,
+            reason: null,
+          },
+        }),
+      '/api/v1/series/2/episodes/4/1/download': () => {
+        downloads.push('download');
+        return jsonResponse({ status: 404, body: { error: 'no_download' } });
+      },
+      '/api/v1/episodes/14/playback': () => jsonResponse({ body: playable() }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    return { downloads };
+  };
+
+  it('keeps the loading while preparing, with no error and never the abort message', async () => {
+    renderPreparing();
+    await startWaiting();
+
+    // Still on the series screen, still waiting: the 202 is a success, not a failure.
+    expect(playState()).toBeNull();
+    expect(document.querySelector('[data-pending="error"]')).toBeNull();
+    expect(screen.queryByText(/Sem conexão com o tracker/)).toBeNull();
+    expect(document.body.textContent ?? '').not.toContain('aborted');
+
+    // A pushed frame that is still preparing keeps the spinner exactly where it was.
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('queue', queueFrame([queueRow({ state: 'published', phase: 'preparing' })]));
+    });
+
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(document.querySelector('[data-pending="error"]')).toBeNull();
+    expect(playState()).toBeNull();
+  });
+
+  it('opens the player as soon as the phase turns downloading', async () => {
+    renderPreparing();
+    await startWaiting();
+
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('queue', queueFrame([queueRow({ state: 'downloading', phase: 'downloading' })]));
+    });
+
+    const state = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    expect(state.playback.hash).toBe(HASH);
+    expect(state.episodeId).toBe(14);
+    // No error was painted on the way: `preparing → downloading` is the happy path.
+    expect(screen.queryByText(/Sem conexão com o tracker/)).toBeNull();
+  });
+
+  it("ends with the queue's reason when the player refuses the torrent", async () => {
+    renderPreparing();
+    await startWaiting();
+
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit(
+        'queue',
+        queueFrame([
+          queueRow({
+            state: 'published',
+            phase: 'failed',
+            prepareError: 'player_unavailable',
+          }),
+        ]),
+      );
+    });
+
+    // The api's own sentence, not a timeout and not the transport's words.
+    expect(await screen.findByText('o player não aceitou o torrent')).toBeTruthy();
+    expect(document.querySelector('[data-pending="error"]')).toBeTruthy();
+    expect(document.body.textContent ?? '').not.toContain('aborted');
   });
 });

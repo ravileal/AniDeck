@@ -535,6 +535,13 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
    * The queue row that produced an episode: the same rule `GET …/download` and the subtitle
    * subscriber use — the newest row covering `(series, season, episode)`, with an `imported` row
    * winning over a later re-grab because it is the one whose file is on disk.
+   *
+   * T71 narrows that: **the imported row only wins while the episode still has a file.** Once the
+   * file is deleted and the episode is downloaded again (the "baixar de novo" path), the settled
+   * imported row is history — its file is gone and it can only answer `no_file` — while the row
+   * the submission just grabbed is the one the player is preparing. Preferring the dead row here
+   * made a re-download answer `no_file` after the player had already accepted the torrent, which is
+   * exactly the wait the TV then kept spinning on.
    */
   private async producingRow(episode: Episode): Promise<QueueItemWithContext | null> {
     const rows = await this.queue.listBySeriesWithContext(episode.seriesId);
@@ -543,8 +550,13 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
     );
     if (covering.length === 0) return null;
 
+    const preferred = episode.hasFile
+      ? covering
+      : covering.filter((row) => row.state !== 'imported');
+    const candidates = preferred.length > 0 ? preferred : covering;
+
     return (
-      [...covering].sort((left, right) => {
+      [...candidates].sort((left, right) => {
         const rank = Number(right.state === 'imported') - Number(left.state === 'imported');
         if (rank !== 0) return rank;
         return right.createdAt.localeCompare(left.createdAt);

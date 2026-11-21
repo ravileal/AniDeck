@@ -21,6 +21,7 @@ import type {
   ImportedFileEpisode,
   NewDownloadSwap,
   NewQueueItem,
+  PrepareState,
   QueueFileInfo,
   QueueHealthUpdate,
   QueueItem,
@@ -32,7 +33,7 @@ import type {
   QueueTransition,
   QueueTransitionOptions,
 } from '../types.js';
-import { ACTIVE_QUEUE_STATES, isQueueState } from '../types.js';
+import { ACTIVE_QUEUE_STATES, isPrepareState, isQueueState } from '../types.js';
 
 const ITEMS = 'queue_items';
 const TRANSITIONS = 'queue_item_transitions';
@@ -155,6 +156,8 @@ export class KnexQueueRepository implements QueueRepository {
       removed_episodes: '[]',
       download_removed_at: null,
       paused_at: null,
+      prepare_state: input.prepareState ?? null,
+      prepare_error: null,
       chain_id: input.chainId ?? null,
       swap_index: input.swapIndex ?? 0,
       swap_reason: input.swapReason ?? null,
@@ -615,6 +618,21 @@ export class KnexQueueRepository implements QueueRepository {
     const updated = await this.db<QueueItemRow>(ITEMS)
       .where('id', id)
       .update({ paused_at: at, updated_at: at ?? nowIso() });
+    if (updated === 0) return null;
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
+  }
+
+  async markPrepareState(
+    id: string,
+    state: PrepareState,
+    error: string | null = null,
+  ): Promise<QueueItem | null> {
+    if (!isPrepareState(state)) throw new InvalidQueueStateError(state);
+    const updated = await this.db<QueueItemRow>(ITEMS)
+      .where('id', id)
+      .update({ prepare_state: state, prepare_error: error, updated_at: nowIso() });
     if (updated === 0) return null;
     const item = await this.findById(id);
     this.mutated();

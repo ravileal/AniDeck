@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { QueueItemDTO, QueueState } from '../api/types';
-import { watchPollVerdict } from './seriesNavigation';
+import {
+  WATCH_POLL_TIMEOUT_MS,
+  WATCH_TIMEOUT_MESSAGE,
+  watchFailureReason,
+  watchPollVerdict,
+} from './seriesNavigation';
 import { downloadSnapshotFromQueue } from './watchReadiness';
 
 /**
@@ -35,11 +40,13 @@ const target = { seriesId: 2, season: 4, episode: 1 };
 describe('downloadSnapshotFromQueue', () => {
   it('matches the season and the episode inside episodes[], not the row id', () => {
     const pack = row({ episodes: [1, 2, 3], state: 'downloading' });
-    expect(downloadSnapshotFromQueue([pack], { seriesId: 2, season: 4, episode: 2 })).toEqual({
-      state: 'downloading',
-      hasFile: false,
-      lastError: null,
-    });
+    expect(downloadSnapshotFromQueue([pack], { seriesId: 2, season: 4, episode: 2 })).toMatchObject(
+      {
+        state: 'downloading',
+        hasFile: false,
+        lastError: null,
+      },
+    );
 
     // A pack for another season covers episodes 1..3 of *that* season.
     expect(downloadSnapshotFromQueue([pack], { seriesId: 2, season: 1, episode: 2 })).toBeNull();
@@ -67,7 +74,7 @@ describe('downloadSnapshotFromQueue', () => {
         },
       ],
     });
-    expect(downloadSnapshotFromQueue([imported], target)).toEqual({
+    expect(downloadSnapshotFromQueue([imported], target)).toMatchObject({
       state: 'imported',
       hasFile: true,
       lastError: null,
@@ -79,7 +86,7 @@ describe('downloadSnapshotFromQueue', () => {
       episodes: [1, 2],
       files: [{ episode: 2, name: 'E02.mkv', size: 1, path: '/animes/e02.mkv' }],
     });
-    expect(downloadSnapshotFromQueue([siblings], target)).toEqual({
+    expect(downloadSnapshotFromQueue([siblings], target)).toMatchObject({
       state: 'importing',
       hasFile: false,
       lastError: null,
@@ -88,7 +95,13 @@ describe('downloadSnapshotFromQueue', () => {
 
   it('keeps hasFile false for an imported row with no files, and the verdict ends the wait (T53)', () => {
     const snapshot = downloadSnapshotFromQueue([row({ state: 'imported', files: [] })], target);
-    expect(snapshot).toEqual({ state: 'imported', hasFile: false, lastError: null });
+    expect(snapshot).toEqual({
+      state: 'imported',
+      phase: null,
+      hasFile: false,
+      lastError: null,
+      prepareError: null,
+    });
     // T53: the row that imported the episode is settled — with no file there is nothing to open, so
     // the wait must end with a reason instead of spinning until the budget.
     expect(watchPollVerdict(snapshot, 4_000)).toBe('failed');
@@ -105,12 +118,12 @@ describe('downloadSnapshotFromQueue', () => {
     const live = row({ id: 'new', state: 'downloading' });
 
     // Order of the list must not decide the answer: a cancelled retry next to a live one waits.
-    expect(downloadSnapshotFromQueue([stale, live], target)).toEqual({
+    expect(downloadSnapshotFromQueue([stale, live], target)).toMatchObject({
       state: 'downloading',
       hasFile: false,
       lastError: null,
     });
-    expect(downloadSnapshotFromQueue([live, stale], target)).toEqual({
+    expect(downloadSnapshotFromQueue([live, stale], target)).toMatchObject({
       state: 'downloading',
       hasFile: false,
       lastError: null,
@@ -122,14 +135,14 @@ describe('downloadSnapshotFromQueue', () => {
       state: 'imported',
       files: [{ episode: 1, name: 'E01.mkv', size: 1, path: '/animes/e01.mkv' }],
     });
-    expect(downloadSnapshotFromQueue([stale, live, done], target)).toEqual({
+    expect(downloadSnapshotFromQueue([stale, live, done], target)).toMatchObject({
       state: 'imported',
       hasFile: true,
       lastError: null,
     });
 
     // Nothing else trying: the terminal row is the verdict.
-    expect(downloadSnapshotFromQueue([stale], target)).toEqual({
+    expect(downloadSnapshotFromQueue([stale], target)).toMatchObject({
       state: 'cancelled',
       hasFile: false,
       lastError: 'cancelled_by_user',
@@ -153,7 +166,9 @@ describe('downloadSnapshotFromQueue', () => {
     // An api deployed before the field (or a blank one) answers `null`, never `undefined`.
     const legacy = { ...row({ state: 'failed' }), lastError: undefined } as unknown as QueueItemDTO;
     expect(downloadSnapshotFromQueue([legacy], target)?.lastError).toBeNull();
-    expect(downloadSnapshotFromQueue([row({ state: 'failed', lastError: '  ' })], target)).toEqual({
+    expect(
+      downloadSnapshotFromQueue([row({ state: 'failed', lastError: '  ' })], target),
+    ).toMatchObject({
       state: 'failed',
       hasFile: false,
       lastError: null,
@@ -168,5 +183,44 @@ describe('downloadSnapshotFromQueue', () => {
   it('keeps waiting on a swapped row: the chain moved on, the wait did not end', () => {
     const swapped = row({ state: 'swapped', lastError: 'torrent_swapped:no_peers' });
     expect(watchPollVerdict(downloadSnapshotFromQueue([swapped], target), 4_000)).toBe('wait');
+  });
+});
+
+/**
+ * T71 — the player's preparation leg as the stream reports it.
+ *
+ * The submission now answers before the player does, so `preparing` is a normal answer and the
+ * screen's job is to keep waiting on it — not to print an error, and not to keep the user watching
+ * a spinner after the player already took the torrent.
+ */
+describe('the phase decides when the wait ends (T71)', () => {
+  it('waits while the player is still accepting the torrent', () => {
+    const preparing = row({ state: 'published', phase: 'preparing' });
+
+    const snapshot = downloadSnapshotFromQueue([preparing], target);
+    expect(snapshot).toMatchObject({ state: 'published', phase: 'preparing' });
+    expect(watchPollVerdict(snapshot, 4_000)).toBe('wait');
+    // Even a long preparation is a wait, not an error: the 2 min budget is the only clock.
+    expect(watchPollVerdict(snapshot, WATCH_POLL_TIMEOUT_MS - 1)).toBe('wait');
+  });
+
+  it('asks for the playback as soon as the phase turns downloading', () => {
+    const ready = row({ state: 'published', phase: 'downloading' });
+
+    expect(watchPollVerdict(downloadSnapshotFromQueue([ready], target), 4_000)).toBe('ready');
+  });
+
+  it('ends the wait with the player reason when the preparation failed', () => {
+    const refused = row({
+      state: 'published',
+      phase: 'failed',
+      prepareError: 'player_unavailable',
+    });
+    const snapshot = downloadSnapshotFromQueue([refused], target);
+
+    expect(watchPollVerdict(snapshot, 4_000)).toBe('failed');
+    expect(watchFailureReason(snapshot)).toBe('o player não aceitou o torrent');
+    // It is the preparation that failed, so it is never reported as the budget running out.
+    expect(watchFailureReason(snapshot)).not.toBe(WATCH_TIMEOUT_MESSAGE);
   });
 });

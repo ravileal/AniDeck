@@ -7,6 +7,8 @@ import {
   isTerminalQueueState,
   queueEpisodesLabel,
   queueIndexerLabel,
+  queueRowStateLabel,
+  queueRowStateTone,
   queueStateLabel,
   queueStateTone,
   queueTimelineTime,
@@ -271,6 +273,29 @@ describe('queue swap helpers (T28.4)', () => {
 
   it('shows an unknown reason verbatim instead of inventing one', () => {
     expect(queueSwapReasonLabel('tracker_blocked')).toBe('tracker_blocked');
+  });
+
+  /**
+   * T71: the row's phase, not its state, says what a waiting download is doing. `published` means
+   * "the hub delivered it", which is not "the bytes are coming" while the player is still accepting
+   * the torrent — and a preparation failure keeps the same `published` state.
+   */
+  it('paints the phase over a state that would otherwise lie (T71)', () => {
+    const preparing = { state: 'published' as const, pausedAt: null, phase: 'preparing' as const };
+    const failed = { state: 'published' as const, pausedAt: null, phase: 'failed' as const };
+    const downloading = {
+      state: 'published' as const,
+      pausedAt: null,
+      phase: 'downloading' as const,
+    };
+
+    expect(queueRowStateLabel(preparing)).toBe('Preparando');
+    expect(queueRowStateTone(preparing)).toBe('info');
+    expect(queueRowStateLabel(failed)).toBe('Falhou');
+    expect(queueRowStateTone(failed)).toBe('danger');
+    expect(queueRowStateLabel(downloading)).toBe('Baixando');
+    // A row that never went through a submission keeps the state's own word.
+    expect(queueRowStateLabel({ state: 'published', pausedAt: null })).toBe('Baixando');
   });
 
   it('reads swapped as a terminal state that reads as a swap, not a failure', () => {

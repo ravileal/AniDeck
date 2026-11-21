@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
-import type { QueueState, ReleaseVerdict } from '../db/types.js';
+import type { QueuePhase, QueueState, ReleaseVerdict } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { PlayerFileProbeReason } from '../player/player.port.js';
 import type { EpisodeProgressDto } from '../progress/progress.dto.js';
@@ -130,7 +130,18 @@ export interface EpisodeDto {
    * `infoHash` is the torrent actually added to the client — the key the series screen joins the
    * live `download.progress` sample against (T25.1).
    */
-  download: { queueItemId: string; state: QueueState; infoHash: string | null } | null;
+  download: {
+    queueItemId: string;
+    state: QueueState;
+    infoHash: string | null;
+    /**
+     * T71: the covering row's phase, so the screens read `preparing` from the episode itself
+     * (`GET /series/:id`) instead of polling the queue for it.
+     */
+    phase: QueuePhase;
+    /** Why the preparation failed, when the phase is `failed`. */
+    prepareError: string | null;
+  } | null;
   /** Non-null only when the covering download is a pack (more than one episode). */
   pack: EpisodePackDto | null;
   /** `true` when the row was derived from releases, `false` for a persisted episode row. */
@@ -187,6 +198,10 @@ export interface EpisodeDownloadTransitionDto {
 export interface EpisodeDownloadDto {
   queueItemId: string;
   state: QueueState;
+  /** The row's phase (T71): `preparing` while the player accepts the torrent, then `downloading`. */
+  phase: QueuePhase;
+  /** Why the preparation failed (`player_unavailable`, …), or `null`. */
+  prepareError: string | null;
   createdAt: string;
   updatedAt: string;
   /** `episodes.length > 1`. */

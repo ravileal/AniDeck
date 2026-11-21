@@ -29,6 +29,7 @@ import type {
   SeriesRepository,
 } from '../db/ports.js';
 import type { Episode, QueueItemWithContext, Series, SeriesUpdate } from '../db/types.js';
+import { queuePhaseOf } from '../db/types.js';
 import { DownloadAllService } from '../downloads/download-all.service.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import { PLAYER_FILE_VERDICTS, PLAYER_SESSION_PORT } from '../player/player.port.js';
@@ -704,6 +705,8 @@ export class SeriesService {
     return {
       queueItemId: item.id,
       state: item.state,
+      phase: queuePhaseOf(item.state, item.prepareState ?? null),
+      prepareError: item.prepareError ?? null,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
       pack: item.episodes.length > 1,

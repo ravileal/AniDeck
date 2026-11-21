@@ -26,6 +26,21 @@ export type QueueState =
   | 'cancelled'
   | 'swapped';
 
+/**
+ * What a row is doing, as the screens read it (T71): the pipeline state with the player's
+ * preparation leg folded in — `queued → preparing → downloading → importing → imported`, plus
+ * `failed` (with a reason), `cancelled` and `swapped`. The api derives it; the web never does.
+ */
+export type QueuePhase =
+  | 'queued'
+  | 'preparing'
+  | 'downloading'
+  | 'importing'
+  | 'imported'
+  | 'failed'
+  | 'cancelled'
+  | 'swapped';
+
 /** Why the tracker dropped a torrent and asked for the next candidate (T28.4, wire vocabulary). */
 export type QueueSwapReason = 'no_peers' | 'idle' | 'missing' | 'no_candidate' | 'manual';
 
@@ -199,6 +214,10 @@ export interface EpisodePlayerDTO {
 export interface EpisodeDownloadRefDTO {
   queueItemId: string;
   state: QueueState;
+  /** The row's phase (T71); absent from an api deployed before the field, never `undefined` after. */
+  phase?: QueuePhase;
+  /** Why the player's preparation failed (`player_unavailable`, …), when the phase is `failed`. */
+  prepareError?: string | null;
 }
 
 /**
@@ -478,6 +497,10 @@ export interface QueueItemDTO {
   season: number;
   episodes: number[];
   state: QueueState;
+  /** T71: the derived phase (`queued`/`preparing`/`downloading`/…); absent only on an older api. */
+  phase?: QueuePhase;
+  /** Why the player's preparation failed, when the phase is `failed`. */
+  prepareError?: string | null;
   attempts: number;
   lastError: string | null;
   /** When the payload of this row was deleted from the download client (T43); absent = never. */
@@ -659,6 +682,10 @@ export interface EpisodeDownloadTransitionDTO {
 export interface EpisodeDownloadDTO {
   queueItemId: string;
   state: QueueState;
+  /** The row's phase (T71): `preparing` while the player accepts the torrent. */
+  phase?: QueuePhase;
+  /** Why the preparation failed, or `null`. */
+  prepareError?: string | null;
   createdAt: string;
   updatedAt: string;
   pack: boolean;
@@ -698,7 +725,13 @@ export interface DownloadAllResultDTO {
  */
 export interface WatchEpisodeDTO {
   queueItemId: string | null;
-  playback: PlaybackDTO;
+  /**
+   * T71: the phase at answer time. `preparing` is a success, not a wait the screen has to time out:
+   * the submission answered before the player did, on purpose.
+   */
+  state?: QueuePhase;
+  /** `null` whenever the route did not wait for the player — the normal `preparing` answer. */
+  playback: PlaybackDTO | null;
 }
 
 /**

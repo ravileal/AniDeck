@@ -1,4 +1,5 @@
 import type { Episode, QueueItemWithContext, Release } from '../db/types.js';
+import { queuePhaseOf } from '../db/types.js';
 import type { PlayerFileVerdict } from '../player/player.port.js';
 import { parsedEpisodes, parsedSeason } from '../releases/releases.coverage.js';
 import { isAired } from './series.airing.js';
@@ -224,7 +225,15 @@ export const episodeStatus = (
 const downloadOf = (match: EpisodeDownloadMatch | null): EpisodeDto['download'] =>
   match === null
     ? null
-    : { queueItemId: match.item.id, state: match.item.state, infoHash: match.item.infoHash };
+    : {
+        queueItemId: match.item.id,
+        state: match.item.state,
+        infoHash: match.item.infoHash,
+        // T71: the phase travels with the episode, so the screens hold their loading on the same
+        // fact the queue stream pushes instead of inferring it from the pipeline state.
+        phase: queuePhaseOf(match.item.state, match.item.prepareState ?? null),
+        prepareError: match.item.prepareError ?? null,
+      };
 
 /**
  * Episode numbers a release names, keeping only usable ones: `parsed` is opaque JSON, so a string,

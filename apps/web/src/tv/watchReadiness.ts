@@ -1,4 +1,4 @@
-import type { QueueItemDTO, QueueState } from '../api/types';
+import type { QueueItemDTO, QueuePhase, QueueState } from '../api/types';
 import type { TvDownloadSnapshot } from './tvSeriesApi';
 
 /**
@@ -48,6 +48,15 @@ const rowError = (row: QueueSnapshotRow): string | null => {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 };
 
+/** Why the player's preparation failed (T71); `null` while it did not, or on a pre-T71 api. */
+const rowPrepareError = (row: QueueSnapshotRow): string | null => {
+  const value = row.prepareError;
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+};
+
+/** The phase the row answers with; the state is the fallback for an api without the field. */
+const rowPhase = (row: QueueSnapshotRow): QueuePhase | null => row.phase ?? null;
+
 /**
  * The snapshot for `target`, or `null` when no pushed row answers for it.
  *
@@ -74,9 +83,14 @@ export function downloadSnapshotFromQueue(
 
   return {
     state: chosen.state ?? null,
+    // T71: the phase is the row's own answer about the player's preparation; the state alone can
+    // no longer tell `preparing` from `downloading`, because the add may still be running while the
+    // download client already moves the row.
+    phase: rowPhase(chosen),
     hasFile: rowHasFile(chosen, target.episode),
     // The reason travels with the snapshot (T40): the verdict decides *that* the wait ended, this
     // says *why*, and the screen prints it instead of one blanket sentence.
     lastError: rowError(chosen),
+    prepareError: rowPrepareError(chosen),
   };
 }

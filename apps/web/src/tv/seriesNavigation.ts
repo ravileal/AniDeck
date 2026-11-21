@@ -737,7 +737,19 @@ export function watchPollVerdict(
   elapsedMs: number,
 ): WatchVerdict {
   const state = snapshot?.state ?? null;
+  const phase = snapshot?.phase ?? null;
   if (snapshot !== null && snapshot.hasFile) return 'ready';
+  // T71: `preparing` is a *wait*, never a failure and never the end of the wait — the submission
+  // answered before the player did, on purpose, and the player is still accepting the torrent.
+  if (phase === 'preparing') {
+    return Number.isFinite(elapsedMs) && elapsedMs >= WATCH_POLL_TIMEOUT_MS ? 'failed' : 'wait';
+  }
+  // T71: the preparation finished, so the torrent is in the player: that is the moment to read
+  // `/playback` and open. The verdict keeps the old meaning ("ask the route"), the phase only
+  // decides *when* it is true — a download still being fetched is playable live.
+  if (phase === 'downloading') return 'ready';
+  // The preparation failed: the row's own reason is the end of this wait.
+  if (phase === 'failed') return 'failed';
   if (state === 'imported') return 'failed';
   if (state === 'failed' || state === 'cancelled') return 'failed';
   if (Number.isFinite(elapsedMs) && elapsedMs >= WATCH_POLL_TIMEOUT_MS) return 'failed';
@@ -758,6 +770,14 @@ export function watchPollVerdict(
 export function watchFailureReason(snapshot: TvDownloadSnapshot | null): string {
   const state = snapshot?.state ?? null;
   const error = (snapshot?.lastError ?? '').trim();
+  // T71: the player's own refusal is a sentence of its own — the download is fine, the player is
+  // what did not accept the torrent, and that is exactly what the `preparing → failed` leg records.
+  const prepare = (snapshot?.prepareError ?? '').trim();
+  if (prepare !== '') {
+    if (prepare === 'player_disabled') return 'o player está desligado no tracker';
+    if (prepare === 'magnet_unavailable') return 'o release não tem magnet para o player';
+    return 'o player não aceitou o torrent';
+  }
   if (state === 'cancelled' || error === 'cancelled_by_user') return 'download cancelado';
   // T53: the settled row that outlived its file. It is not a timeout and not an importer error:
   // the download finished and there is nothing in the library to play, so asking again is the next

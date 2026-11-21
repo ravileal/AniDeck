@@ -287,26 +287,53 @@ const patchEpisode = (
 export const episodeLabel = (episode: { season: number; number: number }): string =>
   `T${episode.season} · EP${String(episode.number).padStart(2, '0')}`;
 
-/** Request budget of `POST …/watch`: it searches the indexers and grabs, so 8 s is not enough. */
-export const WATCH_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * Request budget of `POST …/watch` (T71).
+ *
+ * The route no longer waits for the player, so a healthy answer is tens of milliseconds; the budget
+ * is only a transport guard. A budget that expires is **not** an error on this route: it means the
+ * api is still preparing, and the caller keeps waiting on the queue (see `watchEpisode`).
+ */
+export const WATCH_REQUEST_TIMEOUT_MS = 15_000;
 
 /**
  * `POST /api/v1/series/:id/episodes/:season/:number/watch` (T37 F5, called from the card by T49):
  * "baixar e assistir". The api guarantees a queue row for the episode through the same selection
- * rule and grab path the bulk download uses, narrowed to that episode, and answers the playback to
- * open while it downloads — or the existing one, queueing nothing.
+ * rule and grab path the bulk download uses, narrowed to that episode, and answers the phase of
+ * that row — `preparing` — without waiting for the player (T71).
+ *
+ * **A timeout is an answer here.** Before T71 the call blocked on the player and outlived this
+ * budget, so the screen showed "Sem conexão com o tracker" with the raw DOM abort message while the
+ * server finished the add and playback worked afterwards. A budget that expires now says exactly
+ * what is true — the preparation is still running — and the caller polls the queue instead of
+ * painting an error.
  */
-export const watchEpisode = (
+export const watchEpisode = async (
   seriesId: number,
   season: number,
   number: number,
   options: RequestOptions = {},
-): Promise<WatchEpisodeDTO> =>
-  request<WatchEpisodeDTO>(`${episodePath(seriesId, season, number)}/watch`, {
-    ...options,
-    method: 'POST',
-    timeoutMs: options.timeoutMs ?? WATCH_REQUEST_TIMEOUT_MS,
-  });
+): Promise<WatchEpisodeDTO> => {
+  try {
+    return await request<WatchEpisodeDTO>(`${episodePath(seriesId, season, number)}/watch`, {
+      ...options,
+      method: 'POST',
+      timeoutMs: options.timeoutMs ?? WATCH_REQUEST_TIMEOUT_MS,
+    });
+  } catch (reason: unknown) {
+    if (isSubmissionTimeout(reason)) {
+      return { queueItemId: null, state: 'preparing', playback: null };
+    }
+    throw reason;
+  }
+};
+
+/**
+ * `true` for the transport budget expiring — never for the caller's own abort (the screen went
+ * away) and never for a 4xx/5xx the api really answered.
+ */
+export const isSubmissionTimeout = (reason: unknown): boolean =>
+  reason instanceof ApiError && reason.status === 0 && reason.code === 'timeout';
 
 /** What one card episode action produced: the queue row, or the api's own refusal. */
 export type EpisodeDownloadOutcome =
@@ -426,7 +453,16 @@ export const episodeFailureNotice = (error: ApiError): EpisodeFailureNotice => {
       break;
   }
   if (error.status === 0) {
-    return { title: 'Sem conexão com o tracker', description: error.message, retry: true };
+    // T71: never the transport's own words ("signal is aborted without reason", "Failed to fetch")
+    // — those said nothing the viewer could act on, and the abort one was *false* while the api
+    // finished the download and playback worked afterwards.
+    // `POST …/watch` never reaches this branch for a timeout: that route maps an expired budget to
+    // "still preparing" instead of failing (see `watchEpisode`).
+    return {
+      title: 'Sem conexão com o tracker',
+      description: 'A conexão com o tracker não respondeu. Tente de novo em instantes.',
+      retry: true,
+    };
   }
   if (error.status === 502) {
     return {

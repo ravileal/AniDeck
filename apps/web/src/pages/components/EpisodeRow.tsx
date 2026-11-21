@@ -83,6 +83,16 @@ export const episodeStatusLabel = (episode: EpisodeDTO, finished = false): strin
   // download one — the two states need different words, or the user re-downloads a file that is
   // already there. It wins over every other label: `status` is the download's own word.
   if (episode.playback?.state === 'player_unavailable') return 'Falha no preparo';
+  // T71: the download exists but the player is still accepting the torrent. The row says what is
+  // happening instead of "Baixando" — the bytes are not being fetched yet — and it is never an
+  // error: a failure is the phase `failed`, which the api reports with its own reason.
+  const downloadPhase = episode.download?.phase ?? null;
+  if (downloadPhase === 'preparing') return 'Preparando o download';
+  // Only a *preparation* failure is the player's: a `failed` row with no `prepareError` is the
+  // download or the importer, and keeps its own word below.
+  if (downloadPhase === 'failed' && (episode.download?.prepareError ?? null) !== null) {
+    return 'Player não aceitou';
+  }
   const pack = episode.pack ?? null;
   if (episode.status === 'downloading' && pack !== null) {
     return `${pack.position} de ${pack.total}`;

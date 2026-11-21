@@ -295,6 +295,12 @@ const EPISODE_SKELETON_ROWS = 3;
 export const episodeAvailability = (episode: EpisodeDTO): string => {
   if (episode.hasFile) return 'Já está na biblioteca';
   const download = episode.download ?? null;
+  // T71: the player's preparation leg is its own sentence. A row the api is still preparing must
+  // not read as "na fila" (it is not waiting for the download client yet) and never as a failure.
+  if (download?.phase === 'preparing') return 'Preparando o download';
+  if (download?.phase === 'failed' && (download.prepareError ?? null) !== null) {
+    return 'O player não aceitou o torrent';
+  }
   if (download !== null) {
     // A terminal row is not "in the queue": saying so would make a cancelled or failed download
     // look like it is still coming (T49, seen live with a cancelled row before the re-grab).
