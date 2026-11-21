@@ -650,6 +650,16 @@ export interface TvFocusApi {
   /** Ref callback for a card: it is how the ring finds the element to focus and measure. */
   registerCard: (row: number, index: number) => (element: HTMLElement | null) => void;
   /**
+   * Says the viewer has taken the screen: from now on the ring only moves on a press.
+   *
+   * `initial` is followed until the first interaction, because a screen's lists arrive separately
+   * and the first paint's "on deck" card is not the one of a moment later. A press on a row's own
+   * control is that interaction even though it moves nothing — and that is exactly the case the TV
+   * measured (T83 §3): a viewer who pressed the trash of the on-deck episode had the ring silently
+   * carried to another row 375 ms later, when the season read changed which episode is on deck.
+   */
+  claim: () => void;
+  /**
    * Moves the ring to a stop the *pointer* picked (T40 §1).
    *
    * A mouse is not a remote: the ring used to be keyboard-only, so a click never moved
@@ -814,6 +824,10 @@ export function useTvFocus({
    * `steered` is set as if a key had been pressed: once the viewer has pointed at something, the
    * "follow the caller's `initial`" effect must not pull the ring back to the on-deck card.
    */
+  const claim = useCallback((): void => {
+    steered.current = true;
+  }, []);
+
   const focusOn = useCallback((row: number, index: number): void => {
     steered.current = true;
     setFocused((current) =>
@@ -1047,5 +1061,5 @@ export function useTvFocus({
     [focused],
   );
 
-  return { focused, isFocused, registerCard, focusOn };
+  return { focused, isFocused, registerCard, focusOn, claim };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { actionsFor } from './actions';
+import { upcomingNote } from './copy';
 import {
   deriveEpisodeCardState,
   EPISODE_CARD_KINDS,
@@ -56,15 +57,28 @@ const derive = (input: Partial<EpisodeCardInput> = {}): EpisodeCardState =>
   deriveEpisodeCardState({ episode: episode(), playback: null, now: NOW, ...input });
 
 describe('the calendar — upcoming', () => {
-  it('calls an episode whose air date is ahead of the clock upcoming', () => {
+  it('calls an episode whose air date is ahead of the clock upcoming, and carries the date', () => {
     const state = derive({ episode: episode({ aired: false, airDate: FUTURE }) });
-    expect(state).toEqual({ kind: 'upcoming' });
+    expect(state).toEqual({ kind: 'upcoming', airDate: FUTURE, note: upcomingNote(FUTURE) });
   });
 
   it('calls an episode the api says has not aired upcoming even without a date', () => {
     expect(derive({ episode: episode({ aired: false, airDate: null }) })).toEqual({
       kind: 'upcoming',
+      airDate: null,
+      note: 'ainda não foi ao ar',
     });
+  });
+
+  /**
+   * T83 §2: the reviewer read `Em breve` twice in the same accessible name and no date at all. The
+   * union now carries the date, and the sentence the card prints is the one derived here — the
+   * screen has nothing left to append.
+   */
+  it('prints the air date once, next to Em breve', () => {
+    const state = derive({ episode: episode({ aired: true, airDate: FUTURE }) });
+    expect(state).toMatchObject({ kind: 'upcoming', airDate: FUTURE });
+    expect(state.kind === 'upcoming' ? state.note : null).toMatch(/^Em breve · \d{2}\/\d{2}$/);
   });
 
   it('never offers an action on an episode that has not aired', () => {
@@ -133,12 +147,34 @@ describe('failed — a file the player refuses, a wait that broke', () => {
     expect(state).toEqual({ kind: 'failed', reason: 'player_refused', retryable: false });
   });
 
-  it('is failed with a reason when the file is on disk and nobody answered', () => {
+  /**
+   * T83 §1, the systemic defect: "não perguntei" was read as "o player recusou". Every file row of
+   * `/tv/series/3` painted `Falhou: player_unavailable` for 26–75 ms on load (160 of 160), and a
+   * read that failed or hung left 87 rows wrong for good. Absence of an answer is not a refusal.
+   */
+  it('is not failed when the file is on disk and nobody asked the player yet', () => {
     const state = derive({ episode: episode({ hasFile: true }), playback: null });
-    expect(state).toEqual({ kind: 'failed', reason: 'player_unavailable', retryable: false });
+    expect(state).toEqual({ kind: 'unanswered' });
+    // The neutral row: the file is there, so the verbs of the file are there, and no sentence says
+    // the player refused anything.
+    expect(actionsFor(state)).toEqual(['play', 'delete']);
   });
 
-  it('is failed with the preparation reason when the queue row gave up', () => {
+  it('is not failed when the read itself failed — the answer never arrived', () => {
+    // A rejected read reaches the card exactly like an unanswered one: `null`, never a refusal.
+    const state = derive({ episode: episode({ hasFile: true }), playback: null });
+    expect(state.kind).not.toBe('failed');
+  });
+
+  it('is failed only on an explicit negative answer, with the reason the backend gave', () => {
+    const state = derive({
+      episode: episode({ hasFile: true }),
+      playback: playing({ mode: 'none', enabled: false, reason: 'player_refused' }),
+    });
+    expect(state).toEqual({ kind: 'failed', reason: 'player_refused', retryable: false });
+  });
+
+  it('is failed with a reason when the queue row gave up', () => {
     const state = derive({
       episode: episode({
         download: queued({ state: 'failed', phase: 'failed', prepareError: 'player_unavailable' }),
@@ -181,7 +217,10 @@ describe('failed — a file the player refuses, a wait that broke', () => {
   });
 
   it('keeps the trash of a file the player refuses, and offers the retry', () => {
-    const state = derive({ episode: episode({ hasFile: true }), playback: null });
+    const state = derive({
+      episode: episode({ hasFile: true }),
+      playback: playing({ mode: 'none', enabled: false, reason: 'player_refused' }),
+    });
     expect(actionsFor(state)).toEqual(['retry', 'delete']);
   });
 });
@@ -383,6 +422,8 @@ describe('the union itself', () => {
     upcoming: derive({ episode: episode({ aired: false, airDate: FUTURE }) }),
     unavailable: derive({ episode: episode({ id: null }) }),
     missing: derive(),
+    /** T83 §1: a file nobody asked the player about yet. */
+    unanswered: derive({ episode: episode({ hasFile: true }), playback: null }),
     preparing: derive({
       episode: episode({ download: queued({ state: 'queued', phase: 'preparing' }) }),
     }),

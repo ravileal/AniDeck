@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EpisodeCard } from './EpisodeCard';
-import type { EpisodeCardHandlers, EpisodeCardStill } from './EpisodeCard';
+import type { EpisodeCardFocus, EpisodeCardHandlers } from './EpisodeCard';
 import type { EpisodeCardAction } from './actions';
+import { failureCopy } from './copy';
+import type { EpisodeDisplay } from './display';
 import type { EpisodeCardState } from './state';
 
 /**
@@ -15,6 +17,11 @@ import type { EpisodeCardState } from './state';
  *
  * The suite asserts through the DOM API (this workspace carries no `jest-dom` matchers): the
  * accessible name via `getByRole`, the rest via `getAttribute`/`textContent`/`disabled`.
+ *
+ * Since T83 the still skin takes one `EpisodeDisplay` (`display.ts`) plus the ring's markers
+ * (`focus`): the words are no longer eighteen loose props, and this suite asserts both halves —
+ * that the card paints what the display says, and that the display is the only place a sentence is
+ * decided.
  */
 
 afterEach(cleanup);
@@ -33,11 +40,13 @@ const handlers = (): EpisodeCardHandlers => ({
 const state = (kind: EpisodeCardState['kind']): EpisodeCardState => {
   switch (kind) {
     case 'upcoming':
-      return { kind: 'upcoming' };
+      return { kind: 'upcoming', airDate: null, note: 'Em breve' };
     case 'unavailable':
       return { kind: 'unavailable', reason: 'no_release' };
     case 'missing':
       return { kind: 'missing' };
+    case 'unanswered':
+      return { kind: 'unanswered' };
     case 'preparing':
       return { kind: 'preparing', playable: false };
     case 'downloading':
@@ -77,11 +86,17 @@ const button = (name: string): HTMLButtonElement => screen.getByRole('button', {
 
 describe('what each kind puts on the card', () => {
   it('upcoming: the date is the whole card, and no control', () => {
-    const card = renderCard(state('upcoming'));
+    const card = renderCard({
+      kind: 'upcoming',
+      airDate: new Date(2026, 10, 27, 12, 0, 0).toISOString(),
+      note: 'Em breve · 27/11',
+    });
     expect(card.getAttribute('data-episode-state')).toBe('upcoming');
     expect(actionsRendered(card)).toEqual([]);
-    expect(explanation(card)).toBe('Em breve');
+    expect(explanation(card)).toBe('Em breve · 27/11');
     expect(card.textContent).toContain(TITLE);
+    // Once: the sentence carries `Em breve` and the card adds nothing to it (T83 §2).
+    expect(explanation(card).match(/Em breve/g)).toHaveLength(1);
   });
 
   it('unavailable: the reason, and no control', () => {
@@ -97,6 +112,15 @@ describe('what each kind puts on the card', () => {
     expect(download.disabled).toBe(false);
     expect(download.textContent).toBe('Baixar');
     expect(explanation(card)).toBe('Sem arquivo');
+  });
+
+  it('unanswered: a file nobody answered for yet is not a failure', () => {
+    const card = renderCard(state('unanswered'));
+    // The file's own verbs, and no sentence about the player refusing anything (T83 §1).
+    expect(actionsRendered(card)).toEqual(['play', 'delete']);
+    expect(explanation(card)).toBe('Pronto para assistir');
+    expect(card.textContent).not.toMatch(/Falhou|player_unavailable/);
+    expect(card.getAttribute('data-reason')).toBeNull();
   });
 
   it('preparing: cancel, with the note the api sent', () => {
@@ -173,7 +197,10 @@ describe('what each kind puts on the card', () => {
     // action corner to draw it in.
     expect(actionsRendered(card)).toEqual(['download']);
     expect(button(`Baixar ${TITLE}`).disabled).toBe(false);
-    expect(explanation(card)).toBe('Falhou: player_unavailable');
+    // The viewer reads a sentence; the code only travels as an attribute (T83 §4).
+    expect(explanation(card)).toBe(failureCopy('player_unavailable'));
+    expect(explanation(card)).not.toContain('player_unavailable');
+    expect(card.getAttribute('data-reason')).toBe('player_unavailable');
   });
 
   it('failed and not retryable: a retry, and the trash of the file that is already there', () => {
@@ -182,7 +209,7 @@ describe('what each kind puts on the card', () => {
     expect(button(`Tentar de novo ${TITLE}`).disabled).toBe(false);
     expect(button(`Excluir o arquivo de ${TITLE}`).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: `Baixar ${TITLE}` })).toBeNull();
-    expect(explanation(card)).toBe('Falhou: player_refused');
+    expect(explanation(card)).toBe(failureCopy('player_refused'));
   });
 });
 
@@ -191,6 +218,7 @@ describe('the invariant of §2.2 — never a card with no control and no reason'
     'upcoming',
     'unavailable',
     'missing',
+    'unanswered',
     'preparing',
     'downloading',
     'downloaded',
@@ -273,39 +301,44 @@ void _covered;
  * The `still` skin — the television's row, same union and same table.
  *
  * It exists because the screen must stop deciding buttons inside itself without losing the paint
- * the TV already approved. These tests assert the two halves that could drift: the corners come from
- * `actionsFor` (never from a prop the screen passes), and the still's own decoration (the removal's
- * busy trash, the undo band, the question on the cancel) never turns into a second verb.
+ * the TV already approved. These tests assert the three halves that could drift: the corners come
+ * from `actionsFor` (never from a prop the screen passes), the words come from the `EpisodeDisplay`
+ * (never from the card), and the ring's markers never turn into a second verb.
  */
 describe('the still skin', () => {
-  const still = (overrides: Partial<EpisodeCardStill> = {}): EpisodeCardStill => ({
-    episodeKey: '1:1',
+  const display = (overrides: Partial<EpisodeDisplay> = {}): EpisodeDisplay => ({
+    key: '1:1',
     code: 'S01E01',
-    seriesTitle: 'Yagate Kimi ni Naru',
+    title: 'Episódio 1',
     label: 'S01E01, Episódio 1, não iniciado',
-    focused: false,
-    subfocus: null,
-    armed: false,
-    confirming: false,
-    pending: 'none',
     note: null,
     noteTone: 'action',
     detail: null,
     seal: null,
+    orb: { variant: 'pending', percent: 0, minutes: null, partial: false, label: 'não iniciado' },
+    ringPercent: 0,
+    downloadingOrb: false,
+    progressPercent: null,
+    thumbUrl: null,
+    number: 1,
+    removal: { active: false, undoOpen: false, busy: false },
+    upcoming: false,
     ...overrides,
   });
 
   const renderStill = (
     cardState: EpisodeCardState,
-    overrides: Partial<EpisodeCardStill> = {},
+    displayOverrides: Partial<EpisodeDisplay> = {},
+    focus: EpisodeCardFocus = {},
     cardHandlers: EpisodeCardHandlers = handlers(),
   ): HTMLElement => {
     const { container } = render(
       <EpisodeCard
         state={cardState}
-        title="Episódio 1"
+        display={display(displayOverrides)}
+        seriesTitle="Yagate Kimi ni Naru"
+        focus={focus}
         handlers={cardHandlers}
-        still={still(overrides)}
       />,
     );
     const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
@@ -336,25 +369,50 @@ describe('the still skin', () => {
     expect(corner(node, 'cancel')).toBeNull();
   });
 
+  /**
+   * T83 §1 on the still: the file's own verbs while nobody has answered for it, and no sentence
+   * about a player that was never asked.
+   */
+  it('unanswered: play and the trash, and not one word about a failure', () => {
+    const node = renderStill(state('unanswered'));
+    expect(node.getAttribute('data-episode-state')).toBe('unanswered');
+    expect(node.getAttribute('data-playable')).toBe('true');
+    expect(corner(node, 'delete')).not.toBeNull();
+    expect(corner(node, 'download')).toBeNull();
+    expect(node.textContent).not.toMatch(/Falhou|player_unavailable/);
+    expect(node.hasAttribute('data-reason')).toBe(false);
+  });
+
   it('downloading: the cancel corner, and the play flag only when the player serves it', () => {
-    const watching = renderStill({
-      kind: 'downloading',
-      percent: 42,
-      cancelable: true,
-      playable: true,
-    });
+    const watching = renderStill(
+      { kind: 'downloading', percent: 42, cancelable: true, playable: true },
+      { note: 'Baixando…', noteTone: 'progress', downloadingOrb: true, ringPercent: 42 },
+    );
     expect(watching.getAttribute('data-playable')).toBe('true');
     expect(corner(watching, 'cancel')).not.toBeNull();
+    // T83 §5: a row in flight says it is downloading whether or not play is offered.
+    expect(watching.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando…');
 
     cleanup();
-    const plain = renderStill({
-      kind: 'downloading',
-      percent: 42,
-      cancelable: true,
-      playable: false,
-    });
+    const plain = renderStill(
+      { kind: 'downloading', percent: 42, cancelable: true, playable: false },
+      { note: 'Baixando…', noteTone: 'progress', ringPercent: 42 },
+    );
     expect(plain.getAttribute('data-playable')).toBe('false');
     expect(corner(plain, 'cancel')).not.toBeNull();
+    expect(plain.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando…');
+  });
+
+  it('downloading: the circle wears the download share, spoken and painted', () => {
+    const node = renderStill(
+      { kind: 'downloading', percent: 42, cancelable: true, playable: true },
+      { downloadingOrb: true, ringPercent: 42 },
+    );
+    const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
+    expect(orb?.getAttribute('data-tv-orb')).toBe('download');
+    expect(orb?.getAttribute('data-ring-percent')).toBe('42');
+    expect(orb?.style.getPropertyValue('--tv-ring')).toBe('42');
+    expect(orb?.getAttribute('aria-label') ?? orb?.getAttribute('title')).toContain('42');
   });
 
   it('removing: the trash stays as the wait, with its ring, and nothing else answers', () => {
@@ -371,7 +429,7 @@ describe('the still skin', () => {
 
   it('removing with the window open: the undo is a band on the card, and it calls the undo', () => {
     const on = handlers();
-    const node = renderStill({ kind: 'removing', undoOpen: true, busy: false }, {}, on);
+    const node = renderStill({ kind: 'removing', undoOpen: true, busy: false }, {}, {}, on);
     const band = node.querySelector<HTMLElement>('[data-tv-undo-hint]');
     expect(band?.textContent?.toLowerCase()).toContain('desfazer');
     if (band !== null) fireEvent.click(band);
@@ -379,7 +437,7 @@ describe('the still skin', () => {
   });
 
   it('armed: the trash is the question, its glyph a check, its name the whole sentence', () => {
-    const node = renderStill(state('downloaded'), { armed: true });
+    const node = renderStill(state('downloaded'), {}, { armed: true });
     const trash = corner(node, 'delete');
     expect(trash?.getAttribute('data-delete-armed')).toBe('true');
     expect(trash?.textContent).toBe('');
@@ -392,32 +450,50 @@ describe('the still skin', () => {
   it('the question of the cancellation wins over the row’s own sentence', () => {
     const node = renderStill(
       { kind: 'downloading', percent: 42, cancelable: true, playable: true },
-      { confirming: true, note: 'Baixando…' },
+      { note: 'Cancelar o download? OK confirma', noteTone: 'danger' },
+      { confirming: true },
     );
     expect(node.querySelector('[data-tv-confirm]')).not.toBeNull();
+    expect(node.querySelector('.tv-series-item-state')?.textContent).toBe(
+      'Cancelar o download? OK confirma',
+    );
     // And the corner itself knows it is asking.
     expect(corner(node, 'cancel')?.getAttribute('data-cancel-confirm')).toBe('true');
   });
 
   it('what the screen is doing right now wins over both', () => {
-    const node = renderStill(state('missing'), {
-      pending: 'error',
-      pendingNote: 'Nenhum lançamento aprovado',
-      note: 'Assistir enquanto baixa',
-    });
+    const node = renderStill(
+      state('missing'),
+      { note: 'Nenhum lançamento aprovado', noteTone: 'danger', detail: 'nada aprovado' },
+      { pending: 'error' },
+    );
     expect(node.querySelector('.tv-series-item-state')?.textContent).toBe(
       'Nenhum lançamento aprovado',
     );
+    expect(node.querySelector('[data-tv-detail]')?.textContent).toBe('nada aprovado');
     expect(node.getAttribute('data-pending')).toBe('error');
   });
 
   it('paints the markers the ring reads, and no card of its own', () => {
-    const node = renderStill(state('missing'), { focused: true, subfocus: 'download' });
+    const node = renderStill(state('missing'), {}, { focused: true, subfocus: 'download' });
     expect(node.getAttribute('data-tv-card')).toBe('true');
     expect(node.getAttribute('data-focused')).toBe('true');
     expect(node.getAttribute('data-subfocus')).toBe('true');
     expect(corner(node, 'download')?.getAttribute('data-download-focused')).toBe('true');
     // One card per row: the still is a `role="button"` row containing the corner buttons.
     expect(node.getAttribute('role')).toBe('button');
+  });
+
+  it('paints the row’s own sentence with the tone the display decided', () => {
+    const node = renderStill(
+      { kind: 'failed', reason: 'player_unavailable', retryable: false },
+      { note: failureCopy('player_unavailable'), noteTone: 'danger' },
+      { subfocus: 'delete' },
+    );
+    const line = node.querySelector('.tv-series-item-state');
+    expect(line?.textContent).toBe(failureCopy('player_unavailable'));
+    expect(line?.getAttribute('data-tone')).toBe('danger');
+    expect(node.getAttribute('data-reason')).toBe('player_unavailable');
+    expect(node.textContent).not.toContain('player_unavailable');
   });
 });

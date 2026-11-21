@@ -1,19 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toApiError } from '../api/client';
 import { canCancel } from '../api/queue';
-import { openQueueStream } from '../api/queueStream';
 import { confirmEpisodeRemoval, awaitEpisodeAction } from '../api/series';
-import type { EpisodeRemovalBlocker } from '../api/series';
 import { playbackTarget } from '../player/playbackTarget';
 import {
   formatLabel,
-  followSubfocus,
-  subfocusVerbs,
   airingLabel,
   episodeKey,
-  EPISODE_ACTION_LEGEND,
   genreChips,
   initialEpisodeIndex,
   isPlayablePlayback,
@@ -25,39 +20,43 @@ import {
   seriesMetaLine,
   seriesSynopsis,
   situationFlags,
-  situationOf,
-  watchFailureReason,
-  watchPollVerdict,
   watchStartNotice,
-  WATCH_FALLBACK_POLL_MS,
-  WATCH_POLL_TIMEOUT_MS,
-  WATCH_TIMEOUT_MESSAGE,
-  SERIES_SITUATIONS,
 } from './seriesNavigation';
-import type { EpisodeOrb, EpisodeVerb, SeriesSituation } from './seriesNavigation';
+import type { SeriesSituation } from './seriesNavigation';
 import { useTvFocus } from './useTvFocus';
 import type { TvFocus, TvStopMap } from './useTvFocus';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
 import { tvPlayState } from './tvPlayState';
-import { DELETE_ARM_MS, REMOVAL_MS, UndoToast, useUndoWindow } from '../components/undo';
+import { DELETE_ARM_MS, UndoToast, useUndoWindow } from '../components/undo';
 import type { UndoNotice } from '../components/undo';
 import {
   cancelDownload,
   deleteEpisodeFile,
-  fetchDownloadSnapshot,
-  fetchEpisodePlayback,
   patchTracking,
   removeTvSeries,
   watchEpisode,
 } from './tvSeriesApi';
-import type { TvDownloadSnapshot, TrackingFlags } from './tvSeriesApi';
-import { downloadSnapshotFromQueue } from './watchReadiness';
-import { EpisodeCard } from './episode/EpisodeCard';
+import type { TrackingFlags } from './tvSeriesApi';
+import { EpisodeList } from './episode/EpisodeList';
 import { allows } from './episode/actions';
 import { episodeRow } from './episode/row';
 import type { EpisodeControl, TvEpisodeRow } from './episode/row';
 import { useDownloadPercents } from './episode/useDownloadPercents';
+import {
+  BACK_ROW,
+  CHIP_ROW,
+  EPISODE_ROW,
+  REMOVE_ROW,
+  REMOVAL_ANIMATION_MS,
+  removalNotice,
+  seriesChips,
+  tvSeriesStopMap,
+} from './tvSeriesScreen';
+import type { TvChip } from './tvSeriesScreen';
 import { useEpisodeData } from './episode/useEpisodeData';
+import { useRowSubfocus } from './episode/useRowSubfocus';
+import type { RowSubfocus } from './episode/useRowSubfocus';
+import { useWatchWait } from './episode/useWatchWait';
 import './tvSeries.css';
 
 /**
@@ -95,182 +94,6 @@ interface PendingState {
    */
   detail?: string | null;
 }
-
-/** One chip of the left column: a situation for the tracker. */
-export interface TvChip {
-  key: string;
-  label: string;
-  active: boolean;
-  description: string;
-}
-
-/**
- * The chips, in ring order: the three situations.
- *
- * There is no subtitle chip: the player derives the track from the file itself (a pt-BR track is
- * played and nothing is translated over it; a file without one gets the automatic rendition while
- * it downloads), so there is no preference left for the viewer to toggle here.
- */
-export function seriesChips(tracking: { monitored: boolean; autoDownload: boolean }): TvChip[] {
-  const active = situationOf(tracking);
-  return SERIES_SITUATIONS.map((chip) => ({
-    key: `situation:${chip.id}`,
-    label: chip.label,
-    active: chip.id === active,
-    description: chip.description,
-  }));
-}
-
-/**
- * The circle on a still (S2, pedido 5) — what replaced `assistido`, `faltam 12 min` and
- * `não iniciado` on the screen.
- *
- * Four faces and one ring: a check (watched, ring full), the minutes watched (in progress, ring at
- * the watched share), the total minutes (never started, ring empty) and a stopwatch (not aired yet,
- * ring empty). Everything a viewer needs in a word goes to `title` and to the still's `aria-label`;
- * what stays in the room is a shape that can be read from the sofa.
- *
- * T64 adds the fifth face on top of the same control: while the episode is downloading, the circle
- * keeps the play glyph and its ring becomes the **download share** (`downloadPercent`, pushed by the
- * queue stream). The still still opens the player — watching while it downloads is the point — and
- * the number is spoken, never printed as a second line on the row.
- *
- * The fill is a CSS custom property (`--tv-ring`) and the stylesheet turns it into a
- * `conic-gradient`, so the number is the only thing React knows and the arc is the paint's business.
- */
-function EpisodeOrbView({
-  orb,
-  downloadPercent = null,
-}: {
-  orb: EpisodeOrb;
-  downloadPercent?: number | null;
-}): ReactElement {
-  const downloading = downloadPercent !== null;
-  const percent = downloading ? downloadPercent : orb.percent;
-  const label = downloading ? `Assistir enquanto baixa · ${downloadPercent}%` : orb.label;
-  return (
-    <span
-      className="tv-series-orb"
-      data-tv-orb={downloading ? 'download' : orb.variant}
-      data-ring-percent={String(percent)}
-      data-partial={orb.partial ? 'true' : 'false'}
-      style={{ ['--tv-ring']: String(percent) } as CSSProperties}
-      title={label}
-      aria-label={downloading ? label : undefined}
-      aria-hidden={downloading ? undefined : 'true'}
-    >
-      <span className="tv-series-orb-ring" />
-      <span className="tv-series-orb-face">
-        {orb.variant === 'watched' ? (
-          <svg className="tv-series-orb-glyph" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M5 12.5 10 17.5 19 7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        ) : orb.variant === 'soon' ? (
-          <svg className="tv-series-orb-glyph" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="13" r="7.4" fill="none" stroke="currentColor" strokeWidth="2.2" />
-            <path
-              d="M10 2.6h4M12 9.6v3.8l2.4 1.7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            />
-          </svg>
-        ) : orb.minutes === null ? (
-          <svg className="tv-series-orb-glyph" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 6.5 18 12 9 17.5Z" fill="currentColor" />
-          </svg>
-        ) : (
-          <>
-            <span className="tv-series-orb-minutes">{orb.partial ? '<1' : orb.minutes}</span>
-            <span className="tv-series-orb-unit">m</span>
-          </>
-        )}
-      </span>
-    </span>
-  );
-}
-
-/**
- * The stops of the screen (T46 §1), in the screen's own order — never the DOM's.
- *
- * Four rows, not three: the removal stop is *below* the buttons of the first line, not the last
- * item of the chips row. That distinction is the fix the viewer asked for: `←` from the season can
- * only land on the first line (`back`/chips), `↓` on that line is the way to "Remover da
- * biblioteca", and `↑` from removal can only climb back to the first line — never into the `Excluir`
- * action a still carries on its right.
- */
-const BACK_ROW = 0;
-const CHIP_ROW = 1;
-const REMOVE_ROW = 2;
-const EPISODE_ROW = 3;
-export const TV_SERIES_STOP_ROWS = Object.freeze({
-  back: BACK_ROW,
-  chips: CHIP_ROW,
-  remove: REMOVE_ROW,
-  episodes: EPISODE_ROW,
-});
-
-/**
- * How long a removal takes to leave (T46 §6, shared with the toast since T54). The DELETE runs in
- * parallel; the route change waits for the animation so the viewer sees the item leave instead of the
- * screen blinking away.
- */
-export const REMOVAL_ANIMATION_MS = REMOVAL_MS;
-
-/** The armed window is the shared one (T64): `DELETE_ARM_MS` in `components/undo`. */
-export { DELETE_ARM_MS };
-
-/**
- * The explicit map the ring walks (T46 §1). It is exported so the keyboard tests can read the same
- * statement the screen uses instead of inferring it from the rendered order.
- */
-export function tvSeriesStopMap(chipCount: number, episodeCount: number): TvStopMap {
-  return [
-    // Back: ↓ hands over to the chips; ↑ has nowhere to go (it is the top of the screen).
-    { axis: 'horizontal', count: 1, down: CHIP_ROW },
-    // The first line: ←/→ walk back and the chips, ↑ returns to the back arrow, ↓ is removal.
-    {
-      axis: 'horizontal',
-      count: Math.max(0, chipCount),
-      up: BACK_ROW,
-      down: REMOVE_ROW,
-      right: EPISODE_ROW,
-    },
-    // Removal: a row of its own. ↑ is the first line; ↓ enters the season.
-    { axis: 'horizontal', count: 1, up: CHIP_ROW, down: EPISODE_ROW },
-    // The season: ↑/↓ walk it, ← is the first line. → is the row's own action, intercepted by the
-    // screen before the ring (Baixar / Cancelar / Excluir).
-    { axis: 'vertical', count: Math.max(0, episodeCount), left: CHIP_ROW },
-  ];
-}
-
-/**
- * Why a removal did not finish, in the viewer's words (T64, T67).
- *
- * One sentence per reason the api can give, because a blanket "não foi possível" hides the only
- * thing that differs between them: a file the server still reports, a progress row left behind, a
- * player that still serves the deleted episode, or a read that never came back.
- */
-const removalNotice = (reason: EpisodeRemovalBlocker): string => {
-  switch (reason) {
-    case 'file_still_there':
-      return 'A remoção não terminou: o servidor ainda reporta o arquivo deste episódio.';
-    case 'progress_still_there':
-      return 'A remoção não terminou: o progresso deste episódio ainda está gravado no servidor.';
-    case 'player_still_plays':
-      return 'A remoção não terminou: o player ainda consegue abrir este episódio.';
-    default:
-      return 'Não foi possível confirmar a remoção: o servidor não respondeu.';
-  }
-};
 
 export function TvSeriesPage(): ReactElement {
   const { id } = useParams<{ id: string }>();
@@ -472,36 +295,6 @@ export function TvSeriesPage(): ReactElement {
 
   const [pending, setPending] = useState<PendingState | null>(null);
   const alive = useRef(true);
-  /** The wait in flight: the episode, and when it started (the budget's origin). */
-  const watching = useRef<{ row: TvEpisodeRow; startedAt: number } | null>(null);
-  /** The 2 min budget: one timer, and it never fetches. */
-  const budgetTimer = useRef<number | null>(null);
-  /** The fallback poll's single timer — armed only while the stream is not live. */
-  const fallbackTimer = useRef<number | null>(null);
-  /** `openQueueStream`'s idempotent close; `null` while nothing is being watched. */
-  const closeStream = useRef<(() => void) | null>(null);
-  /** Whether the relay's last word was `hub: live`; the fallback's only switch. */
-  const streamLive = useRef(false);
-
-  /**
-   * Ends the wait: the subscription, both timers and the pending row. Idempotent on purpose —
-   * `openPlayer`, both terminal verdicts and unmount all call it.
-   */
-  const stopPolling = useCallback((): void => {
-    if (budgetTimer.current !== null) {
-      window.clearTimeout(budgetTimer.current);
-      budgetTimer.current = null;
-    }
-    if (fallbackTimer.current !== null) {
-      window.clearTimeout(fallbackTimer.current);
-      fallbackTimer.current = null;
-    }
-    const close = closeStream.current;
-    closeStream.current = null;
-    streamLive.current = false;
-    watching.current = null;
-    if (close !== null) close();
-  }, []);
   /**
    * The screen is alive while it is mounted. The flag is set on **every** mount, not only on the
    * first: React (StrictMode, and any re-mount of the same document) runs the cleanup once without
@@ -512,9 +305,19 @@ export function TvSeriesPage(): ReactElement {
     alive.current = true;
     return () => {
       alive.current = false;
-      stopPolling();
     };
-  }, [stopPolling]);
+  }, []);
+
+  /**
+   * "Assistir enquanto baixa", from the sofa: the wait lives in its own hook (`useWatchWait.ts`), so
+   * the screen only says which episode and what to do when the player can finally open it.
+   */
+  const wait = useWatchWait({
+    seriesId,
+    alive,
+    onFailure: (key: string, message: string) => setPending({ key, phase: 'error', message }),
+  });
+  const { stop: stopPolling, begin: beginWait } = wait;
 
   /**
    * Opens the player — **in this app**, on its own route (T38). The stop is written first, because
@@ -542,108 +345,16 @@ export function TvSeriesPage(): ReactElement {
     [navigate, series?.titleRomaji, seriesId, stopPolling],
   );
 
-  /**
-   * Waits for one episode, driven by the queue stream instead of a 4 s poll (T38.1).
-   *
-   * Three things arrive, and only one of them is a request: one initial `GET …/download` (a row that
-   * is already terminal must not spin until the socket is up), the pushes (translated by
-   * `downloadSnapshotFromQueue` and handed to `watchPollVerdict`), and the budget (one `setTimeout`
-   * that does not fetch). While the relay reports the hub as not live the screen falls back to
-   * `fetchDownloadSnapshot` on `WATCH_FALLBACK_POLL_MS` — slow, so it is a safety net.
-   */
+  /** Starts the wait for one row, opening the player on the answer that finally mounts. */
   const beginWatch = useCallback(
     (row: TvEpisodeRow): void => {
       if (row.episodeId === null) return;
       const episodeId: number = row.episodeId;
-      const startedAt = Date.now();
-      watching.current = { row, startedAt };
-
-      const stillWatching = (): boolean => alive.current && watching.current !== null;
-
-      function fail(message: string): void {
-        stopPolling();
-        setPending({ key: row.key, phase: 'error', message });
-      }
-
-      function armFallback(): void {
-        if (fallbackTimer.current !== null) return;
-        fallbackTimer.current = window.setTimeout(() => {
-          fallbackTimer.current = null;
-          void pollSnapshot();
-        }, WATCH_FALLBACK_POLL_MS);
-      }
-
-      async function pollSnapshot(): Promise<void> {
-        const snapshot = await fetchDownloadSnapshot(seriesId, row.season, row.number).catch(
-          () => null,
-        );
-        await settle(snapshot);
-      }
-
-      async function settle(snapshot: TvDownloadSnapshot | null): Promise<void> {
-        if (!stillWatching()) return;
-        const verdict = watchPollVerdict(snapshot, Date.now() - startedAt);
-        if (verdict === 'failed') {
-          fail(watchFailureReason(snapshot));
-          return;
-        }
-        if (verdict === 'wait') {
-          // `wait` issues nothing here: a push has already said everything there is to say.
-          if (!streamLive.current) armFallback();
-          return;
-        }
-
-        // The wait ends on a **fresh** read of `/playback`: the answer held before the download
-        // started is the one that said there was nothing to open.
-        const playback = await fetchEpisodePlayback(episodeId);
-        if (!stillWatching()) return;
-        if (playback !== null && playbackTarget(playback) !== null) {
-          openPlayer({ ...row, answer: playback });
-          return;
-        }
-        // The row is imported but `/playback` has nothing to mount yet. The queue has no further
-        // frame to send about it, so the fallback watches that last step (and the budget ends it).
-        armFallback();
-      }
-
-      budgetTimer.current = window.setTimeout(
-        () => fail(WATCH_TIMEOUT_MESSAGE),
-        WATCH_POLL_TIMEOUT_MS,
+      beginWait({ key: row.key, episodeId, season: row.season, number: row.number }, (playback) =>
+        openPlayer({ ...row, answer: playback }),
       );
-      void pollSnapshot();
-
-      closeStream.current = openQueueStream({
-        onQueue: (snapshot) => {
-          if (!stillWatching()) return;
-          void settle(
-            downloadSnapshotFromQueue(snapshot.items, {
-              seriesId,
-              season: row.season,
-              episode: row.number,
-            }),
-          );
-        },
-        onState: (state) => {
-          if (!stillWatching()) return;
-          streamLive.current = state === 'live';
-          if (streamLive.current) {
-            if (fallbackTimer.current !== null) {
-              window.clearTimeout(fallbackTimer.current);
-              fallbackTimer.current = null;
-            }
-            return;
-          }
-          armFallback();
-        },
-        onConnection: (connection) => {
-          // A closed link can deliver no frame at all until `EventSource` reconnects.
-          if (!stillWatching() || connection !== 'closed') return;
-          streamLive.current = false;
-          armFallback();
-        },
-      });
     },
-    [openPlayer, playbackOf, seriesId, stopPolling],
+    [beginWait, openPlayer],
   );
 
   /**
@@ -699,47 +410,16 @@ export function TvSeriesPage(): ReactElement {
     return { row: EPISODE_ROW, index: initialEpisodeIndex(rows) };
   }, [rows]);
 
-  /** The episode whose `Baixar` icon the ring is standing on, by row key (`null`: on the still). */
-  const [inDownload, setInDownload] = useState<string | null>(null);
-  /** The episode whose `Cancelar` action the ring entered, by row key (T40 §5). */
-  const [inCancel, setInCancel] = useState<string | null>(null);
-  /** The row whose cancellation is waiting for the viewer's confirmation (T40 §5). */
-  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
-  /** The episode whose `Excluir` action the ring entered, by row key (T44). */
-  const [inDelete, setInDelete] = useState<string | null>(null);
   /** The removal write is in flight; a second press must not send another DELETE. */
   const [removingSeries, setRemovingSeries] = useState(false);
 
   /**
-   * T81: the sub-focus follows the control, whatever the swap.
-   *
-   * The row says which verbs it really paints (see `subfocusVerbs`), the sub-focus is resolved
-   * against exactly those, and the state follows the answer. `useLayoutEffect` so the commit that
-   * swaps the control is already the commit that carries the sub-focus — the screen never paints a
-   * focus on a button that does not exist, not even between commits.
+   * The corners of a row: `→` into a control, the cancellation's question, and every path that
+   * clears them (`useRowSubfocus.ts`). The ref is the seam for the calls the removal has to make
+   * before the hook exists — `deleteRow` is written above it, and a state it cannot reach is worse
+   * than a ref it reads.
    */
-  useLayoutEffect(() => {
-    const asked: EpisodeVerb | null =
-      inDownload !== null
-        ? 'download'
-        : inCancel !== null
-          ? 'cancel'
-          : inDelete !== null
-            ? 'delete'
-            : null;
-    if (asked === null) return;
-    const key = inDownload ?? inCancel ?? inDelete;
-    if (key === null) return;
-    const row = rows.find((candidate) => candidate.key === key);
-    const next = followSubfocus(asked, subfocusVerbs(row, removalKey === key));
-    if (next === asked) return;
-    // One answer, three flags: written together, so the screen can never hold two sub-focuses.
-    setInDownload(next === 'download' ? key : null);
-    setInCancel(next === 'cancel' ? key : null);
-    setInDelete(next === 'delete' ? key : null);
-    // The question belongs to the cancellation: a sub-focus that left it takes the question with it.
-    if (next !== 'cancel') setConfirmCancel(null);
-  }, [inCancel, inDelete, inDownload, removalKey, rows]);
+  const subfocusRef = useRef<RowSubfocus | null>(null);
 
   /**
    * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen**.
@@ -797,7 +477,7 @@ export function TvSeriesPage(): ReactElement {
         // here. `Cancelar` is still painted until the read lands, and when `Baixar` takes its place
         // the layout effect above moves the focus into the new control; clearing it here is exactly
         // what used to leave the returned `Baixar` unreachable from the remote.
-        setConfirmCancel(null);
+        subfocusRef.current?.answerCancel();
         setFlash('Download cancelado');
         invalidate(row.episodeId);
         reload();
@@ -812,16 +492,6 @@ export function TvSeriesPage(): ReactElement {
     },
     [invalidate, reload, stopPolling],
   );
-
-  /** First press on `Cancelar`: nothing destructive happens, the row asks (T40 §5). */
-  const askCancel = useCallback((row: TvEpisodeRow): void => {
-    if (row.cancelItemId === null) return;
-    if (removingRef.current === row.key) return;
-    setInDownload(null);
-    setInCancel(row.key);
-    setConfirmCancel(row.key);
-    setFlash(null);
-  }, []);
 
   /** Drops the armed window: called on the timeout, on any other press, and on leaving the action. */
   const disarmDelete = useCallback((): void => {
@@ -841,7 +511,7 @@ export function TvSeriesPage(): ReactElement {
     (row: TvEpisodeRow): void => {
       if (removingDelete !== null || row.episodeId === null || !row.hasFile) return;
       disarmDelete();
-      setInDelete(row.key);
+      subfocusRef.current?.enter(row.key, 'delete');
       setArmedDelete(row.key);
       setFlash(null);
       setNotice(null);
@@ -875,7 +545,7 @@ export function TvSeriesPage(): ReactElement {
 
       const episodeId: number = row.episodeId;
       disarmDelete();
-      setInDelete(row.key);
+      subfocusRef.current?.enter(row.key, 'delete');
       setRemovingDelete(row.key);
       stopPolling();
       setFlash(null);
@@ -1005,18 +675,16 @@ export function TvSeriesPage(): ReactElement {
    * stepped into is what "back" leaves, and only with nothing entered does the key mean the shelf.
    */
   const handleBack = useCallback((): void => {
-    if (inDelete !== null) {
-      disarmDelete();
-      setInDelete(null);
-      return;
-    }
-    if (inCancel !== null) {
-      setInCancel(null);
-      setConfirmCancel(null);
+    const entering = subfocusRef.current?.current() ?? null;
+    // `←` inside the trash or the cancel corner goes back to the still; everything else is the way
+    // out of the screen (as it always was: an entered download does not trap the key).
+    if (entering !== null && entering.verb !== 'download') {
+      if (entering.verb === 'delete') disarmDelete();
+      subfocusRef.current?.leave();
       return;
     }
     leaveToLibrary();
-  }, [disarmDelete, inCancel, inDelete, leaveToLibrary]);
+  }, [disarmDelete, leaveToLibrary]);
 
   /**
    * T70: the season's rows, all of them, always — the undo window no longer filters one out, so the
@@ -1029,6 +697,22 @@ export function TvSeriesPage(): ReactElement {
     liveRows.forEach((row) => map.set(row.key, map.size));
     return map;
   }, [liveRows]);
+
+  /**
+   * The OK of a row (T83 §1): a file the player has not answered for **grants** `play` — the absence
+   * of an answer is not a refusal — and there is no URL to open yet. The press then asks the api for
+   * the episode (`POST …/watch`, the same request `Baixar` makes) instead of doing nothing at all.
+   */
+  const activateRow = useCallback(
+    (row: TvEpisodeRow): void => {
+      if (allows(row.card, 'play') && row.answer !== null) {
+        openPlayer(row);
+        return;
+      }
+      void startWatch(row);
+    },
+    [openPlayer, startWatch],
+  );
 
   const activate = useCallback(
     (
@@ -1065,22 +749,28 @@ export function TvSeriesPage(): ReactElement {
       }
       // Belt and braces: the download icon's Enter never reaches the ring (the screen intercepts it
       // before), but if it ever did, the screen must download instead of opening the player.
-      if (source === 'key' && inDownload !== null && inDownload === row.key) {
+      const entering = subfocusRef.current?.current() ?? null;
+      if (
+        source === 'key' &&
+        entering !== null &&
+        entering.verb === 'download' &&
+        entering.key === row.key
+      ) {
         void downloadOnly(row);
         return;
       }
       // The verb comes from the table the card paints, never from a boolean here.
       if (allows(row.card, 'play')) {
-        openPlayer(row);
+        activateRow(row);
         return;
       }
       if (row.canWatchNow) void startWatch(row);
     },
     [
+      activateRow,
       applySituation,
       chips,
       downloadOnly,
-      inDownload,
       leaveToLibrary,
       liveRows,
       openPlayer,
@@ -1120,15 +810,28 @@ export function TvSeriesPage(): ReactElement {
     onBack: handleBack,
   });
 
+  /**
+   * Every press on a row's own control counts as the viewer taking the screen (T83 §3).
+   *
+   * The ring follows the screen's "on deck" episode until the first interaction, because the first
+   * paint's answer is not the answer of a moment later. A press on a control moves nothing, so it
+   * used to leave that flag down — and the season read that follows a removal could carry the ring
+   * to another episode 375 ms in (measured on the TV). Pressing is steering; `claim` says so.
+   */
+  const press = useCallback(
+    (action: () => void) => (): void => {
+      ring.claim();
+      action();
+    },
+    [ring.claim],
+  );
+
   /** One click, one action (T40 §1): the pointer picks the stop, then activates exactly it. */
   const focusCard = ring.focusOn;
   /** What a pointer press down does: the ring follows the cursor and drops any sub-control. */
   const focusByPointer = useCallback(
     (focus: TvFocus): void => {
-      setInDownload(null);
-      setInCancel(null);
-      setConfirmCancel(null);
-      setInDelete(null);
+      subfocusRef.current?.clear();
       focusCard(focus.row, focus.index);
     },
     [focusCard],
@@ -1163,165 +866,29 @@ export function TvSeriesPage(): ReactElement {
   /** The ring is on the removal stop, which is the row below the first line (T46 §1). */
   const removeStopFocused = ring.focused !== null && ring.focused.row === REMOVE_ROW;
   useEffect(() => {
-    setInDownload(null);
-    setInCancel(null);
-    setConfirmCancel(null);
-    setInDelete(null);
     // T64: an OK on any other item disarms the trash too — the question never outlives the press.
+    // (The corners themselves are cleared by `useRowSubfocus`, on the same two values.)
     disarmDelete();
   }, [disarmDelete, ringKey, ringRow]);
 
   /**
-   * The keys the ring cannot own (S2, pedido 6; T40 §5), captured on the window **before** it.
-   *
-   * `useTvFocus` listens on `window` in the bubble phase and deliberately swallows every arrow and
-   * Enter; a capture listener on the same target runs first, and `stopPropagation` keeps the press
-   * from ever reaching the ring. That is what lets `→` enter the row's action inside the still
-   * instead of leaving the season sideways, `Enter` there download (or ask to cancel) without
-   * navigating, and `←` come back to the still.
+   * The corners of a row, and the remote's grammar inside them (`→`, `OK`, `←`, the cancellation's
+   * question). One state machine, one place to clear it.
    */
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (inDownload !== null) {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          event.stopPropagation();
-          const row = rows.find((candidate) => candidate.key === inDownload);
-          if (row !== undefined) void downloadOnly(row);
-          return;
-        }
-        if (event.key === 'ArrowLeft') {
-          event.preventDefault();
-          event.stopPropagation();
-          setInDownload(null);
-          return;
-        }
-        if (event.key === 'ArrowRight') {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        return;
-      }
-
-      if (inCancel !== null) {
-        // The cancellation is destructive on the api, so Enter asks first and only the second Enter
-        // does it; `←` leaves the action without touching the download.
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          event.stopPropagation();
-          const row = rows.find((candidate) => candidate.key === inCancel);
-          if (row === undefined) return;
-          if (confirmCancel === row.key) void cancelRow(row);
-          else setConfirmCancel(row.key);
-          return;
-        }
-        if (event.key === 'ArrowLeft') {
-          event.preventDefault();
-          event.stopPropagation();
-          setInCancel(null);
-          setConfirmCancel(null);
-          return;
-        }
-        if (event.key === 'ArrowRight') {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        return;
-      }
-
-      if (inDelete !== null) {
-        // T44, the same grammar as `Cancelar`: the first Enter asks, the second deletes the file,
-        // and `←` puts the ring back on the still without touching anything.
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          event.stopPropagation();
-          const row = rows.find((candidate) => candidate.key === inDelete);
-          if (row === undefined) return;
-          // T70: once the removal owns this row, the only press it answers is the undo — the same
-          // decision the card's own OK takes, so the remote never has to find the toast.
-          if (row.key === removalKey) {
-            if (row.key === undoKey) undo.undo();
-            return;
-          }
-          void deleteRow(row);
-          return;
-        }
-        if (event.key === 'ArrowLeft') {
-          event.preventDefault();
-          event.stopPropagation();
-          setInDelete(null);
-          return;
-        }
-        if (event.key === 'ArrowRight') {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        return;
-      }
-
-      const focused = ring.focused;
-      if (event.key !== 'ArrowRight' || focused === null || focused.row !== EPISODE_ROW) return;
-      const row = liveRows[focused.index];
-      if (row === undefined) return;
-      // The verbs the row is really painting, from the same rule the sub-focus uses (T81). A row
-      // with none of them (a future episode, a synthetic row) grows no corner.
-      const offered = subfocusVerbs(row, row.key === removalKey);
-      if (offered.length === 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (offered.includes('delete')) {
-        setInCancel(null);
-        setConfirmCancel(null);
-        setInDelete(row.key);
-        return;
-      }
-      if (offered.includes('cancel')) {
-        setInDownload(null);
-        setInCancel(row.key);
-        return;
-      }
-      setInCancel(null);
-      setConfirmCancel(null);
-      setInDownload(row.key);
-    };
-
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [
-    cancelRow,
-    confirmCancel,
-    deleteRow,
-    downloadOnly,
-    inCancel,
-    inDelete,
-    inDownload,
-    liveRows,
-    removalKey,
-    ring.focused,
+  const subfocus = useRowSubfocus({
     rows,
-    undo,
+    focused: ring.focused,
+    removalKey,
     undoKey,
-  ]);
-
-  /**
-   * The sub-focus a row is **really showing** (T81), for the paint: the state, resolved against the
-   * controls the row paints in this very render.
-   */
-  const subfocusOf = (row: TvEpisodeRow, removal: boolean): EpisodeVerb | null => {
-    const asked: EpisodeVerb | null =
-      inDownload === row.key
-        ? 'download'
-        : inCancel === row.key
-          ? 'cancel'
-          : inDelete === row.key
-            ? 'delete'
-            : null;
-    if (asked === null) return null;
-    return followSubfocus(asked, subfocusVerbs(row, removal));
-  };
+    rowAt: (index: number) => liveRows[index],
+    episodeRow: EPISODE_ROW,
+    claim: ring.claim,
+    onDownload: (row: TvEpisodeRow) => void downloadOnly(row),
+    onCancel: (row: TvEpisodeRow) => void cancelRow(row),
+    onDelete: (row: TvEpisodeRow) => void deleteRow(row),
+    onUndo: () => undo.undo(),
+  });
+  subfocusRef.current = subfocus;
 
   /**
    * Keeps the focused episode **centred** in the season's band (T40 §3).
@@ -1525,128 +1092,30 @@ export function TvSeriesPage(): ReactElement {
         )}
       </div>
 
-      <section className="tv-series-episodes" aria-label="Episódios">
-        <div className="tv-series-episodes-head">
-          <h2 className="tv-series-episodes-heading">Episódios</h2>
-          {/* The actions, in one line, the bullet doing the separating (S2, pedido 6). */}
-          <p className="tv-series-legend" data-tv-legend>
-            {EPISODE_ACTION_LEGEND}
-          </p>
-        </div>
-        <ol className="tv-series-list" data-tv-shelf>
-          {rows.map((row) => {
-            const here = pending !== null && pending.key === row.key ? pending : null;
-            // T53: the reason under a failed action, printed as its own line instead of being
-            // folded into the title (the blocklist reason is the whole point of that 409).
-            const reason = here !== null && here.phase === 'error' ? (here.detail ?? null) : null;
-            const awaitingConfirm = confirmCancel === row.key;
-            const stop = stopIndex.get(row.key) ?? null;
-            /**
-             * T70: the removal owns this card — the write, the proof, the read that paints the
-             * answer, and the undo window that follows. One state, worn for its whole length.
-             */
-            const removal = removalKey === row.key;
-            const undoing = undoKey === row.key;
-            /** T81: the sub-focus the card is really showing, for the three corner markers. */
-            const subfocus = subfocusOf(row, removal);
-            /**
-             * The sentence the still prints. The screen's own pending message wins (it says what
-             * *this* press is doing), then the row's own copy (`stillNote`), then nothing — the
-             * circle and the trash's own state speak in that case.
-             */
-            const note = row.upcoming ? 'Em breve' : row.note;
-            const noteTone = row.upcoming ? 'soon' : 'action';
-            const cardLabel = [
-              row.code,
-              row.title,
-              removal ? (undoing ? 'removido, desfazer' : 'removendo o arquivo') : row.orb.label,
-              note === null || removal ? null : note,
-            ]
-              .filter((part): part is string => part !== null)
-              .join(', ');
-            const downloadPercent = percents.get(row.key) ?? null;
-            return (
-              <li
-                key={row.key}
-                className="tv-series-item-wrap"
-                data-removing={removal ? 'true' : 'false'}
-                data-undo={undoing ? 'true' : 'false'}
-                aria-busy={removal ? 'true' : 'false'}
-              >
-                {/*
-                  The row is the card (onda 4): one `EpisodeCard`, its `state` from
-                  `deriveEpisodeCardState` and its controls from `actionsFor`. The screen supplies
-                  only the still's artwork, the circle, the seal and the ring's markers.
-                */}
-                <EpisodeCard
-                  ref={stop === null ? undefined : ring.registerCard(EPISODE_ROW, stop)}
-                  state={row.card}
-                  title={row.title}
-                  handlers={{
-                    play: () => openPlayer(row),
-                    download: () => void downloadOnly(row),
-                    // The pointer gets the same two steps as the remote: ask, then do it.
-                    cancel: () =>
-                      confirmCancel === row.key ? void cancelRow(row) : askCancel(row),
-                    delete: () => void deleteRow(row),
-                    undo: () => undo.undo(),
-                    retry: () => retryRow(row),
-                  }}
-                  still={{
-                    episodeKey: row.key,
-                    code: row.code,
-                    seriesTitle: series?.titleRomaji ?? undefined,
-                    label: cardLabel,
-                    focused: stop !== null && ring.isFocused(EPISODE_ROW, stop),
-                    subfocus,
-                    armed: armedDelete === row.key,
-                    confirming: awaitingConfirm,
-                    pending: here?.phase ?? 'none',
-                    pendingNote: here?.message ?? null,
-                    note,
-                    noteTone,
-                    detail: reason,
-                    seal: row.seal,
-                    onPointerDown:
-                      stop === null
-                        ? undefined
-                        : () => focusByPointer({ row: EPISODE_ROW, index: stop }),
-                    onClick:
-                      stop === null
-                        ? undefined
-                        : () => activateByPointer({ row: EPISODE_ROW, index: stop }),
-                    media: (
-                      <>
-                        {row.thumbUrl === null ? (
-                          <span className="tv-series-thumb-fallback" aria-hidden="true">
-                            {row.number}
-                          </span>
-                        ) : (
-                          <img
-                            className="tv-series-thumb-image"
-                            src={row.thumbUrl}
-                            alt=""
-                            loading="lazy"
-                            data-tv-thumb
-                          />
-                        )}
-                        {row.percent === null ? null : (
-                          <span
-                            className="tv-series-thumb-bar"
-                            style={{ width: `${row.percent}%` }}
-                            data-tv-progress
-                          />
-                        )}
-                      </>
-                    ),
-                    orb: <EpisodeOrbView orb={row.orb} downloadPercent={downloadPercent} />,
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ol>
-      </section>
+      <EpisodeList
+        rows={rows}
+        ring={{
+          stopOf: (key: string) => stopIndex.get(key) ?? null,
+          registerCard: ring.registerCard,
+          isFocused: ring.isFocused,
+        }}
+        subfocus={subfocus}
+        removal={{ key: removalKey, undoKey, busyKey: removingDelete }}
+        pending={pending}
+        armedKey={armedDelete}
+        seriesTitle={series?.titleRomaji ?? undefined}
+        press={press}
+        actions={{
+          activate: activateRow,
+          download: (row: TvEpisodeRow) => void downloadOnly(row),
+          cancel: subfocus.pressCancel,
+          delete: (row: TvEpisodeRow) => void deleteRow(row),
+          undo: undo.undo,
+          retry: retryRow,
+          focusAt: focusByPointer,
+          activateAt: activateByPointer,
+        }}
+      />
 
       {data.error === null ? null : (
         <p className="tv-series-status" role="alert">
@@ -1681,3 +1150,22 @@ export function TvSeriesPage(): ReactElement {
 /** Re-exported for the screen's callers and its tests (the row is derived, never re-decided). */
 export { episodeRow } from './episode/row';
 export type { TvEpisodeRow, EpisodeControl };
+
+/**
+ * The screen's vocabulary, re-exported where its callers and its tests already import it: the chips,
+ * the stop graph the remote walks, and the two timings the removal shares with the toast. The
+ * definitions live in `tvSeriesScreen.ts` since T83 §6 — this file is the orchestration.
+ */
+export {
+  BACK_ROW,
+  CHIP_ROW,
+  EPISODE_ROW,
+  REMOVE_ROW,
+  REMOVAL_ANIMATION_MS,
+  removalNotice,
+  seriesChips,
+  tvSeriesStopMap,
+} from './tvSeriesScreen';
+export type { TvChip } from './tvSeriesScreen';
+/** The armed window is the shared one (T64): `DELETE_ARM_MS` in `components/undo`. */
+export { DELETE_ARM_MS } from '../components/undo';

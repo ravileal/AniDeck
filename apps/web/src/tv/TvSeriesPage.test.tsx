@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackDTO, QueueItemDTO, QueueSnapshotDTO } from '../api/types';
 import { UNDO_WINDOW_MS } from '../components/undo';
 import { DELETE_ARM_MS, episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
+import { upcomingNote } from './episode/copy';
 import {
   episodeOrb,
   EPISODE_ACTION_LEGEND,
@@ -541,7 +542,10 @@ describe('what a still says', () => {
       reason: 'no_download',
     });
     expect(far.upcoming).toBe(true);
-    expect(far).toMatchObject({ note: null, canWatchNow: false, downloadable: false });
+    // T83 §2: the date travels with the sentence, and the row still offers nothing.
+    expect(far).toMatchObject({ canWatchNow: false, downloadable: false });
+    expect(far.note).toMatch(/^Em breve · \d{2}\/\d{2}$/);
+    expect(far.note).toBe(upcomingNote(inDays(3)));
     expect(far.orb).toMatchObject({ variant: 'soon', percent: 0, label: 'Em breve' });
     // `airDate` is the calendar, not the api's `aired` flag (pedido 4).
     expect(isUpcoming(inDays(1))).toBe(true);
@@ -1150,8 +1154,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(text).not.toContain('assistido');
     expect(text).not.toContain('faltam');
     expect(text).not.toContain('não iniciado');
-    // The future episode says why, in a word.
-    expect(within(region).getByText('Em breve')).toBeTruthy();
+    // The future episode says why, in a word — and once, with its date (T83 §2).
+    const soon = within(region).getByText(/^Em breve · \d{2}\/\d{2}$/);
+    expect(soon.textContent?.match(/Em breve/g)).toHaveLength(1);
+    const soonCard = soon.closest('[data-card-id]');
+    expect(soonCard?.getAttribute('aria-label')?.match(/Em breve/g)).toHaveLength(1);
   });
 
   it('prints the two actions as one legend, separated by a bullet', async () => {
@@ -3252,6 +3259,71 @@ describe('<TvSeriesPage /> — o loading da remoção é no botão (T74)', () =>
   }, 15000);
 
   /**
+   * T83 §3 — the intermittent removal, reproduced deterministically.
+   *
+   * The reviewer measured, on two of six removals of `/tv/series/10`: the ring left the row 375 ms
+   * after the press and appeared on **another** one, and the `Baixar` that came back never took the
+   * focus. The cause is the screen's own "on deck" heuristic: the ring follows the episode the api
+   * says the viewer stopped on until the first interaction, and a press on a *control* moves nothing
+   * — so it did not count. The season read that paints the removal changes which episode is on deck
+   * (the removed one had the progress), and the ring was carried there.
+   *
+   * The fixture is exactly that shape: E01 and E02 are both in progress, so the list opens on E02,
+   * and removing E02 makes E01 the on-deck episode. The trash is pressed with the pointer, and every
+   * 25 ms the suite records which row carries the ring and whether the undo band is painted.
+   */
+  it('keeps the ring on the removed row, and the undo band, for the whole removal (T83 §3)', async () => {
+    const inProgress = (positionSeconds: number): TvEpisode['progress'] => ({
+      positionSeconds,
+      durationSeconds: 1440,
+      watched: false,
+    });
+    const series = detail({
+      episodes: detail().episodes.map((row) =>
+        row.number === 1 ? { ...row, progress: inProgress(60) } : row,
+      ),
+    });
+    const view = renderRemovalScreen(series);
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    /** Which row the ring is on: the browser's focus, which is what the viewer sees. */
+    const ring = (): string | null => document.activeElement?.getAttribute('data-card-id') ?? null;
+    const samples: Array<{ at: number; ring: string | null; undo: boolean }> = [];
+    const sample = (): void => {
+      samples.push({
+        at: performance.now(),
+        ring: ring(),
+        undo: document.querySelector('[data-card-id="4:2"] [data-tv-undo-hint]') !== null,
+      });
+    };
+    sample();
+    const timer = window.setInterval(sample, 25);
+
+    // Two pointer presses on the trash: the arm, then the decision. Neither moves the ring.
+    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
+    fireEvent.click(nodeOf('[data-delete-id="4:2"]'));
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-undo')).toBe('true'));
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removing')).toBe('false'), {
+      timeout: UNDO_WINDOW_MS + 2000,
+    });
+    window.clearInterval(timer);
+    sample();
+
+    // The removal really happened, and it is the shape that used to move the ring.
+    expect(view.deletes).toEqual(['/api/v1/series/2/episodes/4/2/file']);
+    expect(samples.length).toBeGreaterThan(40);
+    // Not one sample of the window found the ring on another row.
+    expect(samples.filter((frame) => frame.ring !== '4:2')).toEqual([]);
+    // The band was painted in every sample taken while the window was open.
+    const open = samples.filter((frame) => frame.undo);
+    expect(open.length).toBeGreaterThan(1);
+    // And the `Baixar` that came back took the sub-focus (T81), not the focus of another row.
+    expect(focusedCardId()).toBe('4:2');
+    expect(nodeOf('[data-download-id="4:2"]').getAttribute('data-download-focused')).toBe('true');
+  }, 20000);
+
+  /**
    * T74, second complaint: "ao remover, todos os itens aparecem como se não tivessem baixados."
    * It could not be reproduced 174 times on the live TV, so the guarantee is nailed here instead of
    * argued about: sampled on **every** DOM mutation of the removal, from the press to the end, no
@@ -3918,5 +3990,118 @@ describe('<TvSeriesPage /> — o sub-foco segue o controle (T81)', () => {
     press('Enter');
     await waitFor(() => expect(watch).toHaveLength(1));
     expect(playState()).toBeNull();
+  });
+});
+
+/**
+ * T83 — the four things the reviewer read on the sofa, asserted on the screen itself.
+ *
+ * The pure suites own the decisions (`state`, `copy`, `display`, `EpisodeCard`); these assert what
+ * the painted screen says, because that is what was measured: a failure that never happened, a
+ * date that never arrived, and a code the viewer could read.
+ */
+describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
+  /** A season whose playback reads never answer: nobody told the screen anything. */
+  const silent = (): Response => new Promise<Response>(() => {}) as unknown as Response;
+
+  it('never paints a player failure for a read that has not answered (T83 §1)', async () => {
+    const series = detail({
+      episodes: [
+        episode({ id: 14, number: 1, hasFile: true }),
+        episode({ id: 15, number: 2, hasFile: true }),
+      ],
+    });
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      '/api/v1/episodes/14/playback': silent,
+      '/api/v1/episodes/15/playback': silent,
+    });
+
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-tv-shelf] [data-card-id]')).toHaveLength(2),
+    );
+    // Sampled while the answers are on the wire: not one frame may call this a refusal.
+    const seen: string[] = [];
+    const sample = (): void => {
+      const shelf = document.querySelector('[data-tv-shelf]');
+      if (shelf === null) return;
+      seen.push(shelf.textContent ?? '');
+    };
+    sample();
+    const timer = window.setInterval(sample, 25);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    window.clearInterval(timer);
+    sample();
+
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-tv-shelf] [data-card-id]')];
+    expect(rows.map((row) => row.getAttribute('data-episode-state'))).toEqual([
+      'unanswered',
+      'unanswered',
+    ]);
+    expect(rows.every((row) => row.getAttribute('data-playable') === 'true')).toBe(true);
+    // The file's own verbs are still there, and no sentence accuses the player.
+    expect(nodeOf('[data-delete-id="4:1"]')).not.toBeNull();
+    expect(
+      seen.filter((text) => /Falhou|player_unavailable|não conseguiu abrir/.test(text)),
+    ).toEqual([]);
+  });
+
+  it('prints a failure in Portuguese, and keeps the code in the attribute (T83 §4)', async () => {
+    const series = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          download: { queueItemId: 'q-1', state: 'failed' },
+        }),
+      ],
+    });
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      '/api/v1/episodes/14/playback': () => jsonResponse({ body: playable() }),
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed'),
+    );
+    const row = nodeOf('[data-card-id="4:1"]');
+    // The viewer reads a sentence; the code is there for the log, in an attribute.
+    expect(row.textContent).toContain('O download deste episódio falhou.');
+    expect(row.textContent).not.toMatch(/download_failed|player_unavailable/);
+    expect(row.getAttribute('data-reason')).toBe('download_failed');
+    // And nothing else on the screen leaks the vocabulary.
+    expect(document.body.textContent ?? '').not.toMatch(/download_failed|player_unavailable/);
+  });
+
+  it('says Baixando… on a row in flight even when play is offered (T83 §5)', async () => {
+    const series = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          download: { queueItemId: 'q-1', state: 'downloading' },
+        }),
+      ],
+    });
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      '/api/v1/episodes/14/playback': () =>
+        jsonResponse({
+          body: playable({ mode: 'live', subtitle: { state: 'live', source: 'none' } }),
+        }),
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    const row = nodeOf('[data-card-id="4:1"]');
+    // Play is additional: the row still says what is happening.
+    expect(row.getAttribute('data-playable')).toBe('true');
+    expect(row.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando…');
+    expect(row.getAttribute('aria-label')).toContain('Baixando…');
   });
 });

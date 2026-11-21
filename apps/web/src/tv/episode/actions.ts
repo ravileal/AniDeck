@@ -52,6 +52,12 @@ export const EPISODE_CARD_ACTIONS: Readonly<
   unavailable: () => NONE,
   // The one action that leaves this state.
   missing: () => DOWNLOAD,
+  /**
+   * A file nobody answered for yet (T83 §1): the file's own verbs, and no failure. `play` is honest
+   * the moment the answer lands (the screen re-asks `/playback` when it is pressed before that), and
+   * the trash is the approved rule for a file on disk.
+   */
+  unanswered: () => PLAY_DELETE,
   // Queued and not yet accepted by the player: it can still be called off, and it can be watched
   // while it lands when the player already serves it (`playable`, T64).
   preparing: (state) =>

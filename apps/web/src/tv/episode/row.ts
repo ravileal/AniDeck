@@ -12,6 +12,7 @@ import {
 import type { EpisodeOrb } from '../seriesNavigation';
 import type { TvEpisode, TvEpisodeProgress } from '../tvSeriesApi';
 import { actionsFor } from './actions';
+import { failureCopy } from './copy';
 import type { EpisodeCardAction } from './actions';
 import { deriveEpisodeCardState } from './state';
 import type { EpisodeCardState, EpisodePlaybackAnswer, EpisodeRemovalFlags } from './state';
@@ -70,8 +71,10 @@ export interface TvEpisodeRow {
   stateLabel: string | null;
   /** `queue_items.id` of the in-flight download the row can cancel, else `null`. */
   cancelItemId: string | null;
-  /** 0–100 of the still's progress bar. */
+  /** 0–100 of the still's progress bar (the watched share). */
   percent: number | null;
+  /** 0–100 of the download in flight, as the queue stream sampled it — `null` when nothing moves. */
+  downloadPercent: number | null;
   orb: EpisodeOrb;
   seal: { label: string; tone: 'success' | 'warning' | 'neutral' } | null;
   /** What the still says when it has no verb to offer: the approved TV copy, or `null`. */
@@ -125,22 +128,28 @@ const answerOf = (
  * The still's sentence, in the words the TV already approved (Onda 0), derived from the union.
  *
  * `null` where the still deliberately prints nothing: a downloaded row is described by its circle,
- * a future row by its `Em breve` badge, and a row the removal owns by its band.
+ * a row the removal owns by its band, and a file nobody has answered for yet by nothing at all —
+ * the reviewer's `Falhou: player_unavailable` came from this function inventing a verdict.
+ *
+ * Two rules the reviewed bundle broke:
+ *
+ * - **A failure prints a sentence, never a code** (T83 §4): `Falhou: player_unavailable` became
+ *   "O player não conseguiu abrir este episódio.", and the code itself only travels as `data-*`.
+ * - **An in-flight row always says it is downloading** (T83 §5): the note used to be suppressed as
+ *   soon as play was offered, so two rows of the same state read differently on the same screen.
  */
 export function stillNote(
   state: EpisodeCardState,
   episode: Pick<TvEpisode, 'id'>,
   playback: PlaybackDTO | null,
-  /** The row's `Em breve` (a date still ahead): the calendar case prints nothing more. */
-  upcoming = false,
 ): string | null {
   switch (state.kind) {
     case 'upcoming':
-      // A date in the future is the still's own `Em breve` badge; an episode the api calls unaired
-      // with no future date keeps the sentence the row always printed.
-      return upcoming ? null : 'ainda não foi ao ar';
+      // The one sentence of a row that has not aired, date included (T83 §2).
+      return state.note;
     case 'downloaded':
     case 'removing':
+    case 'unanswered':
       return null;
     case 'unavailable':
       return playback?.reason?.trim() || 'sem arquivo';
@@ -151,9 +160,10 @@ export function stillNote(
         : 'Assistir enquanto baixa';
     case 'preparing':
     case 'downloading':
-      return state.playable ? null : 'Baixando…';
+      // Whether or not the row can be watched while it lands, it is still downloading.
+      return 'Baixando…';
     case 'failed':
-      return `Falhou: ${state.reason}`;
+      return failureCopy(state.reason);
   }
 }
 
@@ -219,17 +229,19 @@ export function episodeRow(
     downloadable: !playable && aired && known && !upcoming,
     upcoming,
     hasFile,
-    playerUrl: playable ? playerSrc(playback) : null,
+    // No answer yet (T83 §1): the row may grant `play`, but there is no URL to build from nothing.
+    playerUrl: playable && playback !== null ? playerSrc(playback) : null,
     answer: playback,
     progress: episode.progress,
     stateLabel: playable ? progressLabel(episode.progress) : null,
     cancelItemId: cancelable && download !== null ? download.queueItemId : null,
     percent: playable ? progressPercent(episode.progress) : null,
+    downloadPercent: options.downloadPercent ?? null,
     orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
     // T46 §2: a still with a file says "pronto para assistir"; "ao vivo" is only for an episode
     // that is not downloaded, where the track really is a live translation.
     seal: stillSeal({ hasFile, playable, subtitle: playback?.subtitle?.state ?? null }),
-    note: stillNote(state, episode, playback, upcoming),
+    note: stillNote(state, episode, playback),
     synthetic: episode.synthetic === true,
   };
 }

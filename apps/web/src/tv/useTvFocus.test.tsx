@@ -446,6 +446,10 @@ function ColumnsHarness({
 
   return (
     <div>
+      {/* A stand-in for a row's own control: pressing it is the viewer taking the screen. */}
+      <button type="button" data-testid="claim" onClick={() => ring.claim()}>
+        claim
+      </button>
       {rows.map((count, row) => (
         <div key={row} data-testid={`column-${row}`}>
           {Array.from({ length: count }, (_unused, index) => (
@@ -571,6 +575,28 @@ describe('moveOnStopMap — the explicit stop order of the series screen (T46 §
 });
 
 describe('useTvFocus — columns layout', () => {
+  /**
+   * T83 §3: the ring follows the screen's "on deck" stop until the viewer takes the screen. A press
+   * on a row's own control moves nothing — and it is still an interaction: without it the season read
+   * that follows a removal carried the ring to another episode 375 ms after the press (measured on
+   * the TV, 2 of 6 removals).
+   */
+  it('stops following `initial` once the viewer pressed a control', () => {
+    const { rerender } = render(<ColumnsHarness rows={[4, 6]} initial={focus(1, 1)} />);
+    expect(document.activeElement).toBe(cardAt(1, 1));
+
+    // Before any press: the screen's idea of the on-deck episode still moves the ring.
+    rerender(<ColumnsHarness rows={[4, 6]} initial={focus(1, 0)} />);
+    expect(document.activeElement).toBe(cardAt(1, 0));
+    rerender(<ColumnsHarness rows={[4, 6]} initial={focus(1, 1)} />);
+    expect(document.activeElement).toBe(cardAt(1, 1));
+
+    fireEvent.click(screen.getByTestId('claim'));
+    // The on-deck episode changed under the viewer: the ring is theirs and stays where it is.
+    rerender(<ColumnsHarness rows={[4, 6]} initial={focus(1, 0)} />);
+    expect(document.activeElement).toBe(cardAt(1, 1));
+  });
+
   it('falls back to the first stop of the first column when the screen names none', () => {
     render(<ColumnsHarness rows={[4, 6]} />);
     expect(document.activeElement).toBe(cardAt(0, 0));

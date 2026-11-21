@@ -11,7 +11,7 @@ Status: **em execução** — Ondas 0, 1 e 2 concluídas e na `main` (21/nov). (
 | 2 — `actions.ts` + `EpisodeCard` | **feita** (`5fcf40e`) | 21 + 27 testes (total 90 novos) |
 | 3 — `useEpisodeData` com invalidação | **feita** (`refactor/episode-data-and-card`) | 10 testes do hook; `TvSeriesPage.tsx` de 2.402 para 1.681 linhas |
 | 4 — trocar a renderização na tela | **feita** (mesma lane) | 9 testes da skin `still` + 5 de integração; 0 divergências contra a API em 3 séries |
-| 5 — remover caminhos mortos e medir | pendente | — |
+| 5 — remover caminhos mortos e medir | **feita** (T83) | `TvSeriesPage.tsx` 1 683 → **1 171** linhas; 958 testes em `apps/web` |
 
 ### Correções nascidas das revisões (fora das ondas)
 
@@ -19,6 +19,7 @@ Status: **em execução** — Ondas 0, 1 e 2 concluídas e na `main` (21/nov). (
 |---|---|---|
 | T80 — foco não sobrevive ao lixeira removido | feito (`8817fde`) | 3 remoções reais: 0/390-430 amostras com foco em controle ausente; 1 OK → 202 |
 | T81 — foco segue qualquer troca de controle no mesmo slot | feito (`2a397b3`) | `Baixar→Cancelar`, `Excluir→Baixar`, `Cancelar→Baixar` com 0 violações em 246/444/643 amostras |
+| T83 — as seis reprovações da revisão | feito (seção 9) | 0 quadros de falha na carga de `/tv/series/3`, 6/6 remoções com anel e faixa, 0 códigos na tela |
 
 
 
@@ -248,3 +249,83 @@ Nenhum teste foi apagado. Os três que mudaram de expectativa, e o que os substi
   (728 quadros, 0 sem controle, 0 com dois cantos, 2 transições) e `Excluir→Baixar` nas três remoções
   (foco em `data-download-focused="true"` no último quadro de cada uma).
 - **Player**: `T4 · EP06`, duração **24:29** e faixa **Português (Brazilian)**.
+
+
+## 9. T83 — as seis reprovações da revisão do bundle (21/nov)
+
+Escopo: fechar, na ordem do spec (`docs/tasks/t83-card-review-gaps.md`), os seis furos que o revisor
+independente mediu no bundle `index-CT_0Hhi4.js`. Um deles é sistêmico e mudou a união de estados.
+
+### 9.1 O que mudou
+
+| # | furo | conserto |
+|---|---|---|
+| 1 | `hasFile` + resposta ausente caía em `failed`: `Falhou: player_unavailable` em 160/160 linhas por 26–75 ms, e 87 linhas presas quando a leitura falhava | novo membro **`unanswered`** na união: arquivo no disco e ninguém perguntou ao player ainda → `play` + `Excluir`, **nenhuma** frase de erro. Só um negativo **explícito** do backend é `failed`. `useEpisodeData` deixou de marcar a temporada respondida com `null`: leitura que falha mantém a resposta anterior, mantém `answered: false` e **volta a tentar** (orçamento por leitura + espera que dobra até 30 s, 8 rodadas) sem recarregar a página |
+| 2 | `Em breve` duas vezes no aria e sem data | `upcoming` passou a carregar `airDate` **e** a frase (`Em breve · 27/11`, `copy.ts`); o aria é composto uma vez em `display.ts` e não repete o selo do círculo |
+| 3 | remoção intermitente: anel em outra linha, faixa em 0 de 302 quadros | causa medida: o anel seguia o "episódio onde o viewer parou" enquanto a temporada era relida, e um toque num **controle** não contava como interação. `useTvFocus` ganhou `claim()`, que a tela chama em todo toque de controle e em toda tecla que ela consome |
+| 4 | `download_failed` / `player_unavailable` na TV | `copy.ts` mapeia 12 motivos para frases em português com fallback genérico; o código só sai em `data-reason` |
+| 5 | linha `downloading` com play escondia `Baixando…` | a nota de uma linha em voo não depende mais de `playable`: sempre `Baixando…`, tom `progress` |
+| 6 | a tela decidia cópia, o `still` era um saco de 15 campos, `unavailable` era ramo morto, 1 683 linhas | `display.ts` (`episodeDisplay` → um objeto de exibição), `EpisodeCard` pinta `display` + `focus`; `EpisodeList.tsx` (seção, cabeçalho e lista), `useWatchWait.ts` (a espera do player), `useRowSubfocus.ts` (os cantos da linha e a gramática do controle remoto) e `tvSeriesScreen.ts` (chips, grafo de paradas, aviso de remoção) saíram da tela: **1 683 → 1 171**. `unavailable` continua na união com caso real e teste (linha sintética, sem id) |
+
+### 9.2 Testes
+
+| suíte | antes | depois |
+|---|---|---|
+| `state.test.ts` | 45 | 48 |
+| `actions.test.ts` | 24 | 25 |
+| `copy.test.ts` | — | 6 |
+| `display.test.ts` | — | 11 |
+| `EpisodeCard.test.tsx` | 36 | 41 |
+| `useEpisodeData.test.ts` | 10 | 13 |
+| `episodeFlow.test.tsx` | 5 | 5 |
+| `TvSeriesPage.test.tsx` | 130 | 134 |
+| `useTvFocus.test.tsx` | 62 | 63 |
+| **apps/web** | **45 arquivos / 924** | **47 arquivos / 958** |
+
+Testes que mudaram de expectativa (todos no mesmo lugar, nenhum apagado sem substituto):
+
+| teste antigo | agora |
+|---|---|
+| `is failed with a reason when the file is on disk and nobody answered` | `is not failed when the file is on disk and nobody asked the player yet` + `is not failed when the read itself failed` + `is failed only on an explicit negative answer` |
+| `keeps the trash of a file the player refuses, and offers the retry` | mesmo nome, agora com uma resposta **negativa** explícita (o caso sem resposta é `unanswered`) |
+| `failed and retryable: the reason and the download that fixes it` (card) | mesmo nome, esperando `failureCopy(...)` e `data-reason` em vez do código |
+| `failed and not retryable: a retry, and the trash…` (card) | mesmo nome, mesma troca |
+| `calls an episode whose airDate is ahead "Em breve", and offers no download` | a nota agora é `Em breve · dd/mm` |
+| `wears the four circles, with the ring at each episode's own share` | o `getByText('Em breve')` virou a frase datada, **uma** vez |
+| 13 testes da skin `still` | mesmos nomes, API nova (`display` + `focus`) |
+
+### 9.3 Prova viva (bundle `index-DCd8-0lU.js`, 21/nov)
+
+- **Carga de `/tv/series/3`** (171 linhas), amostragem a 25 ms desde o primeiro quadro: 373 amostras,
+  **0 quadros** com `failed` ou com código na linha; as linhas com arquivo passaram **2 400 amostras**
+  em `unanswered` antes de virar `downloaded` (160) — é exatamente a janela em que o bundle reprovado
+  pintava `Falhou: player_unavailable`.
+- **Leitura bloqueada** (`Network.setBlockedURLs` em `/episodes/*/playback`): 174 amostras, **0
+  quadros** de falha, 160 linhas `unanswered` com `play` e lixeira; ao liberar, as mesmas 160 viraram
+  `downloaded` **sem recarregar a página** (1 navegação no total). Repetido depois das remoções, com a
+  fixture já sem arquivo: as 146 linhas com arquivo ficaram `unanswered` enquanto a leitura estava
+  bloqueada (sem frase de erro) e viraram `failed` **com `data-reason="file_missing"`** quando a api
+  voltou a responder — ausência de resposta não é recusa; recusa vem com o motivo do backend.
+- **6 remoções reais** em `/tv/series/3`, 25 ms: 210–211 quadros cada, **0 quadros** com o anel em
+  outra linha, faixa `removido/desfazer` em 200/200 quadros da janela, e o `Baixar` devolvido com
+  `data-download-focused="true"`.
+- **Troca de controle** em `/tv/series/5`: 438 amostras, **0** sem canto, **0** sem sub-foco, um canto
+  por vez; `Baixar/retry → Cancelar` (10,8 s de preparo) e `Cancelar → Baixar`.
+- **Datas**: `/tv/series/2`, 5 episódios não exibidos com `Em breve · 27/11`, `04/12`, `11/12`,
+  `18/12`, `25/12` — uma vez na linha e uma no aria.
+- **Códigos**: `/tv/series/2`, `/tv/series/3` e `/tv/series/10` sem um único token `snake_case` no
+  texto da página; a linha reprovada mostra "O download deste episódio falhou." com
+  `data-reason="download_failed"`.
+- **Player**: `T4 · EP05`, duração **24:29**, faixa **Português (Brazilian)**.
+
+### 9.4 O que o sandbox não provou
+
+- **`player_unavailable` ao vivo**: nenhuma linha pôde ser levada a esse motivo sem derrubar o
+  player (docker fora do escopo). A frase é provada por teste (estado, cópia, card) e o caso "leitura
+  que falha" foi provado ao vivo pelo bloqueio de rede, que agora pinta `unanswered`.
+- **A série da revisão**: `/tv/series/10` já não tem arquivo nenhum, então as 6 remoções foram medidas
+  em `/tv/series/3` (mesma tela, mesmo código).
+- **Falha de arquivo em massa**: depois das remoções a api re-sondou a fixture de Inuyasha e passou a
+  responder `file_missing` para 146 linhas (a pasta no disco do player está vazia). É negativo
+  explícito do backend — estado que a união pinta de propósito — e não o defeito do item 1; a medição
+  de carga sem falha foi feita antes dessas remoções.

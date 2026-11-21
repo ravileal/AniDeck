@@ -13,9 +13,11 @@ import type { EpisodeCardState } from './state';
  */
 
 const states: Record<string, EpisodeCardState> = {
-  upcoming: { kind: 'upcoming' },
+  upcoming: { kind: 'upcoming', airDate: null, note: 'Em breve' },
   unavailable: { kind: 'unavailable', reason: 'no_release' },
   missing: { kind: 'missing' },
+  /** T83 §1: a file nobody answered for yet — the file's own verbs, and no failure. */
+  unanswered: { kind: 'unanswered' },
   preparing: { kind: 'preparing', playable: false },
   'preparing with a note': { kind: 'preparing', note: 'Preparando o player…', playable: false },
   'preparing, watchable while it lands': { kind: 'preparing', playable: true },
@@ -64,6 +66,7 @@ describe('the table', () => {
 
   it.each([
     ['upcoming', []],
+    ['unanswered', ['play', 'delete']],
     ['unavailable', []],
     ['missing', ['download']],
     ['preparing', ['cancel']],

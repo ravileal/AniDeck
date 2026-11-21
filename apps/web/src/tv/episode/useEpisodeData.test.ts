@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackDTO } from '../../api/types';
 import type { TvEpisode, TvSeriesDetail } from '../tvSeriesApi';
@@ -135,7 +135,8 @@ const stubApi = (
 };
 
 /** The hook's live result: `renderHook` returns `{ result }` in this version of the library. */
-const mount = () => renderHook(() => useEpisodeData(2)).result;
+const mount = (options: Parameters<typeof useEpisodeData>[1] = {}): { current: EpisodeData } =>
+  renderHook(() => useEpisodeData(2, options)).result;
 
 /** Waits until the hook has answered every identity of the season. */
 const settled = async (hook: { current: EpisodeData }): Promise<void> => {
@@ -146,6 +147,9 @@ const settled = async (hook: { current: EpisodeData }): Promise<void> => {
 };
 
 afterEach(() => {
+  // The hook retries on a timer: a mounted hook from a previous test would keep reading through
+  // this test's stub, so every test ends with its screen gone.
+  cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -352,6 +356,87 @@ describe('invalidate — one mutation, one entry', () => {
     await waitFor(() =>
       expect(hook.current.playbackOf(hook.current.episodes[0]!)).toMatchObject({ mode: 'live' }),
     );
+  });
+});
+
+describe('a read that fails is not an answer (T83 §1)', () => {
+  /**
+   * The measured defect: `answeredFor` marked the season answered even when every answer was `null`,
+   * so a failed or hung read left rows wrong until the viewer reloaded the page (87 stuck rows in one
+   * load). A read that fails must leave the season unanswered and be retried by itself.
+   */
+  it('leaves the season unanswered when a playback read fails', async () => {
+    const api = stubApi(series([episode({ id: 14 }), episode({ id: 15, number: 2 })]), {
+      14: () => jsonResponse(playback()),
+      15: () => jsonResponse({ error: 'boom' }, 500),
+    });
+    // The pause is long on purpose: this test is about what `answered` means, not about the retry.
+    const hook = mount({ retryMs: 60_000 });
+
+    await waitFor(() => expect(api.calls.playback).toContain(15));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The read that failed did not answer anything: the season is still unanswered, and the row it
+    // belongs to has nothing to paint (T83 §1 — it used to be marked answered with `null`).
+    expect(hook.current.answered).toBe(false);
+    expect(hook.current.playbackOf(hook.current.episodes[1]!)).toBeNull();
+    // The row that did answer is untouched.
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).not.toBeNull();
+  });
+
+  it('asks the failed identity again by itself, without a reload of the page', async () => {
+    let answers = 0;
+    const api = stubApi(series([episode({ id: 14 }), episode({ id: 15, number: 2 })]), {
+      14: () => jsonResponse(playback()),
+      15: () => {
+        answers += 1;
+        return answers === 1 ? jsonResponse({ error: 'boom' }, 500) : jsonResponse(playback());
+      },
+    });
+    const hook = mount({ retryMs: 50 });
+
+    // `answered` is trivially true while the season is still being read (no identity to answer), so
+    // the season has to land before it means anything.
+    await waitFor(() => expect(hook.current.series).not.toBeNull());
+    await waitFor(() => expect(hook.current.answered).toBe(true));
+    // The failed identity was asked again (the transport retries a GET once by itself, so a failed
+    // round is two requests); the row that answered was asked exactly once, and the season was not
+    // re-read — the retry needs no reload.
+    expect(api.calls.playback.filter((id) => id === 15).length).toBeGreaterThanOrEqual(2);
+    expect(api.calls.playback.filter((id) => id === 14).length).toBe(1);
+    expect(api.calls.season).toBe(1);
+    expect(hook.current.playbackOf(hook.current.episodes[1]!)).not.toBeNull();
+  });
+
+  it('retries a read that never settles, instead of leaving the row unanswered for good', async () => {
+    let first = true;
+    const api = stubApi(series([episode({ id: 14 })]), {
+      14: () => jsonResponse(playback()),
+    });
+    const mocked = vi.mocked(fetch);
+    const original = mocked.getMockImplementation();
+    mocked.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (/\/episodes\/14\/playback$/.test(url) && first) {
+        first = false;
+        api.calls.playback.push(14);
+        // A read that hangs forever: no resolve, no reject, no answer.
+        return new Promise<Response>(() => {});
+      }
+      if (original === undefined) throw new Error('no implementation');
+      return original(input);
+    });
+    // The budget and the pause are parameters, so the suite states them instead of waiting the
+    // screen's four seconds for a behaviour it is not testing.
+    const hook = mount({ readTimeoutMs: 200, retryMs: 50 });
+
+    await waitFor(() => expect(api.calls.playback).toEqual([14]));
+    // The read's own budget expires, the entry is still unanswered and a second read goes out.
+    await waitFor(() => expect(api.calls.playback.length).toBe(2));
+    await waitFor(() => expect(hook.current.answered).toBe(true));
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).not.toBeNull();
   });
 });
 

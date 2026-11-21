@@ -1,4 +1,5 @@
 import type { QueuePhase, QueueState } from '../../api/types';
+import { upcomingNote } from './copy';
 
 /**
  * The one state union the episode card renders (`docs/plans/episode-item-refactor.md` §2.1).
@@ -31,6 +32,7 @@ export const EPISODE_CARD_KINDS = [
   'upcoming',
   'unavailable',
   'missing',
+  'unanswered',
   'preparing',
   'downloading',
   'downloaded',
@@ -41,12 +43,24 @@ export const EPISODE_CARD_KINDS = [
 export type EpisodeCardKind = (typeof EPISODE_CARD_KINDS)[number];
 
 export type EpisodeCardState =
-  /** Not aired yet: no action, the date is the whole card. */
-  | { kind: 'upcoming' }
+  /**
+   * Not aired yet: no action, the date is the whole card. `note` is the sentence the card prints —
+   * `Em breve · 27/11` — so no screen has to append a date or repeat the badge in the aria (T83 §2).
+   */
+  | { kind: 'upcoming'; airDate: string | null; note: string }
   /** Aired, but the tracker has nothing to fetch it from (no release, or a row it does not hold). */
   | { kind: 'unavailable'; reason: 'no_release' }
   /** Aired, no file, nothing in flight: the only thing to do is download. */
   | { kind: 'missing' }
+  /**
+   * A file on disk nobody has asked the player about yet (T83 §1).
+   *
+   * The absence of an answer is not a refusal: the reviewed bundle painted
+   * `Falhou: player_unavailable` on every file row of a season while its reads were on the wire
+   * (160 of 160 rows, 26–75 ms), and for as long as a failed read went unanswered (87 rows). This
+   * member is the neutral row: the file's own verbs, and no sentence about the player at all.
+   */
+  | { kind: 'unanswered' }
   /**
    * A queue row the player has not accepted yet (T71). `note` is the api's sentence, when it has one,
    * and `playable` is the same fact `downloaded` gets from the file: an in-flight row is only
@@ -68,6 +82,7 @@ export interface EpisodeCardEpisode {
   id: number | null;
   /** Api `isAired`. An api that predates the field sends `undefined`, read as "assume aired". */
   aired: boolean;
+  /** The calendar date of the episode, as the api sends it (`null` when it has none). */
   airDate: string | null;
   hasFile: boolean;
   /** The queue row covering this episode, when there is one (`EpisodeDownloadRefDTO`). */
@@ -186,7 +201,15 @@ export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardStat
 
   // 2. The calendar first: an episode that has not aired is not a defect and has nothing to offer.
   //    `aired === false` only — an api that predates the flag must not turn every row into a date.
-  if (episode.aired === false || isAheadOf(episode.airDate, now)) return { kind: 'upcoming' };
+  if (episode.aired === false || isAheadOf(episode.airDate, now)) {
+    // The sentence is derived here, with the date, so the screen appends nothing and the aria reads
+    // it once (T83 §2). A row the api calls unaired with no future date keeps its plain sentence.
+    return {
+      kind: 'upcoming',
+      airDate: episode.airDate,
+      note: isAheadOf(episode.airDate, now) ? upcomingNote(episode.airDate) : 'ainda não foi ao ar',
+    };
+  }
 
   const hasFile = episode.hasFile === true;
   const answer = playableAnswer(playback);
@@ -199,8 +222,14 @@ export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardStat
       : { kind: 'downloaded', progress: episode.progress };
   }
 
-  // 4. A file the player cannot open is a failure with a reason, never a silently dead row. Not
-  //    retryable: asking for another download cannot fix a player that refuses the file on disk.
+  // 4. A file nobody has answered for yet is **not** a failure (T83 §1). `playback === null` is "the
+  //    api was not asked, or the read has not landed" — a fact about the screen, never a verdict
+  //    about the player. The row keeps the file's own verbs and says nothing about failing.
+  if (hasFile && playback === null) return { kind: 'unanswered' };
+
+  // 5. A file with a **negative** answer is the failure: the backend said it cannot serve this file,
+  //    and the reason is the backend's. Not retryable: another download cannot fix a player that
+  //    refuses the file on disk (the trash stays, `Tentar de novo` re-asks `/playback`).
   if (hasFile) {
     const reason = playback?.reason?.trim();
     return {
@@ -213,12 +242,12 @@ export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardStat
   const download = episode.download ?? null;
   const phase = download === null ? null : phaseOf(download);
 
-  // 5. A queue row that gave up says why, and offers the attempt again.
+  // 6. A queue row that gave up says why, and offers the attempt again.
   if (download !== null && phase === 'failed') {
     return { kind: 'failed', reason: failureReasonOf(download), retryable: true };
   }
 
-  // 6. In flight: bytes moving (cancelable) or the file being placed (`importing`, a full bar the
+  // 7. In flight: bytes moving (cancelable) or the file being placed (`importing`, a full bar the
   //    queue would refuse to cancel). `playable` is the same question `downloaded` answers from the
   //    file: without a file, only a live answer makes the row watchable now.
   const playable = watchableInFlight(hasFile, answer);
@@ -240,13 +269,13 @@ export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardStat
       : { kind: 'preparing', note, playable };
   }
 
-  // 7. Aired, unqueued, nothing on disk and the api says there is nothing to grab — the indexers
+  // 8. Aired, unqueued, nothing on disk and the api says there is nothing to grab — the indexers
   //    answered no release, or the row is synthetic (the tracker holds no episode to download).
   if (episode.id === null || playback?.reason === 'no_release') {
     return { kind: 'unavailable', reason: 'no_release' };
   }
 
-  // 8. Everything else: the one action that leaves this state.
+  // 9. Everything else: the one action that leaves this state.
   return { kind: 'missing' };
 }
 

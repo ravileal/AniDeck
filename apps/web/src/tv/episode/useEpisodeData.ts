@@ -11,7 +11,7 @@ import type { PlaybackAnswer, PlaybackEntry } from '../episodePlayback';
  * Everything the season screen knows about its episodes, in one place
  * (`docs/plans/episode-item-refactor.md`, onda 3).
  *
- * Two rules decide this module, and both are bug reports from the live TV:
+ * Three rules decide this module, and all three are bug reports from the live TV:
  *
  * 1. **A playback answer belongs to an identity, not to an episode id** (`episodePlayback.ts`).
  *    The screen used to keep a map that only grew, so an episode whose file had been deleted kept
@@ -23,11 +23,30 @@ import type { PlaybackAnswer, PlaybackEntry } from '../episodePlayback';
  *    season and every answer) is what made the other rows blink out while one was being removed.
  *    `invalidate(id)` forgets that episode's answer and asks it again; every other entry is left
  *    exactly as it was.
- *
- * A read that fails keeps the last answer it had (T74) — one dead request must never blank a season
- * — and an answer that lands for an identity the season has already left is dropped instead of
- * painted (`mergePlaybackAnswers`).
+ * 3. **A read that fails is not an answer** (T83 §1). The reviewed bundle marked the season answered
+ *    even when a read came back `null`, so 87 rows of one measured load stayed wrong — the row was
+ *    painted from a refusal that never happened — until the viewer reloaded the page. Here a failed
+ *    read leaves its identity unanswered (`answered` stays false), keeps whatever answer it had
+ *    before (T74: one dead request must never blank a season) and is **retried by itself**, with a
+ *    backoff that caps, and with a per-read budget so a read that hangs is abandoned instead of
+ *    waiting forever.
  */
+
+/** How long one playback read may take before it is abandoned and asked again. */
+export const PLAYBACK_READ_TIMEOUT_MS = 4000;
+
+/** The pause before the first retry of the identities that failed. Doubles every round. */
+export const PLAYBACK_RETRY_MS = 400;
+
+/** The ceiling of that pause: a season whose reads keep failing is asked once per ceiling. */
+export const PLAYBACK_RETRY_MAX_MS = 30_000;
+
+/**
+ * How many consecutive failed rounds are retried. A transient failure (a restart of the player, a
+ * dropped request) recovers long before this; an api that is down for good must not be hammered by
+ * 171 rows every 30 s for the rest of the evening.
+ */
+export const PLAYBACK_RETRY_ROUNDS = 8;
 
 /** The season's episodes, ascending: the list's order is the season's order, whatever the read sent. */
 const sortedEpisodes = (episodes: readonly TvEpisode[]): TvEpisode[] =>
@@ -49,7 +68,10 @@ export interface EpisodeData {
   identities: ReadonlyMap<number, string>;
   loading: boolean;
   error: ApiError | null;
-  /** `true` when every identity of the season has been answered at least once. */
+  /**
+   * `true` when every identity of the season holds an answer read for **that** identity. A read that
+   * failed does not count: the season is still unanswered, and the hook keeps asking.
+   */
   answered: boolean;
   reload: () => void;
   /** The same read, answered: resolves with the fresh season once it lands (T67). */
@@ -60,7 +82,54 @@ export interface EpisodeData {
   invalidate: (episodeId: number | null) => void;
 }
 
-export function useEpisodeData(seriesId: number): EpisodeData {
+/**
+ * One read of one episode, with its own budget.
+ *
+ * A read that never settles is answered `null` when the budget runs out, which puts the identity
+ * back in the queue for the next round instead of blocking the season forever — the "stuck for
+ * good" half of T83 §1. The abort is sent too, so a real request stops; the race is what makes the
+ * budget hold even when the transport ignores the signal.
+ */
+const readPlayback = async (
+  episodeId: number,
+  key: string,
+  timeoutMs: number,
+): Promise<PlaybackAnswer> => {
+  const controller = new AbortController();
+  const abort = window.setTimeout(() => controller.abort(), timeoutMs);
+  const expired = new Promise<null>((resolve) => {
+    window.setTimeout(() => resolve(null), timeoutMs);
+  });
+  try {
+    return {
+      episodeId,
+      key,
+      playback: await Promise.race([
+        fetchEpisodePlayback(episodeId, { signal: controller.signal }),
+        expired,
+      ]),
+    };
+  } catch {
+    // A failed read is not an answer: `null` keeps whatever the row already knew (T74).
+    return { episodeId, key, playback: null };
+  } finally {
+    window.clearTimeout(abort);
+  }
+};
+
+export function useEpisodeData(
+  seriesId: number,
+  /**
+   * The timings, as parameters: a suite states them instead of waiting four seconds for a budget it
+   * is not testing. The screen passes none and gets the defaults.
+   */
+  options: { readTimeoutMs?: number; retryMs?: number; maxRetryMs?: number; rounds?: number } = {},
+): EpisodeData {
+  const readTimeoutMs = options.readTimeoutMs ?? PLAYBACK_READ_TIMEOUT_MS;
+  const retryMs = options.retryMs ?? PLAYBACK_RETRY_MS;
+  const maxRetryMs = options.maxRetryMs ?? PLAYBACK_RETRY_MAX_MS;
+  const rounds = options.rounds ?? PLAYBACK_RETRY_ROUNDS;
+
   const detail = useApi((signal) => fetchTvSeries(seriesId, { signal }), [seriesId]);
   const series = detail.data;
 
@@ -69,59 +138,72 @@ export function useEpisodeData(seriesId: number): EpisodeData {
   const signature = useMemo(() => identitySignature(identities), [identities]);
 
   const [playbacks, setPlaybacks] = useState<Readonly<Record<number, PlaybackEntry>>>({});
-  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
-  /** Bumped by `invalidate`: the read effect looks at the entries again, and only asks what is missing. */
+  /** Bumped by `invalidate` and by a retry: the read effect looks at the entries again. */
   const [generation, setGeneration] = useState(0);
 
   const playbacksRef = useRef(playbacks);
   playbacksRef.current = playbacks;
   const identitiesRef = useRef(identities);
   identitiesRef.current = identities;
+  /** Consecutive rounds that came back with at least one failure — the backoff's exponent. */
+  const failedRounds = useRef(0);
+  /** The retry in flight; one at a time, replaced by the next round. */
+  const retryTimer = useRef<number | null>(null);
 
   useEffect(() => {
-    if (signature === '') {
-      setAnsweredFor('');
-      return;
-    }
+    if (signature === '') return;
     /*
      * Only the identities without a usable answer are asked. On the first pass that is the whole
-     * season; after `invalidate(id)` it is exactly one episode; after a read that dropped an answer
-     * for an identity the episode has already left, it is that one row again.
+     * season; after `invalidate(id)` it is exactly one episode; after a failed read it is the
+     * identities that failed, and nothing else.
      */
     const missing = [...identitiesRef.current].filter(
       ([episodeId, key]) => playbacksRef.current[episodeId]?.key !== key,
     );
     if (missing.length === 0) {
-      setAnsweredFor(signature);
+      failedRounds.current = 0;
       return;
     }
 
     let active = true;
-    const controller = new AbortController();
     void Promise.all(
-      missing.map(async ([episodeId, key]): Promise<PlaybackAnswer> => {
-        try {
-          return {
-            episodeId,
-            key,
-            playback: await fetchEpisodePlayback(episodeId, { signal: controller.signal }),
-          };
-        } catch {
-          // A failed read is not an answer: `null` keeps whatever the row already knew (T74).
-          return { episodeId, key, playback: null };
-        }
-      }),
+      missing.map(([episodeId, key]) => readPlayback(episodeId, key, readTimeoutMs)),
     ).then((answers) => {
       if (!active) return;
       setPlaybacks((current) => mergePlaybackAnswers(current, answers, identitiesRef.current));
-      setAnsweredFor(signature);
+
+      const failed = answers.some((answer) => answer.playback === null);
+      if (!failed) {
+        failedRounds.current = 0;
+        return;
+      }
+      // A read that failed is not an answer: the season stays unanswered and the identity is asked
+      // again — without a reload, without dropping the answers that did land.
+      failedRounds.current += 1;
+      if (failedRounds.current > rounds) return;
+      const delay = Math.min(maxRetryMs, retryMs * 2 ** (failedRounds.current - 1));
+      retryTimer.current = window.setTimeout(() => setGeneration((value) => value + 1), delay);
     });
 
     return () => {
       active = false;
-      controller.abort();
+      if (retryTimer.current !== null) {
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
     };
-  }, [generation, signature]);
+  }, [generation, maxRetryMs, readTimeoutMs, retryMs, rounds, signature]);
+
+  /**
+   * The season is answered when every identity holds an answer read for that identity — the one
+   * definition that cannot be satisfied by a `null`.
+   */
+  const answered = useMemo(() => {
+    for (const [episodeId, key] of identities) {
+      if (playbacks[episodeId]?.key !== key) return false;
+    }
+    return true;
+  }, [identities, playbacks]);
 
   const playbackOf = useCallback(
     (episode: Pick<TvEpisode, 'id' | 'hasFile' | 'download'>): PlaybackDTO | null =>
@@ -137,6 +219,8 @@ export function useEpisodeData(seriesId: number): EpisodeData {
       delete next[episodeId];
       return next;
     });
+    // A mutation is a fresh start: the backoff of an old failure must not delay this read.
+    failedRounds.current = 0;
     setGeneration((current) => current + 1);
   }, []);
 
@@ -147,7 +231,7 @@ export function useEpisodeData(seriesId: number): EpisodeData {
     identities,
     loading: detail.loading,
     error: detail.error,
-    answered: signature === '' || answeredFor === signature,
+    answered,
     reload: detail.reload,
     refresh: detail.refresh,
     playbackOf,
