@@ -1,0 +1,381 @@
+import { describe, expect, it } from 'vitest';
+import { actionsFor } from './actions';
+import {
+  deriveEpisodeCardState,
+  EPISODE_CARD_KINDS,
+  isEpisodeCardKind,
+  isEpisodeCardState,
+} from './state';
+import type {
+  EpisodeCardEpisode,
+  EpisodeCardInput,
+  EpisodeCardState,
+  EpisodeDownloadRef,
+  EpisodePlaybackAnswer,
+} from './state';
+
+/**
+ * The decision table of `docs/plans/episode-item-refactor.md` §2.2, row by row, plus the edges the
+ * screen got wrong: a playback answer that outlived its file (the `playable` ghost), a queue row
+ * that ended in failure, an episode with no release, and a removal that owns its card.
+ *
+ * Every case here is a pure function call: no DOM, no fetch, no clock but `now`.
+ */
+
+const NOW = Date.parse('2026-11-21T20:00:00.000Z');
+/** Aired, in the past of {@link NOW}. */
+const PAST = '2026-10-02T16:53:00.000Z';
+/** Still ahead of {@link NOW}. */
+const FUTURE = '2026-12-01T09:00:00.000Z';
+
+const episode = (overrides: Partial<EpisodeCardEpisode> = {}): EpisodeCardEpisode => ({
+  id: 14,
+  aired: true,
+  airDate: PAST,
+  hasFile: false,
+  download: null,
+  progress: null,
+  ...overrides,
+});
+
+/** The player proved it can open the file. */
+const playing = (overrides: Partial<EpisodePlaybackAnswer> = {}): EpisodePlaybackAnswer => ({
+  enabled: true,
+  mode: 'file',
+  ...overrides,
+});
+
+const queued = (overrides: Partial<EpisodeDownloadRef> = {}): EpisodeDownloadRef => ({
+  queueItemId: 'q-1',
+  state: 'downloading',
+  phase: 'downloading',
+  ...overrides,
+});
+
+const derive = (input: Partial<EpisodeCardInput> = {}): EpisodeCardState =>
+  deriveEpisodeCardState({ episode: episode(), playback: null, now: NOW, ...input });
+
+describe('the calendar — upcoming', () => {
+  it('calls an episode whose air date is ahead of the clock upcoming', () => {
+    const state = derive({ episode: episode({ aired: false, airDate: FUTURE }) });
+    expect(state).toEqual({ kind: 'upcoming' });
+  });
+
+  it('calls an episode the api says has not aired upcoming even without a date', () => {
+    expect(derive({ episode: episode({ aired: false, airDate: null }) })).toEqual({
+      kind: 'upcoming',
+    });
+  });
+
+  it('never offers an action on an episode that has not aired', () => {
+    expect(actionsFor(derive({ episode: episode({ aired: false, airDate: FUTURE }) }))).toEqual([]);
+  });
+
+  it('does not call an aired episode with a past date upcoming', () => {
+    expect(derive({ episode: episode({ airDate: PAST }) }).kind).toBe('missing');
+  });
+
+  it('treats an aired episode with no date as aired, so the row keeps an action', () => {
+    expect(derive({ episode: episode({ airDate: null }) }).kind).toBe('missing');
+  });
+});
+
+describe('downloaded — only what the player proved', () => {
+  it('is downloaded when the file is on disk and the answer is playable', () => {
+    const state = derive({ episode: episode({ hasFile: true }), playback: playing() });
+    expect(state).toEqual({ kind: 'downloaded' });
+  });
+
+  it('carries the progress row that came with the episode', () => {
+    const progress = { positionSeconds: 720, durationSeconds: 1440, watched: false };
+    const state = derive({
+      episode: episode({ hasFile: true, progress }),
+      playback: playing(),
+    });
+    expect(state).toEqual({ kind: 'downloaded', progress });
+  });
+
+  it('accepts a live answer on an episode that holds its file', () => {
+    const state = derive({
+      episode: episode({ hasFile: true }),
+      playback: playing({ mode: 'live' }),
+    });
+    expect(state.kind).toBe('downloaded');
+  });
+
+  /**
+   * Defect 1 of §1: the playback map kept the last good answer and never invalidated it, so a
+   * deleted episode kept `data-playable="true"`. The union cannot express that: `downloaded`
+   * requires the file, whatever a stale answer says.
+   */
+  it('is never downloaded from a stale answer once the file is gone', () => {
+    const state = derive({ episode: episode({ hasFile: false }), playback: playing() });
+    expect(state.kind).not.toBe('downloaded');
+    expect(state).toEqual({ kind: 'missing' });
+  });
+
+  it('does not let a stale answer mask an in-flight download', () => {
+    const state = derive({
+      episode: episode({ hasFile: false, download: queued() }),
+      playback: playing(),
+      downloadPercent: 12,
+    });
+    expect(state).toEqual({ kind: 'downloading', percent: 12, cancelable: true });
+  });
+});
+
+describe('failed — a file the player refuses, a wait that broke', () => {
+  it('is failed when the file is on disk and the player refuses it', () => {
+    const state = derive({
+      episode: episode({ hasFile: true }),
+      playback: playing({ mode: 'none', reason: 'player_refused' }),
+    });
+    expect(state).toEqual({ kind: 'failed', reason: 'player_refused', retryable: false });
+  });
+
+  it('is failed with a reason when the file is on disk and nobody answered', () => {
+    const state = derive({ episode: episode({ hasFile: true }), playback: null });
+    expect(state).toEqual({ kind: 'failed', reason: 'player_unavailable', retryable: false });
+  });
+
+  it('is failed with the preparation reason when the queue row gave up', () => {
+    const state = derive({
+      episode: episode({
+        download: queued({ state: 'failed', phase: 'failed', prepareError: 'player_unavailable' }),
+      }),
+    });
+    expect(state).toEqual({ kind: 'failed', reason: 'player_unavailable', retryable: true });
+  });
+
+  it('falls back to the download error the api carried', () => {
+    const state = derive({
+      episode: episode({
+        download: queued({ state: 'failed', phase: 'failed', lastError: 'import_failed' }),
+      }),
+    });
+    expect(state).toEqual({ kind: 'failed', reason: 'import_failed', retryable: true });
+  });
+
+  it('still names a reason when the api sent none', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'failed', phase: 'failed' }) }),
+    });
+    expect(state).toEqual({ kind: 'failed', reason: 'download_failed', retryable: true });
+  });
+
+  it('reads a failure from an api that predates the derived phase', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'failed', phase: undefined }) }),
+    });
+    expect(state.kind).toBe('failed');
+  });
+
+  it('keeps a failed row retryable, because another attempt is the whole point', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'failed', phase: 'failed' }) }),
+    });
+    expect(actionsFor(state)).toContain('retry');
+  });
+});
+
+describe('preparing — queued and not yet accepted by the player', () => {
+  it('is preparing while the player has not accepted the torrent', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'queued', phase: 'preparing' }) }),
+    });
+    expect(state).toEqual({ kind: 'preparing' });
+  });
+
+  it('keeps the api note under the preparing row', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'queued', phase: 'preparing' }) }),
+      note: 'Preparando o player…',
+    });
+    expect(state).toEqual({ kind: 'preparing', note: 'Preparando o player…' });
+  });
+
+  it('is preparing for a row the api only reports as queued', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'queued', phase: undefined }) }),
+    });
+    expect(state).toEqual({ kind: 'preparing' });
+  });
+
+  it('is preparing for a published torrent that is still being added', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'published', phase: undefined }) }),
+    });
+    expect(state.kind).toBe('preparing');
+  });
+
+  it('offers the cancel action while it prepares', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'queued', phase: 'preparing' }) }),
+    });
+    expect(actionsFor(state)).toEqual(['cancel']);
+  });
+});
+
+describe('downloading — bytes moving, or the file being placed', () => {
+  it('is downloading with the percent the queue stream sampled', () => {
+    const state = derive({ episode: episode({ download: queued() }), downloadPercent: 42 });
+    expect(state).toEqual({ kind: 'downloading', percent: 42, cancelable: true });
+  });
+
+  it('rounds the sample to whole percent', () => {
+    const state = derive({ episode: episode({ download: queued() }), downloadPercent: 42.6 });
+    expect(state).toEqual({ kind: 'downloading', percent: 43, cancelable: true });
+  });
+
+  it('starts the bar at zero when there is no sample yet', () => {
+    expect(derive({ episode: episode({ download: queued() }) })).toEqual({
+      kind: 'downloading',
+      percent: 0,
+      cancelable: true,
+    });
+  });
+
+  it('clamps a sample that arrives out of range', () => {
+    const at = (downloadPercent: number): number => {
+      const state = derive({ episode: episode({ download: queued() }), downloadPercent });
+      return state.kind === 'downloading' ? state.percent : -1;
+    };
+    expect(at(140)).toBe(100);
+    expect(at(-5)).toBe(0);
+    expect(at(Number.NaN)).toBe(0);
+  });
+
+  it('is downloading from an api that predates the derived phase', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'downloading', phase: undefined }) }),
+    });
+    expect(state.kind).toBe('downloading');
+  });
+
+  it('shows a full bar nobody can cancel while the file is being placed', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'importing', phase: 'importing' }) }),
+      downloadPercent: 30,
+    });
+    expect(state).toEqual({ kind: 'downloading', percent: 100, cancelable: false });
+  });
+
+  it('keeps play and cancel while bytes are moving, and only play when it cannot be cancelled', () => {
+    expect(actionsFor(derive({ episode: episode({ download: queued() }) }))).toEqual([
+      'play',
+      'cancel',
+    ]);
+    expect(
+      actionsFor(
+        derive({
+          episode: episode({ download: queued({ state: 'importing', phase: 'importing' }) }),
+        }),
+      ),
+    ).toEqual(['play']);
+  });
+});
+
+describe('missing — aired, unqueued, nothing on disk', () => {
+  it('is missing for an aired episode with nothing in flight', () => {
+    expect(derive()).toEqual({ kind: 'missing' });
+  });
+
+  it('is missing after a settled download row that outlived its file', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'imported', phase: 'imported' }) }),
+    });
+    expect(state).toEqual({ kind: 'missing' });
+  });
+
+  it('is missing after the viewer cancelled the download', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'cancelled', phase: 'cancelled' }) }),
+    });
+    expect(state).toEqual({ kind: 'missing' });
+  });
+
+  /**
+   * Defect 2 of §1: seven rows of the live screen had no `Baixar`, no `Assistir` and no `Excluir`
+   * — four independent booleans that happened to all be false. `missing` has exactly one action,
+   * and it is the one that makes the row leave that state.
+   */
+  it('always yields the download action', () => {
+    expect(actionsFor(derive())).toEqual(['download']);
+  });
+});
+
+describe('unavailable — aired, and nothing to fetch it from', () => {
+  it('is unavailable when the indexers answered no release', () => {
+    const state = derive({ playback: playing({ mode: 'none', reason: 'no_release' }) });
+    expect(state).toEqual({ kind: 'unavailable', reason: 'no_release' });
+  });
+
+  it('is unavailable for a synthetic row the tracker does not hold', () => {
+    const state = derive({ episode: episode({ id: null }) });
+    expect(state).toEqual({ kind: 'unavailable', reason: 'no_release' });
+  });
+
+  it('offers no action, only the reason', () => {
+    expect(actionsFor(derive({ episode: episode({ id: null }) }))).toEqual([]);
+  });
+});
+
+describe('removing — the card the removal owns (T70)', () => {
+  it('is removing while the delete is in flight', () => {
+    const state = derive({ removal: { active: true, busy: true } });
+    expect(state).toEqual({ kind: 'removing', undoOpen: false, busy: true });
+  });
+
+  it('is removing with the undo window open', () => {
+    const state = derive({ removal: { active: true, undoOpen: true } });
+    expect(state).toEqual({ kind: 'removing', undoOpen: true, busy: false });
+  });
+
+  it('owns the card even while the file is still playable', () => {
+    const state = derive({
+      episode: episode({ hasFile: true }),
+      playback: playing(),
+      removal: { active: true, undoOpen: true },
+    });
+    expect(state.kind).toBe('removing');
+  });
+});
+
+describe('the union itself', () => {
+  /** One derivation per kind: the table is only complete if every member can be reached. */
+  const sample: Record<string, EpisodeCardState> = {
+    upcoming: derive({ episode: episode({ aired: false, airDate: FUTURE }) }),
+    unavailable: derive({ episode: episode({ id: null }) }),
+    missing: derive(),
+    preparing: derive({
+      episode: episode({ download: queued({ state: 'queued', phase: 'preparing' }) }),
+    }),
+    downloading: derive({ episode: episode({ download: queued() }) }),
+    downloaded: derive({ episode: episode({ hasFile: true }), playback: playing() }),
+    removing: derive({ removal: { active: true, undoOpen: true } }),
+    failed: derive({
+      episode: episode({ download: queued({ state: 'failed', phase: 'failed' }) }),
+    }),
+  };
+
+  it('reaches every kind of the union, and only those', () => {
+    expect(Object.keys(sample).sort()).toEqual([...EPISODE_CARD_KINDS].sort());
+  });
+
+  it('guards a state by its kind', () => {
+    for (const state of Object.values(sample)) {
+      expect(isEpisodeCardState(state)).toBe(true);
+      expect(isEpisodeCardKind(state.kind)).toBe(true);
+    }
+  });
+
+  it('rejects what is not a state', () => {
+    expect(isEpisodeCardState(null)).toBe(false);
+    expect(isEpisodeCardState(undefined)).toBe(false);
+    expect(isEpisodeCardState({})).toBe(false);
+    expect(isEpisodeCardState({ kind: 'playing' })).toBe(false);
+    expect(isEpisodeCardState('missing')).toBe(false);
+    expect(isEpisodeCardKind('playing')).toBe(false);
+    expect(isEpisodeCardKind(7)).toBe(false);
+  });
+});

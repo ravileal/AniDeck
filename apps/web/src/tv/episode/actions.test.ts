@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { actionsFor, allows, EPISODE_CARD_ACTION_LIST, EPISODE_CARD_ACTIONS } from './actions';
+import type { EpisodeCardAction } from './actions';
+import { EPISODE_CARD_KINDS } from './state';
+import type { EpisodeCardState } from './state';
+
+/**
+ * The contract of §2.2 as data: every kind declares its actions once, here, and no component is
+ * allowed to re-derive them with booleans (that is what produced the rows with no button at all).
+ *
+ * The states are literal, not derived: this file is about the table, so it must fail if the table
+ * changes even when `deriveEpisodeCardState` still reaches the same shapes.
+ */
+
+const states: Record<string, EpisodeCardState> = {
+  upcoming: { kind: 'upcoming' },
+  unavailable: { kind: 'unavailable', reason: 'no_release' },
+  missing: { kind: 'missing' },
+  preparing: { kind: 'preparing' },
+  'preparing with a note': { kind: 'preparing', note: 'Preparando o player…' },
+  downloading: { kind: 'downloading', percent: 42, cancelable: true },
+  'downloading without a cancel': { kind: 'downloading', percent: 100, cancelable: false },
+  downloaded: { kind: 'downloaded' },
+  'removing, undo open': { kind: 'removing', undoOpen: true, busy: false },
+  'removing, busy': { kind: 'removing', undoOpen: false, busy: true },
+  'failed, retryable': { kind: 'failed', reason: 'player_unavailable', retryable: true },
+  'failed, not retryable': { kind: 'failed', reason: 'player_refused', retryable: false },
+};
+
+const actionsOf = (name: string): readonly EpisodeCardAction[] => {
+  const state = states[name];
+  if (state === undefined) throw new Error(`no such sample state: ${name}`);
+  return actionsFor(state);
+};
+
+describe('the table', () => {
+  it('declares one rule per kind, and no rule without a kind', () => {
+    expect(Object.keys(EPISODE_CARD_ACTIONS).sort()).toEqual([...EPISODE_CARD_KINDS].sort());
+  });
+
+  it('is frozen data, so a screen cannot add an action to a kind at runtime', () => {
+    expect(Object.isFrozen(EPISODE_CARD_ACTIONS)).toBe(true);
+  });
+
+  it('only ever answers with actions it declares', () => {
+    for (const state of Object.values(states)) {
+      for (const action of actionsFor(state)) {
+        expect(EPISODE_CARD_ACTION_LIST).toContain(action);
+      }
+    }
+  });
+
+  it.each([
+    ['upcoming', []],
+    ['unavailable', []],
+    ['missing', ['download']],
+    ['preparing', ['cancel']],
+    ['preparing with a note', ['cancel']],
+    ['downloading', ['play', 'cancel']],
+    ['downloading without a cancel', ['play']],
+    ['downloaded', ['play', 'delete']],
+    ['removing, undo open', ['undo']],
+    ['removing, busy', []],
+    ['failed, retryable', ['retry', 'download']],
+    ['failed, not retryable', ['retry']],
+  ])('gives %s exactly %j', (name, expected) => {
+    expect(actionsOf(name)).toEqual(expected);
+  });
+});
+
+describe('the verbs the plan names', () => {
+  it('lets missing download, and nothing else', () => {
+    expect(allows(states['missing'] as EpisodeCardState, 'download')).toBe(true);
+    expect(allows(states['missing'] as EpisodeCardState, 'play')).toBe(false);
+    expect(allows(states['missing'] as EpisodeCardState, 'delete')).toBe(false);
+    expect(allows(states['missing'] as EpisodeCardState, 'cancel')).toBe(false);
+  });
+
+  it('lets downloaded play and delete, and never download again over its own file', () => {
+    const state = states['downloaded'] as EpisodeCardState;
+    expect(allows(state, 'play')).toBe(true);
+    expect(allows(state, 'delete')).toBe(true);
+    expect(allows(state, 'download')).toBe(false);
+  });
+
+  it('lets removing undo only while the window is open', () => {
+    expect(allows(states['removing, undo open'] as EpisodeCardState, 'undo')).toBe(true);
+    expect(allows(states['removing, undo open'] as EpisodeCardState, 'delete')).toBe(false);
+    expect(allows(states['removing, busy'] as EpisodeCardState, 'undo')).toBe(false);
+    expect(actionsFor(states['removing, busy'] as EpisodeCardState)).toEqual([]);
+  });
+
+  it('lets a download be cancelled only while it can be', () => {
+    expect(allows(states['downloading'] as EpisodeCardState, 'cancel')).toBe(true);
+    expect(allows(states['downloading without a cancel'] as EpisodeCardState, 'cancel')).toBe(
+      false,
+    );
+    expect(allows(states['downloading without a cancel'] as EpisodeCardState, 'play')).toBe(true);
+  });
+
+  it('never offers a download on a failure that a new download cannot fix', () => {
+    expect(allows(states['failed, retryable'] as EpisodeCardState, 'download')).toBe(true);
+    expect(allows(states['failed, not retryable'] as EpisodeCardState, 'download')).toBe(false);
+    expect(allows(states['failed, not retryable'] as EpisodeCardState, 'retry')).toBe(true);
+  });
+
+  it('answers allows() from the same set actionsFor() returns, for every kind', () => {
+    for (const state of Object.values(states)) {
+      const granted = actionsFor(state);
+      for (const action of EPISODE_CARD_ACTION_LIST) {
+        expect(allows(state, action)).toBe(granted.includes(action));
+      }
+    }
+  });
+});
