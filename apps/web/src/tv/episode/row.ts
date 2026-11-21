@@ -1,0 +1,235 @@
+import { playerSrc } from '../../api/playback';
+import type { PlaybackDTO } from '../../api/types';
+import {
+  episodeCode,
+  episodeKey,
+  episodeOrb,
+  isUpcoming,
+  progressLabel,
+  progressPercent,
+  stillSeal,
+} from '../seriesNavigation';
+import type { EpisodeOrb } from '../seriesNavigation';
+import type { TvEpisode, TvEpisodeProgress } from '../tvSeriesApi';
+import { actionsFor } from './actions';
+import type { EpisodeCardAction } from './actions';
+import { deriveEpisodeCardState } from './state';
+import type { EpisodeCardState, EpisodePlaybackAnswer, EpisodeRemovalFlags } from './state';
+
+/**
+ * One row of the season, as the still paints it — and the one place its card state is decided
+ * (`docs/plans/episode-item-refactor.md`, onda 3).
+ *
+ * Why the row is a pure function: the screen used to compute the same row four times with
+ * independent booleans (`playable`, `canWatchNow`, `downloadable`, `cancelItemId` plus a removal
+ * condition), and the live TV showed what that produces — a deleted episode still `playable`, and
+ * seven rows with no control at all. Here every one of those fields is a *reading* of the single
+ * union in `state.ts` and of the action table in `actions.ts`; there is no second decision, so the
+ * row cannot disagree with the card that renders it.
+ *
+ * The legacy fields (`playable`, `controls`, `cancelItemId`, `note`, …) stay because the TV ring,
+ * the queue-percent join and the keyboard rules speak that vocabulary; they are derived, never
+ * spelled out twice.
+ */
+
+/** The verbs a still can paint. `play` is the still's own OK, the other three are its corners. */
+export type EpisodeControl = 'play' | 'download' | 'cancel' | 'delete';
+
+/** The old name of `EpisodeCardAction`, kept for the screen's imports. */
+export type { EpisodeCardAction };
+
+/** One episode, as the list renders it. */
+export interface TvEpisodeRow {
+  key: string;
+  code: string;
+  title: string;
+  season: number;
+  number: number;
+  episodeId: number | null;
+  thumbUrl: string | null;
+  /** The single source of truth of this row, as `deriveEpisodeCardState` answered it. */
+  card: EpisodeCardState;
+  /** `true` when the api's playback can be opened right now, **and** there is something behind it. */
+  playable: boolean;
+  /** The controls the still paints, in the old vocabulary: `play` + one corner verb + the trash. */
+  controls: readonly EpisodeControl[];
+  /** `true` when pressing OK starts `POST …/watch` (aired, known to the tracker, not playable yet). */
+  canWatchNow: boolean;
+  /** `true` when the row offers the `Baixar` corner: aired, known, and nothing in flight. */
+  downloadable: boolean;
+  /** `true` when this episode's `airDate` is still ahead of the device clock (`Em breve`). */
+  upcoming: boolean;
+  hasFile: boolean;
+  /** The built player URL; `null` when there is nothing to open. */
+  playerUrl: string | null;
+  /** The api's answer this row was painted from, when one applies to its identity. */
+  answer: PlaybackDTO | null;
+  /** The api's progress row for this episode, verbatim (`null` when never started). */
+  progress: TvEpisodeProgress | null;
+  /** `assistido` / `faltam 12 min`, from the api's `progress` — spoken, never printed. */
+  stateLabel: string | null;
+  /** `queue_items.id` of the in-flight download the row can cancel, else `null`. */
+  cancelItemId: string | null;
+  /** 0–100 of the still's progress bar. */
+  percent: number | null;
+  orb: EpisodeOrb;
+  seal: { label: string; tone: 'success' | 'warning' | 'neutral' } | null;
+  /** What the still says when it has no verb to offer: the approved TV copy, or `null`. */
+  note: string | null;
+  /** `true` when the row is a synthetic release row the tracker holds no episode for. */
+  synthetic: boolean;
+}
+
+/** The removal the screen owns for a row (T70), or `null` when it owns none. */
+export type RowRemoval = EpisodeRemovalFlags | null;
+
+export interface EpisodeRowOptions {
+  removal?: RowRemoval;
+  /** The queue stream's last sample for this episode, 0–100. */
+  downloadPercent?: number | null;
+}
+
+/**
+ * The state union's view of an episode: a structural subset, so a field the api adds never has to
+ * be threaded through here.
+ */
+const cardEpisodeOf = (episode: TvEpisode) => ({
+  id: episode.id,
+  aired: episode.aired === true,
+  airDate: episode.airDate,
+  hasFile: episode.hasFile === true,
+  download: episode.download ?? null,
+  progress: episode.progress,
+});
+
+/**
+ * The api's answer, reduced to what decides playability.
+ *
+ * One reduction is deliberate: for a **persisted** episode the `no_release` sentence is not turned
+ * into `unavailable`. The approved rule on the live TV is that a row with no file and no download
+ * offers `Baixar` — the indexers answering `no_release` once is a fact about that attempt, not a
+ * property of an episode the tracker holds, and the viewer must be able to ask again. `unavailable`
+ * is left for rows the screen cannot download at all (the synthetic ones, no id).
+ */
+const answerOf = (
+  episode: TvEpisode,
+  playback: PlaybackDTO | null,
+): EpisodePlaybackAnswer | null => {
+  if (playback === null) return null;
+  const reason = playback.reason ?? null;
+  const kept = reason === 'no_release' && episode.id !== null ? null : reason;
+  return { enabled: playback.enabled === true, mode: playback.mode, reason: kept };
+};
+
+/**
+ * The still's sentence, in the words the TV already approved (Onda 0), derived from the union.
+ *
+ * `null` where the still deliberately prints nothing: a downloaded row is described by its circle,
+ * a future row by its `Em breve` badge, and a row the removal owns by its band.
+ */
+export function stillNote(
+  state: EpisodeCardState,
+  episode: Pick<TvEpisode, 'id'>,
+  playback: PlaybackDTO | null,
+  /** The row's `Em breve` (a date still ahead): the calendar case prints nothing more. */
+  upcoming = false,
+): string | null {
+  switch (state.kind) {
+    case 'upcoming':
+      // A date in the future is the still's own `Em breve` badge; an episode the api calls unaired
+      // with no future date keeps the sentence the row always printed.
+      return upcoming ? null : 'ainda não foi ao ar';
+    case 'downloaded':
+    case 'removing':
+      return null;
+    case 'unavailable':
+      return playback?.reason?.trim() || 'sem arquivo';
+    case 'missing':
+      // The still's own hint: OK on a known episode is "assistir enquanto baixa".
+      return episode.id === null
+        ? playback?.reason?.trim() || 'sem arquivo'
+        : 'Assistir enquanto baixa';
+    case 'preparing':
+    case 'downloading':
+      return state.playable ? null : 'Baixando…';
+    case 'failed':
+      return `Falhou: ${state.reason}`;
+  }
+}
+
+/** The union's grants, in the still's vocabulary. `retry` shares the action corner with `download`. */
+const controlsOf = (state: EpisodeCardState): EpisodeControl[] => {
+  const granted = actionsFor(state);
+  const controls: EpisodeControl[] = [];
+  if (granted.includes('play')) controls.push('play');
+  if (granted.includes('cancel')) controls.push('cancel');
+  else if (granted.includes('download') || granted.includes('retry')) controls.push('download');
+  if (granted.includes('delete')) controls.push('delete');
+  return controls;
+};
+
+/**
+ * The row of one episode.
+ *
+ * `playback` must already be the answer that applies to **this** identity (see
+ * `episodePlayback.ts`); a stale answer that the caller failed to drop can no longer paint a
+ * playable row, because `downloaded` requires the file and an in-flight row requires a live answer.
+ */
+export function episodeRow(
+  episode: TvEpisode,
+  playback: PlaybackDTO | null,
+  now: number = Date.now(),
+  options: EpisodeRowOptions = {},
+): TvEpisodeRow {
+  const hasFile = episode.hasFile === true;
+  const answer = answerOf(episode, playback);
+  const state = deriveEpisodeCardState({
+    episode: cardEpisodeOf(episode),
+    playback: answer,
+    removal: options.removal ?? null,
+    downloadPercent: options.downloadPercent ?? null,
+    now,
+  });
+
+  const controls = controlsOf(state);
+  const playable = controls.includes('play');
+  const cancelable = controls.includes('cancel');
+  const download = episode.download ?? null;
+  const upcoming = isUpcoming(episode.airDate, now);
+  const aired = episode.aired === true;
+  const known = episode.id !== null;
+
+  return {
+    key: episodeKey(episode),
+    code: episodeCode(episode.season, episode.number),
+    title:
+      episode.title === null || episode.title.trim() === ''
+        ? `Episódio ${episode.number}`
+        : episode.title.trim(),
+    season: episode.season,
+    number: episode.number,
+    episodeId: episode.id,
+    thumbUrl: episode.thumbUrl,
+    card: state,
+    playable,
+    controls,
+    canWatchNow: !playable && aired && known && !upcoming,
+    // Onda 0's own definition: the row is actionable when it is aired, known and not playable. It is
+    // a fact about the episode, not about which corner happens to be painted (`Cancelar` wins it).
+    downloadable: !playable && aired && known && !upcoming,
+    upcoming,
+    hasFile,
+    playerUrl: playable ? playerSrc(playback) : null,
+    answer: playback,
+    progress: episode.progress,
+    stateLabel: playable ? progressLabel(episode.progress) : null,
+    cancelItemId: cancelable && download !== null ? download.queueItemId : null,
+    percent: playable ? progressPercent(episode.progress) : null,
+    orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
+    // T46 §2: a still with a file says "pronto para assistir"; "ao vivo" is only for an episode
+    // that is not downloaded, where the track really is a live translation.
+    seal: stillSeal({ hasFile, playable, subtitle: playback?.subtitle?.state ?? null }),
+    note: stillNote(state, episode, playback, upcoming),
+    synthetic: episode.synthetic === true,
+  };
+}

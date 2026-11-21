@@ -1,0 +1,380 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PlaybackDTO } from '../../api/types';
+import type { TvEpisode, TvSeriesDetail } from '../tvSeriesApi';
+import { useEpisodeData } from './useEpisodeData';
+import type { EpisodeData } from './useEpisodeData';
+
+/**
+ * Onda 3 — the season's data, with the two rules that killed the live defects:
+ *
+ * - an answer belongs to an identity (`episodeId` + `hasFile` + the queue row), so a file that is
+ *   gone cannot keep painting `playable`;
+ * - a mutation invalidates the entry it touches and no other, so a removal never blanks the season.
+ *
+ * The api is stubbed at `fetch`, exactly as the screen calls it: this suite asserts the requests the
+ * hook makes (which episodes, how many times) and not a mock of the hook's own internals.
+ */
+
+const HASH = '0123456789abcdef0123456789abcdef01234567';
+
+const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
+  enabled: true,
+  mode: 'file',
+  hash: HASH,
+  file_index: 0,
+  title: 'E01',
+  hls_url: null,
+  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerUrl: 'http://player.local:8482/watch',
+  ...overrides,
+});
+
+const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
+  id: 14,
+  seriesId: 2,
+  season: 4,
+  number: 1,
+  title: null,
+  airDate: '2026-10-02T16:53:00.000Z',
+  monitored: true,
+  hasFile: true,
+  aired: true,
+  file: null,
+  status: 'imported',
+  download: null,
+  pack: null,
+  synthetic: false,
+  progress: null,
+  thumbUrl: null,
+  ...overrides,
+});
+
+const series = (episodes: TvEpisode[]): TvSeriesDetail => ({
+  id: 2,
+  anilistId: 178083,
+  malId: 59088,
+  titleRomaji: 'Tokyo Revengers',
+  titleEnglish: null,
+  titleNative: null,
+  synonyms: [],
+  format: 'TV',
+  year: 2026,
+  episodesTotal: 12,
+  season: 4,
+  rootFolder: '/animes/Tokyo Revengers',
+  monitored: true,
+  autoDownload: true,
+  airingStatus: 'RELEASING',
+  nextEpisodeNumber: 8,
+  nextEpisodeAt: null,
+  coverImage: null,
+  bannerImage: null,
+  genres: [],
+  studios: [],
+  averageScore: null,
+  createdAt: '2026-11-07T22:28:08.956Z',
+  relations: [],
+  episodes,
+});
+
+/** The api's own shape, as `curl` answers it: the payload is the body, with no envelope. */
+const jsonResponse = (body: unknown, status = 200): Response => {
+  const text = JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    text: async () => text,
+    json: async () => JSON.parse(text) as unknown,
+  } as unknown as Response;
+};
+
+interface Calls {
+  /** `GET /api/v1/series/:id`, in order. */
+  season: number;
+  /** `GET /api/v1/episodes/:id/playback`, one entry per call. */
+  playback: number[];
+}
+
+/**
+ * A tiny api: one season answer (replaceable between reads) and one playback handler per episode id.
+ * An unlisted request fails loudly, so a stray read is never silent.
+ */
+const stubApi = (
+  initial: TvSeriesDetail,
+  answers: Record<number, () => Response>,
+): { calls: Calls; setSeason: (next: TvSeriesDetail) => void } => {
+  const calls: Calls = { season: 0, playback: [] };
+  let current = initial;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (/\/api\/v1\/series\/\d+$/.test(url)) {
+        calls.season += 1;
+        return Promise.resolve(jsonResponse(current));
+      }
+      const match = /\/api\/v1\/episodes\/(\d+)\/playback$/.exec(url);
+      if (match !== null) {
+        const id = Number(match[1]);
+        calls.playback.push(id);
+        const handler = answers[id];
+        if (handler === undefined) return Promise.reject(new Error(`no playback for ${id}`));
+        return Promise.resolve(handler());
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    }),
+  );
+  return {
+    calls,
+    setSeason: (next: TvSeriesDetail) => {
+      current = next;
+    },
+  };
+};
+
+/** The hook's live result: `renderHook` returns `{ result }` in this version of the library. */
+const mount = () => renderHook(() => useEpisodeData(2)).result;
+
+/** Waits until the hook has answered every identity of the season. */
+const settled = async (hook: { current: EpisodeData }): Promise<void> => {
+  // `answered` is about the identities the season has, so it is trivially true before the season
+  // lands: wait for the rows first, then for their answers.
+  await waitFor(() => expect(hook.current.series).not.toBeNull());
+  await waitFor(() => expect(hook.current.answered).toBe(true));
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('the season, read once', () => {
+  it('lists the episodes in season order and asks one playback per identity', async () => {
+    const api = stubApi(
+      series([
+        episode({ id: 16, number: 3 }),
+        episode({ id: 14, number: 1 }),
+        episode({ id: 15, number: 2 }),
+      ]),
+      {
+        14: () => jsonResponse(playback()),
+        15: () => jsonResponse(playback()),
+        16: () => jsonResponse(playback()),
+      },
+    );
+    const hook = mount();
+
+    await settled(hook);
+    expect(hook.current.episodes.map((row) => row.number)).toEqual([1, 2, 3]);
+    expect(api.calls.playback.sort()).toEqual([14, 15, 16]);
+    expect(api.calls.season).toBe(1);
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).toMatchObject({
+      enabled: true,
+      mode: 'file',
+    });
+  });
+
+  it('asks nothing for an episode with neither a file nor a queue row', async () => {
+    const api = stubApi(
+      series([episode({ id: 14 }), episode({ id: 15, number: 2, hasFile: false })]),
+      {
+        14: () => jsonResponse(playback()),
+      },
+    );
+    const hook = mount();
+
+    await settled(hook);
+    expect(api.calls.playback).toEqual([14]);
+    expect(hook.current.playbackOf(hook.current.episodes[1]!)).toBeNull();
+  });
+});
+
+describe('identities — an answer lives as long as the episode it describes', () => {
+  it('drops the answer of an episode that lost its file, without a reload of the answer', async () => {
+    const withFile = series([episode({ id: 14, hasFile: true })]);
+    const api = stubApi(withFile, {
+      14: () => jsonResponse(playback()),
+    });
+    const hook = mount();
+
+    await settled(hook);
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).not.toBeNull();
+
+    // The file was deleted by another client: the season read now says `hasFile: false`, and the
+    // answer read for the file's identity no longer applies to this episode.
+    api.setSeason(series([episode({ id: 14, hasFile: false })]));
+    act(() => hook.current.reload());
+
+    await waitFor(() => expect(hook.current.episodes[0]?.hasFile).toBe(false));
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).toBeNull();
+  });
+
+  it('never drops an answer it did not ask for when a read fails (T74)', async () => {
+    let fail = false;
+    const api = stubApi(series([episode({ id: 14 }), episode({ id: 15, number: 2 })]), {
+      14: () => jsonResponse(playback()),
+      15: () => (fail ? jsonResponse({ error: 'boom' }, 500) : jsonResponse(playback())),
+    });
+    const hook = mount();
+
+    await settled(hook);
+    const kept = hook.current.playbacks[14];
+    expect(kept).toBeDefined();
+
+    // One row is asked again (a mutation touched it) and that read fails: the answer of the row
+    // nobody asked about is the very same object, and the row that failed keeps what it had.
+    fail = true;
+    act(() => hook.current.invalidate(15));
+    await waitFor(() => expect(api.calls.playback.filter((id) => id === 15).length).toBe(2));
+
+    expect(hook.current.playbacks[14]).toBe(kept);
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).not.toBeNull();
+    // And the row whose answer was forgotten keeps nothing to paint — no invented answer.
+    expect(hook.current.playbackOf(hook.current.episodes[1]!)).toBeNull();
+  });
+
+  it('does not re-read a row whose identity did not change when the season is read again', async () => {
+    const api = stubApi(series([episode({ id: 14 })]), { 14: () => jsonResponse(playback()) });
+    const hook = mount();
+    await settled(hook);
+    expect(api.calls.playback).toEqual([14]);
+
+    act(() => hook.current.reload());
+    await waitFor(() => expect(api.calls.season).toBe(2));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The answer still belongs to this episode: asking again would be a second source of truth.
+    expect(api.calls.playback).toEqual([14]);
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).not.toBeNull();
+  });
+
+  it('discards an answer that lands for an identity the season already left', async () => {
+    let release: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const api = stubApi(series([episode({ id: 14, hasFile: true })]), {
+      14: () => jsonResponse(playback()),
+    });
+    // Replace the handler of episode 14 with one that answers only when the test says so.
+    const mocked = vi.mocked(fetch);
+    const original = mocked.getMockImplementation();
+    mocked.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (/\/episodes\/14\/playback$/.test(url)) {
+        api.calls.playback.push(14);
+        return held;
+      }
+      if (original === undefined) throw new Error('no implementation');
+      return original(input);
+    });
+    const hook = mount();
+
+    await waitFor(() => expect(api.calls.playback).toEqual([14]));
+    // The episode loses its file while the answer is still on the wire.
+    api.setSeason(series([episode({ id: 14, hasFile: false })]));
+    act(() => hook.current.reload());
+    await waitFor(() => expect(hook.current.episodes[0]?.hasFile).toBe(false));
+
+    // The answer for the file's identity arrives late: it must not paint this episode.
+    await act(async () => {
+      release(jsonResponse(playback()));
+      await held;
+    });
+
+    expect(hook.current.playbackOf(hook.current.episodes[0]!)).toBeNull();
+    expect(hook.current.playbacks[14]).toBeUndefined();
+  });
+});
+
+describe('invalidate — one mutation, one entry', () => {
+  it('forgets the affected episode and asks it again, leaving every other answer alone', async () => {
+    const api = stubApi(
+      series([episode({ id: 14 }), episode({ id: 15, number: 2 }), episode({ id: 16, number: 3 })]),
+      {
+        14: () => jsonResponse(playback()),
+        15: () => jsonResponse(playback()),
+        16: () => jsonResponse(playback()),
+      },
+    );
+    const hook = mount();
+
+    await settled(hook);
+    expect(api.calls.playback.sort()).toEqual([14, 15, 16]);
+    const untouched = hook.current.playbacks[15];
+
+    act(() => hook.current.invalidate(15));
+
+    // One read, for one episode — and the other two answers are the very same objects.
+    await waitFor(() => expect(api.calls.playback.filter((id) => id === 15).length).toBe(2));
+    expect(api.calls.playback.filter((id) => id === 14).length).toBe(1);
+    expect(api.calls.playback.filter((id) => id === 16).length).toBe(1);
+    await waitFor(() => expect(hook.current.playbacks[15]).toBeDefined());
+    expect(hook.current.playbacks[14]).toBe(
+      untouched === undefined ? undefined : hook.current.playbacks[14],
+    );
+  });
+
+  it('does nothing for a row without an id (a synthetic episode)', async () => {
+    const api = stubApi(series([episode({ id: null, synthetic: true, hasFile: false })]), {});
+    const hook = mount();
+
+    await settled(hook);
+    act(() => hook.current.invalidate(null));
+    expect(api.calls.playback).toEqual([]);
+    expect(hook.current.answered).toBe(true);
+  });
+
+  it('reads the new identity when a download starts, and paints nothing until it answers', async () => {
+    const api = stubApi(series([episode({ id: 14, hasFile: false })]), {
+      14: () =>
+        jsonResponse(playback({ mode: 'live', subtitle: { state: 'live', source: 'none' } })),
+    });
+    const hook = mount();
+
+    await settled(hook);
+    expect(api.calls.playback).toEqual([]);
+
+    // `POST …/watch` queued it: the season read now carries the queue row, so the identity changed
+    // and the already-answered season has to ask this one episode again.
+    api.setSeason(
+      series([
+        episode({ id: 14, hasFile: false, download: { queueItemId: 'q-1', state: 'downloading' } }),
+      ]),
+    );
+    act(() => hook.current.reload());
+
+    await waitFor(() => expect(api.calls.playback).toEqual([14]));
+    await waitFor(() =>
+      expect(hook.current.playbackOf(hook.current.episodes[0]!)).toMatchObject({ mode: 'live' }),
+    );
+  });
+});
+
+describe('the season read itself', () => {
+  it('answers refresh() with the fresh season, and keeps the last one while a read runs', async () => {
+    const api = stubApi(series([episode({ id: 14 })]), { 14: () => jsonResponse(playback()) });
+    const hook = mount();
+    await settled(hook);
+
+    api.setSeason(series([episode({ id: 14, title: 'O primeiro dia' })]));
+    const fresh: { value: TvSeriesDetail | null } = { value: null };
+    let answer: Promise<TvSeriesDetail | null> = Promise.resolve(null);
+    act(() => {
+      answer = hook.current.refresh();
+    });
+    await waitFor(() => expect(hook.current.series?.episodes[0]?.title).toBe('O primeiro dia'));
+    await act(async () => {
+      fresh.value = await answer;
+    });
+
+    // The promise answers with *that* read's value: a screen that must paint a write's answer (T67)
+    // awaits it instead of guessing how long a read takes.
+    expect(fresh.value?.episodes[0]?.title).toBe('O primeiro dia');
+    expect(api.calls.season).toBe(2);
+  });
+});

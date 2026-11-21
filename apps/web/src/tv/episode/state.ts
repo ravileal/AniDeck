@@ -47,10 +47,14 @@ export type EpisodeCardState =
   | { kind: 'unavailable'; reason: 'no_release' }
   /** Aired, no file, nothing in flight: the only thing to do is download. */
   | { kind: 'missing' }
-  /** A queue row the player has not accepted yet (T71). `note` is the api's sentence, when it has one. */
-  | { kind: 'preparing'; note?: string }
+  /**
+   * A queue row the player has not accepted yet (T71). `note` is the api's sentence, when it has one,
+   * and `playable` is the same fact `downloaded` gets from the file: an in-flight row is only
+   * watchable when the player really serves it (`mode:"live"`, T64).
+   */
+  | { kind: 'preparing'; note?: string; playable: boolean }
   /** Bytes moving, or the file being placed: `cancelable` is false once the queue is past that point. */
-  | { kind: 'downloading'; percent: number; cancelable: boolean }
+  | { kind: 'downloading'; percent: number; cancelable: boolean; playable: boolean }
   /** A file on disk the player proved it can open. `progress` is the api's row, verbatim. */
   | { kind: 'downloaded'; progress?: EpisodeProgress }
   /** The removal owns the card for its whole length (T70): write, proof, read and undo window. */
@@ -141,6 +145,16 @@ const playableAnswer = (playback: EpisodePlaybackAnswer | null): EpisodePlayback
   return playback.mode === 'none' ? null : playback;
 };
 
+/**
+ * Whether an episode with **no file yet** can be watched while it lands (T64).
+ *
+ * Only a `live` answer counts there: `file` describes a file on disk, so a `file` answer read before
+ * a deletion is exactly the stale answer the union exists to refuse. The fileless rows that answer
+ * `live` (translation pending import) are the ones the viewer can really stream.
+ */
+const watchableInFlight = (hasFile: boolean, answer: EpisodePlaybackAnswer | null): boolean =>
+  answer !== null && (hasFile || answer.mode === 'live');
+
 const phaseOf = (download: EpisodeDownloadRef): QueuePhase =>
   download.phase ?? LEGACY_PHASE[download.state];
 
@@ -205,16 +219,25 @@ export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardStat
   }
 
   // 6. In flight: bytes moving (cancelable) or the file being placed (`importing`, a full bar the
-  //    queue would refuse to cancel).
+  //    queue would refuse to cancel). `playable` is the same question `downloaded` answers from the
+  //    file: without a file, only a live answer makes the row watchable now.
+  const playable = watchableInFlight(hasFile, answer);
   if (download !== null && phase === 'downloading') {
-    return { kind: 'downloading', percent: percentOf(input.downloadPercent), cancelable: true };
+    return {
+      kind: 'downloading',
+      percent: percentOf(input.downloadPercent),
+      cancelable: true,
+      playable,
+    };
   }
   if (download !== null && phase === 'importing') {
-    return { kind: 'downloading', percent: 100, cancelable: false };
+    return { kind: 'downloading', percent: 100, cancelable: false, playable };
   }
   if (download !== null && (phase === 'queued' || phase === 'preparing')) {
     const note = input.note?.trim();
-    return note === undefined || note === '' ? { kind: 'preparing' } : { kind: 'preparing', note };
+    return note === undefined || note === ''
+      ? { kind: 'preparing', playable }
+      : { kind: 'preparing', note, playable };
   }
 
   // 7. Aired, unqueued, nothing on disk and the api says there is nothing to grab — the indexers

@@ -16,10 +16,22 @@ const states: Record<string, EpisodeCardState> = {
   upcoming: { kind: 'upcoming' },
   unavailable: { kind: 'unavailable', reason: 'no_release' },
   missing: { kind: 'missing' },
-  preparing: { kind: 'preparing' },
-  'preparing with a note': { kind: 'preparing', note: 'Preparando o player…' },
-  downloading: { kind: 'downloading', percent: 42, cancelable: true },
-  'downloading without a cancel': { kind: 'downloading', percent: 100, cancelable: false },
+  preparing: { kind: 'preparing', playable: false },
+  'preparing with a note': { kind: 'preparing', note: 'Preparando o player…', playable: false },
+  'preparing, watchable while it lands': { kind: 'preparing', playable: true },
+  downloading: { kind: 'downloading', percent: 42, cancelable: true, playable: true },
+  'downloading without a cancel': {
+    kind: 'downloading',
+    percent: 100,
+    cancelable: false,
+    playable: true,
+  },
+  'downloading, nothing to watch': {
+    kind: 'downloading',
+    percent: 42,
+    cancelable: true,
+    playable: false,
+  },
   downloaded: { kind: 'downloaded' },
   'removing, undo open': { kind: 'removing', undoOpen: true, busy: false },
   'removing, busy': { kind: 'removing', undoOpen: false, busy: true },
@@ -56,13 +68,15 @@ describe('the table', () => {
     ['missing', ['download']],
     ['preparing', ['cancel']],
     ['preparing with a note', ['cancel']],
+    ['preparing, watchable while it lands', ['play', 'cancel']],
     ['downloading', ['play', 'cancel']],
     ['downloading without a cancel', ['play']],
+    ['downloading, nothing to watch', ['cancel']],
     ['downloaded', ['play', 'delete']],
     ['removing, undo open', ['undo']],
     ['removing, busy', []],
-    ['failed, retryable', ['retry', 'download']],
-    ['failed, not retryable', ['retry']],
+    ['failed, retryable', ['download']],
+    ['failed, not retryable', ['retry', 'delete']],
   ])('gives %s exactly %j', (name, expected) => {
     expect(actionsOf(name)).toEqual(expected);
   });
@@ -100,8 +114,19 @@ describe('the verbs the plan names', () => {
 
   it('never offers a download on a failure that a new download cannot fix', () => {
     expect(allows(states['failed, retryable'] as EpisodeCardState, 'download')).toBe(true);
+    expect(allows(states['failed, retryable'] as EpisodeCardState, 'retry')).toBe(false);
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'download')).toBe(false);
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'retry')).toBe(true);
+    // The file is on disk: its own verb cannot disappear because the player refused it.
+    expect(allows(states['failed, not retryable'] as EpisodeCardState, 'delete')).toBe(true);
+  });
+
+  it('only shows the play of an in-flight row when the player really serves it', () => {
+    expect(allows(states['downloading, nothing to watch'] as EpisodeCardState, 'play')).toBe(false);
+    expect(allows(states['preparing'] as EpisodeCardState, 'play')).toBe(false);
+    expect(allows(states['preparing, watchable while it lands'] as EpisodeCardState, 'play')).toBe(
+      true,
+    );
   });
 
   it('answers allows() from the same set actionsFor() returns, for every kind', () => {

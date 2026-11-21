@@ -120,7 +120,7 @@ describe('downloaded — only what the player proved', () => {
       playback: playing(),
       downloadPercent: 12,
     });
-    expect(state).toEqual({ kind: 'downloading', percent: 12, cancelable: true });
+    expect(state).toEqual({ kind: 'downloading', percent: 12, cancelable: true, playable: false });
   });
 });
 
@@ -170,11 +170,19 @@ describe('failed — a file the player refuses, a wait that broke', () => {
     expect(state.kind).toBe('failed');
   });
 
-  it('keeps a failed row retryable, because another attempt is the whole point', () => {
+  it('keeps a failed row downloadable, because another attempt is the whole point', () => {
     const state = derive({
       episode: episode({ download: queued({ state: 'failed', phase: 'failed' }) }),
     });
-    expect(actionsFor(state)).toContain('retry');
+    // `retry` and `download` are the same `POST …/watch` for a queue row that gave up: the card
+    // offers the verb once, in its one action corner.
+    expect(state).toMatchObject({ kind: 'failed', retryable: true });
+    expect(actionsFor(state)).toEqual(['download']);
+  });
+
+  it('keeps the trash of a file the player refuses, and offers the retry', () => {
+    const state = derive({ episode: episode({ hasFile: true }), playback: null });
+    expect(actionsFor(state)).toEqual(['retry', 'delete']);
   });
 });
 
@@ -183,7 +191,7 @@ describe('preparing — queued and not yet accepted by the player', () => {
     const state = derive({
       episode: episode({ download: queued({ state: 'queued', phase: 'preparing' }) }),
     });
-    expect(state).toEqual({ kind: 'preparing' });
+    expect(state).toEqual({ kind: 'preparing', playable: false });
   });
 
   it('keeps the api note under the preparing row', () => {
@@ -191,14 +199,14 @@ describe('preparing — queued and not yet accepted by the player', () => {
       episode: episode({ download: queued({ state: 'queued', phase: 'preparing' }) }),
       note: 'Preparando o player…',
     });
-    expect(state).toEqual({ kind: 'preparing', note: 'Preparando o player…' });
+    expect(state).toEqual({ kind: 'preparing', note: 'Preparando o player…', playable: false });
   });
 
   it('is preparing for a row the api only reports as queued', () => {
     const state = derive({
       episode: episode({ download: queued({ state: 'queued', phase: undefined }) }),
     });
-    expect(state).toEqual({ kind: 'preparing' });
+    expect(state).toEqual({ kind: 'preparing', playable: false });
   });
 
   it('is preparing for a published torrent that is still being added', () => {
@@ -219,12 +227,12 @@ describe('preparing — queued and not yet accepted by the player', () => {
 describe('downloading — bytes moving, or the file being placed', () => {
   it('is downloading with the percent the queue stream sampled', () => {
     const state = derive({ episode: episode({ download: queued() }), downloadPercent: 42 });
-    expect(state).toEqual({ kind: 'downloading', percent: 42, cancelable: true });
+    expect(state).toEqual({ kind: 'downloading', percent: 42, cancelable: true, playable: false });
   });
 
   it('rounds the sample to whole percent', () => {
     const state = derive({ episode: episode({ download: queued() }), downloadPercent: 42.6 });
-    expect(state).toEqual({ kind: 'downloading', percent: 43, cancelable: true });
+    expect(state).toEqual({ kind: 'downloading', percent: 43, cancelable: true, playable: false });
   });
 
   it('starts the bar at zero when there is no sample yet', () => {
@@ -232,6 +240,7 @@ describe('downloading — bytes moving, or the file being placed', () => {
       kind: 'downloading',
       percent: 0,
       cancelable: true,
+      playable: false,
     });
   });
 
@@ -257,21 +266,48 @@ describe('downloading — bytes moving, or the file being placed', () => {
       episode: episode({ download: queued({ state: 'importing', phase: 'importing' }) }),
       downloadPercent: 30,
     });
-    expect(state).toEqual({ kind: 'downloading', percent: 100, cancelable: false });
+    expect(state).toEqual({
+      kind: 'downloading',
+      percent: 100,
+      cancelable: false,
+      playable: false,
+    });
   });
 
   it('keeps play and cancel while bytes are moving, and only play when it cannot be cancelled', () => {
-    expect(actionsFor(derive({ episode: episode({ download: queued() }) }))).toEqual([
-      'play',
-      'cancel',
-    ]);
+    // `mode:"live"` is the six fileless rows measured on the live TV: the player streams the torrent
+    // while the translation imports, and the cancel stays reachable (T64).
+    expect(
+      actionsFor(
+        derive({ episode: episode({ download: queued() }), playback: playing({ mode: 'live' }) }),
+      ),
+    ).toEqual(['play', 'cancel']);
     expect(
       actionsFor(
         derive({
           episode: episode({ download: queued({ state: 'importing', phase: 'importing' }) }),
+          playback: playing({ mode: 'live' }),
         }),
       ),
     ).toEqual(['play']);
+  });
+
+  /**
+   * The fileless row's answer decides whether it can be watched. `file` describes a file on disk, so
+   * an answer read before a deletion must not paint play — the ghost of §1 — while the cancel the
+   * queue really allows must stay.
+   */
+  it('offers only the cancel when the answer for a fileless row is not live', () => {
+    const state = derive({ episode: episode({ download: queued() }), playback: playing() });
+    expect(state).toMatchObject({ kind: 'downloading', playable: false });
+    expect(actionsFor(state)).toEqual(['cancel']);
+  });
+
+  it('offers no control at all while it places a file nobody can stream or cancel', () => {
+    const state = derive({
+      episode: episode({ download: queued({ state: 'importing', phase: 'importing' }) }),
+    });
+    expect(actionsFor(state)).toEqual([]);
   });
 });
 

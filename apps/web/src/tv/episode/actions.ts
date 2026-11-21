@@ -32,12 +32,11 @@ const DOWNLOAD: EpisodeCardActionSet = Object.freeze(['download'] as EpisodeCard
 const CANCEL: EpisodeCardActionSet = Object.freeze(['cancel'] as EpisodeCardAction[]);
 const PLAY_CANCEL: EpisodeCardActionSet = Object.freeze(['play', 'cancel'] as EpisodeCardAction[]);
 const PLAY_DELETE: EpisodeCardActionSet = Object.freeze(['play', 'delete'] as EpisodeCardAction[]);
-const UNDO: EpisodeCardActionSet = Object.freeze(['undo'] as EpisodeCardAction[]);
-const RETRY: EpisodeCardActionSet = Object.freeze(['retry'] as EpisodeCardAction[]);
-const RETRY_DOWNLOAD: EpisodeCardActionSet = Object.freeze([
+const RETRY_DELETE: EpisodeCardActionSet = Object.freeze([
   'retry',
-  'download',
+  'delete',
 ] as EpisodeCardAction[]);
+const UNDO: EpisodeCardActionSet = Object.freeze(['undo'] as EpisodeCardAction[]);
 
 /**
  * One rule per kind. Most kinds grant a fixed set; the three whose fields change the answer
@@ -53,18 +52,31 @@ export const EPISODE_CARD_ACTIONS: Readonly<
   unavailable: () => NONE,
   // The one action that leaves this state.
   missing: () => DOWNLOAD,
-  // Queued and not yet accepted by the player: it can still be called off.
-  preparing: () => CANCEL,
+  // Queued and not yet accepted by the player: it can still be called off, and it can be watched
+  // while it lands when the player already serves it (`playable`, T64).
+  preparing: (state) =>
+    state.kind === 'preparing' && state.playable === true ? PLAY_CANCEL : CANCEL,
   // Watching while it downloads is the point (T64); cancelling is only legal while the queue says so.
-  downloading: (state) =>
-    state.kind === 'downloading' && state.cancelable === true ? PLAY_CANCEL : PLAY,
+  downloading: (state) => {
+    if (state.kind !== 'downloading') return PLAY;
+    const playable = state.playable === true;
+    if (state.cancelable !== true) return playable ? PLAY : NONE;
+    return playable ? PLAY_CANCEL : CANCEL;
+  },
   // The file is the state: open it, or delete it in two presses.
   downloaded: () => PLAY_DELETE,
   // T70: the undo window is the only answer; while the delete is in flight, nothing is.
   removing: (state) => (state.kind === 'removing' && state.undoOpen === true ? UNDO : NONE),
-  // A failure a new download can fix offers both; a player refusing a file on disk offers only the
-  // retry, because downloading over a file that is already there is not a fix.
-  failed: (state) => (state.kind === 'failed' && state.retryable === true ? RETRY_DOWNLOAD : RETRY),
+  /**
+   * A queue row that gave up offers the download that fixes it — `retry` and `download` are the same
+   * `POST …/watch`, and two controls in one corner is a row that cannot be drawn.
+   *
+   * A file the player refuses is the other failure: there is nothing to download over it, so the
+   * row keeps its **trash** (the file is on disk, and the approved rule is "file → Excluir") and
+   * offers the retry that reads `/playback` again.
+   */
+  failed: (state) =>
+    state.kind === 'failed' && state.retryable === true ? DOWNLOAD : RETRY_DELETE,
 });
 
 /** The granted actions of one state. */

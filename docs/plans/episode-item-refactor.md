@@ -9,8 +9,8 @@ Status: **em execução** — Ondas 0, 1 e 2 concluídas e na `main` (21/nov). (
 | 0 — matar estado preso | **feita** (`ab8d41c`) | 13 linhas medidas na TV: 6 sem botão → 0; resposta de playback amarrada a `episodeId + hasFile + fila` (`apps/web/src/tv/episodePlayback.ts`) |
 | 1 — `state.ts` + tabela | **feita** (`5fcf40e`) | 42 testes de decisão |
 | 2 — `actions.ts` + `EpisodeCard` | **feita** (`5fcf40e`) | 21 + 27 testes (total 90 novos) |
-| 3 — `useEpisodeData` com invalidação | pendente | — |
-| 4 — trocar a renderização na tela | pendente | — |
+| 3 — `useEpisodeData` com invalidação | **feita** (`refactor/episode-data-and-card`) | 10 testes do hook; `TvSeriesPage.tsx` de 2.402 para 1.681 linhas |
+| 4 — trocar a renderização na tela | **feita** (mesma lane) | 9 testes da skin `still` + 5 de integração; 0 divergências contra a API em 3 séries |
 | 5 — remover caminhos mortos e medir | pendente | — |
 
 ### Correções nascidas das revisões (fora das ondas)
@@ -177,3 +177,74 @@ Sensores: `apps/web` de 777 para 795 testes (18 novos: 6 do card, 12 do cache); 
 
 Fora do escopo, para a Onda 1: a união `EpisodeCardState` substitui os booleanos, e a matriz de ações
 passa a ser o contrato do card em vez de uma derivação dentro de `episodeRow`.
+
+## 8. Ondas 3-4 — entregue (21/nov)
+
+Escopo: a tela deixa de decidir o card. As ondas 1-2 não foram reescritas; três pontos do que
+existia **faltavam para a tela funcionar** e estão listados abaixo, com o motivo.
+
+O que mudou:
+
+- **`apps/web/src/tv/episode/useEpisodeData.ts`** (novo, 163 linhas) — a série, os episódios em ordem
+  de exibição e as respostas de playback, cada uma amarrada à sua identidade (`episodeId` + `hasFile`
+  + fila). Duas regras: `playbackOf(episode)` recusa a resposta cuja identidade o episódio já deixou
+  (o fim do `playable` fantasma, agora checado também no render, não só no merge), e `invalidate(id)`
+  esquece **uma** entrada e relê **só ela** — a remoção de um episódio não mexe nas outras linhas.
+  Leitura que falha não apaga nada (T74): o efeito só pergunta pelas identidades sem resposta, então
+  uma linha já respondida não é re-perguntada nem quando a temporada é relida.
+- **`apps/web/src/tv/episode/row.ts`** (novo, 234 linhas) — `episodeRow` virou a leitura de **um**
+  estado: `deriveEpisodeCardState` decide, `actionsFor` diz quais verbos existem, e os campos
+  antigos (`playable`, `controls`, `cancelItemId`, `note`, `orb`, `seal`) são derivados dela. Nenhuma
+  combinação de booleano decide botão fora da tabela.
+- **`apps/web/src/tv/episode/EpisodeCard.tsx`** — a onda 2 ganhou a skin **`still`** (a linha da TV:
+  still, círculo, selo e os três cantos), alimentada pelo mesmo `state`/`actionsFor`. Não é um
+  segundo card: é o mesmo componente, com a pintura que a TV já aprovava, mais `forwardRef` para o
+  anel registrar a linha.
+- **`apps/web/src/tv/episode/useDownloadPercents.ts`** (novo) — o join da fila com o progresso do
+  Transmission saiu da tela (era a última busca de dados dentro do `TvSeriesPage`).
+- **`TvSeriesPage.tsx`** — 2.402 → **1.681 linhas** (-721). O que sobrou é orquestração: a remoção
+  (write, prova, leitura, janela de desfazer), a espera de "assistir enquanto baixa", o anel, os
+  chips e a coluna da esquerda.
+
+### 8.1 Ajustes nas ondas 1-2 (e por quê)
+
+| ajuste | por quê |
+|---|---|
+| `preparing` e `downloading` ganharam `playable` | sem esse fato, a tabela dava `play` a uma linha em voo cujo player não serve nada (`mode:"none"`), e o OK morria sem abrir nada; e negava o `play` das seis linhas `live` medidas na TV |
+| `failed` com `retryable` concede só `download` | `retry` e `download` são o mesmo `POST …/watch`; dois botões no mesmo canto é uma linha que não se desenha |
+| `failed` sem retry (arquivo no disco) concede `retry` + `delete` | a regra aprovada é "arquivo → Excluir": um player que recusa o arquivo não pode fazer a lixeira sumir |
+| `EpisodeCard` ganhou a skin `still` e `forwardRef` | a tela precisava parar de decidir botão sem perder a pintura aprovada; um segundo componente seria o fork que este plano proíbe |
+| `no_release` de um episódio persistido vira `missing`, não `unavailable` | "sem arquivo e sem download → Baixar" é a regra aprovada; o índice responder "nenhum release" uma vez não tira do viewer a chance de pedir de novo. `unavailable` fica para a linha sintética, que o tracker não tem como baixar |
+
+### 8.2 Testes
+
+| suíte | antes | depois |
+|---|---|---|
+| `state.test.ts` | 42 | 45 |
+| `actions.test.ts` | 21 | 24 |
+| `EpisodeCard.test.tsx` | 27 | 36 |
+| `useEpisodeData.test.ts` | — | 10 |
+| `episodeFlow.test.tsx` (integração) | — | 5 |
+| `TvSeriesPage.test.tsx` | 130 | 130 (3 asserções reescritas na mesma posição) |
+| **apps/web** | **43 arquivos / 894** | **45 arquivos / 924** |
+
+Nenhum teste foi apagado. Os três que mudaram de expectativa, e o que os substitui:
+
+| teste antigo | agora |
+|---|---|
+| `failed and retryable: the reason, a retry, and a download` | `failed and retryable: the reason and the download that fixes it` (um controle, não dois) |
+| `failed and not retryable: a retry only` | `failed and not retryable: a retry, and the trash of the file that is already there` |
+| `keeps a failed row retryable` (estado) | `keeps a failed row downloadable` + `keeps the trash of a file the player refuses` |
+
+### 8.3 Prova viva (sandbox, 21/nov)
+
+- `/tv/series/4`: **13 linhas**, todas `missing` com `Baixar` e a frase "Assistir enquanto baixa" —
+  0 divergências contra `GET /api/v1/series/4`. Mesma conferência em `/tv/series/10` (12 linhas) e
+  `/tv/series/2` (13 linhas, com `Cancelar` nas em voo): 0 divergências nas três.
+- **3 remoções** amostradas a 25 ms (E03, E04, E05 de `/tv/series/10`): 300–328 amostras cada, 0
+  quadros sem o card, 0 quadros sem controle; anel no lixo durante toda a espera, faixa
+  `removido/desfazer`, altura 115–132 px (nunca colapsada) e o foco caindo no `Baixar` que voltou.
+- **3 trocas de controle** amostradas a 25 ms: `Baixar→Cancelar` e `Cancelar→Baixar` na mesma linha
+  (728 quadros, 0 sem controle, 0 com dois cantos, 2 transições) e `Excluir→Baixar` nas três remoções
+  (foco em `data-download-focused="true"` no último quadro de cada uma).
+- **Player**: `T4 · EP06`, duração **24:29** e faixa **Português (Brazilian)**.

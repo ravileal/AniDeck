@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EpisodeCard } from './EpisodeCard';
-import type { EpisodeCardHandlers } from './EpisodeCard';
+import type { EpisodeCardHandlers, EpisodeCardStill } from './EpisodeCard';
 import type { EpisodeCardAction } from './actions';
 import type { EpisodeCardState } from './state';
 
@@ -39,9 +39,9 @@ const state = (kind: EpisodeCardState['kind']): EpisodeCardState => {
     case 'missing':
       return { kind: 'missing' };
     case 'preparing':
-      return { kind: 'preparing' };
+      return { kind: 'preparing', playable: false };
     case 'downloading':
-      return { kind: 'downloading', percent: 42, cancelable: true };
+      return { kind: 'downloading', percent: 42, cancelable: true, playable: true };
     case 'downloaded':
       return { kind: 'downloaded' };
     case 'removing':
@@ -100,19 +100,19 @@ describe('what each kind puts on the card', () => {
   });
 
   it('preparing: cancel, with the note the api sent', () => {
-    const card = renderCard({ kind: 'preparing', note: 'Preparando o player…' });
+    const card = renderCard({ kind: 'preparing', note: 'Preparando o player…', playable: false });
     expect(actionsRendered(card)).toEqual(['cancel']);
     expect(button(`Cancelar o download de ${TITLE}`).disabled).toBe(false);
     expect(explanation(card)).toBe('Preparando o player…');
   });
 
   it('preparing: says what it is doing even when the api sent no note', () => {
-    const card = renderCard({ kind: 'preparing' });
+    const card = renderCard({ kind: 'preparing', playable: false });
     expect(explanation(card)).toBe('Preparando o download…');
   });
 
   it('downloading: watch while it downloads, and cancel it', () => {
-    const card = renderCard({ kind: 'downloading', percent: 42, cancelable: true });
+    const card = renderCard({ kind: 'downloading', percent: 42, cancelable: true, playable: true });
     expect(actionsRendered(card)).toEqual(['play', 'cancel']);
     expect(button(`Assistir enquanto baixa ${TITLE} · 42%`).disabled).toBe(false);
     expect(button(`Cancelar o download de ${TITLE}`).disabled).toBe(false);
@@ -120,7 +120,12 @@ describe('what each kind puts on the card', () => {
   });
 
   it('downloading: only play while the file is being placed', () => {
-    const card = renderCard({ kind: 'downloading', percent: 100, cancelable: false });
+    const card = renderCard({
+      kind: 'downloading',
+      percent: 100,
+      cancelable: false,
+      playable: true,
+    });
     expect(actionsRendered(card)).toEqual(['play']);
     expect(explanation(card)).toBe('Baixando… 100%');
   });
@@ -162,17 +167,21 @@ describe('what each kind puts on the card', () => {
     expect(explanation(card)).toBe('Removendo o arquivo…');
   });
 
-  it('failed and retryable: the reason, a retry, and a download', () => {
+  it('failed and retryable: the reason and the download that fixes it', () => {
     const card = renderCard({ kind: 'failed', reason: 'player_unavailable', retryable: true });
-    expect(actionsRendered(card)).toEqual(['retry', 'download']);
-    expect(button(`Tentar de novo ${TITLE}`).disabled).toBe(false);
+    // One control, not two: `retry` and `download` are the same `POST …/watch`, and the row has one
+    // action corner to draw it in.
+    expect(actionsRendered(card)).toEqual(['download']);
     expect(button(`Baixar ${TITLE}`).disabled).toBe(false);
     expect(explanation(card)).toBe('Falhou: player_unavailable');
   });
 
-  it('failed and not retryable: a retry only — no download over a file that is already there', () => {
+  it('failed and not retryable: a retry, and the trash of the file that is already there', () => {
     const card = renderCard({ kind: 'failed', reason: 'player_refused', retryable: false });
-    expect(actionsRendered(card)).toEqual(['retry']);
+    expect(actionsRendered(card)).toEqual(['retry', 'delete']);
+    expect(button(`Tentar de novo ${TITLE}`).disabled).toBe(false);
+    expect(button(`Excluir o arquivo de ${TITLE}`).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: `Baixar ${TITLE}` })).toBeNull();
     expect(explanation(card)).toBe('Falhou: player_refused');
   });
 });
@@ -233,7 +242,7 @@ describe('the card is presentational', () => {
   it('paints the visual ring it is given, and nothing else', () => {
     const { container } = render(
       <EpisodeCard
-        state={{ kind: 'downloading', percent: 42, cancelable: true }}
+        state={{ kind: 'downloading', percent: 42, cancelable: true, playable: true }}
         title={TITLE}
         handlers={handlers()}
         ringPercent={42}
@@ -259,3 +268,156 @@ describe('the card is presentational', () => {
 /** Compile-time check that the handlers map is keyed by the actions the table declares. */
 const _covered: EpisodeCardAction[] = ['play', 'download', 'cancel', 'delete', 'undo', 'retry'];
 void _covered;
+
+/**
+ * The `still` skin — the television's row, same union and same table.
+ *
+ * It exists because the screen must stop deciding buttons inside itself without losing the paint
+ * the TV already approved. These tests assert the two halves that could drift: the corners come from
+ * `actionsFor` (never from a prop the screen passes), and the still's own decoration (the removal's
+ * busy trash, the undo band, the question on the cancel) never turns into a second verb.
+ */
+describe('the still skin', () => {
+  const still = (overrides: Partial<EpisodeCardStill> = {}): EpisodeCardStill => ({
+    episodeKey: '1:1',
+    code: 'S01E01',
+    seriesTitle: 'Yagate Kimi ni Naru',
+    label: 'S01E01, Episódio 1, não iniciado',
+    focused: false,
+    subfocus: null,
+    armed: false,
+    confirming: false,
+    pending: 'none',
+    note: null,
+    noteTone: 'action',
+    detail: null,
+    seal: null,
+    ...overrides,
+  });
+
+  const renderStill = (
+    cardState: EpisodeCardState,
+    overrides: Partial<EpisodeCardStill> = {},
+    cardHandlers: EpisodeCardHandlers = handlers(),
+  ): HTMLElement => {
+    const { container } = render(
+      <EpisodeCard
+        state={cardState}
+        title="Episódio 1"
+        handlers={cardHandlers}
+        still={still(overrides)}
+      />,
+    );
+    const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
+    if (node === null) throw new Error('the still did not render');
+    return node;
+  };
+
+  const corner = (node: HTMLElement, verb: string): HTMLElement | null =>
+    node.querySelector<HTMLElement>(`[data-${verb}-id="1:1"]`);
+
+  it('missing: one corner — the download — and no play button at all', () => {
+    const node = renderStill(state('missing'), { note: 'Assistir enquanto baixa' });
+    expect(node.getAttribute('data-episode-state')).toBe('missing');
+    expect(corner(node, 'download')).not.toBeNull();
+    expect(corner(node, 'cancel')).toBeNull();
+    expect(corner(node, 'delete')).toBeNull();
+    // The still itself is the play control (T40 §1): a button for it would be a second target.
+    expect(node.querySelector('button[data-action]')).toBeNull();
+    expect(node.textContent).toContain('Assistir enquanto baixa');
+    expect(node.getAttribute('data-playable')).toBe('false');
+  });
+
+  it('downloaded: play on the row, the trash in the corner', () => {
+    const node = renderStill(state('downloaded'));
+    expect(node.getAttribute('data-playable')).toBe('true');
+    expect(corner(node, 'delete')).not.toBeNull();
+    expect(corner(node, 'download')).toBeNull();
+    expect(corner(node, 'cancel')).toBeNull();
+  });
+
+  it('downloading: the cancel corner, and the play flag only when the player serves it', () => {
+    const watching = renderStill({
+      kind: 'downloading',
+      percent: 42,
+      cancelable: true,
+      playable: true,
+    });
+    expect(watching.getAttribute('data-playable')).toBe('true');
+    expect(corner(watching, 'cancel')).not.toBeNull();
+
+    cleanup();
+    const plain = renderStill({
+      kind: 'downloading',
+      percent: 42,
+      cancelable: true,
+      playable: false,
+    });
+    expect(plain.getAttribute('data-playable')).toBe('false');
+    expect(corner(plain, 'cancel')).not.toBeNull();
+  });
+
+  it('removing: the trash stays as the wait, with its ring, and nothing else answers', () => {
+    const busy = renderStill({ kind: 'removing', undoOpen: false, busy: true });
+    const trash = corner(busy, 'delete');
+    expect(trash?.getAttribute('data-delete-busy')).toBe('true');
+    expect((trash as HTMLButtonElement).disabled).toBe(true);
+    expect(trash?.querySelector('.tv-series-delete-ring')).toBeTruthy();
+    expect(corner(busy, 'download')).toBeNull();
+    expect(corner(busy, 'cancel')).toBeNull();
+    expect(busy.querySelector('[data-tv-undo-hint]')).toBeNull();
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('removing with the window open: the undo is a band on the card, and it calls the undo', () => {
+    const on = handlers();
+    const node = renderStill({ kind: 'removing', undoOpen: true, busy: false }, {}, on);
+    const band = node.querySelector<HTMLElement>('[data-tv-undo-hint]');
+    expect(band?.textContent?.toLowerCase()).toContain('desfazer');
+    if (band !== null) fireEvent.click(band);
+    expect(on.undo).toHaveBeenCalledTimes(1);
+  });
+
+  it('armed: the trash is the question, its glyph a check, its name the whole sentence', () => {
+    const node = renderStill(state('downloaded'), { armed: true });
+    const trash = corner(node, 'delete');
+    expect(trash?.getAttribute('data-delete-armed')).toBe('true');
+    expect(trash?.textContent).toBe('');
+    expect(trash?.querySelectorAll('svg')).toHaveLength(1);
+    expect(trash?.getAttribute('aria-label')).toBe(
+      'Confirmar a exclusão do arquivo de S01E01 · Episódio 1 · Yagate Kimi ni Naru',
+    );
+  });
+
+  it('the question of the cancellation wins over the row’s own sentence', () => {
+    const node = renderStill(
+      { kind: 'downloading', percent: 42, cancelable: true, playable: true },
+      { confirming: true, note: 'Baixando…' },
+    );
+    expect(node.querySelector('[data-tv-confirm]')).not.toBeNull();
+    // And the corner itself knows it is asking.
+    expect(corner(node, 'cancel')?.getAttribute('data-cancel-confirm')).toBe('true');
+  });
+
+  it('what the screen is doing right now wins over both', () => {
+    const node = renderStill(state('missing'), {
+      pending: 'error',
+      pendingNote: 'Nenhum lançamento aprovado',
+      note: 'Assistir enquanto baixa',
+    });
+    expect(node.querySelector('.tv-series-item-state')?.textContent).toBe(
+      'Nenhum lançamento aprovado',
+    );
+    expect(node.getAttribute('data-pending')).toBe('error');
+  });
+
+  it('paints the markers the ring reads, and no card of its own', () => {
+    const node = renderStill(state('missing'), { focused: true, subfocus: 'download' });
+    expect(node.getAttribute('data-tv-card')).toBe('true');
+    expect(node.getAttribute('data-focused')).toBe('true');
+    expect(node.getAttribute('data-subfocus')).toBe('true');
+    expect(corner(node, 'download')?.getAttribute('data-download-focused')).toBe('true');
+    // One card per row: the still is a `role="button"` row containing the corner buttons.
+    expect(node.getAttribute('role')).toBe('button');
+  });
+});
