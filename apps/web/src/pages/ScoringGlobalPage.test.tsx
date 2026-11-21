@@ -784,8 +784,8 @@ describe('<ScoringGlobalPage /> preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
     fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
 
-    await waitFor(() => expect(callsTo(calls, 'POST', '/api/v1/scoring/preview')).toHaveLength(1), {
-      timeout: 2000,
+    await waitFor(() => {
+      expect(callsTo(calls, 'POST', '/api/v1/scoring/preview')).toHaveLength(1);
     });
     const body = callsTo(calls, 'POST', '/api/v1/scoring/preview')[0]?.body as {
       seriesId: number;
@@ -885,13 +885,10 @@ describe('<ScoringGlobalPage /> preview', () => {
 
     fireEvent.change(selector, { target: { value: '4' } });
 
-    await waitFor(
-      () => {
-        const bodies = callsTo(calls, 'POST', '/api/v1/scoring/preview');
-        expect((bodies.at(-1)?.body as { episode?: number }).episode).toBe(4);
-      },
-      { timeout: 2000 },
-    );
+    await waitFor(() => {
+      const bodies = callsTo(calls, 'POST', '/api/v1/scoring/preview');
+      expect((bodies.at(-1)?.body as { episode?: number }).episode).toBe(4);
+    });
   });
 
   it('hides the episode selector when the payload answers a film (T15.3)', async () => {

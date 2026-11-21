@@ -259,8 +259,9 @@ describe('ScoringPage', () => {
     expect(screen.getByText('0 lançamentos')).toBeTruthy();
   });
 
-  // 340 clicks, one full re-render each: the 5 s default is a coin toss on a loaded host, so the
-  // budget is explicit instead of leaving the gate flaky.
+  // 340 clicks, one full re-render each: the work itself is long, so this spec keeps an explicit
+  // ceiling twice the app-wide 15 s (`testTimeout` in vite.config.ts) instead of inheriting it. It
+  // is a duration budget for synchronous work, not a wait budget — no `waitFor` here relies on it.
   it('keeps every weight inside the -100..100 range through the stepper buttons', async () => {
     stubApi();
     renderPage();

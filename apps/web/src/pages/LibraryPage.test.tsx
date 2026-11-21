@@ -234,9 +234,7 @@ describe('LibraryPage', () => {
 
     searchFor('yagate');
 
-    expect(
-      await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 }),
-    ).toBeTruthy();
+    expect(await screen.findByText('Yagate Kimi ni Naru')).toBeTruthy();
     // Wait for the grid itself: the text above can also be the combobox's suggestion option.
     await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
     expect(screen.getByText('Bloom Into You')).toBeTruthy();
@@ -253,7 +251,7 @@ describe('LibraryPage', () => {
       String(input).includes('/api/v1/metadata/search'),
     );
     expect(searchCall?.[0]).toBe('/api/v1/metadata/search?q=yagate');
-  }, 10_000);
+  });
 
   it('opens the preview when a result is clicked and never creates a series (T42)', async () => {
     const fetchMock = stubApi((url, init) => {
@@ -269,11 +267,7 @@ describe('LibraryPage', () => {
     renderPage();
     searchFor('yagate');
 
-    const link = await screen.findByRole(
-      'link',
-      { name: /Yagate Kimi ni Naru/ },
-      { timeout: 3000 },
-    );
+    const link = await screen.findByRole('link', { name: /Yagate Kimi ni Naru/ });
     fireEvent.click(link);
 
     expect(await screen.findByText('prévia do anime')).toBeTruthy();
@@ -318,11 +312,7 @@ describe('LibraryPage', () => {
 
     searchFor('yagate');
 
-    const option = await screen.findByRole(
-      'option',
-      { name: /Yagate Kimi ni Naru/ },
-      { timeout: 3000 },
-    );
+    const option = await screen.findByRole('option', { name: /Yagate Kimi ni Naru/ });
     fireEvent.keyDown(searchInput(), { key: 'ArrowDown' });
     expect(option.getAttribute('aria-selected')).toBe('true');
 
@@ -374,7 +364,7 @@ describe('LibraryPage', () => {
     renderPage();
     searchFor('yagate');
 
-    await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 });
+    await screen.findByText('Yagate Kimi ni Naru');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByRole('button', { name: /Baixar tudo/ })).toBeNull();
     expect(screen.queryByText('Apenas adicionar')).toBeNull();
@@ -768,21 +758,17 @@ describe('LibraryPage', () => {
     renderPage();
     searchFor('yagate');
 
-    expect(
-      await screen.findByText('Yagate Kimi ni Naru', undefined, { timeout: 3000 }),
-    ).toBeTruthy();
+    expect(await screen.findByText('Yagate Kimi ni Naru')).toBeTruthy();
     // Let the 400 ms panel search land before changing the term, so "previous results" is a real
     // grid the failing search must preserve (the 250 ms suggestion alone would not prove it).
     await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
 
     searchFor('yagate kimi');
 
-    expect(
-      await screen.findByText('AniList indisponível', undefined, { timeout: 3000 }),
-    ).toBeTruthy();
+    expect(await screen.findByText('AniList indisponível')).toBeTruthy();
     expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
     expect(searchInput().value).toBe('yagate kimi');
-  }, 10_000);
+  });
 
   it('downloads one episode from the library card with the narrowed grab (T49)', async () => {
     const queueBodies: string[] = [];

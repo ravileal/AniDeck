@@ -24,6 +24,12 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
+    // One place for the async wait budget (testing-library's default is 1 s): see src/test/setup.ts.
+    setupFiles: ['./src/test/setup.ts'],
     globals: false,
+    // Per-test ceiling. It is not a wait budget: it only has to be large enough for a spec whose
+    // waits legitimately chain (several `waitFor`s, each with the global 4 s budget) plus its own
+    // synchronous work, so that a slow spec fails on its assertion instead of on the runner clock.
+    testTimeout: 15_000,
   },
 });
