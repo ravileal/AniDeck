@@ -1,6 +1,18 @@
 # Plano de refatoração — card de episódio (alta coesão, baixo acoplamento)
 
-Status: **aprovado para execução** (pedido do usuário em 21/nov: *"criar um plano de refatoração do componente de item de EP e seus relacionados … e ainda realizar a implementação de testes unitários em cada um deles e testes integrados entre componentes"*).
+Status: **em execução** — Ondas 0, 1 e 2 concluídas e na `main` (21/nov). (pedido do usuário em 21/nov: *"criar um plano de refatoração do componente de item de EP e seus relacionados … e ainda realizar a implementação de testes unitários em cada um deles e testes integrados entre componentes"*).
+
+## 0. Progresso
+
+| onda | estado | prova |
+|---|---|---|
+| 0 — matar estado preso | **feita** (`ab8d41c`) | 13 linhas medidas na TV: 6 sem botão → 0; resposta de playback amarrada a `episodeId + hasFile + fila` (`apps/web/src/tv/episodePlayback.ts`) |
+| 1 — `state.ts` + tabela | **feita** (`5fcf40e`) | 42 testes de decisão |
+| 2 — `actions.ts` + `EpisodeCard` | **feita** (`5fcf40e`) | 21 + 27 testes (total 90 novos) |
+| 3 — `useEpisodeData` com invalidação | pendente | — |
+| 4 — trocar a renderização na tela | pendente | — |
+| 5 — remover caminhos mortos e medir | pendente | — |
+
 
 ## 1. Diagnóstico medido (o porquê)
 
