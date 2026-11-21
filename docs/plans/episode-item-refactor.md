@@ -13,6 +13,14 @@ Status: **em execução** — Ondas 0, 1 e 2 concluídas e na `main` (21/nov). (
 | 4 — trocar a renderização na tela | pendente | — |
 | 5 — remover caminhos mortos e medir | pendente | — |
 
+### Correções nascidas das revisões (fora das ondas)
+
+| item | estado | prova |
+|---|---|---|
+| T80 — foco não sobrevive ao lixeira removido | feito (`8817fde`) | 3 remoções reais: 0/390-430 amostras com foco em controle ausente; 1 OK → 202 |
+| T81 — foco segue qualquer troca de controle no mesmo slot | feito (`2a397b3`) | `Baixar→Cancelar`, `Excluir→Baixar`, `Cancelar→Baixar` com 0 violações em 246/444/643 amostras |
+
+
 
 ## 1. Diagnóstico medido (o porquê)
 
