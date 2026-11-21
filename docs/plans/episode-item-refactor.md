@@ -1,6 +1,6 @@
 # Plano de refatoração — card de episódio (alta coesão, baixo acoplamento)
 
-Status: **em execução** — Ondas 0, 1 e 2 concluídas e na `main` (21/nov). (pedido do usuário em 21/nov: *"criar um plano de refatoração do componente de item de EP e seus relacionados … e ainda realizar a implementação de testes unitários em cada um deles e testes integrados entre componentes"*).
+Status: **implementação concluída, aguardando re-revisão independente** — ondas 0-5 na `main` (`de8eedc`), 21/nov. (pedido do usuário em 21/nov: *"criar um plano de refatoração do componente de item de EP e seus relacionados … e ainda realizar a implementação de testes unitários em cada um deles e testes integrados entre componentes"*).
 
 ## 0. Progresso
 
