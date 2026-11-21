@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toApiError } from '../api/client';
@@ -1180,6 +1180,34 @@ export function TvSeriesPage(): ReactElement {
   undoKeyRef.current = undoKey;
 
   /**
+   * T80: the sub-focus never outlives the control it points at.
+   *
+   * The viewer walks into the trash with `→` (`inDelete`), and the removal ends by unmounting that
+   * button: by the time the window closes the row is already fileless, so `Baixar` takes the same
+   * corner in the same commit (`removalKey` above falls back to `null`). Leaving `inDelete` set kept
+   * `data-subfocus="true"` on a row whose trash was gone — `→` was swallowed by the capture handler
+   * and OK called `deleteRow` on an episode with no file (a no-op), so the `Baixar` that had just
+   * come back could only be reached with `←` and then `→`.
+   *
+   * The rule is the invariant, not the transition: whenever a row's sub-focus is up and that row is
+   * not showing its trash, the sub-focus moves to the control that is there (`Baixar`), and with no
+   * control at all it goes back to the row. `useLayoutEffect` so the frame that drops `data-removing`
+   * is already the frame that carries the sub-focus — the screen never paints a focus on a button
+   * that does not exist, not even between commits. The wait itself is untouched: while the removal
+   * owns the row the trash is still on screen and keeps the sub-focus with its ring.
+   */
+  useLayoutEffect(() => {
+    if (inDelete === null) return;
+    const row = rows.find((candidate) => candidate.key === inDelete);
+    // The trash is on screen (the row still has its file, or the removal owns it): it keeps the focus.
+    if (row !== undefined && (row.hasFile || removalKey === row.key)) return;
+    setInDelete(null);
+    // Only `Baixar` inherits it: after an undo the corner holds `Cancelar`, and a press meant for
+    // the download must not land on a cancellation the viewer did not ask for.
+    if (row !== undefined && row.controls.includes('download')) setInDownload(row.key);
+  }, [inDelete, removalKey, rows]);
+
+  /**
    * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen**.
    *
    * Same `POST …/watch` the OK key uses, minus the trip: `startWatch` opens the player as soon as the
@@ -2022,7 +2050,11 @@ export function TvSeriesPage(): ReactElement {
             const reason = here !== null && here.phase === 'error' ? (here.detail ?? null) : null;
             const downloadFocused = isInsideDownload(row.key);
             const cancelFocused = isInsideCancel(row.key);
-            const deleteFocused = isInsideDelete(row.key);
+            // T80: the sub-focus belongs to the trash only while the trash is on screen — the same
+            // condition that renders it below (`row.hasFile || removal`), so the row can never
+            // report a focus on a button that is not there.
+            const deleteFocused =
+              isInsideDelete(row.key) && (row.hasFile || removalKey === row.key);
             const awaitingConfirm = confirmCancel === row.key;
             /*
              * T70: every row of the season is a stop, always. The undo window used to take the row

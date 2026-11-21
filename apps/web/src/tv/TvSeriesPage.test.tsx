@@ -3000,6 +3000,85 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     expect(download.disabled).toBe(false);
   }, 15000);
 
+  /**
+   * T80, the defect the reviewer reproduced three times on the live TV: the window closes, the trash
+   * unmounts, and the sub-focus stays on the control that is no longer there. `data-subfocus` stays
+   * `true` with `data-download-focused="false"`, `→` is swallowed by the capture handler and OK calls
+   * `deleteRow` on a row without a file (a no-op), so the `Baixar` that just came back is unreachable
+   * from the remote until the viewer presses `←` and then `→`.
+   */
+  it('lands the sub-focus on the Baixar that took the trash’s place when the window closes (T80)', async () => {
+    const view = renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    // The remote's own path into the trash: →, then the two Oks.
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('true'),
+    );
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+    press('Enter');
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-undo')).toBe('true'));
+
+    // While the removal is in flight the sub-focus stays on the trash with its ring: T80 changes
+    // the ending, not the wait.
+    expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('true');
+    expect(document.querySelector('[data-download-id="4:2"]')).toBeNull();
+
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removing')).toBe('false'), {
+      timeout: UNDO_WINDOW_MS + 2000,
+    });
+
+    // The trash is gone; the sub-focus must not be pointing at it any more.
+    expect(document.querySelector('[data-delete-id="4:2"]')).toBeNull();
+    expect(nodeOf('[data-download-id="4:2"]').getAttribute('data-download-focused')).toBe('true');
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-subfocus')).toBe('true');
+
+    // One OK downloads from here — no `←` and no `→` in between, and the screen stays.
+    press('Enter');
+    await waitFor(() => expect(view.watch).toEqual(['/api/v1/series/2/episodes/4/2/watch']));
+    expect(playState()).toBeNull();
+    expect(focusedCardId()).toBe('4:2');
+  }, 20000);
+
+  /** T80 keeps the normal navigation: the returned sub-focus is a `Baixar` like any other. */
+  it('still lets ← take the sub-focus off the returned Baixar, and → bring it back (T80)', async () => {
+    renderRemovalScreen(detail());
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-focused')).toBe('true'),
+    );
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-delete-id="4:2"]').getAttribute('data-delete-armed')).toBe('true'),
+    );
+    press('Enter');
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removing')).toBe('false'), {
+      timeout: UNDO_WINDOW_MS + 2000,
+    });
+
+    press('ArrowLeft');
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-download-id="4:2"]')?.getAttribute('data-download-focused'),
+      ).toBe('false'),
+    );
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-subfocus')).toBe('false');
+    expect(focusedCardId()).toBe('4:2');
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-download-id="4:2"]')?.getAttribute('data-download-focused'),
+      ).toBe('true'),
+    );
+  }, 20000);
+
   it('keeps the card and says why when the api still reports the file', async () => {
     const view = renderRemovalScreen(detail(), { keepFile: true });
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
