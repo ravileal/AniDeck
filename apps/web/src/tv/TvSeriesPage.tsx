@@ -1040,16 +1040,19 @@ export function TvSeriesPage(): ReactElement {
    */
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
   /**
-   * The row whose file is being deleted right now (T64). The still stays exactly where it is — the
-   * complaint was a card that vanished and came back — and, until the api confirms **and this screen
-   * has read the answer it paints**, the row answers no play, download or cancel (T67).
+   * The row whose file is being deleted right now (T64): the write, the proof and the read that
+   * paints the answer. The still stays exactly where it is — the complaint was a card that vanished
+   * and came back — and, until the api confirms **and this screen has read the answer it paints**,
+   * the row answers no play, download or cancel (T67).
+   *
+   * T70: this is only the first half of the removal. The undo window that follows is the second
+   * half, and it is not a state of its own any more — see {@link removalKey}.
    */
   const [removingDelete, setRemovingDelete] = useState<string | null>(null);
-  removingRef.current = removingDelete;
   /**
-   * T68: the row whose undo window is open — the file is gone and the row is on its way out. It is
-   * a state of its own, never `removing`: the guards read it like `removingRef` so a stray click or
-   * OK inside a collapsing row still reaches nothing.
+   * T70: the row whose undo window is open. The window no longer takes the row out of the flow, so
+   * this is not a way of hiding anything: it is the second half of the removal, and it decides both
+   * the undo band on the card and the guarded verbs below.
    */
   const undoKeyRef = useRef<string | null>(null);
   /** The armed window's one timer; a second arm replaces it instead of stacking. */
@@ -1068,8 +1071,13 @@ export function TvSeriesPage(): ReactElement {
    *
    * Both endings re-read the season, because both change what the api says about the episode: an
    * undone removal queues the download again, and an expired one leaves the row in its honest
-   * "sem arquivo" shape. The row wears `data-undo` while the window is open — never `data-removing`,
-   * which is the write in flight (T68) — which is how it stays out of the ring and out of the way.
+   * "sem arquivo" shape.
+   *
+   * T70 changes what the window *means* on the television: it no longer hides the row. The card
+   * keeps its place and its removal ring until this window closes, and the undo is an affordance on
+   * the card itself (`data-undo` plus the band in the row) next to the toast. Because the removal
+   * ends exactly when the window ends, the `Desfazer` path re-reads the season *before* it resolves:
+   * the frame that drops the loading is the frame that paints the queued download.
    */
   const undo = useUndoWindow({
     onUndo: async (notice: UndoNotice): Promise<void> => {
@@ -1083,8 +1091,11 @@ export function TvSeriesPage(): ReactElement {
       }
       if (!alive.current) return;
       removed.current = null;
+      // The queued download is painted before the removal ends, so `Baixar` never comes back
+      // enabled over an episode that is already downloading (T70).
+      await refreshDetail();
+      if (!alive.current) return;
       setFlash(`Baixando ${row.code} de novo`);
-      reload();
     },
     onExpire: (notice: UndoNotice): void => {
       if (removed.current?.key === notice.key) removed.current = null;
@@ -1094,6 +1105,22 @@ export function TvSeriesPage(): ReactElement {
       reload();
     },
   });
+
+  /**
+   * T70: **one** removal, one key, no gaps — from the press to the moment the episode is
+   * downloadable again.
+   *
+   * The write owns the first half (`removingDelete`, ended on the read that paints the answer, T67)
+   * and the undo window owns the second. They are joined here instead of being two flags that the
+   * screen could leave disagreeing: while either is up the card wears the removal ring, stays in its
+   * place, answers nothing but the undo, and `Baixar` is off. The moment the window closes this
+   * expression falls back to `null`, in the same commit that re-enables the verb — which is the
+   * acceptance criterion in one line.
+   */
+  const undoKey = undo.notice?.key ?? null;
+  const removalKey = removingDelete ?? undoKey;
+  removingRef.current = removalKey;
+  undoKeyRef.current = undoKey;
 
   /**
    * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen**.
@@ -1234,8 +1261,11 @@ export function TvSeriesPage(): ReactElement {
    * 5. **A removal that the api does not confirm is not a removal**: the card stays, the reason is
    *    printed, and nothing was opened for undo.
    *
-   * The undo window still opens after the write — but only after the proof *and* the read, and its
-   * `Desfazer` is a download, because the bytes are not coming back from the disk.
+   * The undo window opens after the write — but only after the proof *and* the read, and its
+   * `Desfazer` is a download, because the bytes are not coming back from the disk. T70: the window is
+   * **not** the end of the removal on the television. `removalKey` keeps the card in removal (ring up,
+   * verbs dead) until that window closes, and the window closes in the same commit that re-enables
+   * `Baixar` — the card never leaves the flow to wait for anything.
    */
   const deleteRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
@@ -1302,8 +1332,9 @@ export function TvSeriesPage(): ReactElement {
           return;
         }
 
-        // The read landed in the same commit as this state change (`reload` sets the data before it
-        // resolves), so the card is never painted outside `data-removing` while its verbs are dead.
+        // The read landed: the card now paints the episode as re-grabbable. T70: the removal does not
+        // end here — the undo window takes it over in this same commit (`removalKey` goes from the
+        // write's key to the window's), so the ring never blinks off and the card never leaves.
         setRemovingDelete(null);
         removed.current = row;
         undo.open({
@@ -1390,17 +1421,14 @@ export function TvSeriesPage(): ReactElement {
   }, [disarmDelete, inCancel, inDelete, leaveToLibrary]);
 
   /**
-   * The row that is leaving, by key (T54): it is still in the DOM (that is what makes the fade and
-   * the collapse possible) but it is not a stop any more — the ring steps to the next still, and the
-   * viewer sees the item go instead of watching a selection stay on something that is gone.
+   * T70: the season's rows, all of them, always — the undo window no longer filters one out.
+   *
+   * On the live TV the old "leaving" row was collapsed to height 0 *and* taken out of the ring, which
+   * is the hole the viewer complained about. What the window changes is what the card answers, not
+   * where it is: the ring can stand on it, and OK there is the undo (see {@link activate}).
    */
-  const pendingKey = undo.notice?.key ?? null;
-  undoKeyRef.current = pendingKey;
-  const liveRows = useMemo<TvEpisodeRow[]>(
-    () => rows.filter((row) => row.key !== pendingKey),
-    [pendingKey, rows],
-  );
-  /** Where each live row sits in the ring: the stop index is its position among the rows still there. */
+  const liveRows = rows;
+  /** Where each live row sits in the ring: the stop index is its position among the rows. */
   const stopIndex = useMemo<ReadonlyMap<string, number>>(() => {
     const map = new Map<string, number>();
     liveRows.forEach((row) => map.set(row.key, map.size));
@@ -1436,8 +1464,12 @@ export function TvSeriesPage(): ReactElement {
 
       const row = liveRows[focus.index];
       if (row === undefined) return;
-      // A removal in flight owns the row: the still answers nothing until the api confirms (T64).
-      if (row.key === removingDelete) return;
+      // A removal owns the row (T64/T70): while it runs, the card answers exactly one thing, and it
+      // is the undo. Before the window opens there is nothing to answer at all.
+      if (row.key === removalKey) {
+        if (row.key === undoKey) undo.undo();
+        return;
+      }
       // Belt and braces: the download icon's Enter never reaches the ring (the screen intercepts it
       // before), but if it ever did, the screen must download instead of opening the player.
       if (source === 'key' && inDownload !== null && inDownload === row.key) {
@@ -1459,9 +1491,11 @@ export function TvSeriesPage(): ReactElement {
       liveRows,
       openPlayer,
       playbacks,
+      removalKey,
       removeSeriesNow,
-      removingDelete,
       startWatch,
+      undo,
+      undoKey,
     ],
   );
 
@@ -1618,6 +1652,12 @@ export function TvSeriesPage(): ReactElement {
           event.stopPropagation();
           const row = rows.find((candidate) => candidate.key === inDelete);
           if (row === undefined) return;
+          // T70: once the removal owns this row, the only press it answers is the undo — the same
+          // decision the card's own OK takes, so the remote never has to find the toast.
+          if (row.key === removalKey) {
+            if (row.key === undoKey) undo.undo();
+            return;
+          }
           // T54: the press is the decision — no second Enter, no question on the row.
           void deleteRow(row);
           return;
@@ -1673,8 +1713,11 @@ export function TvSeriesPage(): ReactElement {
     inDelete,
     inDownload,
     liveRows,
+    removalKey,
     ring.focused,
     rows,
+    undo,
+    undoKey,
   ]);
 
   /** The icons paint their own ring from state; nothing here steals the DOM focus from the still. */
@@ -1924,39 +1967,42 @@ export function TvSeriesPage(): ReactElement {
             const deleteFocused = isInsideDelete(row.key);
             const awaitingConfirm = confirmCancel === row.key;
             /*
-             * T54: a row whose file was just deleted is out of the ring (`stopIndex` has no entry for
-             * it) but stays in the list for the length of the undo window, wearing `data-undo` on the
-             * wrapper — that is the element the collapse animates, and the one "Desfazer" puts back.
-             * `null` means "this row is not a stop": no focus, no pointer target, no key.
+             * T70: every row of the season is a stop, always. The undo window used to take the row
+             * out of the ring and collapse it (T54/T68); the viewer asked for the opposite — the card
+             * the removal owns stays where it is, under the ring, until it is downloadable again.
              */
             const stop = stopIndex.get(row.key) ?? null;
-            const leaving = stop === null;
-            /** T64: this still's file is being deleted right now — it stays, and it is deaf. */
-            const deleting = removingDelete === row.key;
-            /** T64: the first OK asked on this row's trash; the second one deletes. */
+            /**
+             * T70: the removal owns this card — the write, the proof, the read that paints the
+             * answer, and the undo window that follows. One state, worn for its whole length: the
+             * card keeps its place, its height and its ring, and answers nothing but the undo.
+             */
+            const removal = removalKey === row.key;
+            /** T70: the undo window is open on this card — the band that offers `Desfazer`. */
+            const undoing = undoKey === row.key;
+            /** The first OK asked on this row's trash; the second one deletes. */
             const armed = armedDelete === row.key;
             const cardLabel = [
               row.code,
               row.title,
-              row.orb.label,
-              row.note === null ? null : row.note,
+              removal ? (undoing ? 'removido, desfazer' : 'removendo o arquivo') : row.orb.label,
+              row.note === null || removal ? null : row.note,
             ]
               .filter((part): part is string => part !== null)
               .join(', ');
             /*
-             * T68: the wrapper owns the removal state, because it is the element the stylesheet
-             * collapses. The two states are exclusive, and each has its own attribute: `data-removing`
-             * is only the write in flight (the card keeps its place, busy, and deaf); `data-undo` is
-             * only the window that follows the api's confirmation (collapsed, out of the pointer's
-             * reach). One is never true at the same time as the other.
+             * T70: the wrapper owns the removal state, because it is the element the stylesheet
+             * draws. `data-removing` is the whole removal (write, settle and undo window alike) and
+             * `data-undo` marks the window inside it — an addition, never a second state: the row is
+             * never collapsed, faded out or hidden while either is true.
              */
             return (
               <li
                 key={row.key}
                 className="tv-series-item-wrap"
-                data-removing={deleting ? 'true' : 'false'}
-                data-undo={leaving ? 'true' : 'false'}
-                aria-busy={deleting ? 'true' : 'false'}
+                data-removing={removal ? 'true' : 'false'}
+                data-undo={undoing ? 'true' : 'false'}
+                aria-busy={removal ? 'true' : 'false'}
               >
                 {/*
                   A `div` and not a `button`: the still now *contains* buttons (the `Baixar` icon and
@@ -1977,8 +2023,7 @@ export function TvSeriesPage(): ReactElement {
                   }
                   data-playable={row.playable ? 'true' : 'false'}
                   data-pending={here?.phase ?? 'none'}
-                  aria-hidden={leaving ? 'true' : undefined}
-                  aria-busy={deleting || (here !== null && here.phase !== 'error')}
+                  aria-busy={removal || (here !== null && here.phase !== 'error')}
                   tabIndex={-1}
                   ref={stop === null ? undefined : ring.registerCard(EPISODE_ROW, stop)}
                   onPointerDown={
@@ -1993,6 +2038,19 @@ export function TvSeriesPage(): ReactElement {
                   }
                   aria-label={cardLabel}
                 >
+                  {/*
+                    T70: the removal's ring lives on the card, not only on the trash. The trash's own
+                    border ring disappears as soon as the episode has no file left, and the wait the
+                    viewer sees must not disappear with it — this is the one indicator that spans the
+                    whole removal, from the press to the moment `Baixar` comes back on.
+                  */}
+                  {removal ? (
+                    <span
+                      className="tv-series-removal-ring"
+                      data-tv-removal-ring
+                      aria-hidden="true"
+                    />
+                  ) : null}
                   <span className="tv-series-thumb">
                     {row.thumbUrl === null ? (
                       <span className="tv-series-thumb-fallback" aria-hidden="true">
@@ -2028,7 +2086,37 @@ export function TvSeriesPage(): ReactElement {
                       {here !== null && here.phase !== 'error' ? (
                         <span className="tv-series-spinner" aria-hidden="true" />
                       ) : null}
-                      {state !== null ? (
+                      {undoing ? (
+                        /*
+                         * T70: the second chance sits on the card and never hides it. It is a real
+                         * button, so the pointer can take the undo where the viewer is looking; the
+                         * ring's OK on the card does the same thing (`activate`). The toast still
+                         * exists — two ways to the same decision, neither of them a hole in the list.
+                         */
+                        <button
+                          type="button"
+                          className="tv-series-undo-band"
+                          data-tv-undo-hint
+                          tabIndex={-1}
+                          aria-label={`Desfazer a remoção de ${row.code}: baixa o episódio de novo`}
+                          title="Desfazer baixa o episódio de novo"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            undo.undo();
+                          }}
+                        >
+                          removido
+                          <span className="tv-series-undo-band-action">desfazer</span>
+                        </button>
+                      ) : removal ? (
+                        <span
+                          className="tv-series-item-state"
+                          data-tone="progress"
+                          data-tv-removal-state
+                        >
+                          Removendo…
+                        </span>
+                      ) : state !== null ? (
                         <span
                           className="tv-series-item-state"
                           data-tone={here?.phase === 'error' ? 'danger' : 'progress'}
@@ -2069,7 +2157,7 @@ export function TvSeriesPage(): ReactElement {
                       className="tv-series-download"
                       data-download-id={row.key}
                       data-download-focused={downloadFocused ? 'true' : 'false'}
-                      disabled={deleting || leaving}
+                      disabled={removal}
                       tabIndex={-1}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -2096,7 +2184,7 @@ export function TvSeriesPage(): ReactElement {
                       data-cancel-id={row.key}
                       data-cancel-confirm={awaitingConfirm ? 'true' : 'false'}
                       data-cancel-focused={cancelFocused ? 'true' : 'false'}
-                      disabled={deleting || leaving}
+                      disabled={removal}
                       tabIndex={-1}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -2119,15 +2207,15 @@ export function TvSeriesPage(): ReactElement {
                     No label, no question in words: the accessible name says exactly what it deletes
                     and from which series, and it says which of the two presses it is waiting for.
                   */}
-                  {row.hasFile && !leaving ? (
+                  {row.hasFile ? (
                     <button
                       type="button"
                       className="tv-series-delete"
                       data-delete-id={row.key}
                       data-delete-focused={deleteFocused ? 'true' : 'false'}
                       data-delete-armed={armed ? 'true' : 'false'}
-                      data-delete-busy={deleting ? 'true' : 'false'}
-                      disabled={deleting}
+                      data-delete-busy={removal ? 'true' : 'false'}
+                      disabled={removal}
                       tabIndex={-1}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -2140,7 +2228,7 @@ export function TvSeriesPage(): ReactElement {
                         }
                       }}
                       aria-label={
-                        deleting
+                        removal
                           ? `Excluindo o arquivo de ${row.code}…`
                           : armed
                             ? `Confirmar a exclusão do arquivo de ${row.code} · ${row.title} · ${title}`
@@ -2152,7 +2240,7 @@ export function TvSeriesPage(): ReactElement {
                           : `Excluir o arquivo de ${row.code} de ${title}`
                       }
                     >
-                      {deleting ? (
+                      {removal ? (
                         <span className="tv-series-delete-ring" aria-hidden="true" />
                       ) : armed ? (
                         <ConfirmGlyph />

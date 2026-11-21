@@ -393,38 +393,63 @@
 .tv-series-item-wrap {
   flex: 0 0 auto;
   list-style: none;
-  max-height: 200px;
-  overflow: hidden;
-  transition:
-    max-height 220ms ease-in,
-    margin 220ms ease-in,
-    opacity 220ms ease-in;
 }
 
 /*
- * T54: the item that just lost its file collapses instead of blinking away — and eases back if the
- * viewer undoes it. The -5px margins cancel the list's own 10px gap on both sides, so the row below
- * really takes the space. `prefers-reduced-motion` keeps the state change and drops the animation.
+ * T70 — the rule that replaces T54/T68 on the television.
  *
- * T68 keeps the two states apart, and each one on the element that owns it: `data-undo` is the
- * window *after* the api confirmed (collapsed, and no pointer), `data-removing` is the write still in
- * flight (card in place, ring up, and no pointer either). The `li` carries both.
+ * The row of a removal used to fade and collapse to `max-height: 0` for the length of the undo
+ * window: on the live TV the card the viewer had just removed was gone from 1.8 s to 6.5 s and then
+ * came back, which is exactly the complaint. The card now **never leaves the flow**: it keeps its
+ * place and its height while the removal runs, wears the removal ring, and stops answering play,
+ * download or cancel. The only thing the undo window adds is the band that offers `Desfazer` and the
+ * `data-undo` attribute that marks it — never a height, an opacity or an `aria-hidden`.
  */
-.tv-series-item-wrap[data-undo='true'] {
-  max-height: 0;
-  margin-block: -5px;
-  opacity: 0;
+.tv-series-item-wrap[data-removing='true'] {
   pointer-events: none;
 }
 
-/* The write in flight: the card holds its place, and it says it is not answering anything. */
-.tv-series-item-wrap[data-removing='true']:not([data-undo='true']) {
-  opacity: 0.82;
-  pointer-events: none;
+/* The write in flight reads as "not yours right now": dimmed, ring up, verbs dead. */
+.tv-series-item-wrap[data-removing='true'] .tv-series-item {
+  background: rgb(255 255 255 / 4%);
+  cursor: progress;
 }
 
 .tv-series-item-wrap[data-removing='true'] .tv-series-item-body {
   opacity: 0.6;
+}
+
+/*
+ * The removal ring (T70): the wait the viewer reads, drawn on the card's own border. It lives here
+ * and not only on the trash because the trash disappears with the file, and the loading must outlast
+ * it — from the press until `Baixar` is enabled again.
+ */
+.tv-series-removal-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  padding: 3px;
+  background: conic-gradient(
+    from 0turn,
+    var(--accent, #63a4ff) 0turn 0.3turn,
+    rgb(255 255 255 / 10%) 0.3turn 1turn
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: tv-series-delete-spin 900ms linear infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-series-removal-ring {
+    animation: none;
+  }
 }
 
 /* --- one episode ------------------------------------------------------------ */
@@ -436,6 +461,8 @@
   width: 100%;
   /* ~120px per row, per the spec: the still is 176×99 plus 10px of padding on each side. */
   min-height: 120px;
+  /* T70: the removal ring is drawn on this box, so it needs to be the ring's containing block. */
+  position: relative;
   padding: 10px;
   border: 3px solid transparent;
   border-radius: 12px;
@@ -875,6 +902,42 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/*
+ * T70: the undo lives on the card. The row is not collapsed and not hidden — it is *the* row the
+ * viewer just acted on, so the second chance is a band on it: "removido · desfazer". It is the only
+ * thing in a removal that takes a pointer (the wrapper is deaf on purpose), and the ring's OK on the
+ * card does exactly the same, so the remote never has to find the toast to undo.
+ */
+.tv-series-undo-band {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 14px;
+  border: 2px solid var(--accent, #63a4ff);
+  border-radius: 999px;
+  background: rgb(99 164 255 / 14%);
+  color: var(--text, #f5f7fa);
+  font: inherit;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  /* The wrapper is `pointer-events: none` during a removal; this is the one exception. */
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tv-series-undo-band-action {
+  color: var(--accent, #63a4ff);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.tv-series-undo-band:focus-visible {
+  outline: 3px solid var(--accent, #63a4ff);
+  outline-offset: 2px;
 }
 
 .tv-series-item-state[data-tone='progress'] {
