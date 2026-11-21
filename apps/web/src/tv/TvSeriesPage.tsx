@@ -12,6 +12,8 @@ import { playbackTarget } from '../player/playbackTarget';
 import { useApi } from '../state/useApi';
 import {
   formatLabel,
+  followSubfocus,
+  subfocusVerbs,
   airingLabel,
   episodeCode,
   episodeKey,
@@ -41,7 +43,7 @@ import {
   WATCH_TIMEOUT_MESSAGE,
   SERIES_SITUATIONS,
 } from './seriesNavigation';
-import type { EpisodeOrb, SeriesSituation } from './seriesNavigation';
+import type { EpisodeOrb, EpisodeVerb, SeriesSituation } from './seriesNavigation';
 import { useTvFocus } from './useTvFocus';
 import type { TvFocus, TvStopMap } from './useTvFocus';
 import { tvFocusMemory, tvSeriesFocus } from './tvFocusMemory';
@@ -1180,32 +1182,44 @@ export function TvSeriesPage(): ReactElement {
   undoKeyRef.current = undoKey;
 
   /**
-   * T80: the sub-focus never outlives the control it points at.
+   * T81: the sub-focus follows the control, whatever the swap.
    *
-   * The viewer walks into the trash with `→` (`inDelete`), and the removal ends by unmounting that
-   * button: by the time the window closes the row is already fileless, so `Baixar` takes the same
-   * corner in the same commit (`removalKey` above falls back to `null`). Leaving `inDelete` set kept
-   * `data-subfocus="true"` on a row whose trash was gone — `→` was swallowed by the capture handler
-   * and OK called `deleteRow` on an episode with no file (a no-op), so the `Baixar` that had just
-   * come back could only be reached with `←` and then `→`.
+   * T80 stated the rule for one control — the trash — after the viewer walked into it and the end of
+   * the removal unmounted it. The same shape was left in the other two swaps of the same corner:
+   * `Baixar` turns into `Cancelar` when the queue accepts the download, `Cancelar` turns back into
+   * `Baixar` when the download is dropped, and in both the sub-focus stayed on a state whose button
+   * was no longer painted — `data-subfocus="true"` on the row, `→` swallowed by the capture handler
+   * and OK running the verb of a control the viewer could not see.
    *
-   * The rule is the invariant, not the transition: whenever a row's sub-focus is up and that row is
-   * not showing its trash, the sub-focus moves to the control that is there (`Baixar`), and with no
-   * control at all it goes back to the row. `useLayoutEffect` so the frame that drops `data-removing`
-   * is already the frame that carries the sub-focus — the screen never paints a focus on a button
-   * that does not exist, not even between commits. The wait itself is untouched: while the removal
-   * owns the row the trash is still on screen and keeps the sub-focus with its ring.
+   * So the rule is not about the trash any more, it is about the slot (see `followSubfocus`): the row
+   * says which controls it paints, the sub-focus is resolved against exactly those, and the state
+   * follows the answer. `useLayoutEffect` so the commit that swaps the control is already the commit
+   * that carries the sub-focus — the screen never paints a focus on a button that does not exist, not
+   * even between commits. The wait itself is untouched: while the removal owns the row, its busy
+   * trash is the only control painted and it keeps the sub-focus with its ring (T74).
    */
   useLayoutEffect(() => {
-    if (inDelete === null) return;
-    const row = rows.find((candidate) => candidate.key === inDelete);
-    // The trash is on screen (the row still has its file, or the removal owns it): it keeps the focus.
-    if (row !== undefined && (row.hasFile || removalKey === row.key)) return;
-    setInDelete(null);
-    // Only `Baixar` inherits it: after an undo the corner holds `Cancelar`, and a press meant for
-    // the download must not land on a cancellation the viewer did not ask for.
-    if (row !== undefined && row.controls.includes('download')) setInDownload(row.key);
-  }, [inDelete, removalKey, rows]);
+    const asked: EpisodeVerb | null =
+      inDownload !== null
+        ? 'download'
+        : inCancel !== null
+          ? 'cancel'
+          : inDelete !== null
+            ? 'delete'
+            : null;
+    if (asked === null) return;
+    const key = inDownload ?? inCancel ?? inDelete;
+    if (key === null) return;
+    const row = rows.find((candidate) => candidate.key === key);
+    const next = followSubfocus(asked, subfocusVerbs(row, removalKey === key));
+    if (next === asked) return;
+    // One answer, three flags: written together, so the screen can never hold two sub-focuses.
+    setInDownload(next === 'download' ? key : null);
+    setInCancel(next === 'cancel' ? key : null);
+    setInDelete(next === 'delete' ? key : null);
+    // The question belongs to the cancellation: a sub-focus that left it takes the question with it.
+    if (next !== 'cancel') setConfirmCancel(null);
+  }, [inCancel, inDelete, inDownload, removalKey, rows]);
 
   /**
    * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen**.
@@ -1267,7 +1281,10 @@ export function TvSeriesPage(): ReactElement {
         await cancelDownload(row.cancelItemId);
         if (!alive.current) return;
         setPending(null);
-        setInCancel(null);
+        // T81: the question is answered, so it is dropped — but the sub-focus is **not** cleared
+        // here. `Cancelar` is still painted until the read lands, and when `Baixar` takes its place
+        // the rule (the layout effect above) moves the focus into the new control; clearing it here
+        // is exactly what used to leave the returned `Baixar` unreachable from the remote.
         setConfirmCancel(null);
         setFlash('Download cancelado');
         // The row's state lives on the api: re-read the season so the spinner and the action go.
@@ -1806,10 +1823,25 @@ export function TvSeriesPage(): ReactElement {
     undoKey,
   ]);
 
-  /** The icons paint their own ring from state; nothing here steals the DOM focus from the still. */
-  const isInsideDownload = useCallback((key: string): boolean => inDownload === key, [inDownload]);
-  const isInsideCancel = useCallback((key: string): boolean => inCancel === key, [inCancel]);
-  const isInsideDelete = useCallback((key: string): boolean => inDelete === key, [inDelete]);
+  /**
+   * The sub-focus a row is **really showing** (T81), for the paint: the state, resolved against the
+   * controls the row paints in this very render. The layout effect above writes the same answer back
+   * into the state, so the two never disagree for more than one commit — and because the resolution
+   * is what the markers are drawn from, the screen cannot paint a focus on an absent control even if
+   * it ever did.
+   */
+  const subfocusOf = (row: TvEpisodeRow, removal: boolean): EpisodeVerb | null => {
+    const asked: EpisodeVerb | null =
+      inDownload === row.key
+        ? 'download'
+        : inCancel === row.key
+          ? 'cancel'
+          : inDelete === row.key
+            ? 'delete'
+            : null;
+    if (asked === null) return null;
+    return followSubfocus(asked, subfocusVerbs(row, removal));
+  };
 
   /**
    * Keeps the focused episode **centred** in the season's band (T40 §3).
@@ -2048,13 +2080,6 @@ export function TvSeriesPage(): ReactElement {
             // T53: the reason under a failed action, printed as its own line instead of being
             // folded into the title (the blocklist reason is the whole point of that 409).
             const reason = here !== null && here.phase === 'error' ? (here.detail ?? null) : null;
-            const downloadFocused = isInsideDownload(row.key);
-            const cancelFocused = isInsideCancel(row.key);
-            // T80: the sub-focus belongs to the trash only while the trash is on screen — the same
-            // condition that renders it below (`row.hasFile || removal`), so the row can never
-            // report a focus on a button that is not there.
-            const deleteFocused =
-              isInsideDelete(row.key) && (row.hasFile || removalKey === row.key);
             const awaitingConfirm = confirmCancel === row.key;
             /*
              * T70: every row of the season is a stop, always. The undo window used to take the row
@@ -2069,6 +2094,15 @@ export function TvSeriesPage(): ReactElement {
              * answers nothing but the undo.
              */
             const removal = removalKey === row.key;
+            /**
+             * T81: the sub-focus the card is really showing — the state resolved against the
+             * controls this row paints in this render. One value for the three markers below, so a
+             * row can never claim a sub-focus in a corner that is empty.
+             */
+            const subfocus = subfocusOf(row, removal);
+            const downloadFocused = subfocus === 'download';
+            const cancelFocused = subfocus === 'cancel';
+            const deleteFocused = subfocus === 'delete';
             /** T70: the undo window is open on this card — the band that offers `Desfazer`. */
             const undoing = undoKey === row.key;
             /** The first OK asked on this row's trash; the second one deletes. */
@@ -2109,9 +2143,7 @@ export function TvSeriesPage(): ReactElement {
                   data-focused={
                     stop !== null && ring.isFocused(EPISODE_ROW, stop) ? 'true' : 'false'
                   }
-                  data-subfocus={
-                    downloadFocused || cancelFocused || deleteFocused ? 'true' : 'false'
-                  }
+                  data-subfocus={subfocus === null ? 'false' : 'true'}
                   data-playable={row.playable ? 'true' : 'false'}
                   data-pending={here?.phase ?? 'none'}
                   aria-busy={removal || (here !== null && here.phase !== 'error')}

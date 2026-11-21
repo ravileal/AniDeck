@@ -11,6 +11,7 @@ import {
   episodeOrb,
   EPISODE_ACTION_LEGEND,
   focusScrollDelta,
+  followSubfocus,
   genreChips,
   initialEpisodeIndex,
   isUpcoming,
@@ -25,6 +26,7 @@ import {
   seriesSynopsis,
   situationFlags,
   situationOf,
+  subfocusVerbs,
   watchFailureReason,
   watchPollVerdict,
   watchStartNotice,
@@ -3745,5 +3747,176 @@ describe('episodeRow — a voz do card (Onda 0)', () => {
       if (row.controls.length > 0) continue;
       expect(row.note ?? (row.upcoming ? 'Em breve' : '')).not.toBe('');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// o sub-foco segue o controle, qualquer que seja a troca (T81)
+// ---------------------------------------------------------------------------
+
+/**
+ * T81: T80 fixed one transition (the trash unmounting after a removal) with a rule about the trash.
+ * The same shape survives in the other two swaps of the same slot — `Baixar` turning into `Cancelar`
+ * when the queue accepts the download, and `Cancelar` turning back into `Baixar` when it is dropped —
+ * and out of those three a rule about `Excluir` is the special case, not the rule.
+ *
+ * What is asserted here is the invariant, not the transition: the sub-focus is only ever painted on
+ * a control that the row is really drawing, it follows the control that takes the place of the one
+ * it was on, and one OK then does that control's own thing.
+ */
+describe('followSubfocus — uma regra para toda troca de controle (T81)', () => {
+  it('keeps the sub-focus while its control is still painted', () => {
+    expect(followSubfocus('download', ['download', 'delete'])).toBe('download');
+    expect(followSubfocus('cancel', ['cancel', 'delete'])).toBe('cancel');
+    expect(followSubfocus('delete', ['download', 'delete'])).toBe('delete');
+  });
+
+  it('walks the shared corner: Baixar ⇄ Cancelar, in both directions', () => {
+    expect(followSubfocus('download', ['cancel'])).toBe('cancel');
+    expect(followSubfocus('cancel', ['download'])).toBe('download');
+  });
+
+  it('gives the trash’s place to Baixar only — never to a cancellation', () => {
+    expect(followSubfocus('delete', ['download'])).toBe('download');
+    expect(followSubfocus('delete', ['cancel'])).toBeNull();
+    expect(followSubfocus('delete', ['cancel', 'delete'])).toBe('delete');
+  });
+
+  it('sends the sub-focus back to the row when the slot empties, in either corner', () => {
+    expect(followSubfocus('download', [])).toBeNull();
+    expect(followSubfocus('cancel', [])).toBeNull();
+    expect(followSubfocus('delete', [])).toBeNull();
+    // The slot is not the neighbourhood: a `Cancelar` going away never hands the focus to the
+    // trash that may have appeared on the same row.
+    expect(followSubfocus('cancel', ['delete'])).toBeNull();
+    expect(followSubfocus('download', ['delete'])).toBeNull();
+  });
+
+  it('reads the painted verbs from the row, with the removal owning both corners', () => {
+    expect(subfocusVerbs({ controls: ['play', 'download'], hasFile: false }, false)).toEqual([
+      'download',
+    ]);
+    expect(subfocusVerbs({ controls: ['play', 'cancel'], hasFile: false }, false)).toEqual([
+      'cancel',
+    ]);
+    expect(subfocusVerbs({ controls: ['play', 'delete'], hasFile: true }, false)).toEqual([
+      'delete',
+    ]);
+    // T74: while the removal runs, the busy trash is the only control the row draws.
+    expect(subfocusVerbs({ controls: ['play', 'download'], hasFile: true }, true)).toEqual([
+      'delete',
+    ]);
+    // The row left the season: there is no control to hold a focus.
+    expect(subfocusVerbs(undefined, false)).toEqual([]);
+  });
+});
+
+describe('<TvSeriesPage /> — o sub-foco segue o controle (T81)', () => {
+  const idleRow = (): TvSeriesDetail =>
+    detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+  const queuedRow = (): TvSeriesDetail =>
+    detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          thumbUrl: null,
+          download: { queueItemId: 'q-1', state: 'downloading' },
+        }),
+      ],
+    });
+
+  it('follows Baixar as it turns into Cancelar, and one OK asks to cancel (T81)', async () => {
+    let season = idleRow();
+    const watch: string[] = [];
+    const cancels: string[] = [];
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: season }),
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watch.push('POST /api/v1/series/2/episodes/4/1/watch');
+        // The queue accepted: the same corner now holds `Cancelar`.
+        season = queuedRow();
+        return jsonResponse({
+          status: 202,
+          body: {
+            queueItemId: 'q-1',
+            playback: { ...playable(), mode: 'none', hash: null, file_index: null },
+          },
+        });
+      },
+      'POST /api/v1/queue/q-1/cancel': () => {
+        cancels.push('POST /api/v1/queue/q-1/cancel');
+        return jsonResponse({ body: { id: 'q-1', state: 'cancelled' } });
+      },
+    });
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-focused')).toBe('true'),
+    );
+
+    press('Enter');
+    await waitFor(() => expect(watch).toHaveLength(1));
+    await waitFor(() => expect(document.querySelector('[data-cancel-id="4:1"]')).not.toBeNull());
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+
+    // The sub-focus followed the control that took the place, in the same frame as the swap.
+    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('true');
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-subfocus')).toBe('true');
+
+    // One OK is the new control's own press — the question, not a second download.
+    press('Enter');
+    expect(document.querySelector('[data-tv-confirm]')).toBeTruthy();
+    expect(watch).toHaveLength(1);
+    press('Enter');
+    await waitFor(() => expect(cancels).toHaveLength(1));
+    expect(watch).toHaveLength(1);
+  });
+
+  it('follows Cancelar as it turns back into Baixar, and one OK downloads (T81)', async () => {
+    let season = queuedRow();
+    const watch: string[] = [];
+    const cancels: string[] = [];
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: season }),
+      'POST /api/v1/queue/q-1/cancel': () => {
+        cancels.push('POST /api/v1/queue/q-1/cancel');
+        // Cancelled: no download, still no file, so the corner is `Baixar` again.
+        season = idleRow();
+        return jsonResponse({ body: { id: 'q-1', state: 'cancelled' } });
+      },
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watch.push('POST /api/v1/series/2/episodes/4/1/watch');
+        return jsonResponse({
+          status: 202,
+          body: {
+            queueItemId: 'q-2',
+            playback: { ...playable(), mode: 'none', hash: null, file_index: null },
+          },
+        });
+      },
+    });
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('true'),
+    );
+    press('Enter');
+    press('Enter');
+    await waitFor(() => expect(cancels).toHaveLength(1));
+
+    await waitFor(() => expect(document.querySelector('[data-download-id="4:1"]')).not.toBeNull());
+    expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-focused')).toBe('true');
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-subfocus')).toBe('true');
+
+    // One OK downloads from here; the card does not open a player and does not need `→` again.
+    press('Enter');
+    await waitFor(() => expect(watch).toHaveLength(1));
+    expect(playState()).toBeNull();
   });
 });
