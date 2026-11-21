@@ -118,3 +118,42 @@ Cada onda: worktree própria, gate verde, merge um por vez, revisor independente
 | Regressão do "não sumir" (T70) e do anel no botão (T74) | testes de `removing` na matriz | ondas 3-4 |
 | Cache voltar a apagar todas as linhas (bug do T73/T74) | teste de integração 5 | onda 3 |
 | Perder a tradução/duração do player por mudar o payload | E2E do sandbox por onda | todas |
+
+## 7. Onda 0 — entregue (21/nov)
+
+Escopo: matar o estado preso e o card sem botão, **sem** começar a refatoração (isto é Onda 1+).
+
+O que mudou:
+
+- `apps/web/src/tv/episodePlayback.ts` (novo, puro): a resposta de playback passou a ter uma
+  **identidade** — `episodeId`, `hasFile` e a fila da qual ela foi construída. O cache só aplica uma
+  resposta enquanto a identidade for a mesma; a leitura que falha continua preservando as outras
+  linhas (o ganho do T74) e a resposta de uma identidade que o episódio já deixou é descartada. É o
+  fim do `playable` fantasma: um episódio apagado deixa de ser tocável na leitura seguinte, sem
+  recarregar a tela.
+- `episodeRow` não confia mais só na resposta da api para dizer "tocável": sem arquivo e sem download
+  em andamento (`queued|published|downloading|importing`) a linha **nunca** é `playable` e volta a
+  oferecer `Baixar`.
+- `Cancelar` deixou de exigir que a linha fosse "não tocável". As seis linhas medidas respondem
+  `mode:"live"` (translation pending import): são tocáveis **e** têm download em andamento, e a regra
+  antiga tirava o único botão delas.
+- O card ganhou `controls` (`play|download|cancel|delete`) decidido num só lugar, e toda linha sem
+  verbo tem `note`: nenhuma combinação renderiza zero controles e zero motivo.
+
+Medição (API do sandbox, `/tv/series/4`, 13 episódios, leitura de agora):
+
+| linha | arquivo | fila | api | antes | depois |
+|---|---|---|---|---|---|
+| S01E01, E02 | sim | imported | file | play + Excluir | play + Excluir |
+| S01E03, E04, E05, E10, E11, E13 | não | published/downloading | live | play, **nenhum botão** | play + **Cancelar** |
+| S01E06…E09, E12 | sim | imported | file | play + Excluir | play + Excluir |
+| E01 com o arquivo apagado e a resposta antiga no cache | não | — | file (obsoleta) | play, **nenhum botão, sem motivo** | **Baixar** + motivo |
+
+A api já não tem o estado do dia da medição original (E01/E02 voltaram a ter arquivo), então as duas
+últimas linhas acima foram medidas com o payload real de E01/E03 sem o arquivo e com a resposta
+anterior em cache — que é exatamente o caso relatado (`data-playable="true"` num episódio sem arquivo).
+
+Sensores: `apps/web` de 777 para 795 testes (18 novos: 6 do card, 12 do cache); `GATE: PASS`.
+
+Fora do escopo, para a Onda 1: a união `EpisodeCardState` substitui os booleanos, e a matriz de ações
+passa a ser o contrato do card em vez de uma derivação dentro de `episodeRow`.

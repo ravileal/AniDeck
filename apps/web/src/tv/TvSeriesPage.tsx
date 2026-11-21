@@ -66,6 +66,14 @@ import type {
   TrackingFlags,
 } from './tvSeriesApi';
 import { downloadSnapshotFromQueue } from './watchReadiness';
+import {
+  hasLiveDownload,
+  mergePlaybackAnswers,
+  playbackFor,
+  playbackForId,
+  playbackIdentities,
+} from './episodePlayback';
+import type { PlaybackAnswer, PlaybackEntry } from './episodePlayback';
 import './tvSeries.css';
 
 /**
@@ -143,8 +151,14 @@ export interface TvEpisodeRow {
   number: number;
   episodeId: number | null;
   thumbUrl: string | null;
-  /** `true` when the api's playback can be opened right now. */
+  /** `true` when the api's playback can be opened right now, **and** there is something behind it. */
   playable: boolean;
+  /**
+   * The actions the card offers, as data: `play` (the still's own OK), `download` (`Baixar`),
+   * `cancel` (`Cancelar`) and `delete` (`Excluir`). One of `download`/`cancel` at most, because they
+   * share the same box on the row. Empty means the card explains itself instead (Onda 0).
+   */
+  controls: readonly EpisodeControl[];
   /** `true` when pressing OK should call `POST …/watch` (aired, known to the tracker, not playable). */
   canWatchNow: boolean;
   /** `true` when the still offers the `Baixar` icon: aired, known, and not already playable. */
@@ -178,6 +192,12 @@ export interface TvEpisodeRow {
 }
 
 /**
+ * One action a card can offer. `play` is the still's own OK (it needs no button of its own), the
+ * other three are the boxes on the right of the row.
+ */
+export type EpisodeControl = 'play' | 'download' | 'cancel' | 'delete';
+
+/**
  * One episode plus the api's answer for it.
  *
  * `playback === null` means \"not worth asking\" (no file and no queue row behind the episode): the
@@ -188,7 +208,15 @@ export function episodeRow(
   playback: PlaybackDTO | null,
   now: number = Date.now(),
 ): TvEpisodeRow {
-  const playable = isPlayablePlayback(playback);
+  const hasFile = episode.hasFile === true;
+  /*
+   * Onda 0: the api's answer alone does not make an episode playable. A file that is gone cannot be
+   * served, and a settled download is not a source — only one still on its way is, because that is
+   * "assistir enquanto baixa". Without that second condition the stale answer of a deleted episode
+   * painted a `play` the player could not honour *and* took `Baixar` away (a row that is playable is
+   * never downloadable), which is the card the user saw with no button at all.
+   */
+  const playable = isPlayablePlayback(playback) && (hasFile || hasLiveDownload(episode));
   const playerUrl = playable ? playerSrc(playback) : null;
   const aired = episode.aired === true;
   const known = episode.id !== null;
@@ -196,9 +224,29 @@ export function episodeRow(
   const download = episode.download ?? null;
   // T53: the covering row is only "busy" while it is a download the queue would still let the
   // viewer cancel — `imported`/`importing` are settled and must not paint the row as in flight.
-  const cancelItemId =
-    !playable && download !== null && canCancel(download.state) ? download.queueItemId : null;
+  //
+  // Onda 0: `Cancelar` no longer requires the row to be *unplayable*. The six fileless rows measured
+  // on the live TV answer `mode:"live"` (the player streams the torrent while the translation is
+  // pending import): they are playable and a download is really in flight, and the old
+  // `!playable` test took the only button of those rows away. A settled row still offers no cancel,
+  // because `canCancel` is the queue's own predicate.
+  const cancelItemId = download !== null && canCancel(download.state) ? download.queueItemId : null;
   const downloading = cancelItemId !== null;
+  /** Aired, persisted and not playable yet: the row has something to queue or to watch as it lands. */
+  const actionable = !playable && aired && known && !upcoming;
+
+  /*
+   * The card's verbs, decided once. `download` and `cancel` share one box, so they are exclusive; the
+   * trash is the file's own verb. A card with none of them is not silent: `note` below is non-null
+   * whenever the row has no action (T74's rule, restated for the rows that used to render nothing).
+   */
+  const controls: EpisodeControl[] = [];
+  if (playable) controls.push('play');
+  // The right-hand box: `Cancelar` wins over `Baixar` because the same episode cannot be both queued
+  // and not queued. `Baixar` is the action of a row with nothing in flight.
+  if (cancelItemId !== null) controls.push('cancel');
+  else if (actionable) controls.push('download');
+  if (hasFile) controls.push('delete');
 
   return {
     key: episodeKey(episode),
@@ -212,10 +260,11 @@ export function episodeRow(
     episodeId: episode.id,
     thumbUrl: episode.thumbUrl,
     playable,
-    canWatchNow: !playable && aired && known && !upcoming,
-    downloadable: !playable && aired && known && !upcoming,
+    controls,
+    canWatchNow: actionable,
+    downloadable: actionable,
     upcoming,
-    hasFile: episode.hasFile === true,
+    hasFile,
     playerUrl,
     progress: episode.progress,
     stateLabel: playable ? progressLabel(episode.progress) : null,
@@ -226,7 +275,7 @@ export function episodeRow(
     // T46 §2: a still with a file says "ready to watch"; "ao vivo" is only for an episode that is
     // not downloaded, where the track really is a live translation.
     seal: stillSeal({
-      hasFile: episode.hasFile === true,
+      hasFile,
       playable,
       subtitle: playback?.subtitle?.state ?? null,
     }),
@@ -652,21 +701,23 @@ export function TvSeriesPage(): ReactElement {
   /* --- playback of the episodes that can possibly have some ----------------- */
 
   /*
-   * The key carries `hasFile` on purpose (T64): the playback answer of an episode whose file just
-   * disappeared is a *different* answer, and a key that only names the ids kept the pre-delete
-   * "playable" on screen — which is how a deleted episode still opened the player.
+   * Onda 0: the cache is keyed by what identifies the answer, not by the episode id — `episodeId`,
+   * `hasFile` and the queue row the answer was built from (`episodePlaybackKey`). The page used to
+   * keep every answer it had ever read, so an episode whose file was deleted by another client hours
+   * later kept the `playable` it had before the delete until the document was reloaded: a card with
+   * no `Baixar`, no `Excluir` and no reason. The identity changes → the old answer stops applying, on
+   * the next read, with no reload.
    */
-  const playbackKey = episodes
-    .filter(
-      (episode) => episode.id !== null && (episode.hasFile || (episode.download ?? null) !== null),
-    )
-    .map((episode) => `${episode.id}:${episode.hasFile ? 'file' : 'live'}`)
-    .join(',');
-  const [playbacks, setPlaybacks] = useState<Readonly<Record<number, PlaybackDTO>>>({});
+  const playbackIds = useMemo(() => playbackIdentities(episodes), [episodes]);
+  const playbackKey = useMemo(() => [...playbackIds.values()].join(','), [playbackIds]);
+  const [playbacks, setPlaybacks] = useState<Readonly<Record<number, PlaybackEntry>>>({});
   const [answeredKey, setAnsweredKey] = useState<string | null>(null);
   /** The same answers, for the removal's settle loop (T67): it runs outside a render of its own. */
   const playbacksRef = useRef(playbacks);
   playbacksRef.current = playbacks;
+  /** The identities of the render the read started in, for the merge that lands after it. */
+  const playbackIdsRef = useRef(playbackIds);
+  playbackIdsRef.current = playbackIds;
 
   useEffect(() => {
     if (playbackKey === '') return;
@@ -674,36 +725,31 @@ export function TvSeriesPage(): ReactElement {
     const controller = new AbortController();
 
     void Promise.all(
-      playbackKey.split(',').map(async (rawKey): Promise<readonly [number, PlaybackDTO | null]> => {
-        const episodeId = Number(rawKey.split(':')[0]);
+      playbackKey.split(',').map(async (key): Promise<PlaybackAnswer> => {
+        const episodeId = Number(key.split(':')[0]);
         try {
-          return [
+          return {
             episodeId,
-            await fetchEpisodePlayback(episodeId, { signal: controller.signal }),
-          ] as const;
+            key,
+            playback: await fetchEpisodePlayback(episodeId, { signal: controller.signal }),
+          };
         } catch {
-          return [episodeId, null] as const;
+          return { episodeId, key, playback: null };
         }
       }),
-    ).then((entries) => {
+    ).then((answers) => {
       if (!active) return;
       /*
        * T74: the answer is merged into what the screen already knew, never substituted for it.
        * Removing an episode changes the season, so this read runs again during a removal; a still
        * whose read failed here answered `null`, and replacing the map with it dropped every other
-       * still of the season at once — the list that "looked like nothing was downloaded". A read
-       * that did not answer keeps the last known answer; the removed still is dropped by the delete
-       * itself, explicitly, so it never comes back playable.
+       * still of the season at once — the list that "looked like nothing was downloaded".
+       *
+       * Onda 0: "keep the last answer" now has a boundary — the answer is kept while the episode it
+       * was read for still has the same identity. A row that lost its file is a different question,
+       * so its old answer is dropped here instead of being painted over the new truth.
        */
-      setPlaybacks((current) => {
-        let next: Record<number, PlaybackDTO> | null = null;
-        for (const [episodeId, answer] of entries) {
-          if (answer === null) continue;
-          next ??= { ...current };
-          next[episodeId] = answer;
-        }
-        return next ?? current;
-      });
+      setPlaybacks((current) => mergePlaybackAnswers(current, answers, playbackIdsRef.current));
       setAnsweredKey(playbackKey);
     });
 
@@ -761,9 +807,7 @@ export function TvSeriesPage(): ReactElement {
     // One clock for the whole list: two rows must not disagree about "now" by a millisecond, and
     // `airDate > now` is what decides `Em breve` (S2, pedido 4).
     const now = Date.now();
-    return episodes.map((episode) =>
-      episodeRow(episode, episode.id === null ? null : (playbacks[episode.id] ?? null), now),
-    );
+    return episodes.map((episode) => episodeRow(episode, playbackFor(playbacks, episode), now));
   }, [episodes, playbacks]);
 
   const chips = useMemo<TvChip[]>(() => seriesChips(liveTracking), [liveTracking]);
@@ -847,8 +891,7 @@ export function TvSeriesPage(): ReactElement {
    */
   const openPlayer = useCallback(
     (row: TvEpisodeRow, playback: PlaybackDTO | null): void => {
-      const answer =
-        playback ?? (row.episodeId === null ? null : (playbacks[row.episodeId] ?? null));
+      const answer = playback ?? playbackForId(playbacks, playbackIds, row.episodeId);
       if (answer === null || playbackTarget(answer) === null) return;
       stopPolling();
       setPending(null);
@@ -1334,8 +1377,8 @@ export function TvSeriesPage(): ReactElement {
         const settlement = await awaitEpisodeAction(refreshDetail, {
           season: row.season,
           number: row.number,
-          playbackFor: (episode) =>
-            episode.id === null ? null : (playbacksRef.current[episode.id] ?? null),
+          // The read's own episode, so the answer has to describe the file the api just reported.
+          playbackFor: (episode) => playbackFor(playbacksRef.current, episode),
         });
         if (!alive.current) return;
 
@@ -1492,7 +1535,7 @@ export function TvSeriesPage(): ReactElement {
         return;
       }
       if (row.playable) {
-        openPlayer(row, row.episodeId === null ? null : (playbacks[row.episodeId] ?? null));
+        openPlayer(row, playbackForId(playbacks, playbackIds, row.episodeId));
         return;
       }
       if (row.canWatchNow) void startWatch(row);
@@ -2146,7 +2189,7 @@ export function TvSeriesPage(): ReactElement {
                     downloadPercent={downloadPercents.get(row.key) ?? null}
                   />
 
-                  {row.downloadable && row.cancelItemId === null && !removal ? (
+                  {row.controls.includes('download') && !removal ? (
                     <button
                       type="button"
                       className="tv-series-download"
@@ -2172,7 +2215,7 @@ export function TvSeriesPage(): ReactElement {
                     </button>
                   ) : null}
 
-                  {row.cancelItemId === null || removal ? null : (
+                  {!row.controls.includes('cancel') || removal ? null : (
                     <button
                       type="button"
                       className="tv-series-cancel"

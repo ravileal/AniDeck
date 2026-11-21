@@ -459,10 +459,13 @@ describe('what a still says', () => {
     expect(open.playerUrl).toContain(`hash=${HASH}`);
 
     const streaming = episodeRow(
-      episode({ hasFile: false }),
+      // A `live` answer only exists for a torrent the player accepted: the queue row is behind it,
+      // and that row is what makes an episode with no file playable ("assistir enquanto baixa").
+      episode({ hasFile: false, download: { queueItemId: 'q-live', state: 'downloading' } }),
       playable({ mode: 'live', subtitle: { state: 'live', source: 'none' } }),
     );
     expect(streaming.hasFile).toBe(false);
+    expect(streaming.playable).toBe(true);
     expect(streaming.seal).toEqual({ label: 'ao vivo', tone: 'warning' });
 
     const waiting = episodeRow(episode({ hasFile: false }), {
@@ -3438,5 +3441,230 @@ describe('<TvSeriesPage /> — the preparing phase holds the loading (T71)', () 
     expect(await screen.findByText('o player não aceitou o torrent')).toBeTruthy();
     expect(document.querySelector('[data-pending="error"]')).toBeTruthy();
     expect(document.body.textContent ?? '').not.toContain('aborted');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// onda 0 — the card follows the episode's real state (fix/episode-card-truth)
+// ---------------------------------------------------------------------------
+
+/**
+ * The bug measured on the live TV (`/tv/series/4`, 13 episodes): the screen had been open for hours,
+ * the files of several episodes were deleted by another client, and every row still answered
+ * `data-playable="true"` — the playback map only ever grew, so the answer an episode had *before* the
+ * delete kept being painted. On the rows whose `hasFile` the api had already dropped that left a card
+ * with no `Baixar` (not downloadable, it was "playable"), no `Excluir` (no file) and no reason: the
+ * "botão que nem aparece mais" the user reported.
+ */
+describe('<TvSeriesPage /> — o card segue o estado real do episódio (Onda 0)', () => {
+  /** A season whose files the test can take away between reads, like a delete hours later. */
+  const seasonWith = (hasFileFor: (number: number) => boolean): TvSeriesDetail => ({
+    ...detail(),
+    episodes: [1, 2, 3, 4].map((number) =>
+      episode({
+        id: 13 + number,
+        number,
+        hasFile: hasFileFor(number),
+        status: hasFileFor(number) ? 'imported' : 'ready',
+      }),
+    ),
+  });
+
+  const renderSeries = (): void => {
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  };
+
+  it('drops the playback of an episode that lost its file, with no reload of the screen', async () => {
+    let deleted = false;
+    const season = (): TvSeriesDetail => seasonWith((number) => !(deleted && number <= 2));
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: season() }),
+      // The answers read while the files were still there: they are what the screen held on to.
+      ...playbackHandlers(seasonWith(() => true)),
+    });
+    renderSeries();
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-playable')).toBe('true'),
+    );
+
+    // The screen never left: the season is read again (the TV's own `pageshow`), and the two files
+    // were deleted hours ago. The first `pageshow` is the effect's arrival guard, the second reads.
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+      deleted = true;
+      window.dispatchEvent(new Event('pageshow'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-playable')).toBe('false'),
+    );
+    // The action its state allows is `Baixar`, and there is no file left to delete.
+    expect(nodeOf('[data-download-id="4:1"]').getAttribute('aria-label')).toBe('Baixar S04E01');
+    expect(document.querySelector('[data-delete-id="4:1"]')).toBeNull();
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-playable')).toBe('false');
+    expect(document.querySelector('[data-download-id="4:2"]')).not.toBeNull();
+
+    // T74: the stills that kept their file are untouched — and they grew no `Baixar` either.
+    for (const key of ['4:3', '4:4']) {
+      expect(nodeOf(`[data-card-id="${key}"]`).getAttribute('data-playable')).toBe('true');
+      expect(document.querySelector(`[data-download-id="${key}"]`)).toBeNull();
+    }
+  });
+
+  it('never paints an episode without a file as playable, whatever the api answered', async () => {
+    // The library lost the file but the queue still names the row that imported it: the api's
+    // playback answer is the stale one, and the card must not believe it.
+    const series: TvSeriesDetail = {
+      ...seasonWith((number) => number !== 2),
+      episodes: seasonWith((number) => number !== 2).episodes.map((row) =>
+        row.number === 2
+          ? { ...row, download: { queueItemId: 'q-4-2', state: 'imported' } as never }
+          : row,
+      ),
+    };
+    const fetchMock = stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+      '/api/v1/episodes/15/playback': () => jsonResponse({ body: playable({ file_index: 1 }) }),
+    });
+    renderSeries();
+
+    // The api answered `playable` for an episode the same read says has no file: wait for that
+    // answer to be in the screen before judging the card, or the assertion is about a pending fetch.
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).endsWith('/episodes/15/playback')),
+      ).toBe(true),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const card = nodeOf('[data-card-id="4:2"]');
+    expect(card.getAttribute('data-playable')).toBe('false');
+    // And it offers the only action this state allows.
+    expect(nodeOf('[data-download-id="4:2"]').getAttribute('aria-label')).toBe('Baixar S04E02');
+    expect(document.querySelector('[data-delete-id="4:2"]')).toBeNull();
+  });
+
+  it('gives every card a control or a reason — no silent row', async () => {
+    const rows: TvEpisode[] = [
+      // with a file: play + Excluir
+      episode({ id: 14, number: 1, hasFile: true, status: 'imported' }),
+      // no file, nothing queued: Baixar
+      episode({ id: 15, number: 2, hasFile: false, status: 'ready' }),
+      // a download in flight: Cancelar
+      episode({
+        id: 16,
+        number: 3,
+        hasFile: false,
+        status: 'downloading',
+        download: { queueItemId: 'q-3', state: 'downloading', phase: 'downloading' },
+      }),
+      // not aired yet: Em breve
+      episode({ id: 17, number: 4, hasFile: false, airDate: inDays(7), aired: false }),
+      // derived from releases, read-only, and nothing to grab: the reason alone
+      episode({ id: null, number: 5, hasFile: false, synthetic: true, status: 'upcoming' }),
+      // the file is gone while the queue row that imported it stays settled: the measured case
+      episode({
+        id: 19,
+        number: 6,
+        hasFile: false,
+        status: 'ready',
+        download: { queueItemId: 'q-6', state: 'imported' },
+      }),
+    ];
+    const series: TvSeriesDetail = { ...detail(), episodes: rows };
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+      '/api/v1/episodes/19/playback': () => jsonResponse({ body: playable({ file_index: 5 }) }),
+    });
+    renderSeries();
+
+    const cards = (): NodeListOf<HTMLElement> =>
+      document.querySelectorAll<HTMLElement>('[data-tv-shelf] .tv-series-item[data-tv-card]');
+    await waitFor(() => expect(cards()).toHaveLength(6));
+    // Let every playback answer land before judging the cards.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const silent = Array.from(cards()).filter((card) => {
+      const buttons = card.querySelectorAll('button').length;
+      const text = card.querySelector('.tv-series-item-state')?.textContent?.trim() ?? '';
+      return buttons === 0 && text === '';
+    });
+    expect(silent.map((card) => card.getAttribute('data-card-id'))).toEqual([]);
+  });
+});
+
+/**
+ * The row's contract, without a DOM: every combination of the api's facts has to leave the card with
+ * a verb or a reason. The four independent booleans this replaces are exactly how the measured card
+ * ended up with none of them: `playable` (from a stale answer) took `Baixar` away, `hasFile` took
+ * `Excluir` away, and the note was suppressed *because* the row was "playable".
+ */
+describe('episodeRow — a voz do card (Onda 0)', () => {
+  const withFile = episode({ id: 14, number: 1, hasFile: true, status: 'imported' });
+  const lostFile = episode({ id: 15, number: 2, hasFile: false, status: 'ready' });
+
+  it('does not let a stale playback answer make a fileless episode playable', () => {
+    const row = episodeRow(lostFile, playable());
+    expect(row.playable).toBe(false);
+    expect(row.playerUrl).toBeNull();
+    expect(row.controls).toEqual(['download']);
+    expect(row.note).toBe('Assistir enquanto baixa');
+  });
+
+  it('offers play and delete for a file, play and cancel for a download in flight', () => {
+    expect(episodeRow(withFile, playable()).controls).toEqual(['play', 'delete']);
+    const inFlight = episode({
+      hasFile: false,
+      download: { queueItemId: 'q', state: 'downloading' },
+    });
+    // Nothing to play yet: the queue can still be cancelled.
+    expect(episodeRow(inFlight, null).controls).toEqual(['cancel']);
+    // Streaming while it lands — the six rows measured on the live TV, which answered `mode:"live"`
+    // (translation pending import): play on the still, and the cancel stays reachable. The old rule
+    // took both away, because a playable row also had to be fileless to reach this state.
+    expect(episodeRow(inFlight, playable({ mode: 'live' })).controls).toEqual(['play', 'cancel']);
+  });
+
+  it('leaves no combination silent: every row offers a verb or says why not', () => {
+    const rows = [
+      episodeRow(withFile, playable()),
+      episodeRow(withFile, null),
+      episodeRow(lostFile, playable()),
+      episodeRow(lostFile, null),
+      episodeRow(
+        episode({ hasFile: false, download: { queueItemId: 'q', state: 'downloading' } }),
+        null,
+      ),
+      episodeRow(
+        episode({ hasFile: false, download: { queueItemId: 'q', state: 'imported' } }),
+        playable(),
+      ),
+      episodeRow(episode({ hasFile: false, aired: false }), null),
+      episodeRow(episode({ hasFile: false, id: null, synthetic: true }), null),
+      episodeRow(episode({ hasFile: false, airDate: inDays(7) }), null),
+    ];
+    const silent = rows.filter(
+      (row) => row.controls.length === 0 && row.note === null && !row.upcoming,
+    );
+    expect(silent.map((row) => row.code)).toEqual([]);
+    // And the reason a card without any verb gives is a sentence the viewer can read.
+    for (const row of rows) {
+      if (row.controls.length > 0) continue;
+      expect(row.note ?? (row.upcoming ? 'Em breve' : '')).not.toBe('');
+    }
   });
 });
