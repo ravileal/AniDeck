@@ -396,7 +396,7 @@ describe('buildSections', () => {
       series: [alpha, beta],
       now,
       episodesById: {
-        1: [episode({ seriesId: 1, number: 3, airDate: hoursFromNow(-24) })],
+        1: [episode({ seriesId: 1, number: 3, airDate: hoursFrom(now, -24) })],
         2: [
           episode({
             seriesId: 2,

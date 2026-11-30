@@ -13,7 +13,7 @@
  *   node scripts/gate.sh   (node -> gate)
  *   pnpm -s gate           (package.json script -> the same gate)
  *
- * Behaviour: lint, typecheck and test in that order, stopping at the first failing step,
+ * Behaviour: lint, typecheck, quality and test in that order, stopping at the first failing step,
  * skipping a step only when package.json has no such script; then `scripts/check-player-contract.sh`,
  * which asks the RUNNING player what contract it speaks. That last step is tolerant on purpose: the
  * gate is also run with no infrastructure (clean clone, CI), so "nobody answered" is a warning —
@@ -35,7 +35,7 @@ process.env.CI = process.env.CI || 'true';
 
 const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 const scripts = pkg.scripts || {};
-const steps = ['lint', 'typecheck', 'test'];
+const steps = ['lint', 'typecheck', 'quality', 'test'];
 const ran = [];
 
 for (const step of steps) {

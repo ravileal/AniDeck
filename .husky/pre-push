@@ -1,0 +1,4 @@
+#!/bin/sh
+# Quality before the push: metric ratchet + cross-file duplication. The full gate (lint,
+# typecheck, quality, test, player contract) still runs on CI.
+pnpm -s quality

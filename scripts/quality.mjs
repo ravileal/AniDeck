@@ -1,0 +1,538 @@
+#!/usr/bin/env node
+/**
+ * Local quality gate.
+ *
+ * Two independent measurements, both compared against the committed `quality-baseline.json`:
+ *
+ *   1. Per-file code metrics, from ESLint core + eslint-plugin-sonarjs:
+ *      file lines, function lines, cyclomatic complexity, cognitive complexity, nesting depth,
+ *      parameters and statements per function.
+ *   2. Cross-file duplication, from jscpd (80+ languages, token based, repo wide).
+ *
+ * The repo already has 44 files over 400 lines, so a plain threshold gate would fail on day one.
+ * The gate is therefore a ratchet: a file that is in the baseline may not grow on any metric,
+ * a file that is not in the baseline must respect the hard caps below, and duplication may only
+ * stay inside its baseline plus a small headroom. `--update` rewrites the baseline downwards
+ * (shrink-only; accepting growth requires `--force`).
+ *
+ * The metric numbers are collected in a single ESLint pass with every threshold set to zero:
+ * ESLint then reports every function instead of only the offending ones, which gives an exact
+ * per-file maximum for each metric without re-implementing the counters. The hard caps and the
+ * ratchet are applied here, in plain JavaScript.
+ *
+ * Usage: node scripts/quality.mjs [--update [--force]]
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ESLint } from 'eslint';
+import sonarjs from 'eslint-plugin-sonarjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BASELINE_PATH = path.join(ROOT, 'quality-baseline.json');
+const CACHE_DIR = path.join(ROOT, 'node_modules', '.cache', 'quality');
+
+/** Hard caps for code that is not in the baseline yet. */
+const LIMITS = {
+  lines: 400,
+  functionLines: 120,
+  complexity: 12,
+  cognitive: 15,
+  depth: 4,
+  params: 5,
+  statements: 50,
+};
+
+const METRIC_KEYS = Object.keys(LIMITS);
+const METRIC_LABELS = {
+  lines: 'file lines',
+  functionLines: 'function lines',
+  complexity: 'cyclomatic complexity',
+  cognitive: 'cognitive complexity',
+  depth: 'nesting depth',
+  params: 'parameters',
+  statements: 'statements',
+};
+
+/** Duplication may exceed its baseline by at most this many percentage points. */
+const DUPLICATION_HEADROOM_PP = 0.5;
+const JSCPD_MIN_TOKENS = 70;
+
+const TEST_FILE = /\.(spec|test)\.tsx?$/;
+const isTest = (relPath) => TEST_FILE.test(relPath);
+
+/** Source roots: every Nx project under apps/ and packages/ that has a src/ directory. */
+const sourceRoots = ['apps', 'packages']
+  .flatMap((kind) =>
+    fs
+      .readdirSync(path.join(ROOT, kind), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${kind}/${entry.name}/src`),
+  )
+  .filter((relPath) => fs.existsSync(path.join(ROOT, relPath)))
+  .sort();
+
+const sourceGlobs = sourceRoots.map((root) => `${root}/**/*.{ts,tsx}`);
+
+// ---------------------------------------------------------------------------------------------
+// Argument parsing
+// ---------------------------------------------------------------------------------------------
+const argv = process.argv.slice(2);
+const update = argv.includes('--update');
+const force = argv.includes('--force');
+for (const arg of argv) {
+  if (arg !== '--update' && arg !== '--force') {
+    console.error(`quality: unknown argument ${arg}`);
+    console.error('usage: node scripts/quality.mjs [--update [--force]]');
+    process.exit(2);
+  }
+}
+if (force && !update) {
+  console.error('quality: --force only makes sense together with --update');
+  process.exit(2);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Metrics (ESLint)
+// ---------------------------------------------------------------------------------------------
+const RULES = [
+  { ruleId: 'max-lines', metric: 'lines', value: /too many lines \((\d+)\)/ },
+  { ruleId: 'max-lines-per-function', metric: 'functionLines', value: /too many lines \((\d+)\)/ },
+  { ruleId: 'complexity', metric: 'complexity', value: /complexity of (\d+)/ },
+  { ruleId: 'sonarjs/cognitive-complexity', metric: 'cognitive', value: /from (\d+) to/ },
+  { ruleId: 'max-depth', metric: 'depth', value: /nested too deeply \((\d+)\)/ },
+  { ruleId: 'max-params', metric: 'params', value: /parameters \((\d+)\)/ },
+  { ruleId: 'max-statements', metric: 'statements', value: /statements \((\d+)\)/ },
+];
+const ruleByRuleId = new Map(RULES.map((rule) => [rule.ruleId, rule]));
+
+// Every maximum is zero on purpose: we want a report per function, not per violation.
+const measurementConfig = {
+  files: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
+  plugins: { sonarjs },
+  rules: {
+    'max-lines': ['error', { max: 0 }],
+    'max-lines-per-function': ['error', { max: 0 }],
+    complexity: ['error', { max: 0 }],
+    'sonarjs/cognitive-complexity': ['error', 0],
+    'max-depth': ['error', 0],
+    'max-params': ['error', 0],
+    'max-statements': ['error', 0],
+  },
+};
+
+async function measureMetrics() {
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  const eslint = new ESLint({
+    cwd: ROOT,
+    overrideConfigFile: path.join(ROOT, 'eslint.config.js'),
+    overrideConfig: [
+      measurementConfig,
+      {
+        // Test setup is repetitive by nature: file size is not a quality smell there.
+        files: ['**/*.spec.ts', '**/*.test.ts', '**/*.test.tsx'],
+        rules: { 'max-lines': 'off' },
+      },
+    ],
+    cache: true,
+    cacheLocation: path.join(CACHE_DIR, 'eslint.cache'),
+  });
+
+  const started = Date.now();
+  const results = await eslint.lintFiles(sourceGlobs);
+  const elapsedMs = Date.now() - started;
+
+  const files = new Map();
+  for (const result of results) {
+    const relPath = path.relative(ROOT, result.filePath).split(path.sep).join('/');
+    const entry = {};
+    for (const key of METRIC_KEYS) entry[key] = 0;
+    for (const message of result.messages) {
+      const rule = ruleByRuleId.get(message.ruleId);
+      if (!rule) continue;
+      const match = rule.value.exec(message.message);
+      if (!match) continue;
+      const value = Number(match[1]);
+      if (value > entry[rule.metric]) entry[rule.metric] = value;
+    }
+    files.set(relPath, entry);
+  }
+  return { files, elapsedMs, rawResults: results.length };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Duplication (jscpd)
+// ---------------------------------------------------------------------------------------------
+function measureDuplication() {
+  const outputDir = path.join(CACHE_DIR, 'jscpd');
+  fs.rmSync(outputDir, { recursive: true, force: true });
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  const args = [
+    path.join(ROOT, 'node_modules', 'jscpd', 'run-jscpd.js'),
+    '--min-tokens',
+    String(JSCPD_MIN_TOKENS),
+    '--reporters',
+    'json',
+    '--output',
+    outputDir,
+    '--silent',
+    '--absolute',
+    '--ignore',
+    '**/*.spec.ts,**/*.test.ts,**/*.test.tsx,**/*.d.ts',
+    ...sourceRoots.map((root) => path.join(ROOT, root)),
+  ];
+
+  const started = Date.now();
+  const run = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8' });
+  const elapsedMs = Date.now() - started;
+  if (run.status !== 0) {
+    console.error(run.stdout || '');
+    console.error(run.stderr || '');
+    throw new Error(`jscpd exited with ${run.status}`);
+  }
+
+  const reportPath = path.join(outputDir, 'jscpd-report.json');
+  const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+  const total = report.statistics.total;
+  const duplicates = report.duplicates.map((clone) => {
+    const first = relativise(clone.firstFile.name);
+    const second = relativise(clone.secondFile.name);
+    return {
+      tokens: clone.tokens,
+      lines: clone.lines,
+      first: { file: first, start: clone.firstFile.start, end: clone.firstFile.end },
+      second: { file: second, start: clone.secondFile.start, end: clone.secondFile.end },
+      pair: pairKey(first, second),
+    };
+  });
+
+  return {
+    percentage: total.percentage,
+    clones: total.clones,
+    lines: total.lines,
+    tokens: total.tokens,
+    sources: total.sources,
+    duplicates,
+    pairs: new Set(duplicates.map((clone) => clone.pair)),
+    elapsedMs,
+  };
+}
+
+function relativise(name) {
+  const absolute = path.isAbsolute(name) ? name : path.join(ROOT, name);
+  return path.relative(ROOT, absolute).split(path.sep).join('/');
+}
+
+function pairKey(a, b) {
+  return [a, b].sort().join(' <-> ');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Baseline
+// ---------------------------------------------------------------------------------------------
+function readBaseline() {
+  if (!fs.existsSync(BASELINE_PATH)) return null;
+  return JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
+}
+
+function serialiseBaseline(baseline) {
+  const files = {};
+  for (const relPath of Object.keys(baseline.files).sort())
+    files[relPath] = baseline.files[relPath];
+  return `${JSON.stringify({ ...baseline, files }, null, 2)}\n`;
+}
+
+function snapshot(metrics, duplication) {
+  const files = {};
+  for (const [relPath, entry] of [...metrics.files.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const copy = {};
+    for (const key of METRIC_KEYS) {
+      if (key === 'lines' && isTest(relPath)) continue;
+      copy[key] = entry[key];
+    }
+    files[relPath] = copy;
+  }
+  return {
+    note:
+      'Per-file quality ratchet read by scripts/quality.mjs. Regenerate with ' +
+      '`pnpm quality --update` (shrink-only; `--force` accepts growth).',
+    files,
+    duplication: {
+      percentage: Number(duplication.percentage.toFixed(3)),
+      clones: duplication.clones,
+      lines: duplication.lines,
+      tokens: duplication.tokens,
+      pairs: [...duplication.pairs].sort(),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ratchet comparison
+// ---------------------------------------------------------------------------------------------
+function compare(metrics, duplication, baseline) {
+  const violations = [];
+
+  for (const [relPath, entry] of metrics.files) {
+    const recorded = baseline.files[relPath];
+    for (const key of METRIC_KEYS) {
+      if (key === 'lines' && isTest(relPath)) continue;
+      const value = entry[key];
+      if (recorded) {
+        const allowed = recorded[key];
+        if (allowed === undefined) continue;
+        if (value > allowed) {
+          violations.push({
+            kind: 'regression',
+            file: relPath,
+            metric: key,
+            value,
+            allowed,
+            detail: `${value} > baseline ${allowed} (+${value - allowed})`,
+          });
+        }
+      } else if (value > LIMITS[key]) {
+        violations.push({
+          kind: 'new-file',
+          file: relPath,
+          metric: key,
+          value,
+          allowed: LIMITS[key],
+          detail: `${value} > cap ${LIMITS[key]} (file not in baseline)`,
+        });
+      }
+    }
+  }
+
+  const allowedPercentage = baseline.duplication.percentage + DUPLICATION_HEADROOM_PP;
+  if (duplication.percentage > allowedPercentage) {
+    violations.push({
+      kind: 'duplication',
+      file: '(repo)',
+      metric: 'duplication',
+      value: duplication.percentage,
+      allowed: allowedPercentage,
+      detail:
+        `${duplication.percentage.toFixed(2)}% of lines > ` +
+        `baseline ${baseline.duplication.percentage.toFixed(2)}% + ${DUPLICATION_HEADROOM_PP} pp`,
+    });
+  }
+
+  const knownPairs = new Set(baseline.duplication.pairs || []);
+  for (const clone of duplication.duplicates) {
+    if (knownPairs.has(clone.pair)) continue;
+    violations.push({
+      kind: 'duplication-pair',
+      file: clone.first.file,
+      metric: 'duplication',
+      value: clone.tokens,
+      allowed: 0,
+      detail:
+        `new duplicate pair: ${clone.first.file}:${clone.first.start}-${clone.first.end} <-> ` +
+        `${clone.second.file}:${clone.second.start}-${clone.second.end} (${clone.tokens} tokens)`,
+    });
+  }
+
+  return violations;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reporting
+// ---------------------------------------------------------------------------------------------
+function printTable(metrics, duplication, baseline) {
+  const rows = METRIC_KEYS.map((key) => {
+    let worst = { value: -1, file: '' };
+    let overCap = 0;
+    let regressions = 0;
+    for (const [relPath, entry] of metrics.files) {
+      const value = entry[key];
+      if (key === 'lines' && isTest(relPath)) continue;
+      if (value > LIMITS[key]) overCap += 1;
+      const recorded = baseline?.files[relPath];
+      const allowed = recorded && recorded[key] !== undefined ? recorded[key] : LIMITS[key];
+      if (value > allowed) regressions += 1;
+      if (value > worst.value) worst = { value, file: relPath };
+    }
+    return {
+      metric: METRIC_LABELS[key],
+      cap: String(LIMITS[key]),
+      overCap: String(overCap),
+      worst: `${worst.value}`,
+      file: worst.file,
+      status: regressions === 0 ? 'ok' : `FAIL (${regressions})`,
+    };
+  });
+
+  const widths = {
+    metric: Math.max(4, ...rows.map((row) => row.metric.length)),
+    cap: Math.max(3, ...rows.map((row) => row.cap.length)),
+    overCap: Math.max(8, ...rows.map((row) => row.overCap.length)),
+    worst: Math.max(5, ...rows.map((row) => row.worst.length)),
+  };
+
+  const line = (row) =>
+    `  ${row.metric.padEnd(widths.metric)}  ${row.cap.padStart(widths.cap)}  ` +
+    `${row.overCap.padStart(widths.overCap)}  ${row.worst.padStart(widths.worst)}  ` +
+    `${row.file}  ${row.status}`;
+
+  console.log(
+    `quality: ${metrics.files.size} files measured in ${sourceRoots.join(', ')} ` +
+      `(${[...metrics.files.keys()].filter(isTest).length} test files exempt from file size)`,
+  );
+  console.log(
+    `  ${'metric'.padEnd(widths.metric)}  ${'cap'.padStart(widths.cap)}  ` +
+      `${'over cap'.padStart(widths.overCap)}  ${'worst'.padStart(widths.worst)}  worst file  status`,
+  );
+  for (const row of rows) console.log(line(row));
+
+  const baselinePct = baseline ? baseline.duplication.percentage : Number.NaN;
+  const delta = Number((duplication.percentage - baselinePct).toFixed(2));
+  console.log(
+    `  ${'duplication'.padEnd(widths.metric)}  ${`+${DUPLICATION_HEADROOM_PP}pp`.padStart(widths.cap)}  ` +
+      `${duplication.clones} clones, ${duplication.sources} files, ${duplication.lines} lines duplicated: ` +
+      `${duplication.percentage.toFixed(2)}% (baseline ${baselinePct.toFixed(2)}%, ` +
+      `${delta > 0 ? '+' : ''}${delta.toFixed(2)} pp)`,
+  );
+  console.log(
+    `  baseline: ${Object.keys(baseline.files).length} files, ` +
+      `${(baseline.duplication.pairs || []).length} known duplicate pairs, ` +
+      `quality-baseline.json`,
+  );
+  console.log(
+    `  timings: eslint ${(metrics.elapsedMs / 1000).toFixed(1)}s, jscpd ${(duplication.elapsedMs / 1000).toFixed(1)}s`,
+  );
+}
+
+function printViolations(violations) {
+  console.log(`quality: ${violations.length} violation(s)`);
+  for (const violation of violations) {
+    if (violation.kind === 'duplication-pair') {
+      console.log(`  FAIL duplication  ${violation.detail}`);
+      continue;
+    }
+    if (violation.kind === 'duplication') {
+      console.log(`  FAIL duplication  ${violation.detail}`);
+      continue;
+    }
+    console.log(`  FAIL ${violation.file}  [${violation.metric}] ${violation.detail}`);
+  }
+  console.log(
+    'quality: fix the regression, or — when it is justified — record it with ' +
+      '`pnpm quality --update --force` and explain the exception in the commit body.',
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// --update
+// ---------------------------------------------------------------------------------------------
+function updateBaseline(baseline, metrics, duplication) {
+  const current = snapshot(metrics, duplication);
+  const changes = [];
+  const files = {};
+
+  for (const [relPath, entry] of Object.entries(current.files)) {
+    const recorded = baseline?.files[relPath];
+    if (!recorded) {
+      files[relPath] = entry;
+      changes.push(`+ ${relPath}`);
+      continue;
+    }
+    const merged = {};
+    for (const key of METRIC_KEYS) {
+      if (entry[key] === undefined) continue;
+      const old = recorded[key];
+      const allowed = force || old === undefined ? entry[key] : Math.min(old, entry[key]);
+      merged[key] = allowed;
+      if (allowed !== old) changes.push(`~ ${relPath} ${key} ${old ?? '-'} -> ${allowed}`);
+    }
+    files[relPath] = merged;
+  }
+
+  for (const relPath of Object.keys(baseline?.files || {})) {
+    if (files[relPath]) continue;
+    changes.push(`- ${relPath}`);
+  }
+
+  const oldPercentage = baseline?.duplication?.percentage;
+  const measuredPercentage = Number(current.duplication.percentage.toFixed(3));
+  const percentage =
+    oldPercentage === undefined || force
+      ? measuredPercentage
+      : Math.min(oldPercentage, measuredPercentage);
+  if (percentage !== oldPercentage) {
+    changes.push(`~ duplication ${oldPercentage ?? '-'}% -> ${percentage}%`);
+  }
+  const knownPairs = new Set(baseline?.duplication?.pairs || []);
+  const measuredPairs = new Set(current.duplication.pairs);
+  const pairs = force
+    ? current.duplication.pairs
+    : current.duplication.pairs.filter((pair) => knownPairs.has(pair));
+  for (const pair of pairs) if (!knownPairs.has(pair)) changes.push(`+ duplicate pair ${pair}`);
+  if (!force) {
+    for (const pair of knownPairs)
+      if (!measuredPairs.has(pair)) changes.push(`- duplicate pair ${pair}`);
+  }
+
+  const next = {
+    note: current.note,
+    files,
+    duplication: {
+      percentage: Number(percentage.toFixed(3)),
+      clones: current.duplication.clones,
+      lines: current.duplication.lines,
+      tokens: current.duplication.tokens,
+      pairs: [...pairs].sort(),
+    },
+  };
+
+  fs.writeFileSync(BASELINE_PATH, serialiseBaseline(next));
+  if (changes.length === 0) {
+    console.log('quality: baseline updated (no changes)');
+  } else {
+    console.log(
+      `quality: baseline updated (${force ? 'growth allowed' : 'shrink-only'}), ${changes.length} change(s)`,
+    );
+    for (const change of changes) console.log(`  ${change}`);
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------------------------
+async function main() {
+  const baseline = readBaseline();
+  if (!baseline && !update) {
+    console.error(
+      'quality: quality-baseline.json not found. Create it with `pnpm quality --update --force`.',
+    );
+    process.exit(1);
+  }
+
+  const metrics = await measureMetrics();
+  if (metrics.files.size === 0) {
+    console.error('quality: no source files matched — check the source roots');
+    process.exit(1);
+  }
+  const duplication = measureDuplication();
+
+  if (update) {
+    const next = updateBaseline(baseline, metrics, duplication);
+    printTable(metrics, duplication, next);
+    process.exit(0);
+  }
+
+  printTable(metrics, duplication, baseline);
+  const violations = compare(metrics, duplication, baseline);
+  if (violations.length > 0) {
+    printViolations(violations);
+    process.exit(1);
+  }
+  console.log('QUALITY: PASS');
+}
+
+await main();
