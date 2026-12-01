@@ -4593,15 +4593,6 @@
       "params": 2,
       "statements": 2
     },
-    "apps/web/src/pages/series-screen/fixtures.ts": {
-      "lines": 116,
-      "functionLines": 25,
-      "complexity": 2,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 1,
-      "statements": 0
-    },
     "apps/web/src/pages/series-screen/headerFacts.test.ts": {
       "complexity": 1,
       "cognitive": 0,
@@ -4707,21 +4698,12 @@
       "params": 4,
       "statements": 5
     },
-    "apps/web/src/pages/series-screen/useDeleteArm.test.ts": {
-      "complexity": 1,
+    "apps/web/src/pages/series-screen/useFileRemoval.test.ts": {
+      "complexity": 2,
       "cognitive": 0,
       "depth": 0,
-      "params": 0,
-      "statements": 10
-    },
-    "apps/web/src/pages/series-screen/useDeleteArm.ts": {
-      "lines": 77,
-      "functionLines": 56,
-      "complexity": 3,
-      "cognitive": 2,
-      "depth": 1,
       "params": 1,
-      "statements": 7
+      "statements": 14
     },
     "apps/web/src/pages/series-screen/useFileRemoval.ts": {
       "lines": 178,
@@ -4731,6 +4713,13 @@
       "depth": 2,
       "params": 1,
       "statements": 17
+    },
+    "apps/web/src/pages/series-screen/useRowActions.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 12
     },
     "apps/web/src/pages/series-screen/useRowActions.ts": {
       "lines": 219,
@@ -4749,6 +4738,13 @@
       "depth": 0,
       "params": 1,
       "statements": 4
+    },
+    "apps/web/src/pages/series-screen/useSeriesDetail.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 8
     },
     "apps/web/src/pages/series-screen/useSeriesDetail.ts": {
       "lines": 64,
@@ -4774,6 +4770,22 @@
       "depth": 1,
       "params": 2,
       "statements": 8
+    },
+    "apps/web/src/pages/useArmedDelete.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 10
+    },
+    "apps/web/src/pages/useArmedDelete.ts": {
+      "lines": 93,
+      "functionLines": 57,
+      "complexity": 3,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 1,
+      "statements": 11
     },
     "apps/web/src/pages/useQueueStream.test.ts": {
       "complexity": 4,
@@ -5770,21 +5782,12 @@
       "params": 2,
       "statements": 4
     },
-    "apps/web/src/tv/series-screen/useDeleteArm.test.ts": {
+    "apps/web/src/tv/series-screen/useEpisodeActions.test.ts": {
       "complexity": 2,
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 8
-    },
-    "apps/web/src/tv/series-screen/useDeleteArm.ts": {
-      "lines": 66,
-      "functionLines": 34,
-      "complexity": 5,
-      "cognitive": 1,
-      "depth": 1,
-      "params": 1,
-      "statements": 7
+      "statements": 9
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
       "lines": 214,
@@ -5820,6 +5823,15 @@
       "params": 1,
       "statements": 11
     },
+    "apps/web/src/tv/series-screen/useRowDeleteArm.ts": {
+      "lines": 55,
+      "functionLines": 23,
+      "complexity": 4,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 3
+    },
     "apps/web/src/tv/series-screen/useSeasonRefresh.test.ts": {
       "complexity": 1,
       "cognitive": 0,
@@ -5852,6 +5864,13 @@
       "params": 4,
       "statements": 12
     },
+    "apps/web/src/tv/series-screen/useSeriesRemoval.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 14
+    },
     "apps/web/src/tv/series-screen/useSeriesRemoval.ts": {
       "lines": 283,
       "functionLines": 197,
@@ -5861,6 +5880,13 @@
       "params": 1,
       "statements": 36
     },
+    "apps/web/src/tv/series-screen/useSeriesRing.test.ts": {
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 2,
+      "statements": 7
+    },
     "apps/web/src/tv/series-screen/useSeriesRing.ts": {
       "lines": 279,
       "functionLines": 153,
@@ -5869,6 +5895,13 @@
       "depth": 2,
       "params": 3,
       "statements": 21
+    },
+    "apps/web/src/tv/series-screen/useSeriesScreen.test.ts": {
+      "complexity": 5,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 5
     },
     "apps/web/src/tv/series-screen/useSeriesScreen.ts": {
       "lines": 173,
@@ -6507,6 +6540,15 @@
       "params": 2,
       "statements": 9
     },
+    "packages/indexers/src/html-scan.ts": {
+      "lines": 65,
+      "functionLines": 10,
+      "complexity": 7,
+      "cognitive": 3,
+      "depth": 2,
+      "params": 1,
+      "statements": 7
+    },
     "packages/indexers/src/http-types.ts": {
       "lines": 25,
       "functionLines": 0,
@@ -6541,23 +6583,41 @@
       "params": 0,
       "statements": 0
     },
+    "packages/indexers/src/nyaa-browse-row.ts": {
+      "lines": 169,
+      "functionLines": 24,
+      "complexity": 10,
+      "cognitive": 5,
+      "depth": 1,
+      "params": 2,
+      "statements": 8
+    },
     "packages/indexers/src/nyaa-browse.ts": {
-      "lines": 181,
-      "functionLines": 49,
-      "complexity": 21,
-      "cognitive": 7,
+      "lines": 62,
+      "functionLines": 15,
+      "complexity": 6,
+      "cognitive": 4,
       "depth": 2,
       "params": 3,
-      "statements": 20
+      "statements": 8
+    },
+    "packages/indexers/src/nyaa-query.ts": {
+      "lines": 113,
+      "functionLines": 9,
+      "complexity": 5,
+      "cognitive": 4,
+      "depth": 2,
+      "params": 2,
+      "statements": 6
     },
     "packages/indexers/src/nyaa.ts": {
-      "lines": 252,
-      "functionLines": 41,
-      "complexity": 11,
-      "cognitive": 16,
-      "depth": 4,
-      "params": 5,
-      "statements": 25
+      "lines": 214,
+      "functionLines": 24,
+      "complexity": 7,
+      "cognitive": 6,
+      "depth": 3,
+      "params": 4,
+      "statements": 9
     },
     "packages/indexers/src/parse.ts": {
       "lines": 138,
@@ -6639,6 +6699,15 @@
       "depth": 0,
       "params": 0,
       "statements": 0
+    },
+    "packages/indexers/src/pattern-syntax.ts": {
+      "lines": 68,
+      "functionLines": 11,
+      "complexity": 4,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 2,
+      "statements": 6
     },
     "packages/indexers/src/port.ts": {
       "lines": 118,
@@ -6803,13 +6872,58 @@
       "statements": 4
     },
     "packages/indexers/src/title-match.ts": {
-      "lines": 596,
-      "functionLines": 49,
-      "complexity": 13,
-      "cognitive": 15,
+      "lines": 98,
+      "functionLines": 38,
+      "complexity": 7,
+      "cognitive": 8,
+      "depth": 2,
+      "params": 4,
+      "statements": 14
+    },
+    "packages/indexers/src/title-match/normalize.ts": {
+      "lines": 42,
+      "functionLines": 7,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 2
+    },
+    "packages/indexers/src/title-match/pattern.ts": {
+      "lines": 56,
+      "functionLines": 9,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 2,
+      "statements": 5
+    },
+    "packages/indexers/src/title-match/remainder.ts": {
+      "lines": 85,
+      "functionLines": 52,
+      "complexity": 10,
+      "cognitive": 9,
+      "depth": 3,
+      "params": 2,
+      "statements": 17
+    },
+    "packages/indexers/src/title-match/score.ts": {
+      "lines": 161,
+      "functionLines": 36,
+      "complexity": 9,
+      "cognitive": 9,
       "depth": 3,
       "params": 4,
-      "statements": 17
+      "statements": 14
+    },
+    "packages/indexers/src/title-match/vocabulary.ts": {
+      "lines": 197,
+      "functionLines": 4,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 2
     },
     "packages/indexers/src/tokyotosho.ts": {
       "lines": 121,
@@ -6821,37 +6935,153 @@
       "statements": 18
     },
     "packages/indexers/src/values.ts": {
-      "lines": 583,
-      "functionLines": 30,
-      "complexity": 10,
-      "cognitive": 14,
+      "lines": 37,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
+    "packages/indexers/src/values/defaults.ts": {
+      "lines": 144,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
+    "packages/indexers/src/values/description-tokens.ts": {
+      "lines": 83,
+      "functionLines": 9,
+      "complexity": 3,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 2,
+      "statements": 7
+    },
+    "packages/indexers/src/values/keys.ts": {
+      "lines": 76,
+      "functionLines": 9,
+      "complexity": 4,
+      "cognitive": 4,
+      "depth": 2,
+      "params": 2,
+      "statements": 6
+    },
+    "packages/indexers/src/values/pattern.ts": {
+      "lines": 97,
+      "functionLines": 18,
+      "complexity": 9,
+      "cognitive": 11,
       "depth": 3,
       "params": 2,
+      "statements": 11
+    },
+    "packages/indexers/src/values/seeder.ts": {
+      "lines": 53,
+      "functionLines": 9,
+      "complexity": 3,
+      "cognitive": 3,
+      "depth": 2,
+      "params": 2,
+      "statements": 3
+    },
+    "packages/indexers/src/values/sets.ts": {
+      "lines": 44,
+      "functionLines": 14,
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 2
+    },
+    "packages/indexers/src/values/types.ts": {
+      "lines": 94,
+      "functionLines": 3,
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 1
+    },
+    "packages/indexers/src/xml-coerce.ts": {
+      "lines": 122,
+      "functionLines": 15,
+      "complexity": 6,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 1,
+      "statements": 11
+    },
+    "packages/indexers/src/xml-entities.ts": {
+      "lines": 65,
+      "functionLines": 27,
+      "complexity": 9,
+      "cognitive": 8,
+      "depth": 2,
+      "params": 1,
       "statements": 18
     },
-    "packages/indexers/src/xml.ts": {
-      "lines": 442,
-      "functionLines": 78,
-      "complexity": 21,
-      "cognitive": 42,
+    "packages/indexers/src/xml-errors.ts": {
+      "lines": 12,
+      "functionLines": 4,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 2
+    },
+    "packages/indexers/src/xml-feed.ts": {
+      "lines": 128,
+      "functionLines": 15,
+      "complexity": 6,
+      "cognitive": 9,
       "depth": 3,
       "params": 2,
-      "statements": 52
+      "statements": 8
+    },
+    "packages/indexers/src/xml-tags.ts": {
+      "lines": 117,
+      "functionLines": 20,
+      "complexity": 6,
+      "cognitive": 6,
+      "depth": 2,
+      "params": 3,
+      "statements": 14
+    },
+    "packages/indexers/src/xml-tree.ts": {
+      "lines": 143,
+      "functionLines": 12,
+      "complexity": 6,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 3,
+      "statements": 8
+    },
+    "packages/indexers/src/xml.ts": {
+      "lines": 40,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
     }
   },
   "duplication": {
-    "percentage": 0.168,
-    "clones": 9,
-    "lines": 71873,
-    "tokens": 372532,
+    "percentage": 0.151,
+    "clones": 8,
+    "lines": 72204,
+    "tokens": 373577,
     "pairs": [
       "apps/api/src/airing/airing.service.ts <-> apps/api/src/series/series.refresh.ts",
       "apps/api/src/db/migrations/20261030000003_blocklist.ts <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts",
       "apps/api/src/db/repositories/release.repository.ts <-> apps/api/src/db/repositories/release.repository.ts",
       "apps/api/src/releases/releases.controller.ts <-> apps/api/src/series/series.controller.ts",
       "apps/api/src/series/series.format.ts <-> apps/web/src/api/series.ts",
-      "apps/web/src/tv/tvSeries.css <-> apps/web/src/tv/tvSeries.css",
-      "packages/indexers/src/title-match.ts <-> packages/indexers/src/values.ts"
+      "apps/web/src/tv/tvSeries.css <-> apps/web/src/tv/tvSeries.css"
     ]
   }
 }
