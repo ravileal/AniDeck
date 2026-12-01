@@ -3186,11 +3186,20 @@
       "params": 2,
       "statements": 9
     },
+    "packages/indexers/src/http-types.ts": {
+      "lines": 25,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 0
+    },
     "packages/indexers/src/http.ts": {
-      "lines": 129,
+      "lines": 121,
       "functionLines": 48,
-      "complexity": 10,
-      "cognitive": 9,
+      "complexity": 8,
+      "cognitive": 6,
       "depth": 3,
       "params": 2,
       "statements": 16
@@ -3230,13 +3239,85 @@
       "statements": 25
     },
     "packages/indexers/src/parse.ts": {
-      "lines": 940,
-      "functionLines": 241,
-      "complexity": 28,
-      "cognitive": 51,
-      "depth": 6,
+      "lines": 138,
+      "functionLines": 34,
+      "complexity": 7,
+      "cognitive": 6,
+      "depth": 1,
       "params": 4,
-      "statements": 64
+      "statements": 9
+    },
+    "packages/indexers/src/parse/attributes.ts": {
+      "lines": 134,
+      "functionLines": 18,
+      "complexity": 9,
+      "cognitive": 8,
+      "depth": 2,
+      "params": 3,
+      "statements": 8
+    },
+    "packages/indexers/src/parse/description-subs.ts": {
+      "lines": 318,
+      "functionLines": 23,
+      "complexity": 7,
+      "cognitive": 8,
+      "depth": 3,
+      "params": 4,
+      "statements": 14
+    },
+    "packages/indexers/src/parse/episodes.ts": {
+      "lines": 142,
+      "functionLines": 29,
+      "complexity": 5,
+      "cognitive": 3,
+      "depth": 2,
+      "params": 2,
+      "statements": 6
+    },
+    "packages/indexers/src/parse/release-markers.ts": {
+      "lines": 88,
+      "functionLines": 12,
+      "complexity": 7,
+      "cognitive": 4,
+      "depth": 1,
+      "params": 2,
+      "statements": 9
+    },
+    "packages/indexers/src/parse/subs.ts": {
+      "lines": 73,
+      "functionLines": 27,
+      "complexity": 10,
+      "cognitive": 9,
+      "depth": 1,
+      "params": 2,
+      "statements": 14
+    },
+    "packages/indexers/src/parse/subtitle-languages.ts": {
+      "lines": 208,
+      "functionLines": 18,
+      "complexity": 7,
+      "cognitive": 8,
+      "depth": 3,
+      "params": 3,
+      "statements": 11
+    },
+    "packages/indexers/src/parse/tokens.ts": {
+      "lines": 45,
+      "functionLines": 20,
+      "complexity": 8,
+      "cognitive": 6,
+      "depth": 2,
+      "params": 1,
+      "statements": 11
+    },
+    "packages/indexers/src/parse/types.ts": {
+      "lines": 69,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
     },
     "packages/indexers/src/port.ts": {
       "lines": 118,
@@ -3248,13 +3329,85 @@
       "statements": 6
     },
     "packages/indexers/src/profile.ts": {
-      "lines": 801,
-      "functionLines": 137,
-      "complexity": 47,
-      "cognitive": 87,
-      "depth": 6,
+      "lines": 41,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
+    "packages/indexers/src/profile/assembly.ts": {
+      "lines": 73,
+      "functionLines": 22,
+      "complexity": 4,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 2,
+      "statements": 10
+    },
+    "packages/indexers/src/profile/rules.ts": {
+      "lines": 109,
+      "functionLines": 20,
+      "complexity": 8,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 3,
+      "statements": 12
+    },
+    "packages/indexers/src/profile/types.ts": {
+      "lines": 57,
+      "functionLines": 5,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 3
+    },
+    "packages/indexers/src/profile/validation/attribute-values.ts": {
+      "lines": 227,
+      "functionLines": 40,
+      "complexity": 10,
+      "cognitive": 10,
+      "depth": 3,
       "params": 4,
-      "statements": 75
+      "statements": 18
+    },
+    "packages/indexers/src/profile/validation/limits.ts": {
+      "lines": 17,
+      "functionLines": 3,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 1
+    },
+    "packages/indexers/src/profile/validation/profile.ts": {
+      "lines": 263,
+      "functionLines": 24,
+      "complexity": 8,
+      "cognitive": 12,
+      "depth": 3,
+      "params": 4,
+      "statements": 15
+    },
+    "packages/indexers/src/profile/validation/values-section.ts": {
+      "lines": 290,
+      "functionLines": 25,
+      "complexity": 7,
+      "cognitive": 7,
+      "depth": 2,
+      "params": 4,
+      "statements": 14
+    },
+    "packages/indexers/src/profile/value-sets.ts": {
+      "lines": 68,
+      "functionLines": 22,
+      "complexity": 7,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 3,
+      "statements": 8
     },
     "packages/indexers/src/registry.ts": {
       "lines": 90,
@@ -3266,13 +3419,67 @@
       "statements": 15
     },
     "packages/indexers/src/score.ts": {
-      "lines": 517,
-      "functionLines": 164,
-      "complexity": 48,
-      "cognitive": 42,
+      "lines": 120,
+      "functionLines": 6,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 2,
+      "statements": 4
+    },
+    "packages/indexers/src/score/base.ts": {
+      "lines": 57,
+      "functionLines": 23,
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 4,
+      "statements": 13
+    },
+    "packages/indexers/src/score/context.ts": {
+      "lines": 117,
+      "functionLines": 22,
+      "complexity": 5,
+      "cognitive": 4,
       "depth": 2,
       "params": 4,
-      "statements": 81
+      "statements": 6
+    },
+    "packages/indexers/src/score/signals.ts": {
+      "lines": 67,
+      "functionLines": 11,
+      "complexity": 5,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 2,
+      "statements": 8
+    },
+    "packages/indexers/src/score/tally.ts": {
+      "lines": 259,
+      "functionLines": 19,
+      "complexity": 7,
+      "cognitive": 6,
+      "depth": 2,
+      "params": 3,
+      "statements": 10
+    },
+    "packages/indexers/src/score/types.ts": {
+      "lines": 29,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
+    "packages/indexers/src/score/weights.ts": {
+      "lines": 73,
+      "functionLines": 9,
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 3,
+      "statements": 4
     },
     "packages/indexers/src/title-match.ts": {
       "lines": 596,
@@ -3312,10 +3519,10 @@
     }
   },
   "duplication": {
-    "percentage": 0.519,
+    "percentage": 0.512,
     "clones": 20,
-    "lines": 60911,
-    "tokens": 322633,
+    "lines": 61665,
+    "tokens": 326161,
     "pairs": [
       "apps/api/src/airing/airing.service.ts <-> apps/api/src/series/series.refresh.ts",
       "apps/api/src/db/migrations/20261030000003_blocklist.ts <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts",

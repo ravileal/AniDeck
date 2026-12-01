@@ -13,7 +13,7 @@ export default defineConfig({
     include: ['src/**/*.spec.ts', 'test/**/*.spec.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/parse.ts', 'src/score.ts'],
+      include: ['src/parse.ts', 'src/parse/**/*.ts', 'src/score.ts', 'src/score/**/*.ts'],
       thresholds: {
         lines: 90,
         branches: 90,

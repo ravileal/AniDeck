@@ -7,24 +7,9 @@
  * free: `fetchImpl` is injectable so the unit tests never touch the network.
  */
 import { IndexerUnavailableError } from './port.js';
+import type { FetchLike, HttpResponseLike, IndexerLogger } from './http-types.js';
 
-export interface IndexerLogger {
-  debug(message: string, meta?: Record<string, unknown>): void;
-}
-
-/** Structural subset of `Response` so tests can return a plain object. */
-export interface HttpResponseLike {
-  readonly ok: boolean;
-  readonly status: number;
-  text(): Promise<string>;
-}
-
-export interface FetchLikeInit {
-  readonly signal: AbortSignal;
-  readonly headers: Record<string, string>;
-}
-
-export type FetchLike = (url: string, init: FetchLikeInit) => Promise<HttpResponseLike>;
+export type { FetchLike, FetchLikeInit, HttpResponseLike, IndexerLogger } from './http-types.js';
 
 export const INDEXER_USER_AGENT = 'anime-tracker/0.1';
 export const DEFAULT_TIMEOUT_MS = 15_000;
@@ -38,6 +23,21 @@ export interface FetchOptions {
 }
 
 const defaultFetch: FetchLike = (url, init) => globalThis.fetch(url, init);
+
+/** A thrown fetch value, normalised to the one error type the port promises. */
+function asUnavailableError(url: string, error: unknown): IndexerUnavailableError {
+  if (error instanceof IndexerUnavailableError) return error;
+  return new IndexerUnavailableError(`request to ${url} failed: ${describe(error)}`, {
+    url,
+    retryable: true,
+    cause: error,
+  });
+}
+
+/** One more attempt only while the failure is retryable and the loop is not exhausted. */
+function shouldRetry(failure: IndexerUnavailableError, isLastAttempt: boolean): boolean {
+  return failure.retryable && !isLastAttempt;
+}
 
 /**
  * GET `url` and return the body as text.
@@ -53,20 +53,12 @@ export async function fetchText(url: string, options: FetchOptions = {}): Promis
     try {
       return await requestOnce(url, options);
     } catch (error) {
-      const failure =
-        error instanceof IndexerUnavailableError
-          ? error
-          : new IndexerUnavailableError(`request to ${url} failed: ${describe(error)}`, {
-              url,
-              retryable: true,
-              cause: error,
-            });
-      last = failure;
-      if (!failure.retryable || attempt === attempts) throw failure;
+      last = asUnavailableError(url, error);
+      if (!shouldRetry(last, attempt === attempts)) throw last;
       options.logger?.debug('indexer request failed, retrying once', {
         url,
         attempt,
-        error: failure.message,
+        error: last.message,
       });
     }
   }

@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  detectSeason,
+  detectVersion,
+  hasBatchMarker,
+  isBatchRelease,
+  isSeasonPack,
+} from '../src/parse/release-markers.js';
+
+/** Unit coverage for the markers that are not the episode number: season, version, pack, batch. */
+
+describe('detectSeason', () => {
+  it.each([
+    ['[G] Show S02E05', 2],
+    ['[G] Show S03 [1080p]', 3],
+    ['[G] Show Season 4', 4],
+    ['[G] Show 2nd Season', 2],
+    ['[G] Show - 05', null],
+    ['[G] Movie', null],
+  ])('%s → %s', (title, season) => {
+    expect(detectSeason(title)).toBe(season);
+  });
+});
+
+describe('detectVersion', () => {
+  it.each([
+    ['[G] Show - 05v3', 3],
+    ['[G] Show v2', 2],
+    ['[G] Show Version 3', 3],
+    ['[G] Show - 05', 1],
+  ])('%s → %s', (title, version) => {
+    expect(detectVersion(title)).toBe(version);
+  });
+});
+
+describe('isSeasonPack', () => {
+  it('treats a run from episode 1 as a pack', () => {
+    expect(isSeasonPack([1, 2, 3], '[G] Show')).toBe(true);
+  });
+
+  it('treats a single numbered episode as a single file', () => {
+    expect(isSeasonPack([5], '[G] Show S01')).toBe(false);
+  });
+
+  it('treats an unnumbered title as a pack unless it names a film or special', () => {
+    expect(isSeasonPack([], '[G] Show S01 [1080p]')).toBe(true);
+    expect(isSeasonPack([], '[G] Show Movie')).toBe(false);
+    expect(isSeasonPack([], '[G] Show OVA')).toBe(false);
+  });
+});
+
+describe('batch markers', () => {
+  it('reads the batch word and the multi-episode list', () => {
+    expect(hasBatchMarker('[G] Show Complete')).toBe(true);
+    expect(hasBatchMarker('[G] Show - 01')).toBe(false);
+    expect(isBatchRelease('[G] Show', [1, 2])).toBe(true);
+    expect(isBatchRelease('[G] Show', [1])).toBe(false);
+  });
+});

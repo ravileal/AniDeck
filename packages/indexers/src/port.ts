@@ -11,7 +11,7 @@
 /** Adapters that are actually implemented, plus the two measured as blocked (F4/F5). */
 export type IndexerId = 'nyaa' | 'tokyotosho' | 'anidex' | 'animetosho';
 
-import type { FetchLike, IndexerLogger } from './http.js';
+import type { FetchLike, IndexerLogger } from './http-types.js';
 
 /** A release search request. One request per series episode/pack, not per synonym. */
 export interface TitleQuery {

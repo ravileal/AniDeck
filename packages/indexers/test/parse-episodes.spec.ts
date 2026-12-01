@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+
+import { detectEpisodes, expandRange, scrubForEpisodes } from '../src/parse/episodes.js';
+
+/**
+ * Unit coverage for the episode cascade: each pattern is its own function, so one case per pattern
+ * proves the order without going through the whole release parser.
+ */
+
+describe('detectEpisodes — pattern cascade', () => {
+  it.each([
+    ['[G] Show - 01 [1080p]', [1], null],
+    ['[G] Show S02E05 [WEB-DL]', [5], null],
+    ['[G] Show S02E01-E03', [1, 2, 3], null],
+    ['[G] Show - 01-13 [BD]', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], null],
+    ['[G] Show Episode 5', [5], null],
+    ['[G] Show EP05-06', [5, 6], null],
+    ['[G] Show E07', [7], null],
+    ['[G] Show - 07v2', [7], 2],
+    ['[G] Show 2024 - 09', [9], null],
+    ['[G] Movie Title', [], null],
+  ])('%s → %j', (title, episodes, version) => {
+    expect(detectEpisodes(title)).toEqual({ episodes, version });
+  });
+});
+
+describe('expandRange', () => {
+  it('keeps a single episode for a missing, reversed or absurd bound', () => {
+    expect(expandRange(3, undefined)).toEqual([3]);
+    expect(expandRange(3, 2)).toEqual([3]);
+    expect(expandRange(1, 2000)).toEqual([1]);
+    expect(expandRange(1, 3)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('scrubForEpisodes', () => {
+  it('removes years, resolutions, channel notation and codecs before extraction', () => {
+    const scrubbed = scrubForEpisodes('Show 2024 1080p AAC 2.0 10-bit x265');
+    expect(scrubbed).not.toMatch(/\d/);
+  });
+
+  it('keeps a real episode number', () => {
+    expect(scrubForEpisodes('Show - 05 [1080p]')).toContain('05');
+  });
+});
