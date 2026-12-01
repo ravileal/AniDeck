@@ -179,32 +179,75 @@ describe('moveVertically', () => {
 
 describe('clampScroll', () => {
   it('leaves the scroll alone while the focused card is already visible', () => {
-    expect(clampScroll(344, 344 + 100, 320, 1000, 2000)).toBe(344);
+    expect(
+      clampScroll({
+        current: 344,
+        itemStart: 344 + 100,
+        itemSize: 320,
+        viewport: 1000,
+        maxScroll: 2000,
+      }),
+    ).toBe(344);
   });
 
   it('scrolls right just enough to bring a card past the edge into view', () => {
-    expect(clampScroll(0, 1200, 320, 1000, 3000)).toBe(520);
+    expect(
+      clampScroll({ current: 0, itemStart: 1200, itemSize: 320, viewport: 1000, maxScroll: 3000 }),
+    ).toBe(520);
   });
 
   it('scrolls left when the card is behind the current offset', () => {
-    expect(clampScroll(688, 344, 320, 1000, 3000)).toBe(344);
+    expect(
+      clampScroll({ current: 688, itemStart: 344, itemSize: 320, viewport: 1000, maxScroll: 3000 }),
+    ).toBe(344);
   });
 
   it('never scrolls past the end of the track', () => {
     // The card sits past the ceiling: the landing the edges ask for is cut at `maxScroll`.
-    expect(clampScroll(0, 1800, 320, 1000, 1000)).toBe(1000);
-    expect(clampScroll(0, 1800, 320, 1000, -20)).toBe(0);
+    expect(
+      clampScroll({ current: 0, itemStart: 1800, itemSize: 320, viewport: 1000, maxScroll: 1000 }),
+    ).toBe(1000);
+    expect(
+      clampScroll({ current: 0, itemStart: 1800, itemSize: 320, viewport: 1000, maxScroll: -20 }),
+    ).toBe(0);
   });
 
   it('keeps the track’s safe margin instead of scrolling it away (inset)', () => {
     // `offsetLeft` includes the 48px padding; without the inset the first card lands flush on the
     // panel edge and the 1.04 ring spills outside the viewport.
-    expect(clampScroll(0, 48, 320, 1920, 8000, 48)).toBe(0);
-    expect(clampScroll(344, 48, 320, 1920, 8000, 48)).toBe(0);
+    expect(
+      clampScroll({
+        current: 0,
+        itemStart: 48,
+        itemSize: 320,
+        viewport: 1920,
+        maxScroll: 8000,
+        inset: 48,
+      }),
+    ).toBe(0);
+    expect(
+      clampScroll({
+        current: 344,
+        itemStart: 48,
+        itemSize: 320,
+        viewport: 1920,
+        maxScroll: 8000,
+        inset: 48,
+      }),
+    ).toBe(0);
   });
 
   it('leaves the same gap on the right when a card is reached going forward', () => {
-    expect(clampScroll(0, 1768, 320, 1920, 8000, 48)).toBe(216);
+    expect(
+      clampScroll({
+        current: 0,
+        itemStart: 1768,
+        itemSize: 320,
+        viewport: 1920,
+        maxScroll: 8000,
+        inset: 48,
+      }),
+    ).toBe(216);
   });
 });
 

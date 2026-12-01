@@ -1,9 +1,9 @@
 /**
  * The horizontal scroll that keeps the focused card visible, and nothing more.
  *
- * The public entry point is `clampScroll` in `tv/useTvFocus`: its six positional arguments are the
- * tested contract, and the web profile caps parameters at five, so the shape the tests call stays in
- * that (already ratcheted) file and the arithmetic lives here, named.
+ * The public entry point is `clampScroll` in `tv/useTvFocus`, which takes this same `ScrollLanding`
+ * object: the interface is the tested contract, and the call site names each number instead of
+ * relying on the order six positional arguments never made legible.
  */
 
 /** One landing: where the shelf is scrolled to, where the card starts, and how wide the track is. */

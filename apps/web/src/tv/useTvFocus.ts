@@ -1,4 +1,4 @@
-import { scrollToCard } from './focus/scroll';
+import { scrollToCard, type ScrollLanding } from './focus/scroll';
 
 /**
  * The TV focus engine (task T37, F2) — the module every TV screen imports.
@@ -23,10 +23,9 @@ import { scrollToCard } from './focus/scroll';
  *
  * This file is the import surface and stays the import surface: a screen keeps importing
  * `useTvFocus`, `moveOnStopMap`, `columnOf` or `TvFocus` from here, and the split is invisible to
- * it. `clampScroll` is declared here rather than in `focus/scroll` for one measurable reason: its
- * six positional arguments are the tested contract and the web profile caps parameters at five, so
- * the shape the tests call stays in this (already ratcheted) file while the arithmetic lives in
- * `focus/scroll`.
+ * it. `clampScroll` is declared here as the barrel's name for the landing rule, and it takes the
+ * named `ScrollLanding` object rather than six positional numbers: at a call site the field names
+ * say which number is the card and which is the track, and the order cannot be read wrong.
  */
 
 export type {
@@ -56,15 +55,9 @@ export { useTvFocus } from './focus/useTvFocus';
  * `current`, `itemStart` and `viewport` are `scrollLeft`, the card's offset inside the track and
  * the track's visible width. `inset` is the track's own horizontal padding: `offsetLeft` already
  * includes it, so a plain landing on `itemStart` would scroll the shelf's 48px safe margin away and
- * leave the first card (and its 1.04 ring) touching the panel edge.
+ * leave the first card (and its 1.04 ring) touching the panel edge — hence the name in the object
+ * instead of a trailing positional default a caller can silently drop.
  */
-export function clampScroll(
-  current: number,
-  itemStart: number,
-  itemSize: number,
-  viewport: number,
-  maxScroll: number,
-  inset = 0,
-): number {
-  return scrollToCard({ current, itemStart, itemSize, viewport, maxScroll, inset });
+export function clampScroll(landing: ScrollLanding): number {
+  return scrollToCard(landing);
 }
