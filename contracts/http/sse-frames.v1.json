@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "endpoint": "GET /api/v1/queue/stream",
+  "frames": [
+    {
+      "event": "ready",
+      "data": "{\"subscription\":[\"download.progress\"],\"hint\":\"live rows and numbers — no polling\"}",
+      "raw": "event: ready\ndata: {\"subscription\":[\"download.progress\"],\"hint\":\"live rows and numbers — no polling\"}\n\n"
+    },
+    {
+      "event": "snapshot",
+      "data": "{\"topic\":\"download.progress\",\"seq\":41,\"receivedAt\":\"2026-11-04T12:00:00.000Z\",\"payload\":{\"source\":\"transmission\",\"sampledAt\":\"2026-11-04T12:00:00.000Z\",\"count\":1,\"torrents\":[{\"infoHash\":\"abcdef0123456789abcdef0123456789abcdef01\",\"name\":\"[Erai-raws] Yagate Kimi ni Naru - 01-02 [1080p]\",\"percent\":42.7,\"rateDownload\":1250000,\"rateUpload\":34000,\"etaSeconds\":3600,\"status\":4,\"leftBytes\":861000000,\"totalBytes\":1500000000,\"downloadedBytes\":639000000,\"downloadDir\":\"/downloads/anime\",\"error\":0,\"errorString\":\"\"}]}}",
+      "raw": "event: snapshot\ndata: {\"topic\":\"download.progress\",\"seq\":41,\"receivedAt\":\"2026-11-04T12:00:00.000Z\",\"payload\":{\"source\":\"transmission\",\"sampledAt\":\"2026-11-04T12:00:00.000Z\",\"count\":1,\"torrents\":[{\"infoHash\":\"abcdef0123456789abcdef0123456789abcdef01\",\"name\":\"[Erai-raws] Yagate Kimi ni Naru - 01-02 [1080p]\",\"percent\":42.7,\"rateDownload\":1250000,\"rateUpload\":34000,\"etaSeconds\":3600,\"status\":4,\"leftBytes\":861000000,\"totalBytes\":1500000000,\"downloadedBytes\":639000000,\"downloadDir\":\"/downloads/anime\",\"error\":0,\"errorString\":\"\"}]}}\n\n"
+    },
+    {
+      "event": "queue",
+      "data": "{\"revision\":7,\"generatedAt\":\"2026-11-04T12:00:05.000Z\",\"count\":1,\"items\":[{\"id\":\"11111111-2222-3333-4444-555555555555\",\"seriesId\":7,\"releaseId\":21,\"season\":1,\"episodes\":[1,2],\"state\":\"downloading\",\"phase\":\"downloading\",\"prepareError\":null,\"attempts\":0,\"lastError\":null,\"removedEpisodes\":[],\"downloadRemovedAt\":null,\"pausedAt\":null,\"chainId\":\"11111111-2222-3333-4444-555555555555\",\"swap\":null,\"createdAt\":\"2026-11-04T11:59:00.000Z\",\"updatedAt\":\"2026-11-04T12:00:04.000Z\",\"series\":{\"id\":7,\"title\":\"Yagate Kimi ni Naru\"},\"source\":{\"indexer\":\"nyaa\",\"title\":\"[Erai-raws] Yagate Kimi ni Naru - 01-02 [1080p]\",\"pageUrl\":\"https://nyaa.si/view/21\",\"infoHash\":\"abcdef0123456789abcdef0123456789abcdef01\",\"size\":1500000000,\"category\":\"Anime\"},\"timeline\":[{\"state\":\"queued\",\"at\":\"2026-11-04T11:59:00.000Z\"},{\"state\":\"downloading\",\"at\":\"2026-11-04T11:59:30.000Z\"}],\"files\":[],\"translation\":null}]}",
+      "raw": "event: queue\ndata: {\"revision\":7,\"generatedAt\":\"2026-11-04T12:00:05.000Z\",\"count\":1,\"items\":[{\"id\":\"11111111-2222-3333-4444-555555555555\",\"seriesId\":7,\"releaseId\":21,\"season\":1,\"episodes\":[1,2],\"state\":\"downloading\",\"phase\":\"downloading\",\"prepareError\":null,\"attempts\":0,\"lastError\":null,\"removedEpisodes\":[],\"downloadRemovedAt\":null,\"pausedAt\":null,\"chainId\":\"11111111-2222-3333-4444-555555555555\",\"swap\":null,\"createdAt\":\"2026-11-04T11:59:00.000Z\",\"updatedAt\":\"2026-11-04T12:00:04.000Z\",\"series\":{\"id\":7,\"title\":\"Yagate Kimi ni Naru\"},\"source\":{\"indexer\":\"nyaa\",\"title\":\"[Erai-raws] Yagate Kimi ni Naru - 01-02 [1080p]\",\"pageUrl\":\"https://nyaa.si/view/21\",\"infoHash\":\"abcdef0123456789abcdef0123456789abcdef01\",\"size\":1500000000,\"category\":\"Anime\"},\"timeline\":[{\"state\":\"queued\",\"at\":\"2026-11-04T11:59:00.000Z\"},{\"state\":\"downloading\",\"at\":\"2026-11-04T11:59:30.000Z\"}],\"files\":[],\"translation\":null}]}\n\n"
+    },
+    {
+      "event": "progress",
+      "data": "{\"topic\":\"download.progress\",\"seq\":42,\"receivedAt\":\"2026-11-04T12:00:05.000Z\",\"payload\":{\"source\":\"transmission\",\"sampledAt\":\"2026-11-04T12:00:05.000Z\",\"count\":1,\"torrents\":[{\"infoHash\":\"abcdef0123456789abcdef0123456789abcdef01\",\"name\":\"[Erai-raws] Yagate Kimi ni Naru - 01-02 [1080p]\",\"percent\":45.2,\"rateDownload\":1250000,\"rateUpload\":34000,\"etaSeconds\":3600,\"status\":4,\"leftBytes\":861000000,\"totalBytes\":1500000000,\"downloadedBytes\":639000000,\"downloadDir\":\"/downloads/anime\",\"error\":0,\"errorString\":\"\"}]}}",
+      "raw": "event: progress\ndata: {\"topic\":\"download.progress\",\"seq\":42,\"receivedAt\":\"2026-11-04T12:00:05.000Z\",\"payload\":{\"source\":\"transmission\",\"sampledAt\":\"2026-11-04T12:00:05.000Z\",\"count\":1,\"torrents\":[{\"infoHash\":\"abcdef0123456789abcdef0123456789abcdef01\",\"name\":\"[Erai-raws] Yagate Kimi ni Naru - 01-02 [1080p]\",\"percent\":45.2,\"rateDownload\":1250000,\"rateUpload\":34000,\"etaSeconds\":3600,\"status\":4,\"leftBytes\":861000000,\"totalBytes\":1500000000,\"downloadedBytes\":639000000,\"downloadDir\":\"/downloads/anime\",\"error\":0,\"errorString\":\"\"}]}}\n\n"
+    },
+    {
+      "event": "lag",
+      "data": "{\"skipped\":3}",
+      "raw": "event: lag\ndata: {\"skipped\":3}\n\n"
+    },
+    {
+      "event": "hub",
+      "data": "{\"state\":\"reconnecting\",\"attempts\":2}",
+      "raw": "event: hub\ndata: {\"state\":\"reconnecting\",\"attempts\":2}\n\n"
+    },
+    {
+      "event": null,
+      "data": null,
+      "raw": ": ping\n\n"
+    }
+  ]
+}

@@ -588,9 +588,9 @@ newest-first notification feed.
 ```
 GET /api/v1/queue/stream   (text/event-stream, no replay of its own; same-origin, no auth)
 
-event: ready     data: {"subscription":["download.progress"],"hint":"live rows and numbers"}
-event: queue     data: {"revision":7,"generatedAt":"…","count":12,"items":[QueueItemDTO…]}
+event: ready     data: {"subscription":["download.progress"],"hint":"live rows and numbers — no polling"}
 event: snapshot  data: {"topic":"download.progress","seq":41,"receivedAt":"…","payload":{…}}
+event: queue     data: {"revision":7,"generatedAt":"…","count":12,"items":[QueueItemDTO…]}
 event: progress  data: {"topic":"download.progress","seq":42,"receivedAt":"…","payload":{…}}
 event: lag       data: {"skipped":3}
 event: hub       data: {"state":"reconnecting","attempts":2}
@@ -601,6 +601,12 @@ payload = {"source":"transmission","sampledAt":"…","count":1,"torrents":[
    "etaSeconds":3600,"status":4,"leftBytes":…,"totalBytes":…,"downloadedBytes":…,
    "downloadDir":"/downloads/anime","error":0,"errorString":""}]}
 ```
+
+The order above is the order a connection writes: `ready` first, then the replayed `snapshot` (when the
+api has one), then the rows. The exact bytes of every frame — data and separators — are frozen in
+`contracts/http/sse-frames.v1.json`, which the controller spec regenerates
+(`UPDATE_CONTRACT_FIXTURES=1`) and the web parser spec consumes, so a renamed event or field fails
+on both sides.
 
 **Rows.** This route is the queue screen's only source of rows: there is no `GET /api/v1/queue`
 poll. `items` is exactly what `GET /api/v1/queue` answers — same DTO, same order, no `?state=`
