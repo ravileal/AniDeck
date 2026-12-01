@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState } from 'react';
+import type { TvFocus, TvLayout, TvRowAxis } from './types';
+import { TV_SHELF_SELECTOR } from './constants';
+import { isInRail, isTypingTarget } from './dom';
+import { horizontalPadding, scrollToCard } from './scroll';
+import type { FocusableCard } from './useCardRegistry';
+
+/**
+ * The ring's effect on the screen: the DOM focus follows the stop, and the shelf follows the card.
+ *
+ * `useTvFocus` keeps the *decision*; this file makes the browser agree with it. Two things can
+ * disagree otherwise, and both were measured on a television: the accent border (`data-focused`)
+ * pointing at one card while `document.activeElement` sits on another, and a focused card half
+ * outside the track after the panel's geometry changed.
+ */
+
+/**
+ * How long the ring keeps re-asserting that its card has the browser's focus, and how often.
+ *
+ * A history navigation (the TV coming back from the player) re-applies the browser's own idea of the
+ * focus once the document is up — measured late enough that a couple of frames were not enough: the
+ * card said `data-focused` and `document.activeElement` said `BODY` two seconds after the return.
+ * Two seconds of checks at 200 ms, plus a re-assert on `pageshow`/`focus`, covers the restore and
+ * costs nothing on a normal move (the first check already passes).
+ */
+const FOCUS_HOLD_MS = 200;
+const FOCUS_HOLD_ATTEMPTS = 10;
+
+export interface FocusPaintOptions {
+  enabled: boolean;
+  focused: TvFocus | null;
+  /** The shape of the shelves, so a shelf that appeared above the stop re-paints the same card. */
+  rowsKey: string;
+  layout: TvLayout;
+  axes: readonly TvRowAxis[] | undefined;
+  /** The painted element at a stop, from the card registry. */
+  cardAt: (row: number, index: number) => FocusableCard | undefined;
+}
+
+export function useFocusPaint(options: FocusPaintOptions): void {
+  const { enabled, focused, rowsKey, layout, axes, cardAt } = options;
+
+  /**
+   * A viewport change re-runs the paint/scroll pass. The panel of a TV never resizes, but the same
+   * screen is opened in a browser window and on a rotated phone, and the shelf's geometry (48px of
+   * safe margin, how many cards fit) changes with it: without a re-clamp the card that was focused
+   * stays half outside the new track — measured at 390px wide, the ring had a card clipped by 24px
+   * because the old offset was still applied after the margin shrank.
+   */
+  const [layoutTick, setLayoutTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const onResize = (): void => setLayoutTick((value) => value + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [enabled]);
+
+  // Read through refs for the same reason `useRingState` does: the effect's identity must not change
+  // with an inline `axes` array, or every render would re-focus and re-scroll the shelf.
+  const layoutRef = useRef<TvLayout>(layout);
+  layoutRef.current = layout;
+  const axesRef = useRef<readonly TvRowAxis[]>(axes ?? []);
+  axesRef.current = axes ?? [];
+
+  /**
+   * Paint and scroll.
+   *
+   * `rowsKey` is a dependency on purpose. Moving a stop is not the only way the focused element can
+   * change: a shelf that appears above the current one shifts every card down a row, and the ring
+   * would then paint `data-focused` on one card while the browser's focus stayed on another (the
+   * Enter key follows the ring, so the two disagreeing is the worst of both). Re-running the effect
+   * whenever the shape of the shelves changes keeps `document.activeElement` and the accent border
+   * on the same card.
+   */
+  useEffect(() => {
+    if (!enabled || focused === null) return;
+    const card = cardAt(focused.row, focused.index);
+    if (card === undefined) return;
+
+    card.focus({ preventScroll: true });
+
+    /**
+     * Hold the focus, for a moment. A history navigation (the TV coming back from the player, or
+     * the browser's own back) restores *its* idea of the focus after the document is up, and that
+     * idea is the old one — the ring then paints `data-focused` on a card while `activeElement` is
+     * `body`. Measured exactly that way: the card said `4:1` and the document said `BODY`, so the
+     * ring's state was right and the visible focus was nowhere. Re-asserting it for a couple of
+     * seconds, and again whenever the page is shown or the window takes focus back, keeps the accent
+     * border and the browser's focus on the same card — which is what `:focus-visible` and any
+     * assistive device read.
+     */
+    let attempt = 0;
+    let timer = 0;
+    const hold = (): void => {
+      if (document.activeElement !== (card as unknown as Element)) {
+        // Never steal it from a field: a screen with an input owns its own keys (and its own focus).
+        if (isTypingTarget(document.activeElement)) return;
+        // Nor from the rail: a ← on the wall's left edge handed the ring over on purpose (T66 §1).
+        if (isInRail(document.activeElement)) return;
+        card.focus({ preventScroll: true });
+      }
+      attempt += 1;
+      if (attempt < FOCUS_HOLD_ATTEMPTS) timer = window.setTimeout(hold, FOCUS_HOLD_MS);
+    };
+    hold();
+
+    // The two moments the browser restores its own focus: the page coming back from a history
+    // navigation (`pageshow`) and the window regaining focus.
+    window.addEventListener('pageshow', hold);
+    window.addEventListener('focus', hold);
+
+    const shelf = card.closest(TV_SHELF_SELECTOR) as
+      | (Element & {
+          scrollLeft: number;
+          scrollTop: number;
+          clientWidth: number;
+          clientHeight: number;
+          scrollWidth: number;
+          scrollHeight: number;
+        })
+      | null;
+    const cleanup = (): void => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pageshow', hold);
+      window.removeEventListener('focus', hold);
+    };
+    if (shelf === null) return cleanup;
+
+    /**
+     * Which scroll this card needs. The columns layout stacks the episodes, and its vertical list is
+     * scrolled by the *screen* (`focusScrollDelta`, which centres the stop); the ring deliberately
+     * does not clamp it too (T40 §3) — two passes fought, and the loser was the centring.
+     */
+    const vertical =
+      layoutRef.current === 'columns' &&
+      (axesRef.current[focused.row] ?? 'vertical') === 'vertical';
+    if (vertical) return cleanup;
+
+    const box = card as unknown as { offsetLeft?: number; offsetWidth?: number };
+    const next = scrollToCard({
+      current: shelf.scrollLeft,
+      itemStart: typeof box.offsetLeft === 'number' ? box.offsetLeft : card.offsetLeft,
+      itemSize: typeof box.offsetWidth === 'number' ? box.offsetWidth : card.offsetWidth,
+      viewport: shelf.clientWidth,
+      maxScroll: shelf.scrollWidth - shelf.clientWidth,
+      inset: horizontalPadding(shelf),
+    });
+    if (next !== shelf.scrollLeft) shelf.scrollLeft = next;
+
+    return cleanup;
+  }, [enabled, focused, rowsKey, layoutTick, cardAt]);
+}
