@@ -1,0 +1,177 @@
+{
+  "note": "Known contract drift, read by scripts/contract-drift.mjs (gate step `contracts`). Shrink-only: `node scripts/contract-drift.mjs --update` drops findings that no longer exist and refuses to record one that was not already here.",
+  "version": 1,
+  "findings": {
+    "AnimeMetadata.airDates:optionality": {
+      "count": 1
+    },
+    "AnimeMetadata.bannerImage:field-missing": {
+      "count": 1
+    },
+    "AnimeMetadata.matchScore:field-extra": {
+      "count": 1
+    },
+    "AnimeMetadata.relations:field-missing": {
+      "count": 1
+    },
+    "AnimePreviewDto.bannerImage:field-missing": {
+      "count": 1
+    },
+    "AnimePreviewDto.matchScore:field-extra": {
+      "count": 1
+    },
+    "EpisodeDownloadDto.phase:optionality": {
+      "count": 1
+    },
+    "EpisodeDownloadDto.prepareError:optionality": {
+      "count": 1
+    },
+    "EpisodeDto.download:optionality": {
+      "count": 1
+    },
+    "EpisodeDto.download.infoHash:optionality": {
+      "count": 1
+    },
+    "EpisodeDto.download.phase:optionality": {
+      "count": 1
+    },
+    "EpisodeDto.download.prepareError:optionality": {
+      "count": 1
+    },
+    "EpisodeDto.file:optionality": {
+      "count": 1
+    },
+    "EpisodeDto.progress:optionality": {
+      "count": 1
+    },
+    "EpisodeDto.thumbUrl:optionality": {
+      "count": 1
+    },
+    "EpisodeDto.watched:optionality": {
+      "count": 1
+    },
+    "ParsedRelease.codec:type": {
+      "count": 1
+    },
+    "ParsedRelease.resolution:type": {
+      "count": 1
+    },
+    "ParsedRelease.source:type": {
+      "count": 1
+    },
+    "ParsedRelease.subs:type": {
+      "count": 1
+    },
+    "PlaybackDto.playerBaseUrl:optionality": {
+      "count": 1
+    },
+    "PlaybackDto.playerToken:optionality": {
+      "count": 1
+    },
+    "PlaybackDto.playerUrl:optionality": {
+      "count": 1
+    },
+    "PlaybackSubtitleDto.track:optionality": {
+      "count": 1
+    },
+    "PlaybackSubtitleDto.translated:optionality": {
+      "count": 1
+    },
+    "QueueHistoryDto.chainId:nullability": {
+      "count": 1
+    },
+    "QueueHistoryHealthDto.peersConnected:nullability": {
+      "count": 1
+    },
+    "QueueHistoryHealthDto.reason:nullability": {
+      "count": 1
+    },
+    "QueueHistoryHealthDto.verdict:type": {
+      "count": 1
+    },
+    "QueueHistorySwapDto.details.ageSeconds:nullability": {
+      "count": 1
+    },
+    "QueueHistorySwapDto.details.peersConnected:nullability": {
+      "count": 1
+    },
+    "QueueHistorySwapDto.details.verdict:type": {
+      "count": 1
+    },
+    "QueueHistorySwapDto.from.indexer:nullability": {
+      "count": 1
+    },
+    "QueueItemDto.chainId:nullability": {
+      "count": 1
+    },
+    "QueueItemDto.chainId:optionality": {
+      "count": 1
+    },
+    "QueueItemDto.downloadRemovedAt:optionality": {
+      "count": 1
+    },
+    "QueueItemDto.pausedAt:optionality": {
+      "count": 1
+    },
+    "QueueItemDto.phase:optionality": {
+      "count": 1
+    },
+    "QueueItemDto.prepareError:optionality": {
+      "count": 1
+    },
+    "QueueItemDto.swap:optionality": {
+      "count": 1
+    },
+    "QueueItemDto.swap.reason:type": {
+      "count": 1
+    },
+    "QueueItemDto.translation.progress:field-extra": {
+      "count": 1
+    },
+    "QueueTransitionDto.from:type": {
+      "count": 1
+    },
+    "QueueTransitionDto.to:type": {
+      "count": 1
+    },
+    "QueueTranslationDto.progress:field-extra": {
+      "count": 1
+    },
+    "QueueTranslationDto.status:type": {
+      "count": 1
+    },
+    "ScoringDto.profile.categories:optionality": {
+      "count": 1
+    },
+    "ScoringDto.profile.values:optionality": {
+      "count": 1
+    },
+    "ScoringDto.profile.weights:type": {
+      "count": 1
+    },
+    "ScoringDto.source:optionality": {
+      "count": 1
+    },
+    "SeriesDto.averageScore:optionality": {
+      "count": 1
+    },
+    "SeriesDto.bannerImage:optionality": {
+      "count": 1
+    },
+    "SeriesDto.description:optionality": {
+      "count": 1
+    },
+    "SeriesDto.descriptionPt:optionality": {
+      "count": 1
+    },
+    "SeriesDto.genres:optionality": {
+      "count": 1
+    },
+    "SeriesDto.studios:optionality": {
+      "count": 1
+    },
+    "WatchEpisodeDto.state:optionality": {
+      "count": 1
+    }
+  }
+}

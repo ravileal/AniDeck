@@ -13,14 +13,20 @@
  *   node scripts/gate.sh   (node -> gate)
  *   pnpm -s gate           (package.json script -> the same gate)
  *
- * Behaviour: lint, typecheck, quality and test in that order, stopping at the first failing step,
- * skipping a step only when package.json has no such script; then `scripts/check-player-contract.sh`,
- * which asks the RUNNING player what contract it speaks. That last step is tolerant on purpose: the
- * gate is also run with no infrastructure (clean clone, CI), so "nobody answered" is a warning —
- * `PLAYER_CONTRACT_STRICT=1` makes it a failure for the environments that do have the sandbox up,
- * and a player that ANSWERS with a version it cannot honour always fails. Step logs go to stderr,
- * so stdout carries exactly one line: `GATE: PASS` or `GATE: FAIL <step>`. Exit code is 0 only on
- * PASS. Clean-clone safe: no Nx cloud, no Nx daemon.
+ * Behaviour: lint, typecheck, quality, contracts and test in that order, stopping at the first failing
+ * step, skipping a package script only when package.json has no such script. The `contracts` step is
+ * not a package script: it runs every `scripts/*.test.mjs` meter (the node:test suites that prove
+ * check-player-contract, contract-drift and change-coupling) and then
+ * `node scripts/contract-drift.mjs --strict`, which fails only on drift the committed
+ * `contracts-drift-baseline.json` does not carry. It fails closed — no test files found, a missing
+ * runner or a non-zero exit are failures, never skips — and runs the suites one at a time with a
+ * 3 GB heap cap so the whole gate stays under the 6 GB memory ceiling. Then
+ * `scripts/check-player-contract.sh`, which asks the RUNNING player what contract it speaks. That
+ * last step is tolerant on purpose: the gate is also run with no infrastructure (clean clone, CI),
+ * so "nobody answered" is a warning — `PLAYER_CONTRACT_STRICT=1` makes it a failure for the
+ * environments that do have the sandbox up, and a player that ANSWERS with a version it cannot
+ * honour always fails. Step logs go to stderr, so stdout carries exactly one line: `GATE: PASS` or
+ * `GATE: FAIL <step>`. Exit code is 0 only on PASS. Clean-clone safe: no Nx cloud, no Nx daemon.
  */
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -35,29 +41,100 @@ process.env.CI = process.env.CI || 'true';
 
 const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 const scripts = pkg.scripts || {};
-const steps = ['lint', 'typecheck', 'quality', 'test'];
+
+/**
+ * The contract meters. Two things are measured and both must pass: the node:test suites that prove
+ * the meters themselves (`scripts/*.test.mjs`), and the drift ratchet on this tree. Fail closed on
+ * every branch — a step that quietly skips when its runner is missing is a step whose bugs ship.
+ *
+ * `--test-concurrency=1` and a 3 GB old-space cap: each suite builds TypeScript programs, and the
+ * gate runs under a 6 GB cgroup, so ten suites at once is how an honest green turns into an OOM.
+ */
+function runContracts() {
+  const scriptsDir = path.join(repoRoot, 'scripts');
+  let suites;
+  try {
+    suites = fs
+      .readdirSync(scriptsDir)
+      .filter((name) => name.endsWith('.test.mjs'))
+      .sort();
+  } catch (error) {
+    process.stderr.write(`gate: cannot read ${scriptsDir}: ${error.message}\n`);
+    return 'could not list the contract suites';
+  }
+  if (suites.length === 0) return 'no scripts/*.test.mjs suite found';
+
+  for (const required of ['contract-drift.mjs']) {
+    if (!fs.existsSync(path.join(scriptsDir, required))) {
+      return `${required} is missing`;
+    }
+  }
+
+  const env = {
+    ...process.env,
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --max-old-space-size=3072`.trim(),
+  };
+  const meter = spawnSync(
+    process.execPath,
+    ['--test', '--test-concurrency=1', ...suites.map((name) => path.join(scriptsDir, name))],
+    { cwd: repoRoot, stdio: ['ignore', 2, 2], env },
+  );
+  if (meter.error) return `could not start node --test: ${meter.error.message}`;
+  if (meter.status !== 0) return `${suites.length} suite(s) failed`;
+
+  const ratchet = spawnSync(process.execPath, [path.join(scriptsDir, 'contract-drift.mjs'), '--strict'], {
+    cwd: repoRoot,
+    stdio: ['ignore', 2, 2],
+    env,
+  });
+  if (ratchet.error) return `could not start contract-drift: ${ratchet.error.message}`;
+  if (ratchet.status !== 0) return 'contract drift is not in the baseline';
+
+  process.stderr.write(`gate: contracts — ${suites.length} suite(s) green, drift ratchet green\n`);
+  return null;
+}
+
+/** Each step is a package script, except `contracts`, which has its own runner above. */
+const steps = [
+  { name: 'lint', kind: 'script' },
+  { name: 'typecheck', kind: 'script' },
+  { name: 'quality', kind: 'script' },
+  { name: 'contracts', kind: 'contracts' },
+  { name: 'test', kind: 'script' },
+];
 const ran = [];
 
 for (const step of steps) {
-  if (!scripts[step]) {
-    process.stderr.write(`gate: skipping ${step} (no such script)\n`);
+  if (step.kind === 'contracts') {
+    process.stderr.write(`gate: running ${step.name}\n`);
+    const failure = runContracts();
+    if (failure !== null) {
+      process.stderr.write(`gate: ${step.name} failed: ${failure}\n`);
+      process.stdout.write(`GATE: FAIL ${step.name}\n`);
+      process.exit(1);
+    }
+    ran.push(step.name);
     continue;
   }
-  process.stderr.write(`gate: running ${step}\n`);
-  const result = spawnSync('pnpm', ['-s', step], {
+  if (!scripts[step.name]) {
+    process.stderr.write(`gate: skipping ${step.name} (no such script)\n`);
+    continue;
+  }
+  process.stderr.write(`gate: running ${step.name}\n`);
+  const result = spawnSync('pnpm', ['-s', step.name], {
     cwd: repoRoot,
     stdio: ['ignore', 2, 2],
   });
   if (result.error) {
-    process.stderr.write(`gate: could not start pnpm for ${step}: ${result.error.message}\n`);
-    process.stdout.write(`GATE: FAIL ${step}\n`);
+    process.stderr.write(`gate: could not start pnpm for ${step.name}: ${result.error.message}\n`);
+    process.stdout.write(`GATE: FAIL ${step.name}\n`);
     process.exit(1);
   }
   if (result.status !== 0) {
-    process.stdout.write(`GATE: FAIL ${step}\n`);
+    process.stdout.write(`GATE: FAIL ${step.name}\n`);
     process.exit(typeof result.status === 'number' ? result.status : 1);
   }
-  ran.push(step);
+  ran.push(step.name);
 }
 
 // Player contract. The api drives the player's HTTP surface (torrents, HLS, subtitle-info,

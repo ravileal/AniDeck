@@ -1,0 +1,25 @@
+contract-drift: report mode — 3 api DTO types, 3 web mirror types, 5 api routes, 4 web call sites
+
+dto drift — 8 finding(s) across 1 of 3 compared type(s), 1 nested
+  unresolved     GenericDto.payload  api apps/api/src/things/dto/thing.dto.ts:18  web apps/web/src/api/types.ts:17  — type parameter
+  unresolved     LooseDto.anything  api apps/api/src/things/dto/thing.dto.ts:12  web apps/web/src/api/types.ts:11  — any
+  unresolved     LooseDto.union  api apps/api/src/things/dto/thing.dto.ts:14  web apps/web/src/api/types.ts:13  — union of object types
+  field-extra    ThingDto.extra  api apps/api/src/things/dto/thing.dto.ts:1  web apps/web/src/api/types.ts:7  — the web declares `number`; no api DTO declares it
+  optionality    ThingDto.list  api apps/api/src/things/dto/thing.dto.ts:8  web apps/web/src/api/types.ts:6  — api optional, web required
+  type           ThingDto.meta.kind  api apps/api/src/things/dto/thing.dto.ts:6  web apps/web/src/api/types.ts:5  — api `"a" | "b"`, web `a`
+  optionality    ThingDto.note  api apps/api/src/things/dto/thing.dto.ts:4  web apps/web/src/api/types.ts:4  — api required, web optional
+  field-missing  ThingDto.status  api apps/api/src/things/dto/thing.dto.ts:5  web apps/web/src/api/types.ts:1  — api always sends `string`; the web declares nothing
+
+routes — 5 declared in the api, 5 documented
+  undocumented     DELETE /api/v1/things/:param  api apps/api/src/things/things.controller.ts:21  — not named in docs/contracts.md
+  documented-only  PATCH /api/v1/things/:param  docs docs/contracts.md:8  — no such api route
+  web-path-unknown /api/v1/not-declared  web apps/web/src/api/client.ts:5  — the api declares no such path
+
+unresolved — 3 blind spot(s)
+  type-unresolved  LooseDto.anything  api apps/api/src/things/dto/thing.dto.ts:12  web apps/web/src/api/types.ts:11  — any
+  type-unresolved  LooseDto.union  api apps/api/src/things/dto/thing.dto.ts:14  web apps/web/src/api/types.ts:13  — union of object types
+  type-unresolved  GenericDto.payload  api apps/api/src/things/dto/thing.dto.ts:18  web apps/web/src/api/types.ts:17  — type parameter
+
+summary: dto 8 (missing 1, missing-optional 0, extra 1, optionality 2, nullability 0, type 1, unresolved 3); routes 3 (undocumented 1, documented-only 1, web-unknown 1, unresolved 0, path-without-verb 0); 0 web mirror(s) without an api counterpart
+  depth 2 nested level(s); missing-optional and unresolved never fail --strict (see docs/contract-drift.md for what this meter cannot see)
+  verdict: drift present — --strict would exit 1

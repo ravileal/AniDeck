@@ -30,11 +30,18 @@
  *      because the client's `get`/`send` wrapper owns it.
  *
  * Usage:
- *   node scripts/contract-drift.mjs [--json] [--strict] [--max-depth=<n>] [--root=<dir>]
+ *   node scripts/contract-drift.mjs [--json] [--strict] [--update] [--max-depth=<n>] [--root=<dir>]
  *
- * Report mode: findings never change the exit code. `--strict` makes any drift or route finding
- * exit 1 (an `unresolved` finding never does: a blind spot is not a proven drift, and the meter
- * must not fail a gate on what it admits it cannot see).
+ * Report mode: findings never change the exit code, and the output is frozen as it was before the
+ * baseline existed. `--strict` is the ratchet: it exits 1 only for a finding the committed baseline
+ * (`contracts-drift-baseline.json`) does not already carry — a new divergence is invisible no more,
+ * and the 57 divergences measured when the ratchet landed do not turn the gate red every run.
+ * `--update` rewrites the baseline and is **shrink-only**: a finding the baseline never had is
+ * refused (printed id by id) and nothing is written, because recording it has to be a person's
+ * decision, visible in the commit that fixed or accepted the drift.
+ *
+ * `unresolved` findings never fail and are never recorded: a blind spot is not a proven drift, and
+ * the meter must not fail a gate on what it admits it cannot see.
  *
  * What this meter cannot see (also in docs/contract-drift.md):
  *
@@ -65,9 +72,11 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULTS = {
   json: false,
   strict: false,
+  update: false,
   maxDepth: 2,
   root: path.resolve(SCRIPT_DIR, '..'),
   contractsFile: 'docs/contracts.md',
+  baselineFile: 'contracts-drift-baseline.json',
 };
 
 const API_SRC = 'apps/api/src';
@@ -119,12 +128,14 @@ export function isDtoFile(relPath) {
 const USAGE = `usage: node scripts/contract-drift.mjs [options]
 
   --json                machine readable output (stdout carries only JSON)
-  --strict              exit 1 when any drift or route finding exists (unresolved never fails)
+  --strict              exit 1 only for findings ${DEFAULTS.baselineFile} does not record
+  --update              rewrite the baseline, shrink-only (refuses a finding it never had)
   --max-depth=<n>       nested object levels compared (default 2; the root object is level 0)
   --root=<dir>          repository root (default: the parent of this script)
   --help                this text
 
-Report mode: findings are printed and the process exits 0 unless --strict is given.`;
+Report mode (no flags): findings are printed and the process exits 0.
+${DEFAULTS.baselineFile} is committed: it is the list of drift the repo already carries.`;
 
 export class UsageError extends Error {}
 
@@ -144,6 +155,10 @@ export function parseArgs(argv) {
       options.strict = true;
       continue;
     }
+    if (arg === '--update') {
+      options.update = true;
+      continue;
+    }
     const equal = arg.indexOf('=');
     const flag = equal === -1 ? arg : arg.slice(0, equal);
     const value = equal === -1 ? null : arg.slice(equal + 1);
@@ -159,6 +174,9 @@ export function parseArgs(argv) {
     } else {
       options.root = path.resolve(value);
     }
+  }
+  if (options.strict && options.update) {
+    throw new UsageError('--strict and --update ask for opposite things: one judges, one rewrites');
   }
   return { options, help };
 }
@@ -1216,6 +1234,169 @@ function closestTo(webEntry, candidates) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Baseline ratchet
+// ---------------------------------------------------------------------------------------------
+/**
+ * The identity of a finding: kind + subject, never `file:line`. A DTO finding names
+ * `Type.field`; a route finding names the verb and path. Moving the declaration down a file,
+ * rewording the detail or re-sorting the report must not make a known divergence look new — the
+ * ratchet is about the contract, not about where it is written.
+ */
+export function findingKey(finding) {
+  if (finding.typeName !== undefined) return `${finding.typeName}.${finding.path}:${finding.kind}`;
+  if (finding.method !== undefined) return `${finding.method} ${finding.path}:${finding.kind}`;
+  if (finding.verb !== undefined) return `${finding.verb} ${finding.path}:${finding.kind}`;
+  return `${finding.path ?? finding.base ?? finding.file}:${finding.kind}`;
+}
+
+/**
+ * Exactly the findings `--strict` judges, with their stable id. Blind spots (`unresolved`, a web
+ * mirror with no api counterpart) and non-breaks (`field-missing-optional`, `path-without-verb`)
+ * stay in the report but out of the ratchet: recording them would launder a question into a pass.
+ */
+export function failingFindings(result) {
+  const entries = [];
+  for (const finding of result.dtoFindings) {
+    if (NON_FAILING.has(finding.kind)) continue;
+    entries.push({ id: findingKey(finding), finding });
+  }
+  for (const finding of result.routes.undocumented)
+    entries.push({ id: findingKey({ ...finding, kind: 'undocumented' }), finding });
+  for (const finding of result.routes.documentedOnly)
+    entries.push({ id: findingKey({ ...finding, kind: 'documented-only' }), finding });
+  for (const finding of result.routes.webUnknown)
+    entries.push({ id: findingKey({ ...finding, kind: 'web-path-unknown' }), finding });
+  for (const finding of result.routes.unresolved)
+    entries.push({ id: findingKey({ ...finding, kind: 'route-unresolved' }), finding });
+  return entries;
+}
+
+export const BASELINE_VERSION = 1;
+const BASELINE_NOTE =
+  'Known contract drift, read by scripts/contract-drift.mjs (gate step `contracts`). Shrink-only: ' +
+  '`node scripts/contract-drift.mjs --update` drops findings that no longer exist and refuses to ' +
+  'record one that was not already here.';
+
+const countOf = (entry) => (typeof entry === 'number' ? entry : (entry?.count ?? 0));
+
+/** Read `contracts-drift-baseline.json` from `options.root`; `null` when the file is not there. */
+export function loadBaseline(options = DEFAULTS) {
+  const file = path.join(
+    options.root ?? DEFAULTS.root,
+    options.baselineFile ?? DEFAULTS.baselineFile,
+  );
+  if (!fs.existsSync(file)) return null;
+  const text = fs.readFileSync(file, 'utf8');
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new UsageError(`${options.baselineFile} is not valid JSON: ${error.message}`);
+  }
+  return {
+    findings: Object.fromEntries(
+      Object.entries(parsed.findings ?? {}).map(([id, entry]) => [id, { count: countOf(entry) }]),
+    ),
+    file,
+  };
+}
+
+/**
+ * Measured ids against the baseline, as multisets. A known id that shows up one more time than
+ * the baseline recorded is new drift: the baseline promises the count, not the name.
+ */
+export function compareWithBaseline(measured, baseline) {
+  const parsed = typeof baseline === 'string' ? JSON.parse(baseline) : baseline;
+  const recorded = new Map(
+    Object.entries(parsed?.findings ?? {}).map(([id, entry]) => [id, countOf(entry)]),
+  );
+  const counts = new Map();
+  for (const id of measured) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const added = [];
+  for (const [id, count] of counts) {
+    const known = recorded.get(id) ?? 0;
+    if (count > known) added.push({ id, measured: count, recorded: known });
+  }
+  const removed = [...recorded.keys()].filter((id) => !counts.has(id)).sort();
+  const known = [...counts.entries()].reduce(
+    (total, [id, count]) => total + Math.min(count, recorded.get(id) ?? 0),
+    0,
+  );
+  return { added, removed, known, counts };
+}
+
+/** Deterministic baseline text: ids sorted, one `{ count }` per id, trailing newline. */
+export function serialiseBaseline(findings) {
+  const entries = Object.entries(findings ?? {})
+    .map(([id, entry]) => [id, countOf(entry)])
+    .filter(([, count]) => count > 0)
+    .sort(([left], [right]) => left.localeCompare(right));
+  const body = Object.fromEntries(entries.map(([id, count]) => [id, { count }]));
+  return `${JSON.stringify({ note: BASELINE_NOTE, version: BASELINE_VERSION, findings: body }, null, 2)}\n`;
+}
+
+function ratchetOf(options, measured) {
+  const baseline = loadBaseline(options);
+  const comparison = compareWithBaseline(
+    measured.map((entry) => entry.id),
+    baseline,
+  );
+  return { baseline, ...comparison };
+}
+
+function printRatchet(ratchet, options) {
+  console.log('');
+  if (ratchet.baseline === null) {
+    console.log(
+      `baseline — none found (${options.baselineFile} is missing, so every finding below counts as new)`,
+    );
+  } else {
+    console.log(
+      `baseline — ${ratchet.known} known finding(s) in ${options.baselineFile}, ${ratchet.added.length} new`,
+    );
+  }
+  const widths = Math.max(0, ...ratchet.added.map((entry) => entry.id.length));
+  for (const entry of ratchet.added) {
+    console.log(
+      `  new        ${entry.id.padEnd(widths)}  — ${entry.measured} instance(s), baseline knows ${entry.recorded}`,
+    );
+  }
+  if (ratchet.removed.length > 0) {
+    console.log(
+      `  fixed      ${ratchet.removed.join(', ')}  — --update removes ${ratchet.removed.length} entry(ies)`,
+    );
+  }
+}
+
+function updateBaseline(options, measured) {
+  const ratchet = ratchetOf(options, measured);
+  if (ratchet.added.length > 0) {
+    console.log(
+      `contract-drift: refusing to update ${options.baselineFile} — it would record ` +
+        `${ratchet.added.length} finding(s) that were not there`,
+    );
+    for (const entry of ratchet.added) {
+      console.log(
+        `  would add  ${entry.id}  — ${entry.measured} instance(s), baseline knows ${entry.recorded}`,
+      );
+    }
+    console.log(
+      "  the baseline is a ratchet: fix the drift, or make it a person's decision in a reviewed " +
+        'edit. This command only removes.',
+    );
+    process.exit(1);
+  }
+  const next = Object.fromEntries(ratchet.counts);
+  fs.writeFileSync(path.join(options.root, options.baselineFile), serialiseBaseline(next));
+  for (const id of ratchet.removed) console.log(`  dropped  ${id}  — fixed`);
+  console.log(
+    `contract-drift: ${options.baselineFile} — ${Object.keys(next).length} finding(s) recorded, ` +
+      `${ratchet.removed.length} removed`,
+  );
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------------------------
 const FINDING_ORDER = [
@@ -1296,7 +1477,7 @@ function printDtoFindings(findings) {
   }
 }
 
-function printReport(result, options) {
+function printReport(result, options, ratchet = null) {
   const summary = summarise(result);
   console.log(
     `contract-drift: ${options.strict ? 'strict' : 'report'} mode — ${result.apiTypes} api DTO types, ` +
@@ -1383,6 +1564,20 @@ function printReport(result, options) {
     `  depth ${options.maxDepth} nested level(s); missing-optional and unresolved never fail --strict ` +
       '(see docs/contract-drift.md for what this meter cannot see)',
   );
+  if (ratchet !== null) {
+    printRatchet(ratchet, options);
+    console.log('');
+    if (ratchet.added.length > 0) {
+      console.log(
+        `  verdict: ${ratchet.added.length} finding(s) absent from ${options.baselineFile} — exiting 1`,
+      );
+    } else if (summary.dto.findings + summary.routes.findings === 0) {
+      console.log('  verdict: no drift found on the comparable surface');
+    } else {
+      console.log(`  verdict: no new drift — every finding is recorded in ${options.baselineFile}`);
+    }
+    return;
+  }
   console.log(
     summary.failsStrict
       ? options.strict
@@ -1392,7 +1587,7 @@ function printReport(result, options) {
   );
 }
 
-function printJson(result, options) {
+function printJson(result, options, ratchet = null) {
   const summary = summarise(result);
   process.stdout.write(
     `${JSON.stringify(
@@ -1400,6 +1595,17 @@ function printJson(result, options) {
         mode: options.strict ? 'strict' : 'report',
         maxDepth: options.maxDepth,
         contracts: options.contractsFile,
+        ...(ratchet === null
+          ? {}
+          : {
+              baseline: options.baselineFile,
+              ratchet: {
+                known: ratchet.known,
+                added: ratchet.added,
+                removed: ratchet.removed,
+                present: ratchet.baseline !== null,
+              },
+            }),
         summary: {
           dto: {
             ...summary.dto,
@@ -1445,10 +1651,23 @@ function main() {
   }
   const { options } = parsed;
   const result = analyse(options);
-  const summary = summarise(result);
-  if (options.json) printJson(result, options);
-  else printReport(result, options);
-  process.exit(options.strict && summary.failsStrict ? 1 : 0);
+  const measured = failingFindings(result);
+  if (options.update) updateBaseline(options, measured);
+
+  let ratchet = null;
+  if (options.strict) {
+    try {
+      ratchet = ratchetOf(options, measured);
+    } catch (error) {
+      if (!(error instanceof UsageError)) throw error;
+      console.error(`contract-drift: ${error.message}`);
+      process.exit(1);
+    }
+  }
+
+  if (options.json) printJson(result, options, ratchet);
+  else printReport(result, options, ratchet);
+  process.exit(options.strict && ratchet.added.length > 0 ? 1 : 0);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

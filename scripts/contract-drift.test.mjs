@@ -12,16 +12,23 @@ import {
   analyse,
   compareRoutes,
   compareSignatures,
+  compareWithBaseline,
   extractApiRoutes,
   extractDocRoutes,
   extractWebCalls,
+  failingFindings,
+  findingKey,
+  loadBaseline,
   normalizeRoute,
   normalizeTypeName,
   parseArgs,
+  serialiseBaseline,
   summarise,
 } from './contract-drift.mjs';
 
-const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'contract-drift.mjs');
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SCRIPT = path.join(SCRIPT_DIR, 'contract-drift.mjs');
+const GOLDEN = path.join(SCRIPT_DIR, 'fixtures/contract-drift-report.golden');
 
 // ---------------------------------------------------------------------------------------------
 // Fixture tree: a miniature repo, so the meter runs end to end without touching this one.
@@ -426,4 +433,193 @@ test('parseArgs reads the flags and rejects nonsense', () => {
   assert.throws(() => parseArgs(['--max-depth=0']), UsageError);
   assert.throws(() => parseArgs(['--nope']), UsageError);
   assert.throws(() => parseArgs(['--root']), UsageError);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Baseline ratchet: --strict fails only on drift the baseline does not already carry
+// ---------------------------------------------------------------------------------------------
+/**
+ * Report output without a flag is frozen: the baseline work must not change a single byte of what
+ * `pnpm drift` prints today, or every reader (and every pasted log) silently changes meaning.
+ */
+test('no-flag report output is byte-identical to the fixture golden', () => {
+  const run = spawnSync(process.execPath, [SCRIPT, `--root=${ROOT}`], { encoding: 'utf8' });
+  assert.equal(run.status, 0);
+  assert.equal(run.stdout, fs.readFileSync(GOLDEN, 'utf8'));
+});
+
+/** One DTO pair on each side of the contract, and whatever baseline the case needs. */
+function pairTree({ api, web, baseline }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-drift-ratchet-'));
+  const write = (relative, content) => {
+    const absolute = path.join(root, relative);
+    fs.mkdirSync(path.dirname(absolute), { recursive: true });
+    fs.writeFileSync(absolute, content);
+  };
+  write('apps/api/src/pair/dto/pair.dto.ts', `export interface PairDto {\n${api}\n}\n`);
+  write('apps/web/src/api/types.ts', `export interface PairDTO {\n${web}\n}\n`);
+  write('docs/contracts.md', '# no routes in this fixture\n');
+  if (baseline !== undefined) write('contracts-drift-baseline.json', serialiseBaseline(baseline));
+  return root;
+}
+
+const runCli = (root, ...flags) =>
+  spawnSync(process.execPath, [SCRIPT, `--root=${root}`, ...flags], { encoding: 'utf8' });
+
+const baselineWith = (ids) => Object.fromEntries(ids.map((id) => [id, 1]));
+
+const MISSING_STATUS = 'PairDto.status:field-missing';
+const API_WITH_STATUS = '  id: number;\n  status: string;';
+const WEB_WITH_ID = '  id: number;';
+const WEB_WITH_STATUS = '  id: number;\n  status: string;';
+
+/**
+ * Four synthesized declaration pairs, one per ratchet rule. Each is a real subprocess run, because
+ * the exit code and the printed ids are the contract, not the return value of an internal helper.
+ */
+const RATCHET_CASES = [
+  {
+    name: 'new finding (absent from the baseline) fails --strict',
+    api: API_WITH_STATUS,
+    web: WEB_WITH_ID,
+    baseline: baselineWith([]),
+    strict: { status: 1, stderr: [/new/, new RegExp(MISSING_STATUS.replace('.', '\\.'))] },
+  },
+  {
+    name: 'known finding (recorded in the baseline) passes --strict',
+    api: API_WITH_STATUS,
+    web: WEB_WITH_ID,
+    baseline: baselineWith([MISSING_STATUS]),
+    strict: { status: 0, stdout: [/1 known finding/, /0 new/] },
+  },
+  {
+    name: 'fixed finding passes --strict, and --update shrinks the baseline to nothing',
+    api: API_WITH_STATUS,
+    web: WEB_WITH_STATUS,
+    baseline: baselineWith([MISSING_STATUS]),
+    strict: { status: 0, stdout: [/0 new/] },
+    update: { status: 0, findings: {} },
+  },
+  {
+    name: '--update refuses to record a finding the baseline never had',
+    api: API_WITH_STATUS,
+    web: WEB_WITH_ID,
+    baseline: baselineWith([]),
+    update: { status: 1, stdout: [/would add/, new RegExp(MISSING_STATUS.replace('.', '\\.'))] },
+  },
+];
+
+for (const testCase of RATCHET_CASES) {
+  test(`ratchet: ${testCase.name}`, () => {
+    const root = pairTree(testCase);
+    let recorded = fs.readFileSync(path.join(root, 'contracts-drift-baseline.json'), 'utf8');
+
+    if (testCase.strict !== undefined) {
+      const run = runCli(root, '--strict');
+      assert.equal(run.status, testCase.strict.status, run.stdout + run.stderr);
+      for (const pattern of [
+        ...(testCase.strict.stdout ?? []),
+        ...(testCase.strict.stderr ?? []),
+      ]) {
+        assert.match(run.stdout + run.stderr, pattern);
+      }
+    }
+
+    if (testCase.update !== undefined) {
+      const run = runCli(root, '--update');
+      assert.equal(run.status, testCase.update.status, run.stdout + run.stderr);
+      for (const pattern of testCase.update.stdout ?? []) assert.match(run.stdout, pattern);
+      const after = fs.readFileSync(path.join(root, 'contracts-drift-baseline.json'), 'utf8');
+      if (testCase.update.status !== 0) {
+        assert.equal(after, recorded, 'a refused --update writes nothing');
+        return;
+      }
+      recorded = after;
+      assert.deepEqual(
+        Object.keys(JSON.parse(after).findings).sort(),
+        Object.keys(testCase.update.findings ?? {}).sort(),
+      );
+    }
+  });
+}
+
+test('a baseline that is missing fails --strict closed, naming every finding as new', () => {
+  const root = pairTree({ api: API_WITH_STATUS, web: WEB_WITH_ID });
+  assert.equal(fs.existsSync(path.join(root, 'contracts-drift-baseline.json')), false);
+
+  const run = runCli(root, '--strict');
+  assert.equal(run.status, 1, 'no baseline is not "no drift"');
+  assert.match(run.stdout, /contracts-drift-baseline\.json/);
+  assert.match(run.stdout, /PairDto\.status/);
+});
+
+test('the id is the finding, not where it was found: same id from two file:line pairs', () => {
+  const base = {
+    kind: 'field-missing',
+    typeName: 'SeriesDto',
+    path: 'bannerImage',
+    api: { file: 'apps/api/src/series/dto/series.dto.ts', line: 95 },
+    web: { file: 'apps/web/src/api/types/series.ts', line: 10 },
+    detail: 'api always sends `string`; the web declares nothing',
+  };
+  const moved = {
+    ...base,
+    api: { file: 'apps/api/src/series/series.dto.ts', line: 12 },
+    web: { file: 'apps/web/src/api/types/series.ts', line: 99 },
+    detail: 'different wording tomorrow',
+  };
+  assert.equal(findingKey(base), 'SeriesDto.bannerImage:field-missing');
+  assert.equal(findingKey(moved), findingKey(base));
+
+  const route = {
+    kind: 'undocumented',
+    method: 'GET',
+    path: '/api/v1/thing',
+    file: 'apps/api/src/thing.controller.ts',
+    line: 3,
+  };
+  assert.equal(findingKey(route), 'GET /api/v1/thing:undocumented');
+});
+
+test('the baseline counts instances: one more of a known id is new drift', () => {
+  const measured = ['PairDto.status:field-missing', 'PairDto.status:field-missing'];
+  const known = serialiseBaseline({ 'PairDto.status:field-missing': 1 });
+  const { added } = compareWithBaseline(measured, known);
+  assert.equal(added.length, 1);
+  assert.equal(added[0].id, 'PairDto.status:field-missing');
+  assert.equal(added[0].measured, 2);
+  assert.equal(added[0].recorded, 1);
+
+  assert.deepEqual(
+    compareWithBaseline(measured, serialiseBaseline({})).added.length,
+    1,
+    'collapsed ids',
+  );
+  const shrank = compareWithBaseline(
+    ['PairDto.status:field-missing'],
+    serialiseBaseline({
+      'PairDto.status:field-missing': 2,
+      'PairDto.gone:field-missing': 1,
+    }),
+  );
+  assert.equal(shrank.added.length, 0);
+  assert.deepEqual(shrank.removed, ['PairDto.gone:field-missing']);
+});
+
+test('failingFindings is exactly the set strict judges: no blind spots, no optional omissions', () => {
+  const ids = failingFindings(RESULT).map((entry) => entry.id);
+  assert.ok(ids.includes('ThingDto.status:field-missing'));
+  assert.ok(ids.includes('DELETE /api/v1/things/:param:undocumented'));
+  assert.ok(
+    !ids.some((id) => id.endsWith(':field-missing-optional')),
+    'an optional api field the web omits never fails',
+  );
+  assert.ok(
+    !ids.some((id) => id.endsWith(':unresolved')),
+    'an unreadable type is a blind spot, not drift',
+  );
+});
+
+test('--update and --strict together are a usage error, not a silent preference', () => {
+  assert.throws(() => parseArgs(['--update', '--strict']), UsageError);
 });

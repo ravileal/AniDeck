@@ -10,18 +10,26 @@ A ideia é a mesma de `scripts/check-player-contract.sh`: não confiar que os do
 medir. A diferença é que ali o contrato é um número de versão em HTTP e aqui é a forma dos tipos,
 lida com a API do compilador TypeScript (o `typescript` já é dependência do repositório).
 
-**Só relatório.** O script não escreve nada e não está ligado ao `scripts/gate.sh`, ao
-`scripts/quality.mjs`, ao `.husky` nem ao CI. Sem `--strict` ele sai com código `0` mesmo cheio de
-achados; com `--strict` sai `1` quando existe pelo menos uma deriva de DTO ou de rota.
+**Catraca, não relatório solto.** O script mede; `contracts-drift-baseline.json` decide o que já é
+dívida conhecida. Sem flag, ele só imprime e sai `0` — a saída é byte a byte a mesma de antes da
+baseline existir, e há um teste (`scripts/fixtures/contract-drift-report.golden`) que a congela. Com
+`--strict` ele sai `1` **apenas** para um achado que a baseline não registra. Com `--update` ele
+reescreve a baseline, e **só para baixo**: um achado que ela nunca teve é recusado, id por id, e
+nada é gravado.
+
+Ele é o quarto passo do `scripts/gate.sh` (passo `contracts`, junto de `node --test
+scripts/*.test.mjs`), e o único dos medidores que roda **antes** do `test`. O passo está descrito em
+[quality-gates.md](quality-gates.md#o-passo-contracts).
 
 ## Como rodar
 
 ```sh
-node scripts/contract-drift.mjs                     # relatório completo, exit 0
-node scripts/contract-drift.mjs --strict            # exit 1 se houver deriva
+node scripts/contract-drift.mjs                     # relatório completo, exit 0 (saída congelada)
+node scripts/contract-drift.mjs --strict            # exit 1 só para deriva fora da baseline
+node scripts/contract-drift.mjs --update            # reescreve a baseline — shrink-only
 node scripts/contract-drift.mjs --json | jq '.summary'
 node scripts/contract-drift.mjs --max-depth=3       # desce mais níveis de objeto aninhado
-node --test scripts/contract-drift.test.mjs         # testes, sobre uma árvore de fixture
+node --test scripts/contract-drift.test.mjs         # testes, sobre árvores de fixture
 ```
 
 ## O que ele compara
@@ -100,17 +108,86 @@ cliente, não o literal.
 | `path-without-verb` | rota cujo caminho aparece nos docs sem o verbo | não |
 | `no-api-type` | espelho do web sem contraparte no api (com o tipo mais parecido, quando há) | não |
 
-`unresolved` e `field-missing-optional` não derrubam o `--strict` de propósito: um ponto cego não é
-uma deriva provada, e um campo que o próprio api declara opcional não pode quebrar um consumidor que
-o ignora. Os dois continuam aparecendo no relatório.
+`unresolved` e `field-missing-optional` não entram na catraca: um ponto cego não é uma deriva
+provada, e um campo que o próprio api declara opcional não pode quebrar um consumidor que o ignora.
+Os dois continuam aparecendo no relatório. `path-without-verb` e `no-api-type` também ficam fora pelo
+mesmo motivo: são perguntas, não diferenças provadas.
+
+## A baseline (`contracts-drift-baseline.json`)
+
+```json
+{
+  "note": "Known contract drift, read by scripts/contract-drift.mjs (gate step `contracts`). Shrink-only: …",
+  "version": 1,
+  "findings": {
+    "AnimeMetadata.bannerImage:field-missing": { "count": 1 },
+    "SeriesDto.genres:optionality": { "count": 1 },
+    "GET /api/v1/series/:param:undocumented": { "count": 1 }
+  }
+}
+```
+
+**A chave é o achado, não o lugar.** O id é `Tipo.campo:kind` para DTO (`AnimeMetadata.bannerImage:field-missing`)
+e `MÉTODO /caminho:kind` (ou `/caminho:kind`) para rota. `arquivo:linha` fica no relatório e **não**
+entra no id: mover a declaração quarenta linhas abaixo, renomear um parâmetro de rota (`:id` →
+`:seriesId`) ou reescrever o texto da explicação não pode fazer uma divergência conhecida parecer
+nova. O que muda a identidade é o contrato: outro tipo, outro campo, outro kind, outro caminho.
+
+**`count` é instância, não nome.** O mesmo id pode aparecer mais de uma vez (um tipo aninhado em dois
+pais, por exemplo). A baseline promete o número: uma segunda instância de um id conhecido é deriva
+nova e o `--strict` reprova. Encolher o número é permitido; crescer, não.
+
+### Regra shrink-only
+
+```sh
+node scripts/contract-drift.mjs --update
+```
+
+- achado que **sumiu** da árvore → sai da baseline, e o comando imprime `dropped <id> — fixed`;
+- achado que **continua** → mantém o `count` medido (nunca maior que o registrado);
+- achado **novo** → o comando **recusa**: imprime `would add <id>` para cada um, sai `1` e não
+  escreve nada. Gravar um achado novo é decisão de uma pessoa, no commit que conserta (ou aceita) a
+  deriva — não um efeito colateral de rodar um comando para o gate ficar verde.
+
+Essa é a diferença entre esta baseline e `pnpm quality --update --force`: lá existe uma porta
+explícita para aceitar crescimento; aqui não existe porta nenhuma. Se o achado é legítimo, o caminho
+é corrigir o contrato ou declarar o campo que falta — o medidor não aceita ser convencido.
+
+O arquivo foi criado **uma vez**, no commit que ligou a catraca, a partir da lista medida naquele
+momento (57 achados). Dali em diante ele só encolhe. Apagar o arquivo não é saída: sem baseline,
+`--strict` trata **todo** achado como novo e reprova com a mensagem de baseline ausente — falha
+fechada, não passe livre.
+
+### O que a catraca não vê
+
+O id é estrutural (`Tipo.campo:kind`), não o conteúdo do achado. Consequência a declarar: mudar o
+**tipo** de um campo que já está divergindo mantém o mesmo id e não reprova — `QueueHistoryHealthDto.verdict`
+já é um achado conhecido do tipo `type`, e trocar o vocabulário do api continua sendo aquele achado
+conhecido. A catraca garante "este campo passou a divergir", não "a divergência mudou de forma". Ler
+o relatório em `--strict` (bloco `dto drift`) é o que mostra o conteúdo atual; o id é o que decide se
+o gate reprova. Amarrar o id ao texto do achado seria pior: qualquer ajuste num campo já divergente
+viraria id novo, o `--update` recusaria, e a única saída seria editar o JSON à mão.
+
+### Estado da catraca
+
+`--strict` contra a baseline commitada: 57 achados conhecidos, 0 novos, exit 0. Os 57 vêm dos 71
+achados de DTO do relatório menos os 14 que nunca falham (13 `field-missing-optional` e 1
+`unresolved`); rotas seguem em zero deriva. Corrigir qualquer um deles é progresso: o próximo
+`--update` remove a entrada, e o gate passa a cobrar aquele campo para sempre.
 
 ## Saída
 
 Texto: cabeçalho com o tamanho dos dois lados, bloco `dto drift` (uma linha por achado, `kind`,
 `Tipo.caminho`, `api arquivo:linha`, `web arquivo:linha`, explicação), bloco `routes`, bloco
-`unresolved` (espelhos sem par e tipos ilegíveis) e um `summary` com as contagens por categoria.
-`--json` devolve `{ mode, maxDepth, contracts, summary, dtoDrift, routes, unresolved, compared }`;
-`summary.failsStrict` diz o que o `--strict` faria.
+`unresolved` (espelhos sem par e tipos ilegíveis), um `summary` com as contagens por categoria e, em
+`--strict`, um bloco `baseline` com os ids novos e a linha final de veredito. **Sem flag a saída é
+congelada**: o último veredito (`--strict would exit 1`) fala do que o medidor mediu, não do que a
+catraca faria — quem julga o gate é a invocação `--strict`, e o golden
+`scripts/fixtures/contract-drift-report.golden` reprova qualquer mudança de byte nesse modo.
+
+`--json` devolve `{ mode, maxDepth, contracts, summary, dtoDrift, routes, unresolved, compared }`,
+mais `baseline` e `ratchet` (`known`, `added`, `removed`, `present`) sob `--strict`; `summary.failsStrict`
+diz o que o `--strict` faria sem baseline nenhuma.
 
 Achados idênticos vêm de dois pais (o `PlaybackDto` aparece dentro de `WatchEpisodeDto` e sozinho)
 são contados uma vez: a chave é `kind + arquivo:linha dos dois lados + nome do campo`.

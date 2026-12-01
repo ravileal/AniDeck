@@ -8,12 +8,38 @@ substituem o CI: o CI roda o gate completo (`scripts/gate.sh`), que agora inclui
 | onde | comando | o que roda |
 |---|---|---|
 | manual | `pnpm quality` | métricas do ESLint + duplicação do jscpd + ciclos do dependency-cruiser, comparadas com as baselines |
-| gate local/CI | `node scripts/gate.sh` | `lint`, `typecheck`, **`quality`**, `test`, contrato do player |
+| manual | `node scripts/contract-drift.mjs --strict` | deriva de contrato (DTO, rotas, call sites) contra `contracts-drift-baseline.json` |
+| manual | `node --test scripts/*.test.mjs` | os próprios medidores (`check-player-contract`, `contract-drift`, `change-coupling`) |
+| gate local/CI | `node scripts/gate.sh` | `lint`, `typecheck`, `quality`, **`contracts`**, `test`, contrato do player |
 | hook | `.husky/pre-push` | `pnpm -s quality` (só o passo barato, antes de cada push) |
 
-O passo `quality` fica entre `typecheck` e `test` no `scripts/gate.sh`, então o critério local e o
-do CI são o mesmo. O hook `pre-push` roda apenas ele porque é o passo mais rápido (~5 s) e o que
-responde à pergunta "posso empurrar isto?".
+Os passos ficam nesta ordem: `lint`, `typecheck`, `quality`, `contracts`, `test`, `player-contract`.
+O `contracts` roda **antes** do `test` de propósito: ele é mais barato (~5 s) e responde à pergunta
+que o `test` não responde — "o contrato que os dois lados declaram ainda é o mesmo?".
+
+## O passo `contracts`
+
+Não é um script do `package.json`: é o único passo com runner próprio dentro do `scripts/gate.sh`, e
+mede duas coisas na mesma passada.
+
+1. **Os medidores se provam.** Todo `scripts/*.test.mjs` roda com `node --test
+   --test-concurrency=1` e com heap limitado a 3 GB. Três suítes existiam e nunca executavam
+   (`check-player-contract.test.mjs`, `contract-drift.test.mjs`, `change-coupling.test.mjs`): um
+   teste que não roda é uma promessa que ninguém cobra.
+2. **A deriva é uma catraca.** `node scripts/contract-drift.mjs --strict` sai `1` **só** para um
+   achado que `contracts-drift-baseline.json` não registra. As 57 divergências que o repositório já
+   carrega não pintam o gate de vermelho toda vez; uma divergência **nova** pinta.
+
+O passo é *fail-closed*: nenhuma suíte encontrada, runner ausente (`contract-drift.mjs`), erro ao
+iniciar o `node` ou saída diferente de zero são `GATE: FAIL contracts`, nunca um skip. A única coisa
+que o gate pula, como nos outros passos, é um script ausente do `package.json` — e aí a linha final
+mostra `4/6`, não `6/6`.
+
+Memória: `--test-concurrency=1` mais o teto de 3 GB por processo deixam o passo inteiro em ~430 MB
+de pico medido, com o gate completo rodando sob `MemoryMax=6G`. Sem o limite de concorrência, cada
+suíte monta dois programas do TypeScript e doze núcleos viram doze programas ao mesmo tempo.
+
+A baseline, o formato e a regra shrink-only estão em [contract-drift.md](contract-drift.md).
 
 ## O que cada métrica pega
 

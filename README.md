@@ -90,13 +90,16 @@ also work from another cwd, but the paths below assume the root.
 
 ```bash
 pnpm -s format:check          # prettier (markdown is ignored by .prettierignore)
-node scripts/gate.sh          # lint + typecheck + test; prints GATE: PASS
+node scripts/gate.sh          # lint + typecheck + quality + contracts + test; prints GATE: PASS
 bash scripts/e2e-sandbox.sh   # full pipeline proof; prints E2E: PASS
 ```
 
-`node scripts/gate.sh` is the acceptance gate. It runs `lint`, `typecheck` and `test` with the
-Nx daemon and Nx cloud disabled, stops at the first failure and prints exactly one line,
-`GATE: PASS` or `GATE: FAIL <step>`.
+`node scripts/gate.sh` is the acceptance gate. It runs `lint`, `typecheck`, `quality`, `contracts`,
+`test` and the player-contract probe with the Nx daemon and Nx cloud disabled, stops at the first
+failure and prints exactly one line, `GATE: PASS` or `GATE: FAIL <step>`. The `contracts` step runs
+every `scripts/*.test.mjs` and the contract-drift ratchet (`--strict` against
+`contracts-drift-baseline.json`, so only a *new* divergence fails); see
+[docs/quality-gates.md](docs/quality-gates.md).
 
 The E2E is read-mostly: it boots or validates the stack, walks one deterministic 64 KiB
 torrent through series → release → grab → hub → executor → Transmission → done hook → api
