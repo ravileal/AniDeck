@@ -2160,13 +2160,13 @@
       "statements": 24
     },
     "apps/web/src/pages/ScoringGlobalPage.tsx": {
-      "lines": 1610,
-      "functionLines": 1077,
-      "complexity": 38,
-      "cognitive": 52,
-      "depth": 2,
-      "params": 4,
-      "statements": 65
+      "lines": 176,
+      "functionLines": 107,
+      "complexity": 11,
+      "cognitive": 7,
+      "depth": 1,
+      "params": 1,
+      "statements": 14
     },
     "apps/web/src/pages/ScoringPage.test.tsx": {
       "complexity": 19,
@@ -2436,6 +2436,271 @@
       "depth": 2,
       "params": 2,
       "statements": 12
+    },
+    "apps/web/src/pages/scoring-global/NewRuleForm.tsx": {
+      "lines": 108,
+      "functionLines": 89,
+      "complexity": 6,
+      "cognitive": 3,
+      "depth": 0,
+      "params": 1,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/PreviewTab.tsx": {
+      "lines": 149,
+      "functionLines": 62,
+      "complexity": 8,
+      "cognitive": 7,
+      "depth": 1,
+      "params": 1,
+      "statements": 10
+    },
+    "apps/web/src/pages/scoring-global/RowLegend.tsx": {
+      "lines": 10,
+      "functionLines": 7,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/ScoringGlobalFlow.test.tsx": {
+      "complexity": 14,
+      "cognitive": 10,
+      "depth": 1,
+      "params": 2,
+      "statements": 16
+    },
+    "apps/web/src/pages/scoring-global/ScoringHeader.tsx": {
+      "lines": 66,
+      "functionLines": 44,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 0,
+      "params": 1,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/SearchTab.tsx": {
+      "lines": 65,
+      "functionLines": 54,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 1,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/SeederRow.tsx": {
+      "lines": 93,
+      "functionLines": 67,
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/SeedersCard.tsx": {
+      "lines": 74,
+      "functionLines": 45,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/TitlesTab.tsx": {
+      "lines": 35,
+      "functionLines": 23,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/TokenPicker.tsx": {
+      "lines": 44,
+      "functionLines": 27,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 1,
+      "statements": 2
+    },
+    "apps/web/src/pages/scoring-global/ValueRow.tsx": {
+      "lines": 113,
+      "functionLines": 75,
+      "complexity": 5,
+      "cognitive": 2,
+      "depth": 0,
+      "params": 1,
+      "statements": 3
+    },
+    "apps/web/src/pages/scoring-global/ValueSetCard.tsx": {
+      "lines": 97,
+      "functionLines": 66,
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 0,
+      "params": 2,
+      "statements": 2
+    },
+    "apps/web/src/pages/scoring-global/ValuesTab.tsx": {
+      "lines": 112,
+      "functionLines": 83,
+      "complexity": 3,
+      "cognitive": 2,
+      "depth": 0,
+      "params": 2,
+      "statements": 4
+    },
+    "apps/web/src/pages/scoring-global/constants.ts": {
+      "lines": 112,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/copy.test.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 4
+    },
+    "apps/web/src/pages/scoring-global/copy.ts": {
+      "lines": 63,
+      "functionLines": 9,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 2,
+      "params": 2,
+      "statements": 4
+    },
+    "apps/web/src/pages/scoring-global/form.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 6
+    },
+    "apps/web/src/pages/scoring-global/form.ts": {
+      "lines": 167,
+      "functionLines": 16,
+      "complexity": 6,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 4,
+      "statements": 4
+    },
+    "apps/web/src/pages/scoring-global/profileOps.test.ts": {
+      "complexity": 6,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 6
+    },
+    "apps/web/src/pages/scoring-global/profileOps.ts": {
+      "lines": 254,
+      "functionLines": 20,
+      "complexity": 7,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 5,
+      "statements": 7
+    },
+    "apps/web/src/pages/scoring-global/types.ts": {
+      "lines": 37,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
+    "apps/web/src/pages/scoring-global/useEditors.test.tsx": {
+      "complexity": 7,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 11
+    },
+    "apps/web/src/pages/scoring-global/useNewSetForm.ts": {
+      "lines": 90,
+      "functionLines": 62,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 2,
+      "statements": 11
+    },
+    "apps/web/src/pages/scoring-global/useOpenSets.ts": {
+      "lines": 31,
+      "functionLines": 18,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 1,
+      "statements": 6
+    },
+    "apps/web/src/pages/scoring-global/usePreviewScoring.test.tsx": {
+      "complexity": 7,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 2,
+      "statements": 10
+    },
+    "apps/web/src/pages/scoring-global/usePreviewScoring.ts": {
+      "lines": 81,
+      "functionLines": 57,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 10
+    },
+    "apps/web/src/pages/scoring-global/useProfileEditor.ts": {
+      "lines": 115,
+      "functionLines": 83,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 3,
+      "statements": 9
+    },
+    "apps/web/src/pages/scoring-global/useScoringDoc.test.tsx": {
+      "complexity": 12,
+      "cognitive": 11,
+      "depth": 1,
+      "params": 2,
+      "statements": 10
+    },
+    "apps/web/src/pages/scoring-global/useScoringDoc.ts": {
+      "lines": 154,
+      "functionLines": 115,
+      "complexity": 8,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 1,
+      "statements": 17
+    },
+    "apps/web/src/pages/scoring-global/useSeederTiers.ts": {
+      "lines": 92,
+      "functionLines": 69,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 2,
+      "statements": 6
+    },
+    "apps/web/src/pages/scoring-global/useSeriesList.ts": {
+      "lines": 32,
+      "functionLines": 19,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 5
     },
     "apps/web/src/pages/useQueueStream.test.ts": {
       "complexity": 4,
@@ -3528,10 +3793,10 @@
     }
   },
   "duplication": {
-    "percentage": 0.512,
-    "clones": 20,
-    "lines": 61657,
-    "tokens": 326140,
+    "percentage": 0.453,
+    "clones": 18,
+    "lines": 62417,
+    "tokens": 330473,
     "pairs": [
       "apps/api/src/airing/airing.service.ts <-> apps/api/src/series/series.refresh.ts",
       "apps/api/src/db/migrations/20261030000003_blocklist.ts <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts",
@@ -3541,7 +3806,6 @@
       "apps/api/src/releases/releases.controller.ts <-> apps/api/src/series/series.controller.ts",
       "apps/api/src/series/series.format.ts <-> apps/web/src/api/series.ts",
       "apps/web/src/pages/AnimePreviewPage.tsx <-> apps/web/src/pages/SeriesPage.tsx",
-      "apps/web/src/pages/ScoringGlobalPage.tsx <-> apps/web/src/pages/ScoringGlobalPage.tsx",
       "apps/web/src/pages/ScoringGlobalPage.tsx <-> apps/web/src/pages/ScoringPage.tsx",
       "apps/web/src/pages/components/AppSidebar.tsx <-> apps/web/src/tv/components/TvRailIcons.tsx",
       "apps/web/src/pages/components/SeriesCard.tsx <-> apps/web/src/pages/components/SeriesModeModal.tsx",
