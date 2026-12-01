@@ -140,3 +140,42 @@ próprios, player real apontado para um cliente Transmission que lista **um** to
    a lista seguinte responde `{"number":2,"hasFile":true,"status":"imported","playback":{"state":"ready"}}`.
    Um episódio que não foi retentado (E03) continua `failed/player_unavailable`, o que mostra que o
    veredito é por arquivo e só uma leitura de playback daquele episódio o limpa.
+
+### Correção (w9a): o arquivo sumiu sem `DELETE`, e a lista continuava dizendo "pronto"
+
+**Mecanismo.** `has_file` e a linha de `episode_files` são uma *afirmação* gravada; nada as revalida
+até um `DELETE` ou um `library scan`. Quando os bytes somem por fora (pasta do pack apagada, mount
+desmontado), a única revalidação existente — o port de veredito — não conseguia guardar o negativo:
+`recordVerdict` exige um `mtime` (`mtime === 0 → return`), então um caminho que não é arquivo não
+tinha onde ser lembrado, e `verdictFor` respondia `null` mesmo assim. `null` é "ninguém perguntou",
+que `playerStateOf` pinta `ready`. Resultado: a lista (`GET …/series/:id/episodes`, que lê
+`verdictFor` por linha) dizia `hasFile:true` + `playback:{state:"ready"}`, enquanto a rota de
+playback — que faz `realpath` + `stat` na hora — respondia `mode:"none"`, `reason:"file_missing"`
+para o mesmo episódio. Mesmo arquivo, duas evidências, duas respostas (divergência em
+`player.probes.ts`, `verdictFor`/`recordVerdict`).
+
+**Medido antes** (pílha do sandbox, `/tv/series/3`, pasta `Inuyasha` vazia, 171 linhas):
+
+```
+GET /api/v1/series/3/episodes  → 133 linhas hasFile:true, status:"imported", playback.state:"ready"
+GET /api/v1/episodes/57/playback → enabled:false, mode:"none", reason:"file_missing"
+episode_files                 → 142 linhas na série toda, 0 arquivos existindo no disco
+```
+
+**Mudança.** `verdictFor` responde `file_missing` para um caminho que não resolve (o mesmo `stat` da
+rota de playback), sem lembrar nada e sem perguntar ao player; `verifyLibraryFile` deixa de tentar
+gravar um veredito que não tem `mtime` para servir de chave. Um veredito positivo continua sendo
+reusado enquanto o arquivo resolver com o mesmo `mtime` — "verificado há minutos" não é re-sondado.
+
+**Medido depois** (mesma fixture, cópia do banco, api do worktree):
+
+```
+GET /api/v1/series/3/episodes  → 133 linhas playback:{state:"no_file", reason:"file_missing"},
+                                 38 sem arquivo continuam {state:"no_file", reason:null}
+GET /api/v1/episodes/57/playback → reason:"file_missing"   (as duas superfícies concordam)
+com um arquivo real no lugar     → a única linha com arquivo responde {state:"ready"} (não dispara à toa)
+```
+
+**Prova por teste.** `player.service.spec.ts`: "answers file_missing for a path it cannot resolve,
+the same refusal the playback route gives" e "stops advertising a verified file the moment it leaves
+the disk (both views, one answer)" — os dois falham antes (`verdictFor` → `null`) e passam depois.

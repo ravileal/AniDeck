@@ -1681,6 +1681,82 @@ describe('PlayerService — a deleted file never plays, a failed probe is a verd
   });
 });
 
+/**
+ * T47, the measured defect (w9a): 133 rows of one season answered `hasFile:true` +
+ * `playback:"ready"` while `GET …/playback` answered `file_missing` for the very same episode. The
+ * two views read different evidence — the list read `verdictFor` (which answered `null`, "never
+ * judged", and `playerStateOf` paints that `ready`) while the playback route stat'ed the path — and
+ * a file that vanished without a `DELETE` (a wiped pack folder, an emptied mount) could never
+ * collect a negative verdict, because `recordVerdict` refuses to file one under a non-existent
+ * `mtime`. These pin the two surfaces to one answer, and the "verified minutes ago" reuse.
+ */
+describe('PlayerService — a file that vanishes behind the api stops being advertised (T47)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'anime-t47-gone-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const config = (): AppConfig => enabledConfig({ LIBRARY_PATH: root });
+
+  const stored = (name: string): string => {
+    mkdirSync(join(root, name), { recursive: true });
+    const path = join(root, name, 'episode.mkv');
+    writeFileSync(path, 'video');
+    return path;
+  };
+
+  const withFile = (path: string): Episode =>
+    episode({
+      id: 19,
+      season: 1,
+      number: 3,
+      title: 'Ao vivo',
+      hasFile: true,
+      file: {
+        id: 77,
+        episodeId: 19,
+        path,
+        sourcePath: path,
+        method: 'copy',
+        size: 1_200,
+        quality: null,
+        releaseGroup: null,
+        importedAt: '2026-11-13T19:27:31.550Z',
+      },
+    });
+
+  it('answers file_missing for a path it cannot resolve, as the playback route does', async () => {
+    const path = join(root, 'wiped', 'episode.mkv');
+    const { service, player } = build({ config: config(), rows: [] });
+
+    expect(await service.verifyLibraryFile(path)).toEqual({ ok: false, reason: 'file_missing' });
+    expect(service.verdictFor(path)).toEqual({ ok: false, reason: 'file_missing' });
+    // A file that is not there is a stat, not a question for the player.
+    expect(player.localSubtitleCalls).toEqual([]);
+  });
+
+  it('stops advertising a verified file the moment it leaves the disk', async () => {
+    const path = stored('vanishes');
+    const { service, player } = build({
+      config: config(),
+      rows: [],
+      episodes: [withFile(path)],
+    });
+
+    // Import time: the player opened it, so the row is genuinely playable and the verdict is kept.
+    expect(await service.forEpisode('19')).toMatchObject({ enabled: true, mode: 'file' });
+    expect(service.verdictFor(path)).toEqual({ ok: true, reason: null });
+    expect(player.localSubtitleCalls).toHaveLength(1);
+
+    // The bytes leave without the DELETE route: no `has_file=0`, no removal stamp, no forget.
+    rmSync(path);
+
+    expect((await service.forEpisode('19')).reason).toBe('file_missing');
+    // The list reads this, and must not answer "silence" over a file the api cannot vouch for.
+    expect(service.verdictFor(path)).toEqual({ ok: false, reason: 'file_missing' });
+    // Proven by the stat, not by asking the player again.
+    expect(player.localSubtitleCalls).toHaveLength(1);
+  });
+});
+
 describe('PlayerService — the delete drops the player copy of the file (T52)', () => {
   const root = mkdtempSync(join(tmpdir(), 'anime-t52-'));
 

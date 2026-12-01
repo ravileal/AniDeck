@@ -698,8 +698,13 @@ read them. The importer asks the player to open every placed file and remembers 
 - `player_unavailable` — file in place, last probe failed: `reason` is `player_unreachable` (the
   player did not answer) or `player_refused` (a 404 for that ref). The row's `status` is `failed`
   and the screen says "Falha no preparo" with a retry that probes again;
-- `no_file` — no `episode_files` row (`reason:null`), or a probe that proved the path is gone
-  (`reason:"file_missing"`).
+- `no_file` — no `episode_files` row (`reason:null`), or a recorded path that is not a regular file
+  inside `LIBRARY_PATH` (`reason:"file_missing"`). The second case is the same `realpath` + `stat`
+  the playback route makes, answered on **every** list read: `verdictFor` answers `file_missing` for
+  a path it cannot resolve, so a file that vanished without a `DELETE` (a wiped pack folder, an
+  unmounted library) can never keep the row `ready` — `has_file` stays the stored claim, and the
+  playback field is the api's own refusal. A remembered verdict is reused only for a file that still
+  resolves with the same `mtime`; nothing is remembered *for* a path that has no file to key it.
 
 **A deleted file never plays (T47).** When `DELETE …/episodes/:s/:n/file` removes a library file it
 stamps `removedEpisodes` on the queue rows that imported it. A playback read of that episode (or of

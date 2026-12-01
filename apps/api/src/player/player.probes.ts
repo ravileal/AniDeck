@@ -105,11 +105,8 @@ export class PlayerProbes {
    */
   async verifyLibraryFile(path: string): Promise<PlayerFileVerdict> {
     const target = resolveLibraryFile(this.deps.config.libraryPath, path);
-    if (target === null) {
-      const verdict: PlayerFileVerdict = { ok: false, reason: 'file_missing' };
-      this.recordVerdict(path, verdict);
-      return verdict;
-    }
+    // No file, no `mtime` to key a verdict under: `verdictFor` derives this one from the same stat.
+    if (target === null) return { ok: false, reason: 'file_missing' };
     if (!this.deps.config.playerEnabled) return playerFileOk();
 
     try {
@@ -124,10 +121,13 @@ export class PlayerProbes {
   /**
    * The remembered verdict of one library file, or `null` when it was never probed (or the file
    * changed since). Cheap and offline: the episode list calls it once per row.
+   *
+   * A path that does not resolve is **not** silence — it is `file_missing`, the same verdict the
+   * playback route reaches from the same stat. `null` reads as "never judged" (`ready`).
    */
   verdictFor(path: string): PlayerFileVerdict | null {
     const key = resolveLibraryFile(this.deps.config.libraryPath, path);
-    if (key === null) return null;
+    if (key === null) return { ok: false, reason: 'file_missing' };
     const entry = this.fileVerdicts.get(key);
     if (entry === undefined) return null;
     // A new mtime is a new file: yesterday's verdict cannot speak for it (T41's rule, T47's use).
