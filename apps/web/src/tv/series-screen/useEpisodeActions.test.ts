@@ -1,0 +1,204 @@
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TvEpisodeRow } from '../episode/row';
+import { cancelDownload, watchEpisode } from '../tvSeriesApi';
+import { useEpisodeActions } from './useEpisodeActions';
+
+/**
+ * The writes a still can start (T38, T40 §5, T53, T67/T68, T83 §1): each answers the row that
+ * asked, re-reads when the write changed what the row paints, and refuses to touch a row the
+ * removal or the undo window owns.
+ */
+
+const spies = vi.hoisted(() => ({
+  openPlayer: vi.fn(),
+  startWatch: vi.fn(),
+  stopPolling: vi.fn(),
+  beginWait: vi.fn(),
+}));
+
+vi.mock('../tvSeriesApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../tvSeriesApi')>();
+  return { ...actual, watchEpisode: vi.fn(), cancelDownload: vi.fn() };
+});
+
+vi.mock('./useOpenPlayer', () => ({ useOpenPlayer: () => spies.openPlayer }));
+vi.mock('./useStartWatch', () => ({ useStartWatch: () => spies.startWatch }));
+vi.mock('../episode/useWatchWait', () => ({
+  useWatchWait: () => ({ stop: spies.stopPolling, begin: spies.beginWait }),
+}));
+
+const watch = vi.mocked(watchEpisode);
+const cancel = vi.mocked(cancelDownload);
+
+const row = (overrides: Partial<TvEpisodeRow> = {}): TvEpisodeRow =>
+  ({
+    key: 'S01E01',
+    season: 1,
+    number: 1,
+    episodeId: 14,
+    cancelItemId: null,
+    card: { kind: 'missing' },
+    answer: null,
+    ...overrides,
+  }) as unknown as TvEpisodeRow;
+
+const setup = () => {
+  const setPending = vi.fn();
+  const setFlash = vi.fn();
+  const invalidate = vi.fn();
+  const reload = vi.fn();
+  const answerCancel = vi.fn();
+  const removingRef = { current: null as string | null };
+  const undoKeyRef = { current: null as string | null };
+  const hook = renderHook(() =>
+    useEpisodeActions({
+      seriesId: 7,
+      alive: { current: true },
+      navigate: vi.fn(),
+      series: null,
+      subfocusRef: { current: { answerCancel } as never },
+      removingRef,
+      undoKeyRef,
+      invalidate,
+      reload,
+      setFlash,
+      setPending,
+    }),
+  );
+  return {
+    ...hook,
+    setPending,
+    setFlash,
+    invalidate,
+    reload,
+    answerCancel,
+    removingRef,
+    undoKeyRef,
+  };
+};
+
+beforeEach(() => {
+  watch.mockReset();
+  cancel.mockReset();
+  spies.openPlayer.mockReset();
+  spies.startWatch.mockReset();
+  spies.stopPolling.mockReset();
+  spies.beginWait.mockReset();
+});
+
+describe('useEpisodeActions', () => {
+  it('queues the episode, clears the row and re-reads on success', async () => {
+    watch.mockResolvedValueOnce({ status: 202 } as never);
+    const screen = setup();
+
+    await act(async () => {
+      await screen.result.current.downloadOnly(row());
+    });
+
+    expect(watch).toHaveBeenCalledWith(7, 1, 1);
+    expect(screen.setPending).toHaveBeenLastCalledWith(null);
+    expect(screen.invalidate).toHaveBeenCalledWith(14);
+    expect(screen.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the reason on the row when the queue write fails', async () => {
+    watch.mockRejectedValueOnce(new Error('api fora'));
+    const screen = setup();
+
+    await act(async () => {
+      await screen.result.current.downloadOnly(row());
+    });
+
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({ key: 'S01E01', phase: 'error' }),
+    );
+    expect(screen.reload).not.toHaveBeenCalled();
+    expect(screen.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for a row with no api identity', async () => {
+    const screen = setup();
+
+    await act(async () => {
+      await screen.result.current.downloadOnly(row({ episodeId: null }));
+    });
+
+    expect(watch).not.toHaveBeenCalled();
+    expect(screen.setPending).not.toHaveBeenCalled();
+  });
+
+  it('refuses to write over a removal or an open undo window', async () => {
+    const screen = setup();
+    screen.removingRef.current = 'S01E01';
+    await act(async () => {
+      await screen.result.current.downloadOnly(row());
+      await screen.result.current.cancelRow(row({ cancelItemId: 'queue-1' }));
+    });
+
+    screen.removingRef.current = null;
+    screen.undoKeyRef.current = 'S01E01';
+    await act(async () => {
+      await screen.result.current.downloadOnly(row());
+    });
+
+    expect(watch).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.setPending).not.toHaveBeenCalled();
+  });
+
+  it('cancels the download and leaves the cancel question answered', async () => {
+    cancel.mockResolvedValueOnce('cancelled');
+    const screen = setup();
+
+    await act(async () => {
+      await screen.result.current.cancelRow(row({ cancelItemId: 'queue-1' }));
+    });
+
+    expect(cancel).toHaveBeenCalledWith('queue-1');
+    expect(screen.answerCancel).toHaveBeenCalledTimes(1);
+    expect(screen.setFlash).toHaveBeenCalledWith('Download cancelado');
+    expect(screen.invalidate).toHaveBeenCalledWith(14);
+    expect(screen.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the row and names a failed cancel', async () => {
+    cancel.mockRejectedValueOnce(new Error('já terminou'));
+    const screen = setup();
+
+    await act(async () => {
+      await screen.result.current.cancelRow(row({ cancelItemId: 'queue-1' }));
+    });
+
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({ phase: 'error', message: expect.stringContaining('já terminou') }),
+    );
+    expect(screen.reload).not.toHaveBeenCalled();
+  });
+
+  it('forgets the answer on a retry, and does nothing while the row is leaving', () => {
+    const screen = setup();
+
+    act(() => screen.result.current.retryRow(row()));
+    expect(screen.setPending).toHaveBeenCalledWith(null);
+    expect(screen.invalidate).toHaveBeenCalledWith(14);
+
+    screen.invalidate.mockClear();
+    screen.removingRef.current = 'S01E01';
+    act(() => screen.result.current.retryRow(row()));
+    expect(screen.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('opens the player through an answer that grants play, else asks the api', () => {
+    const screen = setup();
+
+    act(() =>
+      screen.result.current.activateRow(row({ card: { kind: 'unanswered' }, answer: {} as never })),
+    );
+    expect(spies.openPlayer).toHaveBeenCalledTimes(1);
+    expect(spies.startWatch).not.toHaveBeenCalled();
+
+    act(() => screen.result.current.activateRow(row({ card: { kind: 'missing' } })));
+    expect(spies.startWatch).toHaveBeenCalledTimes(1);
+  });
+});

@@ -4,7 +4,7 @@ import type {
   SeriesDetailDTO,
   SeriesRelationDTO,
   TorrentProgressDTO,
-} from '../../api/types';
+} from '../src/api/types';
 
 /**
  * Factories for the series screen's specs.
@@ -12,8 +12,8 @@ import type {
  * The screen's units take whole API payloads (`SeriesDetailDTO`, `EpisodeDTO`, `QueueItemDTO`), so
  * a spec that asserts one rule would otherwise carry forty lines of fixture. These build the same
  * payload the api sends for `Yagate Kimi ni Naru` — one tracked season, no airing status — and take
- * the one field a case is about. Not production code: nothing under `src/` imports this outside
- * `*.test.ts(x)`.
+ * the one field a case is about. It lives outside `src/` because only specs import it: keeping it
+ * beside them under `src/` made a test factory count as production source for the quality caps.
  */
 export const seriesFixture = (overrides: Partial<SeriesDetailDTO> = {}): SeriesDetailDTO => ({
   id: 7,

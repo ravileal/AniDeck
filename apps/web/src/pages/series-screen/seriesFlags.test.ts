@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { seriesFixture } from './fixtures';
+import { seriesFixture } from '../../../test/seriesFixtures';
 import { flagPatch, withSeriesFlag } from './seriesFlags';
 
 /**

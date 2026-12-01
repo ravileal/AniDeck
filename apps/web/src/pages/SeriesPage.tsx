@@ -9,16 +9,16 @@ import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
 import { buildEpisodeColumns } from './series-screen/episodeColumns';
 import { EpisodeTable } from './series-screen/EpisodeTable';
 import { isFinishedAiring } from './series-screen/labels';
-import { modalLabel, optionsLabel } from './series-screen/rows';
+import { modalLabel, optionsLabel, rowKey } from './series-screen/rows';
 import { SeriesHeader } from './series-screen/SeriesHeader';
 import { SeriesPageFallback } from './series-screen/SeriesPageFallback';
 import { seriesPageView } from './series-screen/seriesView';
-import { useDeleteArm } from './series-screen/useDeleteArm';
 import { useFileRemoval } from './series-screen/useFileRemoval';
 import { useRowActions } from './series-screen/useRowActions';
 import { useRowBusy } from './series-screen/useRowBusy';
 import { useSeriesDetail } from './series-screen/useSeriesDetail';
 import { useSeriesHeaderActions } from './series-screen/useSeriesHeaderActions';
+import { useArmedDelete } from './useArmedDelete';
 
 export {
   AIRING_STATUS_LABELS,
@@ -58,7 +58,7 @@ export function SeriesPage(): ReactElement {
   const { setSeries, error, loading, reload, refresh, isMovie, seasonEpisodes, progressFor } =
     detail;
   const busy = useRowBusy();
-  const arm = useDeleteArm();
+  const arm = useArmedDelete({ keyOf: rowKey, disarmOnOutsidePress: true });
   const removal = useFileRemoval({
     series: detail.series,
     setSeries,

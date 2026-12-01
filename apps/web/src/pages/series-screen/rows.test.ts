@@ -4,7 +4,7 @@ import {
   queueRowFixture as queueRow,
   seriesFixture as series,
   torrentSampleFixture as sample,
-} from './fixtures';
+} from '../../../test/seriesFixtures';
 import {
   buildProgressFor,
   episodeCode,

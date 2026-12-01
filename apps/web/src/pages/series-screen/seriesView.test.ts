@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
-import { seriesFixture } from './fixtures';
+import { seriesFixture } from '../../../test/seriesFixtures';
 import { seriesPageView } from './seriesView';
 
 /**

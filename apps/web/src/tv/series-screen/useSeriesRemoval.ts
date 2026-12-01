@@ -11,7 +11,7 @@ import type { TvEpisodeRow } from '../episode/row';
 import { removalNotice } from '../tvSeriesScreen';
 import { deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
 import type { TvSeriesDetail } from '../tvSeriesApi';
-import { useDeleteArm } from './useDeleteArm';
+import { useRowDeleteArm } from './useRowDeleteArm';
 import { useRemoveSeries } from './useRemoveSeries';
 
 /**
@@ -146,7 +146,7 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
   removingRef.current = removalKey;
   undoKeyRef.current = undoKey;
 
-  const { armedDelete, disarmDelete, armDelete } = useDeleteArm({
+  const { armedDelete, disarmDelete, armDelete } = useRowDeleteArm({
     removingDelete,
     subfocusRef,
     clearMessages,

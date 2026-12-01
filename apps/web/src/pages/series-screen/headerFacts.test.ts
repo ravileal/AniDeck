@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seriesHeaderFacts } from './headerFacts';
-import { relationFixture, seriesFixture } from './fixtures';
+import { relationFixture, seriesFixture } from '../../../test/seriesFixtures';
 
 /**
  * What the hero card says about a series (T26.3, T41).

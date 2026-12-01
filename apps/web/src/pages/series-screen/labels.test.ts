@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DownloadAllResultDTO } from '../../api/types';
-import { relationFixture as relation, seriesFixture as series } from './fixtures';
+import { relationFixture as relation, seriesFixture as series } from '../../../test/seriesFixtures';
 import {
   AIRING_STATUS_LABELS,
   RELATION_LABELS,

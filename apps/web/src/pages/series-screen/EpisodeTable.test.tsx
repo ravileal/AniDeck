@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import type { DataTableColumn } from '@ravileal/ui';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EpisodeDTO } from '../../api/types';
-import { episodeFixture } from './fixtures';
+import { episodeFixture } from '../../../test/seriesFixtures';
 import { EpisodeTable } from './EpisodeTable';
 
 /**

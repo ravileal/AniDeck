@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ToastProvider, useToast } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SeriesDetailDTO } from '../../api/types';
-import { seriesFixture } from './fixtures';
+import { seriesFixture } from '../../../test/seriesFixtures';
 import { useSeriesHeaderActions } from './useSeriesHeaderActions';
 
 /**
