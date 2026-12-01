@@ -6,10 +6,8 @@ import type { AppConfig } from '../config/config.js';
  * The stack translator, as the metadata refresh needs it (T41).
  *
  * The translator is already the subtitle pipeline's en→pt-BR engine, and its `POST /cues` contract
- * is text-in/text-out: the same shape the player sends while translating subtitles live. The
- * synopsis is one cue with an empty timing, so no new translator route and no second model are
- * introduced — the tracker reuses the running service.
- *
+ * is text-in/text-out: the same shape the player sends while translating subtitles live. A synopsis
+ * is one cue with an empty timing, so the tracker reuses the running service instead of a new model.
  * Failure is always a value, never an exception: a synopsis that cannot be translated must not fail
  * the metadata refresh, and the DTO falls back to the original description.
  */
@@ -21,7 +19,7 @@ export const TRANSLATOR_CLIENT = Symbol('ANIME_TRACKER_TRANSLATOR_CLIENT');
 export const TRANSLATOR_TIMEOUT_MS = 30_000;
 
 /** The translator's maximum cue length (`MAX_CUE_BYTES` on its side); longer text is split. */
-const MAX_CUE_CHARS = 3_500;
+export const MAX_CUE_CHARS = 3_500;
 
 export interface TranslatorPort {
   /** The text in pt-BR, or `null` when the translator is unavailable or refused the request. */
@@ -46,8 +44,7 @@ export class TranslatorClient implements TranslatorPort {
       if (answer === null) return null;
       translated.push(answer);
     }
-    // No cap here: the input is the stored description (already capped by the metadata mapper),
-    // and a translated synopsis must stay complete for the hero block that prints it.
+    // No cap here: the input is the stored description (already capped by the metadata mapper).
     return translated.join(' ').replace(/\s+/g, ' ').trim();
   }
 
@@ -79,40 +76,43 @@ export const translatorClientProvider: Provider = {
   inject: [APP_CONFIG],
 };
 
-/**
- * Splits an oversized synopsis on sentence boundaries, then on spaces, so a cue never exceeds the
- * translator's own 4 KB ceiling. Ordinary synopses are one chunk and take one call.
- */
-const splitCue = (text: string): string[] => {
-  const trimmed = text.trim();
-  if (trimmed === '') return [];
-  if (trimmed.length <= MAX_CUE_CHARS) return [trimmed];
+const SENTENCE_BREAK = /(?<=[.!?…])\s+/;
 
+/**
+ * The units a text is packed from, largest first: its sentences (split on a terminator plus
+ * whitespace) and — for a sentence longer than one cue — its words. That is the "mode" decision.
+ */
+const unitsOf = (text: string): string[] =>
+  text
+    .split(SENTENCE_BREAK)
+    .flatMap((sentence) => (sentence.length <= MAX_CUE_CHARS ? [sentence] : sentence.split(/\s+/)));
+
+/** Packs units into chunks of at most `MAX_CUE_CHARS`; an oversized unit is a chunk of its own. */
+const pack = (units: readonly string[]): string[] => {
   const chunks: string[] = [];
   let current = '';
-  for (const sentence of trimmed.split(/(?<=[.!?…])\s+/)) {
-    if (sentence.length > MAX_CUE_CHARS) {
-      if (current !== '') {
-        chunks.push(current);
-        current = '';
-      }
-      for (const word of sentence.split(/\s+/)) {
-        if (current.length + word.length + 1 > MAX_CUE_CHARS && current !== '') {
-          chunks.push(current);
-          current = '';
-        }
-        current = current === '' ? word : `${current} ${word}`;
-      }
+  for (const unit of units) {
+    const joined = current === '' ? unit : `${current} ${unit}`;
+    if (joined.length <= MAX_CUE_CHARS) {
+      current = joined;
       continue;
     }
-    if (current.length + sentence.length + 1 > MAX_CUE_CHARS && current !== '') {
-      chunks.push(current);
-      current = '';
-    }
-    current = current === '' ? sentence : `${current} ${sentence}`;
+    if (current !== '') chunks.push(current);
+    current = unit;
   }
   if (current !== '') chunks.push(current);
   return chunks;
+};
+
+/**
+ * Splits an oversized synopsis on sentences, then on spaces, so a cue never exceeds the translator's
+ * own 4 KB ceiling; an ordinary synopsis is one chunk and one call.
+ */
+export const splitCue = (text: string): string[] => {
+  const trimmed = text.trim();
+  if (trimmed === '') return [];
+  if (trimmed.length <= MAX_CUE_CHARS) return [trimmed];
+  return pack(unitsOf(trimmed));
 };
 
 const asRecord = (value: unknown): Record<string, unknown> =>

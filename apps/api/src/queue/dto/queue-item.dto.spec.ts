@@ -113,3 +113,40 @@ describe('toQueueItemDto — files and translation (T26.1)', () => {
     expect(ok.translation).toMatchObject({ status: 'ok', reason: null });
   });
 });
+
+describe('toQueueItemDto — the field table', () => {
+  it('projects every contract field and nothing else', () => {
+    const dto = toQueueItemDto(item(), { seriesTitle: 'Show', release: null, transitions: [] });
+
+    // The table is the wire contract: a field added to `QueueItemDto` without a row is a type
+    // error, and a row without a field would show up here.
+    expect(Object.keys(dto).sort()).toEqual(
+      [
+        'attempts',
+        'chainId',
+        'createdAt',
+        'downloadRemovedAt',
+        'episodes',
+        'files',
+        'id',
+        'lastError',
+        'pausedAt',
+        'phase',
+        'prepareError',
+        'releaseId',
+        'removedEpisodes',
+        'season',
+        'series',
+        'seriesId',
+        'source',
+        'state',
+        'swap',
+        'timeline',
+        'translation',
+        'updatedAt',
+      ].sort(),
+    );
+    // `transitions` is the one key the table leaves out: the detail route attaches it afterwards.
+    expect(dto).not.toHaveProperty('transitions');
+  });
+});

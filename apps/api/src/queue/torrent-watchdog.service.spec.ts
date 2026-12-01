@@ -7,7 +7,7 @@ import type { TorrentHealth } from './dto/torrent-health.dto.js';
 import { NO_HEALTHY_PEERS } from './torrent-swap.service.js';
 import type { TorrentHealthPort } from './torrent-health.port.js';
 import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
-import { TorrentWatchdogService } from './torrent-watchdog.service.js';
+import { JUDGEMENT_TALLY, TorrentWatchdogService } from './torrent-watchdog.service.js';
 
 /**
  * T28.3 — the watchdog's behaviour: no probe while a row is young, a broken probe never touches the
@@ -552,5 +552,20 @@ describe('TorrentWatchdogService clock (T28.5)', () => {
 
     expect(tick.ok).toBe(false);
     expect(harness.sleep).not.toHaveBeenCalled();
+  });
+});
+
+describe('JUDGEMENT_TALLY — the table the pass counts through', () => {
+  it.each([
+    { judgement: 'none', probed: 0, swaps: 0 },
+    { judgement: 'probed', probed: 1, swaps: 0 },
+    { judgement: 'swap', probed: 1, swaps: 1 },
+    { judgement: 'fail', probed: 1, swaps: 1 },
+  ] as const)('$judgement counts probed=$probed and swaps=$swaps', (row) => {
+    expect(JUDGEMENT_TALLY[row.judgement]).toEqual({ probed: row.probed, swaps: row.swaps });
+  });
+
+  it('has a row for every judgement the pass can answer', () => {
+    expect(Object.keys(JUDGEMENT_TALLY).sort()).toEqual(['fail', 'none', 'probed', 'swap']);
   });
 });

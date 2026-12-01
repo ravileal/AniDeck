@@ -282,4 +282,68 @@ describe('EpisodeListEnricher', () => {
 
     expect(player.calls).toBe(0);
   });
+
+  it('prefers the torrent over the library file when both could name a frame', async () => {
+    // The table's first row: the torrent the player is serving now wins over the file on disk.
+    mkdirSync(join(library, 'Show'), { recursive: true });
+    const file = join(library, 'Show', 'EP01.mkv');
+    writeFileSync(file, 'x');
+    const { seriesId, rows } = await seed(file);
+    player.torrents = [
+      {
+        hash: 'hash123',
+        name: 'Show S01',
+        percentDone: 0.4,
+        files: [{ index: 2, name: 'Show - 01.mkv', length: 700, bytesCompleted: 100 }],
+      },
+    ];
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row, index) =>
+        dto(row, {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: index === 0 ? 'hash123' : null,
+          phase: 'downloading',
+          prepareError: null,
+        }),
+      ),
+    );
+
+    expect(enriched[0]?.thumbUrl).toBe('http://player.test:8498/thumb/hash123/2?token=tok&t=30');
+  });
+
+  it('falls back to the library file when the player torrent names no video', async () => {
+    // The table's second row: a torrent the player carries without a playable file is skipped.
+    mkdirSync(join(library, 'Show'), { recursive: true });
+    const file = join(library, 'Show', 'EP01.mkv');
+    writeFileSync(file, 'x');
+    const { seriesId, rows } = await seed(file);
+    player.torrents = [
+      {
+        hash: 'hash123',
+        name: 'Show S01',
+        percentDone: 0.4,
+        files: [{ index: 0, name: 'Show - 01.srt', length: 10, bytesCompleted: 10 }],
+      },
+    ];
+
+    const enriched = await enricher().enrich(
+      seriesId,
+      rows.map((row, index) =>
+        dto(row, {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: index === 0 ? 'hash123' : null,
+          phase: 'downloading',
+          prepareError: null,
+        }),
+      ),
+    );
+
+    expect(enriched[0]?.thumbUrl).toBe(
+      `http://player.test:8498/thumb/local/${libraryRef(file)}?token=tok&t=30`,
+    );
+  });
 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../config/config.js';
-import { TranslatorClient } from './series.translation.js';
+import { MAX_CUE_CHARS, splitCue, TranslatorClient } from './series.translation.js';
 
 /**
  * The synopsis translator client (T41): the same `POST /cues` the player uses for subtitles, one
@@ -84,5 +84,40 @@ describe('TranslatorClient', () => {
 
     await expect(client().translate('   ')).resolves.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('splitCue — the split modes', () => {
+  it('answers no cue at all for a blank text', () => {
+    expect(splitCue('')).toEqual([]);
+    expect(splitCue('   ')).toEqual([]);
+  });
+
+  it('keeps a synopsis that fits one cue as one chunk', () => {
+    expect(splitCue('  A short synopsis.  ')).toEqual(['A short synopsis.']);
+  });
+
+  it('packs a long synopsis on sentence boundaries, never past the cue ceiling', () => {
+    const sentences = Array.from({ length: 200 }, (_, index) => `Sentence ${index} is here.`);
+    const chunks = splitCue(sentences.join(' '));
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.length <= MAX_CUE_CHARS)).toBe(true);
+    // Every sentence survives, in order: packing may not drop or reorder text.
+    expect(chunks.join(' ')).toBe(sentences.join(' '));
+  });
+
+  it('breaks an oversized single sentence on words', () => {
+    const sentence = `${'word '.repeat(Math.ceil(MAX_CUE_CHARS / 2))}end.`;
+    const chunks = splitCue(sentence);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.length <= MAX_CUE_CHARS)).toBe(true);
+    expect(chunks.join(' ')).toBe(sentence.trim());
+  });
+
+  it('keeps a token longer than one cue as its own chunk', () => {
+    const token = 'x'.repeat(MAX_CUE_CHARS + 5);
+    expect(splitCue(`a ${token} b`)).toEqual(['a', token, 'b']);
   });
 });

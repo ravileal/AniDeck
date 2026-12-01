@@ -3,6 +3,7 @@ import {
   collectNames,
   collectStudios,
   mapAnimeMetadata,
+  mapRelations,
   MAX_DESCRIPTION_CHARS,
   plainText,
 } from './mapper.js';
@@ -148,5 +149,82 @@ describe('plainText — the AniList synopsis as the screen prints it', () => {
       'Line one. Line two.',
     );
     expect(mapAnimeMetadata(node({ description: null })).description).toBeNull();
+  });
+});
+
+describe('the title chain — romaji, else english, else native, else the id', () => {
+  it.each([
+    {
+      title: { romaji: 'Yagate Kimi ni Naru', english: 'Bloom Into You' },
+      expected: 'Yagate Kimi ni Naru',
+    },
+    {
+      title: { romaji: '  ', english: 'Bloom Into You', native: 'やがて' },
+      expected: 'Bloom Into You',
+    },
+    { title: { romaji: null, english: '', native: 'やがて' }, expected: 'やがて' },
+  ])('walks the chain down to $expected', (row) => {
+    expect(mapAnimeMetadata(node({ title: row.title })).titleRomaji).toBe(row.expected);
+  });
+
+  it('answers `AniList <id>` when the payload carries no title at all', () => {
+    expect(mapAnimeMetadata(node({ id: 101_573, title: {} })).titleRomaji).toBe('AniList 101573');
+    expect(mapAnimeMetadata(node({ id: 7, title: null })).titleRomaji).toBe('AniList 7');
+  });
+});
+
+describe('mapRelations — the field table and the edges it drops', () => {
+  const edge = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    relationType: 'SEQUEL',
+    node: {
+      id: 2,
+      idMal: 3,
+      title: { romaji: 'Bloom Into You', english: 'Bloom Into You' },
+      format: 'TV',
+      seasonYear: 2027,
+      status: 'RELEASING',
+      coverImage: { large: 'https://img/2.jpg' },
+    },
+    ...overrides,
+  });
+
+  it('reads every leaf of the relation from its edge and node', () => {
+    expect(mapRelations({ edges: [edge()] })).toEqual([
+      {
+        relationType: 'SEQUEL',
+        anilistId: 2,
+        malId: 3,
+        titleRomaji: 'Bloom Into You',
+        titleEnglish: 'Bloom Into You',
+        format: 'TV',
+        year: 2027,
+        status: 'RELEASING',
+        coverImage: 'https://img/2.jpg',
+      },
+    ]);
+  });
+
+  it('falls back to the english title when romaji is blank', () => {
+    const [relation] = mapRelations({
+      edges: [edge({ node: { id: 2, title: { romaji: '   ', english: 'English Only' } } })],
+    });
+    expect(relation?.titleRomaji).toBe('English Only');
+    expect(relation?.titleEnglish).toBe('English Only');
+  });
+
+  it.each([
+    { label: 'a missing relation type', overrides: { relationType: null } },
+    { label: 'a missing node id', overrides: { node: { id: null, title: { romaji: 'X' } } } },
+    { label: 'a missing title', overrides: { node: { id: 2, title: {} } } },
+  ])('drops an edge with $label (the required rows)', (row) => {
+    expect(mapRelations({ edges: [edge(row.overrides)] })).toEqual([]);
+  });
+
+  it('keeps the first of two edges with the same type and id', () => {
+    const relations = mapRelations({
+      edges: [edge(), edge({ node: { id: 2, title: { romaji: 'Duplicated' } } })],
+    });
+    expect(relations).toHaveLength(1);
+    expect(relations[0]?.titleRomaji).toBe('Bloom Into You');
   });
 });

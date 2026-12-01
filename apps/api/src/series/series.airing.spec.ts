@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnimeMetadata } from '../metadata/index.js';
 import { mapAnimeMetadata } from '../metadata/index.js';
-import { deriveAiring, isAired } from './series.airing.js';
+import { canSchedule, deriveAiring, isAired } from './series.airing.js';
 
 /**
  * T10.1 — the one derivation of "is this series airing, and when is the next episode".
@@ -313,5 +313,19 @@ describe('isAired — a closed series (T27)', () => {
     expect(isAired(3, null, { nextEpisodeNumber: null, airingStatus: null }, NOW)).toBe(false);
     expect(isAired(3, null, { nextEpisodeNumber: null, airingStatus: 'HIATUS' }, NOW)).toBe(false);
     expect(isAired(3, null, { nextEpisodeNumber: 5, airingStatus: 'RELEASING' }, NOW)).toBe(true);
+  });
+});
+
+describe('canSchedule — the status table', () => {
+  it.each([
+    { status: 'RELEASING', expected: true },
+    { status: 'NOT_YET_RELEASED', expected: true },
+    { status: 'FINISHED', expected: false },
+    { status: 'CANCELLED', expected: false },
+    { status: 'HIATUS', expected: false },
+    { status: 'Unknown', expected: false },
+    { status: null, expected: false },
+  ])('$status can schedule a future episode: $expected', (row) => {
+    expect(canSchedule(row.status)).toBe(row.expected);
   });
 });

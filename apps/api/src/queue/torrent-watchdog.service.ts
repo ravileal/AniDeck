@@ -35,41 +35,40 @@ export interface WatchdogTick {
 const EMPTY_TICK: WatchdogTick = { ok: true, skipped: false, inFlight: 0, probed: 0, swaps: 0 };
 
 /** What one row's judgement did, so the pass can count without a second read. */
-type Judgement = 'swap' | 'fail' | 'probed' | 'none';
+export type Judgement = 'swap' | 'fail' | 'probed' | 'none';
+
+/** How each judgement lands in the tick counters — the table the pass counts through. */
+export const JUDGEMENT_TALLY: Readonly<Record<Judgement, { probed: number; swaps: number }>> = {
+  none: { probed: 0, swaps: 0 },
+  probed: { probed: 1, swaps: 0 },
+  swap: { probed: 1, swaps: 1 },
+  fail: { probed: 1, swaps: 1 },
+};
 
 /**
  * The torrent watchdog (T28.3), clocked by the hub (T28.5).
  *
  * There is no timer in this process any more: the hub's `torrent-watchdog-tick` activity publishes
- * a tick every 60 s, its `webhook` subscriber delivers it to the api, and the delivery handler calls
- * `tick()`. The activity is paused while the queue has nothing in flight and resumed by the grab
- * (and by the boot, see `reconcile`) — the cadence is a line in the topology file, like every other
- * clock of the stack, and an idle tracker costs the hub one paused activity instead of a webhook
- * every minute forever.
+ * a tick every 60 s and its `webhook` subscriber calls `tick()`. The activity is paused while the
+ * queue has nothing in flight and resumed by the grab (and by the boot, see `reconcile`), so an
+ * idle tracker costs the hub one paused activity instead of a webhook every minute forever.
  *
  * One run at a time: a delivery that arrives while a pass is still probing answers `skipped`, so a
  * hub retry cannot double-count strikes. A run lists the rows in flight, ignores anything younger
- * than `TORRENT_WATCHDOG_MIN_AGE_SECONDS` (a torrent needs time to find peers) and asks the hub for
- * the peer health of **all** remaining infohashes in one command: the probe is batched (T30.1), so a
- * pass costs one disposable container no matter how many rows it judges.
+ * than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, and asks the hub for the health of **all** remaining
+ * infohashes in one command (T30.1): a pass costs one container however many rows it judges.
  *
  * - `healthy` / `complete` / `stopped` complete → strikes reset to 0;
- * - `no_peers` / `idle` / `missing` / `stopped` incomplete → strikes += 1. A paused and incomplete
- *   torrent downloads nothing, so it is never health (T39); `stopped` only counts as good at
- *   `percent >= 100`, when the command already answers `complete`;
- * - `null` / a thrown probe (hub down, unusable answer) → nothing changes, a warning is logged and
- *   the probe can never cause a swap;
+ * - `no_peers` / `idle` / `missing` / `stopped` incomplete → strikes += 1 (T39: `stopped` is only
+ *   good at `percent >= 100`, where the command already answers `complete`);
+ * - `null` / a thrown probe → nothing changes, a warning is logged, and it can never cause a swap;
  * - a hash the batch answered nothing about → that row alone keeps its strikes;
- * - a row with `pausedAt` set (T43) is not probed at all: the user stopped that torrent, so its
- *   silence is a decision, and the row never keeps the hub clock awake either.
+ * - a row with `pausedAt` set (T43) is not probed at all: its silence is the user's decision.
  *
- * At the threshold the row is swapped while the chain is under `TORRENT_WATCHDOG_MAX_SWAPS`; past it
- * the row fails with `no_healthy_peers` once and leaves the two probed states. Every row and every
- * run is wrapped: a pass that throws is logged, and — because a thrown pass proves nothing about the
- * queue — it never pauses the clock.
- *
- * The idle case costs zero hub calls: no due row means no `POST /run` at all, and the sandbox may
- * have no downloads for hours.
+ * At the threshold the row is swapped while the chain is under `TORRENT_WATCHDOG_MAX_SWAPS`; past
+ * it the row fails with `no_healthy_peers` once. Every row and every run is wrapped: a pass that
+ * throws is logged, and — proving nothing about the queue — never pauses the clock. No due row
+ * means no `POST /run` at all, so the idle case costs zero hub calls.
  */
 @Injectable()
 export class TorrentWatchdogService implements OnModuleInit {
@@ -184,9 +183,9 @@ export class TorrentWatchdogService implements OnModuleInit {
         continue;
       }
       try {
-        const outcome = await this.judge(row, health, now);
-        if (outcome !== 'none') probed += 1;
-        if (outcome === 'swap' || outcome === 'fail') swaps += 1;
+        const tally = JUDGEMENT_TALLY[await this.judge(row, health, now)];
+        probed += tally.probed;
+        swaps += tally.swaps;
       } catch (error) {
         // One broken row must not swallow the rest of the pass.
         this.logger.error(`torrent watchdog failed on ${row.id}: ${describe(error)}`);

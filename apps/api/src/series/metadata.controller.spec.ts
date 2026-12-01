@@ -386,4 +386,29 @@ describe('GET /api/v1/metadata/season (T42/T63)', () => {
     // Without `pageInfo` the only evidence of more is "the page came back full".
     expect(headers['x-season-has-next']).toBe('true');
   });
+
+  it('writes every header of the SEASON_HEADERS table and nothing else', async () => {
+    const test = harness({ seasonal: [media({ anilistId: 7 })], hasNextPage: true });
+
+    await test.controller.season('winter', '2026', '50', '3', '1', test.response);
+
+    expect(Object.keys(test.headers).sort()).toEqual([
+      'x-season-cache',
+      'x-season-cache-age-ms',
+      'x-season-cache-ttl-ms',
+      'x-season-has-next',
+      'x-season-page',
+      'x-season-per-page',
+      'x-season-total',
+      'x-season-window',
+    ]);
+    expect(test.headers['x-season-page']).toBe('3');
+    expect(test.headers['x-season-per-page']).toBe('50');
+    expect(test.headers['x-season-has-next']).toBe('true');
+    expect(test.headers['x-season-total']).toBe('1');
+    // WINTER 2026 opened in January, so the route reads it as a past cour.
+    expect(test.headers['x-season-window']).toBe('past');
+    // `refresh=1` reads past the cache, so this answer is a miss by construction.
+    expect(test.headers['x-season-cache']).toBe('miss');
+  });
 });

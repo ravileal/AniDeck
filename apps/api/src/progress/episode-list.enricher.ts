@@ -13,22 +13,13 @@ import { localThumbUrl, pickVideoIndex, thumbSeconds, torrentThumbUrl } from '..
 import { progressOf } from './progress.dto.js';
 
 /**
- * The two T37 F5 facts every episode of the list has to carry: `progress` and `thumbUrl`.
+ * The two T37 F5 facts every episode of the list has to carry: `progress` and `thumbUrl`, added
+ * once per request on top of the pure, cheap `buildEpisodeList` — progress from `episode_progress`
+ * (one query and one ratio for the whole series) and `thumbUrl` from `THUMB_SOURCES`.
  *
- * The episode list is built by `buildEpisodeList` from rows and releases only — deliberately, it
- * stays pure and cheap — so this layer adds what the TV screens need on top of it, once per request:
- *
- * - `progress` comes from `episode_progress`, read for the whole series in **one** query and derived
- *   with a single ratio, so no two rows of one answer can be judged by different thresholds;
- * - `thumbUrl` is the player resource that renders a frame of that episode. A download in flight has
- *   no library file yet, so the torrent is the only source (`/thumb/<hash>/<index>`); an episode
- *   already in the library is served from the file itself (`/thumb/local/<ref>`). Nothing playable
- *   answers `null`, and the screen paints its neutral box.
- *
- * Everything here degrades instead of failing: the player being off or unreachable, `PLAYER_URL`
- * unset, a `null` path escaping `LIBRARY_PATH` — each one costs a thumbnail, never the list. That is
- * also why the player is called at most once per request (its torrent list, only when some episode
- * actually has an infohash) instead of once per episode.
+ * Everything here degrades instead of failing — an unreachable player, an unset `PLAYER_URL`, a
+ * `null` path escaping `LIBRARY_PATH` — each one costs a thumbnail, never the list. The player is
+ * called at most once per request, never once per episode.
  */
 @Injectable()
 export class EpisodeListEnricher {
@@ -42,10 +33,9 @@ export class EpisodeListEnricher {
   ) {}
 
   /**
-   * The same list, each row carrying its progress and thumbnail; input order is preserved.
-   *
-   * `origin` is the request's `Host` (see `requestHost`): it only matters for a stack whose
-   * `PLAYER_URL` is loopback, where the thumbnail has to name the address the client actually used.
+   * The same list, each row carrying its progress and thumbnail; input order is preserved. `origin`
+   * is the request's `Host` (see `requestHost`): it matters only for a loopback `PLAYER_URL`, where
+   * the thumbnail has to name the address the client actually used.
    */
   async enrich(
     seriesId: number,
@@ -76,13 +66,13 @@ export class EpisodeListEnricher {
         progress,
         // One answer for the row's icon: the user's own marker or the player's watched verdict.
         watched: episode.watched === true || progress?.watched === true,
-        thumbUrl: this.thumbUrlOf(
+        thumbUrl: this.thumbUrlOf({
           episode,
-          stored,
-          sourcePaths.get(episode.id ?? -1) ?? null,
+          progress: stored,
+          sourcePath: sourcePaths.get(episode.id ?? -1) ?? null,
           torrents,
           origin,
-        ),
+        }),
       };
     });
   }
@@ -103,39 +93,49 @@ export class EpisodeListEnricher {
     }
   }
 
-  /**
-   * The frame URL of one episode, or `null` when there is nothing the player could grab it from.
-   *
-   * A torrent the player actually carries wins (it is what is playing now, library file or not),
-   * then the library file itself. Both paths validate before they are named: the torrent because it
-   * is looked up in the player's own list, the file because `resolveLibraryFile` canonicalises it
-   * inside `LIBRARY_PATH`.
-   */
-  private thumbUrlOf(
-    episode: EpisodeDto,
-    progress: EpisodeProgress | null,
-    sourcePath: string | null,
-    torrents: ReadonlyMap<string, PlayerTorrent>,
-    origin?: string,
-  ): string | null {
-    const seconds = thumbSeconds(progress?.durationSeconds ?? null);
-
-    const hash = normaliseHash(episode.download?.infoHash);
-    const torrent = hash === null ? undefined : torrents.get(hash);
-    if (hash !== null && torrent !== undefined) {
-      const index = pickVideoIndex(torrent, sourcePath);
-      if (index !== null) {
-        const url = torrentThumbUrl(this.config, hash, index, seconds, origin);
-        if (url !== null) return url;
-      }
+  /** The frame URL of one episode, or `null` when no source in `THUMB_SOURCES` can name one. */
+  private thumbUrlOf(row: ThumbRequest): string | null {
+    for (const source of THUMB_SOURCES) {
+      const url = source(this.config, row);
+      if (url !== null) return url;
     }
-
-    const file =
-      episode.file === null ? null : resolveLibraryFile(this.config.libraryPath, episode.file.path);
-    if (file === null) return null;
-    return localThumbUrl(this.config, libraryRef(file), seconds, origin);
+    return null;
   }
 }
+
+interface ThumbRequest {
+  episode: EpisodeDto;
+  progress: EpisodeProgress | null;
+  sourcePath: string | null;
+  torrents: ReadonlyMap<string, PlayerTorrent>;
+  origin?: string;
+}
+
+/**
+ * Where a frame comes from, in the order the sources win — the branch chain this class used to
+ * spell out, as data: the torrent the player carries (what is playing, library file or not), then
+ * the library file. A source that cannot name a frame answers `null` and hands over; both validate
+ * first — the torrent against the player's own list, the file inside `LIBRARY_PATH`.
+ */
+const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string | null)[] = [
+  (config, { episode, progress, sourcePath, torrents, origin }) => {
+    const hash = normaliseHash(episode.download?.infoHash);
+    const torrent = hash === null ? undefined : torrents.get(hash);
+    if (torrent === undefined || hash === null) return null;
+    const index = pickVideoIndex(torrent, sourcePath);
+    if (index === null) return null;
+    const seconds = thumbSeconds(progress?.durationSeconds ?? null);
+    return torrentThumbUrl(config, hash, index, seconds, origin);
+  },
+  (config, { episode, progress, origin }) => {
+    const path = episode.file?.path ?? null;
+    if (path === null) return null;
+    const file = resolveLibraryFile(config.libraryPath, path);
+    if (file === null) return null;
+    const seconds = thumbSeconds(progress?.durationSeconds ?? null);
+    return localThumbUrl(config, libraryRef(file), seconds, origin);
+  },
+];
 
 /** `PLAYER` keys everything by the lower-case infohash; an empty one is "no torrent". */
 const normaliseHash = (infoHash: string | null | undefined): string | null => {

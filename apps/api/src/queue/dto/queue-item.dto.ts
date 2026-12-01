@@ -18,13 +18,10 @@ import type { QueuePhase } from '../../db/types.js';
  *
  * T9.12 adds the three fields that make a row readable: `series` (the romanised title the FK
  * guarantees), `source` (the release provenance, `null` only after `ON DELETE SET NULL`) and
- * `timeline` (the first transition into each state). T26.1 adds the two the screen was missing:
- * `files`, the imported library file of every episode the row covers (empty, never `null`, while
- * nothing imported), and `translation`, the latest `subtitle.status` the hub delivered for that row
- * (`null` until one arrives).
- *
- * `transitions` is optional in the contract and included here: the POST response doubles as the
- * audit trail, and each row carries the hub event id that caused it.
+ * `timeline` (the first transition into each state). T26.1 adds `files`, the imported library file
+ * of every episode the row covers, and `translation`, the latest `subtitle.status` the hub
+ * delivered for it. `transitions` is optional in the contract and filled by the detail route: the
+ * POST response doubles as the audit trail, each row carrying the hub event id that caused it.
  */
 export interface QueueTransitionDto {
   from: QueueState | null;
@@ -157,8 +154,8 @@ export const torrentPageUrl = (guid: string): string | null => {
 
 /**
  * First transition into each state, in id order. A retry writes `failed → queued` and the grab
- * writes `published → published` event-id rows; keeping only the first `to` means the timestamp a
- * user sees is when the item really entered that state, not when the audit row was appended.
+ * writes `published → published` rows; keeping only the first `to` means the timestamp a user sees
+ * is when the item really entered that state, not when the audit row was appended.
  */
 export const toQueueTimeline = (transitions: QueueTransition[]): QueueTimelineEntryDto[] => {
   const seen = new Set<QueueState>();
@@ -172,11 +169,9 @@ export const toQueueTimeline = (transitions: QueueTransition[]): QueueTimelineEn
 };
 
 /**
- * Files in episode order, named by their basename (T26.1).
- *
- * The sort is repeated here even though the query already answers in that order: the DTO is the
- * contract (`files` ascending), and a caller that builds the context by hand must not be able to
- * hand the screen a shuffled list.
+ * Files in episode order, named by their basename (T26.1). The sort is repeated even though the
+ * query answers in that order: the DTO is the contract (`files` ascending), and a caller that
+ * builds the context by hand must not hand the screen a shuffled list.
  */
 export const toQueueFiles = (files: readonly QueueFileInfo[]): QueueFileInfoDto[] =>
   [...files]
@@ -189,9 +184,9 @@ export const toQueueFiles = (files: readonly QueueFileInfo[]): QueueFileInfoDto[
     }));
 
 /**
- * The delivery as the contract spells it, or `null` (T26.1). `status` is passed through verbatim:
- * the translator is the only producer and its vocabulary is `ok|skipped|failure`, so the api
- * records what it was told instead of inventing a status for a value it does not know.
+ * The delivery as the contract spells it, or `null` (T26.1). `status` is passed verbatim: the
+ * translator is the only producer and its vocabulary is `ok|skipped|failure`, so the api records
+ * what it was told instead of inventing a status for a value it does not know.
  */
 export const toQueueTranslation = (
   translation: QueueItemTranslation | null,
@@ -204,50 +199,55 @@ export const toQueueTranslation = (
         reason: translation.reason,
       };
 
-/** Domain queue item + context → HTTP shape; `transitions` is attached when the caller has it. */
-export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): QueueItemDto => ({
-  id: item.id,
-  seriesId: item.seriesId,
-  releaseId: item.releaseId,
-  season: item.season,
-  episodes: [...item.episodes],
-  state: item.state,
-  phase: queuePhaseOf(item.state, item.prepareState ?? null),
-  prepareError: item.prepareError ?? null,
-  attempts: item.attempts,
-  lastError: item.lastError,
-  removedEpisodes: [...(item.removedEpisodes ?? [])],
-  downloadRemovedAt: item.downloadRemovedAt ?? null,
-  /*
-   * Only an in-flight row can be paused (T43). A marker left on a terminal row — a cancel after a
-   * pause, or an import that landed while the torrent was stopped — is not shown: the API never
-   * says "paused" about a download that no longer exists.
-   */
-  pausedAt: isActiveQueueState(item.state) ? (item.pausedAt ?? null) : null,
-  chainId: item.chainId ?? item.id,
-  swap:
-    context.swap === null || context.swap === undefined
+type FieldReader<K extends keyof QueueItemDto> = (
+  item: QueueItem,
+  context: QueueItemContext,
+) => QueueItemDto[K];
+
+/** The wire contract as a table, field for field: a field the type has and this table does not is
+ * a compile error, and no rule is decided twice. */
+const QUEUE_ITEM_FIELDS = {
+  id: (item) => item.id,
+  seriesId: (item) => item.seriesId,
+  releaseId: (item) => item.releaseId,
+  season: (item) => item.season,
+  episodes: (item) => [...item.episodes],
+  state: (item) => item.state,
+  phase: (item) => queuePhaseOf(item.state, item.prepareState ?? null),
+  prepareError: (item) => item.prepareError ?? null,
+  attempts: (item) => item.attempts,
+  lastError: (item) => item.lastError,
+  removedEpisodes: (item) => [...(item.removedEpisodes ?? [])],
+  downloadRemovedAt: (item) => item.downloadRemovedAt ?? null,
+  // Only an in-flight row can be paused (T43); a marker left on a terminal row is not shown.
+  pausedAt: (item) => (isActiveQueueState(item.state) ? (item.pausedAt ?? null) : null),
+  chainId: (item) => item.chainId ?? item.id,
+  swap: (_item, { swap }) => (swap ? { ...swap } : null),
+  createdAt: (item) => item.createdAt,
+  updatedAt: (item) => item.updatedAt,
+  series: (item, { seriesTitle }) => ({ id: item.seriesId, title: seriesTitle }),
+  source: (_item, { release }) =>
+    release === null
       ? null
       : {
-          count: context.swap.count,
-          reason: context.swap.reason,
-          at: context.swap.at,
+          indexer: release.indexer,
+          title: release.title,
+          pageUrl: torrentPageUrl(release.guid),
+          infoHash: release.infoHash,
+          size: release.size,
+          category: release.category,
         },
-  createdAt: item.createdAt,
-  updatedAt: item.updatedAt,
-  series: { id: item.seriesId, title: context.seriesTitle },
-  source:
-    context.release === null
-      ? null
-      : {
-          indexer: context.release.indexer,
-          title: context.release.title,
-          pageUrl: torrentPageUrl(context.release.guid),
-          infoHash: context.release.infoHash,
-          size: context.release.size,
-          category: context.release.category,
-        },
-  timeline: toQueueTimeline(context.transitions),
-  files: toQueueFiles(context.files ?? []),
-  translation: toQueueTranslation(context.translation ?? null),
-});
+  timeline: (_item, { transitions }) => toQueueTimeline(transitions),
+  files: (_item, { files }) => toQueueFiles(files ?? []),
+  translation: (_item, { translation }) => toQueueTranslation(translation ?? null),
+} satisfies {
+  readonly [K in keyof Omit<QueueItemDto, 'transitions'>]: FieldReader<K>;
+};
+
+/** Domain queue item + context → HTTP shape; every field is read by `QUEUE_ITEM_FIELDS`. */
+export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): QueueItemDto => {
+  const dto: Record<string, unknown> = {};
+  const rows = Object.entries(QUEUE_ITEM_FIELDS) as [string, FieldReader<keyof QueueItemDto>][];
+  for (const [field, read] of rows) dto[field] = read(item, context);
+  return dto as unknown as QueueItemDto;
+};
