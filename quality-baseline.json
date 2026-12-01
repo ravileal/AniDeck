@@ -262,8 +262,6 @@
       "statements": 8
     },
     "apps/api/src/db/migrations/20261030000001_init.ts": {
-      "lines": 136,
-      "functionLines": 109,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -271,8 +269,6 @@
       "statements": 15
     },
     "apps/api/src/db/migrations/20261030000002_indexes.ts": {
-      "lines": 39,
-      "functionLines": 7,
       "complexity": 2,
       "cognitive": 1,
       "depth": 1,
@@ -280,8 +276,6 @@
       "statements": 2
     },
     "apps/api/src/db/migrations/20261030000003_blocklist.ts": {
-      "lines": 32,
-      "functionLines": 10,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -289,8 +283,6 @@
       "statements": 6
     },
     "apps/api/src/db/migrations/20261031000001_series_score_profile.ts": {
-      "lines": 24,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -298,8 +290,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261031000002_series_season_index.ts": {
-      "lines": 27,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -307,8 +297,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261031000003_series_auto_download.ts": {
-      "lines": 26,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -316,8 +304,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261031000004_release_published_at.ts": {
-      "lines": 24,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -325,8 +311,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261031000005_series_airing.ts": {
-      "lines": 30,
-      "functionLines": 7,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -334,8 +318,6 @@
       "statements": 3
     },
     "apps/api/src/db/migrations/20261031000006_settings.ts": {
-      "lines": 25,
-      "functionLines": 7,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -343,8 +325,6 @@
       "statements": 3
     },
     "apps/api/src/db/migrations/20261101000001_release_descriptions.ts": {
-      "lines": 30,
-      "functionLines": 11,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -352,8 +332,6 @@
       "statements": 7
     },
     "apps/api/src/db/migrations/20261102000001_drop_episode_pack_weight.ts": {
-      "lines": 71,
-      "functionLines": 22,
       "complexity": 9,
       "cognitive": 8,
       "depth": 2,
@@ -361,8 +339,6 @@
       "statements": 12
     },
     "apps/api/src/db/migrations/20261104000001_description_file_sizes.ts": {
-      "lines": 25,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -370,8 +346,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261104000002_description_parser_version.ts": {
-      "lines": 27,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -379,8 +353,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261104000003_seeders_nullable.ts": {
-      "lines": 36,
-      "functionLines": 9,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -388,8 +360,6 @@
       "statements": 2
     },
     "apps/api/src/db/migrations/20261105000001_queue_item_removals.ts": {
-      "lines": 30,
-      "functionLines": 6,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -397,8 +367,6 @@
       "statements": 2
     },
     "apps/api/src/db/migrations/20261105000002_episode_file_source_path.ts": {
-      "lines": 28,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -406,8 +374,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261106000001_queue_item_translations.ts": {
-      "lines": 36,
-      "functionLines": 12,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -415,8 +381,6 @@
       "statements": 7
     },
     "apps/api/src/db/migrations/20261107000001_queue_item_swaps.ts": {
-      "lines": 79,
-      "functionLines": 35,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -424,8 +388,6 @@
       "statements": 17
     },
     "apps/api/src/db/migrations/20261113000001_episode_file_method.ts": {
-      "lines": 28,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -433,8 +395,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261113000002_episode_progress.ts": {
-      "lines": 29,
-      "functionLines": 8,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -442,8 +402,6 @@
       "statements": 4
     },
     "apps/api/src/db/migrations/20261113000003_series_banner_image.ts": {
-      "lines": 23,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -451,8 +409,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261113000004_series_genres_studios_score.ts": {
-      "lines": 33,
-      "functionLines": 7,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -460,8 +416,6 @@
       "statements": 3
     },
     "apps/api/src/db/migrations/20261113000005_series_description.ts": {
-      "lines": 25,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -469,8 +423,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts": {
-      "lines": 44,
-      "functionLines": 12,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -478,8 +430,6 @@
       "statements": 6
     },
     "apps/api/src/db/migrations/20261116000002_series_description_pt.ts": {
-      "lines": 30,
-      "functionLines": 6,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -487,8 +437,6 @@
       "statements": 2
     },
     "apps/api/src/db/migrations/20261116000003_queue_paused_at.ts": {
-      "lines": 30,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -496,8 +444,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261116000004_episode_watched.ts": {
-      "lines": 27,
-      "functionLines": 5,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -505,8 +451,6 @@
       "statements": 1
     },
     "apps/api/src/db/migrations/20261121000001_queue_item_prepare_state.ts": {
-      "lines": 28,
-      "functionLines": 6,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -514,8 +458,6 @@
       "statements": 2
     },
     "apps/api/src/db/migrations/index.ts": {
-      "lines": 104,
-      "functionLines": 20,
       "complexity": 2,
       "cognitive": 1,
       "depth": 1,

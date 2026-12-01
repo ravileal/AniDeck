@@ -126,18 +126,24 @@ tabela — e a baseline não registra `lines` nem `functionLines` para arquivo d
 
 ### Migrações
 
-`apps/api/src/migrations/**` fica fora das **duas métricas de tamanho**, como os testes: são scripts
-datados e mecânicos, gerados uma vez e nunca refatorados, e um deles de 500 linhas não diz nada sobre
-a saúde do código. O perfil continua sendo `api`, então complexidade (10), cognitiva (12),
-profundidade (4), parâmetros (5) e statements (40) seguem valendo — uma migração com complexidade 20
-reprova.
+`apps/api/src/**/migrations/**` — hoje `apps/api/src/db/migrations/` — fica fora das **duas métricas
+de tamanho**, como os testes: são scripts datados e mecânicos, gerados uma vez e nunca refatorados, e
+um deles de 500 linhas não diz nada sobre a saúde do código. O padrão casa migrações em **qualquer
+profundidade** dentro de `apps/api/src/`, com o nome do diretório como âncora — mover
+`db/migrations/` para outro lugar não reabre a isenção. O perfil continua sendo `api`, então
+complexidade (10), cognitiva (12), profundidade (4), parâmetros (5) e statements (40) seguem valendo —
+uma migração com complexidade 20 reprova.
+
+Como nos testes, a isenção vale na coleta, na gravação da baseline, na comparação e na tabela, e a
+baseline não registra `lines` nem `functionLines` para arquivo de migração: só as cinco métricas de
+complexidade estrutural ficam gravadas.
 
 ## Lendo a saída
 
 `pnpm quality` imprime uma seção por perfil, com o teto aplicável em cada linha, mesmo quando passa:
 
 ```
-quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, ... — profiles api, web, packages, default (112 test files and 0 migrations exempt from size gates)
+quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, ... — profiles api, web, packages, default (112 test files and 29 migrations exempt from size gates)
   [api] 234 files — apps/api/src/**
   metric                 cap  over cap  worst  worst file  status
   file lines*            300        22   1313  apps/api/src/player/player.service.ts  ok
@@ -153,6 +159,8 @@ quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, 
   (no file matched this profile)
   * test files (*.spec.ts, *.test.ts, *.test.tsx) are exempt from file lines, function lines and
     duplication; complexity, cognitive complexity, depth, params and statements still apply.
+  * migrations (apps/api/src/**/migrations/**) are exempt from file lines and function lines;
+    complexity, cognitive complexity, depth, params and statements still apply.
   duplication            +0.5pp  20 clones, 282 files, 60911 lines duplicated: 0.52% (baseline 0.52%, +0.00 pp)
 ```
 

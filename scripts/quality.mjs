@@ -101,15 +101,28 @@ const PROFILES = [
 
 const DEFAULT_PROFILE = PROFILES[PROFILES.length - 1];
 
-/** Segment-wise glob match: `*` is one path segment, `**` is this segment and everything below. */
+/**
+ * Segment-wise glob match: `*` is exactly one path segment and `**` is zero or more segments, so
+ * `apps/api/src/<any>/migrations/**` covers both `src/migrations/` and `src/db/migrations/`, at any
+ * depth.
+ */
 function matchesPattern(relPath, pattern) {
   const segments = pattern.split('/');
   const parts = relPath.split('/');
-  for (let i = 0; i < segments.length; i += 1) {
-    if (segments[i] === '**') return i <= parts.length;
-    if (segments[i] !== '*' && segments[i] !== parts[i]) return false;
+  return matchSegments(parts, 0, segments, 0);
+}
+
+function matchSegments(parts, partIndex, segments, segmentIndex) {
+  if (segmentIndex === segments.length) return partIndex === parts.length;
+  if (segments[segmentIndex] === '**') {
+    for (let skip = partIndex; skip <= parts.length; skip += 1) {
+      if (matchSegments(parts, skip, segments, segmentIndex + 1)) return true;
+    }
+    return false;
   }
-  return true;
+  if (partIndex >= parts.length) return false;
+  if (segments[segmentIndex] !== '*' && segments[segmentIndex] !== parts[partIndex]) return false;
+  return matchSegments(parts, partIndex + 1, segments, segmentIndex + 1);
 }
 
 /** The profile that judges this file: first matching pattern, `default` when nothing else fits. */
@@ -148,8 +161,14 @@ const isTest = (relPath) => TEST_FILE.test(relPath);
  * an actually tangled script shows up.
  */
 const SIZE_METRICS = new Set(['lines', 'functionLines']);
-const MIGRATIONS_DIR = 'apps/api/src/migrations/';
-const isMigration = (relPath) => relPath.startsWith(MIGRATIONS_DIR);
+/**
+ * Migrations live under `apps/api/src/<any>/migrations/**` — `src/db/migrations/` today, and any
+ * other depth they may move to later — so the exemption follows the directory name, not one
+ * hard-coded path. The same pattern feeds the ESLint override in `measureMetrics`.
+ */
+const MIGRATIONS_GLOB = 'apps/api/src/**/migrations/**';
+const MIGRATIONS_FILES_GLOB = `${MIGRATIONS_GLOB}/*.{ts,tsx}`;
+const isMigration = (relPath) => matchesPattern(relPath, MIGRATIONS_GLOB);
 const isSizeExempt = (relPath, key) =>
   SIZE_METRICS.has(key) && (isTest(relPath) || isMigration(relPath));
 
@@ -227,7 +246,7 @@ async function measureMetrics() {
       },
       {
         // Migrations are dated and mechanical: size says nothing, complexity and depth still apply.
-        files: ['apps/api/src/migrations/**/*.{ts,tsx}'],
+        files: [MIGRATIONS_FILES_GLOB],
         rules: { 'max-lines': 'off', 'max-lines-per-function': 'off' },
       },
     ],
@@ -518,7 +537,7 @@ function printTable(metrics, duplication, baseline) {
   }
   if (migrationCount > 0) {
     console.log(
-      '  * migrations (apps/api/src/migrations/**) are exempt from file lines and function ' +
+      '  * migrations (apps/api/src/**/migrations/**) are exempt from file lines and function ' +
         'lines; complexity, cognitive complexity, depth, params and statements still apply.',
     );
   }
