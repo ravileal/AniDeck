@@ -86,3 +86,42 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build all projects
         run: pnpm -s build
+
+  sec:
+    name: Security floor (secrets + audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # gitleaks walks every commit reachable from every ref. The default depth-1
+          # clone would silently turn that into a one-commit scan.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Scan git history for committed secrets
+        run: bash scripts/check-secrets.sh
+
+      - name: Dependency audit
+        run: |
+          set +e
+          node scripts/check-audit.mjs
+          status=$?
+          set -e
+          # Exit 2 is the documented non-blocking class: critical/high advisories with no
+          # patched version, which this repo cannot fix. Everything else keeps its exit
+          # code: 1 = fixable critical/high, 3 = the audit could not run at all.
+          if [ "$status" -eq 2 ]; then
+            echo "::warning title=Dependency audit::critical/high advisories with no published fix — see the report above"
+            exit 0
+          fi
+          exit "$status"

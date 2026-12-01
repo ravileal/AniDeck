@@ -1,0 +1,21 @@
+# gitleaks configuration for anime-tracker.
+#
+# The default rule set stays in force: [extend] useDefault = true. This file
+# exists only to silence one known false positive, and the entry carries the
+# reason it is safe. Nothing here is allowed to hide a credential: the regex is
+# anchored on the whole matched secret, so a real token on another line of the
+# same file is still reported.
+title = "anime-tracker secrets policy"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = """docs/tasks/t13.3-sandbox-jellyfin-translator.md quotes the .env.example
+defaults in prose. The line "keys with defaults: `JELLYFIN_BIND=127.0.0.1`" trips
+generic-api-key because NAME=value looks like an assignment, but the value is the
+loopback bind address of the sandbox Jellyfin container: a host address, not key
+material, and the same value is public in .env.example. Scoped to the exact secret
+text, so any other hit in that file is still reported."""
+regexTarget = "secret"
+regexes = ['''^JELLYFIN_BIND=127\.0\.0\.1$''']
