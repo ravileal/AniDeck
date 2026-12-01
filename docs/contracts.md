@@ -19,6 +19,7 @@ change this file in the same branch and say so in the commit body — never dive
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
 | `IMPORT_MODE` | `copy` | `copy` \| `hardlink` \| `auto` (auto = hardlink only on the same device) |
 | `ANIME_INPLACE` | `1` | `1` downloads straight into `<LIBRARY_PATH>/<Series>/` and the import only records the file; `0` restores download-then-copy/hardlink from `DOWNLOADS_PATH` |
+| `MEDIA_LINKS_DIR` | *(empty = off)* | optional media view: after placing, each file is hardlinked (symlink across devices / `EPERM`, never overwritten) at `<MEDIA_LINKS_DIR>/<romaji>/<romaji> - S{ss}E{ee} - <title>.<ext>` so Plex/Jellyfin can parse an in-place library; the library file and the torrent are never renamed, copied or removed |
 | `LOG_LEVEL` | `info` | pino-style level strings |
 | `TORRENT_WATCHDOG` | `1` | `0` disables the peer-health probe (and therefore every swap), and pauses the hub activity |
 | `TORRENT_WATCHDOG_MIN_AGE_SECONDS` | `180` | a queue row younger than this is never judged |
@@ -1267,6 +1268,14 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
   never swept when the payload names a torrent that is not there. With `ANIME_INPLACE=0` the old
   flow applies: only `DOWNLOADS_PATH` is accepted and the file is copied/hardlinked into the layout
   above.
+- **Media view (`MEDIA_LINKS_DIR`, opt-in).** An in-place library keeps the torrent's names —
+  `[Erai-raws] Mono - 01 (1920x1080 V_MPEG4 ISO AVC) [D4505F66].mkv` — which is what keeps it
+  seeding and what Plex/Jellyfin cannot parse. When the variable is set, every file the placement
+  settled is linked at `<MEDIA_LINKS_DIR>/<romaji>/<romaji> - S{ss}E{ee} - <title>.<ext>`
+  (hardlink; symlink when `fs.link` answers `EXDEV`/`EPERM`, as on a separate media mount). The
+  link is a no-op when it already points at the file, an unrelated file at that path is a
+  `conflict` (never overwritten), and any failure is a warning on the import: the library file is
+  placed and seedable either way, and the view can be rebuilt. Unset means nothing is created.
 - Existing target with the **same sha256** → no-op (idempotent, counts as imported). Different content
   → `failed` with `last_error='target_exists'`, nothing overwritten, and **no** blocklist row (T25.1).
 - `IMPORT_MODE=copy` by default (NTFS target has no hardlinks); `hardlink` falls back to copy across

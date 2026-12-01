@@ -35,6 +35,8 @@ export interface ImporterTestApp {
   root: string;
   downloads: string;
   library: string;
+  /** The media-view root; it is only passed to `loadConfig` when the test opts in. */
+  mediaLinks: string;
   close(): Promise<void>;
 }
 
@@ -42,6 +44,8 @@ export interface ImporterTestOptions {
   publisher?: GrabPublisher;
   /** Extra environment for `loadConfig` (e.g. `HUB_SUBSCRIBER_SECRET`). */
   env?: Record<string, string | undefined>;
+  /** Set `MEDIA_LINKS_DIR` to `<root>/media-links` (the directory itself is not created). */
+  mediaLinks?: boolean;
 }
 
 export const createImporterTestApp = async (
@@ -50,6 +54,7 @@ export const createImporterTestApp = async (
   const root = await mkdtemp(path.join(os.tmpdir(), 'anime-importer-events-'));
   const downloads = path.join(root, 'downloads');
   const library = path.join(root, 'animes');
+  const mediaLinks = path.join(root, 'media-links');
   await Promise.all([mkdir(downloads, { recursive: true }), mkdir(library, { recursive: true })]);
 
   process.env.DB_PATH = ':memory:';
@@ -62,6 +67,7 @@ export const createImporterTestApp = async (
     // The watchdog interval is harmless but pointless in a test app: keep it off.
     TORRENT_WATCHDOG: '0',
     IMPORT_MODE: 'copy',
+    ...(options.mediaLinks === true ? { MEDIA_LINKS_DIR: mediaLinks } : {}),
     ...options.env,
   });
   const publisher = options.publisher ?? new GrabPublisher();
@@ -85,6 +91,7 @@ export const createImporterTestApp = async (
     root,
     downloads,
     library,
+    mediaLinks,
     async close(): Promise<void> {
       await app.close();
       await rm(root, { recursive: true, force: true });

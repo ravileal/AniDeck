@@ -65,6 +65,12 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ANIME_INPLACE: 'yes' })).toThrow(/ANIME_INPLACE/);
   });
 
+  it('reads MEDIA_LINKS_DIR as the opt-in media view, off when blank', () => {
+    expect(loadConfig({}).mediaLinksDir).toBeUndefined();
+    expect(loadConfig({ MEDIA_LINKS_DIR: '/media-links' }).mediaLinksDir).toBe('/media-links');
+    expect(loadConfig({ MEDIA_LINKS_DIR: '   ' }).mediaLinksDir).toBeUndefined();
+  });
+
   it('points the synopsis translator at the in-stack service and validates TRANSLATOR_URL (T41)', () => {
     expect(loadConfig({}).translatorUrl).toBe('http://translator:8080');
     expect(loadConfig({ TRANSLATOR_URL: 'http://translator.test:8080' }).translatorUrl).toBe(

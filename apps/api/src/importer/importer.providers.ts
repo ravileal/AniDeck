@@ -12,21 +12,16 @@ import { ImportSource } from './importer.source.js';
 import { ImporterCore } from './index.js';
 
 /**
- * `ImporterCore` owns the library root and the import mode (T6.1) and is not a Nest service: it is
- * a plain object built from config, and it must stay testable without a container. The factory is
- * the only place that turns the config row into it.
+ * `ImporterCore` (T6.1) is a plain object built from config: testable without a container.
  */
 export const importerCoreProvider: Provider = {
   provide: ImporterCore,
-  useFactory: (config: AppConfig) =>
-    new ImporterCore({ libraryRoot: config.libraryPath, mode: config.importMode }),
+  useFactory: (config: AppConfig) => new ImporterCore(config),
   inject: [APP_CONFIG],
 };
-
 /**
  * The importer's providers (T6.2): the port and one module per question it asks — the item's rows,
- * the files on disk, the location, the rows/event/refusal it writes, and the plan/place core. Kept
- * together here so `AppModule` wires the port with one entry instead of six.
+ * the files on disk, the location, the rows/event/refusal it writes, and the plan/place core.
  */
 export const IMPORTER_PROVIDERS: Provider[] = [
   ImportSource,

@@ -4,12 +4,10 @@ import { assertHttpUrl, isHttpUrl, readCorsOrigins, readInteger, readText } from
 import type { ConfigEnv } from './env.js';
 
 /**
- * Typed runtime configuration (task T1.3).
- *
- * One source of truth for the env table in docs/contracts.md §Runtime configuration: defaults are
- * applied here, numbers are coerced, and a malformed value fails fast with every problem listed at
- * once. The result is a frozen plain object — no `@nestjs/config`, no string keys leaking into the
- * feature code, no secret in the shape that `GET /config` returns.
+ * Typed runtime configuration (task T1.3): one source of truth for the env table in
+ * docs/contracts.md §Runtime configuration. Defaults are applied here, numbers coerced, and a
+ * malformed value fails fast with every problem listed at once. The result is a frozen plain
+ * object — no `@nestjs/config`, no string keys leaking into feature code, no secret in `GET /config`.
  */
 
 export type { ConfigEnv } from './env.js';
@@ -74,11 +72,12 @@ export interface AppConfig {
   readonly webDist: string;
   readonly importMode: ImportMode;
   /**
-   * `ANIME_INPLACE` — on (default) the torrent is downloaded into `<LIBRARY_PATH>/<Series>/` and the
-   * import only records the file where it already is (no copy, no rename). `ANIME_INPLACE=0` keeps
-   * the classic flow: download under `DOWNLOADS_PATH`, then copy/hardlink into the library.
+   * `ANIME_INPLACE` — on (default) the torrent lands in `<LIBRARY_PATH>/<Series>/` and the import
+   * only records the file where it is (no copy, no rename); `0` restores download-then-copy.
    */
   readonly inPlace: boolean;
+  /** `MEDIA_LINKS_DIR` — canonical `SxxExx` view; blank/absent disables it. */
+  readonly mediaLinksDir?: string;
   readonly logLevel: LogLevel;
   /** `TORRENT_WATCHDOG=0` disables the probe/swap loop entirely (T28.3). */
   readonly torrentWatchdog: boolean;
@@ -244,8 +243,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
 
   // Each section reads and validates its variables in table order; the sections themselves are
   // called in that same order, so `ConfigError.problems` lists every malformed variable exactly as
-  // it always has. Reading a malformed origin is a boot error, and the list is derived from the same
-  // env read as every other variable.
+  // it always has. Reading a malformed origin is a boot error, from the same env read as the rest.
   const core = readCoreSection(env, problems);
   const watchdog = readWatchdogSection(env, problems);
   const services = readServiceSection(env, problems);
@@ -269,6 +267,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
     importMode: core.importModeRaw as ImportMode,
     inPlace: core.inPlaceRaw !== '0',
+    mediaLinksDir: readText(env, 'MEDIA_LINKS_DIR', '').trim() || undefined,
     logLevel: core.logLevelRaw as LogLevel,
     torrentWatchdog: watchdog.torrentWatchdogRaw !== '0',
     torrentWatchdogMinAgeSeconds: watchdog.torrentWatchdogMinAgeSeconds,

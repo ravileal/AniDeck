@@ -45,7 +45,7 @@ describe('ImporterCore', () => {
       'core payload',
     );
     const library = path.join(root, 'library');
-    const core = new ImporterCore({ libraryRoot: library });
+    const core = new ImporterCore({ libraryPath: library });
 
     expect(core.mode).toBe('copy');
     const plan = core.plan(inputFor(source, (await stat(source)).size));
@@ -70,7 +70,7 @@ describe('ImporterCore', () => {
       'core import payload',
     );
     const library = path.join(root, 'library');
-    const core = new ImporterCore({ libraryRoot: library, mode: 'hardlink' });
+    const core = new ImporterCore({ libraryPath: library, importMode: 'hardlink' });
 
     const result = await core.import(inputFor(source, (await stat(source)).size), { mode: 'copy' });
 
@@ -85,7 +85,7 @@ describe('ImporterCore', () => {
       '[Group] Yagate Kimi ni Naru - 03 [1080p].mkv',
       'override payload',
     );
-    const core = new ImporterCore({ libraryRoot: path.join(root, 'default-library') });
+    const core = new ImporterCore({ libraryPath: path.join(root, 'default-library') });
     const override = path.join(root, 'override-library');
 
     const plan = core.plan({
