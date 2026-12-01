@@ -11,6 +11,9 @@ import { openDatabase } from '../db/index.js';
 import type { DatabaseContext } from '../db/index.js';
 import type { Series } from '../db/types.js';
 import type { ImporterPort } from './importer.port.js';
+import { QueueEventService } from './queue.events.js';
+import { QueueLifecycleService } from './queue.lifecycle.js';
+import { QueueReadService } from './queue.reads.js';
 import { QueueService } from './queue.service.js';
 import { SubtitleStatusController } from './subtitle-status.controller.js';
 import type { TransmissionPort } from './transmission.port.js';
@@ -92,15 +95,27 @@ const recorded = async (): Promise<Record<string, unknown>[]> =>
 
 beforeEach(async () => {
   context = await openDatabase({ path: ':memory:', migrate: true });
+  const reads = new QueueReadService({
+    queue: context.queue,
+    releases: context.releases,
+    series: context.series,
+  });
   const queue = new QueueService(
-    context.queue,
-    context.releases,
-    context.series,
-    publisher,
-    importer,
-    transmission,
-    config,
-    noClock,
+    reads,
+    new QueueLifecycleService(
+      {
+        queue: context.queue,
+        releases: context.releases,
+        series: context.series,
+        publisher,
+        config,
+        transmission,
+        player: null,
+        clock: noClock,
+      },
+      (id) => reads.detail(id),
+    ),
+    new QueueEventService({ queue: context.queue, importer, config }),
   );
   const moduleRef = await Test.createTestingModule({
     controllers: [SubtitleStatusController],

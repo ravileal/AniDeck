@@ -1,5 +1,4 @@
-import type { Logger } from '@nestjs/common';
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import type { ReleasesService } from '../releases/releases.service.js';
 import { selectBestReleaseForEpisode } from '../series/series.selection.js';
 
@@ -22,10 +21,9 @@ export interface SelectedRelease {
 }
 
 export class WatchReleaseSelector {
-  constructor(
-    private readonly releases: ReleasesService,
-    private readonly logger: Logger,
-  ) {}
+  private readonly logger = new Logger(WatchReleaseSelector.name);
+
+  constructor(private readonly releases: ReleasesService) {}
 
   /**
    * The release to grab: the stored rows first, one indexer refresh when they cover nothing.

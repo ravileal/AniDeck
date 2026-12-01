@@ -360,7 +360,12 @@ const createHarness = (
   const publisher = new FakePublisher(options.publish);
   // In-place is the shipped default; a test that cares passes `ANIME_INPLACE=0` explicitly.
   const config = options.config ?? loadConfig({ LIBRARY_PATH: '/animes', ANIME_INPLACE: '1' });
-  const service = new GrabService(releases, series, queue, publisher, database, noClock, config);
+  const service = new GrabService({
+    database: { knex: database.knex, releases, series, queue } as unknown as DatabaseContext,
+    publisher,
+    clock: noClock,
+    config,
+  });
   return { service, queue, publisher, release, config };
 };
 

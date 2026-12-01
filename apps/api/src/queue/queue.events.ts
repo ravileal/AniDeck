@@ -16,7 +16,7 @@ import type {
   SubtitleStatusOutcome,
   SubtitleStatusPayload,
 } from './queue.contracts.js';
-import type { QueueDeps } from './queue.deps.js';
+import type { QueueEventDeps } from './queue.ports.js';
 
 /** The two terminal answers `complete` can give before the importer is involved. */
 const completionState = (item: QueueItem): CompletionOutcome | null => {
@@ -55,7 +55,7 @@ const reportedHash = (payload: DownloadCompletedPayload): string =>
 export class QueueEventService {
   private readonly logger = new Logger(QueueEventService.name);
 
-  constructor(private readonly deps: QueueDeps) {}
+  constructor(private readonly deps: QueueEventDeps) {}
 
   /**
    * Domain work of `POST /api/v1/events/download.completed`.

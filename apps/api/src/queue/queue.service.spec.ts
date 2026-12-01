@@ -13,6 +13,10 @@ import type {
   QueueTransitionOptions,
 } from '../db/types.js';
 import type { ImporterPort } from './importer.port.js';
+import { QueueEventService } from './queue.events.js';
+import { QueueLifecycleService } from './queue.lifecycle.js';
+import type { QueueEventDeps, QueueLifecycleDeps } from './queue.ports.js';
+import { QueueReadService } from './queue.reads.js';
 import { PROGRESS_TICK_SLUG, QueueService } from './queue.service.js';
 import { TransmissionUnavailableError } from './transmission.client.js';
 import type { TransmissionPort } from './transmission.port.js';
@@ -27,6 +31,20 @@ import type { TransmissionPort } from './transmission.port.js';
  */
 
 const NOW = '2026-11-05T12:00:00.000Z';
+
+/**
+ * The three seams, built from one deps object the way `queueProviders` does in the module: the read
+ * side gets the rows, the lifecycle gets the rows plus the clients and the hub, and the events get
+ * the row and the importer.
+ */
+const serviceOf = (deps: QueueLifecycleDeps & QueueEventDeps): QueueService => {
+  const reads = new QueueReadService(deps);
+  return new QueueService(
+    reads,
+    new QueueLifecycleService(deps, (id) => reads.detail(id)),
+    new QueueEventService(deps),
+  );
+};
 
 const queueItem = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   id: 'queue-1',
@@ -117,19 +135,19 @@ const build = (
     findTranslations: vi.fn(async () => new Map()),
     findSwapSummaries: vi.fn(async () => new Map()),
   } as unknown as QueueRepository;
-  const service = new QueueService(
+  const service = serviceOf({
     queue,
-    { findById: vi.fn(async () => null) } as unknown as ReleaseRepository,
-    {
+    releases: { findById: vi.fn(async () => null) } as unknown as ReleaseRepository,
+    series: {
       findById: vi.fn(async (id: number) => ({ id, titleRomaji: 'Yagate Kimi ni Naru' })),
     } as unknown as SeriesRepository,
-    { publish: vi.fn() } as unknown as EventPublisherPort,
-    {} as unknown as ImporterPort,
-    transmission as unknown as TransmissionPort,
-    { hubUrl: 'http://127.0.0.1:8495/', importMode } as unknown as AppConfig,
-    clock as unknown as TorrentWatchdogClock,
-    player === null ? null : (player as unknown as PlayerPort),
-  );
+    publisher: { publish: vi.fn() } as unknown as EventPublisherPort,
+    importer: {} as unknown as ImporterPort,
+    transmission: transmission as unknown as TransmissionPort,
+    config: { hubUrl: 'http://127.0.0.1:8495/', importMode } as unknown as AppConfig,
+    clock: clock as unknown as TorrentWatchdogClock,
+    player: player === null ? null : (player as unknown as PlayerPort),
+  });
   return {
     service,
     queue: queue as unknown as Harness['queue'],

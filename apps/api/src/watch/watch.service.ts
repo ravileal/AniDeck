@@ -1,20 +1,14 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
-import type { QueueRepository } from '../db/ports.js';
-import { ACTIVE_QUEUE_STATES, queuePhaseOf } from '../db/types.js';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { QueuePhase, QueueState } from '../db/types.js';
+import { ACTIVE_QUEUE_STATES, queuePhaseOf } from '../db/types.js';
 import type { PlaybackDto } from '../player/dto/playback.dto.js';
-import { PlayerService } from '../player/player.service.js';
-import { ReleasesService } from '../releases/releases.service.js';
-import { GrabService } from '../queue/grab.service.js';
-import type { EpisodeDto } from '../series/series.dto.js';
-import { SeriesService } from '../series/series.service.js';
 import { isPackRelease } from '../series/series.selection.js';
+import type { EpisodeDto } from '../series/series.dto.js';
+import type { WatchDeps } from './watch.deps.js';
 import type { WatchEpisodeDto } from './watch.dto.js';
 import { magnetForRelease, torrentUrlOf } from './watch.magnet.js';
-import { WatchPreparer } from './watch.preparer.js';
 import { resumeFactsOf } from './watch.resume.js';
-import { WatchReleaseSelector } from './watch.select.js';
+import type { WatchReleaseSelector } from './watch.select.js';
 
 /**
  * `POST /api/v1/series/:id/episodes/:season/:number/watch` — "assistir enquanto baixa"
@@ -53,18 +47,10 @@ import { WatchReleaseSelector } from './watch.select.js';
 @Injectable()
 export class WatchService {
   private readonly logger = new Logger(WatchService.name);
-  private readonly selector: WatchReleaseSelector;
-
   constructor(
-    @Inject(SeriesService) private readonly series: SeriesService,
-    @Inject(PlayerService) private readonly player: PlayerService,
-    @Inject(ReleasesService) private readonly releases: ReleasesService,
-    @Inject(GrabService) private readonly grabs: GrabService,
-    @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
-    @Inject(WatchPreparer) private readonly preparer: WatchPreparer,
-  ) {
-    this.selector = new WatchReleaseSelector(this.releases, this.logger);
-  }
+    private readonly deps: WatchDeps,
+    private readonly selector: WatchReleaseSelector,
+  ) {}
 
   /** `origin` is the request's `Host`, passed through to the playback URL fixing. */
   async watch(
@@ -75,7 +61,7 @@ export class WatchService {
   ): Promise<{ status: 200 | 202; body: WatchEpisodeDto }> {
     // The complete list the screen sees is the authority on "this episode exists": a number the
     // season does not have, or another season of the franchise, is a 404 before anything is grabbed.
-    const episodes = await this.series.listEpisodes(seriesId, season);
+    const episodes = await this.deps.series.listEpisodes(seriesId, season);
     const episode = episodes.find((candidate) => candidate.number === number);
     if (episode === undefined) throw new NotFoundException({ error: 'not_found' });
 
@@ -118,7 +104,7 @@ export class WatchService {
     queueItemId: string,
     origin?: string,
   ): Promise<{ status: 200; body: WatchEpisodeDto }> {
-    const row = await this.queue.findById(queueItemId);
+    const row = await this.deps.queue.findById(queueItemId);
     const facts = resumeFactsOf(episode, row);
     if (facts.magnet === null) {
       this.logger.warn(
@@ -126,7 +112,7 @@ export class WatchService {
       );
     }
 
-    this.preparer.start(
+    this.deps.preparer.start(
       {
         queueItemId,
         hash: facts.infoHash,
@@ -171,7 +157,7 @@ export class WatchService {
 
     // The claim names the episode, so a pack release only fetches the file being watched
     // (`narrow_to_episodes`); the queue row records the full list the release itself carries.
-    const grabbed = await this.grabs.grab(
+    const grabbed = await this.deps.grabs.grab(
       isPackRelease(release)
         ? { releaseId: release.id, episodes: [number] }
         : { releaseId: release.id },
@@ -186,7 +172,7 @@ export class WatchService {
 
     // The phase the 202 answers is durable before the response: a screen that reads the queue the
     // instant it gets the id sees `preparing`, never a row with no preparation leg.
-    await this.queue.markPrepareState(queueItemId, 'preparing', null);
+    await this.deps.queue.markPrepareState(queueItemId, 'preparing', null);
     this.logger.log(
       `watch queued ${queueItemId} for series ${seriesId} S${season}E${number} (release ${release.id}, stored=${selected.stored})`,
     );
@@ -199,7 +185,7 @@ export class WatchService {
       );
     }
 
-    this.preparer.start({
+    this.deps.preparer.start({
       queueItemId,
       hash: release.infoHash,
       magnet: built?.magnet ?? null,
@@ -222,7 +208,7 @@ export class WatchService {
     queueItemId: string,
     release: Awaited<ReturnType<WatchReleaseSelector['select']>>['release'],
   ): Promise<ReturnType<typeof magnetForRelease>> {
-    const row = await this.queue.findById(queueItemId);
+    const row = await this.deps.queue.findById(queueItemId);
     return magnetForRelease({
       magnet: row?.magnet ?? null,
       infoHash: release.infoHash,
@@ -243,7 +229,7 @@ export class WatchService {
     number: number,
   ): Promise<void> {
     if (episode.id === null) return;
-    await this.series.updateEpisode(seriesId, season, number, { monitored: true });
+    await this.deps.series.updateEpisode(seriesId, season, number, { monitored: true });
     this.logger.log(
       `watch re-enabled monitoring for series ${seriesId} S${season}E${number} (explicit download)`,
     );
@@ -261,8 +247,8 @@ export class WatchService {
     queueItemId: string | null,
     origin?: string,
   ): Promise<PlaybackDto> {
-    if (episode.id !== null) return this.player.forEpisode(String(episode.id), origin);
-    if (queueItemId !== null) return this.player.forQueue(queueItemId, origin);
+    if (episode.id !== null) return this.deps.player.forEpisode(String(episode.id), origin);
+    if (queueItemId !== null) return this.deps.player.forQueue(queueItemId, origin);
     throw new NotFoundException({ error: 'not_found' });
   }
 }

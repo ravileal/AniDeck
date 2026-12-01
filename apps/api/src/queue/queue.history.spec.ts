@@ -13,6 +13,9 @@ import type { DownloadSwap, QueueItemWithContext } from '../db/types.js';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import type { ImporterPort } from './importer.port.js';
 import type { TransmissionPort } from './transmission.port.js';
+import { QueueEventService } from './queue.events.js';
+import { QueueLifecycleService } from './queue.lifecycle.js';
+import { QueueReadService } from './queue.reads.js';
 import { QueueService } from './queue.service.js';
 
 /**
@@ -117,15 +120,28 @@ const build = (
     findSwapSummaries: vi.fn(async () => options.summaries ?? new Map()),
   };
 
+  const rows = {
+    queue: queue as unknown as QueueRepository,
+    releases: {} as never,
+    series: {} as never,
+  };
+  const config = {} as unknown as AppConfig;
+  const importer = {} as unknown as ImporterPort;
+  const reads = new QueueReadService(rows);
   const service = new QueueService(
-    queue as unknown as QueueRepository,
-    {} as never,
-    {} as never,
-    { publish: vi.fn() } as unknown as EventPublisherPort,
-    {} as unknown as ImporterPort,
-    {} as unknown as TransmissionPort,
-    {} as unknown as AppConfig,
-    noClock,
+    reads,
+    new QueueLifecycleService(
+      {
+        ...rows,
+        publisher: { publish: vi.fn() } as unknown as EventPublisherPort,
+        config,
+        transmission: {} as unknown as TransmissionPort,
+        player: null,
+        clock: noClock,
+      },
+      (id) => reads.detail(id),
+    ),
+    new QueueEventService({ queue: rows.queue, importer, config }),
   );
   return { service, queue };
 };

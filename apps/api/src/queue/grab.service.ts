@@ -29,24 +29,9 @@
  * when there is no infohash (TokyoTosho), because then `guid` is the only handle the downloader
  * has. The T5.1 executor accepts either field and fails when both are absent.
  */
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
-import type {
-  AppTopic,
-  EventPublisherPort,
-  PublishResult,
-} from '@ravileal/anime-tracker-event-hub';
-import { APP_CONFIG } from '../config/config.module.js';
-import type { AppConfig } from '../config/config.js';
-import {
-  DATABASE_CONTEXT,
-  QUEUE_REPOSITORY,
-  RELEASE_REPOSITORY,
-  SERIES_REPOSITORY,
-} from '../db/nest.providers.js';
-import type { DatabaseContext } from '../db/index.js';
-import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import type { AppTopic, PublishResult } from '@ravileal/anime-tracker-event-hub';
 import type { QueueItem, QueueState, Release } from '../db/types.js';
 import type { CreateGrabDto } from './dto/grab.dto.js';
 import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
@@ -62,7 +47,7 @@ import {
 } from './grab.helpers.js';
 import type { GrabChainOptions, GrabOutcome } from './grab.helpers.js';
 import { buildGrabQueuedPayload, buildGrabbedPayload } from './grab.payload.js';
-import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
+import type { GrabDeps } from './grab.deps.js';
 
 export {
   HUB_UNAVAILABLE,
@@ -76,28 +61,20 @@ export type { GrabChainOptions, GrabOutcome } from './grab.helpers.js';
 export class GrabService {
   private readonly logger = new Logger(GrabService.name);
 
-  constructor(
-    @Inject(RELEASE_REPOSITORY) private readonly releases: ReleaseRepository,
-    @Inject(SERIES_REPOSITORY) private readonly series: SeriesRepository,
-    @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
-    @Inject(EVENT_PUBLISHER) private readonly publisher: EventPublisherPort,
-    @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
-    @Inject(TorrentWatchdogClock) private readonly clock: TorrentWatchdogClock,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
-  ) {}
+  constructor(private readonly deps: GrabDeps) {}
 
   async grab(input: CreateGrabDto, chain?: GrabChainOptions): Promise<GrabOutcome> {
     const { releaseId, seasonOverride, episodesOverride } = parseGrabInput(input);
 
-    const release = await this.releases.findById(releaseId);
+    const release = await this.deps.database.releases.findById(releaseId);
     if (release === null) throw new NotFoundException({ error: 'release_not_found' });
 
     await this.rejectBlocked(release);
 
-    const series = await this.series.findById(release.seriesId);
+    const series = await this.deps.database.series.findById(release.seriesId);
     if (series === null) throw new NotFoundException({ error: 'series_not_found' });
 
-    const existing = await this.queue.findActiveByRelease(releaseId);
+    const existing = await this.deps.database.queue.findActiveByRelease(releaseId);
     if (existing !== null) {
       return this.extend(existing, release, series.titleRomaji, episodesOverride ?? null);
     }
@@ -113,14 +90,24 @@ export class GrabService {
     // terminal row used to make impossible.
     await this.rejectEpisodeAlreadyActive(release.seriesId, season, episodesOverride);
 
-    const item = await this.queue.create(buildCreateInput(release, season, episodes, chain));
+    const item = await this.enqueue(release, season, episodes, chain);
     this.logger.log(`queued download ${item.id} for release ${release.id}`);
     // The watchdog's clock lives in the hub and is paused while nothing is in flight: this row is
     // the reason to wake it. Not awaited — a slow hub must not delay the grab (T28.5).
-    void this.clock.wake();
+    void this.deps.clock.wake();
 
     const finalItem = await this.publishPipeline(item, release, series.titleRomaji, series.id);
     return this.outcome(finalItem, release, series.titleRomaji, true);
+  }
+
+  /** The row itself: inserted `queued` with the uuid both hub events use as their download id. */
+  private async enqueue(
+    release: Release,
+    season: number,
+    episodes: number[],
+    chain?: GrabChainOptions,
+  ): Promise<QueueItem> {
+    return this.deps.database.queue.create(buildCreateInput(release, season, episodes, chain));
   }
 
   /** `download.queued`, the `published` record, `episode.grabbed` and its audit row, in order. */
@@ -132,7 +119,7 @@ export class GrabService {
   ): Promise<QueueItem> {
     const queued = await this.publish(
       'download.queued',
-      buildGrabQueuedPayload(this.config, item, release, seriesTitle),
+      buildGrabQueuedPayload(this.deps.config, item, release, seriesTitle),
       item.id,
     );
     if (queued.eventId === null) {
@@ -163,7 +150,7 @@ export class GrabService {
   ): Promise<GrabOutcome> {
     return extendActiveGrab(
       {
-        queue: this.queue,
+        queue: this.deps.database.queue,
         publish: (topic, payload, key) => this.publish(topic, payload, key),
         outcome: (item, row, title, created) => this.outcome(item, row, title, created),
       },
@@ -182,7 +169,7 @@ export class GrabService {
   private async rejectBlocked(release: Release): Promise<void> {
     if (release.infoHash === null) return;
 
-    const blocked = await this.database
+    const blocked = await this.deps.database
       .knex('blocklist')
       .where('info_hash', normaliseInfoHash(release.infoHash))
       .first();
@@ -212,7 +199,11 @@ export class GrabService {
   ): Promise<void> {
     if (requested === undefined) return;
     for (const episode of sortedUnique(requested)) {
-      const occupied = await this.queue.findActiveByEpisode(seriesId, season, episode);
+      const occupied = await this.deps.database.queue.findActiveByEpisode(
+        seriesId,
+        season,
+        episode,
+      );
       if (occupied === null) continue;
       throw new ConflictException({
         error: 'already_active',
@@ -234,7 +225,7 @@ export class GrabService {
     eventId: number | null,
     lastError: string | null = null,
   ): Promise<QueueItem> {
-    const updated = await this.queue.transition(id, to, { eventId, lastError });
+    const updated = await this.deps.database.queue.transition(id, to, { eventId, lastError });
     if (updated === null) throw new Error(`queue item ${id} disappeared during the grab`);
     return updated;
   }
@@ -246,7 +237,7 @@ export class GrabService {
     seriesTitle: string,
     created: boolean,
   ): Promise<GrabOutcome> {
-    const transitions = await this.queue.listTransitions(item.id);
+    const transitions = await this.deps.database.queue.listTransitions(item.id);
     return {
       item: {
         ...toQueueItemDto(item, { seriesTitle, release, transitions }),
@@ -267,7 +258,7 @@ export class GrabService {
     idempotencyKey: string,
   ): Promise<PublishResult> {
     try {
-      return await this.publisher.publish(topic, payload, { idempotencyKey });
+      return await this.deps.publisher.publish(topic, payload, { idempotencyKey });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`could not publish ${topic} (${idempotencyKey}): ${message}`);

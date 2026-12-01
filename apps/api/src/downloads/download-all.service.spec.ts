@@ -9,6 +9,7 @@ import type {
   SeriesRepository,
 } from '../db/ports.js';
 import type { Episode, QueueItem, Series } from '../db/types.js';
+import type { DatabaseContext } from '../db/index.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { GrabService } from '../queue/grab.service.js';
 import type { ReleaseDto } from '../releases/releases.dto.js';
@@ -167,14 +168,16 @@ const createService = (options: FakeOptions = {}) => {
   });
   const grabs = { grab } as unknown as GrabService;
 
-  const service = new DownloadAllService(
-    seriesRepo,
-    episodeRepo,
-    releaseRepo,
-    queueRepo,
-    releasesService,
+  const service = new DownloadAllService({
+    database: {
+      series: seriesRepo,
+      episodes: episodeRepo,
+      releases: releaseRepo,
+      queue: queueRepo,
+    } as unknown as DatabaseContext,
+    releaseSearch: releasesService,
     grabs,
-  );
+  });
   return { service, seriesRepo, episodeRepo, releaseRepo, queueRepo, releaseList, grab, grabbed };
 };
 

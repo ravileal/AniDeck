@@ -10,10 +10,10 @@ import {
   toQueueSwapFeed,
 } from './dto/queue-history.dto.js';
 import type { QueueHistoryDto, QueueSwapFeedDto } from './dto/queue-history.dto.js';
-import type { QueueDeps } from './queue.deps.js';
+import type { QueueReadDeps } from './queue.ports.js';
 
 export class QueueReadService {
-  constructor(private readonly deps: QueueDeps) {}
+  constructor(private readonly deps: QueueReadDeps) {}
 
   /**
    * `GET /api/v1/queue?state=` — newest first, matching the repository's `created_at DESC, id DESC`

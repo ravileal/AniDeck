@@ -2,6 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { QueueEventService } from '../../queue/queue.events.js';
+import { QueueLifecycleService } from '../../queue/queue.lifecycle.js';
+import { QueueReadService } from '../../queue/queue.reads.js';
 import { QueueService } from '../../queue/queue.service.js';
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import type { ImporterPort } from '../../queue/importer.port.js';
@@ -55,17 +58,30 @@ const noClock = {
   sleep: async () => undefined,
 } as unknown as TorrentWatchdogClock;
 
-const service = (): QueueService =>
-  new QueueService(
-    context.queue,
-    context.releases,
-    context.series,
-    publisher,
-    importer,
-    transmission,
-    config,
-    noClock,
+const service = (): QueueService => {
+  const reads = new QueueReadService({
+    queue: context.queue,
+    releases: context.releases,
+    series: context.series,
+  });
+  return new QueueService(
+    reads,
+    new QueueLifecycleService(
+      {
+        queue: context.queue,
+        releases: context.releases,
+        series: context.series,
+        publisher,
+        config,
+        transmission,
+        player: null,
+        clock: noClock,
+      },
+      (id) => reads.detail(id),
+    ),
+    new QueueEventService({ queue: context.queue, importer, config }),
   );
+};
 
 const countQueries = async (run: () => Promise<unknown>): Promise<number> => {
   let queries = 0;

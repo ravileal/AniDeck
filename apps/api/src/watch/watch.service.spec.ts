@@ -10,6 +10,7 @@ import type { GrabService } from '../queue/grab.service.js';
 import type { EpisodeDto } from '../series/series.dto.js';
 import type { SeriesService } from '../series/series.service.js';
 import { WatchPreparer } from './watch.preparer.js';
+import { WatchReleaseSelector } from './watch.select.js';
 import { WatchService } from './watch.service.js';
 
 /**
@@ -213,7 +214,10 @@ const build = (
 
   const preparer = new WatchPreparer(player, queue);
   return {
-    service: new WatchService(series, player, releases, grabs, queue, preparer),
+    service: new WatchService(
+      { series, player, grabs, queue, preparer },
+      new WatchReleaseSelector(releases),
+    ),
     preparer,
     record,
   };
@@ -508,8 +512,10 @@ describe('WatchService — the background preparation (T71)', () => {
 
   it('records failed when the player is disabled outright', async () => {
     const harness = build();
-    const player = harness.service as unknown as { player: { preparePlayback: unknown } };
-    player.player.preparePlayback = async () => {
+    const service = harness.service as unknown as {
+      deps: { player: { preparePlayback: unknown } };
+    };
+    service.deps.player.preparePlayback = async () => {
       throw new Error('player_disabled');
     };
 

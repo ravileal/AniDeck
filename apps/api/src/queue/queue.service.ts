@@ -4,36 +4,24 @@
  *
  * State machine rules come from `packages/domain` (T1.2) and the persisted writes from
  * `QueueRepository` (T1.1); this service only decides *which* edge is legal for a request and what
- * the hub sees. The work is split into three collaborators over one shared `QueueDeps`:
- * `QueueReadService` (the JSON documents), `QueueLifecycleService` (the transitions and the
- * download-client operations) and `QueueEventService` (the hub subscribers and the progress tick).
- * This class keeps the public surface the controllers and the specs already inject and calls.
+ * the hub sees. The work is split into three seams — `QueueReadService` (the JSON documents),
+ * `QueueLifecycleService` (the transitions and the download-client operations) and
+ * `QueueEventService` (the hub subscribers and the progress tick) — and each one is a provider of
+ * its own, wired by the module with the ports it declares (`queue.providers.ts`). This class takes
+ * those three seams and keeps the public surface the controllers and the specs call.
  */
-import { Inject, Injectable, Optional } from '@nestjs/common';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
-import { QUEUE_REPOSITORY, RELEASE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
-import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
-import { APP_CONFIG } from '../config/config.module.js';
-import type { AppConfig } from '../config/config.js';
-import { PLAYER_PORT } from '../player/player.port.js';
-import type { PlayerPort } from '../player/player.port.js';
+import { Injectable } from '@nestjs/common';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import type { QueueHistoryDto, QueueSwapFeedDto } from './dto/queue-history.dto.js';
-import { IMPORT_PORT } from './importer.port.js';
-import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
+import type { DownloadCompletedPayload } from './importer.port.js';
 import { QueueEventService } from './queue.events.js';
 import { QueueLifecycleService } from './queue.lifecycle.js';
 import { QueueReadService } from './queue.reads.js';
-import type { QueueDeps } from './queue.deps.js';
 import type {
   CompletionOutcome,
   SubtitleStatusOutcome,
   SubtitleStatusPayload,
 } from './queue.contracts.js';
-import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
-import { TRANSMISSION_PORT } from './transmission.port.js';
-import type { TransmissionPort } from './transmission.port.js';
 
 export {
   IMPORT_FAILED,
@@ -49,42 +37,11 @@ export type {
 
 @Injectable()
 export class QueueService {
-  private readonly reads: QueueReadService;
-  private readonly lifecycle: QueueLifecycleService;
-  private readonly events: QueueEventService;
-
   constructor(
-    @Inject(QUEUE_REPOSITORY) queue: QueueRepository,
-    @Inject(RELEASE_REPOSITORY) releases: ReleaseRepository,
-    @Inject(SERIES_REPOSITORY) series: SeriesRepository,
-    @Inject(EVENT_PUBLISHER) publisher: EventPublisherPort,
-    @Inject(IMPORT_PORT) importer: ImporterPort,
-    @Inject(TRANSMISSION_PORT) transmission: TransmissionPort,
-    @Inject(APP_CONFIG) config: AppConfig,
-    @Inject(TorrentWatchdogClock) clock: TorrentWatchdogClock,
-    /**
-     * The player's client is a second download client (T36). It is optional because the queue must
-     * work on a stack without a player: absent means "nothing can be player-side", never a crash.
-     */
-    @Optional()
-    @Inject(PLAYER_PORT)
-    player: PlayerPort | null = null,
-  ) {
-    const deps: QueueDeps = {
-      queue,
-      releases,
-      series,
-      publisher,
-      importer,
-      transmission,
-      config,
-      clock,
-      player,
-    };
-    this.reads = new QueueReadService(deps);
-    this.lifecycle = new QueueLifecycleService(deps, (id) => this.reads.detail(id));
-    this.events = new QueueEventService(deps);
-  }
+    private readonly reads: QueueReadService,
+    private readonly lifecycle: QueueLifecycleService,
+    private readonly events: QueueEventService,
+  ) {}
 
   /** `GET /api/v1/queue?state=` — newest first, with every transition, file and translation. */
   list(state?: string): Promise<QueueItemDto[]> {

@@ -17,7 +17,7 @@ import type { PlayerPort } from '../player/player.port.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { HUB_UNAVAILABLE } from './grab.service.js';
 import { PLAYER_SIDE_DOWNLOAD } from './queue.contracts.js';
-import type { DetailReader, QueueDeps } from './queue.deps.js';
+import type { DetailReader, QueueLifecycleDeps } from './queue.ports.js';
 import { buildQueuedPayload } from './queue.payload.js';
 import { TransmissionUnavailableError } from './transmission.client.js';
 
@@ -25,7 +25,7 @@ export class QueueLifecycleService {
   private readonly logger = new Logger(QueueLifecycleService.name);
 
   constructor(
-    private readonly deps: QueueDeps,
+    private readonly deps: QueueLifecycleDeps,
     private readonly detail: DetailReader,
   ) {}
 

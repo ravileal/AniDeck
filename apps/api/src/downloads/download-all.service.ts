@@ -1,24 +1,11 @@
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import {
-  EPISODE_REPOSITORY,
-  QUEUE_REPOSITORY,
-  RELEASE_REPOSITORY,
-  SERIES_REPOSITORY,
-} from '../db/nest.providers.js';
-import type {
-  EpisodeRepository,
-  QueueRepository,
-  ReleaseRepository,
-  SeriesRepository,
-} from '../db/ports.js';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ACTIVE_QUEUE_STATES } from '../db/types.js';
 import type { Series } from '../db/types.js';
-import { GrabService } from '../queue/grab.service.js';
-import { ReleasesService } from '../releases/releases.service.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
 import { isPackRelease, selectBestReleaseForEpisode } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
 import type { EpisodeDto } from '../series/series.dto.js';
+import type { DownloadAllDeps } from './download-all.deps.js';
 import { claimEpisodes, coverageFor, createFanoutState } from './download-all.plan.js';
 import type { DownloadAllResultDto, FanoutState } from './download-all.plan.js';
 import {
@@ -65,20 +52,13 @@ export type { DownloadAllFailureDto, DownloadAllResultDto } from './download-all
 export class DownloadAllService {
   private readonly logger = new Logger(DownloadAllService.name);
 
-  constructor(
-    @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
-    @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
-    @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
-    @Inject(QUEUE_REPOSITORY) private readonly queueRepo: QueueRepository,
-    @Inject(ReleasesService) private readonly releasesService: ReleasesService,
-    @Inject(GrabService) private readonly grabs: GrabService,
-  ) {}
+  constructor(private readonly deps: DownloadAllDeps) {}
 
   async run(seriesId: number): Promise<DownloadAllResultDto> {
-    const series = await this.seriesRepo.findById(seriesId);
+    const series = await this.deps.database.series.findById(seriesId);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
-    const releases = await this.releasesService.list(seriesId, { refresh: true });
+    const releases = await this.deps.releaseSearch.list(seriesId, { refresh: true });
     const ordered = sortByNumber(await this.episodeList(series));
     const inFlight = await this.inFlightEpisodes(seriesId);
     const missing = series.monitored ? selectMissing(ordered, inFlight) : [];
@@ -92,8 +72,8 @@ export class DownloadAllService {
 
   /** The list the detail screen shows: persisted rows plus the releases' synthetic episodes. */
   private async episodeList(series: Series): Promise<EpisodeDto[]> {
-    const rows = await this.episodeRepo.listBySeries(series.id);
-    const stored = await this.releaseRepo.listBySeries(series.id);
+    const rows = await this.deps.database.episodes.listBySeries(series.id);
+    const stored = await this.deps.database.releases.listBySeries(series.id);
     return buildEpisodeList(rows, stored, series.episodesTotal, {
       seriesId: series.id,
       monitored: series.monitored,
@@ -144,7 +124,7 @@ export class DownloadAllService {
 
   /** One grab for the whole coverage of the release that won the episode. */
   private async claim(release: SelectableRelease, coverage: readonly number[]): Promise<void> {
-    await this.grabs.grab(
+    await this.deps.grabs.grab(
       isPackRelease(release)
         ? { releaseId: release.id, episodes: claimEpisodes(release, coverage) }
         : { releaseId: release.id },
@@ -155,7 +135,7 @@ export class DownloadAllService {
   private async inFlightEpisodes(seriesId: number): Promise<Set<number>> {
     const episodes = new Set<number>();
     for (const state of ACTIVE_QUEUE_STATES) {
-      const rows = await this.queueRepo.list({ state });
+      const rows = await this.deps.database.queue.list({ state });
       for (const row of rows) {
         if (row.seriesId !== seriesId) continue;
         for (const episode of row.episodes) episodes.add(episode);

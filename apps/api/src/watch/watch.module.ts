@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
 import { PlayerModule } from '../player/player.module.js';
-import { GrabService } from '../queue/grab.service.js';
+import { grabProviders } from '../queue/grab.providers.js';
 import { WatchdogClockModule } from '../queue/watchdog-clock.module.js';
 import { ReleasesModule } from '../releases/releases.module.js';
 import { SeriesModule } from '../series/series.module.js';
 import { EpisodeWatchController } from './watch.controller.js';
 import { WatchPreparer } from './watch.preparer.js';
-import { WatchService } from './watch.service.js';
+import { watchProviders } from './watch.providers.js';
 
 /**
  * "Assistir enquanto baixa" feature module (T37 F5).
@@ -29,6 +29,6 @@ import { WatchService } from './watch.service.js';
 @Module({
   imports: [DatabaseModule, SeriesModule, ReleasesModule, PlayerModule, WatchdogClockModule],
   controllers: [EpisodeWatchController],
-  providers: [WatchService, WatchPreparer, GrabService],
+  providers: [WatchPreparer, ...grabProviders, ...watchProviders],
 })
 export class WatchModule {}

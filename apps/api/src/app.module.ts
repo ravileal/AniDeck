@@ -14,7 +14,7 @@ import { LibraryScanService } from './importer/library-scan.service.js';
 import { ImporterService } from './importer/importer.service.js';
 import { DownloadCompletedController } from './queue/download-completed.controller.js';
 import { GrabController } from './queue/grab.controller.js';
-import { GrabService } from './queue/grab.service.js';
+import { grabProviders } from './queue/grab.providers.js';
 import { IMPORT_PORT } from './queue/importer.port.js';
 import { PlayerModule } from './player/player.module.js';
 import { ProgressModule } from './progress/progress.module.js';
@@ -22,7 +22,7 @@ import { QueueChangeNotifier } from './queue/queue.change.notifier.js';
 import { QueueController } from './queue/queue.controller.js';
 import { QueueFilesController } from './queue/queue.files.controller.js';
 import { QueueFilesService } from './queue/queue.files.service.js';
-import { QueueService } from './queue/queue.service.js';
+import { queueProviders } from './queue/queue.providers.js';
 import { QueueStreamController } from './queue/queue.stream.controller.js';
 import { QueueStreamService } from './queue/queue.stream.service.js';
 import { SubtitleStatusController } from './queue/subtitle-status.controller.js';
@@ -95,8 +95,8 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     LibraryScanController,
   ],
   providers: [
-    GrabService,
-    QueueService,
+    ...grabProviders,
+    ...queueProviders,
     QueueFilesService,
     // T29.1: the "queue changed" bus, self-wired to the repository's mutation hook.
     QueueChangeNotifier,

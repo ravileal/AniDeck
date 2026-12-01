@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Logger, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import type { ReleasesService } from '../releases/releases.service.js';
 import { WatchReleaseSelector } from './watch.select.js';
 
@@ -27,7 +27,7 @@ const release = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const selectorWith = (list: ReturnType<typeof vi.fn>) =>
-  new WatchReleaseSelector({ list } as unknown as ReleasesService, new Logger('test'));
+  new WatchReleaseSelector({ list } as unknown as ReleasesService);
 
 describe('WatchReleaseSelector', () => {
   it('answers from the stored rows and never searches', async () => {
