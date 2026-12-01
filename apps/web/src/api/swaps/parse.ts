@@ -1,8 +1,8 @@
 import type {
   QueueHistorySwapDTO,
   QueueState,
-  QueueSwapEntryDTO,
-  QueueSwapReportDTO,
+  QueueSwapFeedEntryDTO,
+  QueueSwapFeedDTO,
 } from '../types';
 import {
   parseVerdict,
@@ -10,7 +10,7 @@ import {
   type QueueHistoryHealthParsed,
   type QueueHistoryParsedDTO,
   type QueueHistorySwapParsed,
-  type QueueHistoryTorrentParsed,
+  type QueueHistoryItemParsed,
   type QueueSwapDetailsParsed,
 } from './verdict';
 
@@ -86,14 +86,16 @@ const toHealth = (value: unknown): QueueHistoryHealthParsed | null => {
   };
 };
 
-const toHistoryItem = (value: unknown): QueueHistoryTorrentParsed => {
+/** The indexer name, `''` when the row's release is gone (the api sends `null`). */
+const indexerName = (value: unknown): string => stringOrNull(value) ?? '';
+const toHistoryItem = (value: unknown): QueueHistoryItemParsed => {
   if (!isRecord(value)) return invalid('history.items');
   return {
     id: requiredString(value.id, 'history.items.id'),
     state: queueState(value.state, 'history.items.state'),
     infoHash: stringOrNull(value.infoHash),
     title: requiredString(value.title, 'history.items.title'),
-    indexer: requiredString(value.indexer, 'history.items.indexer'),
+    indexer: indexerName(value.indexer),
     season: numberOr(value.season, 0),
     episodes: numberArray(value.episodes, 'history.items.episodes'),
     swapIndex: numberOr(value.swapIndex, 0),
@@ -110,7 +112,7 @@ const toSide = (value: unknown, what: string): QueueHistorySwapDTO['from'] => {
     downloadId: stringOrNull(value.downloadId),
     infoHash: stringOrNull(value.infoHash),
     title: requiredString(value.title, `${what}.title`),
-    indexer: stringOrNull(value.indexer) ?? '',
+    indexer: indexerName(value.indexer),
   };
 };
 
@@ -144,9 +146,8 @@ const toHistorySwap = (value: unknown): QueueHistorySwapParsed => {
 };
 
 /**
- * Parses `GET /queue/:id/history`. Throws on a payload the modal could not render faithfully; the
- * caller turns that into an `ApiError` and the modal shows the retry. A probe verdict the web does
- * not label is **not** such a payload — the chain is still readable, so it keeps its token.
+ * Parses `GET /queue/:id/history`: throws on a payload the modal could not render faithfully, and an
+ * unlabelled verdict is **not** one — the chain is readable, so the token travels verbatim.
  */
 export const parseQueueHistory = (value: unknown): QueueHistoryParsedDTO => {
   if (!isRecord(value)) return invalid('queue history');
@@ -160,12 +161,12 @@ export const parseQueueHistory = (value: unknown): QueueHistoryParsedDTO => {
   };
 };
 
-const toSwapEntry = (value: unknown): QueueSwapEntryDTO => {
+const toSwapEntry = (value: unknown): QueueSwapFeedEntryDTO => {
   if (!isRecord(value)) return invalid('queue swaps');
   const from = value.from;
   const to = value.to;
   if (!isRecord(from)) return invalid('queue swaps');
-  let toSideEntry: QueueSwapEntryDTO['to'] = null;
+  let toSideEntry: QueueSwapFeedEntryDTO['to'] = null;
   if (to !== null && to !== undefined) {
     if (!isRecord(to)) return invalid('queue swaps');
     toSideEntry = {
@@ -194,7 +195,7 @@ const toSwapEntry = (value: unknown): QueueSwapEntryDTO => {
 };
 
 /** Parses `GET /queue/swaps`; throws when the banner could not trust the list. */
-export const parseQueueSwaps = (value: unknown): QueueSwapReportDTO => {
+export const parseQueueSwaps = (value: unknown): QueueSwapFeedDTO => {
   if (!isRecord(value)) return invalid('queue swaps');
   if (!isFiniteNumber(value.count) || !Array.isArray(value.swaps)) {
     return invalid('queue swaps');

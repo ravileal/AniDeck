@@ -69,6 +69,12 @@ const seriesRow: SeriesDTO = {
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 

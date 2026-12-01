@@ -9,11 +9,11 @@
  * Timestamps stay `string` (ISO-8601 UTC with milliseconds) on purpose: the UI formats them at the
  * edge and never needs a `Date` in state.
  *
- * The module is a barrel over `./types/*`, one file per resource — `core` (states, config,
- * metadata), `series`, `episode`, `release`, `queue` and `playback` — so a screen imports
- * `./types` and never has to know where a DTO moved to.
+ * The module is a barrel over `./types/*`, one file per resource — `core`, `metadata`, `series`,
+ * `episode`, `release`, `queue` and `playback` — so a screen never has to know where a DTO moved.
  */
 export * from './types/core';
+export * from './types/metadata';
 export * from './types/series';
 export * from './types/episode';
 export * from './types/release';

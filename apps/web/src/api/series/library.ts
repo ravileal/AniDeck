@@ -1,7 +1,7 @@
 import { api, request, withQuery } from '../client';
 import type { RequestOptions } from '../client';
 import type {
-  AnimeMetadataDTO,
+  MetadataSearchResultDTO,
   AnimePreviewDTO,
   DownloadAllResultDTO,
   RemoveSeriesResultDTO,
@@ -13,8 +13,7 @@ import type {
  * The library's own routes: the list, the add dialog, the tracking flags and the removal (T7.2,
  * T42, T20.2, T26.4, T44, T49).
  *
- * Thin by design: the endpoints, the `ApiError` normalisation and the 8 s budget already live in
- * `client.ts`; this module only names the calls the screens need.
+ * Thin by design: endpoints, `ApiError` normalisation and the 8 s budget live in `client.ts`.
  */
 
 /** `GET /api/v1/series` — every tracked series, optionally filtered by `monitored`. */
@@ -25,7 +24,7 @@ export const fetchSeries = (options: RequestOptions = {}): Promise<SeriesDTO[]> 
 export const searchAnime = (
   query: string,
   options: RequestOptions = {},
-): Promise<AnimeMetadataDTO[]> => api.searchMetadata(query, options);
+): Promise<MetadataSearchResultDTO[]> => api.searchMetadata(query, options);
 
 /** `GET /api/v1/metadata/anilist/:id` — one entry plus its relations and local id (T9.16). */
 export const fetchAnimePreview = (

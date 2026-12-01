@@ -27,8 +27,9 @@ mede duas coisas na mesma passada.
    (`check-player-contract.test.mjs`, `contract-drift.test.mjs`, `change-coupling.test.mjs`): um
    teste que não roda é uma promessa que ninguém cobra.
 2. **A deriva é uma catraca.** `node scripts/contract-drift.mjs --strict` sai `1` **só** para um
-   achado que `contracts-drift-baseline.json` não registra. As 57 divergências que o repositório já
-   carrega não pintam o gate de vermelho toda vez; uma divergência **nova** pinta.
+   achado que `contracts-drift-baseline.json` não registra. As 5 divergências que o repositório ainda
+   carrega são deliberadas (justificadas em `contracts/README.md` §Deliberate loosening) e não pintam
+   o gate de vermelho toda vez; uma divergência **nova** pinta.
 
 O passo é *fail-closed*: nenhuma suíte encontrada, runner ausente (`contract-drift.mjs`), erro ao
 iniciar o `node` ou saída diferente de zero são `GATE: FAIL contracts`, nunca um skip. A única coisa

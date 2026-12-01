@@ -3,7 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queueTimelineTime } from '../../api/queue';
 import { queueSwapTitle } from '../../api/queueSwap';
 import { formatBytes } from '../../api/releases';
-import type { QueueItemDTO, QueueTranslationDTO, TorrentProgressDTO } from '../../api/types';
+import type {
+  QueueItemDTO,
+  QueuePhase,
+  QueueState,
+  QueueTranslationDTO,
+  TorrentProgressDTO,
+} from '../../api/types';
 import { QueueRow } from './QueueRow';
 
 /**
@@ -13,6 +19,21 @@ import { QueueRow } from './QueueRow';
  * placed files are named with their own sizes, the subtitle verdict is a chip in the history line,
  * and the actions are icons on the right that exist only while the state allows them.
  */
+
+/** The phase the api derives from a row's state (`queuePhaseOf`): `published` still waits as `queued`. */
+const PHASE_OF: Readonly<Record<QueueState, QueuePhase>> = {
+  queued: 'queued',
+  published: 'queued',
+  downloading: 'downloading',
+  importing: 'importing',
+  imported: 'imported',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  swapped: 'swapped',
+};
+
+/** The phase the api derives from a row's state: `published` still waits as `queued`. */
+const phaseOf = (state: QueueState | undefined): QueuePhase => PHASE_OF[state ?? 'importing'];
 
 const RELEASE_TITLE = '[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [ABCD1234].mkv';
 
@@ -44,7 +65,14 @@ const item = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   files: [],
   removedEpisodes: [],
   translation: null,
+  prepareError: null,
+  downloadRemovedAt: null,
+  pausedAt: null,
+  chainId: '11111111-2222-3333-4444-555555555555',
+  swap: null,
+  phase: phaseOf(overrides.state),
   ...overrides,
+  // The api derives the phase from the state; a case that overrides one must move the other too.
 });
 
 const renderRow = (overrides: Partial<QueueItemDTO> = {}): void => {
@@ -116,7 +144,7 @@ describe('QueueRow context', () => {
 
     cleanup();
     renderRow({
-      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null, progress: 100 },
+      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null },
     });
     expect(
       screen.getByText(`Traduzido ${queueTimelineTime('2026-10-30T03:25:00.000Z')}`),
@@ -130,7 +158,7 @@ describe('QueueRow context', () => {
         status: 'ok',
         at: '2026-10-30T03:25:00.000Z',
         reason: null,
-      } as QueueTranslationDTO,
+      },
     });
 
     const chip = screen.getByText(`Traduzido ${queueTimelineTime('2026-10-30T03:25:00.000Z')}`);
@@ -142,14 +170,14 @@ describe('QueueRow context', () => {
         status: 'translating',
         at: '2026-10-30T03:25:00.000Z',
         reason: null,
-      } as QueueTranslationDTO,
+      } as unknown as QueueTranslationDTO,
     });
     expect(screen.queryByText(/Traduzid/)).toBeNull();
   });
 
   it('sits the translation verdict beside the state chips, not in its own line', () => {
     renderRow({
-      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null, progress: 100 },
+      translation: { status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null },
     });
 
     const chip = screen.getByText(/^Traduzido \d{2}:\d{2}$/);
@@ -158,8 +186,9 @@ describe('QueueRow context', () => {
 
     if (line === null) throw new Error('translation chip rendered outside the history line');
     expect(line.contains(chip)).toBe(true);
-    // The chip carries the moment; since T27 the hover also carries the measured share.
-    expect(chip.getAttribute('title')).toBe('2026-10-30T03:25:00.000Z · 100%');
+    // The chip carries the moment; the api sends no measured share, so the hover carries only what
+    // arrived (contracts §QueueItemDTO: "the api never sends `progress` or `translating`").
+    expect(chip.getAttribute('title')).toBe('2026-10-30T03:25:00.000Z');
   });
 
   it('omits the torrent page link when pageUrl is null', () => {

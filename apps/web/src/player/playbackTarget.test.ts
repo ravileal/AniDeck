@@ -20,7 +20,7 @@ const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   file_index: 3,
   title: 'Tokyo Revengers · S04E06',
   hls_url: `http://player.local:8498/hls/${HASH}/3/master.m3u8?token=sekret`,
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
   playerUrl: `http://player.local:8498?token=sekret`,
   playerBaseUrl: 'http://player.local:8498',
   playerToken: 'sekret',

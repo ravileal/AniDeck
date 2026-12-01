@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toApiError } from '../../api/client';
 import { fetchQueueSwaps } from '../../api/queue';
 import { QUEUE_SWAP_WINDOW_HOURS } from '../../api/queueSwap';
-import type { QueueSwapReportDTO } from '../../api/types';
+import type { QueueSwapFeedDTO } from '../../api/types';
 import { swapBannerFacts } from './swapBanner';
 import type { SwapBannerFacts } from './swapBanner';
 
@@ -24,7 +24,7 @@ export interface RecentSwapsResult {
 }
 
 export function useRecentSwaps(): RecentSwapsResult {
-  const [report, setReport] = useState<QueueSwapReportDTO | null>(null);
+  const [report, setReport] = useState<QueueSwapFeedDTO | null>(null);
   const [generation, setGeneration] = useState(0);
   const [dismissed, setDismissed] = useState(false);
 

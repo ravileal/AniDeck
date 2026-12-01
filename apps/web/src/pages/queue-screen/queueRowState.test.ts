@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { QueueItemDTO } from '../../api/types';
+import type { QueueItemDTO, QueuePhase, QueueState } from '../../api/types';
 import { actionsFor } from './queueRowActions';
 import { deriveQueueRowState } from './queueRowState';
 
@@ -9,6 +9,21 @@ import { deriveQueueRowState } from './queueRowState';
  * the derived state to that promise: the row with a deleted library file is its own kind, with its
  * own words, and a row with nothing removed keeps reading as the import it is.
  */
+
+/** The phase the api derives from a row's state (`queuePhaseOf`): `published` still waits as `queued`. */
+const PHASE_OF: Readonly<Record<QueueState, QueuePhase>> = {
+  queued: 'queued',
+  published: 'queued',
+  downloading: 'downloading',
+  importing: 'importing',
+  imported: 'imported',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  swapped: 'swapped',
+};
+
+/** The phase the api derives from a row's state: `published` still waits as `queued`. */
+const phaseOf = (state: QueueState | undefined): QueuePhase => PHASE_OF[state ?? 'imported'];
 
 const TIMESTAMP = '2026-12-01T03:00:00.000Z';
 
@@ -38,7 +53,14 @@ const importedItem = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   ],
   translation: null,
   removedEpisodes: [],
+  prepareError: null,
+  downloadRemovedAt: null,
+  pausedAt: null,
+  chainId: '11111111-2222-3333-4444-555555555555',
+  swap: null,
+  phase: phaseOf(overrides.state),
   ...overrides,
+  // The api derives the phase from the state; a case that overrides one must move the other too.
 });
 
 describe('deriveQueueRowState — removed library files', () => {

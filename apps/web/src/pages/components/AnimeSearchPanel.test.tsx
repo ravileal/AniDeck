@@ -43,6 +43,9 @@ const anime: AnimeMetadataDTO = {
   episodesTotal: 13,
   status: 'RELEASING',
   coverImage: null,
+  bannerImage: null,
+  airDates: {},
+  relations: [],
 };
 
 const second: AnimeMetadataDTO = {

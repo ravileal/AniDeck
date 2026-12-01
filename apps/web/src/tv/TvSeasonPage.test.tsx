@@ -54,6 +54,9 @@ const anime = (overrides: Partial<AnimeMetadataDTO> = {}): AnimeMetadataDTO => (
   episodesTotal: 13,
   status: 'RELEASING',
   coverImage: 'https://img.invalid/season-cover.jpg',
+  bannerImage: null,
+  airDates: {},
+  relations: [],
   ...overrides,
 });
 
@@ -84,6 +87,12 @@ const series = (overrides: Partial<SeriesDTO> = {}): SeriesDTO => ({
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: 'https://img.invalid/cover-9.jpg',
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });

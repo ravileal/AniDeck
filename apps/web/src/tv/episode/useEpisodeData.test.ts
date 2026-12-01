@@ -25,7 +25,9 @@ const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   file_index: 0,
   title: 'E01',
   hls_url: null,
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerBaseUrl: '',
+  playerToken: '',
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
   playerUrl: 'http://player.local:8482/watch',
   ...overrides,
 });
@@ -39,6 +41,7 @@ const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   airDate: '2026-10-02T16:53:00.000Z',
   monitored: true,
   hasFile: true,
+  watched: false,
   aired: true,
   file: null,
   status: 'imported',
@@ -69,7 +72,9 @@ const series = (episodes: TvEpisode[]): TvSeriesDetail => ({
   nextEpisodeNumber: 8,
   nextEpisodeAt: null,
   coverImage: null,
+  description: null,
   bannerImage: null,
+  descriptionPt: null,
   genres: [],
   studios: [],
   averageScore: null,
@@ -336,7 +341,12 @@ describe('invalidate — one mutation, one entry', () => {
   it('reads the new identity when a download starts, and paints nothing until it answers', async () => {
     const api = stubApi(series([episode({ id: 14, hasFile: false })]), {
       14: () =>
-        jsonResponse(playback({ mode: 'live', subtitle: { state: 'live', source: 'none' } })),
+        jsonResponse(
+          playback({
+            mode: 'live',
+            subtitle: { state: 'live', source: 'none', translated: false, track: null },
+          }),
+        ),
     });
     const hook = mount();
 
@@ -347,7 +357,17 @@ describe('invalidate — one mutation, one entry', () => {
     // and the already-answered season has to ask this one episode again.
     api.setSeason(
       series([
-        episode({ id: 14, hasFile: false, download: { queueItemId: 'q-1', state: 'downloading' } }),
+        episode({
+          id: 14,
+          hasFile: false,
+          download: {
+            queueItemId: 'q-1',
+            state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
+          },
+        }),
       ]),
     );
     act(() => hook.current.reload());

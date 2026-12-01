@@ -9,9 +9,8 @@ import type {
 /**
  * The rows of one tracked item, and the identity the screen keys them by.
  *
- * One tracked item is one season (T9.15): the api already returns only that season, and the
- * filtering here keeps the screen honest even if a stale payload carries a row of another cour. A
- * film is exactly one row labelled `Filme`, whatever AniList reported as its episode count.
+ * One tracked item is one season (T9.15): the api returns only that season, and the filtering here
+ * keeps a stale payload from another cour out. A film is one row labelled `Filme`, always.
  */
 
 /** `Filme` for a film; `E03` otherwise — the number, never a title the api does not fill (T26.3). */
@@ -25,10 +24,8 @@ export const rowKey = (episode: EpisodeDTO): string => `${episode.season}:${epis
 export const tableRowKey = (episode: EpisodeDTO): string =>
   episode.id === null ? `synthetic:${episode.season}:${episode.number}` : String(episode.id);
 
-/**
- * The one row a film renders even when AniList reported no episode count (T9.15). It has no id and
- * is read-only, exactly like a synthetic episode row: the screen only needs something to select.
- */
+/** The one row a film renders even without an episode count (T9.15): no id, read-only, like any
+ * synthetic row. It counts as aired — a film is one released item, with no "future" side. */
 export const movieRow = (series: SeriesDetailDTO): EpisodeDTO => ({
   id: null,
   seriesId: series.id,
@@ -38,7 +35,9 @@ export const movieRow = (series: SeriesDetailDTO): EpisodeDTO => ({
   airDate: null,
   monitored: series.monitored,
   hasFile: false,
-  // A film is one released item: there is no "future" side to tell apart, so it counts as aired.
+  watched: false,
+  progress: null,
+  thumbUrl: null,
   aired: true,
   file: null,
   status: series.monitored ? 'ready' : 'untracked',

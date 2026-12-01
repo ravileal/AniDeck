@@ -161,19 +161,24 @@ fechada, não passe livre.
 ### O que a catraca não vê
 
 O id é estrutural (`Tipo.campo:kind`), não o conteúdo do achado. Consequência a declarar: mudar o
-**tipo** de um campo que já está divergindo mantém o mesmo id e não reprova — `QueueHistoryHealthDto.verdict`
-já é um achado conhecido do tipo `type`, e trocar o vocabulário do api continua sendo aquele achado
-conhecido. A catraca garante "este campo passou a divergir", não "a divergência mudou de forma". Ler
+**tipo** de um campo que já está divergindo mantém o mesmo id e não reprova — `ParsedRelease.resolution`
+já é um achado conhecido do tipo `type`, e trocar o vocabulário que o parser emite continua sendo
+aquele achado conhecido. A catraca garante "este campo passou a divergir", não "a divergência mudou de forma". Ler
 o relatório em `--strict` (bloco `dto drift`) é o que mostra o conteúdo atual; o id é o que decide se
 o gate reprova. Amarrar o id ao texto do achado seria pior: qualquer ajuste num campo já divergente
 viraria id novo, o `--update` recusaria, e a única saída seria editar o JSON à mão.
 
 ### Estado da catraca
 
-`--strict` contra a baseline commitada: 57 achados conhecidos, 0 novos, exit 0. Os 57 vêm dos 71
-achados de DTO do relatório menos os 14 que nunca falham (13 `field-missing-optional` e 1
-`unresolved`); rotas seguem em zero deriva. Corrigir qualquer um deles é progresso: o próximo
-`--update` remove a entrada, e o gate passa a cobrar aquele campo para sempre.
+`--strict` contra a baseline commitada: 5 achados conhecidos, 0 novos, exit 0. O relatório mede 6 —
+os 5 que falham, todos do tipo `type`, e um `unresolved` em `ScoringDto.profile.values` que nunca
+falha. Os 5 são deliberados e estão justificados um a um em
+[`contracts/README.md`](../contracts/README.md#deliberate-loosening): são espelhos mais frouxos que o
+api de propósito, não dívida esquecida. Rotas seguem em zero deriva.
+
+A catraca nasceu com 57 achados e hoje carrega 5: cada `--update` remove a entrada que sumiu, e a
+partir daí o gate cobra aquele campo para sempre. Corrigir um dos 5 é possível, mas o motivo escrito
+precisa sair junto.
 
 ## Saída
 

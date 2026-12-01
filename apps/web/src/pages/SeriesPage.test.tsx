@@ -35,6 +35,9 @@ const episodes: EpisodeDTO[] = Array.from({ length: 13 }, (_unused, index) => ({
   airDate: index === 0 ? '2018-10-05T15:30:00.000Z' : null,
   monitored: true,
   hasFile: index === 0,
+  watched: false,
+  progress: null,
+  thumbUrl: null,
   aired: true,
   file: null,
   status: index === 0 ? 'imported' : 'ready',
@@ -62,6 +65,12 @@ const series: SeriesDetailDTO = {
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   episodes,
   relations: [],
@@ -105,6 +114,8 @@ const release = (overrides: Partial<ReleaseDTO> = {}): ReleaseDTO => ({
 const download = (overrides: Partial<EpisodeDownloadDTO> = {}): EpisodeDownloadDTO => ({
   queueItemId: '11111111-2222-3333-4444-555555555555',
   state: 'imported',
+  phase: 'imported',
+  prepareError: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   updatedAt: '2026-10-30T03:10:00.000Z',
   pack: false,
@@ -311,6 +322,9 @@ const realEpisode = (number: number, overrides: Partial<EpisodeDTO> = {}): Episo
   airDate: null,
   monitored: true,
   hasFile: false,
+  watched: false,
+  progress: null,
+  thumbUrl: null,
   aired: true,
   file: null,
   status: 'ready',
@@ -822,11 +836,23 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     realEpisode(1, { status: 'imported', hasFile: true, file: null }),
     realEpisode(2, {
       status: 'downloading',
-      download: { queueItemId: 'queue-cancel', state: 'downloading' },
+      download: {
+        queueItemId: 'queue-cancel',
+        state: 'downloading',
+        infoHash: null,
+        phase: 'downloading',
+        prepareError: null,
+      },
     }),
     realEpisode(3, {
       status: 'failed',
-      download: { queueItemId: 'queue-retry', state: 'failed' },
+      download: {
+        queueItemId: 'queue-retry',
+        state: 'failed',
+        infoHash: null,
+        phase: 'failed',
+        prepareError: null,
+      },
     }),
     realEpisode(4, { status: 'ready' }),
     // The two `waiting` rows are ahead of us: an aired row would offer `Baixar`, not a monitor
@@ -1095,7 +1121,10 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
                 file_index: null,
                 title: 'E01',
                 hls_url: null,
-                subtitle: { state: 'none', source: 'none' },
+                playerUrl: null,
+                playerBaseUrl: '',
+                playerToken: '',
+                subtitle: { state: 'none', source: 'none', translated: false, track: null },
               }
             : {
                 enabled: true,
@@ -1104,7 +1133,10 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
                 file_index: 0,
                 title: 'E01',
                 hls_url: null,
-                subtitle: { state: 'ptbr', source: 'embedded' },
+                playerUrl: null,
+                playerBaseUrl: '',
+                playerToken: '',
+                subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
               },
         });
       }
@@ -1273,7 +1305,10 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     const downloading: SeriesDetailDTO = {
       ...series,
       episodes: [
-        realEpisode(2, { status: 'downloading', download: download({ state: 'downloading' }) }),
+        realEpisode(2, {
+          status: 'downloading',
+          download: { ...download({ state: 'downloading' }), infoHash: null },
+        }),
       ],
     };
     const base = pageHandler(downloading);
@@ -1287,7 +1322,10 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
             file_index: 0,
             title: 'E02',
             hls_url: null,
-            subtitle: { state: 'none', source: 'none' },
+            playerUrl: null,
+            playerBaseUrl: '',
+            playerToken: '',
+            subtitle: { state: 'none', source: 'none', translated: false, track: null },
           },
         });
       }
@@ -1380,7 +1418,10 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     const downloading: SeriesDetailDTO = {
       ...series,
       episodes: [
-        realEpisode(2, { status: 'downloading', download: download({ state: 'downloading' }) }),
+        realEpisode(2, {
+          status: 'downloading',
+          download: { ...download({ state: 'downloading' }), infoHash: null },
+        }),
       ],
     };
     stubApi(pageHandler(downloading));
@@ -1914,7 +1955,13 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
         realEpisode(1, { status: 'imported', hasFile: true }),
         realEpisode(2, {
           status: 'failed',
-          download: { queueItemId: 'queue-retry', state: 'failed' },
+          download: {
+            queueItemId: 'queue-retry',
+            state: 'failed',
+            infoHash: null,
+            phase: 'failed',
+            prepareError: null,
+          },
         }),
       ],
     };
@@ -2000,6 +2047,8 @@ describe('SeriesPage — player (T36)', () => {
     file_index: 0,
     title: 'Yagate Kimi ni Naru - E01',
     hls_url: null,
+    playerBaseUrl: '',
+    playerToken: '',
     subtitle: {
       state: 'ptbr',
       source: 'embedded',

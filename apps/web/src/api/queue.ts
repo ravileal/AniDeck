@@ -1,12 +1,12 @@
 import { api, request } from './client';
 import type { RequestOptions } from './client';
+import type { QueueHistoryParsedDTO } from './swaps/verdict';
 import type {
   ImportMode,
   QueueFilesResultDTO,
-  QueueHistoryDTO,
   QueueItemDTO,
   QueueState,
-  QueueSwapReportDTO,
+  QueueSwapFeedDTO,
   QueueTranslationDTO,
   TorrentFileDTO,
 } from './types';
@@ -83,13 +83,13 @@ export const selectQueueFiles = (
 export const fetchQueueHistory = (
   id: string,
   options: RequestOptions = {},
-): Promise<QueueHistoryDTO> => api.queueHistory(id, options);
+): Promise<QueueHistoryParsedDTO> => api.queueHistory(id, options);
 
 /** `GET /api/v1/queue/swaps?sinceHours=` — the recent swaps the page announces (T28.4). */
 export const fetchQueueSwaps = (
   sinceHours: number,
   options: RequestOptions = {},
-): Promise<QueueSwapReportDTO> => api.queueSwaps({ sinceHours }, options);
+): Promise<QueueSwapFeedDTO> => api.queueSwaps({ sinceHours }, options);
 
 /**
  * Last path segment of a Transmission file name. Torrents store paths with `/` (and Windows
@@ -259,15 +259,12 @@ export const queueTranslationLabel = (translation: QueueTranslationDTO): string 
 };
 
 /**
- * What the chip's `title` says on hover (T27): the delivery moment, the measured share of cues and
- * the translator's own reason. Built like the download's hover line — facts first, separated by
- * `·` — so a finished pass reads `Traduzido 23:44` with `100%` behind the pointer instead of a
- * bare timestamp. The share prints only as a number: `!== null` let the absent field through as
- * `undefined%`.
+ * What the chip's `title` says on hover (T27): the delivery moment and the translator's own reason,
+ * facts first and separated by `·`. The api sends no measured share (contracts §QueueItemDTO:
+ * "the api never sends `progress` or `translating`"), so there is none to print.
  */
 export const queueTranslationTitle = (translation: QueueTranslationDTO): string => {
   const parts = [translation.at];
-  if (typeof translation.progress === 'number') parts.push(`${translation.progress}%`);
   if (translation.reason !== null && translation.reason !== '') parts.push(translation.reason);
   return parts.join(' · ');
 };

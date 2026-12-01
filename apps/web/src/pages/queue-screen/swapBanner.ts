@@ -1,5 +1,5 @@
 import { dominantSwapReason, newestSwap, queueSwapReasonLabel } from '../../api/queueSwap';
-import type { QueueItemDTO, QueueSwapEntryDTO, QueueSwapReportDTO } from '../../api/types';
+import type { QueueItemDTO, QueueSwapFeedEntryDTO, QueueSwapFeedDTO } from '../../api/types';
 import type { TorrentHistoryTarget } from '../components/TorrentHistoryModal';
 
 /**
@@ -14,10 +14,10 @@ export interface SwapBannerFacts {
   /** The sentence the banner prints, reason included when the api named a dominant one. */
   text: string;
   /** The newest swap of the window; its chain is what the banner's button opens. */
-  newest: QueueSwapEntryDTO;
+  newest: QueueSwapFeedEntryDTO;
 }
 
-export function swapBannerFacts(report: QueueSwapReportDTO | null): SwapBannerFacts | null {
+export function swapBannerFacts(report: QueueSwapFeedDTO | null): SwapBannerFacts | null {
   if (report === null || report.count === 0) return null;
   const newest = newestSwap(report.swaps);
   if (newest === null) return null;
@@ -38,7 +38,7 @@ export function swapBannerFacts(report: QueueSwapReportDTO | null): SwapBannerFa
  */
 export function historyTargetOf(
   items: readonly QueueItemDTO[] | null,
-  newest: QueueSwapEntryDTO,
+  newest: QueueSwapFeedEntryDTO,
 ): TorrentHistoryTarget {
   const row = items?.find((entry) => entry.id === newest.downloadId) ?? null;
   if (row === null) {

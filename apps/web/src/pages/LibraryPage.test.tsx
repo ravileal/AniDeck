@@ -39,6 +39,12 @@ const yagateSeries: SeriesDTO = {
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
 };
 
@@ -54,6 +60,9 @@ const yagateMetadata: AnimeMetadataDTO = {
   episodesTotal: 13,
   status: 'RELEASING',
   coverImage: null,
+  bannerImage: null,
+  airDates: {},
+  relations: [],
 };
 
 const episode = (
@@ -68,6 +77,9 @@ const episode = (
   airDate: null,
   monitored: true,
   hasFile,
+  watched: false,
+  progress: null,
+  thumbUrl: null,
   aired,
   file: null,
   status: hasFile ? 'imported' : aired ? 'ready' : 'upcoming',
@@ -137,7 +149,10 @@ const playbackFixture = (): PlaybackDTO => ({
   file_index: 0,
   title: 'Yagate Kimi ni Naru - 03',
   hls_url: null,
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerUrl: null,
+  playerBaseUrl: '',
+  playerToken: '',
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
 });
 
 interface FakeResponseInit {

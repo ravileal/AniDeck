@@ -43,11 +43,11 @@ export interface EpisodeDownloadRefDTO {
   queueItemId: string;
   state: QueueState;
   /** The torrent the row added to the client — the live progress joins on it; `null` while none (T25.1). */
-  infoHash?: string | null;
-  /** The row's phase (T71); absent from an api deployed before the field, never `undefined` after. */
-  phase?: QueuePhase;
-  /** Why the player's preparation failed (`player_unavailable`, …), when the phase is `failed`. */
-  prepareError?: string | null;
+  infoHash: string | null;
+  /** The row's phase (T71), derived by the api — never absent from a served answer. */
+  phase: QueuePhase;
+  /** Why the player's preparation failed (`player_unavailable`, …), or `null`. */
+  prepareError: string | null;
 }
 
 /** Where playback stopped for one episode (T37 F5); `watched` is the api's verdict, never recomputed. */
@@ -81,19 +81,19 @@ export interface EpisodeDTO {
    * `monitored`: an unmonitored series must still tell a released episode from a future one.
    */
   aired: boolean;
-  file?: EpisodeFileDTO | null;
+  file: EpisodeFileDTO | null;
   status: EpisodeStatus;
   /**
    * The user's own "assistido" marker (T45), answered by the api together with the player's
    * watched verdict. Independent of `hasFile`: an episode with no file can be watched.
    */
-  watched?: boolean;
+  watched: boolean;
   /** Where playback stopped; `null` when nobody played it or the row has no file (T37 F5). */
-  progress?: EpisodeProgressDTO | null;
+  progress: EpisodeProgressDTO | null;
   /** Absolute frame URL the TV list paints; the series table does not use it (T37 F5). */
-  thumbUrl?: string | null;
+  thumbUrl: string | null;
   /** The queue row covering this episode (active, or the newest in any state); `null` when none. */
-  download?: EpisodeDownloadRefDTO | null;
+  download: EpisodeDownloadRefDTO | null;
   /** Non-null only when the covering download is a pack. */
   pack: EpisodePackDTO | null;
   /** `true` when the api derived this row from releases; such a row has no id and is read-only. */
@@ -145,9 +145,9 @@ export interface EpisodeDownloadDTO {
   queueItemId: string;
   state: QueueState;
   /** The row's phase (T71): `preparing` while the player accepts the torrent. */
-  phase?: QueuePhase;
+  phase: QueuePhase;
   /** Why the preparation failed, or `null`. */
-  prepareError?: string | null;
+  prepareError: string | null;
   createdAt: string;
   updatedAt: string;
   pack: boolean;

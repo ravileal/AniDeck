@@ -27,6 +27,7 @@ const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   airDate: PAST,
   monitored: true,
   hasFile: true,
+  watched: false,
   aired: true,
   file: null,
   status: 'imported',
@@ -45,7 +46,9 @@ const playing = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   file_index: 0,
   title: 'E01',
   hls_url: null,
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerBaseUrl: '',
+  playerToken: '',
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
   playerUrl: 'http://player.local:8482/watch',
   ...overrides,
 });
@@ -89,10 +92,19 @@ describe('the sentence of each state', () => {
     const downloading = displayOf(
       {
         hasFile: false,
-        download: { queueItemId: 'q-1', state: 'downloading' },
+        download: {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+        },
       },
       // The player serves the torrent while it downloads: the row offers play *and* says Baixando…
-      playing({ mode: 'live', subtitle: { state: 'live', source: 'none' } }),
+      playing({
+        mode: 'live',
+        subtitle: { state: 'live', source: 'none', translated: false, track: null },
+      }),
       { pending: null },
     );
     expect(downloading.note).toBe('Baixando…');
@@ -128,7 +140,16 @@ describe('the sentence of each state', () => {
 
   it('the cancellation’s question wins over the row’s own sentence', () => {
     const display = displayOf(
-      { hasFile: false, download: { queueItemId: 'q-1', state: 'downloading' } },
+      {
+        hasFile: false,
+        download: {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+        },
+      },
       playing(),
       { confirming: true },
     );
@@ -241,7 +262,16 @@ describe('the artwork and the ring', () => {
 
   it('wears the download share while bytes move', () => {
     const row = episodeRow(
-      episode({ hasFile: false, download: { queueItemId: 'q-1', state: 'downloading' } }),
+      episode({
+        hasFile: false,
+        download: {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+        },
+      }),
       playing({ mode: 'live' }),
       NOW,
       { downloadPercent: 43 },

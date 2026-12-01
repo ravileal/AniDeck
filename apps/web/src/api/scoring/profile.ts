@@ -64,7 +64,6 @@ const sameValueSet = (left: unknown, right: unknown): boolean =>
  */
 export const valueSetsOf = (profile: ScoringProfile): ScoringValueSets => {
   const stored = profile.values;
-  if (stored === undefined) return { sets: [], seederTiers: [] };
   const seederTiers = stored.seederTiers ?? [];
   if (Array.isArray(stored.sets)) return { sets: stored.sets, seederTiers };
   return {
@@ -78,8 +77,8 @@ export const valueSetsOf = (profile: ScoringProfile): ScoringValueSets => {
   };
 };
 
-/** The configured Nyaa categories, empty when a pre-T11.2 fixture omits them. */
-export const categoriesOf = (profile: ScoringProfile): string[] => profile.categories ?? [];
+/** The configured Nyaa categories, in the order the screen lists them. */
+export const categoriesOf = (profile: ScoringProfile): string[] => profile.categories;
 
 /** The criteria and tiers difference, or `{}` when the sets did not change. */
 const valuesPatch = (saved: ScoringProfile, current: ScoringProfile): Partial<ScoringValueSets> => {
@@ -192,7 +191,7 @@ export const cleanProfile = (profile: ScoringProfile): ScoringProfile => {
     preferredGroups: cleanList(profile.preferredGroups),
     weights: { ...profile.weights },
   };
-  if (profile.values !== undefined) cleaned.values = cleanValueSets(valueSetsOf(profile));
-  if (profile.categories !== undefined) cleaned.categories = cleanList(profile.categories);
+  cleaned.values = cleanValueSets(valueSetsOf(profile));
+  cleaned.categories = cleanList(profile.categories);
   return cleaned;
 };

@@ -1,6 +1,8 @@
 import type {
   EpisodeDTO,
   QueueItemDTO,
+  QueuePhase,
+  QueueState,
   SeriesDetailDTO,
   SeriesRelationDTO,
   TorrentProgressDTO,
@@ -15,6 +17,21 @@ import type {
  * the one field a case is about. It lives outside `src/` because only specs import it: keeping it
  * beside them under `src/` made a test factory count as production source for the quality caps.
  */
+/** The phase the api derives from a row's state (`queuePhaseOf`): `published` still waits as `queued`. */
+const PHASE_OF: Readonly<Record<QueueState, QueuePhase>> = {
+  queued: 'queued',
+  published: 'queued',
+  downloading: 'downloading',
+  importing: 'importing',
+  imported: 'imported',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  swapped: 'swapped',
+};
+
+/** The phase the api derives from a row's state: `published` still waits as `queued`. */
+const phaseOf = (state: QueueState | undefined): QueuePhase => PHASE_OF[state ?? 'downloading'];
+
 export const seriesFixture = (overrides: Partial<SeriesDetailDTO> = {}): SeriesDetailDTO => ({
   id: 7,
   anilistId: 104103,
@@ -34,6 +51,12 @@ export const seriesFixture = (overrides: Partial<SeriesDetailDTO> = {}): SeriesD
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   episodes: [],
   relations: [],
@@ -49,6 +72,9 @@ export const episodeFixture = (overrides: Partial<EpisodeDTO> = {}): EpisodeDTO 
   airDate: null,
   monitored: true,
   hasFile: false,
+  watched: false,
+  progress: null,
+  thumbUrl: null,
   aired: true,
   file: null,
   status: 'ready',
@@ -94,7 +120,14 @@ export const queueRowFixture = (overrides: Partial<QueueItemDTO> = {}): QueueIte
   files: [],
   removedEpisodes: [],
   translation: null,
+  prepareError: null,
+  downloadRemovedAt: null,
+  pausedAt: null,
+  chainId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+  swap: null,
+  phase: phaseOf(overrides.state),
   ...overrides,
+  // The api derives the phase from the state; a case that overrides one must move the other too.
 });
 
 export const torrentSampleFixture = (

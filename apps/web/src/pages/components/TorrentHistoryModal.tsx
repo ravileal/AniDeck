@@ -26,7 +26,7 @@ import {
   queueSwapReasonLabel,
   queueSwapWhen,
 } from '../../api/queueSwap';
-import type { QueueHistorySwapDTO, QueueHistoryTorrentDTO } from '../../api/types';
+import type { QueueHistoryItemParsed, QueueHistorySwapParsed } from '../../api/swaps/verdict';
 import { useApi } from '../../state/useApi';
 
 /**
@@ -73,8 +73,8 @@ const probeStyle: CSSProperties = { ...metaStyle, overflowWrap: 'anywhere' };
 
 /** The torrent's own death certificate, when the swap dropped it. */
 function droppedLine(
-  item: QueueHistoryTorrentDTO,
-  swap: QueueHistorySwapDTO | null,
+  item: QueueHistoryItemParsed,
+  swap: QueueHistorySwapParsed | null,
 ): ReactElement | null {
   const reason = item.swapReason ?? swap?.reason ?? null;
   if (reason === null) return null;
@@ -97,10 +97,10 @@ function TorrentRow({
   current,
   swap,
 }: {
-  item: QueueHistoryTorrentDTO;
+  item: QueueHistoryItemParsed;
   ordinal: number;
   current: boolean;
-  swap: QueueHistorySwapDTO | null;
+  swap: QueueHistorySwapParsed | null;
 }): ReactElement {
   return (
     <ListRow borderBottom>

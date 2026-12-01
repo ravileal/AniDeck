@@ -12,7 +12,7 @@ import type {
   ScoringValueSets,
   StoredValueSets,
 } from '../api/scoring';
-import type { ConfigDTO, SeriesDTO } from '../api/types';
+import type { ConfigResponseDTO, SeriesDTO } from '../api/types';
 
 /**
  * T11.3 global rules screen, T12.3 criteria as data: one collapsible section per criterion of the
@@ -198,10 +198,16 @@ const seriesRow: SeriesDTO = {
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
-const config: ConfigDTO = {
+const config: ConfigResponseDTO = {
   libraryPath: '/animes',
   downloadsPath: '/downloads',
   hubUrl: 'http://127.0.0.1:8095',
@@ -211,10 +217,7 @@ const config: ConfigDTO = {
 };
 
 /** What the api stores for a patch: a named `sets` list replaces the whole list it answers. */
-const mergeValues = (
-  base: StoredValueSets | undefined,
-  patch: Partial<ScoringValueSets>,
-): ScoringValueSets => {
+const mergeValues = (base: StoredValueSets, patch: Partial<ScoringValueSets>): ScoringValueSets => {
   const current = valueSetsOf({ ...profile, values: base });
   return {
     sets: patch.sets ?? current.sets,

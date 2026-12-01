@@ -38,6 +38,12 @@ const series: SeriesDTO = {
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: 'https://cdn.example/file/anime/cover/large/yagate.jpg',
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
 };
 
@@ -88,6 +94,9 @@ const episode = (number: number, { hasFile }: { hasFile: boolean }): EpisodeDTO 
   airDate: null,
   monitored: true,
   hasFile,
+  watched: false,
+  progress: null,
+  thumbUrl: null,
   aired: true,
   file: null,
   status: hasFile ? 'imported' : 'ready',
@@ -413,20 +422,38 @@ describe('the card episode helpers (T49)', () => {
     expect(
       episodeAvailability({
         ...episode(2, { hasFile: false }),
-        download: { queueItemId: 'queue-1', state: 'queued' },
+        download: {
+          queueItemId: 'queue-1',
+          state: 'queued',
+          infoHash: null,
+          phase: 'queued',
+          prepareError: null,
+        },
       }),
     ).toBe('Na fila de downloads');
     // A terminal row is not a queue: the label names what actually happened to the last attempt.
     expect(
       episodeAvailability({
         ...episode(2, { hasFile: false }),
-        download: { queueItemId: 'queue-1', state: 'cancelled' },
+        download: {
+          queueItemId: 'queue-1',
+          state: 'cancelled',
+          infoHash: null,
+          phase: 'cancelled',
+          prepareError: null,
+        },
       }),
     ).toBe('O último download foi cancelado');
     expect(
       episodeAvailability({
         ...episode(2, { hasFile: false }),
-        download: { queueItemId: 'queue-1', state: 'failed' },
+        download: {
+          queueItemId: 'queue-1',
+          state: 'failed',
+          infoHash: null,
+          phase: 'failed',
+          prepareError: null,
+        },
       }),
     ).toBe('O último download falhou');
     // T53: `imported` is settled too — the row that placed the file stays behind after the user
@@ -434,13 +461,25 @@ describe('the card episode helpers (T49)', () => {
     expect(
       episodeAvailability({
         ...episode(2, { hasFile: false }),
-        download: { queueItemId: 'queue-1', state: 'imported' },
+        download: {
+          queueItemId: 'queue-1',
+          state: 'imported',
+          infoHash: null,
+          phase: 'imported',
+          prepareError: null,
+        },
       }),
     ).toBe('Pronto para baixar');
     expect(
       episodeAvailability({
         ...episode(2, { hasFile: false }),
-        download: { queueItemId: 'queue-1', state: 'importing' },
+        download: {
+          queueItemId: 'queue-1',
+          state: 'importing',
+          infoHash: null,
+          phase: 'importing',
+          prepareError: null,
+        },
       }),
     ).toBe('Importando o arquivo');
   });
@@ -453,12 +492,16 @@ describe('the card episode helpers (T49)', () => {
       file_index: 0,
       title: '',
       hls_url: null,
-      subtitle: { state: 'none', source: 'none' },
+      playerUrl: null,
+      playerBaseUrl: '',
+      playerToken: '',
+      subtitle: { state: 'none', source: 'none', translated: false, track: null },
     } as PlaybackDTO;
 
     expect(
       episodePlaybackTarget(series, episode(3, { hasFile: false }), {
         queueItemId: 'queue-1',
+        state: 'downloading',
         playback,
       }),
     ).toEqual({ kind: 'episode', id: 3, title: 'Yagate Kimi ni Naru · T1 · EP03' });
@@ -467,7 +510,7 @@ describe('the card episode helpers (T49)', () => {
       episodePlaybackTarget(
         series,
         { ...episode(3, { hasFile: false }), id: null, synthetic: true },
-        { queueItemId: 'queue-1', playback },
+        { queueItemId: 'queue-1', state: 'downloading', playback },
       ),
     ).toEqual({ kind: 'queue', id: 'queue-1', title: 'Yagate Kimi ni Naru · T1 · EP03' });
 
@@ -475,7 +518,7 @@ describe('the card episode helpers (T49)', () => {
       episodePlaybackTarget(
         series,
         { ...episode(3, { hasFile: false }), id: null, synthetic: true },
-        { queueItemId: null, playback },
+        { queueItemId: null, state: 'downloading', playback },
       ),
     ).toBeNull();
   });

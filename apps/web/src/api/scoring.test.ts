@@ -319,11 +319,13 @@ describe('valueSetsOf', () => {
     expect(normalised.seederTiers).toEqual([{ minSeeders: 10, weight: 6 }]);
   });
 
-  it('reads a missing values payload as no criteria', () => {
-    const legacy: ScoringProfile = { ...profile, values: undefined, categories: undefined };
+  it('normalises a stored payload with no arrays to the four empty sets', () => {
+    // The api always answers `values` (T11.2); a row written before T12.1 carries `{}`, which still
+    // has to render the four sets the screen edits.
+    const empty: ScoringProfile = { ...profile, values: {}, categories: [] };
 
-    expect(valueSetsOf(legacy)).toEqual({ sets: [], seederTiers: [] });
-    expect(categoriesOf(legacy)).toEqual([]);
+    expect(valueSetsOf(empty).sets.map((set) => set.values)).toEqual([[], [], [], []]);
+    expect(categoriesOf(empty)).toEqual([]);
   });
 });
 

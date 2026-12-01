@@ -4,34 +4,34 @@ import { requestWithHeaders } from './http';
 import { get, segment, send } from './verbs';
 import type {
   AnimeMetadataDTO,
+  MetadataSearchResultDTO,
   AnimePreviewDTO,
-  ConfigDTO,
+  ConfigResponseDTO,
   DownloadCompletedPayload,
-  DownloadCompletedResultDTO,
-  HealthDTO,
+  CompletionOutcomeDTO,
+  HealthResponseDTO,
   SeasonalAnimeQuery,
 } from '../types';
 
 /**
- * The shell's reads (health, config), the AniList metadata routes and the one contract event the
- * sandbox tooling posts.
+ * The shell's reads (health, config), the metadata routes and the one contract event.
  */
 
 export const metaApi = {
-  health(options: RequestOptions = {}): Promise<HealthDTO> {
-    return get<HealthDTO>('/health', options);
+  health(options: RequestOptions = {}): Promise<HealthResponseDTO> {
+    return get<HealthResponseDTO>('/health', options);
   },
 
-  config(options: RequestOptions = {}): Promise<ConfigDTO> {
-    return get<ConfigDTO>('/config', options);
+  config(options: RequestOptions = {}): Promise<ConfigResponseDTO> {
+    return get<ConfigResponseDTO>('/config', options);
   },
 
   searchMetadata(
     query: string,
     options: RequestOptions = {},
     limit?: number,
-  ): Promise<AnimeMetadataDTO[]> {
-    return get<AnimeMetadataDTO[]>(
+  ): Promise<MetadataSearchResultDTO[]> {
+    return get<MetadataSearchResultDTO[]>(
       withQuery('/api/v1/metadata/search', { q: query, limit }),
       options,
     );
@@ -106,8 +106,8 @@ export const metaApi = {
   ingestDownloadCompleted(
     payload: DownloadCompletedPayload,
     options: RequestOptions = {},
-  ): Promise<DownloadCompletedResultDTO> {
-    return send<DownloadCompletedResultDTO>(
+  ): Promise<CompletionOutcomeDTO> {
+    return send<CompletionOutcomeDTO>(
       'POST',
       '/api/v1/events/download.completed',
       payload,

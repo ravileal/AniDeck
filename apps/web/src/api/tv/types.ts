@@ -30,25 +30,19 @@ export interface TvEpisode extends EpisodeDTO {
   thumbUrl: string | null;
 }
 
-/** `GET /api/v1/series/:id` with the banner the TV paints behind the whole screen. */
+/**
+ * `GET /api/v1/series/:id` with the episode rows the TV screens read.
+ *
+ * The banner, genres, studios, score and synopsis the type used to redeclare are the api's own
+ * fields now (`SeriesDTO` requires them), so the TV screen inherits them instead of widening them
+ * back to `?`.
+ */
 export interface TvSeriesDetail extends SeriesDetailDTO {
-  /** AniList `bannerImage`; `null` when the entry has none (the screen falls back to the cover). */
-  bannerImage: string | null;
-  /** AniList genres in AniList's order — the screen prints up to four as chips, never all of them. */
-  genres: string[];
-  /** Studio names, main studio first: `studios[0]` is what the metadata line names. */
-  studios: string[];
-  /** AniList `averageScore` 0–100, or `null` when the entry is unrated (no badge is painted). */
-  averageScore: number | null;
-  /** Free-form description, when a future api sends one. Absent today: see `seriesSynopsis`. */
-  description?: string | null;
   episodes: TvEpisode[];
 }
 
-/** The series row the `PATCH` answers, with the same optional banner as the detail read. */
-export interface TvSeriesSummary extends SeriesDTO {
-  bannerImage: string | null;
-}
+/** The series row the `PATCH` answers; `SeriesDTO` already carries the banner. */
+export type TvSeriesSummary = SeriesDTO;
 
 /** What `POST …/watch` answers: the phase plus the playback (T71: `null` while preparing). */
 export interface TvWatchAnswer {

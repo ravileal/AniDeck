@@ -18,7 +18,9 @@ const answer = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   file_index: 1,
   title: 'Episódio 03',
   hls_url: 'https://player.example/hls/abcdef/1/master.m3u8',
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerBaseUrl: '',
+  playerToken: '',
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
   playerUrl: 'https://player.example/watch?token=t%20k',
   ...overrides,
 });
@@ -37,7 +39,7 @@ describe('playerSrc — library file (no torrent)', () => {
         file_index: null,
         hls_url: `https://player.example/hls/local/${ref}/master.m3u8?token=t%20k`,
         playerUrl: `https://player.example/watch?token=t%20k&local=${ref}&autoplay=1`,
-        subtitle: { state: 'none', source: 'none' },
+        subtitle: { state: 'none', source: 'none', translated: false, track: null },
         reason: 'library_file',
       }),
     );

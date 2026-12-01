@@ -95,10 +95,9 @@ export function partialMatchScore(anime: AnimeMetadataDTO, query: string): numbe
  * nothing matched, in which case the api's list is kept so the dropdown is never emptier than the
  * search it mirrors.
  */
-export function rankSuggestions(
-  anime: readonly AnimeMetadataDTO[],
-  query: string,
-): AnimeMetadataDTO[] {
+type RankedEntry = AnimeMetadataDTO & { matchScore?: number };
+
+export function rankSuggestions(anime: readonly RankedEntry[], query: string): RankedEntry[] {
   const scored = anime.map((entry, index) => ({
     entry,
     index,

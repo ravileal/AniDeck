@@ -4,7 +4,13 @@ import { resolve } from 'node:path';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlaybackDTO, QueueItemDTO, QueueSnapshotDTO } from '../api/types';
+import type {
+  PlaybackDTO,
+  QueueItemDTO,
+  QueuePhase,
+  QueueSnapshotDTO,
+  QueueState,
+} from '../api/types';
 import { UNDO_WINDOW_MS } from '../components/undo';
 import { DELETE_ARM_MS, episodeRow, seriesChips, TvSeriesPage } from './TvSeriesPage';
 import { upcomingNote } from './episode/copy';
@@ -55,6 +61,21 @@ import type { TvPlayState } from './tvPlayState';
  * chip that went to the api, the image that was actually painted.
  */
 
+/** The phase the api derives from a row's state (`queuePhaseOf`): `published` still waits as `queued`. */
+const PHASE_OF: Readonly<Record<QueueState, QueuePhase>> = {
+  queued: 'queued',
+  published: 'queued',
+  downloading: 'downloading',
+  importing: 'importing',
+  imported: 'imported',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  swapped: 'swapped',
+};
+
+/** The phase the api derives from a row's state: `published` still waits as `queued`. */
+const phaseOf = (state: QueueState | undefined): QueuePhase => PHASE_OF[state ?? 'downloading'];
+
 const PLAYER_BASE = 'http://player.local:8482/watch';
 const HASH = '0123456789abcdef0123456789abcdef01234567';
 const ORIGIN = window.location.origin;
@@ -78,6 +99,7 @@ const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   airDate: '2026-10-02T16:53:00.000Z',
   monitored: true,
   hasFile: true,
+  watched: false,
   aired: true,
   file: null,
   status: 'imported',
@@ -108,7 +130,9 @@ const detail = (overrides: Partial<TvSeriesDetail> = {}): TvSeriesDetail => ({
   nextEpisodeNumber: 8,
   nextEpisodeAt: inDays(7),
   coverImage: 'http://art.local/cover.jpg',
+  description: null,
   bannerImage: 'http://art.local/banner.jpg',
+  descriptionPt: null,
   genres: [],
   studios: [],
   averageScore: null,
@@ -137,7 +161,9 @@ const playable = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   file_index: 0,
   title: 'Tokyo Revengers · E01',
   hls_url: null,
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerBaseUrl: '',
+  playerToken: '',
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
   playerUrl: PLAYER_BASE,
   ...overrides,
 });
@@ -183,7 +209,12 @@ const playbackHandlers = (series: TvSeriesDetail): Record<string, Handler> => {
       jsonResponse({
         body: playable({
           file_index: row.number - 1,
-          subtitle: { state: row.number === 3 ? 'live' : 'ptbr', source: 'embedded' },
+          subtitle: {
+            state: row.number === 3 ? 'live' : 'ptbr',
+            source: 'embedded',
+            translated: false,
+            track: null,
+          },
         }),
       });
   }
@@ -475,8 +506,20 @@ describe('what a still says', () => {
     const streaming = episodeRow(
       // A `live` answer only exists for a torrent the player accepted: the queue row is behind it,
       // and that row is what makes an episode with no file playable ("assistir enquanto baixa").
-      episode({ hasFile: false, download: { queueItemId: 'q-live', state: 'downloading' } }),
-      playable({ mode: 'live', subtitle: { state: 'live', source: 'none' } }),
+      episode({
+        hasFile: false,
+        download: {
+          queueItemId: 'q-live',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+        },
+      }),
+      playable({
+        mode: 'live',
+        subtitle: { state: 'live', source: 'none', translated: false, track: null },
+      }),
     );
     expect(streaming.hasFile).toBe(false);
     expect(streaming.playable).toBe(true);
@@ -524,7 +567,13 @@ describe('what a still says', () => {
     const downloading = episodeRow(
       episode({
         hasFile: false,
-        download: { queueItemId: 'queue-1', state: 'downloading' },
+        download: {
+          queueItemId: 'queue-1',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+        },
       }),
       noPlayback,
     );
@@ -535,7 +584,13 @@ describe('what a still says', () => {
     const settled = episodeRow(
       episode({
         hasFile: false,
-        download: { queueItemId: 'queue-old', state: 'imported' },
+        download: {
+          queueItemId: 'queue-old',
+          state: 'imported',
+          infoHash: null,
+          phase: 'imported',
+          prepareError: null,
+        },
       }),
       noPlayback,
     );
@@ -769,7 +824,12 @@ describe('why "assistir enquanto baixa" ended (T40 §6)', () => {
 describe('the subtitle verdict is data on the route, not a host preference (T40 §7)', () => {
   const playback = (state: 'ptbr' | 'live' | 'none'): PlaybackDTO => ({
     ...playable(),
-    subtitle: { state, source: state === 'ptbr' ? 'embedded' : 'none' },
+    subtitle: {
+      state,
+      source: state === 'ptbr' ? 'embedded' : 'none',
+      translated: false,
+      track: null,
+    },
   });
 
   it("carries the file's PT-BR verdict and adds no translate boolean", () => {
@@ -1609,6 +1669,9 @@ describe('<TvSeriesPage /> — the screen', () => {
           download: {
             queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
             state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
           },
         }),
       ],
@@ -1917,7 +1980,13 @@ const inFlightSeries = (state: QueueItemDTO['state'] = 'downloading'): TvSeriesD
         number: 1,
         hasFile: false,
         progress: null,
-        download: { queueItemId: 'q-1', state },
+        download: {
+          queueItemId: 'q-1',
+          state,
+          infoHash: null,
+          phase: phaseOf(state),
+          prepareError: null,
+        },
       }),
     ],
   });
@@ -2079,7 +2148,14 @@ const queueRow = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   files: [],
   removedEpisodes: [],
   translation: null,
+  prepareError: null,
+  downloadRemovedAt: null,
+  pausedAt: null,
+  chainId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+  swap: null,
+  phase: phaseOf(overrides.state),
   ...overrides,
+  // The api derives the phase from the state; a case that overrides one must move the other too.
 });
 
 const queueFrame = (items: QueueItemDTO[], revision = 1): QueueSnapshotDTO => ({
@@ -3124,7 +3200,13 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
           id: 14,
           number: 1,
           hasFile: false,
-          download: { queueItemId: 'q-1', state: 'downloading' },
+          download: {
+            queueItemId: 'q-1',
+            state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
+          },
         }),
       ],
     });
@@ -3692,7 +3774,16 @@ describe('<TvSeriesPage /> — o card segue o estado real do episódio (Onda 0)'
       ...seasonWith((number) => number !== 2),
       episodes: seasonWith((number) => number !== 2).episodes.map((row) =>
         row.number === 2
-          ? { ...row, download: { queueItemId: 'q-4-2', state: 'imported' } as never }
+          ? {
+              ...row,
+              download: {
+                queueItemId: 'q-4-2',
+                state: 'imported',
+                infoHash: null,
+                phase: 'imported',
+                prepareError: null,
+              } as never,
+            }
           : row,
       ),
     };
@@ -3732,7 +3823,13 @@ describe('<TvSeriesPage /> — o card segue o estado real do episódio (Onda 0)'
         number: 3,
         hasFile: false,
         status: 'downloading',
-        download: { queueItemId: 'q-3', state: 'downloading', phase: 'downloading' },
+        download: {
+          queueItemId: 'q-3',
+          state: 'downloading',
+          phase: 'downloading',
+          infoHash: null,
+          prepareError: null,
+        },
       }),
       // not aired yet: Em breve
       episode({ id: 17, number: 4, hasFile: false, airDate: inDays(7), aired: false }),
@@ -3744,7 +3841,13 @@ describe('<TvSeriesPage /> — o card segue o estado real do episódio (Onda 0)'
         number: 6,
         hasFile: false,
         status: 'ready',
-        download: { queueItemId: 'q-6', state: 'imported' },
+        download: {
+          queueItemId: 'q-6',
+          state: 'imported',
+          infoHash: null,
+          phase: 'imported',
+          prepareError: null,
+        },
       }),
     ];
     const series: TvSeriesDetail = { ...detail(), episodes: rows };
@@ -3794,7 +3897,13 @@ describe('episodeRow — a voz do card (Onda 0)', () => {
     expect(episodeRow(withFile, playable()).controls).toEqual(['play', 'delete']);
     const inFlight = episode({
       hasFile: false,
-      download: { queueItemId: 'q', state: 'downloading' },
+      download: {
+        queueItemId: 'q',
+        state: 'downloading',
+        infoHash: null,
+        phase: 'downloading',
+        prepareError: null,
+      },
     });
     // Nothing to play yet: the queue can still be cancelled.
     expect(episodeRow(inFlight, null).controls).toEqual(['cancel']);
@@ -3811,11 +3920,29 @@ describe('episodeRow — a voz do card (Onda 0)', () => {
       episodeRow(lostFile, playable()),
       episodeRow(lostFile, null),
       episodeRow(
-        episode({ hasFile: false, download: { queueItemId: 'q', state: 'downloading' } }),
+        episode({
+          hasFile: false,
+          download: {
+            queueItemId: 'q',
+            state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
+          },
+        }),
         null,
       ),
       episodeRow(
-        episode({ hasFile: false, download: { queueItemId: 'q', state: 'imported' } }),
+        episode({
+          hasFile: false,
+          download: {
+            queueItemId: 'q',
+            state: 'imported',
+            infoHash: null,
+            phase: 'imported',
+            prepareError: null,
+          },
+        }),
         playable(),
       ),
       episodeRow(episode({ hasFile: false, aired: false }), null),
@@ -3908,7 +4035,13 @@ describe('<TvSeriesPage /> — o sub-foco segue o controle (T81)', () => {
           number: 1,
           hasFile: false,
           thumbUrl: null,
-          download: { queueItemId: 'q-1', state: 'downloading' },
+          download: {
+            queueItemId: 'q-1',
+            state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
+          },
         }),
       ],
     });
@@ -4067,7 +4200,13 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
           id: 14,
           number: 1,
           hasFile: false,
-          download: { queueItemId: 'q-1', state: 'failed' },
+          download: {
+            queueItemId: 'q-1',
+            state: 'failed',
+            infoHash: null,
+            phase: 'failed',
+            prepareError: null,
+          },
         }),
       ],
     });
@@ -4095,7 +4234,13 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
           id: 14,
           number: 1,
           hasFile: false,
-          download: { queueItemId: 'q-1', state: 'downloading' },
+          download: {
+            queueItemId: 'q-1',
+            state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
+          },
         }),
       ],
     });
@@ -4103,7 +4248,10 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
       '/api/v1/series/2': () => jsonResponse({ body: series }),
       '/api/v1/episodes/14/playback': () =>
         jsonResponse({
-          body: playable({ mode: 'live', subtitle: { state: 'live', source: 'none' } }),
+          body: playable({
+            mode: 'live',
+            subtitle: { state: 'live', source: 'none', translated: false, track: null },
+          }),
         }),
     });
 

@@ -38,6 +38,12 @@ const series: SeriesDTO = {
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
 };
 
@@ -53,6 +59,9 @@ const episode = (
   airDate: null,
   monitored: true,
   hasFile,
+  watched: false,
+  progress: null,
+  thumbUrl: null,
   aired,
   file: null,
   status: hasFile ? 'imported' : aired ? 'ready' : 'upcoming',

@@ -1,14 +1,14 @@
-import type { QueuePhase, QueueState, QueueSwapReason } from './core';
+import type { QueuePhase, QueueState, TorrentHealthVerdict } from './core';
 
 /**
- * The queue: one row, its source, its timeline, the live torrent samples the stream relays, the
- * swap history of a chain and the bulk download report.
+ * The queue: one row, its source, its timeline, the live torrent samples the stream relays, the swap
+ * history of a chain, the bulk download report.
  */
 
 /** One row of `QueueItemDTO.transitions`. */
 export interface QueueTransitionDTO {
-  from: string | null;
-  to: string;
+  from: QueueState | null;
+  to: QueueState;
   eventId: number | null;
   at: string;
 }
@@ -119,8 +119,8 @@ export interface QueueFileInfoDTO {
   path: string;
 }
 
-/** How the subtitle pass ended for one download (task T26.2); `translating` is the pass in flight. */
-export type QueueTranslationStatus = 'translating' | 'ok' | 'skipped' | 'failure';
+/** How the subtitle pass ended for one download (task T26.2): the api's three verdicts. */
+export type QueueTranslationStatus = 'ok' | 'skipped' | 'failure';
 
 /**
  * What the subtitle pipeline did with the downloaded file. `null` until it has run, or when the
@@ -131,19 +131,17 @@ export interface QueueTranslationDTO {
   /** ISO-8601 UTC of the delivery. */
   at: string;
   reason: string | null;
-  /** Share of the subtitle cues already translated, 0–100 (T27); `null` when the pass did not say. */
-  progress: number | null;
 }
 
 /**
- * The last swap that touched a queue row (T28.4). `swap` is `null` for a row that never swapped;
- * the row keeps the chain's current torrent, this only carries the reason the previous one was
- * dropped.
+ * The last swap that touched a queue row (T28.4); `null` for a row that never swapped. The row keeps
+ * the chain's current torrent — this only carries why the previous one was dropped.
  */
 export interface QueueSwapDTO {
   /** How many torrents the chain dropped before the current one; `> 0` enables the history. */
   count: number;
-  reason: QueueSwapReason;
+  /** The watchdog's reason, stored verbatim (`QueueSwapReason` names the vocabulary it writes). */
+  reason: string;
   /** ISO-8601 UTC of the last swap. */
   at: string;
 }
@@ -156,16 +154,16 @@ export interface QueueItemDTO {
   season: number;
   episodes: number[];
   state: QueueState;
-  /** T71: the derived phase (`queued`/`preparing`/`downloading`/…); absent only on an older api. */
-  phase?: QueuePhase;
-  /** Why the player's preparation failed, when the phase is `failed`. */
-  prepareError?: string | null;
+  /** T71: the derived phase (`queued`/`preparing`/`downloading`/…), always answered. */
+  phase: QueuePhase;
+  /** Why the player's preparation failed, or `null`. */
+  prepareError: string | null;
   attempts: number;
   lastError: string | null;
-  /** When the payload of this row was deleted from the download client (T43); absent = never. */
-  downloadRemovedAt?: string | null;
-  /** When the user paused this download (T43); absent/`null` when it is not paused. */
-  pausedAt?: string | null;
+  /** When the payload of this row was deleted from the download client (T43); `null` = never. */
+  downloadRemovedAt: string | null;
+  /** When the user paused this download (T43); `null` when it is not paused. */
+  pausedAt: string | null;
   createdAt: string;
   updatedAt: string;
   series: QueueSeriesDTO;
@@ -177,33 +175,31 @@ export interface QueueItemDTO {
   removedEpisodes: number[];
   translation: QueueTranslationDTO | null;
   transitions?: QueueTransitionDTO[];
-  /**
-   * Identity of the swap chain (T28.4). Optional so an api deployed before the field leaves the
-   * row quiet instead of throwing; the same defensive reading `files` gets.
-   */
-  chainId?: string | null;
-  /** Last swap of this row's chain; `null`/absent when it never swapped. */
-  swap?: QueueSwapDTO | null;
+  /** Identity of the swap chain (T28.4); the row's own id when it is the chain root. */
+  chainId: string;
+  /** Last swap of this row's chain; `null` when it never swapped. */
+  swap: QueueSwapDTO | null;
 }
 
 /** Probe facts the api recorded when it judged one torrent (T28.4). */
 export interface QueueHistoryHealthDTO {
-  verdict: QueueSwapReason;
+  verdict: TorrentHealthVerdict;
   /** ISO-8601 UTC of the probe. */
   checkedAt: string;
-  /** Connected peers at the probe; `null` when the client did not report it. */
-  peersConnected: number | null;
+  /** Connected peers at the probe (`0` when the client did not report a count). */
+  peersConnected: number;
   /** The probe's own explanation — it carries tracker seeds when the tracker announced them. */
-  reason: string | null;
+  reason: string;
 }
 
 /** One torrent the chain consulted (`GET /api/v1/queue/:id/history`, T28.4). */
-export interface QueueHistoryTorrentDTO {
+export interface QueueHistoryItemDTO {
   id: string;
   state: QueueState;
   infoHash: string | null;
   title: string;
-  indexer: string;
+  /** `null` when the row's release is gone (`ON DELETE SET NULL`), as the api sends it. */
+  indexer: string | null;
   season: number;
   episodes: number[];
   /** 0-based position in the chain, so the modal can order it the way it happened. */
@@ -216,19 +212,21 @@ export interface QueueHistoryTorrentDTO {
 }
 
 /** One side of a swap: the torrent that was dropped or the one that replaced it. */
-export interface QueueSwapSideDTO {
+export interface QueueHistoryTorrentDTO {
   downloadId: string | null;
   infoHash: string | null;
   title: string;
-  indexer: string;
+  /** `null` for a torrent the api has no release row for. */
+  indexer: string | null;
 }
 
 /** The probe result behind one swap decision. */
 export interface QueueSwapDetailsDTO {
-  verdict: QueueSwapReason;
-  peersConnected: number | null;
+  /** The probe's verdict token, or the swap's own reason when the snapshot had none. */
+  verdict: string;
+  peersConnected: number;
   /** How long the dropped torrent had been idle, in seconds. */
-  ageSeconds: number | null;
+  ageSeconds: number;
 }
 
 /** One swap of the chain, oldest first as the api returns it. */
@@ -236,21 +234,24 @@ export interface QueueHistorySwapDTO {
   id: string;
   at: string;
   reason: string;
-  from: QueueSwapSideDTO;
+  from: QueueHistoryTorrentDTO;
   /** `null` when no candidate was left to swap into (the chain ended). */
-  to: QueueSwapSideDTO | null;
+  to: QueueHistoryTorrentDTO | null;
   details: QueueSwapDetailsDTO | null;
 }
 
 /** `GET /api/v1/queue/:id/history` (T28.4). `chainId` is internal and never rendered. */
 export interface QueueHistoryDTO {
-  chainId: string | null;
-  items: QueueHistoryTorrentDTO[];
+  chainId: string;
+  items: QueueHistoryItemDTO[];
   swaps: QueueHistorySwapDTO[];
 }
 
+/** One side of a swap: the history torrent without the row id the feed names once, on the entry. */
+export type QueueSwapSide = Pick<QueueHistoryTorrentDTO, 'infoHash' | 'title' | 'indexer'>;
+
 /** One row of `GET /api/v1/queue/swaps` — a swap with enough context to open its chain. */
-export interface QueueSwapEntryDTO {
+export interface QueueSwapFeedEntryDTO {
   id: string;
   at: string;
   reason: string;
@@ -260,16 +261,16 @@ export interface QueueSwapEntryDTO {
   episodes: number[];
   chainId: string;
   downloadId: string;
-  from: { infoHash: string | null; title: string; indexer: string };
+  from: QueueSwapSide;
   /** `null` when the chain ended for lack of a candidate. */
-  to: { infoHash: string | null; title: string; indexer: string } | null;
+  to: QueueSwapSide | null;
 }
 
 /** `GET /api/v1/queue/swaps?sinceHours=&limit=` (T28.4). */
-export interface QueueSwapReportDTO {
+export interface QueueSwapFeedDTO {
   sinceHours: number;
   count: number;
-  swaps: QueueSwapEntryDTO[];
+  swaps: QueueSwapFeedEntryDTO[];
 }
 
 /** `POST /api/v1/queue` body; idempotent per `releaseId` while active. */
@@ -294,7 +295,7 @@ export interface DownloadCompletedPayload {
 }
 
 /** Response of `POST /api/v1/events/download.completed`. */
-export interface DownloadCompletedResultDTO {
+export interface CompletionOutcomeDTO {
   ok: true;
   imported: boolean;
 }

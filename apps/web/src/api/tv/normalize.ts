@@ -1,9 +1,10 @@
+import { QUEUE_PHASES } from '../types';
 import type { EpisodeDTO, PlaybackDTO, QueuePhase, SeriesDetailDTO } from '../types';
 import type { TvEpisode, TvEpisodeProgress, TvSeriesDetail } from './types';
 
 /**
- * A series read, normalised for the TV: every field the desktop contract does not carry yet is
- * read defensively, so an older api answers `null`/`[]` instead of `undefined`.
+ * A series, playback or progress read, normalised for the TV: every field the desktop contract does
+ * not carry yet is read defensively, so an older api answers `null`/`[]`, never `undefined`.
  */
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -12,11 +13,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const optionalString = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 
-/**
- * A JSON string array as the api sends it, read defensively: non-strings and blanks are dropped and
- * duplicates collapse, because the chips row is a list of labels and a repeated one is a bug on
- * screen. An api that predates the field answers `[]`, never `undefined`.
- */
+/** A JSON string array read defensively: blanks and non-strings dropped, duplicates collapsed —
+ * a repeated chip is a bug on screen, and a missing field answers `[]`. */
 const stringList = (value: unknown): string[] => {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
@@ -34,20 +32,10 @@ const stringList = (value: unknown): string[] => {
 const score = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
 
-/** The phases the api derives (T71). A value outside the list is "this api does not say". */
-const QUEUE_PHASES: readonly string[] = [
-  'queued',
-  'preparing',
-  'downloading',
-  'importing',
-  'imported',
-  'failed',
-  'cancelled',
-  'swapped',
-];
-
 export const readPhase = (value: unknown): QueuePhase | null =>
-  typeof value === 'string' && QUEUE_PHASES.includes(value) ? (value as QueuePhase) : null;
+  typeof value === 'string' && (QUEUE_PHASES as readonly string[]).includes(value)
+    ? (value as QueuePhase)
+    : null;
 
 const readProgress = (value: unknown): TvEpisodeProgress | null => {
   if (!isRecord(value)) return null;
@@ -90,14 +78,27 @@ export function normalizeSeries(raw: SeriesDetailDTO): TvSeriesDetail {
   };
 }
 
+/** A player setting: empty when the api left it out, which is its own "not configured". */
+const textOrEmpty = (value: unknown): string => optionalString(value) ?? '';
+
+/** The subtitle half: an unknown state or source is "nothing", and `translated` is the api's flag. */
+const readSubtitle = (subtitle: Record<string, unknown>): PlaybackDTO['subtitle'] => {
+  const state = subtitle['state'];
+  const source = subtitle['source'];
+  return {
+    state: state === 'ptbr' || state === 'live' ? state : 'none',
+    source: source === 'embedded' || source === 'translated' ? source : 'none',
+    translated: subtitle['translated'] === true,
+    track: null,
+  };
+};
+
 /** The playback body, defensively: an answer with no `mode` is not playable, whatever it claims. */
 export function readPlayback(value: unknown): PlaybackDTO | null {
   if (!isRecord(value)) return null;
   const mode = value['mode'];
   if (mode !== 'file' && mode !== 'live' && mode !== 'none') return null;
   const subtitle = isRecord(value['subtitle']) ? value['subtitle'] : {};
-  const state = subtitle['state'];
-  const source = subtitle['source'];
   return {
     enabled: value['enabled'] === true,
     mode,
@@ -105,10 +106,9 @@ export function readPlayback(value: unknown): PlaybackDTO | null {
     file_index: typeof value['file_index'] === 'number' ? value['file_index'] : null,
     title: typeof value['title'] === 'string' ? value['title'] : '',
     hls_url: optionalString(value['hls_url']),
-    subtitle: {
-      state: state === 'ptbr' || state === 'live' ? state : 'none',
-      source: source === 'embedded' || source === 'translated' ? source : 'none',
-    },
+    playerBaseUrl: textOrEmpty(value['playerBaseUrl']),
+    playerToken: textOrEmpty(value['playerToken']),
+    subtitle: readSubtitle(subtitle),
     playerUrl: optionalString(value['playerUrl']),
     ...(optionalString(value['reason']) === null
       ? {}

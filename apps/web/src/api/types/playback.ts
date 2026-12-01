@@ -37,11 +37,11 @@ export interface PlaybackSubtitleDTO {
   source: PlaybackSubtitleSource;
   /**
    * `false` exactly when the file's own PT-BR track is served and nothing is translated (T41).
-   * Absent means the api predates the field.
+   * The api always answers it; there is no "absent" case to defend against.
    */
-  translated?: boolean;
-  /** The chosen PT-BR track; absent when the api predates the field or nothing is served. */
-  track?: PlaybackSubtitleTrackDTO | null;
+  translated: boolean;
+  /** The chosen PT-BR track, or `null` while there is nothing to serve. */
+  track: PlaybackSubtitleTrackDTO | null;
 }
 
 /** The three labels the badge can wear, in the kit's tone vocabulary (T36). */
@@ -72,18 +72,18 @@ export interface PlaybackDTO {
   /** Why there is nothing to play; rendered verbatim by the modal when present. */
   reason?: string;
   /**
-   * Public player URL, when the api carries it with the answer (the contract allows it here or in
-   * `GET /config`). Absent means the bundle's `VITE_PLAYER_URL` is the only source (T36).
+   * Public player URL, when the api carries it with the answer. `null` when no public URL is
+   * configured; the value already includes `?token=` (or `?local=` for a library file).
    */
-  playerUrl?: string | null;
+  playerUrl: string | null;
   /**
    * Public player origin **without** the credential — the `baseUrl` the player UI library mounts
-   * with (T38). Empty/absent when nothing is configured or the api predates the field.
+   * with (T38). Empty only when no public URL is configured.
    */
-  playerBaseUrl?: string;
+  playerBaseUrl: string;
   /**
    * The player's session token (`PLAYER_TOKEN`), verbatim; **empty** when the player runs without
    * one. The library's `token`, and the `X-Player-Token` of a progress report (T38).
    */
-  playerToken?: string;
+  playerToken: string;
 }

@@ -9,7 +9,7 @@ import {
   resetFakeEventSource,
   sourceCount,
 } from '../test/fakeEventSource';
-import type { PlaybackDTO, QueueItemDTO } from '../api/types';
+import type { PlaybackDTO, QueueItemDTO, QueuePhase, QueueState } from '../api/types';
 
 /**
  * The player is mounted from the library, and the library is replaced by a recorder: the assertions
@@ -28,6 +28,21 @@ import type { PlayerMountRecord } from '../test/fakePlayer';
  * a returning tab reopens the stream, retry/cancel hit the right endpoints and stay disabled for the
  * states the api would reject, and the pack/swap modals keep their independent reads.
  */
+
+/** The phase the api derives from a row's state (`queuePhaseOf`): `published` still waits as `queued`. */
+const PHASE_OF: Readonly<Record<QueueState, QueuePhase>> = {
+  queued: 'queued',
+  published: 'queued',
+  downloading: 'downloading',
+  importing: 'importing',
+  imported: 'imported',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  swapped: 'swapped',
+};
+
+/** The phase the api derives from a row's state: `published` still waits as `queued`. */
+const phaseOf = (state: QueueState | undefined): QueuePhase => PHASE_OF[state ?? 'queued'];
 
 const TIMESTAMP = '2026-10-30T03:00:00.000Z';
 
@@ -55,7 +70,14 @@ const queueItem = (overrides: Partial<QueueItemDTO>): QueueItemDTO => ({
   files: [],
   removedEpisodes: [],
   translation: null,
+  prepareError: null,
+  downloadRemovedAt: null,
+  pausedAt: null,
+  chainId: '11111111-2222-3333-4444-555555555555',
+  swap: null,
+  phase: phaseOf(overrides.state),
   ...overrides,
+  // The api derives the phase from the state; a case that overrides one must move the other too.
 });
 
 /** One `event: queue` body, the same shape the api writes (T29.1). */
@@ -216,7 +238,7 @@ describe('QueuePage', () => {
     deliverRows([
       queueItem({
         id: '11111111-2222-3333-4444-555555555551',
-        translation: { status: 'skipped', at: TIMESTAMP, reason: 'not_ptbr', progress: null },
+        translation: { status: 'skipped', at: TIMESTAMP, reason: 'not_ptbr' },
       }),
       queueItem({ id: '11111111-2222-3333-4444-555555555552' }),
     ]);
@@ -263,7 +285,7 @@ describe('QueuePage', () => {
       if (url === '/api/v1/queue/aaaaaaaa-0000-0000-0000-000000000001/retry' && method === 'POST') {
         return jsonResponse({
           status: 202,
-          body: { ...failed, state: 'queued', attempts: 3, lastError: null },
+          body: { ...failed, state: 'queued', phase: 'queued', attempts: 3, lastError: null },
         });
       }
       if (
@@ -272,7 +294,12 @@ describe('QueuePage', () => {
       ) {
         return jsonResponse({
           status: 202,
-          body: { ...downloading, state: 'cancelled', lastError: 'cancelled_by_user' },
+          body: {
+            ...downloading,
+            state: 'cancelled',
+            phase: 'cancelled',
+            lastError: 'cancelled_by_user',
+          },
         });
       }
       throw new Error(`unexpected request: ${method} ${url}`);
@@ -322,7 +349,7 @@ describe('QueuePage', () => {
       lastSource().emit(
         'queue',
         queueFrame(2, [
-          { ...failed, state: 'queued', attempts: 3, lastError: null },
+          { ...failed, state: 'queued', phase: 'queued', attempts: 3, lastError: null },
           downloading,
           imported,
           cancelled,
@@ -637,7 +664,10 @@ describe('QueuePage — player (T36)', () => {
     file_index: 2,
     title: 'Yagate Kimi ni Naru - 04',
     hls_url: null,
-    subtitle: { state: 'ptbr', source: 'embedded' },
+    playerBaseUrl: '',
+    playerToken: '',
+    playerUrl: null,
+    subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
     ...overrides,
   });
 
@@ -734,7 +764,12 @@ describe('QueuePage — player (T36)', () => {
         body: playback({
           playerUrl: 'https://player.lan/play',
           mode: 'file',
-          subtitle: { state, source: state === 'none' ? 'none' : 'embedded' },
+          subtitle: {
+            state,
+            source: state === 'none' ? 'none' : 'embedded',
+            translated: false,
+            track: null,
+          },
         }),
       }),
     );

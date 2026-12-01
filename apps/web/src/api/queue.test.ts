@@ -71,80 +71,53 @@ describe('queueTranslationLabel (T26.2)', () => {
       date.getMinutes(),
     ).padStart(2, '0')}`;
 
-    expect(queueTranslationLabel({ status: 'ok', at, reason: null, progress: 100 })).toBe(expected);
+    expect(queueTranslationLabel({ status: 'ok', at, reason: null })).toBe(expected);
   });
 
   it('states a skip and a failure without a time, because neither is a moment', () => {
     expect(
-      queueTranslationLabel({
-        status: 'skipped',
-        at: '2026-10-30T03:25:00.000Z',
-        reason: null,
-        progress: null,
-      }),
+      queueTranslationLabel({ status: 'skipped', at: '2026-10-30T03:25:00.000Z', reason: null }),
     ).toBe('Tradução pulada');
     expect(
       queueTranslationLabel({
         status: 'failure',
         at: '2026-10-30T03:25:00.000Z',
         reason: 'ffmpeg_exit_1',
-        progress: null,
       }),
     ).toBe('Tradução falhou');
   });
 
   it('says nothing for a status the api cannot emit, instead of claiming a pass in flight', () => {
-    // `translating` is not in the api's vocabulary (queue-item.dto.ts) and `progress` is not on the
-    // wire at all: a row that receives one must stay silent rather than invent a share.
-    expect(
-      queueTranslationLabel({
-        status: 'translating',
-        at: '2026-10-30T03:25:00.000Z',
-        reason: null,
-      } as QueueTranslationDTO),
-    ).toBe('');
+    // The api's vocabulary is `ok|skipped|failure` (queue-item.dto.ts); a token from anywhere else
+    // must leave the chip silent rather than invent a state the tracker never wrote.
+    const impossible = {
+      status: 'translating',
+      at: '2026-10-30T03:25:00.000Z',
+      reason: null,
+    } as unknown as QueueTranslationDTO;
+    expect(queueTranslationLabel(impossible)).toBe('');
   });
 });
 
 describe('queueTranslationTitle (T27)', () => {
-  it('puts the delivery moment, the measured share and the reason on the hover line', () => {
+  it('puts the delivery moment and the translator reason on the hover line', () => {
     expect(
-      queueTranslationTitle({
-        status: 'ok',
-        at: '2026-10-30T03:25:00.000Z',
-        reason: null,
-        progress: 100,
-      }),
-    ).toBe('2026-10-30T03:25:00.000Z · 100%');
+      queueTranslationTitle({ status: 'ok', at: '2026-10-30T03:25:00.000Z', reason: null }),
+    ).toBe('2026-10-30T03:25:00.000Z');
     expect(
       queueTranslationTitle({
         status: 'failure',
         at: '2026-10-30T03:25:00.000Z',
         reason: 'ffmpeg_exit_1',
-        progress: 45,
       }),
-    ).toBe('2026-10-30T03:25:00.000Z · 45% · ffmpeg_exit_1');
+    ).toBe('2026-10-30T03:25:00.000Z · ffmpeg_exit_1');
   });
 
-  it('omits the share the api did not measure instead of printing a zero', () => {
-    // The api's `translation` (queue-item.dto.ts) carries no `progress` field at all, so the hover
-    // can only print what really arrived: the moment.
+  it('prints no measured share, because the api sends none', () => {
+    // contracts §QueueItemDTO: "the api never sends `progress` or `translating`". The hover can only
+    // show what really arrived — the moment and the reason.
     expect(
-      queueTranslationTitle({
-        status: 'skipped',
-        at: '2026-10-30T03:25:00.000Z',
-        reason: null,
-      } as QueueTranslationDTO),
-    ).toBe('2026-10-30T03:25:00.000Z');
-  });
-
-  it('drops a translating status that came from nowhere instead of printing undefined%', () => {
-    expect(
-      queueTranslationTitle({
-        status: 'translating',
-        at: '2026-10-30T03:25:00.000Z',
-        reason: null,
-      } as QueueTranslationDTO),
+      queueTranslationTitle({ status: 'skipped', at: '2026-10-30T03:25:00.000Z', reason: null }),
     ).toBe('2026-10-30T03:25:00.000Z');
   });
 });
@@ -308,7 +281,9 @@ describe('queue swap helpers (T28.4)', () => {
     expect(queueRowStateTone(failed)).toBe('danger');
     expect(queueRowStateLabel(downloading)).toBe('Baixando');
     // A row that never went through a submission keeps the state's own word.
-    expect(queueRowStateLabel({ state: 'published', pausedAt: null })).toBe('Baixando');
+    expect(queueRowStateLabel({ state: 'published', pausedAt: null, phase: 'downloading' })).toBe(
+      'Baixando',
+    );
   });
 
   it('reads swapped as a terminal state that reads as a swap, not a failure', () => {

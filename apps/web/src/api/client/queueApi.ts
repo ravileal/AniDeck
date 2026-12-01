@@ -1,18 +1,16 @@
 import { withQuery } from './core';
+import type { QueueHistoryParsedDTO } from '../swaps/verdict';
 import type { RequestOptions } from './core';
 import { get, parsePayload, segment, send } from './verbs';
 import { parseQueueHistory, parseQueueSwaps } from '../queueSwap';
 import type {
   CreateQueueItemInput,
   ListQueueQuery,
-  QueueHistoryDTO,
   QueueItemDTO,
-  QueueSwapReportDTO,
+  QueueSwapFeedDTO,
 } from '../types';
 
-/**
- * The queue's routes: the rows, the swap history the banner announces and the four row actions.
- */
+/** The queue's routes: the rows, the swap history the banner announces and the four row actions. */
 
 export const queueApi = {
   enqueue(input: CreateQueueItemInput, options: RequestOptions = {}): Promise<QueueItemDTO> {
@@ -31,7 +29,7 @@ export const queueApi = {
    * `GET /api/v1/queue/:id/history` (T28.4): every torrent the row's swap chain consulted. The body
    * is parsed before it reaches the modal — an unreadable chain is an error, never a short list.
    */
-  queueHistory(id: string, options: RequestOptions = {}): Promise<QueueHistoryDTO> {
+  queueHistory(id: string, options: RequestOptions = {}): Promise<QueueHistoryParsedDTO> {
     return get<unknown>(`/api/v1/queue/${segment(id)}/history`, options).then((body) =>
       parsePayload(parseQueueHistory, body),
     );
@@ -41,7 +39,7 @@ export const queueApi = {
   queueSwaps(
     query: { sinceHours: number; limit?: number },
     options: RequestOptions = {},
-  ): Promise<QueueSwapReportDTO> {
+  ): Promise<QueueSwapFeedDTO> {
     return get<unknown>(
       withQuery('/api/v1/queue/swaps', { sinceHours: query.sinceHours, limit: query.limit }),
       options,

@@ -29,3 +29,28 @@ the same bytes through its real parser. A rename is then red on one side, never 
 A regeneration commit changes the fixture **and** whatever the consumer had to learn from it. A
 fixture diff with no consumer diff is either a live re-capture of an unchanged contract (say so in
 the message) or a producer change nobody read.
+
+## Deliberate loosening
+
+`contracts-drift-baseline.json` carries five findings, and each one is a web mirror that is looser
+than the api **on purpose**. They stay recorded instead of fixed; a sixth needs the same kind of
+reason written here.
+
+| finding | why the mirror stays looser |
+|---|---|
+| `ParsedRelease.resolution`, `.source`, `.codec`, `.subs` (`type`) | Since T12.1 the parser's attribute ids are **data**: a criterion added on `/scoring` makes the parser emit a value the four deprecated aliases can carry. The api therefore types them `string`, and the web narrows them to the default value sets only so its labels can be exhaustive — an unknown id falls through to the raw token. Closing the api's union would turn a user-added criterion into a type error. |
+| `ScoringDto.profile.weights` (`type`) | The api types the weights as `Record<DefaultScoringWeightKey, number>`: a key set closed at build time but seeded at read time from the value sets (`mergeScoringWeights`). A criterion added on `/scoring` adds a key that type does not name, so the web mirror is `Record<string, number>`. |
+
+`ScoringDto.profile.values` also prints as an `unresolved` intersection: the meter cannot read
+`StoredValueSets` (a `Partial` of the value sets intersected with the four legacy arrays). That is a
+blind spot of the meter, not drift, and `unresolved` never fails the ratchet.
+
+Not a finding, but the same rule: `AnimeMetadata.genres`/`studios`/`averageScore`/`description` are
+`?` **on the api** — a hand-built literal, a spec fixture or a row stored before the field existed
+stays valid — so the web mirrors them as `?` too. `ParsedRelease.attributes`/`described`/`reasons`
+are optional for the same reason and the web does not declare them at all (no screen reads them);
+they print as `field-missing-optional`, which never fails the ratchet.
+
+Where the api's mapper writes a field on every answer (`toSeriesDto`, `toEpisodeDto`, `downloadOf`,
+`PlaybackAnswers`, `QUEUE_ITEM_FIELDS`, `resolveProfile`), the mirror is required, and the ratchet
+charges for it: that is how 52 of the original 57 entries were removed.

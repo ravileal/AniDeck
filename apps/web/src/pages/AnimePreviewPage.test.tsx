@@ -37,6 +37,8 @@ const preview = (overrides: Partial<AnimePreviewDTO> = {}): AnimePreviewDTO => (
   episodesTotal: 12,
   status: 'FINISHED',
   coverImage: 'https://cdn.example/2002.jpg',
+  bannerImage: null,
+  airDates: {},
   trackedSeriesId: null,
   relations: [
     relation({ relationType: 'SEQUEL', anilistId: 2001, titleRomaji: 'Bloom Into You' }),
@@ -69,6 +71,12 @@ const trackedSeries = (overrides: Partial<SeriesDTO> = {}): SeriesDTO => ({
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });

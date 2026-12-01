@@ -26,7 +26,7 @@ const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   file_index: 2,
   title: 'Yagate Kimi ni Naru - 04',
   hls_url: null,
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
   playerUrl: 'https://player.lan/play?token=tok',
   playerBaseUrl: 'https://player.lan/play',
   playerToken: 'tok',
@@ -99,7 +99,11 @@ describe('PlayerModal — the library in the modal', () => {
   });
 
   it('never passes a translate option: the library derives the track from the file', async () => {
-    stubPlayback(jsonResponse(playback({ subtitle: { state: 'live', source: 'none' } })));
+    stubPlayback(
+      jsonResponse(
+        playback({ subtitle: { state: 'live', source: 'none', translated: false, track: null } }),
+      ),
+    );
 
     opened();
 

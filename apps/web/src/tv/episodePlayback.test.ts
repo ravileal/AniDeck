@@ -29,6 +29,7 @@ const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   airDate: '2026-10-02T16:53:00.000Z',
   monitored: true,
   hasFile: true,
+  watched: false,
   aired: true,
   file: null,
   status: 'imported',
@@ -47,7 +48,9 @@ const answer = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   file_index: 0,
   title: 'Tokyo Revengers · E01',
   hls_url: null,
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerBaseUrl: '',
+  playerToken: '',
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
   playerUrl: 'http://player.local:8482/watch',
   ...overrides,
 });
@@ -64,16 +67,31 @@ describe('episodePlaybackKey — what a playback answer belongs to', () => {
     expect(episodePlaybackKey(episode())).toBe('14:file:none');
     expect(
       episodePlaybackKey(
-        episode({ hasFile: false, download: { queueItemId: 'q1', state: 'downloading' } }),
+        episode({
+          hasFile: false,
+          download: {
+            queueItemId: 'q1',
+            state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
+          },
+        }),
       ),
-    ).toBe('14:live:downloading|');
+    ).toBe('14:live:downloading|downloading');
     // The phase is part of the queue state: `published` while preparing and while downloading are
     // two different answers.
     expect(
       episodePlaybackKey(
         episode({
           hasFile: false,
-          download: { queueItemId: 'q1', state: 'published', phase: 'preparing' },
+          download: {
+            queueItemId: 'q1',
+            state: 'published',
+            phase: 'preparing',
+            infoHash: null,
+            prepareError: null,
+          },
         }),
       ),
     ).toBe('14:live:published|preparing');
@@ -85,10 +103,28 @@ describe('episodePlaybackKey — what a playback answer belongs to', () => {
     expect(withFile).not.toBe(withoutFile);
 
     const queued = episodePlaybackKey(
-      episode({ hasFile: false, download: { queueItemId: 'q1', state: 'queued' } }),
+      episode({
+        hasFile: false,
+        download: {
+          queueItemId: 'q1',
+          state: 'queued',
+          infoHash: null,
+          phase: 'queued',
+          prepareError: null,
+        },
+      }),
     );
     const downloading = episodePlaybackKey(
-      episode({ hasFile: false, download: { queueItemId: 'q1', state: 'downloading' } }),
+      episode({
+        hasFile: false,
+        download: {
+          queueItemId: 'q1',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+        },
+      }),
     );
     expect(queued).not.toBe(downloading);
   });
@@ -103,12 +139,18 @@ describe('playbackIdentities — the season as the cache sees it', () => {
         id: 16,
         number: 3,
         hasFile: false,
-        download: { queueItemId: 'q', state: 'queued' },
+        download: {
+          queueItemId: 'q',
+          state: 'queued',
+          infoHash: null,
+          phase: 'queued',
+          prepareError: null,
+        },
       }),
     ]);
     expect([...identities.entries()]).toEqual([
       [14, '14:file:none'],
-      [16, '16:live:queued|'],
+      [16, '16:live:queued|queued'],
     ]);
   });
 });
@@ -203,10 +245,34 @@ describe('playbackFor — the answer that still describes the episode', () => {
 describe('hasLiveDownload — the only queue states that keep a fileless episode playable', () => {
   it('is true for the pipeline states, false for the settled ones', () => {
     for (const state of ['queued', 'published', 'downloading', 'importing'] as const) {
-      expect(hasLiveDownload(episode({ download: { queueItemId: 'q', state } }))).toBe(true);
+      expect(
+        hasLiveDownload(
+          episode({
+            download: {
+              queueItemId: 'q',
+              state,
+              infoHash: null,
+              phase: 'downloading',
+              prepareError: null,
+            },
+          }),
+        ),
+      ).toBe(true);
     }
     for (const state of ['imported', 'failed', 'cancelled', 'swapped'] as const) {
-      expect(hasLiveDownload(episode({ download: { queueItemId: 'q', state } }))).toBe(false);
+      expect(
+        hasLiveDownload(
+          episode({
+            download: {
+              queueItemId: 'q',
+              state,
+              infoHash: null,
+              phase: 'downloading',
+              prepareError: null,
+            },
+          }),
+        ),
+      ).toBe(false);
     }
     expect(hasLiveDownload(episode({ download: null }))).toBe(false);
   });

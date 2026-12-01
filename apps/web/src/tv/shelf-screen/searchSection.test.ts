@@ -20,6 +20,9 @@ const anime = (id: number, title: string): AnimeMetadataDTO => ({
   episodesTotal: 12,
   status: 'FINISHED',
   coverImage: `https://img.invalid/${String(id)}.jpg`,
+  bannerImage: null,
+  airDates: {},
+  relations: [],
 });
 
 const state = (overrides: Partial<Parameters<typeof searchSectionOf>[0]> = {}) => ({

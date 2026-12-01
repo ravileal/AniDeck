@@ -103,12 +103,12 @@ export interface ScoringProfile {
   preferredGroups: string[];
   maxSizeGb?: number;
   /**
-   * Required on every API answer (T11.2). Optional in this type for the fixtures and the old
-   * per-series screen that predate the value sets; the global screen always normalises it.
+   * Required on every API answer (T11.2): the effective profile is assembled with `values` present,
+   * so the screen never has to guess whether the sets exist.
    */
-  values?: StoredValueSets;
+  values: StoredValueSets;
   /** Nyaa category ids the search may request; required on every API answer. */
-  categories?: string[];
+  categories: string[];
   weights: ScoringWeights;
 }
 
@@ -142,8 +142,8 @@ export type ScoringProfileSource = 'series' | 'global' | 'defaults';
 export interface ScoringDTO {
   /** The series scope, or `null` for the one global profile. */
   seriesId: number | null;
-  /** Present on every T11.2 answer; optional for pre-T11.2 fixtures. */
-  source?: ScoringProfileSource;
+  /** Present on every T11.2 answer. */
+  source: ScoringProfileSource;
   profile: ScoringProfile;
   defaults: ScoringProfile;
   stored: boolean;

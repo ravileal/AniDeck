@@ -2,7 +2,7 @@ import type {
   QueueHistoryDTO,
   QueueHistoryHealthDTO,
   QueueHistorySwapDTO,
-  QueueHistoryTorrentDTO,
+  QueueHistoryItemDTO,
   QueueSwapDetailsDTO,
   QueueSwapReason,
 } from '../types';
@@ -22,8 +22,8 @@ export const SWAP_REASONS: ReadonlySet<string> = new Set<QueueSwapReason>([
   'no_peers',
   'idle',
   'missing',
+  'stopped',
   'no_candidate',
-  'manual',
 ]);
 
 /** One verdict off the wire: the token as sent, plus the reason when the web has the word. */
@@ -39,23 +39,41 @@ export const parseVerdict = (value: unknown): ParsedVerdict | null =>
     : null;
 
 /**
- * The `verdict` field of a parsed payload. The DTOs type it as the swap vocabulary while the api's
- * own union is wider, so a status travels there verbatim instead of as `null` or as a guess;
- * `verdictRaw` carries the same string in a `string`-typed field, which is the one to read when a
- * caller needs the api's own word.
+ * The token of a parsed payload, verbatim: the reason word when the web has it, else the api's own
+ * string. `verdictRaw` carries the same value beside it, so a caller never has to cast.
  */
-export const verdictField = (verdict: ParsedVerdict): QueueSwapReason =>
-  // The cast is the DTO's narrow type, not a claim about the token: nothing is dropped on the way.
-  (verdict.reason ?? verdict.raw) as QueueSwapReason;
+export const verdictField = (verdict: ParsedVerdict): string => verdict.reason ?? verdict.raw;
 
-/** A probe snapshot as parsed: the DTO plus the api's token, reachable without a cast. */
-export type QueueHistoryHealthParsed = QueueHistoryHealthDTO & { verdictRaw: string };
+/**
+ * A probe snapshot as parsed: the wire DTO, with the two facts the parser has to default (`null`
+ * for an absent count or sentence) and the verdict kept as the token that arrived — a verdict the
+ * web does not know must render, never 502 the modal.
+ */
+export type QueueHistoryHealthParsed = Omit<
+  QueueHistoryHealthDTO,
+  'verdict' | 'peersConnected' | 'reason'
+> & {
+  verdict: string;
+  verdictRaw: string;
+  peersConnected: number | null;
+  reason: string | null;
+};
 
-/** A swap's probe result as parsed: the DTO plus the api's token, reachable without a cast. */
-export type QueueSwapDetailsParsed = QueueSwapDetailsDTO & { verdictRaw: string };
+/** A swap's probe result as parsed: the wire DTO, defaulted and verbatim the same way. */
+export type QueueSwapDetailsParsed = Omit<
+  QueueSwapDetailsDTO,
+  'verdict' | 'peersConnected' | 'ageSeconds'
+> & {
+  verdict: string;
+  verdictRaw: string;
+  peersConnected: number | null;
+  ageSeconds: number | null;
+};
 
-export type QueueHistoryTorrentParsed = Omit<QueueHistoryTorrentDTO, 'health'> & {
+export type QueueHistoryItemParsed = Omit<QueueHistoryItemDTO, 'health' | 'indexer'> & {
   health: QueueHistoryHealthParsed | null;
+  /** The api sends `null` when the row's release is gone; the parser normalises it to `''`. */
+  indexer: string;
 };
 
 export type QueueHistorySwapParsed = Omit<QueueHistorySwapDTO, 'details'> & {
@@ -63,7 +81,9 @@ export type QueueHistorySwapParsed = Omit<QueueHistorySwapDTO, 'details'> & {
 };
 
 /** `GET /queue/:id/history` as parsed: the same DTO, with each verdict kept verbatim. */
-export type QueueHistoryParsedDTO = Omit<QueueHistoryDTO, 'items' | 'swaps'> & {
-  items: QueueHistoryTorrentParsed[];
+export type QueueHistoryParsedDTO = Omit<QueueHistoryDTO, 'items' | 'swaps' | 'chainId'> & {
+  /** `null` when the payload carries no chain id; the field is internal and never rendered. */
+  chainId: string | null;
+  items: QueueHistoryItemParsed[];
   swaps: QueueHistorySwapParsed[];
 };

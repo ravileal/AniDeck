@@ -51,6 +51,9 @@ const anime = (
   episodesTotal: 12,
   status: 'RELEASING',
   coverImage: null,
+  bannerImage: null,
+  airDates: {},
+  relations: [],
   ...overrides,
 });
 
@@ -85,6 +88,12 @@ const trackedSeries: SeriesDTO = {
   nextEpisodeNumber: 5,
   nextEpisodeAt: todayAt(20),
   coverImage: null,
+  bannerImage: null,
+  genres: [],
+  description: null,
+  descriptionPt: null,
+  studios: [],
+  averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
 };
 

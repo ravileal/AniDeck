@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { Alert, Badge, Button, Spinner, ToastProvider } from '@ravileal/ui';
 import { BrowserRouter, useLocation } from 'react-router-dom';
 import { api } from './api/client';
-import type { ConfigDTO } from './api/types';
+import type { ConfigResponseDTO } from './api/types';
 import { AppSidebar } from './pages/components/AppSidebar';
 import { AppRoutes } from './routes';
 import { useApi } from './state/useApi';
@@ -13,7 +13,7 @@ import { detectTvMode } from './tv/tvMode';
  * its first honest error state (Alert + working Retry, not a blank corner). The library path and the
  * enabled indexers are the two facts a self-hoster checks first.
  */
-export function ConfigBadges({ data }: { data: ConfigDTO }): ReactElement {
+export function ConfigBadges({ data }: { data: ConfigResponseDTO }): ReactElement {
   return (
     <div className="app-config">
       <Badge tone="neutral" variant="outline">

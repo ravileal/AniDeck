@@ -28,7 +28,9 @@ const playback = (overrides: Partial<PlaybackDTO> = {}): PlaybackDTO => ({
   file_index: 0,
   title: 'S01E01',
   hls_url: null,
-  subtitle: { state: 'ptbr', source: 'embedded' },
+  playerBaseUrl: '',
+  playerToken: '',
+  subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
   playerUrl: 'http://player.local:8482/watch',
   ...overrides,
 });
@@ -42,6 +44,7 @@ const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   airDate: '2026-10-02T16:53:00.000Z',
   monitored: true,
   hasFile: false,
+  watched: false,
   aired: true,
   file: null,
   status: 'ready',
@@ -72,7 +75,9 @@ const season = (episodeRow: TvEpisode): TvSeriesDetail => ({
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  description: null,
   bannerImage: null,
+  descriptionPt: null,
   genres: [],
   studios: [],
   averageScore: null,
@@ -142,7 +147,13 @@ const stubApi = (initial: TvEpisode, initialAnswer: PlaybackDTO | null): Api => 
         api.watch.push(url);
         api.row = episode({
           ...api.row,
-          download: { queueItemId: 'q-1', state: 'queued', phase: 'preparing' },
+          download: {
+            queueItemId: 'q-1',
+            state: 'queued',
+            phase: 'preparing',
+            infoHash: null,
+            prepareError: null,
+          },
         });
         api.answer = null;
         return Promise.resolve(
@@ -237,9 +248,18 @@ describe('the whole journey of one episode (onda 4)', () => {
     // screen asks it again and paints the live answer.
     api.row = episode({
       id: 194,
-      download: { queueItemId: 'q-1', state: 'downloading', phase: 'downloading' },
+      download: {
+        queueItemId: 'q-1',
+        state: 'downloading',
+        phase: 'downloading',
+        infoHash: null,
+        prepareError: null,
+      },
     });
-    api.answer = playback({ mode: 'live', subtitle: { state: 'live', source: 'none' } });
+    api.answer = playback({
+      mode: 'live',
+      subtitle: { state: 'live', source: 'none', translated: false, track: null },
+    });
     await reloadSeason();
     await waitFor(async () => expect(kindOf(await card())).toBe('downloading'));
     node = await card();
@@ -476,7 +496,13 @@ describe('the three control swaps follow the focus (T81)', () => {
     stubApi(
       episode({
         id: 194,
-        download: { queueItemId: 'q-1', state: 'downloading', phase: 'downloading' },
+        download: {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          phase: 'downloading',
+          infoHash: null,
+          prepareError: null,
+        },
       }),
       null,
     );

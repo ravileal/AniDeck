@@ -288,6 +288,13 @@ describe('the search of the rail paints its answers on the wall (T66 §2)', () =
     episodesTotal: 13,
     status: 'FINISHED',
     coverImage: 'https://img.invalid/search-cover.jpg',
+    bannerImage: null,
+    airDates: {},
+    relations: [],
+    genres: [],
+    description: null,
+    studios: [],
+    averageScore: null,
   };
 
   /**
@@ -319,7 +326,12 @@ describe('the search of the rail paints its answers on the wall (T66 §2)', () =
     nextEpisodeNumber: null,
     nextEpisodeAt: null,
     coverImage: `https://img.invalid/library-${String(id)}.jpg`,
+    genres: [],
+    description: null,
+    studios: [],
+    averageScore: null,
     bannerImage: null,
+    descriptionPt: null,
     createdAt: '2026-10-30T03:00:00.000Z',
   });
 
@@ -919,7 +931,12 @@ describe('← on the leftmost column opens the rail (T66 §1)', () => {
     nextEpisodeNumber: null,
     nextEpisodeAt: null,
     coverImage: `https://img.invalid/cover-${String(id)}.jpg`,
+    genres: [],
+    description: null,
+    studios: [],
+    averageScore: null,
     bannerImage: null,
+    descriptionPt: null,
     createdAt: '2026-10-30T03:00:00.000Z',
   });
 

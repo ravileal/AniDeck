@@ -64,7 +64,12 @@ const row = () =>
     id: 101,
     season: 1,
     number: 1,
-    download: { queueItemId: 'queue-1' } as never,
+    download: {
+      queueItemId: 'queue-1',
+      infoHash: null,
+      phase: 'downloading',
+      prepareError: null,
+    } as never,
   });
 
 beforeEach(() => {

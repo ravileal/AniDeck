@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { ReactElement } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnimeMetadataDTO, ConfigDTO, EpisodeDTO, SeriesDTO } from '../api/types';
+import type { AnimeMetadataDTO, ConfigResponseDTO, EpisodeDTO, SeriesDTO } from '../api/types';
 import { App } from '../App';
 import {
   CARD_MARGIN,
@@ -38,7 +38,7 @@ import { TV_SHELF_FOCUS, tvFocusMemory } from './tvFocusMemory';
  * `document.activeElement` is what a viewer actually sees move.
  */
 
-const CONFIG: ConfigDTO = {
+const CONFIG: ConfigResponseDTO = {
   libraryPath: '/animes',
   downloadsPath: '/downloads',
   hubUrl: 'http://127.0.0.1:8095',
@@ -88,7 +88,12 @@ const series = (overrides: Partial<TvSeriesSummary> = {}): TvSeriesSummary => ({
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: 'https://img.invalid/cover-9.jpg',
+  genres: [],
+  description: null,
+  studios: [],
+  averageScore: null,
   bannerImage: null,
+  descriptionPt: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   ...overrides,
 });
@@ -102,6 +107,9 @@ const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   airDate: null,
   monitored: true,
   hasFile: true,
+  file: null,
+  download: null,
+  watched: false,
   aired: true,
   status: 'imported',
   pack: null,
@@ -130,7 +138,7 @@ interface ApiStub {
   episodes?: Readonly<Record<number, readonly EpisodeDTO[]>>;
   search?: readonly AnimeMetadataDTO[];
   add?: () => Response | Promise<Response>;
-  config?: ConfigDTO;
+  config?: ConfigResponseDTO;
 }
 
 /**

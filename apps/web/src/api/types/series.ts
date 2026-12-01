@@ -32,17 +32,17 @@ export interface SeriesDTO {
   nextEpisodeAt: string | null;
   coverImage: string | null;
   /** AniList banner art; `null` when AniList has none, so the screens fall back to `coverImage`. */
-  bannerImage?: string | null;
+  bannerImage: string | null;
   /** AniList genres in AniList's own order, printed as chips; `[]`, never `null`. */
-  genres?: string[];
+  genres: string[];
   /** AniList synopsis, plain text; `null` when AniList has none (T41). The `descriptionPt` fallback. */
-  description?: string | null;
-  /** The same synopsis in pt-BR; `null`/absent until the refresh translated it. */
-  descriptionPt?: string | null;
+  description: string | null;
+  /** The same synopsis in pt-BR; `null` until the refresh translated it. */
+  descriptionPt: string | null;
   /** Studio names, main studio first: `studios[0]` is what the metadata line names. */
-  studios?: string[];
+  studios: string[];
   /** AniList `averageScore` 0–100; `null` for an unrated entry, never `0`. */
-  averageScore?: number | null;
+  averageScore: number | null;
   createdAt: string;
 }
 
@@ -122,9 +122,11 @@ export interface WatchEpisodeDTO {
    * T71: the phase at answer time. `preparing` is a success, not a wait the screen has to time out:
    * the submission answered before the player did, on purpose.
    */
-  state?: QueuePhase;
+  state: QueuePhase;
   /** `null` whenever the route did not wait for the player — the normal `preparing` answer. */
   playback: PlaybackDTO | null;
+  /** Why the preparation failed (`player_unavailable`, `magnet_unavailable`), when it did. */
+  reason?: string | null;
 }
 
 /**

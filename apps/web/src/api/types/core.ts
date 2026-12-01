@@ -1,6 +1,6 @@
 /**
- * The small vocabulary every other contract module speaks: states, the runtime config and the
- * AniList metadata reads.
+ * The small vocabulary every other contract module speaks: states, verdicts and the runtime config.
+ * The AniList reads live in `./metadata`, one file per resource like the rest of this folder.
  */
 
 /** `IMPORT_MODE` (contracts §Runtime configuration). */
@@ -35,8 +35,34 @@ export type QueuePhase =
   | 'cancelled'
   | 'swapped';
 
-/** Why the tracker dropped a torrent and asked for the next candidate (T28.4, wire vocabulary). */
-export type QueueSwapReason = 'no_peers' | 'idle' | 'missing' | 'no_candidate' | 'manual';
+/**
+ * The same eight phases as values, for the readers that validate a payload: a token outside the list
+ * is "this api does not say", never a phase the screens have to guess at (T71).
+ */
+export const QUEUE_PHASES: readonly QueuePhase[] = [
+  'queued',
+  'preparing',
+  'downloading',
+  'importing',
+  'imported',
+  'failed',
+  'cancelled',
+  'swapped',
+];
+
+/**
+ * Why the tracker dropped a torrent and asked for the next candidate (T28.4, wire vocabulary):
+ * the three verdicts that always condemn a torrent, an incomplete `stopped`, and the chain running
+ * out of candidates. Written only by the watchdog's swap service.
+ */
+export type QueueSwapReason = 'no_peers' | 'idle' | 'missing' | 'stopped' | 'no_candidate';
+
+/**
+ * The hub's `torrent-health` verdicts (api `TORRENT_HEALTH_VERDICTS`), all six: only three accuse
+ * a torrent on their own; `healthy`/`complete` are good news and `stopped` depends on the percent.
+ */
+export type TorrentHealthVerdict =
+  'healthy' | 'no_peers' | 'idle' | 'complete' | 'stopped' | 'missing';
 
 /** Scorer verdict: `unsure` is surfaced to the user, never auto-grabbed. */
 export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
@@ -45,7 +71,7 @@ export type ReleaseVerdict = 'accepted' | 'rejected' | 'unsure';
 export type SubtitleVerdict = 'ptbr' | 'multi' | 'eng' | 'raw' | 'unknown';
 
 /** `GET /health` — always 200; dependencies are reported instead of thrown. */
-export interface HealthDTO {
+export interface HealthResponseDTO {
   status: 'ok';
   db: 'ok' | 'down';
   hub: 'ok' | 'down';
@@ -53,75 +79,11 @@ export interface HealthDTO {
 }
 
 /** `GET /config` — the non-secret subset the shell renders. */
-export interface ConfigDTO {
+export interface ConfigResponseDTO {
   libraryPath: string;
   downloadsPath: string;
   hubUrl: string;
   importMode: ImportMode;
   version: string;
   indexers: string[];
-}
-
-/** `GET /api/v1/metadata/search?q=&limit=` — AniList passthrough, cached server-side. */
-export interface AnimeMetadataDTO {
-  anilistId: number;
-  malId: number | null;
-  titleRomaji: string;
-  titleEnglish: string | null;
-  titleNative: string | null;
-  synonyms: string[];
-  format: string | null;
-  year: number | null;
-  episodesTotal: number | null;
-  status: string | null;
-  coverImage: string | null;
-  /** Normalised AniList synopsis (already plain text); `null` when AniList has none. */
-  description?: string | null;
-  /**
-   * T42 ranking number on search answers: `tier + titleScore` (3.x exact title, 2.x prefix,
-   * 1.x every query token, 0.x some tokens). Absent on every other metadata read.
-   */
-  matchScore?: number;
-  /**
-   * T48: AniList's airing schedule by episode number (`episode → ISO-8601 UTC`), as the metadata
-   * routes already answer it. The season tab reads it to tell a show that airs **today** from the
-   * rest of the cour; optional because an api deployed before the field leaves it absent.
-   */
-  airDates?: Record<number, string>;
-}
-
-/** AniList's calendar seasons (T42), in calendar order. */
-export type MediaSeason = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
-
-/** `GET /api/v1/metadata/season?season=&year=&limit=` query (T42). */
-export interface SeasonalAnimeQuery {
-  season?: MediaSeason;
-  year?: number;
-  limit?: number;
-  /** 1-based AniList page of the cour (T63); omitted means page 1. */
-  page?: number;
-  /** `refresh=1` (T63): read past the api's per-window cache. */
-  refresh?: boolean;
-}
-
-/** One `Media.relations` edge of the preview endpoint (api `AnimeRelation`, task T9.16). */
-export interface AnimeRelationDTO {
-  relationType: string;
-  anilistId: number;
-  malId: number | null;
-  titleRomaji: string;
-  titleEnglish: string | null;
-  format: string | null;
-  year: number | null;
-  status: string | null;
-  coverImage: string | null;
-}
-
-/**
- * `GET /api/v1/metadata/anilist/:id` — the metadata of one entry plus its relation edges and the
- * local series id, `null` while the entry is not tracked (task T9.16).
- */
-export interface AnimePreviewDTO extends AnimeMetadataDTO {
-  relations: AnimeRelationDTO[];
-  trackedSeriesId: number | null;
 }

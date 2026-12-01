@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { QueueItemDTO, QueueState } from '../api/types';
+import type { QueueItemDTO, QueuePhase, QueueState } from '../api/types';
 import {
   WATCH_POLL_TIMEOUT_MS,
   WATCH_TIMEOUT_MESSAGE,
@@ -15,6 +15,21 @@ import { downloadSnapshotFromQueue } from './watchReadiness';
  * The assertions are the four ways the translation can be wrong: matching the wrong row, losing the
  * file, mistaking `imported` for a file, and inventing a row that is not there.
  */
+
+/** The phase the api derives from a row's state (`queuePhaseOf`): `published` still waits as `queued`. */
+const PHASE_OF: Readonly<Record<QueueState, QueuePhase>> = {
+  queued: 'queued',
+  published: 'queued',
+  downloading: 'downloading',
+  importing: 'importing',
+  imported: 'imported',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  swapped: 'swapped',
+};
+
+/** The phase the api derives from a row's state: `published` still waits as `queued`. */
+const phaseOf = (state: QueueState | undefined): QueuePhase => PHASE_OF[state ?? 'downloading'];
 
 const row = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   id: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
@@ -33,7 +48,14 @@ const row = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   files: [],
   removedEpisodes: [],
   translation: null,
+  prepareError: null,
+  downloadRemovedAt: null,
+  pausedAt: null,
+  chainId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+  swap: null,
+  phase: phaseOf(overrides.state),
   ...overrides,
+  // The api derives the phase from the state; a case that overrides one must move the other too.
 });
 
 const target = { seriesId: 2, season: 4, episode: 1 };
@@ -98,7 +120,7 @@ describe('downloadSnapshotFromQueue', () => {
     const snapshot = downloadSnapshotFromQueue([row({ state: 'imported', files: [] })], target);
     expect(snapshot).toEqual({
       state: 'imported',
-      phase: null,
+      phase: 'imported',
       hasFile: false,
       lastError: null,
       prepareError: null,

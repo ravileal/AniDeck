@@ -25,6 +25,8 @@ const preview: AnimePreviewDTO = {
   episodesTotal: 13,
   status: 'FINISHED',
   coverImage: 'http://art.local/yagate.jpg',
+  bannerImage: null,
+  airDates: {},
   description: 'Yu Koito e Touko Nanami.',
   relations: [],
   trackedSeriesId: null,

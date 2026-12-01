@@ -1,9 +1,5 @@
-import type {
-  QueueHistorySwapDTO,
-  QueueHistoryTorrentDTO,
-  QueueSwapEntryDTO,
-  QueueSwapReason,
-} from '../types';
+import type { QueueSwapFeedEntryDTO, QueueSwapReason } from '../types';
+import type { QueueHistoryItemParsed, QueueHistorySwapParsed } from './verdict';
 
 /**
  * How a torrent swap reads on the queue screen (T28.4): the reason chip, the probe facts and the
@@ -54,8 +50,8 @@ export const queueSwapTitle = (reason: string, at: string): string =>
  * `createdAt` only breaks a tie so two rows written in the same second keep a stable order.
  */
 export const orderHistoryItems = (
-  items: readonly QueueHistoryTorrentDTO[],
-): QueueHistoryTorrentDTO[] =>
+  items: readonly QueueHistoryItemParsed[],
+): QueueHistoryItemParsed[] =>
   [...items].sort((left, right) => {
     if (left.swapIndex !== right.swapIndex) return left.swapIndex - right.swapIndex;
     return Date.parse(left.createdAt) - Date.parse(right.createdAt);
@@ -66,9 +62,9 @@ export const orderHistoryItems = (
  * fallback for a payload that carries the torrent without the download id.
  */
 export const historySwapFor = (
-  item: QueueHistoryTorrentDTO,
-  swaps: readonly QueueHistorySwapDTO[],
-): QueueHistorySwapDTO | null => {
+  item: QueueHistoryItemParsed,
+  swaps: readonly QueueHistorySwapParsed[],
+): QueueHistorySwapParsed | null => {
   const byDownload = swaps.find((swap) => swap.from.downloadId === item.id);
   if (byDownload !== undefined) return byDownload;
   if (item.infoHash === null) return null;
@@ -82,12 +78,12 @@ export const historySwapFor = (
 
 /** Peers the probe saw: the item's health first, the swap details as the fallback. */
 export const historyPeers = (
-  item: QueueHistoryTorrentDTO,
-  swap: QueueHistorySwapDTO | null,
+  item: QueueHistoryItemParsed,
+  swap: QueueHistorySwapParsed | null,
 ): number | null => item.health?.peersConnected ?? swap?.details?.peersConnected ?? null;
 
 /** How long the dropped torrent had been idle, in seconds, when the payload carries it. */
-export const historyIdleSeconds = (swap: QueueHistorySwapDTO | null): number | null =>
+export const historyIdleSeconds = (swap: QueueHistorySwapParsed | null): number | null =>
   swap?.details?.ageSeconds ?? null;
 
 /** `9 min parado` / `42 s parado`; the swap details own the measurement. */
@@ -114,7 +110,7 @@ export const queueSwapProbeFacts = (peers: number | null, idleSeconds: number | 
  * The reason most swaps share, for the banner's single line. Ties keep the newest reason, because
  * `swaps` arrives newest first and the first maximum is the most recent one.
  */
-export const dominantSwapReason = (swaps: readonly QueueSwapEntryDTO[]): string | null => {
+export const dominantSwapReason = (swaps: readonly QueueSwapFeedEntryDTO[]): string | null => {
   const counts = new Map<string, number>();
   let dominant: string | null = null;
   let best = 0;
@@ -130,8 +126,10 @@ export const dominantSwapReason = (swaps: readonly QueueSwapEntryDTO[]): string 
 };
 
 /** Newest swap first, so the banner's button opens the chain that just moved. */
-export const newestSwap = (swaps: readonly QueueSwapEntryDTO[]): QueueSwapEntryDTO | null => {
-  let newest: QueueSwapEntryDTO | null = null;
+export const newestSwap = (
+  swaps: readonly QueueSwapFeedEntryDTO[],
+): QueueSwapFeedEntryDTO | null => {
+  let newest: QueueSwapFeedEntryDTO | null = null;
   for (const swap of swaps) {
     if (newest === null) {
       newest = swap;
@@ -149,6 +147,6 @@ export const QUEUE_SWAP_REASONS: readonly QueueSwapReason[] = [
   'no_peers',
   'idle',
   'missing',
+  'stopped',
   'no_candidate',
-  'manual',
 ];

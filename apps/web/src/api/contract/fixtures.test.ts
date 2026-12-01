@@ -125,6 +125,12 @@ const REQUIRED_KEYS = [
   'timeline',
   'files',
   'translation',
+  'phase',
+  'prepareError',
+  'downloadRemovedAt',
+  'pausedAt',
+  'chainId',
+  'swap',
 ] as const satisfies readonly RequiredKey[];
 
 /**

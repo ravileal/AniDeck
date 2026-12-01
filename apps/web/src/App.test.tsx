@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import type { ConfigDTO } from './api/types';
+import type { ConfigResponseDTO } from './api/types';
 
 /**
  * Shell-level behaviour from the T7.1 acceptance, reshelled by T48: the **sidebar** carries the
@@ -14,7 +14,7 @@ import type { ConfigDTO } from './api/types';
  * — collapsed until the mouse or the keyboard opens it.
  */
 
-const config: ConfigDTO = {
+const config: ConfigResponseDTO = {
   libraryPath: '/animes',
   downloadsPath: '/downloads',
   hubUrl: 'http://127.0.0.1:8095',
@@ -77,7 +77,12 @@ const tvSeries = {
   nextEpisodeNumber: null,
   nextEpisodeAt: null,
   coverImage: null,
+  genres: [],
+  description: null,
+  studios: [],
+  averageScore: null,
   bannerImage: null,
+  descriptionPt: null,
   createdAt: '2026-10-30T03:00:00.000Z',
 };
 

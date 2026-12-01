@@ -26,6 +26,9 @@ const bleach: AnimeMetadataDTO = {
   episodesTotal: 366,
   status: 'FINISHED',
   coverImage: null,
+  bannerImage: null,
+  airDates: {},
+  relations: [],
 };
 
 const jsonResponse = (body: unknown): Response =>
