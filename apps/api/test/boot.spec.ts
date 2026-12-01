@@ -13,10 +13,49 @@
  * `@nestjs/*`, `knex`… from the api's own `node_modules`; only the three workspace packages are
  * shadowed by shims pointing at their freshly compiled `src`, because their checked-in
  * `package.json` mains point at a `dist/` this test must not require.
+ *
+ * ## The shim mirrors each package's real `exports` — and that is not cosmetic
+ *
+ * `@ravileal/anime-tracker-domain` exposes `./episodic-formats` as a subpath export:
+ * `exports['./episodic-formats'] -> './dist/episodic-formats.js'` in
+ * `packages/domain/package.json`, sourced from `packages/domain/src/episodic-formats.ts`, and
+ * `tsc -p packages/domain` does emit that file. The first api import of a subpath
+ * (`apps/api/src/series/series.format.ts`) used to die here with
+ * `ERR_MODULE_NOT_FOUND … /anime-tracker-domain/episodic-formats`.
+ *
+ * That was a **harness limitation, not an app defect**, and the split was measured, so nobody
+ * has to re-litigate it: the same `src` + `dist` under the real manifest resolve the subpath and
+ * expose `EPISODIC_FORMATS` / `isEpisodicFormat`, while the same tree under a `main`-only
+ * manifest reproduces the production error verbatim. The only variable is the manifest — which
+ * this file writes. A `main`-only shim also silently forbids *every future subpath*, so the fix
+ * is to derive `exports` from the real `package.json` and rewrite `./dist/` to `./src/`, never to
+ * touch an app import.
+ *
+ * Consequences of that rule:
+ *  - `types` conditions are dropped. The snapshot is runtime-only (`api/tsconfig.json` compiles
+ *    with `declaration: false`, and a `types` target rewritten to the source `.ts` would name a
+ *    file the tree does not contain — `packages/domain/src` is not copied, only its `.js` emit
+ *    is). Node never selects the `types` condition, so nothing is lost.
+ *  - Targets that do not live under `./dist/` (e.g. `./package.json`) are kept verbatim.
+ *  - A declared subpath whose target cannot be found in the tree fails *here*, with the subpath
+ *    named, instead of surfacing as a raw `ERR_MODULE_NOT_FOUND` from the child process. This is
+ *    a harness assertion: if the real package grows an export shape this mapping cannot follow,
+ *    the test says so instead of blaming the app.
+ *  - A subpath the api imports but the package does *not* declare stays a hard failure in the
+ *    child process (`ERR_PACKAGE_PATH_NOT_EXPORTED`) — that one is a real defect, because the
+ *    production build would fail identically.
  */
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -65,6 +104,126 @@ const compileApi = (outDir: string): void => {
   }
 };
 
+type ExportValue = string | string[] | { [condition: string]: ExportValue };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const DIST_PREFIX = './dist/';
+const SRC_PREFIX = './src/';
+
+/** `./dist/x.js` -> `./src/x.js`; anything outside `./dist/` (e.g. `./package.json`) is kept. */
+const toSources = (target: string, condition?: string): string => {
+  if (!target.startsWith(DIST_PREFIX)) return target;
+  const mapped = SRC_PREFIX + target.slice(DIST_PREFIX.length);
+  return condition === 'types' ? mapped.replace(/\.d\.ts$/, '.ts') : mapped;
+};
+
+const HARNESS_HINT =
+  'Teach linkWorkspacePackages() how to rewrite it, or keep the subpath inside src/ so tsc emits it.';
+
+/**
+ * Rewrites one export target and proves the result exists in the compiled tree, so a declared
+ * subpath can never degrade into an unexplained `ERR_MODULE_NOT_FOUND` from the child process.
+ */
+const mapTarget = (
+  pkgName: string,
+  where: string,
+  raw: string,
+  treeDir: string,
+  condition: string,
+): string => {
+  const mapped = toSources(raw, condition);
+  if (mapped.startsWith('./') && !mapped.includes('*')) {
+    const file = join(treeDir, mapped.slice(2));
+    if (!existsSync(file)) {
+      throw new Error(
+        `boot harness: cannot map ${where} of ${pkgName}: "${raw}" -> "${mapped}", which the ` +
+          `compiled tree does not contain (${file}). ${HARNESS_HINT}`,
+      );
+    }
+  }
+  return mapped;
+};
+
+/** Mirrors one value of a real `exports` map into the source layout; `undefined` means "drop". */
+const mapExportValue = (
+  pkgName: string,
+  where: string,
+  value: unknown,
+  treeDir: string,
+  condition: string,
+): ExportValue | undefined => {
+  if (condition === 'types') return undefined;
+  if (typeof value === 'string') return mapTarget(pkgName, where, value, treeDir, condition);
+  if (Array.isArray(value)) {
+    return value.map((entry: unknown, index) => {
+      if (typeof entry !== 'string') {
+        throw new Error(
+          `boot harness: cannot map ${where} of ${pkgName}: fallback #${index} is not a string. ` +
+            HARNESS_HINT,
+        );
+      }
+      return mapTarget(pkgName, where, entry, treeDir, condition);
+    });
+  }
+  if (isRecord(value)) {
+    const mirrored: { [condition: string]: ExportValue } = {};
+    for (const [key, nested] of Object.entries(value)) {
+      const mapped = mapExportValue(pkgName, where, nested, treeDir, key);
+      if (mapped !== undefined) mirrored[key] = mapped;
+    }
+    if (Object.keys(mirrored).length === 0) {
+      throw new Error(
+        `boot harness: cannot map ${where} of ${pkgName}: no runtime condition left after ` +
+          `dropping types. ${HARNESS_HINT}`,
+      );
+    }
+    return mirrored;
+  }
+  throw new Error(
+    `boot harness: cannot map ${where} of ${pkgName}: unsupported target ` +
+      `${JSON.stringify(value)}. ${HARNESS_HINT}`,
+  );
+};
+
+/** Builds the shim manifest for one workspace package from its real `package.json`. */
+const shimManifest = (name: string, dir: string, treeDir: string): Record<string, unknown> => {
+  const realPath = join(repoRoot, 'packages', dir, 'package.json');
+  const real: unknown = JSON.parse(readFileSync(realPath, 'utf8'));
+  if (!isRecord(real)) throw new Error(`boot harness: ${realPath} is not an object`);
+
+  const manifest: Record<string, unknown> = { name, private: true, type: 'module' };
+  if (typeof real['main'] === 'string') {
+    manifest['main'] = mapTarget(name, 'main', real['main'], treeDir, 'default');
+  }
+
+  const declared = real['exports'];
+  if (typeof declared === 'string') {
+    manifest['exports'] = {
+      '.': mapTarget(name, 'export "."', declared, treeDir, 'default'),
+    };
+  } else if (isRecord(declared)) {
+    const mirrored: { [subpath: string]: ExportValue } = {};
+    for (const [subpath, value] of Object.entries(declared)) {
+      const where = `export "${subpath}"`;
+      const mapped = mapExportValue(name, where, value, treeDir, 'default');
+      if (mapped === undefined) {
+        throw new Error(`boot harness: cannot map ${where} of ${name}: no runtime condition.`);
+      }
+      mirrored[subpath] = mapped;
+    }
+    manifest['exports'] = mirrored;
+  } else if (declared !== undefined) {
+    throw new Error(
+      `boot harness: cannot map exports of ${name}: unsupported shape ` +
+        `${JSON.stringify(declared)}. ${HARNESS_HINT}`,
+    );
+  }
+
+  return manifest;
+};
+
 /** Points `@ravileal/anime-tracker-*` at the compiled sources instead of a missing `dist/`. */
 const linkWorkspacePackages = (outDir: string): void => {
   writeFileSync(join(outDir, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
@@ -72,8 +231,11 @@ const linkWorkspacePackages = (outDir: string): void => {
   mkdirSync(scope, { recursive: true });
   for (const { name, dir } of WORKSPACE_PACKAGES) {
     const target = join(outDir, 'packages', dir);
-    const manifest = { name, private: true, type: 'module', main: './src/index.js' };
-    writeFileSync(join(target, 'package.json'), JSON.stringify(manifest));
+    const manifestPath = join(target, 'package.json');
+    // The shim *is* the `./package.json` export target, so it has to exist before the real
+    // manifest's targets can be validated against the tree.
+    writeFileSync(manifestPath, '{}');
+    writeFileSync(manifestPath, JSON.stringify(shimManifest(name, dir, target)));
     symlinkSync(target, join(scope, name.slice('@ravileal/'.length)), 'dir');
   }
 };
