@@ -1,0 +1,38 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": [
+    "jscpd",
+    "@semantic-release/commit-analyzer",
+    "@semantic-release/release-notes-generator",
+    "@semantic-release/github",
+    "conventional-changelog-conventionalcommits"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/change-coupling.mjs",
+        "scripts/probe-duplication-key.mjs",
+        "scripts/probe-migrations-exemption.mjs"
+      ],
+      "project": ["scripts/**/*.mjs"]
+    },
+    "apps/api": {
+      "entry": ["src/main.ts", "src/db/migrations/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "apps/web": {
+      "entry": ["index.html"],
+      "project": ["src/**/*.{ts,tsx}", "test/**/*.ts"]
+    },
+    "packages/domain": {
+      "project": ["src/**/*.ts"]
+    },
+    "packages/indexers": {
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/event-hub": {
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    }
+  }
+}
