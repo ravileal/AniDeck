@@ -6,19 +6,19 @@ import { static as expressStatic } from 'express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { APP_CONFIG } from './config/config.module.js';
 import type { AppConfig } from './config/config.js';
+import { sendDocument, setCacheHeaders } from './static-cache.js';
 
 /**
  * Single-ingress static serving (task T1.3, decision recorded in docs/runbook.md).
  *
  * The api process is the only HTTP server: it owns `/api/*`, `/health` and `/config`, and serves the
  * built web bundle at `/` with an SPA fallback. No nginx, no second node server — same rule as
- * couple-finance.
+ * couple-finance. The cache policy lives in `static-cache.ts`.
  *
- * Why a Nest middleware instead of `app.useStaticAssets()`/`app.use()` in `main.ts`: Nest registers
- * its own not-found handler at the end of the router during `init()`, so anything mounted on the
- * Express instance afterwards never runs. Middleware applied through `MiddlewareConsumer` is mounted
- * *before* the router, which is exactly where a static handler belongs — the reserved paths below
- * defer to the controllers, everything else is the web bundle.
+ * A middleware instead of `app.useStaticAssets()`/`app.use()` in `main.ts`: Nest registers its own
+ * not-found handler at the end of the router during `init()`, so anything mounted on the Express
+ * instance afterwards never runs. `MiddlewareConsumer` mounts *before* the router, which is where a
+ * static handler belongs — the reserved paths below defer to the controllers.
  */
 
 /** Body returned by `GET /` when the web build is absent (contracts: static ingress). */
@@ -77,6 +77,8 @@ export const createStaticIngress = (
     index: 'index.html',
     fallthrough: true,
     redirect: false,
+    // Hashed files for a year, everything else revalidated: see `static-cache.ts`.
+    setHeaders: setCacheHeaders(root),
   });
 
   return (request: Request, response: Response, next: NextFunction): void => {
@@ -93,11 +95,8 @@ export const createStaticIngress = (
         response.status(404).json({ ...WEB_BUILD_MISSING });
         return;
       }
-      // `root` + a relative name is the form Express 5 resolves correctly; an absolute path alone
-      // is re-joined against an undefined root by `send` and ends as a 404.
-      response.sendFile('index.html', { root }, (error?: Error) => {
-        if (error) next(error);
-      });
+      // The document is not content-addressed: `sendDocument` adds the revalidate policy.
+      sendDocument(response, root, next);
     });
   };
 };

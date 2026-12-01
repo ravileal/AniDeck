@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { ConsoleLogger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
+import { rawBodyOptions } from '@ravileal/anime-tracker-event-hub';
 import { AppModule } from '../src/app.module.js';
 import { enableCors } from '../src/common/cors.js';
 import { createValidationPipe } from '../src/common/validation.js';
@@ -14,8 +15,9 @@ import { APP_CONFIG } from '../src/config/config.module.js';
 
 /**
  * Test harness that boots the real `AppModule` with the same wiring as `main.ts`
- * (global prefix, validation pipe, static ingress middleware) so HTTP specs assert production
- * behaviour.
+ * (validation pipe, CORS, static ingress middleware, and `rawBodyOptions` — without the last one
+ * every HMAC-verified delivery re-serializes the parsed body and fails with 401) so HTTP specs
+ * assert production behaviour.
  *
  * The database is the in-memory SQLite file unless a spec passes its own path; the config provider
  * is overridden with `loadConfig(...)` so no spec depends on the ambient environment.
@@ -44,7 +46,7 @@ export const createTestApp = async (options: TestAppOptions = {}): Promise<TestA
     .useValue(config)
     .compile();
 
-  const app = moduleRef.createNestApplication<NestExpressApplication>();
+  const app = moduleRef.createNestApplication<NestExpressApplication>(rawBodyOptions);
   app.useGlobalPipes(createValidationPipe());
   // Same call as `main.ts`: the CORS headers a spec asserts must be the ones the container sends.
   enableCors(app, config);

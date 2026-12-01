@@ -482,7 +482,15 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | POST | `/api/v1/events/airing.scan` | hub payload `{"reason":"schedule"}` (ignored) | 200 `AiringScanResultDTO` | the hub activity `airing-scan` (every 30 min) delivers here; same HMAC contract as `download.completed`; 200 even when individual series failed, because the hub retries any non-2xx forever |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
 | POST | `/api/v1/events/subtitle.status` | hub payload `{status, file?, path?, reason?, seconds?}` | 200 `{ok:true,recorded:boolean}` | the translator's per-file subtitle result (T26.1); HMAC-verified like `download.completed`; `file ?? path` resolved to the `episode_files` row (exact, else basename), then to the newest queue row covering that episode, and upserted on `(download_id, file)`; 200 `recorded:false` for a file the tracker never imported or a delivery naming no file — the hub retries any non-2xx forever |
-| GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent |
+| GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent. Cache policy follows the URL: the document answers `Cache-Control: no-cache` (plus the `ETag` it revalidates against) and every content-hashed file under `/assets/` answers `public, max-age=31536000, immutable` — conditional and `Range` requests are answered from the file, and an unknown `/assets/` path is a 404, never the document |
+
+The four hub subscriber routes share one delivery envelope. `X-Event-Hub-Event` must be a numeric
+event id (400 otherwise, never a silent 200: the hub would retry forever a delivery it cannot fix),
+`X-Event-Hub-Attempt` is the 1-based retry counter and defaults to `1`, and `X-Event-Hub-Signature`
+is an HMAC over the exact raw body — verified while `HUB_SUBSCRIBER_SECRET` is non-empty (401 when
+absent or wrong) and skipped while it is empty. `200` means the work for that delivery finished; the
+hub retries every other status, so a subscriber must be idempotent for the same event id (a repeat
+of `download.completed` answers `already_imported` and adds no transition).
 
 Every queue response carries the same enriched `QueueItemDTO`: `GET /api/v1/queue`, the detail
 endpoint, `POST /api/v1/queue` on both the fresh 202 and the idempotent 200, `retry` and `cancel`
