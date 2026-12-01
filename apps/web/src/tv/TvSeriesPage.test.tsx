@@ -59,8 +59,15 @@ const PLAYER_BASE = 'http://player.local:8482/watch';
 const HASH = '0123456789abcdef0123456789abcdef01234567';
 const ORIGIN = window.location.origin;
 
-/** A week from the clock the test runs on: `Em breve` and `Próximo` must not rot with the calendar. */
-const inDays = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString();
+/**
+ * The instant this file's clock is frozen at (`beforeEach` pins `Date` to it). A relative date is
+ * only meaningful against the clock that will read it — anchoring it on the wall clock made «Em
+ * breve» rot out of its window a week after the fixture was written.
+ */
+const TEST_NOW = Date.parse('2026-11-14T12:00:00.000Z');
+
+/** A whole number of days from the suite's pinned instant: `Em breve`/`Próximo` cannot drift. */
+const inDays = (days: number): string => new Date(TEST_NOW + days * 86_400_000).toISOString();
 
 const episode = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
   id: 14,
@@ -330,6 +337,10 @@ beforeEach(() => {
   installLocalStorage();
   window.localStorage.clear();
   window.sessionStorage.clear();
+  // Only `Date` is faked: the page reads the clock, the tests keep their real timers. `afterEach`
+  // restores it before the next test decides whether it wants fake timers of its own.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(TEST_NOW);
 });
 
 afterEach(() => {

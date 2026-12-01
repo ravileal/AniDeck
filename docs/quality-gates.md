@@ -19,14 +19,17 @@ responde à pergunta "posso empurrar isto?".
 
 | métrica | ferramenta | teto para código novo | o que ela pega de verdade |
 |---|---|---|---|
-| linhas por arquivo | `max-lines` (ESLint core) | 400 | arquivo que virou três arquivos dentro de um |
-| linhas por função | `max-lines-per-function` (core) | 120 | função que ninguém consegue ler de uma vez |
+| linhas por arquivo * | `max-lines` (ESLint core) | 400 | arquivo que virou três arquivos dentro de um |
+| linhas por função * | `max-lines-per-function` (core) | 120 | função que ninguém consegue ler de uma vez |
 | complexidade ciclomática | `complexity` (core) | 12 | caminhos independentes dentro de uma função |
 | complexidade cognitiva | `eslint-plugin-sonarjs` → `cognitive-complexity` | 15 | aninhamento e quebra de fluxo que custam leitura (a métrica não existe no core) |
 | profundidade de aninhamento | `max-depth` (core) | 4 | `if` dentro de `for` dentro de `if` |
 | parâmetros por função | `max-params` (core) | 5 | função que recebe o mundo em vez de um objeto |
 | statements por função | `max-statements` (core) | 50 | função que faz demais antes de retornar |
-| duplicação entre arquivos | `jscpd` (`min-tokens` 70) | baseline + 0,5 p.p. | bloco copiado de outro arquivo (o `no-identical-functions` do sonarjs só olha dentro do arquivo) |
+| duplicação entre arquivos * | `jscpd` (`min-tokens` 70) | baseline + 0,5 p.p. | bloco copiado de outro arquivo (o `no-identical-functions` do sonarjs só olha dentro do arquivo) |
+
+\* isentas em arquivos de teste (`*.spec.ts`, `*.test.ts`, `*.test.tsx`) — a regra exata está em
+[Testes](#testes).
 
 Código morto **não** é medido aqui: fica fora do escopo desta lane.
 
@@ -58,9 +61,20 @@ Por isso o gate é uma **catraca por arquivo** (`quality-baseline.json`, commita
   de arquivos duplicados é aceito — mesmo um bloco de 80 tokens num arquivo novo reprova, porque o
   0,5 p.p. sozinho não veria uma cópia pequena no meio de 60 mil linhas.
 
-Testes (`*.spec.ts`, `*.test.ts`, `*.test.tsx`) ficam fora de `max-lines` e da duplicação — setup de
-teste é repetitivo por natureza — mas continuam sob complexidade, profundidade, parâmetros e
-statements.
+### Testes
+
+Arquivos de teste (`*.spec.ts`, `*.test.ts`, `*.test.tsx`) ficam fora das **duas métricas de
+tamanho** — `max-lines` e `max-lines-per-function` — e da **duplicação**. Um bloco de teste cresce a
+cada caso que ele prova, e setup repetido é a forma natural de um teste; nenhuma das três medidas
+diz nada sobre a qualidade daquele arquivo.
+
+Todo o resto continua valendo para teste: complexidade ciclomática, complexidade cognitiva,
+profundidade de aninhamento, parâmetros e statements. Na prática, um `it` de 400 linhas passa, mas
+uma função de teste com complexidade 20 reprova como qualquer outra.
+
+A isenção vale nos quatro pontos onde a catraca decide — coleta, gravação da baseline, comparação e
+tabela — e a baseline não registra `lines` nem `functionLines` para arquivo de teste. Por isso o
+`--update` só remove chaves, sem precisar de `--force`.
 
 ## Lendo a saída
 
@@ -69,8 +83,11 @@ statements.
 ```
 quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, ...
   metric                 cap  over cap  worst  worst file  status
-  file lines             400        44   1610  apps/web/src/pages/ScoringGlobalPage.tsx  ok
+  file lines*            400        44   1610  apps/web/src/pages/ScoringGlobalPage.tsx  ok
+  function lines*        120        31   1077  apps/web/src/pages/ScoringGlobalPage.tsx  ok
   ...
+  * test files (*.spec.ts, *.test.ts, *.test.tsx) are exempt from file lines, function lines and
+    duplication; complexity, cognitive complexity, depth, params and statements still apply.
   duplication            +0.5pp  20 clones, 282 files, 60911 lines duplicated: 0.52% (baseline 0.52%, +0.00 pp)
 ```
 

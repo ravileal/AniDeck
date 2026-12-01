@@ -35,6 +35,13 @@ import { moveOnStopMap } from './useTvFocus';
  *    and its own end-of-list when the viewer walks away and comes back.
  */
 
+/**
+ * The instant the cour is read at. The page takes `new Date()` for the window it opens, so the
+ * suite pins `Date` to this and every expectation is computed from the same clock — otherwise the
+ * test would change its season at the first day of a cour.
+ */
+const SEASON_NOW = Date.parse('2026-11-30T12:00:00.000Z');
+
 const anime = (overrides: Partial<AnimeMetadataDTO> = {}): AnimeMetadataDTO => ({
   anilistId: 101573,
   malId: 37786,
@@ -241,12 +248,16 @@ const pressAll = (...keys: string[]): void => {
 beforeEach(() => {
   FakeIntersectionObserver.live = [];
   vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+  // Only `Date`: the lazy list's observers and timers stay real.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(SEASON_NOW);
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('the season model', () => {
@@ -459,7 +470,7 @@ describe('<TvSeasonPage /> — the lazy list', () => {
 
 describe('<TvSeasonPage /> — the windows', () => {
   it('offers current, next and the four past cours, and asks for the one selected', async () => {
-    const now = new Date();
+    const now = new Date(SEASON_NOW);
     const current = seasonWindowFor('current', now);
     const next = seasonWindowFor('next', now);
     const pasts = pastSeasonWindows(now);
@@ -514,7 +525,7 @@ describe('<TvSeasonPage /> — the windows', () => {
   });
 
   it("keeps each window's pages when the viewer walks away and comes back", async () => {
-    const now = new Date();
+    const now = new Date(SEASON_NOW);
     const current = seasonWindowFor('current', now);
     const next = seasonWindowFor('next', now);
     const currentKey = `${current.season}:${String(current.year)}`;
@@ -558,7 +569,7 @@ describe('<TvSeasonPage /> — the windows', () => {
   });
 
   it('remembers the scroll position of a window', async () => {
-    const now = new Date();
+    const now = new Date(SEASON_NOW);
     const current = seasonWindowFor('current', now);
     const next = seasonWindowFor('next', now);
 

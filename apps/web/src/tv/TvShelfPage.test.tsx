@@ -49,13 +49,25 @@ const CONFIG: ConfigDTO = {
 
 const HOUR_MS = 3_600_000;
 
-/** An ISO instant `hours` away from now (negative is the past). */
-const hoursFromNow = (hours: number): string =>
-  new Date(Date.now() + hours * HOUR_MS).toISOString();
+/**
+ * The instant this file's clock is frozen at. Every fixture date is derived from it, never from the
+ * wall clock: a fixture anchored on `Date.now()` drifts out of «Lançando recentemente»'s window a
+ * couple of weeks after the day it was written and the test starts failing on a calendar, not a bug.
+ */
+const SHELF_NOW = Date.parse('2026-11-13T12:00:00.000Z');
 
-/** The same, anchored on an explicit instant: the pure tests state their own clock. */
+/** An ISO instant `hours` away from `now` (negative is the past). */
 const hoursFrom = (now: number, hours: number): string =>
   new Date(now + hours * HOUR_MS).toISOString();
+
+/**
+ * Freezes `Date` for the tests whose code reads the clock itself (the page takes `now` once per
+ * render). Only `Date` is faked — `waitFor` keeps its real timers. `afterEach` restores it.
+ */
+const pinClock = (instant: number = SHELF_NOW): void => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(instant);
+};
 
 const series = (overrides: Partial<TvSeriesSummary> = {}): TvSeriesSummary => ({
   id: 9,
@@ -386,7 +398,7 @@ describe('continueEpisodeOf', () => {
 });
 
 describe('buildSections', () => {
-  const now = Date.parse('2026-11-13T12:00:00.000Z');
+  const now = SHELF_NOW;
 
   it('orders recent → continue → library and leaves empty sections out', () => {
     const alpha = series({ id: 1, titleRomaji: 'Zeta no Uta' });
@@ -469,7 +481,7 @@ describe('buildSections', () => {
     // middle of the picture — the «only the hair» the viewer reported.
     expect(libraryCard(withBanner).cover).toBe('https://img.invalid/cover.jpg');
 
-    const now = Date.now();
+    // The describe's pinned instant, so a card that reads «há 2h» reads it on any day this runs.
     const hit = recentHitOf(withBanner, [episode({ number: 1, airDate: hoursFrom(now, -2) })], now);
     expect(hit).not.toBeNull();
     expect(recentCard(withBanner, hit as RecentHit, now).cover).toBe(
@@ -540,6 +552,12 @@ describe('scrollDeltaFor', () => {
 // ---------------------------------------------------------------------------
 
 describe('<TvShelfPage /> — the vertical home', () => {
+  // The page reads `Date.now()` once per render; frozen, the seed's dates and the badges it paints
+  // («há 2 dias») both speak of the same instant, today or in five years.
+  beforeEach(() => {
+    pinClock();
+  });
+
   /** Two sections with cards, plus a library: the shape of a real library. */
   const seed = (): ApiStub => ({
     series: [
@@ -554,16 +572,26 @@ describe('<TvShelfPage /> — the vertical home', () => {
     ],
     episodes: {
       4: [
-        episode({ seriesId: 4, id: 40, number: 2, airDate: hoursFromNow(-48) }),
+        episode({ seriesId: 4, id: 40, number: 2, airDate: hoursFrom(SHELF_NOW, -48) }),
         episode({
           seriesId: 4,
           id: 41,
           number: 3,
-          airDate: hoursFromNow(-24 * 30),
+          airDate: hoursFrom(SHELF_NOW, -24 * 30),
           progress: { positionSeconds: 1200, durationSeconds: 1440, watched: false },
         }),
       ],
     },
+  });
+
+  /**
+   * The guard against calendar rot: with `Date` frozen at the suite's instant, a fixture that went
+   * back to reaching for `Date.now()` would be read by a page pinned to a different clock and fail
+   * here, today — not two weeks later when it slides out of «Lançando recentemente».
+   */
+  it('runs on the suite clock, so no fixture can drift with the wall calendar', () => {
+    expect(Date.now()).toBe(SHELF_NOW);
+    expect(seed().episodes?.[4]?.[0]?.airDate).toBe(hoursFrom(SHELF_NOW, -48));
   });
 
   it('renders the three sections, in order, as three grids of the same wall', async () => {
@@ -757,12 +785,12 @@ const threeSections = (): ApiStub => ({
   ],
   episodes: {
     4: [
-      episode({ seriesId: 4, id: 40, number: 2, airDate: hoursFromNow(-48) }),
+      episode({ seriesId: 4, id: 40, number: 2, airDate: hoursFrom(SHELF_NOW, -48) }),
       episode({
         seriesId: 4,
         id: 41,
         number: 3,
-        airDate: hoursFromNow(-24 * 30),
+        airDate: hoursFrom(SHELF_NOW, -24 * 30),
         progress: { positionSeconds: 1200, durationSeconds: 1440, watched: false },
       }),
     ],
@@ -770,6 +798,10 @@ const threeSections = (): ApiStub => ({
 });
 
 describe('<TvShelfPage /> — as três seções em grade', () => {
+  beforeEach(() => {
+    pinClock();
+  });
+
   it('pinta as três seções como grade de capas, e nenhuma como lista', async () => {
     stubApi(threeSections());
     renderHome(6);

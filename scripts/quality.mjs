@@ -62,6 +62,14 @@ const JSCPD_MIN_TOKENS = 70;
 const TEST_FILE = /\.(spec|test)\.tsx?$/;
 const isTest = (relPath) => TEST_FILE.test(relPath);
 
+/**
+ * Size metrics say how much code a block holds, not how tangled it is. A test block grows with
+ * every case it proves, so both size metrics are exempt for test files; they stay under
+ * complexity, cognitive complexity, depth, params and statements.
+ */
+const SIZE_METRICS = new Set(['lines', 'functionLines']);
+const isSizeExempt = (relPath, key) => SIZE_METRICS.has(key) && isTest(relPath);
+
 /** Source roots: every Nx project under apps/ and packages/ that has a src/ directory. */
 const sourceRoots = ['apps', 'packages']
   .flatMap((kind) =>
@@ -130,9 +138,9 @@ async function measureMetrics() {
     overrideConfig: [
       measurementConfig,
       {
-        // Test setup is repetitive by nature: file size is not a quality smell there.
+        // Test setup is repetitive and grows with every case: neither size metric is a smell there.
         files: ['**/*.spec.ts', '**/*.test.ts', '**/*.test.tsx'],
-        rules: { 'max-lines': 'off' },
+        rules: { 'max-lines': 'off', 'max-lines-per-function': 'off' },
       },
     ],
     cache: true,
@@ -251,7 +259,7 @@ function snapshot(metrics, duplication) {
   )) {
     const copy = {};
     for (const key of METRIC_KEYS) {
-      if (key === 'lines' && isTest(relPath)) continue;
+      if (isSizeExempt(relPath, key)) continue;
       copy[key] = entry[key];
     }
     files[relPath] = copy;
@@ -280,7 +288,7 @@ function compare(metrics, duplication, baseline) {
   for (const [relPath, entry] of metrics.files) {
     const recorded = baseline.files[relPath];
     for (const key of METRIC_KEYS) {
-      if (key === 'lines' && isTest(relPath)) continue;
+      if (isSizeExempt(relPath, key)) continue;
       const value = entry[key];
       if (recorded) {
         const allowed = recorded[key];
@@ -344,13 +352,14 @@ function compare(metrics, duplication, baseline) {
 // Reporting
 // ---------------------------------------------------------------------------------------------
 function printTable(metrics, duplication, baseline) {
+  const testCount = [...metrics.files.keys()].filter(isTest).length;
   const rows = METRIC_KEYS.map((key) => {
     let worst = { value: -1, file: '' };
     let overCap = 0;
     let regressions = 0;
     for (const [relPath, entry] of metrics.files) {
       const value = entry[key];
-      if (key === 'lines' && isTest(relPath)) continue;
+      if (isSizeExempt(relPath, key)) continue;
       if (value > LIMITS[key]) overCap += 1;
       const recorded = baseline?.files[relPath];
       const allowed = recorded && recorded[key] !== undefined ? recorded[key] : LIMITS[key];
@@ -358,7 +367,7 @@ function printTable(metrics, duplication, baseline) {
       if (value > worst.value) worst = { value, file: relPath };
     }
     return {
-      metric: METRIC_LABELS[key],
+      metric: `${METRIC_LABELS[key]}${SIZE_METRICS.has(key) ? '*' : ''}`,
       cap: String(LIMITS[key]),
       overCap: String(overCap),
       worst: `${worst.value}`,
@@ -381,13 +390,20 @@ function printTable(metrics, duplication, baseline) {
 
   console.log(
     `quality: ${metrics.files.size} files measured in ${sourceRoots.join(', ')} ` +
-      `(${[...metrics.files.keys()].filter(isTest).length} test files exempt from file size)`,
+      `(${testCount} test files exempt from size gates and duplication)`,
   );
   console.log(
     `  ${'metric'.padEnd(widths.metric)}  ${'cap'.padStart(widths.cap)}  ` +
       `${'over cap'.padStart(widths.overCap)}  ${'worst'.padStart(widths.worst)}  worst file  status`,
   );
   for (const row of rows) console.log(line(row));
+  if (testCount > 0) {
+    console.log(
+      '  * test files (*.spec.ts, *.test.ts, *.test.tsx) are exempt from file lines, function ' +
+        'lines and duplication; complexity, cognitive complexity, depth, params and statements ' +
+        'still apply.',
+    );
+  }
 
   const baselinePct = baseline ? baseline.duplication.percentage : Number.NaN;
   const delta = Number((duplication.percentage - baselinePct).toFixed(2));
@@ -443,7 +459,10 @@ function updateBaseline(baseline, metrics, duplication) {
     }
     const merged = {};
     for (const key of METRIC_KEYS) {
-      if (entry[key] === undefined) continue;
+      if (entry[key] === undefined) {
+        if (recorded[key] !== undefined) changes.push(`- ${relPath} ${key}`);
+        continue;
+      }
       const old = recorded[key];
       const allowed = force || old === undefined ? entry[key] : Math.min(old, entry[key]);
       merged[key] = allowed;

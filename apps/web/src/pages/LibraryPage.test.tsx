@@ -212,6 +212,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('LibraryPage', () => {
@@ -645,9 +646,12 @@ describe('LibraryPage', () => {
   });
 
   it('shows the next-episode countdown on an airing card, from the page clock', async () => {
-    // Two hours from the page's own clock: the ticker is page-level, so the test drives a relative
-    // time and pins the exact label text in SeriesCard.test with a fixed `now`.
-    const nextEpisodeAt = new Date(Date.now() + 2 * 60 * 60 * 1000 + 30_000).toISOString();
+    // The countdown is genuinely relative, so the fixture and the page must share one clock: the
+    // page's is frozen two hours before the episode airs, whatever day this runs on.
+    const now = Date.parse('2026-11-30T12:00:00.000Z');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    const nextEpisodeAt = new Date(now + 2 * 60 * 60 * 1000 + 30_000).toISOString();
 
     stubApi((url, init) => {
       if (url === '/api/v1/series' && methodOf(init) === 'GET') {

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SeasonPage, airsToday, seasonWindowForTab, seasonWindowLabel } from './SeasonPage';
 import { currentSeasonWindow, nextSeasonWindow } from '../api/series';
 import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
@@ -15,14 +15,21 @@ import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
  * opens the preview; `fetch` is stubbed, the components are real.
  */
 
+/**
+ * The day «Hoje» means in this file. The page reads the wall clock for the tab it opens, so the
+ * suite pins `Date` to this instant: a schedule built from `new Date()` would otherwise change its
+ * mind at midnight and at every cour boundary.
+ */
+const TODAY = new Date('2026-11-30T12:00:00.000Z');
+
 const todayAt = (hour: number): string => {
-  const date = new Date();
+  const date = new Date(TODAY);
   date.setHours(hour, 0, 0, 0);
   return date.toISOString();
 };
 
 const tomorrowAt = (hour: number): string => {
-  const date = new Date();
+  const date = new Date(TODAY);
   date.setDate(date.getDate() + 1);
   date.setHours(hour, 0, 0, 0);
   return date.toISOString();
@@ -145,6 +152,13 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+beforeEach(() => {
+  // Only `Date`: the timers of the screen (if any) stay real.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(TODAY);
 });
 
 describe('SeasonPage — current cour and the next one (T48)', () => {
@@ -268,7 +282,7 @@ describe('SeasonPage — current cour and the next one (T48)', () => {
 
 describe('SeasonPage — the pure season helpers (T48)', () => {
   it('reads today from the schedule, and trusts an airing entry without one', () => {
-    const now = new Date();
+    const now = new Date(TODAY);
     now.setHours(12, 0, 0, 0);
 
     const airingToday = anime(1, 'Hoje', { airDates: { 1: todayAt(20) } });
