@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
-import { Alert, Button, Skeleton, Tabs } from '@ravileal/ui';
-import type { DataTableColumn } from '@ravileal/ui';
-import type { ScoringPreviewRow } from '../api/scoring';
+import { Alert, Button, Tabs } from '@ravileal/ui';
+import { PREVIEW_COLUMNS, ScoringLoading } from './scoring/previewColumns';
 import { PreviewTab } from './scoring-global/PreviewTab';
 import { ScoringHeader } from './scoring-global/ScoringHeader';
 import { SearchTab } from './scoring-global/SearchTab';
@@ -19,40 +18,6 @@ import { useScoringDoc } from './scoring-global/useScoringDoc';
 import { useSeederTiers } from './scoring-global/useSeederTiers';
 import { useSeriesList } from './scoring-global/useSeriesList';
 import { ValuesTab } from './scoring-global/ValuesTab';
-
-/**
- * The preview table: one line per approved release, in download order — row 0 is what the
- * automatic download would take. `Título` links to the torrent page in a new tab when the indexer
- * gave one, and a pack row names the file it would fetch right under the title.
- */
-const PREVIEW_COLUMNS: DataTableColumn<ScoringPreviewRow>[] = [
-  {
-    key: 'title',
-    header: 'Título',
-    render: (row) => (
-      <div style={{ display: 'grid', gap: 2 }}>
-        {row.url === null ? (
-          <span>{row.title}</span>
-        ) : (
-          <a className="app-link" href={row.url} target="_blank" rel="noopener noreferrer">
-            {row.title}
-          </a>
-        )}
-        {row.isPack && row.file !== null ? (
-          <span className="ui-form-hint" style={{ overflowWrap: 'anywhere' }}>
-            {row.file}
-          </span>
-        ) : null}
-      </div>
-    ),
-  },
-  { key: 'score', header: 'Pontos', render: (row) => row.score, align: 'right' },
-  {
-    key: 'reasons',
-    header: 'Motivos',
-    render: (row) => <span className="ui-form-hint">{row.reasons.slice(0, 3).join(' · ')}</span>,
-  },
-];
 
 /**
  * `/scoring` — the one global rules screen (task T11.3, criteria as data in T12.3).
@@ -78,17 +43,7 @@ export function ScoringGlobalPage(): ReactElement {
   const [tab, setTab] = useState<TabId>('values');
 
   if (doc.loading) {
-    return (
-      <div
-        role="status"
-        aria-label="Carregando regras de pontuação"
-        style={{ display: 'grid', gap: 12 }}
-      >
-        <Skeleton width="50%" height={28} />
-        <Skeleton width="100%" height={220} />
-        <Skeleton width="100%" height={260} />
-      </div>
-    );
+    return <ScoringLoading />;
   }
 
   if (doc.loadError !== null || doc.data === null || doc.profile === null) {

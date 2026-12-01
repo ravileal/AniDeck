@@ -1,0 +1,117 @@
+import type { EpisodeDTO, PlaybackDTO, QueuePhase, SeriesDetailDTO } from '../types';
+import type { TvEpisode, TvEpisodeProgress, TvSeriesDetail } from './types';
+
+/**
+ * A series read, normalised for the TV: every field the desktop contract does not carry yet is
+ * read defensively, so an older api answers `null`/`[]` instead of `undefined`.
+ */
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const optionalString = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+
+/**
+ * A JSON string array as the api sends it, read defensively: non-strings and blanks are dropped and
+ * duplicates collapse, because the chips row is a list of labels and a repeated one is a bug on
+ * screen. An api that predates the field answers `[]`, never `undefined`.
+ */
+const stringList = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const candidate of value) {
+    const item = optionalString(candidate);
+    if (item === null || seen.has(item)) continue;
+    seen.add(item);
+    list.push(item);
+  }
+  return list;
+};
+
+/** AniList's 0–100 score, or `null`: anything that is not a finite number in range is "unknown". */
+const score = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+
+/** The phases the api derives (T71). A value outside the list is "this api does not say". */
+const QUEUE_PHASES: readonly string[] = [
+  'queued',
+  'preparing',
+  'downloading',
+  'importing',
+  'imported',
+  'failed',
+  'cancelled',
+  'swapped',
+];
+
+export const readPhase = (value: unknown): QueuePhase | null =>
+  typeof value === 'string' && QUEUE_PHASES.includes(value) ? (value as QueuePhase) : null;
+
+const readProgress = (value: unknown): TvEpisodeProgress | null => {
+  if (!isRecord(value)) return null;
+  const position = value['positionSeconds'];
+  const duration = value['durationSeconds'];
+  if (typeof position !== 'number' || typeof duration !== 'number') return null;
+  return {
+    positionSeconds: position,
+    durationSeconds: duration,
+    watched: value['watched'] === true,
+  };
+};
+
+/** A row from an api that predates the field reads as `null`, never as `undefined`. */
+const normalizeEpisode = (raw: EpisodeDTO): TvEpisode => {
+  const episode = raw as EpisodeDTO & { progress?: unknown; thumbUrl?: unknown };
+  return {
+    ...raw,
+    progress: readProgress(episode.progress),
+    thumbUrl: optionalString(episode.thumbUrl),
+  };
+};
+
+export function normalizeSeries(raw: SeriesDetailDTO): TvSeriesDetail {
+  const series = raw as SeriesDetailDTO & {
+    bannerImage?: unknown;
+    description?: unknown;
+    genres?: unknown;
+    studios?: unknown;
+    averageScore?: unknown;
+  };
+  return {
+    ...raw,
+    bannerImage: optionalString(series.bannerImage),
+    genres: stringList(series.genres),
+    studios: stringList(series.studios),
+    averageScore: score(series.averageScore),
+    description: optionalString(series.description),
+    episodes: (Array.isArray(raw.episodes) ? raw.episodes : []).map(normalizeEpisode),
+  };
+}
+
+/** The playback body, defensively: an answer with no `mode` is not playable, whatever it claims. */
+export function readPlayback(value: unknown): PlaybackDTO | null {
+  if (!isRecord(value)) return null;
+  const mode = value['mode'];
+  if (mode !== 'file' && mode !== 'live' && mode !== 'none') return null;
+  const subtitle = isRecord(value['subtitle']) ? value['subtitle'] : {};
+  const state = subtitle['state'];
+  const source = subtitle['source'];
+  return {
+    enabled: value['enabled'] === true,
+    mode,
+    hash: optionalString(value['hash']),
+    file_index: typeof value['file_index'] === 'number' ? value['file_index'] : null,
+    title: typeof value['title'] === 'string' ? value['title'] : '',
+    hls_url: optionalString(value['hls_url']),
+    subtitle: {
+      state: state === 'ptbr' || state === 'live' ? state : 'none',
+      source: source === 'embedded' || source === 'translated' ? source : 'none',
+    },
+    playerUrl: optionalString(value['playerUrl']),
+    ...(optionalString(value['reason']) === null
+      ? {}
+      : { reason: optionalString(value['reason']) as string }),
+  };
+}
