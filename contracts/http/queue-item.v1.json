@@ -1,0 +1,70 @@
+{
+  "id": "6f1c0d3e-2b4a-4a6f-9c1e-0d9b8a7c6b5a",
+  "seriesId": 1,
+  "releaseId": 1,
+  "season": 1,
+  "episodes": [1, 2],
+  "state": "imported",
+  "phase": "imported",
+  "prepareError": null,
+  "attempts": 0,
+  "lastError": null,
+  "removedEpisodes": [1],
+  "downloadRemovedAt": "2026-01-02T00:00:00.000Z",
+  "pausedAt": null,
+  "chainId": "6f1c0d3e-2b4a-4a6f-9c1e-0d9b8a7c6b5a",
+  "swap": {
+    "count": 1,
+    "reason": "no_peers",
+    "at": "2026-01-01T00:00:30.000Z"
+  },
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "updatedAt": "2026-01-01T00:04:30.000Z",
+  "series": {
+    "id": 1,
+    "title": "Yagate Kimi ni Naru"
+  },
+  "source": {
+    "indexer": "nyaa",
+    "title": "[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [ABCD1234].mkv",
+    "pageUrl": "https://nyaa.si/view/1998395",
+    "infoHash": "0123456789abcdef0123456789abcdef01234567",
+    "size": 1234567890,
+    "category": "Anime - English-translated"
+  },
+  "timeline": [
+    {
+      "state": "queued",
+      "at": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "state": "published",
+      "at": "2026-01-01T00:01:00.000Z"
+    },
+    {
+      "state": "downloading",
+      "at": "2026-01-01T00:02:00.000Z"
+    },
+    {
+      "state": "importing",
+      "at": "2026-01-01T00:03:00.000Z"
+    },
+    {
+      "state": "imported",
+      "at": "2026-01-01T00:04:00.000Z"
+    }
+  ],
+  "files": [
+    {
+      "episode": 2,
+      "name": "[SubsPlease] Yagate Kimi ni Naru - 02 (1080p).mkv",
+      "size": 350000002,
+      "path": "/library/Yagate Kimi ni Naru/Season 01/[SubsPlease] Yagate Kimi ni Naru - 02 (1080p).mkv"
+    }
+  ],
+  "translation": {
+    "status": "ok",
+    "at": "2026-01-01T00:05:00.000Z",
+    "reason": null
+  }
+}
