@@ -17,21 +17,69 @@ responde à pergunta "posso empurrar isto?".
 
 ## O que cada métrica pega
 
-| métrica | ferramenta | teto para código novo | o que ela pega de verdade |
-|---|---|---|---|
-| linhas por arquivo * | `max-lines` (ESLint core) | 400 | arquivo que virou três arquivos dentro de um |
-| linhas por função * | `max-lines-per-function` (core) | 120 | função que ninguém consegue ler de uma vez |
-| complexidade ciclomática | `complexity` (core) | 12 | caminhos independentes dentro de uma função |
-| complexidade cognitiva | `eslint-plugin-sonarjs` → `cognitive-complexity` | 15 | aninhamento e quebra de fluxo que custam leitura (a métrica não existe no core) |
-| profundidade de aninhamento | `max-depth` (core) | 4 | `if` dentro de `for` dentro de `if` |
-| parâmetros por função | `max-params` (core) | 5 | função que recebe o mundo em vez de um objeto |
-| statements por função | `max-statements` (core) | 50 | função que faz demais antes de retornar |
-| duplicação entre arquivos * | `jscpd` (`min-tokens` 70) | baseline + 0,5 p.p. | bloco copiado de outro arquivo (o `no-identical-functions` do sonarjs só olha dentro do arquivo) |
+| métrica | ferramenta | o que ela pega de verdade |
+|---|---|---|
+| linhas por arquivo * | `max-lines` (ESLint core) | arquivo que virou três arquivos dentro de um |
+| linhas por função * | `max-lines-per-function` (core) | função que ninguém consegue ler de uma vez |
+| complexidade ciclomática | `complexity` (core) | caminhos independentes dentro de uma função |
+| complexidade cognitiva | `eslint-plugin-sonarjs` → `cognitive-complexity` | aninhamento e quebra de fluxo que custam leitura (a métrica não existe no core) |
+| profundidade de aninhamento | `max-depth` (core) | `if` dentro de `for` dentro de `if` |
+| parâmetros por função | `max-params` (core) | função que recebe o mundo em vez de um objeto |
+| statements por função | `max-statements` (core) | função que faz demais antes de retornar |
+| duplicação entre arquivos * | `jscpd` (`min-tokens` 70) | bloco copiado de outro arquivo (o `no-identical-functions` do sonarjs só olha dentro do arquivo) |
 
-\* isentas em arquivos de teste (`*.spec.ts`, `*.test.ts`, `*.test.tsx`) — a regra exata está em
-[Testes](#testes).
+\* isentas em arquivos de teste (`*.spec.ts`, `*.test.ts`, `*.test.tsx`) e em migrações — a regra
+exata está em [Testes](#testes) e [Migrações](#migrações).
 
 Código morto **não** é medido aqui: fica fora do escopo desta lane.
+
+## Perfis por contexto
+
+O teto de cada métrica depende de **onde o arquivo vive**. O mesmo código é julgado de forma
+diferente: uma função de 150 linhas reprova em `apps/api/src` (teto 80) e passa em `apps/web/src`
+(teto 200). O perfil é resolvido por arquivo, tanto na coleta quanto na comparação com a baseline.
+
+| contexto | glob | arquivo | função | ciclomática | cognitiva | depth | params | statements |
+|---|---|---|---|---|---|---|---|---|
+| **api** | `apps/api/src/**` | 300 | 80 | 10 | 12 | 4 | 5 | 40 |
+| **web** | `apps/web/src/**` | 350 | 200 | 15 | 18 | 4 | 5 | 60 |
+| **packages** | `packages/*/src/**` | 350 | 120 | 10 | 12 | 4 | 4 | 40 |
+| **default** | resto | 400 | 120 | 12 | 15 | 4 | 5 | 50 |
+
+O primeiro padrão que casa vence, e `default` fecha a lista: hoje ele pega qualquer fonte fora de
+`apps/{api,web}/src` e `packages/*/src` — a tabela imprime a seção mesmo quando ela está vazia,
+para o teto de fallback ficar visível.
+
+### O que os números medidos dizem
+
+Distribuição dos 287 arquivos de produção (sem testes) na baseline, em p50 / p90 / máx:
+
+| métrica | api (176 arq.) | web (79 arq.) | packages (32 arq.) |
+|---|---|---|---|
+| linhas por arquivo | 71 / 373 / 1313 | 218 / 870 / 1610 | 90 / 583 / 940 |
+| linhas por função | 12 / 72 / 163 | 66 / 317 / 1077 | 20 / 78 / 241 |
+| complexidade | 3 / 15 / 24 | 9 / 32 / 56 | 6 / 21 / 48 |
+| cognitiva | 2 / 14 / 35 | 8 / 27 / 52 | 4 / 42 / 87 |
+| statements | 5 / 25 / 53 | 10 / 41 / 82 | 6 / 52 / 81 |
+| params | 2 / 5 / 10 | 2 / 4 / 6 | 2 / 4 / 5 |
+
+Um limite único pune o backend por ter método orquestrador e perdoa o frontend por ter componente
+de 300 linhas. Cada contexto tem um teto diferente por um motivo diferente:
+
+- **api**: um método de serviço de 80 linhas já esconde dois casos de uso; 200 nunca é legítimo.
+  Parâmetros 5 porque, acima disso, o contrato precisa de um objeto nomeado. O teto de arquivo é
+  mais generoso (300) porque controller + DTO + serviço no mesmo arquivo é o formato do NestJS, não
+  um cheiro.
+- **web**: o componente carrega JSX, estado e efeitos — o corpo cresce por motivo de render, não de
+  regra de negócio. O p90 real é 317 linhas por função, então 200 é a meta de código novo (as telas
+  antigas seguem na catraca, sem refatoração forçada). Complexidade 15 porque ramo de render não é
+  ramo de negócio; um `switch` de estados visuais não deve reprovar como reprovaria uma regra.
+- **packages**: código puro, sem framework e testável por unidade. Por isso o teto mais apertado de
+  complexidade (10) e o único de parâmetros em 4: se a função precisa de cinco argumentos, ela
+  deveria ser duas funções, e o teste unitário prova isso rapidamente.
+- **default**: o fallback para o que não é serviço, tela nem pacote — scripts, tooling e código de
+  borda. Mantém os tetos anteriores à mudança (400/120/12/15/5/50) para não mudar o contrato de
+  quem nunca teve um contexto próprio.
 
 ## Por que catraca e não limiar
 
@@ -47,16 +95,16 @@ escrito, sobre os 287 arquivos de produção (`apps/*/src` + `packages/*/src`, s
 | p99 | 1301 |
 | máx | 1610 |
 
-Com `max-lines` 400, **44 arquivos** já violam. Com `max-depth` 4, 2 arquivos; com `max-params` 5,
-15; com `max-statements` 50, 12. A complexidade ciclomática passa de 12 em 71 arquivos (pior caso
-56) e a cognitiva passa de 15 em 41 (pior caso 87, em `packages/indexers/src/profile.ts`). Isto é
-estado herdado, não algo que se conserta num commit.
+Mesmo com tetos por perfil, a dívida é grande: 22 arquivos de `api` passam do teto de 300 linhas,
+25 de `web` do de 350 e 6 de `packages`; na complexidade ciclomática são 40, 29 e 7 arquivos (10, 15
+e 10). Isto é estado herdado, não algo que se conserta num commit.
 
 Por isso o gate é uma **catraca por arquivo** (`quality-baseline.json`, commitado):
 
 - arquivo **na baseline**: não pode crescer nem piorar em nenhuma métrica; encolher é sempre
   permitido e o `--update` registra o valor menor;
-- arquivo **fora da baseline** (código novo): tem de respeitar os tetos duros da tabela acima;
+- arquivo **fora da baseline** (código novo): tem de respeitar os tetos **do seu perfil** — a
+  comparação resolve o perfil por arquivo, não por execução;
 - **duplicação**: a porcentagem global não pode passar da baseline + 0,5 p.p., e **nenhum par novo**
   de arquivos duplicados é aceito — mesmo um bloco de 80 tokens num arquivo novo reprova, porque o
   0,5 p.p. sozinho não veria uma cópia pequena no meio de 60 mil linhas.
@@ -76,25 +124,42 @@ A isenção vale nos quatro pontos onde a catraca decide — coleta, gravação 
 tabela — e a baseline não registra `lines` nem `functionLines` para arquivo de teste. Por isso o
 `--update` só remove chaves, sem precisar de `--force`.
 
+### Migrações
+
+`apps/api/src/migrations/**` fica fora das **duas métricas de tamanho**, como os testes: são scripts
+datados e mecânicos, gerados uma vez e nunca refatorados, e um deles de 500 linhas não diz nada sobre
+a saúde do código. O perfil continua sendo `api`, então complexidade (10), cognitiva (12),
+profundidade (4), parâmetros (5) e statements (40) seguem valendo — uma migração com complexidade 20
+reprova.
+
 ## Lendo a saída
 
-`pnpm quality` imprime a tabela mesmo quando passa:
+`pnpm quality` imprime uma seção por perfil, com o teto aplicável em cada linha, mesmo quando passa:
 
 ```
-quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, ...
+quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, ... — profiles api, web, packages, default (112 test files and 0 migrations exempt from size gates)
+  [api] 234 files — apps/api/src/**
   metric                 cap  over cap  worst  worst file  status
-  file lines*            400        44   1610  apps/web/src/pages/ScoringGlobalPage.tsx  ok
-  function lines*        120        31   1077  apps/web/src/pages/ScoringGlobalPage.tsx  ok
+  file lines*            300        22   1313  apps/api/src/player/player.service.ts  ok
+  function lines*         80        13    163  apps/api/src/config/config.ts  ok
+  cyclomatic complexity   10        40     24  apps/api/src/config/config.ts  ok
   ...
+  [web] 126 files — apps/web/src/**
+  metric                 cap  over cap  worst  worst file  status
+  file lines*            350        25   1610  apps/web/src/pages/ScoringGlobalPage.tsx  ok
+  function lines*        200        17   1077  apps/web/src/pages/ScoringGlobalPage.tsx  ok
+  ...
+  [default] 0 files — **
+  (no file matched this profile)
   * test files (*.spec.ts, *.test.ts, *.test.tsx) are exempt from file lines, function lines and
     duplication; complexity, cognitive complexity, depth, params and statements still apply.
   duplication            +0.5pp  20 clones, 282 files, 60911 lines duplicated: 0.52% (baseline 0.52%, +0.00 pp)
 ```
 
-`over cap` é quantos arquivos passam do teto duro **hoje** (é o tamanho da dívida existente);
-`status` é o que importa: `FAIL (n)` conta as regressões daquela métrica. O código de saída é 0 só
-quando tudo passa; numa falha, cada violação é impressa com arquivo, métrica, valor atual e o valor
-permitido (baseline, ou o teto quando o arquivo é novo).
+`over cap` é quantos arquivos passam do teto **do próprio perfil** hoje (é o tamanho da dívida
+existente); `status` é o que importa: `FAIL (n)` conta as regressões daquela métrica. O código de
+saída é 0 só quando tudo passa; numa falha, cada violação é impressa com arquivo, métrica, valor
+atual e o valor permitido (baseline, ou o teto do perfil quando o arquivo é novo).
 
 ## Atualizar a baseline
 

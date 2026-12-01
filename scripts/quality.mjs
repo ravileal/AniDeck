@@ -11,8 +11,9 @@
  *
  * The repo already has 44 files over 400 lines, so a plain threshold gate would fail on day one.
  * The gate is therefore a ratchet: a file that is in the baseline may not grow on any metric,
- * a file that is not in the baseline must respect the hard caps below, and duplication may only
- * stay inside its baseline plus a small headroom. `--update` rewrites the baseline downwards
+ * a file that is not in the baseline must respect the hard caps of its profile (`api`, `web`,
+ * `packages`, `default` — same code, different context, different ceiling), and duplication may
+ * only stay inside its baseline plus a small headroom. `--update` rewrites the baseline downwards
  * (shrink-only; accepting growth requires `--force`).
  *
  * The metric numbers are collected in a single ESLint pass with every threshold set to zero:
@@ -33,18 +34,92 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE_PATH = path.join(ROOT, 'quality-baseline.json');
 const CACHE_DIR = path.join(ROOT, 'node_modules', '.cache', 'quality');
 
-/** Hard caps for code that is not in the baseline yet. */
-const LIMITS = {
-  lines: 400,
-  functionLines: 120,
-  complexity: 12,
-  cognitive: 15,
-  depth: 4,
-  params: 5,
-  statements: 50,
-};
+/**
+ * Hard caps for code that is not in the baseline yet, per context.
+ *
+ * The same function is a different smell depending on where it lives: an api service method of 80
+ * lines already hides two use cases, a web component of 200 lines is a screen carrying JSX and
+ * state, and a package function of 120 lines is pure code that should have been split and unit
+ * tested. One global number either punishes the backend for orchestrating or forgives the
+ * frontend for growing. Order matters: the first pattern that matches wins, `default` catches the
+ * rest.
+ */
+const PROFILES = [
+  {
+    name: 'api',
+    pattern: 'apps/api/src/**',
+    caps: {
+      lines: 300,
+      functionLines: 80,
+      complexity: 10,
+      cognitive: 12,
+      depth: 4,
+      params: 5,
+      statements: 40,
+    },
+  },
+  {
+    name: 'web',
+    pattern: 'apps/web/src/**',
+    caps: {
+      lines: 350,
+      functionLines: 200,
+      complexity: 15,
+      cognitive: 18,
+      depth: 4,
+      params: 5,
+      statements: 60,
+    },
+  },
+  {
+    name: 'packages',
+    pattern: 'packages/*/src/**',
+    caps: {
+      lines: 350,
+      functionLines: 120,
+      complexity: 10,
+      cognitive: 12,
+      depth: 4,
+      params: 4,
+      statements: 40,
+    },
+  },
+  {
+    name: 'default',
+    pattern: '**',
+    caps: {
+      lines: 400,
+      functionLines: 120,
+      complexity: 12,
+      cognitive: 15,
+      depth: 4,
+      params: 5,
+      statements: 50,
+    },
+  },
+];
 
-const METRIC_KEYS = Object.keys(LIMITS);
+const DEFAULT_PROFILE = PROFILES[PROFILES.length - 1];
+
+/** Segment-wise glob match: `*` is one path segment, `**` is this segment and everything below. */
+function matchesPattern(relPath, pattern) {
+  const segments = pattern.split('/');
+  const parts = relPath.split('/');
+  for (let i = 0; i < segments.length; i += 1) {
+    if (segments[i] === '**') return i <= parts.length;
+    if (segments[i] !== '*' && segments[i] !== parts[i]) return false;
+  }
+  return true;
+}
+
+/** The profile that judges this file: first matching pattern, `default` when nothing else fits. */
+function profileFor(relPath) {
+  return PROFILES.find((profile) => matchesPattern(relPath, profile.pattern)) ?? DEFAULT_PROFILE;
+}
+
+const capsFor = (relPath) => profileFor(relPath).caps;
+
+const METRIC_KEYS = Object.keys(DEFAULT_PROFILE.caps);
 const METRIC_LABELS = {
   lines: 'file lines',
   functionLines: 'function lines',
@@ -63,12 +138,20 @@ const TEST_FILE = /\.(spec|test)\.tsx?$/;
 const isTest = (relPath) => TEST_FILE.test(relPath);
 
 /**
- * Size metrics say how much code a block holds, not how tangled it is. A test block grows with
- * every case it proves, so both size metrics are exempt for test files; they stay under
- * complexity, cognitive complexity, depth, params and statements.
+ * Size metrics say how much code a block holds, not how tangled it is. Two contexts are exempt
+ * from both of them:
+ *
+ *   - tests: a block grows with every case it proves;
+ *   - migrations: dated, mechanical schema scripts, written once and never refactored.
+ *
+ * Both stay under complexity, cognitive complexity, depth, params and statements, which is where
+ * an actually tangled script shows up.
  */
 const SIZE_METRICS = new Set(['lines', 'functionLines']);
-const isSizeExempt = (relPath, key) => SIZE_METRICS.has(key) && isTest(relPath);
+const MIGRATIONS_DIR = 'apps/api/src/migrations/';
+const isMigration = (relPath) => relPath.startsWith(MIGRATIONS_DIR);
+const isSizeExempt = (relPath, key) =>
+  SIZE_METRICS.has(key) && (isTest(relPath) || isMigration(relPath));
 
 /** Source roots: every Nx project under apps/ and packages/ that has a src/ directory. */
 const sourceRoots = ['apps', 'packages']
@@ -140,6 +223,11 @@ async function measureMetrics() {
       {
         // Test setup is repetitive and grows with every case: neither size metric is a smell there.
         files: ['**/*.spec.ts', '**/*.test.ts', '**/*.test.tsx'],
+        rules: { 'max-lines': 'off', 'max-lines-per-function': 'off' },
+      },
+      {
+        // Migrations are dated and mechanical: size says nothing, complexity and depth still apply.
+        files: ['apps/api/src/migrations/**/*.{ts,tsx}'],
         rules: { 'max-lines': 'off', 'max-lines-per-function': 'off' },
       },
     ],
@@ -287,9 +375,11 @@ function compare(metrics, duplication, baseline) {
 
   for (const [relPath, entry] of metrics.files) {
     const recorded = baseline.files[relPath];
+    const profile = profileFor(relPath);
     for (const key of METRIC_KEYS) {
       if (isSizeExempt(relPath, key)) continue;
       const value = entry[key];
+      const cap = profile.caps[key];
       if (recorded) {
         const allowed = recorded[key];
         if (allowed === undefined) continue;
@@ -303,14 +393,14 @@ function compare(metrics, duplication, baseline) {
             detail: `${value} > baseline ${allowed} (+${value - allowed})`,
           });
         }
-      } else if (value > LIMITS[key]) {
+      } else if (value > cap) {
         violations.push({
           kind: 'new-file',
           file: relPath,
           metric: key,
           value,
-          allowed: LIMITS[key],
-          detail: `${value} > cap ${LIMITS[key]} (file not in baseline)`,
+          allowed: cap,
+          detail: `${value} > cap ${cap} (${profile.name} profile, file not in baseline)`,
         });
       }
     }
@@ -353,34 +443,46 @@ function compare(metrics, duplication, baseline) {
 // ---------------------------------------------------------------------------------------------
 function printTable(metrics, duplication, baseline) {
   const testCount = [...metrics.files.keys()].filter(isTest).length;
-  const rows = METRIC_KEYS.map((key) => {
-    let worst = { value: -1, file: '' };
-    let overCap = 0;
-    let regressions = 0;
-    for (const [relPath, entry] of metrics.files) {
-      const value = entry[key];
-      if (isSizeExempt(relPath, key)) continue;
-      if (value > LIMITS[key]) overCap += 1;
-      const recorded = baseline?.files[relPath];
-      const allowed = recorded && recorded[key] !== undefined ? recorded[key] : LIMITS[key];
-      if (value > allowed) regressions += 1;
-      if (value > worst.value) worst = { value, file: relPath };
-    }
-    return {
-      metric: `${METRIC_LABELS[key]}${SIZE_METRICS.has(key) ? '*' : ''}`,
-      cap: String(LIMITS[key]),
-      overCap: String(overCap),
-      worst: `${worst.value}`,
-      file: worst.file,
-      status: regressions === 0 ? 'ok' : `FAIL (${regressions})`,
-    };
+  const migrationCount = [...metrics.files.keys()].filter(isMigration).length;
+
+  // One section per profile: the same metric rows, but each row carries the cap that profile
+  // applies, so "150 lines is over the cap" reads differently for api and for web.
+  const sections = PROFILES.map((profile) => {
+    const files = [...metrics.files.entries()].filter(
+      ([relPath]) => profileFor(relPath) === profile,
+    );
+    const rows = METRIC_KEYS.map((key) => {
+      const cap = profile.caps[key];
+      let worst = { value: -1, file: '-' };
+      let overCap = 0;
+      let regressions = 0;
+      for (const [relPath, entry] of files) {
+        const value = entry[key];
+        if (isSizeExempt(relPath, key)) continue;
+        if (value > cap) overCap += 1;
+        const recorded = baseline?.files[relPath];
+        const allowed = recorded && recorded[key] !== undefined ? recorded[key] : cap;
+        if (value > allowed) regressions += 1;
+        if (value > worst.value) worst = { value, file: relPath };
+      }
+      return {
+        metric: `${METRIC_LABELS[key]}${SIZE_METRICS.has(key) ? '*' : ''}`,
+        cap: String(cap),
+        overCap: String(overCap),
+        worst: worst.value < 0 ? '-' : String(worst.value),
+        file: worst.file,
+        status: regressions === 0 ? 'ok' : `FAIL (${regressions})`,
+      };
+    });
+    return { profile, count: files.length, rows };
   });
 
+  const allRows = sections.flatMap((section) => section.rows);
   const widths = {
-    metric: Math.max(4, ...rows.map((row) => row.metric.length)),
-    cap: Math.max(3, ...rows.map((row) => row.cap.length)),
-    overCap: Math.max(8, ...rows.map((row) => row.overCap.length)),
-    worst: Math.max(5, ...rows.map((row) => row.worst.length)),
+    metric: Math.max(4, ...allRows.map((row) => row.metric.length)),
+    cap: Math.max(3, ...allRows.map((row) => row.cap.length)),
+    overCap: Math.max(8, ...allRows.map((row) => row.overCap.length)),
+    worst: Math.max(5, ...allRows.map((row) => row.worst.length)),
   };
 
   const line = (row) =>
@@ -389,19 +491,35 @@ function printTable(metrics, duplication, baseline) {
     `${row.file}  ${row.status}`;
 
   console.log(
-    `quality: ${metrics.files.size} files measured in ${sourceRoots.join(', ')} ` +
-      `(${testCount} test files exempt from size gates and duplication)`,
+    `quality: ${metrics.files.size} files measured in ${sourceRoots.join(', ')} — ` +
+      `profiles ${PROFILES.map((profile) => profile.name).join(', ')} ` +
+      `(${testCount} test files and ${migrationCount} migrations exempt from size gates)`,
   );
-  console.log(
-    `  ${'metric'.padEnd(widths.metric)}  ${'cap'.padStart(widths.cap)}  ` +
-      `${'over cap'.padStart(widths.overCap)}  ${'worst'.padStart(widths.worst)}  worst file  status`,
-  );
-  for (const row of rows) console.log(line(row));
+
+  for (const section of sections) {
+    console.log(`  [${section.profile.name}] ${section.count} files — ${section.profile.pattern}`);
+    if (section.count === 0) {
+      console.log('  (no file matched this profile)');
+      continue;
+    }
+    console.log(
+      `  ${'metric'.padEnd(widths.metric)}  ${'cap'.padStart(widths.cap)}  ` +
+        `${'over cap'.padStart(widths.overCap)}  ${'worst'.padStart(widths.worst)}  worst file  status`,
+    );
+    for (const row of section.rows) console.log(line(row));
+  }
+
   if (testCount > 0) {
     console.log(
       '  * test files (*.spec.ts, *.test.ts, *.test.tsx) are exempt from file lines, function ' +
         'lines and duplication; complexity, cognitive complexity, depth, params and statements ' +
         'still apply.',
+    );
+  }
+  if (migrationCount > 0) {
+    console.log(
+      '  * migrations (apps/api/src/migrations/**) are exempt from file lines and function ' +
+        'lines; complexity, cognitive complexity, depth, params and statements still apply.',
     );
   }
 
