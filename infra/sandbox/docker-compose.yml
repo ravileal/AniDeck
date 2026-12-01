@@ -149,6 +149,11 @@ services:
       # read by transmission/on-torrent-done.sh; the default resolves to the hub service
       # name on the sandbox network, so an override must stay container-reachable.
       HUB_INGEST_URL: ${HUB_INGEST_URL:-http://hub:8095/ingest?origem=transmission}
+      # In-place: the api builds the torrent's `dir` from this and the client decides where the
+      # bytes land, so BOTH services read the same expression — a value that moves here and not
+      # there is the split `deployment-env.spec.ts` pins. Default 1 matches the api's own default
+      # and the sandbox's transmission settings (sandbox-up.sh forces incomplete-dir=false).
+      ANIME_INPLACE: ${ANIME_INPLACE:-1}
       # no USER/PASS on purpose: the sandbox RPC is unauthenticated, so it is published
       # on 127.0.0.1 only (never on the LAN). Prod keeps its own credentials.
     ports:
@@ -380,6 +385,15 @@ services:
       TRANSMISSION_URL: http://transmission:9091/transmission/rpc
       LIBRARY_PATH: /animes
       DOWNLOADS_PATH: /downloads
+      # In-place: the SAME expression the transmission service reads above. The api turns it into
+      # the torrent's `dir`; splitting the two (this key here, another value there) is how the api
+      # ends up writing paths for a client that downloads somewhere else.
+      ANIME_INPLACE: ${ANIME_INPLACE:-1}
+      # Canonical `SxxExx` view of an in-place library, inside the shared library volume: the api
+      # hardlinks each placed file under <MEDIA_LINKS_DIR>/<romaji>/ so Plex/Jellyfin can parse what
+      # the torrent named. The library file keeps its torrent name, so seeding is untouched. Leave
+      # it here and point a Plex/Jellyfin library at /animes/media-links to use the view.
+      MEDIA_LINKS_DIR: ${MEDIA_LINKS_DIR:-/animes/media-links}
       WEB_DIST: /web
       IMPORT_MODE: ${IMPORT_MODE:-copy}
       LOG_LEVEL: ${API_LOG_LEVEL:-info}

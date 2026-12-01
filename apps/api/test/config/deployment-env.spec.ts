@@ -21,6 +21,11 @@
  * that no longer reproduces fails too, so closing a split means deleting its entry. Every pin is an
  * id that names the deployment and the key, so the list reads as the current state of the contract.
  *
+ * The three switches the api could not see are wired now, and what keeps them wired is the rule,
+ * not a pin: `ANIME_INPLACE` reaches the api in both deployments with the exact expression the
+ * downloader reads, `PLAYER_ENABLED` is set wherever a player service is declared, and the sandbox
+ * api gets `MEDIA_LINKS_DIR`. Delete one of those lines and these specs fail.
+ *
  * What this spec cannot see: the host `.env` (gitignored — a deploy may set any of these at
  * runtime), the secrets `setup.sh` writes into it, whether production actually runs `PLAYER=1`
  * (only that the overlay declares the service), and Docker's merge of an image's own `ENV` (the api
@@ -439,25 +444,21 @@ const MEDIA_LINKS_SAFE: SafeDefault = {
 const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> = {
   sandbox: {
     CORS_ORIGINS: CORS_SAFE,
-    MEDIA_LINKS_DIR: MEDIA_LINKS_SAFE,
   },
   production: {
     CORS_ORIGINS: CORS_SAFE,
+    // Opt-in and documented, never enabled by the stack that ships: the media server has no library
+    // pointed at it, so a value here would only create names nothing reads.
     MEDIA_LINKS_DIR: MEDIA_LINKS_SAFE,
     PLAYER_URL: {
       field: 'playerUrl',
       value: '',
-      why: 'empty means the bundle carries the public origin; unused while PLAYER_ENABLED is 0 (see the player pin)',
+      why: 'empty means the bundle carries the public origin; the api hands the web whatever it has',
     },
     PLAYER_INTERNAL_URL: {
       field: 'playerInternalUrl',
       value: 'http://player:8080',
       why: 'the overlay names the service `player` on media_net, which is exactly the default',
-    },
-    PLAYER_TOKEN: {
-      field: 'playerToken',
-      value: '',
-      why: 'unused while the playback routes are off; turning PLAYER_ENABLED on without it answers 401, because the prod player always runs with a token',
     },
     TRANSLATOR_URL: {
       field: 'translatorUrl',
@@ -650,26 +651,17 @@ const findingsOf = (deployment: Deployment): Finding[] => [
  * The splits that exist today, one id each. These are pins, not passes: every entry is a deployment
  * booting on a value it did not intend. Closing one means deleting its line, which is why the
  * "closed" test at the bottom fails when an entry stops reproducing.
+ *
+ * Closed and now held by a rule instead of a pin — deleting the wiring, not this list, is what
+ * fails: `PLAYER_ENABLED` in production (`playerFindings`), `ANIME_INPLACE` in both deployments
+ * (`inPlaceFindings`, which compares the api's expression with the downloader's) and
+ * `MEDIA_LINKS_DIR` in the sandbox (`coveredFindings`, since it is no longer a safe absence).
  */
 const KNOWN_SPLITS: readonly string[] = [
-  // sandbox — `infra/sandbox/.env.example` documents ANIME_INPLACE=0 as "the old flow", and
-  // README.md §In-place promises the same, but the compose api service has no ANIME_INPLACE entry:
-  // the api always runs on its default (1) and the knob reaches nobody. The stack stays consistent
-  // (sandbox-up.sh pins incomplete-dir=false), so what is broken is the documented switch.
-  'sandbox/inert-knob/ANIME_INPLACE',
   // sandbox — WEB_BIND is declared next to WEB_PORT but only WEB_PORT is read (sandbox-up.sh);
   // nothing binds a web service, because the api is the single ingress.
   'sandbox/dead-key/WEB_BIND',
 
-  // production — `docker-compose.yml` gives transmission `${ANIME_INPLACE:-0}`; the `anime-tracker`
-  // service has no such key, so the api keeps its code default (1). Set ANIME_INPLACE=0 (the
-  // documented way back to download-then-copy) and the api keeps sending in-place `dir` values
-  // while transmission writes under /downloads/incomplete.
-  'production/in-place/ANIME_INPLACE',
-  // production — `docker-compose.player.yml` (PLAYER=1) declares the `player` service, the api
-  // never sets PLAYER_ENABLED, and loadConfig defaults it to 0: every playback route answers
-  // 503 player_disabled while a healthy player sits on media_net.
-  'production/player/PLAYER_ENABLED',
   // production — the api's aliases. `setup.sh` seeds ANIME_IMPORT_MODE and ANIME_INPLACE into the
   // generated .env, but these seven sources exist only inside docker-compose.anime.yml: a deploy
   // from .env.example cannot discover or change them, and the target silently keeps the compose

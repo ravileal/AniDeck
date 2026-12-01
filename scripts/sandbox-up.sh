@@ -124,7 +124,12 @@ for pair in "PLAYER_IMAGE=$PLAYER_IMAGE" "PLAYER_VERSION=$PLAYER_VERSION" \
 done
 
 # --- host directories (created once, outside the repo) ------------------------------
-for dir in "$SANDBOX_DOWNLOADS/anime" "$SANDBOX_DOWNLOADS/complete" "$SANDBOX_DOWNLOADS/incomplete" "$SANDBOX_LIBRARY"; do
+# media-links/ is the MEDIA_LINKS_DIR default (infra/sandbox/.env.example): the canonical SxxExx
+# view the api hardlinks into, under the same library tree Plex/Jellyfin read at /animes. Created
+# up front so a library pointed at it exists before the first import.
+for dir in \
+	"$SANDBOX_DOWNLOADS/anime" "$SANDBOX_DOWNLOADS/complete" "$SANDBOX_DOWNLOADS/incomplete" \
+	"$SANDBOX_LIBRARY" "$SANDBOX_LIBRARY/media-links"; do
 	mkdir -p "$dir"
 done
 mkdir -p "$SANDBOX_DIR/data/hub" "$SANDBOX_DIR/data/transmission" "$SANDBOX_DIR/data/api" "$SANDBOX_DIR/data/jellyfin"
