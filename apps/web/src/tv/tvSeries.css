@@ -278,6 +278,10 @@
 .tv-series-item:focus-visible,
 .tv-series-back:focus,
 .tv-series-back:focus-visible,
+.tv-series-cancel:focus,
+.tv-series-cancel:focus-visible,
+.tv-series-delete:focus,
+.tv-series-delete:focus-visible,
 .tv-series-download:focus,
 .tv-series-download:focus-visible {
   outline: none;
@@ -567,12 +571,18 @@
 
 /* --- the `Baixar` icon inside the still (S2, pedido 6) --------------------- */
 
+/*
+ * The round action of a still (`Baixar`, `Cancelar`, `Excluir`): the skin is written once here — the
+ * box model, the transition and the tap behaviour — so a viewer reads "this still has an action on
+ * the right" whatever the verb is. Each control below states the measure of its own target, its
+ * resting opacity, and the alignment of the two that sit on the row's second line.
+ */
+.tv-series-cancel,
+.tv-series-delete,
 .tv-series-download {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
@@ -580,13 +590,19 @@
   color: var(--text, #f5f7fa);
   font: inherit;
   cursor: pointer;
-  opacity: 0.72;
   transition:
     opacity 120ms ease,
     transform 120ms ease,
     border-color 120ms ease,
     background-color 120ms ease;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* 46px is the still's own measure for a trailing action: the target size belongs to the control. */
+.tv-series-download {
+  width: 46px;
+  height: 46px;
+  opacity: 0.72;
 }
 
 .tv-series-download-glyph {
@@ -612,26 +628,10 @@
  * and its data.
  */
 .tv-series-cancel {
-  flex: 0 0 auto;
-  align-self: center;
-  display: grid;
-  place-items: center;
   width: 46px;
   height: 46px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 8%);
-  color: var(--text, #f5f7fa);
-  font: inherit;
-  cursor: pointer;
+  align-self: center;
   opacity: 0.78;
-  transition:
-    opacity 120ms ease,
-    transform 120ms ease,
-    border-color 120ms ease,
-    background-color 120ms ease;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .tv-series-cancel-glyph {
@@ -639,13 +639,9 @@
   height: 24px;
 }
 
-.tv-series-cancel:focus,
-.tv-series-cancel:focus-visible {
-  outline: none;
-}
-
 /* The ring entered the action: accent, never a white frame (same rule as every control here). */
-.tv-series-cancel[data-cancel-focused='true'] {
+.tv-series-cancel[data-cancel-focused='true'],
+.tv-series-delete[data-delete-focused='true'] {
   border-color: var(--accent, #63a4ff);
   background: rgb(255 255 255 / 18%);
   opacity: 1;
@@ -667,46 +663,15 @@
  * deletes and the toast explains what undoing it means, so nothing here has to ask.
  */
 .tv-series-delete {
-  flex: 0 0 auto;
-  align-self: center;
-  display: grid;
-  place-items: center;
   width: 46px;
   height: 46px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 8%);
-  color: var(--text, #f5f7fa);
-  font: inherit;
-  cursor: pointer;
+  align-self: center;
   opacity: 0.66;
-  transition:
-    opacity 120ms ease,
-    transform 120ms ease,
-    border-color 120ms ease,
-    background-color 120ms ease;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.tv-series-delete:focus,
-.tv-series-delete:focus-visible {
-  outline: none;
 }
 
 .tv-series-delete-glyph {
   width: 24px;
   height: 24px;
-}
-
-/* The ring entered the control: accent, never a danger frame (same rule as every control here). */
-.tv-series-delete[data-delete-focused='true'] {
-  border-color: var(--accent, #63a4ff);
-  background: rgb(255 255 255 / 18%);
-  opacity: 1;
-  transform: scale(1.06);
-  box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
-  outline: none;
 }
 
 /*

@@ -6,6 +6,7 @@ import type { AnimeMetadata } from '../metadata/index.js';
 import type { AiringState } from '../series/series.airing.js';
 import { deriveAiring, isAired } from '../series/series.airing.js';
 import { buildEpisodeList, hasKnownTotal } from '../series/series.episodes.js';
+import { applyAdditiveMetadata } from '../series/series.metadata.js';
 import { ANILIST_CLIENT } from '../series/series.providers.js';
 import type { AniListPort } from '../series/series.providers.js';
 import { compareCandidates, isCandidate } from './airing.candidates.js';
@@ -101,9 +102,8 @@ export class AiringScanService {
    * One candidate's AniList read, its three column writes and the "did anything move" verdict.
    *
    * T37 F5: this is the existing metadata refresh, so it is also where `banner_image` is backfilled
-   * — one write, only when AniList answered a banner the row does not carry yet. A `null` answer
-   * never clears a stored one (an entry that lost its artwork is not a reason to erase what the TV
-   * screen is already painting). The genre chips, studio and score badge follow the same rule.
+   * — the same additive write `SeriesRefreshService` runs on request, shared through
+   * `applyAdditiveMetadata` so the "empty never clears" rule cannot drift between the two paths.
    */
   private async refreshSeries(
     series: Series,
@@ -120,7 +120,7 @@ export class AiringScanService {
 
     const airing = deriveAiring(media, now);
     schedules.set(series.id, media.airDates ?? {});
-    await this.applyMetadata(series, media);
+    await applyAdditiveMetadata(this.seriesRepo, series, media);
 
     const unchangedColumns =
       airing.airingStatus === series.airingStatus &&
@@ -132,24 +132,6 @@ export class AiringScanService {
     // A `null` answer means the series was deleted mid-run; it still counts as a rewrite attempt.
     await this.seriesRepo.updateAiring(series.id, airing);
     return { airing, changed: true };
-  }
-
-  /**
-   * T37 F5 + the additive metadata refresh: `banner_image` only when AniList answered one the row
-   * does not carry, and the genre chips, studio and score badge from the payload the scan already
-   * fetched. `updateMetadata` is additive on its own, so no comparison is duplicated here.
-   */
-  private async applyMetadata(series: Series, media: AnimeMetadata): Promise<void> {
-    if (media.bannerImage !== null && media.bannerImage !== (series.bannerImage ?? null)) {
-      await this.seriesRepo.updateBannerImage(series.id, media.bannerImage);
-    }
-
-    await this.seriesRepo.updateMetadata(series.id, {
-      genres: media.genres ?? [],
-      studios: media.studios ?? [],
-      averageScore: media.averageScore ?? null,
-      description: media.description ?? null,
-    });
   }
 
   /**

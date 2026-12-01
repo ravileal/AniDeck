@@ -25,28 +25,16 @@ export * from './series/notices';
 export * from './series/title';
 
 /**
- * Formats whose releases are episodes of a season (T14.2; mirrors the api's `EPISODIC_FORMATS`).
+ * AniList `Media.format` semantics (T14.2), re-exported so every caller keeps importing them from
+ * this barrel.
  *
- * These two are the only values this barrel defines itself, and deliberately: the block is
- * byte-identical to `apps/api/src/series/series.format.ts`, which the quality gate already lists as
- * a known duplicate *pair by file name*. Moving them into `series/` would rename the pair and the
- * gate would read it as a new clone; the api side is not this lane's to change. When the pair is
- * finally collapsed, this block is the half that goes.
+ * The implementation is the domain package's `episodic-formats` entry point, not a copy: the api's
+ * scoring preview and this screen ask the same question ("is this entry an episode of a season?")
+ * and a divergence between them would be a preview that promises an episode neither side can grab.
+ * The barrel re-exports instead of redefining, so the pair of files that used to be byte-identical
+ * is now one file that both packages import.
  */
-export const EPISODIC_FORMATS: ReadonlySet<string> = new Set([
-  'TV',
-  'TV_SHORT',
-  'ONA',
-  'OVA',
-  'SPECIAL',
-]);
-
-/**
- * `true` when the entry is an episode-carrying series, so the rules preview can simulate the
- * automatic download of one episode. A film (`MOVIE`), a music video and an unclassified entry
- * answer `false`: there is no episode to choose.
- */
-export const isEpisodicFormat = (format: string | null | undefined): boolean => {
-  if (typeof format !== 'string') return false;
-  return EPISODIC_FORMATS.has(format.trim().toUpperCase());
-};
+export {
+  EPISODIC_FORMATS,
+  isEpisodicFormat,
+} from '@ravileal/anime-tracker-domain/episodic-formats';

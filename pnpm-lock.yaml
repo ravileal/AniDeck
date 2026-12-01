@@ -144,6 +144,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@ravileal/anime-tracker-domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@ravileal/liveplay-player':
         specifier: file:../../vendor/liveplay-player-0.6.2.tgz
         version: file:vendor/liveplay-player-0.6.2.tgz

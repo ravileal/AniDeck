@@ -1,8 +1,21 @@
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+
+const fromRoot = (relative: string): string => fileURLToPath(new URL(relative, import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
+  // The shared domain values are read from their `src`, exactly as `apps/api`'s vitest config does:
+  // the workspace package is not built in this repo, so resolving it through `dist` would make the
+  // dev server and the test run depend on a prior `nx build`.
+  resolve: {
+    alias: {
+      '@ravileal/anime-tracker-domain/episodic-formats': fromRoot(
+        '../../packages/domain/src/episodic-formats.ts',
+      ),
+    },
+  },
   server: {
     port: 8480,
     strictPort: true,

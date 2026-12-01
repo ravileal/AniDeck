@@ -72,22 +72,7 @@ export class KnexReleaseRepository implements ReleaseRepository {
         }
 
         // `indexer`, `series_id` and `guid` are not part of the update: the feed item is the same.
-        await trx(TABLE)
-          .where('id', existing.id)
-          .update({
-            title: input.title,
-            info_hash: input.infoHash ?? null,
-            size: input.size,
-            seeders: input.seeders ?? null,
-            category: input.category ?? null,
-            parsed: toObjectJson(input.parsed),
-            score: input.score ?? 0,
-            verdict: parseVerdict(input.verdict),
-            rejected_reason: input.rejectedReason ?? null,
-            reasons: toStringArrayJson(input.reasons),
-            published_at: input.publishedAt ?? null,
-            fetched_at: input.fetchedAt ?? fetchedAt,
-          });
+        await trx(TABLE).where('id', existing.id).update(toFeedColumns(input, fetchedAt));
         ids.push(existing.id);
       }
     });
@@ -159,12 +144,13 @@ export class KnexReleaseRepository implements ReleaseRepository {
   }
 }
 
-/** Column shape shared by `insertMany` and `upsertMany`; `fetchedAt` is resolved once per batch. */
-const toRow = (input: NewRelease, fetchedAt: string) => ({
-  series_id: input.seriesId,
-  indexer: input.indexer,
+/**
+ * The columns a feed item always carries on a stored row. Identity (`series_id`, `indexer`, `guid`)
+ * is added only on insert: an item already stored under that identity is updated in place, and the
+ * in-place update rewrites exactly this shape — so the two writes cannot drift apart.
+ */
+const toFeedColumns = (input: NewRelease, fetchedAt: string) => ({
   title: input.title,
-  guid: input.guid,
   info_hash: input.infoHash ?? null,
   size: input.size,
   seeders: input.seeders ?? null,
@@ -176,6 +162,14 @@ const toRow = (input: NewRelease, fetchedAt: string) => ({
   reasons: toStringArrayJson(input.reasons),
   published_at: input.publishedAt ?? null,
   fetched_at: input.fetchedAt ?? fetchedAt,
+});
+
+/** Full insert row: the feed columns plus the identity of the feed item. */
+const toRow = (input: NewRelease, fetchedAt: string) => ({
+  series_id: input.seriesId,
+  indexer: input.indexer,
+  guid: input.guid,
+  ...toFeedColumns(input, fetchedAt),
 });
 
 const compareReleases = (left: Release, right: Release): number => {

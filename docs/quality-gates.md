@@ -143,6 +143,33 @@ Como nos testes, a isenção vale na coleta, na gravação da baseline, na compa
 baseline não registra `lines` nem `functionLines` para arquivo de migração: só as cinco métricas de
 complexidade estrutural ficam gravadas.
 
+### Migrações e duplicação
+
+A mesma isenção vale para a **duplicação**: o `jscpd` não mede `apps/api/src/**/migrations/**`, e o par
+que existe hoje é o caso que prova por quê.
+
+`20261116000001_blocklist_transient_peers.down()` recria a tabela `blocklist` com a forma exata que
+`20261030000003_blocklist.up()` criou — mesmas colunas, mesmos NOT NULLs, `info_hash` único — e isso é
+deliberado: um `down()` tem de devolver o schema ao estado anterior à sua própria execução, e não pode
+inventar as linhas que o `up()` apagou. Extrair esse `createTable` para um módulo compartilhado
+"resolveria" o clone ao preço de tornar duas migrações **já aplicadas** dependentes de um arquivo que
+qualquer commit futuro pode mudar: a migração deixaria de ser o snapshot datado do schema que ela
+aplicou, e um `down()` de 2026 passaria a depender do código de 2027. Como remover a repetição aqui
+exige editar um script datado que já rodou ou criar essa dependência entre dois snapshots, duplicação
+entre migrações é **esperada**, não dívida — e o gate não deve cobrá-la.
+
+O que muda no medidor (`scripts/quality.mjs`): em `measureDuplication()`, a lista de `--ignore` do
+`jscpd` passa a incluir `**/migrations/**`, junto dos testes e dos `.d.ts` que já estão lá. O arquivo
+ignorado sai do corpus inteiro, então nenhum par tem migração de um lado ou do outro — o que a isenção
+abre mão de ver é só isso: um bloco copiado **entre** uma migração e código de produção, que não teria
+como ser corrigido no lado datado de qualquer forma. A porcentagem global e os pares do resto do repo
+seguem medidos e ratchetados como hoje; os tetos do perfil `api` continuam valendo para migração.
+
+Enquanto essa isenção não entra no medidor, o par
+`20261030000003_blocklist.ts <-> 20261116000001_blocklist_transient_peers.ts` fica em
+`quality-baseline.json` como a única exceção de duplicação documentada — é exatamente o par que a
+isenção apaga, sem tocar em nenhum script datado.
+
 ## Lendo a saída
 
 `pnpm quality` imprime uma seção por perfil, com o teto aplicável em cada linha, mesmo quando passa:

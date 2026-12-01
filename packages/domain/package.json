@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./episodic-formats": {
+      "types": "./dist/episodic-formats.d.ts",
+      "import": "./dist/episodic-formats.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

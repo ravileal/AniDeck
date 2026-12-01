@@ -70,9 +70,9 @@
       "statements": 10
     },
     "apps/api/src/airing/airing.service.ts": {
-      "lines": 219,
+      "lines": 201,
       "functionLines": 54,
-      "complexity": 8,
+      "complexity": 7,
       "cognitive": 8,
       "depth": 3,
       "params": 4,
@@ -172,6 +172,15 @@
       "depth": 0,
       "params": 2,
       "statements": 4
+    },
+    "apps/api/src/common/query-params.ts": {
+      "lines": 37,
+      "functionLines": 9,
+      "complexity": 6,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 2,
+      "statements": 6
     },
     "apps/api/src/common/request-host.ts": {
       "lines": 14,
@@ -695,9 +704,9 @@
       "statements": 7
     },
     "apps/api/src/db/repositories/release.repository.ts": {
-      "lines": 193,
-      "functionLines": 43,
-      "complexity": 10,
+      "lines": 187,
+      "functionLines": 28,
+      "complexity": 8,
       "cognitive": 7,
       "depth": 2,
       "params": 2,
@@ -2313,13 +2322,13 @@
       "statements": 0
     },
     "apps/api/src/releases/releases.controller.ts": {
-      "lines": 72,
+      "lines": 46,
       "functionLines": 16,
-      "complexity": 6,
-      "cognitive": 3,
-      "depth": 1,
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
       "params": 5,
-      "statements": 6
+      "statements": 3
     },
     "apps/api/src/releases/releases.coverage.read.ts": {
       "lines": 70,
@@ -2746,13 +2755,13 @@
       "statements": 7
     },
     "apps/api/src/series/series.controller.ts": {
-      "lines": 216,
+      "lines": 197,
       "functionLines": 13,
-      "complexity": 6,
-      "cognitive": 3,
-      "depth": 1,
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 0,
       "params": 4,
-      "statements": 6
+      "statements": 4
     },
     "apps/api/src/series/series.create.ts": {
       "lines": 195,
@@ -2922,13 +2931,13 @@
       "statements": 0
     },
     "apps/api/src/series/series.format.ts": {
-      "lines": 26,
-      "functionLines": 4,
-      "complexity": 2,
-      "cognitive": 1,
-      "depth": 1,
-      "params": 1,
-      "statements": 2
+      "lines": 17,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
     },
     "apps/api/src/series/series.mapper.episode.ts": {
       "lines": 83,
@@ -2956,6 +2965,15 @@
       "depth": 0,
       "params": 0,
       "statements": 0
+    },
+    "apps/api/src/series/series.metadata.ts": {
+      "lines": 33,
+      "functionLines": 16,
+      "complexity": 8,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 3,
+      "statements": 3
     },
     "apps/api/src/series/series.module.ts": {
       "lines": 46,
@@ -3010,9 +3028,9 @@
       "statements": 17
     },
     "apps/api/src/series/series.refresh.ts": {
-      "lines": 277,
+      "lines": 270,
       "functionLines": 50,
-      "complexity": 10,
+      "complexity": 9,
       "cognitive": 10,
       "depth": 3,
       "params": 3,
@@ -3541,13 +3559,13 @@
       "statements": 12
     },
     "apps/web/src/api/series.ts": {
-      "lines": 52,
-      "functionLines": 4,
-      "complexity": 2,
-      "cognitive": 1,
-      "depth": 1,
-      "params": 1,
-      "statements": 2
+      "lines": 40,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
     },
     "apps/web/src/api/series/download.ts": {
       "lines": 42,
@@ -6627,6 +6645,22 @@
       "params": 0,
       "statements": 0
     },
+    "packages/domain/src/episodic-formats.spec.ts": {
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 0,
+      "statements": 4
+    },
+    "packages/domain/src/episodic-formats.ts": {
+      "lines": 29,
+      "functionLines": 4,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 2
+    },
     "packages/domain/src/errors.ts": {
       "lines": 41,
       "functionLines": 5,
@@ -7365,66 +7399,17 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.149,
-    "clones": 8,
-    "lines": 73023,
-    "tokens": 377611,
+    "percentage": 0.012,
+    "clones": 1,
+    "lines": 72933,
+    "tokens": 377400,
     "blocks": [
-      {
-        "key": "504da4bfbcf90730",
-        "tokens": 89,
-        "lines": 11,
-        "instances": 2,
-        "where": "apps/api/src/airing/airing.service.ts:142-152 <-> apps/api/src/series/series.refresh.ts:168-178"
-      },
-      {
-        "key": "507ad0d2b11c803f",
-        "tokens": 93,
-        "lines": 13,
-        "instances": 2,
-        "where": "apps/api/src/db/repositories/release.repository.ts:167-179 <-> apps/api/src/db/repositories/release.repository.ts:78-90"
-      },
-      {
-        "key": "614977b8138cdd90",
-        "tokens": 70,
-        "lines": 10,
-        "instances": 2,
-        "where": "apps/web/src/tv/tvSeries.css:648-657 <-> apps/web/src/tv/tvSeries.css:703-713"
-      },
       {
         "key": "627dab9a2e3327b8",
         "tokens": 84,
         "lines": 9,
         "instances": 2,
         "where": "apps/api/src/db/migrations/20261030000003_blocklist.ts:20-28 <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts:36-44"
-      },
-      {
-        "key": "9d9249c71bccd79d",
-        "tokens": 156,
-        "lines": 22,
-        "instances": 2,
-        "where": "apps/api/src/releases/releases.controller.ts:51-72 <-> apps/api/src/series/series.controller.ts:195-216"
-      },
-      {
-        "key": "a9faa11be0d24063",
-        "tokens": 73,
-        "lines": 13,
-        "instances": 2,
-        "where": "apps/web/src/tv/tvSeries.css:571-583 <-> apps/web/src/tv/tvSeries.css:616-628"
-      },
-      {
-        "key": "c628ae9398a8b9ec",
-        "tokens": 71,
-        "lines": 16,
-        "instances": 2,
-        "where": "apps/api/src/series/series.format.ts:11-26 <-> apps/web/src/api/series.ts:36-52"
-      },
-      {
-        "key": "e14f1660dd2c4504",
-        "tokens": 85,
-        "lines": 15,
-        "instances": 2,
-        "where": "apps/web/src/tv/tvSeries.css:614-628 <-> apps/web/src/tv/tvSeries.css:669-683"
       }
     ]
   }

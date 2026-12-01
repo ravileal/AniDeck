@@ -1,26 +1,17 @@
 /**
  * AniList `Media.format` semantics the api needs beyond the season chain (task T14.2).
  *
- * The automatic download always walks one episode at a time, so the rules preview can only offer
- * "what would be grabbed for episode N" when the entry actually is an episode-carrying series.
- * A film is one release, a music video is not a season, and an entry AniList did not classify is
- * left alone: the screen must not invent an episode for a format it cannot name.
+ * The rule itself lives in the domain package, under its own subpath entry
+ * (`@ravileal/anime-tracker-domain/episodic-formats`), because the web asks the same question to
+ * build the same rules preview: one implementation shared through the workspace, instead of a copy
+ * on each side of the wire. This module keeps the api's import path (`../series/series.format.js`)
+ * while the api is not the owner of the answer.
+ *
+ * Why the subpath and not the domain barrel: the barrel's runtime surface is pinned by
+ * `packages/domain/src/index.spec.ts`, which asserts the exact exported vocabulary. The formats are
+ * a second, narrower entry point — additive on purpose, so the barrel contract does not move.
  */
-
-/** Formats whose releases are episodes of a season (TV, TV_SHORT, ONA, OVA, SPECIAL). */
-export const EPISODIC_FORMATS: ReadonlySet<string> = new Set([
-  'TV',
-  'TV_SHORT',
-  'ONA',
-  'OVA',
-  'SPECIAL',
-]);
-
-/**
- * `true` when `format` is an episode-carrying format. Anything else — `MOVIE`, `MUSIC`, `UNKNOWN`
- * or a null column written before the field existed — answers `false`.
- */
-export const isEpisodicFormat = (format: string | null | undefined): boolean => {
-  if (typeof format !== 'string') return false;
-  return EPISODIC_FORMATS.has(format.trim().toUpperCase());
-};
+export {
+  EPISODIC_FORMATS,
+  isEpisodicFormat,
+} from '@ravileal/anime-tracker-domain/episodic-formats';

@@ -20,6 +20,9 @@
     "baseUrl": ".",
     "paths": {
       "@ravileal/anime-tracker-domain": ["packages/domain/src/index.ts"],
+      "@ravileal/anime-tracker-domain/episodic-formats": [
+        "packages/domain/src/episodic-formats.ts"
+      ],
       "@ravileal/anime-tracker-indexers": ["packages/indexers/src/index.ts"],
       "@ravileal/anime-tracker-event-hub": ["packages/event-hub/src/index.ts"]
     }

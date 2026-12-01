@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -16,6 +15,7 @@ import {
 } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
 import type { Response } from 'express';
+import { parseOptionalBoolean, parseOptionalInteger } from '../common/query-params.js';
 import { requestHost } from '../common/request-host.js';
 import { EpisodeListEnricher } from '../progress/episode-list.enricher.js';
 import { CreateSeriesDto, UpdateSeriesDto } from './series.dto.js';
@@ -195,22 +195,3 @@ export class SeriesController {
     return this.service.download(id, season, number);
   }
 }
-
-/** Accepts exactly `true`/`false` (the contract's spelling); anything else is a 400. */
-const parseOptionalBoolean = (name: string, raw: string | undefined): boolean | undefined => {
-  if (raw === undefined || raw === '') return undefined;
-  if (raw === 'true') return true;
-  if (raw === 'false') return false;
-  throw new BadRequestException(`${name} must be true or false`);
-};
-
-/** Positive integer query parameter, or `undefined` when absent. */
-const parseOptionalInteger = (name: string, raw: string | undefined): number | undefined => {
-  if (raw === undefined || raw === '') return undefined;
-  if (!/^\d+$/.test(raw)) throw new BadRequestException(`${name} must be a positive integer`);
-  const parsed = Number(raw);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    throw new BadRequestException(`${name} must be a positive integer`);
-  }
-  return parsed;
-};

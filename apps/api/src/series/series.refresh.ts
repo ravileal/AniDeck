@@ -16,6 +16,7 @@ import {
 } from '../metadata/index.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import { toSeriesDto } from './series.mapper.js';
+import { applyAdditiveMetadata } from './series.metadata.js';
 import { ANILIST_CLIENT } from './series.providers.js';
 import type { AniListPort } from './series.providers.js';
 import type {
@@ -159,23 +160,15 @@ export class SeriesRefreshService {
   }
 
   /**
-   * The two additive writes, then a read-back that decides what actually changed.
+   * The additive writes (shared with the airing sweep through `applyAdditiveMetadata`), then a
+   * read-back that decides what actually changed.
    *
    * The diff is computed from the stored row before and after, never from the AniList payload: the
    * repository owns the "empty never clears" rule, so a field AniList answered but the row already
    * carried must not be reported as changed. That is what makes a second run answer `changed: []`.
    */
   private async apply(series: Series, media: AnimeMetadata): Promise<SeriesRefreshDto> {
-    if (media.bannerImage !== null && media.bannerImage !== (series.bannerImage ?? null)) {
-      await this.seriesRepo.updateBannerImage(series.id, media.bannerImage);
-    }
-
-    await this.seriesRepo.updateMetadata(series.id, {
-      genres: media.genres ?? [],
-      studios: media.studios ?? [],
-      averageScore: media.averageScore ?? null,
-      description: media.description ?? null,
-    });
+    await applyAdditiveMetadata(this.seriesRepo, series, media);
 
     // T41: the pt-BR synopsis follows the original. Translation happens *after* the additive write,
     // against the text the row now stores, so a refresh that learned a new synopsis translates the
