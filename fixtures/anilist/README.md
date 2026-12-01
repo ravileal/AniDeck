@@ -20,6 +20,20 @@ counting down 29 → 28 → 27 across the three calls; no `Retry-After` was retu
 `x-ratelimit-remaining`/`x-ratelimit-reset` handling is therefore covered by tests that synthesise
 the headers, not by this capture.
 
+## Shape captures (T1.7)
+
+Captured 2026-12-01 with the current selection set, because the three files above predate fields the
+documents now request (`bannerImage`, `studios`, `airingSchedule`, `relations`). They exist only for
+`apps/api/test/metadata/contract-manifest.spec.ts`: the test proves every path the document selects
+is present, so these files must stay complete responses to `documents.ts` — trimming only removes
+`data.Page.media` entries past the first five, `data.Media` stays whole.
+
+| File | Request | Kept |
+|---|---|---|
+| `shape-search-yagate.json` | `SearchAnime(search: "Yagate Kimi ni Naru", perPage: 10)` | the single result + `pageInfo` |
+| `shape-media-101573.json` | `AnimeById(id: 101573)` | whole `data.Media` |
+| `shape-season-fall-2026.json` | `SeasonalAnime(season: FALL, seasonYear: 2026, perPage: 50, page: 1)` | first 5 of 50 results + `pageInfo` |
+
 ## Derived fixtures (not captures)
 
 Documented because the live API cannot return all of these on demand, and a future reader must not

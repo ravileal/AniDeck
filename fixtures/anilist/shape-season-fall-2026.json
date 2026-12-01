@@ -1,0 +1,858 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": {
+        "total": 5000,
+        "currentPage": 1,
+        "lastPage": 100,
+        "hasNextPage": true
+      },
+      "media": [
+        {
+          "id": 195539,
+          "idMal": 61990,
+          "title": {
+            "romaji": "Cyberpunk: Edgerunners 2",
+            "english": "Cyberpunk: Edgerunners 2",
+            "native": "サイバーパンク: エッジランナーズ2"
+          },
+          "synonyms": ["サイバーパンク: エッジランナーズ II", "Cyberpunk: Edgerunners II"],
+          "format": "ONA",
+          "seasonYear": 2026,
+          "episodes": 10,
+          "status": "FINISHED",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx195539-4LdfmKIHzuxr.png"
+          },
+          "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/195539-lO5SUdp4SOrq.jpg",
+          "genres": ["Action", "Drama", "Sci-Fi"],
+          "studios": {
+            "edges": [
+              {
+                "isMain": true,
+                "node": {
+                  "name": "TRIGGER"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "CD PROJEKT RED"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Netflix"
+                }
+              }
+            ]
+          },
+          "averageScore": 83,
+          "description": "<i>Cyberpunk: Edgerunners 2</i> pulls you back into Night City, where lives become entangled to the extreme. Weak, a washed-up cyberpunk legend, is now forced to live without chrome as he searches for a sense of purpose in a world that’s passed him by. Meanwhile, the deadly nomad D sets out on a path to revenge that brings him close to corpo secrets never meant to be found. Across this ten-episode standalone series, uncover a story of family, obsession, legacy — and how your lens reflects the stories of the people around you..<br><br>\n\nWhen the world is blinded by spectacle, what extremes do you have to go to make your story matter?<br><br>\n(Source: Cyberpunk: Edgerunners 2 Official Site, Official Twitter)",
+          "airingSchedule": {
+            "nodes": [
+              {
+                "episode": 1,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 2,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 3,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 4,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 5,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 6,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 7,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 8,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 9,
+                "airingAt": 1792479600
+              },
+              {
+                "episode": 10,
+                "airingAt": 1792479600
+              }
+            ]
+          },
+          "relations": {
+            "edges": [
+              {
+                "relationType": "OTHER",
+                "node": {
+                  "id": 120377,
+                  "idMal": 42310,
+                  "title": {
+                    "romaji": "Cyberpunk: Edgerunners",
+                    "english": "Cyberpunk: Edgerunners"
+                  },
+                  "format": "ONA",
+                  "seasonYear": 2022,
+                  "status": "FINISHED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx120377-ayZPoxiWt4Li.jpg"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": 195516,
+          "idMal": 61987,
+          "title": {
+            "romaji": "Kusuriya no Hitorigoto 3rd Season",
+            "english": "The Apothecary Diaries Season 3",
+            "native": "薬屋のひとりごと 第3期"
+          },
+          "synonyms": [
+            "Les Carnets de l'Apothicaire Saison 3",
+            "Die Tagebücher der Apothekerin Season 3",
+            "Diários de uma Apotecária 3ª Temporada",
+            "Монолог фармацевта 3",
+            "Los diarios de la boticaria temporada 3"
+          ],
+          "format": "TV",
+          "seasonYear": 2026,
+          "episodes": 12,
+          "status": "RELEASING",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx195516-MJpUZlOberqH.jpg"
+          },
+          "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/195516-B5M0cPaQbQXI.jpg",
+          "genres": ["Drama", "Mystery"],
+          "studios": {
+            "edges": [
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Toho"
+                }
+              },
+              {
+                "isMain": true,
+                "node": {
+                  "name": "OLM"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Nippon Television Network"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Imagica Infos"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "OLM"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Dentsu"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Shogakukan"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Square Enix"
+                }
+              }
+            ]
+          },
+          "averageScore": 85,
+          "description": "In the aftermath of the Shi Clan’s rebellion, things have finally settled down, and Maomao has returned to her old life as a pharmacist in the pleasure district.\n<br><br>\nOne day, triggered by a breakfast served at the Verdigris House, Maomao senses an anomaly and begins investigating its true nature.\n<br><br>\nMeanwhile, Jinshi, who has revealed his true identity as the Imperial brother and begun to face his heavy responsibilities, is deeply troubled by the final message left by Loulan: a warning of an impending \"disaster that will strike the nation.\"\n<br><br>\nTo make matters worse, rumors of a mysterious shrine maiden who deceives the people begin to spread, casting a dark shadow over the country of Li once again.\n<br><br>\nFrom the depths of the inner court to the city streets, and across foreign borders—the world grows wider, and the stakes even higher for Maomao and Jinshi.\n<br><br>\n(Source: Crunchyroll)",
+          "airingSchedule": {
+            "nodes": [
+              {
+                "episode": 1,
+                "airingAt": 1790949600
+              },
+              {
+                "episode": 2,
+                "airingAt": 1791554400
+              },
+              {
+                "episode": 3,
+                "airingAt": 1792159200
+              },
+              {
+                "episode": 4,
+                "airingAt": 1792764000
+              },
+              {
+                "episode": 5,
+                "airingAt": 1793368800
+              },
+              {
+                "episode": 6,
+                "airingAt": 1793973600
+              },
+              {
+                "episode": 7,
+                "airingAt": 1794578400
+              },
+              {
+                "episode": 8,
+                "airingAt": 1795183200
+              },
+              {
+                "episode": 9,
+                "airingAt": 1795788000
+              },
+              {
+                "episode": 10,
+                "airingAt": 1796392800
+              },
+              {
+                "episode": 11,
+                "airingAt": 1796997600
+              },
+              {
+                "episode": 12,
+                "airingAt": 1797602400
+              }
+            ]
+          },
+          "relations": {
+            "edges": [
+              {
+                "relationType": "ADAPTATION",
+                "node": {
+                  "id": 99026,
+                  "idMal": 86769,
+                  "title": {
+                    "romaji": "Kusuriya no Hitorigoto",
+                    "english": "The Apothecary Diaries"
+                  },
+                  "format": "NOVEL",
+                  "seasonYear": null,
+                  "status": "RELEASING",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/nx99026-5Eg650WAd9Rj.jpg"
+                  }
+                }
+              },
+              {
+                "relationType": "PREQUEL",
+                "node": {
+                  "id": 176301,
+                  "idMal": 58514,
+                  "title": {
+                    "romaji": "Kusuriya no Hitorigoto 2nd Season",
+                    "english": "The Apothecary Diaries Season 2"
+                  },
+                  "format": "TV",
+                  "seasonYear": 2025,
+                  "status": "FINISHED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx176301-TIGmldLffQGX.jpg"
+                  }
+                }
+              },
+              {
+                "relationType": "SEQUEL",
+                "node": {
+                  "id": 200927,
+                  "idMal": 62841,
+                  "title": {
+                    "romaji": "Kusuriya no Hitorigoto 3rd Season Part 2",
+                    "english": null
+                  },
+                  "format": "TV",
+                  "seasonYear": 2027,
+                  "status": "NOT_YET_RELEASED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx200927-IXFYyIb728bM.png"
+                  }
+                }
+              },
+              {
+                "relationType": "SIDE_STORY",
+                "node": {
+                  "id": 200929,
+                  "idMal": 62844,
+                  "title": {
+                    "romaji": "Kusuriya no Hitorigoto: Bouhi no Hihou",
+                    "english": "The Apothecary Diaries: The Late Lady’s Treasure"
+                  },
+                  "format": "MOVIE",
+                  "seasonYear": 2026,
+                  "status": "NOT_YET_RELEASED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx200929-dx3hnftE7K7C.jpg"
+                  }
+                }
+              },
+              {
+                "relationType": "ALTERNATIVE",
+                "node": {
+                  "id": 99022,
+                  "idMal": 107562,
+                  "title": {
+                    "romaji": "Kusuriya no Hitorigoto",
+                    "english": "The Apothecary Diaries"
+                  },
+                  "format": "MANGA",
+                  "seasonYear": null,
+                  "status": "RELEASING",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/nx99022-Hh2WdyNgR8HM.jpg"
+                  }
+                }
+              },
+              {
+                "relationType": "OTHER",
+                "node": {
+                  "id": 218387,
+                  "idMal": 65097,
+                  "title": {
+                    "romaji": "AIYOU",
+                    "english": "AIYOU"
+                  },
+                  "format": "MUSIC",
+                  "seasonYear": null,
+                  "status": "FINISHED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx218387-aSD6Bq5zFIis.jpg"
+                  }
+                }
+              },
+              {
+                "relationType": "OTHER",
+                "node": {
+                  "id": 218390,
+                  "idMal": 65189,
+                  "title": {
+                    "romaji": "Kumo wo Nuke Kazashimo e Watashi dake",
+                    "english": "Beyond the Clouds, Only Me Downwind"
+                  },
+                  "format": "MUSIC",
+                  "seasonYear": null,
+                  "status": "FINISHED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx218390-5x0fFx3emeYE.png"
+                  }
+                }
+              },
+              {
+                "relationType": "SIDE_STORY",
+                "node": {
+                  "id": 218532,
+                  "idMal": 65119,
+                  "title": {
+                    "romaji": "Maomao no Hitorigoto 3rd Season",
+                    "english": null
+                  },
+                  "format": "ONA",
+                  "seasonYear": 2026,
+                  "status": "RELEASING",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx218532-I1GCprJrJ5sm.png"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": 195604,
+          "idMal": 61967,
+          "title": {
+            "romaji": "Black Clover 2nd Season",
+            "english": "Black Clover Season 2",
+            "native": "ブラッククローバー 第2期"
+          },
+          "synonyms": [],
+          "format": "TV",
+          "seasonYear": 2026,
+          "episodes": null,
+          "status": "RELEASING",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx195604-tSZcfKbVqSEG.jpg"
+          },
+          "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/195604-lQpCzTziSA17.jpg",
+          "genres": ["Action", "Adventure", "Comedy", "Fantasy"],
+          "studios": {
+            "edges": [
+              {
+                "isMain": true,
+                "node": {
+                  "name": "Studio Pierrot"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "TV Tokyo"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Shueisha"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Studio Pierrot"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Avex Pictures"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Bandai Namco Entertainment"
+                }
+              }
+            ]
+          },
+          "averageScore": 88,
+          "description": "As tyranny engulfs the Clover Kingdom, Asta and the Magic Knights launch a desperate raid on the Spade Kingdom to rescue their squad captains from the Dark Triad. But their mission leads them into a brutal battle against forces beyond anything they’ve ever faced. Now, Asta must rise above impossible odds to protect his friends and honor the promise he made to Yuno.\n<br><br>\n(Source: Crunchyroll)",
+          "airingSchedule": {
+            "nodes": [
+              {
+                "episode": 1,
+                "airingAt": 1791036000
+              },
+              {
+                "episode": 2,
+                "airingAt": 1791640800
+              },
+              {
+                "episode": 3,
+                "airingAt": 1792245600
+              },
+              {
+                "episode": 4,
+                "airingAt": 1792850400
+              },
+              {
+                "episode": 5,
+                "airingAt": 1793455200
+              },
+              {
+                "episode": 6,
+                "airingAt": 1794060000
+              },
+              {
+                "episode": 7,
+                "airingAt": 1794664800
+              },
+              {
+                "episode": 8,
+                "airingAt": 1795269600
+              },
+              {
+                "episode": 9,
+                "airingAt": 1795874400
+              },
+              {
+                "episode": 10,
+                "airingAt": 1796479200
+              },
+              {
+                "episode": 11,
+                "airingAt": 1797084000
+              },
+              {
+                "episode": 12,
+                "airingAt": 1797688800
+              }
+            ]
+          },
+          "relations": {
+            "edges": [
+              {
+                "relationType": "PREQUEL",
+                "node": {
+                  "id": 97940,
+                  "idMal": 34572,
+                  "title": {
+                    "romaji": "Black Clover",
+                    "english": "Black Clover"
+                  },
+                  "format": "TV",
+                  "seasonYear": 2017,
+                  "status": "FINISHED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx97940-fyh8o7gNbha0.png"
+                  }
+                }
+              },
+              {
+                "relationType": "ADAPTATION",
+                "node": {
+                  "id": 86123,
+                  "idMal": 86337,
+                  "title": {
+                    "romaji": "Black Clover",
+                    "english": "Black Clover"
+                  },
+                  "format": "MANGA",
+                  "seasonYear": null,
+                  "status": "FINISHED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx86123-Ill8uBdtvWrR.png"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": 212888,
+          "idMal": 64340,
+          "title": {
+            "romaji": "Tempal: Item no Chikara",
+            "english": "Overgeared",
+            "native": "テムパル～アイテムの力～"
+          },
+          "synonyms": ["템빨", "Temppal", "Tempal - Item no Chikara"],
+          "format": "ONA",
+          "seasonYear": 2026,
+          "episodes": 12,
+          "status": "RELEASING",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx212888-NhyvqPt5aIuJ.jpg"
+          },
+          "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/212888-ZsnNegBCKXQq.jpg",
+          "genres": ["Action", "Adventure", "Comedy", "Fantasy"],
+          "studios": {
+            "edges": [
+              {
+                "isMain": true,
+                "node": {
+                  "name": "J.C.STAFF"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Pony Canyon"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Crunchyroll"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "REDICE STUDIO"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Kakao piccoma"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Movic"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "EGG FIRM"
+                }
+              }
+            ]
+          },
+          "averageScore": 78,
+          "description": "Sin Yeong-U (a.k.a. Grid), an unlucky man in life and a low-level player in the popular VR game “Satisfy,” finds a powerful item that earns him a rare legendary class title: “Pagma’s Successor.” He’s now a skilled blacksmith who can forge unique weapons and equip the game’s most powerful gear. Grid resolves to use his new abilities to achieve fame and fortune, but as his very existence begins to stir up trouble in Satisfy, he realizes that life as a legend may be more than he bargained for….<br><br>\n\n(Source: Tapas, edited)<br><br>\n\n<i>Note: Tempal: Item no Chikara is streaming a week in advance of the TV broadcast on Prime Video and Crunchyroll beginning September 27th, 2026. Regular broadcasting began on October 2nd, 2026.</i>",
+          "airingSchedule": {
+            "nodes": [
+              {
+                "episode": 1,
+                "airingAt": 1790519400
+              },
+              {
+                "episode": 2,
+                "airingAt": 1791124200
+              },
+              {
+                "episode": 3,
+                "airingAt": 1791729000
+              },
+              {
+                "episode": 4,
+                "airingAt": 1792333800
+              },
+              {
+                "episode": 5,
+                "airingAt": 1792938600
+              },
+              {
+                "episode": 6,
+                "airingAt": 1793543400
+              },
+              {
+                "episode": 7,
+                "airingAt": 1794148200
+              },
+              {
+                "episode": 8,
+                "airingAt": 1794753000
+              },
+              {
+                "episode": 9,
+                "airingAt": 1795357800
+              },
+              {
+                "episode": 10,
+                "airingAt": 1795962600
+              },
+              {
+                "episode": 11,
+                "airingAt": 1796567400
+              },
+              {
+                "episode": 12,
+                "airingAt": 1797172200
+              }
+            ]
+          },
+          "relations": {
+            "edges": [
+              {
+                "relationType": "ADAPTATION",
+                "node": {
+                  "id": 117460,
+                  "idMal": 147727,
+                  "title": {
+                    "romaji": "Temppal",
+                    "english": "Overgeared"
+                  },
+                  "format": "MANGA",
+                  "seasonYear": null,
+                  "status": "RELEASING",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx117460-hUdgIZ5fXy9I.jpg"
+                  }
+                }
+              },
+              {
+                "relationType": "ALTERNATIVE",
+                "node": {
+                  "id": 105664,
+                  "idMal": 171422,
+                  "title": {
+                    "romaji": "Temppal",
+                    "english": null
+                  },
+                  "format": "MANGA",
+                  "seasonYear": null,
+                  "status": "FINISHED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/n105664-4x0zfa6fmqp8.png"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": 205909,
+          "idMal": 63293,
+          "title": {
+            "romaji": "Hotaru no Yomeiri",
+            "english": "Firefly Wedding",
+            "native": "ホタルの嫁入り"
+          },
+          "synonyms": [],
+          "format": "TV",
+          "seasonYear": 2026,
+          "episodes": 12,
+          "status": "RELEASING",
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx205909-DM0fAzNQulod.jpg"
+          },
+          "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/205909-hGeuFYrdhf9S.jpg",
+          "genres": ["Drama", "Romance"],
+          "studios": {
+            "edges": [
+              {
+                "isMain": true,
+                "node": {
+                  "name": "david production"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Fuji TV"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Dentsu"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Aniplex"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Shogakukan"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "Shogakukan-Shueisha Productions"
+                }
+              },
+              {
+                "isMain": false,
+                "node": {
+                  "name": "david production"
+                }
+              }
+            ]
+          },
+          "averageScore": 76,
+          "description": "On the surface, Satoko has it all—she’s beautiful, the daughter of a nobleman, and at a prime age for marriage. Unfortunately, she is also quite ill and only has a short time left to live. Before she can secure a marriage that will redeem her worth in her family’s eyes, she finds herself the target of the mysterious assassin Shinpei, and her plans are put in jeopardy. In order to save herself, she makes a desperate proposal—of marriage! When it comes to love, however, Shinpei takes “until death do we part” seriously.<br>\n<br>\n(Source: VIZ Media)",
+          "airingSchedule": {
+            "nodes": [
+              {
+                "episode": 1,
+                "airingAt": 1791556200
+              },
+              {
+                "episode": 2,
+                "airingAt": 1792161000
+              },
+              {
+                "episode": 3,
+                "airingAt": 1792765800
+              },
+              {
+                "episode": 4,
+                "airingAt": 1793370600
+              },
+              {
+                "episode": 5,
+                "airingAt": 1793975400
+              },
+              {
+                "episode": 6,
+                "airingAt": 1794580200
+              },
+              {
+                "episode": 7,
+                "airingAt": 1795185000
+              },
+              {
+                "episode": 8,
+                "airingAt": 1795789800
+              },
+              {
+                "episode": 9,
+                "airingAt": 1796394600
+              },
+              {
+                "episode": 10,
+                "airingAt": 1796999400
+              },
+              {
+                "episode": 11,
+                "airingAt": 1797604200
+              },
+              {
+                "episode": 12,
+                "airingAt": 1798209000
+              }
+            ]
+          },
+          "relations": {
+            "edges": [
+              {
+                "relationType": "ADAPTATION",
+                "node": {
+                  "id": 159142,
+                  "idMal": 154679,
+                  "title": {
+                    "romaji": "Hotaru no Yomeiri",
+                    "english": "Firefly Wedding"
+                  },
+                  "format": "MANGA",
+                  "seasonYear": null,
+                  "status": "FINISHED",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx159142-S9GSi03mT8Qa.jpg"
+                  }
+                }
+              },
+              {
+                "relationType": "SIDE_STORY",
+                "node": {
+                  "id": 218938,
+                  "idMal": 65184,
+                  "title": {
+                    "romaji": "Hotaru no Yomeiri: Choitashi",
+                    "english": null
+                  },
+                  "format": "ONA",
+                  "seasonYear": 2026,
+                  "status": "RELEASING",
+                  "coverImage": {
+                    "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx218938-i29Q90gbQcZQ.png"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

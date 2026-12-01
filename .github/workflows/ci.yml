@@ -5,6 +5,10 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    # Weekly shape check of the external feeds. The alarm is the point: a rename upstream must
+    # fail this job instead of surfacing as a parser that silently reads null.
+    - cron: '0 6 * * 1'
 
 env:
   NX_NO_CLOUD: 'true'
@@ -125,3 +129,32 @@ jobs:
             exit 0
           fi
           exit "$status"
+
+  contracts-freshness:
+    name: External contract freshness (shape fingerprint)
+    # Weekly only: PRs and pushes keep their duration, and the run does not need a lockfile —
+    # the snapshot script is plain Node with no dependencies.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Deliberately no `continue-on-error`: a renamed upstream element or class must turn this
+      # job red. A report-only check would be the same blind spot the fingerprint replaced.
+      - name: Compare the live feed shapes with contracts/external/manifest.json
+        run: node scripts/snapshot-contracts.mjs --check
+
+      - name: Explain the failure
+        if: failure()
+        run: |
+          echo "An upstream feed changed shape. Read the diff above, confirm the parsers still fit,"
+          echo "then refresh the fingerprint with:"
+          echo
+          echo "  node scripts/snapshot-contracts.mjs --write"
+          echo
+          echo "and commit contracts/external/manifest.json (and any refreshed capture) with the fix."

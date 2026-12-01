@@ -1,0 +1,136 @@
+{
+  "data": {
+    "Media": {
+      "id": 101573,
+      "idMal": 37786,
+      "title": {
+        "romaji": "Yagate Kimi ni Naru",
+        "english": "Bloom Into You",
+        "native": "やがて君になる"
+      },
+      "synonyms": ["YagaKimi", "สุดท้ายก็คือเธอ"],
+      "format": "TV",
+      "seasonYear": 2018,
+      "episodes": 13,
+      "status": "FINISHED",
+      "coverImage": {
+        "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx101573-Gql3Q3UX1jcu.jpg"
+      },
+      "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/101573-yaDZ76cLeMBU.jpg",
+      "genres": ["Drama", "Romance", "Slice of Life"],
+      "studios": {
+        "edges": [
+          {
+            "isMain": true,
+            "node": {
+              "name": "TROYCA"
+            }
+          },
+          {
+            "isMain": false,
+            "node": {
+              "name": "AT-X"
+            }
+          },
+          {
+            "isMain": false,
+            "node": {
+              "name": "Sony Music Entertainment"
+            }
+          },
+          {
+            "isMain": false,
+            "node": {
+              "name": "Kadokawa Pictures Japan"
+            }
+          },
+          {
+            "isMain": false,
+            "node": {
+              "name": "Sentai Filmworks"
+            }
+          }
+        ]
+      },
+      "averageScore": 78,
+      "description": "Yuu Koito thought love would be something amazing and magical, but when a male friend asks her to date, she feels nothing. She doesn't even know how to respond until she overhears the student council president of her new high school, Touko Nanami, turning down a similar request. With Touko's help, Yuu manages to let her friend down gracefully, but then Touko confesses that she, herself, is starting to have feelings for Yuu, leaving Yuu in a quandary. Yuu doesn't think that she's in love with Touko, but she does feel something. As Yuu joins the Student Council, and she and Touko become closer, her confusion about her feelings only continues to grow. Because you can't control who you love, or who falls in love with you.<br>\n<br>\n(Source: Sentai Filmworks)",
+      "airingSchedule": {
+        "nodes": [
+          {
+            "episode": 1,
+            "airingAt": 1538742600
+          },
+          {
+            "episode": 2,
+            "airingAt": 1539347400
+          },
+          {
+            "episode": 3,
+            "airingAt": 1539952200
+          },
+          {
+            "episode": 4,
+            "airingAt": 1540557000
+          },
+          {
+            "episode": 5,
+            "airingAt": 1541161800
+          },
+          {
+            "episode": 6,
+            "airingAt": 1541766600
+          },
+          {
+            "episode": 7,
+            "airingAt": 1542371400
+          },
+          {
+            "episode": 8,
+            "airingAt": 1542976200
+          },
+          {
+            "episode": 9,
+            "airingAt": 1543581000
+          },
+          {
+            "episode": 10,
+            "airingAt": 1544185800
+          },
+          {
+            "episode": 11,
+            "airingAt": 1544790600
+          },
+          {
+            "episode": 12,
+            "airingAt": 1545395400
+          },
+          {
+            "episode": 13,
+            "airingAt": 1546000200
+          }
+        ]
+      },
+      "relations": {
+        "edges": [
+          {
+            "relationType": "ADAPTATION",
+            "node": {
+              "id": 86218,
+              "idMal": 88660,
+              "title": {
+                "romaji": "Yagate Kimi ni Naru",
+                "english": "Bloom Into You"
+              },
+              "format": "MANGA",
+              "seasonYear": null,
+              "status": "FINISHED",
+              "coverImage": {
+                "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx86218-sIl9tnqHZQyh.jpg"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
