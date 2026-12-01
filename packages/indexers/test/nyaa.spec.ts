@@ -370,6 +370,49 @@ describe('NyaaIndexer — the answer order', () => {
   });
 });
 
+/**
+ * Field census of the two captured feeds.
+ *
+ * The adapter can stay green while the feed stops carrying a field: a namespace break — the
+ * `nyaa:`-prefixed elements turning into bare ones, or the prefix renamed — leaves `title`, `guid`
+ * and `link` intact, so the row still parses and the pipeline stores `infohash=0 seeders=0`. Every
+ * item of both captures is therefore pinned on the fields that carry a decision, not just on the
+ * one row each test happened to name.
+ */
+describe('NyaaIndexer — field census of both captures', () => {
+  const CAPTURES = [
+    ['1_2', FEED_1_2],
+    ['1_3', FEED_1_3],
+  ] as const;
+  const MIN_PERCENT = 0.9;
+
+  it.each(CAPTURES)('pins every load-bearing field on every %s item', async (_name, feed) => {
+    const { fetchImpl } = fixedFetch(feed);
+    const releases = await new NyaaIndexer({ fetchImpl }).search({
+      title: TITLE,
+      categories: ['1_2'],
+    });
+
+    expect(releases).toHaveLength(12);
+    for (const release of releases) {
+      expect(release.guid).toMatch(/^https:\/\/nyaa\.si\/view\/\d+$/);
+      expect(release.link).toMatch(/\.torrent$/);
+      expect(release.infoHash).toMatch(/^[0-9a-f]{40}$/);
+      expect(release.size).toBeGreaterThan(0);
+      expect(release.category).toBeTruthy();
+    }
+    const required = Math.ceil(releases.length * MIN_PERCENT);
+    expect(releases.filter((release) => release.seeders !== null).length).toBeGreaterThanOrEqual(
+      required,
+    );
+    expect(releases.filter((release) => release.leechers !== null).length).toBeGreaterThanOrEqual(
+      required,
+    );
+    // A hash that repeats would make two releases dedupe to one on the way out.
+    expect(new Set(releases.map((release) => release.infoHash)).size).toBe(releases.length);
+  });
+});
+
 /** One browse `<tr>` in Nyaa's shape; the reader must ignore its comments anchor. */
 function browseRow(id: number, title: string, seeders = 10): string {
   return `<tr class="default">

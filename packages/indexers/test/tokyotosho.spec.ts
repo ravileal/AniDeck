@@ -4,6 +4,7 @@ import { fakeFetch, fixedFetch, readFixture } from './helpers.js';
 
 import { IndexerUnavailableError } from '../src/port.js';
 import { TokyoToshoIndexer, buildTokyoToshoSearchUrl } from '../src/tokyotosho.js';
+import { decodeBtih } from '../src/xml.js';
 
 const TITLE = 'Yagate Kimi ni Naru';
 const FEED = readFixture('tokyotosho-yagate-kimi-ni-naru.xml');
@@ -44,6 +45,37 @@ describe('TokyoToshoIndexer', () => {
     });
     expect(first?.publishedAt?.toISOString()).toBe('2019-09-22T22:26:04.000Z');
     expect(first?.raw['description']).toContain('Magnet Link');
+  });
+
+  /**
+   * Field census of the capture.
+   *
+   * The feed states no seeders/leechers and no torrent URL (both `null` by contract), so the fields
+   * that carry a decision are the guid, the decoded hash and the `Size:` line: a feed whose
+   * description stops carrying them would still parse, and the row would reach the scorer with
+   * `infohash=0 size=0`.
+   */
+  it('pins the guid, the decoded urn:btih and the Size line on every item', async () => {
+    const { fetchImpl } = fixedFetch(FEED);
+    const releases = await new TokyoToshoIndexer({ fetchImpl }).search({
+      title: TITLE,
+      categories: [],
+    });
+
+    expect(releases).toHaveLength(12);
+    for (const release of releases) {
+      expect(release.guid).toMatch(/^https:\/\/www\.tokyotosho\.info\/details\.php\?id=\d+$/);
+      expect(release.infoHash).toMatch(/^[0-9a-f]{40}$/);
+
+      const description = release.raw['description'] ?? '';
+      expect(description).toContain('Size:');
+      // The feed's magnet carries a base32 `btih`; the hex the pipeline stores is its decode.
+      const btih = /urn:btih:([A-Za-z0-9]{32,40})/.exec(description)?.[1];
+      expect(btih).toHaveLength(32);
+      expect(decodeBtih(btih ?? '')).toBe(release.infoHash);
+
+      expect(release.size).toBeGreaterThan(0);
+    }
   });
 
   it('reads every size from the description line', async () => {

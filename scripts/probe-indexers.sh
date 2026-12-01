@@ -11,8 +11,11 @@
  *
  * Builds `packages/indexers` (tsc) and runs the real adapters against the real feeds, printing the
  * item count per indexer plus the count recorded in `fixtures/rss/README.md`, so a drifting feed is
- * visible instead of silently "adjusting" the baseline. Exit code is 0 only when every indexer
- * answered and met the >= 50 items the plan expects for a popular title.
+ * visible instead of silently "adjusting" the baseline. Every printed count is also an assertion
+ * (see `FIELD_RULES`): a feed whose `nyaa:` namespace broke still answers the same number of items
+ * with the same titles, but with `infohash=0 seeders=0`, and that used to read PASS. Exit code is 0
+ * only when every indexer answered, every item carries the fields its feed promises, and the answer
+ * still has the >= 50 items the plan expects for a popular title.
  *
  * Polyglot for the same reason as scripts/gate.sh: acceptance calls it through `bash`, the body
  * needs `await import()` against the ESM dist, and the root package is CommonJS (no `type: module`)
@@ -39,6 +42,27 @@ const log = SAMPLE_MODE ? console.error : console.log;
 /** Item counts of the untruncated captures, from fixtures/rss/README.md (2026-10-30). */
 const RECORDED = { nyaa_1_2: 75, nyaa_1_3: 75, tokyotosho: 73 };
 
+/**
+ * Field census each feed must satisfy, asserted on the same run that prints the counts.
+ *
+ * A feed names the same items the same way whether or not its field elements carry their namespace:
+ * when `nyaa:infoHash` arrives bare because the prefix changed, `title`, `guid` and `link` still
+ * parse, the count still matches, and the release reaches the pipeline as `infohash=null size=0`.
+ * The counts below are therefore assertions, not diagnostics.
+ *
+ *   `seeders`  — minimum share of items whose seeder count is a number. TokyoTosho's feed has no
+ *                seeder element, so its share is 0 and the assertion is only that nothing claims one.
+ *   `torrents` — share of items that must carry a torrent URL. Nyaa's feed hands one out with every
+ *                item; TokyoTosho's stays `null` by contract (the URL is resolved lazily on grab,
+ *                plan §6), so its share is 0 and a non-zero value is the failure.
+ */
+const FIELD_RULES = {
+  'nyaa[1_3]': { seeders: 0.9, torrents: 1 },
+  'nyaa[1_2]': { seeders: 0.9, torrents: 1 },
+  'nyaa (merged 1_3+1_2)': { seeders: 0.9, torrents: 1 },
+  tokyotosho: { seeders: 0, torrents: 0 },
+};
+
 function fail(message) {
   log(`PROBE: FAIL ${message}`);
   process.exit(1);
@@ -47,6 +71,48 @@ function fail(message) {
 function short(text) {
   const flat = String(text).replace(/\s+/g, ' ').trim();
   return flat.length > 92 ? `${flat.slice(0, 92)}…` : flat;
+}
+
+/**
+ * Turn one feed's printed counts into assertions, appending every failure to `failures`.
+ *
+ * `infohash` and `torrentUrl` are exact counts: every item the feed hands out must carry them, or —
+ * for a feed whose contract says it never does — none may. `seeders` is a share, because a feed may
+ * drop the element from an item without the answer becoming useless.
+ */
+function assertCensus(failures, stats) {
+  for (const [label, rule] of Object.entries(FIELD_RULES)) {
+    const stat = stats[label];
+    if (stat === undefined) continue;
+
+    const expectedTorrents = Math.round(stat.count * rule.torrents);
+    const minSeeders = Math.ceil(stat.count * rule.seeders);
+    const seedersOk =
+      stat.withSeeders >= minSeeders && (rule.seeders > 0 || stat.withSeeders === 0);
+    const checks = [
+      {
+        field: 'infohash',
+        ok: stat.withHash === stat.count,
+        detail: `${stat.withHash}/${stat.count} items carry an infohash`,
+      },
+      {
+        field: 'seeders',
+        ok: seedersOk,
+        detail: `${stat.withSeeders}/${stat.count} items carry a seeder count, need ${minSeeders}`,
+      },
+      {
+        field: 'torrentUrl',
+        ok: stat.withTorrent === expectedTorrents,
+        detail: `${stat.withTorrent}/${stat.count} items carry a torrent URL, need ${expectedTorrents}`,
+      },
+    ];
+
+    for (const check of checks) {
+      const verdict = check.ok ? 'PASS' : 'FAIL';
+      log(`assert: ${label} ${check.field} -> ${verdict} (${check.detail})`);
+      if (!check.ok) failures.push(`${label}: ${check.detail}`);
+    }
+  }
 }
 
 const build = spawnSync('pnpm', ['-s', 'exec', 'tsc', '-p', 'packages/indexers/tsconfig.json'], {
@@ -66,6 +132,7 @@ log(`title: ${JSON.stringify(TITLE)}`);
 
   const [nyaa, tokyotosho] = getIndexers(['nyaa', 'tokyotosho']);
   const counts = {};
+  const stats = {};
   const failures = [];
   /** Unique titles collected for `--sample`, in feed order (Nyaa first, then TokyoTosho). */
   const sampleTitles = [];
@@ -84,6 +151,7 @@ log(`title: ${JSON.stringify(TITLE)}`);
       const withHash = releases.filter((release) => release.infoHash !== null).length;
       const withSeeders = releases.filter((release) => typeof release.seeders === 'number').length;
       const withTorrent = releases.filter((release) => release.torrentUrl !== null).length;
+      stats[label] = { count: releases.length, withHash, withSeeders, withTorrent };
       log(
         `${label}: ${releases.length} items in ${elapsed} ms ` +
           `(infohash=${withHash} seeders=${withSeeders} torrentUrl=${withTorrent})`,
@@ -133,6 +201,9 @@ log(`title: ${JSON.stringify(TITLE)}`);
   }
 
   log('');
+
+  assertCensus(failures, stats);
+
   log(
     `recorded on 2026-10-30 (untruncated feed, fixtures/rss/README.md): ` +
       `nyaa 1_3=${RECORDED.nyaa_1_3} nyaa 1_2=${RECORDED.nyaa_1_2} tokyotosho=${RECORDED.tokyotosho}`,

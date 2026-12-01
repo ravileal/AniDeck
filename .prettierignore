@@ -7,3 +7,6 @@ pnpm-lock.yaml
 LICENSE
 CHANGELOG.md
 .env.example
+# Real page captures, committed verbatim: prettier reflows the release-note text and the file would
+# stop being what the site answered (see packages/indexers/test/fixtures/pages/README.md).
+packages/indexers/test/fixtures/pages/

@@ -3,7 +3,10 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { fakeFetch } from './helpers.js';
+
 import { buildNyaaBrowseUrl, parseNyaaBrowsePage } from '../src/nyaa-browse.js';
+import { NyaaIndexer } from '../src/nyaa.js';
 import { IndexerUnavailableError } from '../src/port.js';
 
 /**
@@ -184,6 +187,114 @@ describe('parseNyaaBrowsePage', () => {
       parseNyaaBrowsePage('<html><body><table class="other"><tbody></tbody></table></body></html>'),
     ).toThrow(IndexerUnavailableError);
     expect(() => parseNyaaBrowsePage('<!DOCTYPE HTML><title>400</title>')).toThrow(/torrent-list/);
+  });
+});
+
+/**
+ * Field census of the captured rows, in the capture's own seeder order.
+ *
+ * The page carries the same fields the RSS feed does, but only row 0 was ever asserted on more than
+ * seeders: a row that lost its magnet, its date cell or its category still parsed, and the pass
+ * contributed `infohash=null publishedAt=null` rows to a feed that looked healthy.
+ */
+const CAPTURED_ROWS = [
+  {
+    id: 1496204,
+    seeders: 142,
+    leechers: 5,
+    size: 28_776_280_883,
+    infoHash: '6c4410666161ea96c11dd354d04b645ff5d6b7aa',
+    publishedAt: '2022-02-27T06:58:27.000Z',
+    category: 'Anime - English-translated',
+    trusted: false,
+  },
+  {
+    id: 1587115,
+    seeders: 104,
+    leechers: 24,
+    size: 45_741_401_702,
+    infoHash: '947f8a109d73e1bfb49b9f9c7b6d916263b5773b',
+    publishedAt: '2022-10-07T05:22:45.000Z',
+    category: 'Anime - English-translated',
+    trusted: false,
+  },
+  {
+    id: 2029187,
+    seeders: 85,
+    leechers: 3,
+    size: 5_905_580_032,
+    infoHash: '0f78b05416391e48741bb5a16e062c9e7371032e',
+    publishedAt: '2025-10-10T00:41:21.000Z',
+    category: 'Anime - English-translated',
+    trusted: false,
+  },
+] as const;
+
+/**
+ * One `<item>` in the shape the RSS endpoint answers with, for the ids given.
+ *
+ * Derived on purpose: the captured browse rows are older than the newest-75 window the RSS endpoint
+ * returns, so no live feed carries those ids today. What the parity check needs is the *format* the
+ * feed states for an id — `/view/<id>` — not a second live capture.
+ */
+function rssFeed(ids: readonly number[]): string {
+  const items = ids
+    .map(
+      (id) => `<item>
+      <title>browse row ${id}</title>
+      <link>https://nyaa.si/download/${id}.torrent</link>
+      <guid isPermaLink="true">https://nyaa.si/view/${id}</guid>
+      <pubDate>Sat, 01 Nov 2025 12:00:00 -0000</pubDate>
+      <nyaa:seeders>12</nyaa:seeders>
+      <nyaa:leechers>1</nyaa:leechers>
+      <nyaa:infoHash>${'a'.repeat(40)}</nyaa:infoHash>
+      <nyaa:category>Anime - English-translated</nyaa:category>
+      <nyaa:size>1.0 GiB</nyaa:size>
+      <nyaa:trusted>No</nyaa:trusted>
+    </item>`,
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:nyaa="https://nyaa.si/xmlns/nyaa"><channel><title>NANA</title>${items}</channel></rss>`;
+}
+
+describe('parseNyaaBrowsePage — field census of the capture', () => {
+  const releases = parseNyaaBrowsePage(CAPTURE);
+
+  it('pins every documented field on every captured row', () => {
+    expect(releases).toHaveLength(CAPTURED_ROWS.length);
+
+    CAPTURED_ROWS.forEach((row, index) => {
+      const torrentUrl = `https://nyaa.si/download/${row.id}.torrent`;
+      expect(releases[index]).toMatchObject({
+        guid: `https://nyaa.si/view/${row.id}`,
+        link: torrentUrl,
+        torrentUrl,
+        infoHash: row.infoHash,
+        size: row.size,
+        seeders: row.seeders,
+        leechers: row.leechers,
+        category: row.category,
+        trusted: row.trusted,
+      });
+      expect(releases[index]?.publishedAt?.toISOString()).toBe(row.publishedAt);
+    });
+  });
+
+  /**
+   * Guid parity: the browse pass and the RSS pass must name the same release the same way, or the
+   * collector's de-duplication silently keeps both copies of every row the page and the feed share.
+   */
+  it('synthesises the guid the RSS feed carries for the same id', async () => {
+    const ids = CAPTURED_ROWS.map((row) => row.id);
+    const { fetchImpl } = fakeFetch([{ match: 'page=rss', body: rssFeed(ids) }]);
+    const fromRss = await new NyaaIndexer({ fetchImpl }).search({
+      title: 'NANA',
+      categories: ['1_2'],
+    });
+
+    expect(fromRss.map((release) => release.guid)).toEqual(releases.map((release) => release.guid));
   });
 });
 

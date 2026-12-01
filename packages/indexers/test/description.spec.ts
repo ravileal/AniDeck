@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -30,6 +33,18 @@ import {
 } from '../src/values.js';
 import type { AttributeSet, ScoringValueSets } from '../src/values.js';
 import { fakeFetch } from './helpers.js';
+
+/**
+ * The committed page captures (`test/fixtures/pages/`, see its README): one real Nyaa view page and
+ * one real TokyoTosho details page, captured 2026-12-01 with only `<head>` chrome, navigation, ads
+ * and side panels trimmed. Every assertion about a real page reads these files instead of a
+ * hand-trimmed snippet, so a change the sites make to their markup fails here.
+ */
+const PAGES_DIR = fileURLToPath(new URL('./fixtures/pages/', import.meta.url));
+
+function pageCapture(name: string): string {
+  return readFileSync(`${PAGES_DIR}${name}`, 'utf8');
+}
 
 /**
  * Coverage for the two-level rules (T14.1): a criterion that reads the release page instead of the
@@ -415,26 +430,20 @@ describe('a Portuguese audio track names the language too (measured page)', () =
 
 describe('every indexer page this module reads (T18.5)', () => {
   /**
-   * The measured Erai-raws page (`https://www.tokyotosho.info/details.php?id=1752243`), trimmed to
-   * its details table. The release note is the `Comment:` cell; the rows around it are the trap:
-   * the torrent name says `[Multiple Subtitle]`, and `Filesize:`/`Tracker:` are page chrome.
+   * The captured Erai-raws page (`https://www.tokyotosho.info/details.php?id=1752243`), trimmed to
+   * its details table. The release note is the `Comment:` cell; the rows around it are the trap: the
+   * torrent name says `[Multiple Subtitle]`, `Filesize:`/`Tracker:` are page chrome, and the
+   * `Website:` row is a pointer, never evidence.
    */
-  const tokyotoshoHtml = `<!doctype html><html><body>
-    <div class="details"><ul>
-      <li class="detailsleft">Torrent Type:</li>
-      <li class="detailsright"><a href="index.php?cat=1">Anime</a></li>
-      <li class="detailsleft">Torrent Name:</li>
-      <li class="detailsright"><a rel="nofollow" href="https://ddl.erai-raws.info/x.torrent">[Erai-raws] Slime Taoshite 300-nen Shiranai Uchi ni Level Max ni Nattemashita - 01 ~ 12 [1080p][Multiple Subtitle]</a></li>
-      <li class="detailsleft">Filesize:</li>
-      <li class="detailsright">16.17GB</li>
-      <li class="detailsleft shade">Website:</li>
-      <li class="detailsright shade"><a href="https://nyaa.si/view/2168765">https://nyaa.si/view/2168765</a></li>
-      <li class="detailsleft">Comment:</li>
-      <li class="detailsright">Subtitles: [ENG][POR-BR][SPA-LA][SPA][ARA][FRE][GER<span class="s"> </span>][ITA][RUS] | Join us in our Discord https://discord.gg/tEeaXzD4KH | irc://irc.rizon.net/Erai.raws | https://www.erai-raws.info</li>
-      <li class="detailsleft shade">Tracker:</li>
-      <li class="detailsright shade">http://nyaa.tracker.wf:7777/announce</li>
-    </ul></div>
-  </body></html>`;
+  const tokyotoshoHtml = pageCapture('tokyotosho-details-1752243.html');
+
+  /**
+   * What the capture's `Website:` row points at today: Erai-raws' own anime-list page. The row is
+   * read as a pointer (T33.1), so a page that moved its `Website:` target changes this value and
+   * nothing else — the release note still comes from the `Comment:` cell alone.
+   */
+  const WEBSITE_REFERENCE =
+    'https://www.erai-raws.info/anime-list/slime-taoshite-300-nen-shiranai-uchi-ni-level-max-ni-nattemashita/';
 
   const tokyotosho = (
     html: string = tokyotoshoHtml,
@@ -456,7 +465,7 @@ describe('every indexer page this module reads (T18.5)', () => {
   it('lists the page its Website row points at without reading it as evidence (T33.1)', () => {
     const description = tokyotosho();
 
-    expect(description?.references).toEqual(['https://nyaa.si/view/2168765']);
+    expect(description?.references).toEqual([WEBSITE_REFERENCE]);
     expect(description?.text).toContain('[POR-BR]');
     expect(description?.text).not.toContain('nyaa.si');
   });
@@ -853,6 +862,45 @@ describe('descriptionSearchText', () => {
 
   it('is null without a page', () => {
     expect(descriptionSearchText(null)).toBeNull();
+  });
+});
+
+/**
+ * The captured Nyaa view page (T36.x): `https://nyaa.si/view/1998395`, the `[SavI0r]` pack the RSS
+ * capture lists first. It carries the two blocks the extractor walks — the release-note container and
+ * the `File list` panel with one `<li>` per episode — plus a note long enough to sit at the cap.
+ */
+describe('the captured Nyaa view page', () => {
+  const URL = 'https://nyaa.si/view/1998395';
+  const html = pageCapture('nyaa-view-1998395.html');
+  const description = parseDescriptionPage(URL, html)!;
+
+  it('reads the release note from the description container, and nothing of the chrome', () => {
+    expect(description.text.startsWith('# Yagate Kimi ni Naru (Bloom Into You)')).toBe(true);
+    expect(description.text).toContain('Portuguese (Brazil)');
+    expect(description.text).toContain('Media Info');
+    expect(description.text).not.toContain('File list');
+    expect(description.text).not.toContain('View torrent');
+    expect(description.text.length).toBeLessThanOrEqual(MAX_DESCRIPTION_CHARS);
+  });
+
+  it('lists the 13 episode files with the size the page prints for each', () => {
+    expect(description.files).toHaveLength(13);
+    expect(description.files[0]).toBe(
+      "[SavI0r] Yagate Kimi ni Naru (Bloom Into You) - S01E01 - I Can't Reach the Star [BD][1080p][AV1][OPUS][Dual Audio].mkv",
+    );
+    expect(description.files.at(-1)).toContain('S01E13 - To the Last Stop');
+    expect(description.fileSizes?.[description.files[0]!]).toBe(222_298_112);
+    expect(Object.keys(description.fileSizes ?? {})).toHaveLength(13);
+    // A Nyaa page's only outbound link is the group's own site: it is not a page this module reads.
+    expect(description.references).toEqual([]);
+  });
+
+  it('settles the captured page as ptbr', () => {
+    expect(descriptionSubtitleVerdict(description)).toEqual({
+      subs: 'ptbr',
+      reasons: ['page_subs:ptbr'],
+    });
   });
 });
 
