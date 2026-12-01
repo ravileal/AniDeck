@@ -164,10 +164,7 @@ export interface QueueItemDTO {
   lastError: string | null;
   /** When the payload of this row was deleted from the download client (T43); absent = never. */
   downloadRemovedAt?: string | null;
-  /**
-   * When the user paused this download (T43); absent/`null` when it is not paused. Optional so an
-   * api deployed before the field leaves the row quiet instead of throwing.
-   */
+  /** When the user paused this download (T43); absent/`null` when it is not paused. */
   pausedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -176,6 +173,8 @@ export interface QueueItemDTO {
   timeline: QueueTimelineEntryDTO[];
   /** Library files the importer placed; `[]` until it placed one. */
   files: QueueFileInfoDTO[];
+  /** Episodes whose library file was deleted after the import (T25.1); `[]` when none. */
+  removedEpisodes: number[];
   translation: QueueTranslationDTO | null;
   transitions?: QueueTransitionDTO[];
   /**

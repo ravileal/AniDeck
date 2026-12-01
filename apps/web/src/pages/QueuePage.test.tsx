@@ -53,6 +53,7 @@ const queueItem = (overrides: Partial<QueueItemDTO>): QueueItemDTO => ({
   },
   timeline: [{ state: 'queued', at: TIMESTAMP }],
   files: [],
+  removedEpisodes: [],
   translation: null,
   ...overrides,
 });

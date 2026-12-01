@@ -42,6 +42,7 @@ const item = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
     { state: 'importing', at: '2026-10-30T03:15:00.000Z' },
   ],
   files: [],
+  removedEpisodes: [],
   translation: null,
   ...overrides,
 });
@@ -244,6 +245,16 @@ describe('QueueRow cancelled state', () => {
     expect(screen.getByText('Importado')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull();
+  });
+});
+
+describe('QueueRow removed library files (T0.3)', () => {
+  it('says the file was deleted instead of reading as a complete import', () => {
+    renderRow({ state: 'imported', removedEpisodes: [1] });
+
+    const badge = screen.getByText('1 arquivo excluído').closest('.ui-badge') as HTMLElement;
+    expect(badge.className).toContain('ui-badge--warning');
+    expect(screen.queryByText('Importado')).toBeNull();
   });
 });
 

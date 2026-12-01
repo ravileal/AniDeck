@@ -21,25 +21,20 @@ import type {
   QueueSwapDTO,
   TorrentProgressDTO,
 } from '../../api/types';
+import { hasRemovedFiles, rowLabel, rowTone } from './removedFiles';
 
 /**
  * The one state a queue row renders (the pattern proven by `tv/episode/state.ts`).
  *
  * Why this file exists: the row used to decide itself eight times with independent booleans
  * (`retryable`, `cancellable`, `pausable`, `resumable`, `deletable`, `playable`, `swapped`,
- * `inFlight`) scattered across a 290-line JSX function — cyclomatic 56, the worst metric in the
- * repo, because every `&&` in the markup was another branch. Here the same facts are derived once,
- * in one place, from the api's own predicates, and the row reads a **kind** plus the sentences it
- * prints. `queueRowActions.ts` owns what each kind grants.
+ * `inFlight`) across a 290-line JSX function — cyclomatic 56, the worst metric in the repo. Here
+ * the facts are derived once, from the api's own predicates, and the row reads a **kind** plus the
+ * sentences it prints; `queueRowActions.ts` owns what each kind grants.
  *
- * Two defects the union makes unrepresentable:
- *
- * 1. **A row that offers an action the api refuses.** Every grant passes through the same
- *    `api/queue.ts` predicate the page uses, so a `queued` row cannot grow a Pausar it cannot
- *    honour and a player-side download cannot offer one at all.
- * 2. **A label that disagrees with the state.** `queueRowStateLabel`/`Tone` still speak for the
- *    badge (paused says "Pausado", a preparing row says "Preparando"), and the kind is derived
- *    from the same phase, so the bar, the badge and the verbs cannot describe different rows.
+ * The union makes two defects unrepresentable: a row that offers an action the `api/queue.ts`
+ * predicate would refuse, and a label that disagrees with the state (badge, bar and verbs all
+ * derive from the same phase).
  *
  * The module is pure: no React, no fetch, no DOM.
  */
@@ -52,6 +47,7 @@ export const QUEUE_ROW_KINDS = [
   'paused',
   'importing',
   'imported',
+  'files_removed',
   'failed',
   'cancelled',
   'swapped',
@@ -154,15 +150,19 @@ const LEGACY_KIND: Readonly<Record<QueueState, QueueRowKind>> = Object.freeze({
   swapped: 'swapped',
 });
 
+/** A placed row splits on the removal marker the api always sends (T0.3); every other state does not. */
+const settledKind = (item: QueueItemDTO): QueueRowKind =>
+  hasRemovedFiles(item) ? 'files_removed' : LEGACY_KIND[item.state];
+
 /**
- * The kind, in the order the badge already decides it: a paused in-flight row is "Pausado" before
- * anything else, then the player's preparation leg, then the plain state.
+ * The kind, in the order the badge decides it: a paused in-flight row is "Pausado" first, then the
+ * player's preparation leg, then the state the api reports.
  */
 const kindOf = (item: QueueItemDTO): QueueRowKind => {
   if (isPausedQueueItem(item) && canCancel(item.state)) return 'paused';
   if (item.phase === 'preparing') return 'preparing';
   if (item.phase === 'failed' && item.state !== 'failed') return 'failed';
-  return LEGACY_KIND[item.state];
+  return settledKind(item);
 };
 
 /**
@@ -249,8 +249,8 @@ export function deriveQueueRowState(input: QueueRowInput): QueueRowState {
   return {
     kind: kindOf(item),
     item,
-    label: queueRowStateLabel(item),
-    tone: queueRowStateTone(item),
+    label: rowLabel(item, queueRowStateLabel(item)),
+    tone: rowTone(item, queueRowStateTone(item)),
     swapped: swap !== null && swap.count > 0,
     swapChip: swap === null || swap.count === 0 ? null : swapChipOf(swap),
     infoHash: item.source?.infoHash ?? null,

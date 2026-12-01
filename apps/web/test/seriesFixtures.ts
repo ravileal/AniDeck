@@ -92,6 +92,7 @@ export const queueRowFixture = (overrides: Partial<QueueItemDTO> = {}): QueueIte
   },
   timeline: [],
   files: [],
+  removedEpisodes: [],
   translation: null,
   ...overrides,
 });

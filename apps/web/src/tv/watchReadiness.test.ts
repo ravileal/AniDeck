@@ -31,6 +31,7 @@ const row = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   source: null,
   timeline: [],
   files: [],
+  removedEpisodes: [],
   translation: null,
   ...overrides,
 });

@@ -14,10 +14,9 @@ import type { QueueRowAction, QueueRowKind, QueueRowState } from './queueRowStat
  * The row renders whatever this module grants and nothing else, so the markup cannot grow a button
  * the state does not own, and two call sites cannot disagree about the same download. The grant is
  * still filtered by the api's own predicates — `canPauseQueueItem`, `canDeleteQueueFiles` and
- * friends — because a kind is a screen word while those are the wire contract.
- *
- * `files` is information, not an action: it stays reachable on a settled row (T9.20) and its
- * disabled state (busy, no infohash) is a property of the button, not of the row.
+ * friends — because a kind is a screen word while those are the wire contract. `files` is
+ * information, not an action: it stays reachable on a settled row (T9.20) and its disabled state
+ * (busy, no infohash) is a property of the button, not of the row.
  */
 
 type ActionSet = readonly QueueRowAction[];
@@ -37,8 +36,9 @@ export const QUEUE_ROW_GRANTS: Readonly<Record<QueueRowKind, ActionSet>> = Objec
   paused: ['play', 'cancel', 'resume', 'files'],
   // Bytes landed, importer placing: past the point of cancelling.
   importing: ['play', 'files'],
-  // Placed: watch it, inspect it, clean the payload.
+  // Placed: watch it, inspect it, clean the payload — with or without its library file (T0.3).
   imported: ['play', 'files', 'deleteFiles'],
+  files_removed: ['play', 'files', 'deleteFiles'],
   failed: ['retry', 'cancel', 'pause', 'files', 'deleteFiles'],
   cancelled: ['files', 'deleteFiles'],
   swapped: ['files', 'deleteFiles'],
