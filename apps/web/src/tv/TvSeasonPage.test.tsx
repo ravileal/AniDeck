@@ -209,8 +209,24 @@ class FakeIntersectionObserver {
   }
 }
 
-const scrollToEnd = (): void => {
-  for (const observer of FakeIntersectionObserver.live) observer.enter();
+/**
+ * The scroll trigger, played by hand (jsdom has no layout and no `IntersectionObserver`).
+ *
+ * The observation is installed in a passive effect of the commit that first paints the wall, so the
+ * tiles are often in the DOM one tick before the observer exists — under a loaded machine that tick
+ * is routinely lost, and a record delivered to no observer is a silent no-op (the measured flake:
+ * no observer at the moment the test scrolled, and a page that was never requested). The helper
+ * therefore waits for the sentinel to be *observed* before delivering, and delivers `times` records
+ * in the same tick — the "two triggers, one request" case is exactly two of them.
+ */
+const scrollToEnd = async (times = 1): Promise<void> => {
+  await waitFor(() =>
+    expect(FakeIntersectionObserver.live.some((observer) => observer.targets.length > 0)).toBe(
+      true,
+    ),
+  );
+  const live = FakeIntersectionObserver.live;
+  for (let press = 0; press < times; press += 1) live.forEach((observer) => observer.enter());
 };
 
 const LocationProbe = (): ReactElement => {
@@ -235,6 +251,23 @@ const focusedId = (): string | null =>
   document
     .querySelector<HTMLElement>('[data-tv-card][data-focused="true"]')
     ?.getAttribute('data-card-id') ?? null;
+
+/**
+ * Waits for the ring to stand on a stop.
+ *
+ * `useTvFocus` takes the screen's `initial` stop in an effect of the commit that paints the wall, so
+ * the tiles can be in the DOM one tick before there is anything to press: a key that arrives in that
+ * tick is buffered (never lost) and replayed after the assertion has already run, which is the
+ * second measured flake — a ↓ that "did nothing" under a loaded machine. A remote-only screen has
+ * no way to be used before the ring exists, so waiting for the stop is waiting for the precondition,
+ * not retrying the assertion.
+ */
+const waitForRing = async (id?: string): Promise<void> => {
+  await waitFor(() => {
+    expect(focusedId()).not.toBeNull();
+    if (id !== undefined) expect(focusedId()).toBe(id);
+  });
+};
 
 const press = (key: string, keyCode?: number): void => {
   const target = document.activeElement ?? window;
@@ -395,8 +428,7 @@ describe('<TvSeasonPage /> — the lazy list', () => {
     expect(document.querySelector('[data-tv-season-more]')).not.toBeNull();
 
     // Two triggers in the same tick (a scroll and a keypress) must cost one request.
-    scrollToEnd();
-    scrollToEnd();
+    await scrollToEnd(2);
 
     await waitFor(() => expect(tiles()).toHaveLength(67));
     expect(seasonRequests.map((request) => request.page)).toEqual([1, 2]);
@@ -412,8 +444,7 @@ describe('<TvSeasonPage /> — the lazy list', () => {
     await waitFor(() => expect(tiles()).toHaveLength(10));
     expect(document.querySelector('[data-tv-season-end]')).not.toBeNull();
 
-    scrollToEnd();
-    scrollToEnd();
+    await scrollToEnd(2);
 
     // Give the (would-be) requests a chance to land before asserting none did.
     await waitFor(() => expect(seasonRequests).toHaveLength(1));
@@ -455,7 +486,7 @@ describe('<TvSeasonPage /> — the lazy list', () => {
     renderSeason({ gridColumns: 6 });
     await waitFor(() => expect(tiles()).toHaveLength(50));
 
-    scrollToEnd();
+    await scrollToEnd();
     await waitFor(() => expect(document.querySelector('[data-tv-season-loading]')).not.toBeNull());
 
     answer.release?.({
@@ -550,7 +581,7 @@ describe('<TvSeasonPage /> — the windows', () => {
 
     // Two pages of the current cour…
     await waitFor(() => expect(tiles()).toHaveLength(50));
-    scrollToEnd();
+    await scrollToEnd();
     await waitFor(() => expect(tiles()).toHaveLength(60));
 
     // …a trip to the next cour, and back.
@@ -623,6 +654,7 @@ describe('<TvSeasonPage /> — the remote', () => {
 
     await waitFor(() => expect(tiles()).toHaveLength(12));
     expect(seasonRequests).toHaveLength(1);
+    await waitForRing('season:1000');
 
     // The ring is on the last tile of the page: that is the remote's "scroll to the end".
     pressAll(
@@ -650,7 +682,7 @@ describe('<TvSeasonPage /> — the remote', () => {
     renderSeason({ gridColumns: 3 });
 
     await waitFor(() => expect(tiles()).toHaveLength(3));
-    expect(focusedId()).toBe('season:1000');
+    await waitForRing('season:1000');
 
     press('ArrowUp');
     expect(focusedId()).toBe('tab:current');
@@ -683,6 +715,7 @@ describe('<TvSeasonPage /> — the remote', () => {
     renderSeason({ gridColumns: 2 });
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
+    await waitForRing('season:1000');
     press('ArrowRight');
     expect(focusedId()).toBe('season:1001');
 
@@ -719,6 +752,10 @@ describe('<TvSeasonPage /> — the remote', () => {
     renderSeason({ gridColumns: 2 });
 
     await waitFor(() => expect(tiles()).toHaveLength(2));
+    // "OK on a poster" needs the ring *on* the poster: the first stop is set in an effect of the
+    // commit that paints the wall, and under load a press can land one tick before it (a press the
+    // ring cannot attribute is buffered and replayed a tick later, on purpose).
+    await waitForRing('season:1000');
     press('Enter');
     expect(screen.getByTestId('tv-location').textContent).toBe('/tv/anilist/1000?tv=1');
   });
@@ -761,7 +798,7 @@ describe('← on the wall opens the rail (T66 §1)', () => {
     );
 
     await waitFor(() => expect(tiles()).toHaveLength(7));
-    expect(focusedId()).toBe('season:1000');
+    await waitForRing('season:1000');
 
     // Second line, first column.
     press('ArrowDown');
@@ -787,6 +824,7 @@ describe('← on the wall opens the rail (T66 §1)', () => {
     stubApi({ pages: { '*': () => ({ entries: cour(7), hasNext: false }) } });
     renderSeason({ gridColumns: 3 });
     await waitFor(() => expect(tiles()).toHaveLength(7));
+    await waitForRing('season:1000');
 
     press('ArrowDown');
     expect(focusedId()).toBe('season:1003');
