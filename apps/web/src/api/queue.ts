@@ -242,20 +242,19 @@ export const queueEpisodesLabel = (season: number, episodes: number[]): string =
 
 /**
  * The subtitle chip's text, in the same weight as the timeline entries it sits beside (T26.2).
- * Only the delivered case carries a time: a skip or a failure is a verdict, not a moment. A pass
- * in flight reads as its own progress — `Traduzindo 45%` — so the row is not silent for the
- * minutes the translation takes (T27).
+ * Only the delivered case carries a time: a skip or a failure is a verdict, not a moment; a status
+ * the api cannot emit (the type still names `translating`) says nothing at all (T27).
  */
 export const queueTranslationLabel = (translation: QueueTranslationDTO): string => {
   switch (translation.status) {
-    case 'translating':
-      return `Traduzindo ${translation.progress ?? 0}%`;
     case 'ok':
       return `Traduzido ${queueTimelineTime(translation.at)}`;
     case 'skipped':
       return 'Tradução pulada';
     case 'failure':
       return 'Tradução falhou';
+    default:
+      return '';
   }
 };
 
@@ -263,11 +262,12 @@ export const queueTranslationLabel = (translation: QueueTranslationDTO): string 
  * What the chip's `title` says on hover (T27): the delivery moment, the measured share of cues and
  * the translator's own reason. Built like the download's hover line — facts first, separated by
  * `·` — so a finished pass reads `Traduzido 23:44` with `100%` behind the pointer instead of a
- * bare timestamp.
+ * bare timestamp. The share prints only as a number: `!== null` let the absent field through as
+ * `undefined%`.
  */
 export const queueTranslationTitle = (translation: QueueTranslationDTO): string => {
   const parts = [translation.at];
-  if (translation.progress !== null) parts.push(`${translation.progress}%`);
+  if (typeof translation.progress === 'number') parts.push(`${translation.progress}%`);
   if (translation.reason !== null && translation.reason !== '') parts.push(translation.reason);
   return parts.join(' · ');
 };

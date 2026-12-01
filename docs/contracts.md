@@ -454,10 +454,11 @@ when `download.completed` arrives — so a row can walk `published → importing
 not a failure: it can never be retried and the release becomes grabbable again because `cancelled`
 is not an active state. `translation` (T26.1) is the last `subtitle.status` the hub delivered for the
 row's files — `null` until one arrives, and never `null` for a row whose file was translated (see
-"Subtitle translations" below). `files` (T26.1) is the imported library file of every episode the row
-covers, ascending: `[]` while nothing imported, never `null`, and filled from one query per list read
-— every read is followed by an SSE frame to each open tab, so a file lookup per row would be a
-measurable regression.
+"Subtitle translations" below). The api never sends `progress` or `translating`, so the wire carries
+the three verdicts and no measured share. `files` (T26.1) is the imported library file of every
+episode the row covers, ascending: `[]` while nothing imported, never `null`, and filled from one
+query per list read — every read is followed by an SSE frame to each open tab, so a file lookup per
+row would be a measurable regression.
 
 **Pause (T43).** Pausing is an operation on the torrent, not an edge of the state machine:
 `pausedAt` is a marker and the row keeps `published`/`downloading`, so the release stays occupied and

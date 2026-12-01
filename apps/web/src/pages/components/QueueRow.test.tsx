@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queueTimelineTime } from '../../api/queue';
 import { queueSwapTitle } from '../../api/queueSwap';
 import { formatBytes } from '../../api/releases';
-import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
+import type { QueueItemDTO, QueueTranslationDTO, TorrentProgressDTO } from '../../api/types';
 import { QueueRow } from './QueueRow';
 
 /**
@@ -123,18 +123,28 @@ describe('QueueRow context', () => {
     ).toBeTruthy();
   });
 
-  it('carries the translation share on hover and reads a pass in flight as a percent (T27)', () => {
+  it('shows only the facts the api sent: no share, and no status it cannot emit (T27)', () => {
+    // `queue-item.dto.ts` sends `{status, at, reason}` — no `progress`, no `translating`.
+    renderRow({
+      translation: {
+        status: 'ok',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: null,
+      } as QueueTranslationDTO,
+    });
+
+    const chip = screen.getByText(`Traduzido ${queueTimelineTime('2026-10-30T03:25:00.000Z')}`);
+    expect(chip.getAttribute('title')).toBe('2026-10-30T03:25:00.000Z');
+
+    cleanup();
     renderRow({
       translation: {
         status: 'translating',
         at: '2026-10-30T03:25:00.000Z',
         reason: null,
-        progress: 62,
-      },
+      } as QueueTranslationDTO,
     });
-
-    const chip = screen.getByText('Traduzindo 62%');
-    expect(chip.getAttribute('title')).toBe('2026-10-30T03:25:00.000Z · 62%');
+    expect(screen.queryByText(/Traduzid/)).toBeNull();
   });
 
   it('sits the translation verdict beside the state chips, not in its own line', () => {

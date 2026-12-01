@@ -25,6 +25,7 @@ import {
   queueSwapProbeFacts,
   queueSwapReasonLabel,
 } from './queueSwap';
+import type { QueueTranslationDTO } from './types';
 
 /**
  * T9.12 presentation helpers used by the queue row: the indexer badge name and the local `HH:MM`
@@ -92,15 +93,16 @@ describe('queueTranslationLabel (T26.2)', () => {
     ).toBe('Tradução falhou');
   });
 
-  it('reads a pass in flight as its own progress, so the row is not silent (T27)', () => {
+  it('says nothing for a status the api cannot emit, instead of claiming a pass in flight', () => {
+    // `translating` is not in the api's vocabulary (queue-item.dto.ts) and `progress` is not on the
+    // wire at all: a row that receives one must stay silent rather than invent a share.
     expect(
       queueTranslationLabel({
         status: 'translating',
         at: '2026-10-30T03:25:00.000Z',
         reason: null,
-        progress: 45,
-      }),
-    ).toBe('Traduzindo 45%');
+      } as QueueTranslationDTO),
+    ).toBe('');
   });
 });
 
@@ -125,13 +127,24 @@ describe('queueTranslationTitle (T27)', () => {
   });
 
   it('omits the share the api did not measure instead of printing a zero', () => {
+    // The api's `translation` (queue-item.dto.ts) carries no `progress` field at all, so the hover
+    // can only print what really arrived: the moment.
     expect(
       queueTranslationTitle({
         status: 'skipped',
         at: '2026-10-30T03:25:00.000Z',
         reason: null,
-        progress: null,
-      }),
+      } as QueueTranslationDTO),
+    ).toBe('2026-10-30T03:25:00.000Z');
+  });
+
+  it('drops a translating status that came from nowhere instead of printing undefined%', () => {
+    expect(
+      queueTranslationTitle({
+        status: 'translating',
+        at: '2026-10-30T03:25:00.000Z',
+        reason: null,
+      } as QueueTranslationDTO),
     ).toBe('2026-10-30T03:25:00.000Z');
   });
 });

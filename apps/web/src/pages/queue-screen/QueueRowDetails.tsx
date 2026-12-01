@@ -108,7 +108,7 @@ export function QueueRowHistoryLine({
           ))}
         </div>
       )}
-      {translation === null ? null : (
+      {translation === null || translation.text === '' ? null : (
         <span style={metaStyle} title={translation.title}>
           {translation.text}
         </span>
