@@ -489,6 +489,12 @@ function measureDuplication() {
   fs.rmSync(outputDir, { recursive: true, force: true });
   fs.mkdirSync(outputDir, { recursive: true });
 
+  // Migrations are out of the duplication corpus for the same reason they are out of the size
+  // gates — see docs/quality-gates.md, «Migrações e duplicação»: a `down()` recreates the schema of
+  // its own moment, so the `createTable` it shares with an earlier migration cannot be extracted
+  // without making two already-applied scripts depend on a file any later commit can mutate. The
+  // pattern is anchored on the directory name, not on one path, so a future move does not reopen
+  // the exemption. Everything else about a migration is still measured.
   const args = [
     path.join(ROOT, 'node_modules', 'jscpd', 'run-jscpd.js'),
     '--min-tokens',
@@ -500,7 +506,7 @@ function measureDuplication() {
     '--silent',
     '--absolute',
     '--ignore',
-    '**/*.spec.ts,**/*.test.ts,**/*.test.tsx,**/*.d.ts',
+    '**/*.spec.ts,**/*.test.ts,**/*.test.tsx,**/*.d.ts,**/migrations/**',
     ...sourceRoots.map((root) => path.join(ROOT, root)),
   ];
 
@@ -882,8 +888,8 @@ function printTable(metrics, duplication, cycles, baseline) {
   }
   if (migrationCount > 0) {
     console.log(
-      '  * migrations (apps/api/src/**/migrations/**) are exempt from file lines and function ' +
-        'lines; complexity, cognitive complexity, depth, params and statements still apply.',
+      '  * migrations (apps/api/src/**/migrations/**) are exempt from file lines, function lines ' +
+        'and duplication; complexity, cognitive complexity, depth, params and statements still apply.',
     );
   }
 

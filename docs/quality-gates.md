@@ -146,7 +146,8 @@ complexidade estrutural ficam gravadas.
 ### Migrações e duplicação
 
 A mesma isenção vale para a **duplicação**: o `jscpd` não mede `apps/api/src/**/migrations/**`, e o par
-que existe hoje é o caso que prova por quê.
+`20261030000003_blocklist.ts <-> 20261116000001_blocklist_transient_peers.ts` — o único bloco que a
+baseline já teve — é o caso que prova por quê.
 
 `20261116000001_blocklist_transient_peers.down()` recria a tabela `blocklist` com a forma exata que
 `20261030000003_blocklist.up()` criou — mesmas colunas, mesmos NOT NULLs, `info_hash` único — e isso é
@@ -158,17 +159,29 @@ aplicou, e um `down()` de 2026 passaria a depender do código de 2027. Como remo
 exige editar um script datado que já rodou ou criar essa dependência entre dois snapshots, duplicação
 entre migrações é **esperada**, não dívida — e o gate não deve cobrá-la.
 
-O que muda no medidor (`scripts/quality.mjs`): em `measureDuplication()`, a lista de `--ignore` do
-`jscpd` passa a incluir `**/migrations/**`, junto dos testes e dos `.d.ts` que já estão lá. O arquivo
-ignorado sai do corpus inteiro, então nenhum par tem migração de um lado ou do outro — o que a isenção
-abre mão de ver é só isso: um bloco copiado **entre** uma migração e código de produção, que não teria
-como ser corrigido no lado datado de qualquer forma. A porcentagem global e os pares do resto do repo
-seguem medidos e ratchetados como hoje; os tetos do perfil `api` continuam valendo para migração.
+O medidor (`scripts/quality.mjs`) implementa essa isenção: em `measureDuplication()`, a lista de
+`--ignore` do `jscpd` inclui `**/migrations/**`, junto dos testes e dos `.d.ts` que já estão lá. O
+arquivo ignorado sai do corpus inteiro, então nenhum par tem migração de um lado ou do outro.
 
-Enquanto essa isenção não entra no medidor, o par
-`20261030000003_blocklist.ts <-> 20261116000001_blocklist_transient_peers.ts` fica em
-`quality-baseline.json` como a única exceção de duplicação documentada — é exatamente o par que a
-isenção apaga, sem tocar em nenhum script datado.
+O que a isenção abre mão de ver é exatamente isso, e vale dizer sem rodeio: qualquer clone que tenha
+uma migração de **qualquer** um dos lados — migração contra migração, migração contra código de
+produção, migração contra teste — deixa de ser reportado, e as linhas duplicadas das migrações saem do
+denominador da porcentagem global, que passa a descrever o corpus sem elas. A troca é deliberada: o
+lado datado do par não pode ser reescrito, então um clone que envolva uma migração é ou esperado
+(dois `down()` que recriam a mesma tabela) ou não corrigível; cobrá-lo só produziria baseline
+permanente. No resto do repo nada muda — os pares entre arquivos não-migração seguem medidos,
+ratchetados por chave de conteúdo e capazes de reprovar o gate, e os tetos do perfil `api` continuam
+valendo para migração em complexidade, cognitiva, profundidade, parâmetros e statements.
+
+A baseline foi regravada com `--update` no mesmo commit: o par
+`20261030000003_blocklist.ts <-> 20261116000001_blocklist_transient_peers.ts` saiu, a lista de blocos
+ficou vazia e a porcentagem caiu de 0,012% para 0 — sem `--force`, porque remover bloco é o sentido em
+que a catraca aperta. O par continua no histórico do git como a decisão documentada de não extrair
+aquele `createTable`.
+
+As duas direções estão provadas por `scripts/probe-migrations-exemption.mjs`: o par nas migrações não
+aparece no relatório, e os mesmos dois arquivos copiados para fora da pasta aparecem e reprovam o
+gate.
 
 ## Lendo a saída
 
@@ -191,8 +204,8 @@ quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, 
   (no file matched this profile)
   * test files (*.spec.ts, *.test.ts, *.test.tsx) are exempt from file lines, function lines and
     duplication; complexity, cognitive complexity, depth, params and statements still apply.
-  * migrations (apps/api/src/**/migrations/**) are exempt from file lines and function lines;
-    complexity, cognitive complexity, depth, params and statements still apply.
+  * migrations (apps/api/src/**/migrations/**) are exempt from file lines, function lines and
+    duplication; complexity, cognitive complexity, depth, params and statements still apply.
   duplication            +0.5pp  8 clones in 8 distinct blocks, 656 files, 73023 lines duplicated: 0.15% (baseline 0.15%, +0.00 pp)
   cycles                   0  0 known, 0 found — 431 modules, dependency-cruiser, import type included
   baseline: 863 files, 8 known duplicate blocks (content keys), quality-baseline.json
@@ -325,8 +338,8 @@ distintos no mesmo par, que a chave de par colapsava numa linha só.
   nada, mas fazer o vizinho ficar idêntico (ou deixar de ser) encurta ou estica o trecho casado, e aí
   o bloco é outro. A saída é a mesma de sempre: extrair, ou `--update --force` com o motivo no
   commit — o relatório nomeia os dois trechos, então a revisão é curta.
-- **qualquer coisa abaixo de 70 tokens não é medida**, por construção (`--min-tokens`), e arquivos de
-  teste ficam fora do `jscpd` inteiro.
+- **qualquer coisa abaixo de 70 tokens não é medida**, por construção (`--min-tokens`); arquivos de
+  teste e migrações ficam fora do `jscpd` inteiro.
 
 ### As provas
 
@@ -345,6 +358,23 @@ node scripts/probe-duplication-key.mjs --keep   # deixa as árvores para inspeç
   chave não muda e o gate passa;
 - **probe C**: `--update` sobre a árvore do probe A → recusa (`was NOT recorded`, código 1), a
   baseline continua com uma chave só, e o gate segue vermelho.
+
+`scripts/probe-migrations-exemption.mjs` faz o mesmo para a isenção de migração, com a mesma cópia
+verificada por hash:
+
+```sh
+node scripts/probe-migrations-exemption.mjs          # 3/3 probes hold
+node scripts/probe-migrations-exemption.mjs --keep   # deixa as árvores para inspeção
+```
+
+- **probe A**: os dois arquivos reais do par `blocklist`, na pasta de migrações → o controle (jscpd
+  com a lista de ignore antiga) acha 1 clone de 84 tokens, o medidor reporta 0 clones e 0 blocos, o
+  gate passa, e a baseline ainda grava `complexity` e `statements` dos dois arquivos;
+- **probe B**: os **mesmos dois arquivos**, byte a byte, copiados para `apps/api/src/probe/` → o
+  gate reprova nomeando a mesma chave do par de migração, ou seja, o que separa verde de vermelho é
+  só o diretório;
+- **probe C**: `--update` sobre a árvore do probe B → recusa (`was NOT recorded`, código 1) e a
+  baseline continua com zero blocos.
 
 ## Ciclos em detalhe
 

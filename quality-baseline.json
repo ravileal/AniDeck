@@ -7399,18 +7399,10 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0.012,
-    "clones": 1,
-    "lines": 72933,
-    "tokens": 377400,
-    "blocks": [
-      {
-        "key": "627dab9a2e3327b8",
-        "tokens": 84,
-        "lines": 9,
-        "instances": 2,
-        "where": "apps/api/src/db/migrations/20261030000003_blocklist.ts:20-28 <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts:36-44"
-      }
-    ]
+    "percentage": 0,
+    "clones": 0,
+    "lines": 71807,
+    "tokens": 371797,
+    "blocks": []
   }
 }
