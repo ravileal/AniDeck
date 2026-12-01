@@ -5,6 +5,12 @@ change this file in the same branch and say so in the commit body — never dive
 
 ## Runtime configuration
 
+The names below are what `apps/api` reads: `config.ts` turns 24 of them into `AppConfig`, and four are
+read at their use site (`SEASON_CACHE_PATH`, `TRANSMISSION_USER`/`TRANSMISSION_PASS`,
+`WATCHED_REMAINING_RATIO`). A deployment is allowed to expose them under a different name — check
+[Deployment aliases](#deployment-aliases) before writing a runbook line, because the container key
+is not always the knob an operator sets.
+
 | Variable | Default | Consumed by |
 |---|---|---|
 | `API_PORT` | `8481` | `apps/api` listen port |
@@ -13,24 +19,56 @@ change this file in the same branch and say so in the commit body — never dive
 | `SEASON_CACHE_PATH` | beside `DB_PATH` (`season-cache.json`) | file of the season listing cache (T63): per-window TTLs that must survive a restart; `:memory:` keeps it in the process |
 | `HUB_URL` | `http://127.0.0.1:8095` | event-hub client (sandbox: `http://hub:8095`) |
 | `TRANSMISSION_URL` | `http://127.0.0.1:9091/transmission/rpc` | Transmission RPC read by pack-file selection (sandbox: `http://transmission:9091/transmission/rpc`) |
+| `TRANSMISSION_USER` | *(empty = no auth)* | Basic-auth user for that RPC; ignored unless `TRANSMISSION_PASS` is also set. Production sets both from the stack `.env` (the same pair the hub hands its executor); the sandbox sets neither, and its RPC has no credentials |
+| `TRANSMISSION_PASS` | *(empty = no auth)* | the password of that pair |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data dir root (sandbox: `/downloads`) |
 | `WEB_DIST` | `../web/dist` | static dir served by the api at `/` |
+| `CORS_ORIGINS` | *(empty = any origin echoed)* | comma-separated `scheme://host[:port]` allowlist for the single ingress; empty or `*` echoes the caller's origin (never a literal `*`), an entry with a path or a bad scheme fails the boot; no deployment sets it |
 | `IMPORT_MODE` | `copy` | `copy` \| `hardlink` \| `auto` (auto = hardlink only on the same device) |
-| `ANIME_INPLACE` | `1` | `1` downloads straight into `<LIBRARY_PATH>/<Series>/` and the import only records the file; `0` restores download-then-copy/hardlink from `DOWNLOADS_PATH` |
-| `MEDIA_LINKS_DIR` | *(empty = off)* | optional media view: after placing, each file is hardlinked (symlink across devices / `EPERM`, never overwritten) at `<MEDIA_LINKS_DIR>/<romaji>/<romaji> - S{ss}E{ee} - <title>.<ext>` so Plex/Jellyfin can parse an in-place library; the library file and the torrent are never renamed, copied or removed |
+| `ANIME_INPLACE` | `1` | `1` downloads straight into `<LIBRARY_PATH>/<Series>/` and the import only records the file; `0` restores download-then-copy/hardlink from `DOWNLOADS_PATH`. **The `0` flow is documented, not delivered:** no compose file passes this key to the api — the sandbox `.env.example` only describes it, and production gives it to transmission and to the hub's executor but never to `anime-tracker` — so setting `0` moves where the torrent is written while the api keeps emitting in-place `dir` values (`apps/api/test/config/deployment-env.spec.ts` pins both deployments) |
+| `MEDIA_LINKS_DIR` | *(empty = off)* | optional media view: after placing, each file is hardlinked (symlink across devices / `EPERM`, never overwritten) at `<MEDIA_LINKS_DIR>/<romaji>/<romaji> - S{ss}E{ee} - <title>.<ext>` so Plex/Jellyfin can parse an in-place library; the library file and the torrent are never renamed, copied or removed. Neither shipped deployment sets it, so the canonical names exist only for a stack that opts in |
 | `LOG_LEVEL` | `info` | pino-style level strings |
+| `WATCHED_REMAINING_RATIO` | `0.15` | remaining fraction (`(1 - position/duration) <= ratio`) below which an episode counts as watched; read at call time in `db/config.ts`, so changing it re-judges the library without a backfill. An unparseable value or one outside `[0,1]` falls back to `0.15` instead of failing the boot; not set by either deployment |
 | `TORRENT_WATCHDOG` | `1` | `0` disables the peer-health probe (and therefore every swap), and pauses the hub activity |
 | `TORRENT_WATCHDOG_MIN_AGE_SECONDS` | `180` | a queue row younger than this is never judged |
 | `TORRENT_WATCHDOG_STRIKES` | `2` | consecutive bad verdicts before a swap |
 | `TORRENT_WATCHDOG_MAX_SWAPS` | `2` | swaps allowed per chain; past it the row fails |
 | `TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` | `20000` | budget of one synchronous `POST /run` |
-| `PLAYER_ENABLED` | `0` | `1` mounts `/playback` for real; `0` answers `503 player_disabled` on both routes |
+| `PLAYER_ENABLED` | `0` | `1` answers the playback routes; `0` answers `503 player_disabled` on both. The sandbox sets `1`; the production overlay declares a `player` service but never sets this key, so a production stack with a healthy player still answers 503 until the flag is added (`apps/api/test/config/deployment-env.spec.ts` pins the gap) |
 | `PLAYER_URL` | *(empty)* | public player origin the web mounts (answered as `playerBaseUrl` — no token — and as `playerUrl`, which carries it); empty = the bundle carries it |
 | `PLAYER_INTERNAL_URL` | `http://player:8080` | in-stack player address the api calls (never the ingress) |
 | `PLAYER_TOKEN` | *(empty)* | sent as `X-Player-Token`; empty = the player runs without a token (standalone) |
 | `TRANSLATOR_URL` | `http://translator:8080` | in-stack translator address the metadata refresh calls (`POST /cues`) to produce `descriptionPt` (T41) |
+
+### Deployment aliases
+
+Compose renames some of those knobs before the container sees them. The api still reads the left
+column; the value is written by whoever sets the right column. **Setting the container key in a
+deployment `.env` is inert** where compose interpolates the alias — a runbook that says
+`LOG_LEVEL=x` on the sandbox changes nothing.
+
+| Container key | Sandbox (`infra/sandbox/docker-compose.yml`) | Production (`media-stack/docker-compose.anime.yml`) |
+|---|---|---|
+| `LOG_LEVEL` | `API_LOG_LEVEL` | `ANIME_LOG_LEVEL` |
+| `HUB_URL` | *(literal `http://hub:8095`)* | `ANIME_HUB_URL` |
+| `IMPORT_MODE` | `IMPORT_MODE` (same name) | `ANIME_IMPORT_MODE` |
+| `PLAYER_URL` | `PLAYER_PUBLIC_URL` | *(never set — empty means the bundle carries the origin)* |
+| `TORRENT_WATCHDOG` | `TORRENT_WATCHDOG` (same name) | `ANIME_TORRENT_WATCHDOG` |
+| `TORRENT_WATCHDOG_MIN_AGE_SECONDS` | same name | `ANIME_TORRENT_WATCHDOG_MIN_AGE_SECONDS` |
+| `TORRENT_WATCHDOG_STRIKES` | same name | `ANIME_TORRENT_WATCHDOG_STRIKES` |
+| `TORRENT_WATCHDOG_MAX_SWAPS` | same name | `ANIME_TORRENT_WATCHDOG_MAX_SWAPS` |
+| `TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` | same name | `ANIME_TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` |
+
+`KNOB=${KNOB:-default}` is a default, not an alias: `TORRENT_WATCHDOG` in the sandbox names itself,
+and `ANIME_INPLACE` in the production base compose likewise. Of the seven production alias sources,
+only `ANIME_IMPORT_MODE` is written into the generated `.env` by `setup.sh` — `ANIME_HUB_URL`,
+`ANIME_LOG_LEVEL` and the five `ANIME_TORRENT_WATCHDOG*` names exist only inside the overlay, so a
+deploy from `.env.example` cannot discover or change them and silently keeps the compose fallback
+(equal to the code default today). Both facts are pinned as ratchet entries in
+`apps/api/test/config/deployment-env.spec.ts` (`KNOWN_SPLITS`), which fails if a pin stops
+reproducing as well as if an unpinned split appears.
 
 ## HTTP conventions
 
@@ -1238,8 +1276,12 @@ sets plus the fixed signals (`packages/indexers/src/profile.ts`); every value is
 
 ## Hub event payloads
 
-Published with `publishEvent(topic, payload, {idempotencyKey})`; `idempotencyKey` is `download_id`
-for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<download_id>` otherwise.
+Published with `publishEvent(topic, payload, {idempotencyKey})`. The key is `download_id` for the
+queue events, `<download_id>:grabbed` for `episode.grabbed`, `<download_id>:files:<indices>` /
+`<download_id>:files:e<episodes>` for `download.files-selected`, `series:<id>:added`,
+`series:<id>:removed` and `file:<file_id>:removed`, and `import:<download_id>:<episode>` for
+`media.imported` — the episode is part of that one because a pack imports several files under one
+download id, and a key without it would make the hub drop all but the first event.
 
 ```jsonc
 // download.queued (the boolean next to episodes: true = download only the files naming
@@ -1285,8 +1327,12 @@ for queue events, `series:<id>:added` / `series:<id>:removed` / `import:<downloa
  "torrent_path":"[SubsPlease] Yagate Kimi ni Naru - 01 (1080p).mkv",
  "info_hash":"abc...","download_id":"<uuid>","torrent_action":"keep"}
 
-// download.completed (produced by transmission/on-torrent-done.sh, consumed by the api)
-{"event":"torrent-done","hash":"abc...","name":"<torrent name>",
+// download.completed (produced by transmission/on-torrent-done.sh through the hub's transmission
+// producer, consumed by the api). The done-hook posts `{"event":"torrent-done","hash":…}`, and the
+// producer's field map (`infra/sandbox/events.json`) publishes `/hash` as `info_hash` — the topic
+// therefore carries `info_hash`, and the api accepts either spelling
+// (`apps/api/src/queue/importer.port.ts`, `queue.events.ts`). Exactly one of the two is required.
+{"event":"torrent-done","info_hash":"abc...","name":"<torrent name>",
  "dir":"/downloads/anime/<torrent name>","download_id":"<uuid>"}
 
 // download.files-selected (api -> executor; idempotency key `<download_id>:files:<indices>` or

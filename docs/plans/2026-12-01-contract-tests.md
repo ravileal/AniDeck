@@ -214,14 +214,58 @@ Fase 3 (1 lane; scripts/gate.sh + CI)
 
 ## 9. Progresso
 
-- [ ] Fase 0 — T0.1 swap verdicts (`npx vitest run src/api/swaps/parse.test.ts` verde + commit)
-- [ ] Fase 0 — T0.2 translation progress (idem)
-- [ ] Fase 0 — T0.3 removedEpisodes (idem)
-- [ ] Fase 0 — T0.4 SeriesDTO completo (`vitest --typecheck`)
-- [ ] Fase 0 — T0.5 chip fallback
-- [ ] Fase 0 — T0.6 403 refused (`vitest run player.client`)
-- [ ] Fase 0 — T0.7 contract check com `--stub`
-- [ ] Fase 0 — T0.8 **decisão** do naming in-place (bloqueia por decisão, não por código)
-- [ ] Fase 1 — T1.1…T1.7
-- [ ] Fase 2 — T2.1…T2.7
-- [ ] Fase 3 — T3.1…T3.4
+- [x] Fase 0 — T0.1 swap verdicts (`src/api/swaps/parse.test.ts` verde)
+- [x] Fase 0 — T0.2 translation progress (fixture sem a chave; contrato registra que a api não envia `translating`)
+- [x] Fase 0 — T0.3 removedEpisodes (`queueRowState.test.ts` cobre o estado `files_removed`)
+- [x] Fase 0 — T0.4 SeriesDTO completo (`api/types/contract.test-d.ts`)
+- [x] Fase 0 — T0.5 chip fallback (`releaseLabels.ts` com rótulo para token desconhecido)
+- [x] Fase 0 — T0.6 403 refused (`player_refused`, não `player_unreachable`)
+- [x] Fase 0 — T0.7 contract check com `--stub` (`scripts/check-player-contract.test.mjs` — o plano dizia `.test.sh`)
+- [x] Fase 0 — T0.8 **decisão** tomada: opção C, media view (`importer/media-link.ts` + `test/importer/library-name.spec.ts`)
+- [x] Fase 1 — T1.1…T1.7 (artefatos em `contracts/`, produtor e consumidor tabelados em `contracts/README.md`)
+- [x] Fase 2 — T2.1…T2.7
+- [ ] Fase 3 — T3.1…T3.4 (só T3.4 entrou: `--check` semanal no CI; baseline/`--strict` no gate, o step `pnpm contracts` e as pernas do stack smoke continuam abertos)
+
+---
+
+## 10. Estado em 2026-12-01
+
+Fases 0–2 estão na `main` (`4cd1b51`). Os commits, na ordem:
+
+| Commit | Tarefa | Entrega |
+|---|---|---|
+| `67f6ea9` | T0.6 | 403 do player vira `player_refused`, com `error` e `path` preservados |
+| `39e1494` | T0.8 | media view (`MEDIA_LINKS_DIR`) e o teste que caracteriza os nomes que o Plex não lê |
+| `c016f55` | T0.7 | `check-player-contract.sh --stub` + `PLAYER_CONTRACT_MIN` exportado no compose |
+| `128c078` | T0.3 | `removedEpisodes` declarado e o estado `files_removed` derivado |
+| `a786f70` | T0.1 | todo veredito de saúde aceito no histórico de swap |
+| `a7b968f` | T0.2 | `progress` ausente não vira `undefined%` |
+| `d2a826f` | T0.4 | quatro campos do `SeriesDTO` espelhados no web |
+| `1a143e3` | T0.5 | chip de release nunca vazio |
+| `6b3dc36` | T1.3 | dois payloads do player pinados nos dois lados |
+| `753df7d` | T1.1 | `queue-item.v1.json` escrito pela api, lido pelo web |
+| `23715a0` | T1.2 | `sse-frames.v1.json` com as seis famílias de frame |
+| `347e085` | T1.4 | envelope do `/run`, frames do stream e topologia de eventos |
+| `1b4b8c4` | T1.6 | `torrent-get` gravado em vez de escrito à mão |
+| `515c84f` | T1.5 | campos que os parsers leem, fixados por fixture |
+| `7ba8b09` | T1.7 | `external/manifest.json` + `--check` no CI semanal |
+| `16b4efa` | T2.5 | `pragma table_info` × interfaces de linha |
+| `e64bc6c` | T2.1/T2.2 | envelope de erro (três famílias) e status de cada rota |
+| `526501c` | T2.3 | as seis rotas de ação da fila |
+| `f725c12` | T2.4 | env de deploy: compose do sandbox, do stack e o que o código lê |
+| `4cd1b51` | T2.6/T2.7 | política de cache do bundle e envelope dos subscribers |
+
+**Duas ressalvas honestas.** O naming canônico in-place continua inerte em produção: o código da
+media view existe, mas nenhum deployment seta `MEDIA_LINKS_DIR`, então uma biblioteca in-place segue
+seedável e não indexável pelo Plex/Jellyfin até alguém ligar a variável. E `PLAYER_ENABLED` nunca é
+setado em produção: o overlay declara o serviço `player`, a api mantém o default `0` e toda rota de
+playback responde `503 player_disabled` com o player de pé. As duas não são suposições — são pinos em
+`KNOWN_SPLITS` no `deployment-env.spec.ts`, que falham se o split desaparecer sem a correção entrar
+junto.
+
+Fica aberta a fase 3: o baseline do `contract-drift` com `--strict` no gate, o step `pnpm contracts`
+e as pernas de stack smoke do `e2e-sandbox.sh` (`ANIME_INPLACE=1`, `PLAYER_CONTRACT_STRICT=1`). E uma
+lacuna de escopo: o `player/errors.v1.json` que a §3 previa como artefato não existe — os erros do
+player (403 `outside_library`, 409 do translate) são pinados no spec do api
+(`apps/api/src/player/player.client.spec.ts`), não numa fixture que o próprio player gere, então esse
+lado continua verificado por um só.

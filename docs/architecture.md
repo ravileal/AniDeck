@@ -115,8 +115,9 @@ This is the complete completion path — torrent → hook → hub → api → li
    conventional `downloads/anime/<name>`, then a bounded directory search), lists video files,
    maps filenames to episodes, copies/hardlinks atomically and verifies size + sha256, then
    writes `episode_files` and `episodes.has_file=1`.
-7. On success the row becomes `imported` and the api publishes `media.imported` with key
-   `import:<download_id>`. On failure the row becomes `failed` with a machine-readable
+7. On success the row becomes `imported` and the api publishes `media.imported` once per file, with
+   key `import:<download_id>:<episode>` — the episode is part of the key so a pack does not collapse
+   into its first event. On failure the row becomes `failed` with a machine-readable
    `last_error`; non-transient codes write a `blocklist` row.
 8. Repeated deliveries are safe: an `imported` row answers `already_imported` without calling
    the importer; an identical target file is skipped; a different target is a conflict, never
@@ -248,7 +249,7 @@ silently dropped.
 | `download.queued` | `download_id` | api grab/retry | `transmission-add` (command) |
 | `episode.grabbed` | `<download_id>:grabbed` | api grab | audit/UI consumers |
 | `media.added` | `series:<id>:added` | api add series | Sonarr-shaped subscribers |
-| `media.imported` | `import:<download_id>` | importer | library refreshers |
+| `media.imported` | `import:<download_id>:<episode>` | importer (one event per file) | library refreshers |
 | `series.removed` | `series:<id>:removed` | api delete | Sonarr-shaped subscribers |
 | `file.removed` | `file:<fileId>:removed` | api delete with files | Sonarr-shaped subscribers; `transmission-remove` drops the torrent by `info_hash` only on `torrent_action='remove'`, and deselects the file on `'keep'` |
 | `download.completed` | producer-defined; not re-published by the app | transmission hook → hub | api webhook |
