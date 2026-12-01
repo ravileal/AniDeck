@@ -11,15 +11,23 @@
  * Deliberately dependency free: the page's `torrent-list` table is flat (one `<tr>` per release),
  * so a few anchored regexes are enough. A body without that table is not an empty page — it is a
  * broken answer and raises `IndexerUnavailableError`, exactly like an unparseable RSS body.
+ *
+ * This module owns the page: the URL shape, the table lookup and the row walk. Turning one `<tr>`
+ * into a release is `nyaa-browse-row`; the attribute, anchor and cell scans are `html-scan`.
  */
+import { readHtmlAttributes } from './html-scan.js';
+import { toBrowseRelease } from './nyaa-browse-row.js';
 import type { RawRelease } from './port.js';
 import { IndexerUnavailableError } from './port.js';
-import { decodeBtih, decodeEntities, nonEmpty, parseHumanSize } from './xml.js';
 
 /** Nyaa's browse page answers 75 rows per page; a shorter page is the last one. */
 export const NYAA_BROWSE_PAGE_SIZE = 75;
 
 const NYAA_ORIGIN = 'https://nyaa.si';
+
+const TABLE = /<table\b([^>]*)>([\s\S]*?)<\/table>/gi;
+const ROW = /<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi;
+const TORRENT_LIST_CLASS = /\btorrent-list\b/;
 
 /** `https://nyaa.si/?f=0&c=<category>&q=<title>&s=seeders&o=desc&p=<page>`. */
 export function buildNyaaBrowseUrl(title: string, category: string, page: number): string {
@@ -37,7 +45,7 @@ export function parseNyaaBrowsePage(html: string): RawRelease[] {
   }
 
   const releases: RawRelease[] = [];
-  for (const row of table.matchAll(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi)) {
+  for (const row of table.matchAll(ROW)) {
     const release = toBrowseRelease(row[1] ?? '', row[2] ?? '');
     if (release !== null) releases.push(release);
   }
@@ -46,136 +54,9 @@ export function parseNyaaBrowsePage(html: string): RawRelease[] {
 
 /** The body of the page's `torrent-list` table, or `null` when the page carries no such table. */
 function findTorrentListTable(html: string): string | null {
-  for (const match of html.matchAll(/<table\b([^>]*)>([\s\S]*?)<\/table>/gi)) {
-    const attrs = readAttributes(match[1] ?? '');
-    if (/\btorrent-list\b/.test(attrs['class'] ?? '')) return match[2] ?? '';
+  for (const match of html.matchAll(TABLE)) {
+    const attrs = readHtmlAttributes(match[1] ?? '');
+    if (TORRENT_LIST_CLASS.test(attrs['class'] ?? '')) return match[2] ?? '';
   }
   return null;
-}
-
-interface Anchor {
-  readonly href: string;
-  readonly title: string | null;
-}
-
-function readAnchors(html: string): Anchor[] {
-  const anchors: Anchor[] = [];
-  for (const match of html.matchAll(/<a\b([^>]*)>/gi)) {
-    const attrs = readAttributes(match[1] ?? '');
-    const href = attrs['href'];
-    if (href === undefined || href === '') continue;
-    anchors.push({ href, title: nonEmpty(attrs['title']) });
-  }
-  return anchors;
-}
-
-interface Cell {
-  readonly attrs: Readonly<Record<string, string>>;
-  readonly text: string;
-}
-
-function readCells(html: string): Cell[] {
-  const cells: Cell[] = [];
-  for (const match of html.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)) {
-    cells.push({
-      attrs: readAttributes(match[1] ?? ''),
-      text: textOf(match[2] ?? ''),
-    });
-  }
-  return cells;
-}
-
-function readAttributes(source: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  for (const match of source.matchAll(
-    /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
-  )) {
-    const name = (match[1] ?? '').toLowerCase();
-    if (name === '' || attrs[name] !== undefined) continue;
-    attrs[name] = decodeEntities(match[2] ?? match[3] ?? '');
-  }
-  return attrs;
-}
-
-function textOf(html: string): string {
-  return decodeEntities(html.replace(/<[^>]*>/g, ' '))
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function toBrowseRelease(rowAttrsSource: string, inner: string): RawRelease | null {
-  const anchors = readAnchors(inner);
-
-  const view = anchors.find((anchor) => VIEW_HREF.test(anchor.href));
-  if (view === undefined) return null;
-  const viewId = VIEW_HREF.exec(view.href)?.[1];
-  const title = view.title ?? '';
-  if (viewId === undefined || title === '') return null;
-
-  const download = anchors.find((anchor) => DOWNLOAD_HREF.test(anchor.href));
-  const torrentUrl = download === undefined ? null : absoluteNyaaUrl(download.href);
-  const magnet = anchors.find((anchor) => anchor.href.toLowerCase().startsWith('magnet:'));
-  const infoHash = magnet === undefined ? null : infohashFromMagnet(magnet.href);
-  const categoryAnchor = anchors.find(
-    (anchor) => anchor.title !== null && /[?&]c=\d/.test(anchor.href),
-  );
-
-  const cells = readCells(inner);
-  const numbers = cells
-    .filter((cell) => /\btext-center\b/.test(cell.attrs['class'] ?? '') && /^\d+$/.test(cell.text))
-    .map((cell) => Number(cell.text));
-  // The last three numeric text-center cells are seeders, leechers and completed downloads.
-  const stats = numbers.length >= 3 ? numbers.slice(-3) : numbers;
-  const sizeText = findSizeText(cells);
-
-  const timestampMatch = /\bdata-timestamp\s*=\s*["']?(\d+)/i.exec(inner);
-  const timestamp = timestampMatch?.[1];
-  const rowAttrs = readAttributes(rowAttrsSource);
-  const publishedMs = timestamp === undefined ? Number.NaN : Number(timestamp) * 1000;
-
-  return {
-    indexer: 'nyaa',
-    title,
-    guid: `${NYAA_ORIGIN}/view/${viewId}`,
-    link: torrentUrl ?? '',
-    torrentUrl,
-    infoHash,
-    size: parseHumanSize(sizeText),
-    seeders: stats[0] ?? null,
-    leechers: stats[1] ?? null,
-    category: nonEmpty(categoryAnchor?.title ?? undefined),
-    trusted: /\bsuccess\b/i.test(rowAttrs['class'] ?? ''),
-    publishedAt: Number.isFinite(publishedMs) ? new Date(publishedMs) : null,
-    raw: {
-      'nyaa:download': download?.href ?? '',
-      'nyaa:timestamp': timestamp ?? '',
-    },
-  };
-}
-
-const VIEW_HREF = /^(?:https?:\/\/[^/]+)?\/view\/(\d+)$/i;
-const DOWNLOAD_HREF = /^(?:https?:\/\/[^/]+)?\/download\/(\d+)\.torrent$/i;
-const SIZE_TEXT = /^\d+(?:\.\d+)?\s*[A-Za-z]+$/;
-
-/** The size cell: the text-center cell Nyaa uses, else the documented fourth `<td>`. */
-function findSizeText(cells: readonly Cell[]): string {
-  const centered = cells.find(
-    (cell) => /\btext-center\b/.test(cell.attrs['class'] ?? '') && SIZE_TEXT.test(cell.text),
-  );
-  if (centered !== undefined) return centered.text;
-
-  const positional = cells[3];
-  if (positional !== undefined && SIZE_TEXT.test(positional.text)) return positional.text;
-
-  return cells.find((cell) => SIZE_TEXT.test(cell.text))?.text ?? '';
-}
-
-function infohashFromMagnet(href: string): string | null {
-  const match = /urn:btih:([^&]+)/i.exec(href);
-  return match === null ? null : decodeBtih(match[1]);
-}
-
-function absoluteNyaaUrl(href: string): string {
-  if (/^https?:\/\//i.test(href)) return href;
-  return `${NYAA_ORIGIN}${href.startsWith('/') ? '' : '/'}${href}`;
 }

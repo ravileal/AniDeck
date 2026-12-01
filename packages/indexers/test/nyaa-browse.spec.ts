@@ -186,3 +186,36 @@ describe('parseNyaaBrowsePage', () => {
     expect(() => parseNyaaBrowsePage('<!DOCTYPE HTML><title>400</title>')).toThrow(/torrent-list/);
   });
 });
+
+/**
+ * Row-level tolerance on inline fragments: the captured page always carries the full row, so these
+ * pin what a degenerate row degrades to instead of failing the whole page.
+ */
+describe('parseNyaaBrowsePage — row-level tolerance', () => {
+  const TWO_STATS_ROW = `<tr class="default">
+  <td><a href="/?c=1_2" title="Anime - English-translated">category</a></td>
+  <td><a href="/view/11" title="Two stats">Two stats</a></td>
+  <td class="text-center">2.0 GiB</td>
+  <td class="text-center">7</td>
+  <td class="text-center">3</td>
+</tr>`;
+
+  it('keeps the numbers of a row with only two numeric cells', () => {
+    const [release] = parseNyaaBrowsePage(browsePage([TWO_STATS_ROW]));
+
+    expect(release?.seeders).toBe(7);
+    expect(release?.leechers).toBe(3);
+    expect(release?.size).toBe(2_147_483_648);
+  });
+
+  it('answers null for the links and the date a degenerate row omits', () => {
+    const [release] = parseNyaaBrowsePage(browsePage([TWO_STATS_ROW]));
+
+    expect(release?.torrentUrl).toBeNull();
+    expect(release?.infoHash).toBeNull();
+    expect(release?.link).toBe('');
+    expect(release?.publishedAt).toBeNull();
+    expect(release?.raw).toEqual({ 'nyaa:download': '', 'nyaa:timestamp': '' });
+    expect(release?.category).toBe('Anime - English-translated');
+  });
+});
