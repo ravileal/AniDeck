@@ -42,19 +42,15 @@ export interface EpisodePlayerDTO {
 export interface EpisodeDownloadRefDTO {
   queueItemId: string;
   state: QueueState;
+  /** The torrent the row added to the client — the live progress joins on it; `null` while none (T25.1). */
+  infoHash?: string | null;
   /** The row's phase (T71); absent from an api deployed before the field, never `undefined` after. */
   phase?: QueuePhase;
   /** Why the player's preparation failed (`player_unavailable`, …), when the phase is `failed`. */
   prepareError?: string | null;
 }
 
-/**
- * Where playback stopped for one episode (T37 F5), as the api derives it per read.
- *
- * `watched` is the api's verdict at `WATCHED_REMAINING_RATIO`; the web never recomputes it, or the
- * two would disagree the day the ratio changes. Reached the card through T49's "Continuar
- * assistindo" list, which reads the server's own progress instead of `localStorage`.
- */
+/** Where playback stopped for one episode (T37 F5); `watched` is the api's verdict, never recomputed. */
 export interface EpisodeProgressDTO {
   positionSeconds: number;
   durationSeconds: number;

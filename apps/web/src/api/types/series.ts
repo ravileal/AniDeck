@@ -24,31 +24,25 @@ export interface SeriesDTO {
   monitored: boolean;
   /** Queue the best release of every missing episode when the series is added (T9.18). */
   autoDownload: boolean;
-  /**
-   * AniList `status` verbatim: `RELEASING`, `FINISHED`, `NOT_YET_RELEASED`, `CANCELLED`,
-   * `HIATUS`; `null` for a row stored before the column existed. The library uses it to stop
-   * offering "follow future episodes" on a finished show.
-   */
+  /** AniList `status` verbatim; `null` for a row stored before the column existed (T10.1). */
   airingStatus: string | null;
-  /**
-   * The first episode AniList reports as not yet aired — on a `NOT_YET_RELEASED` series, the
-   * premiere; `null` when none is known.
-   */
+  /** First episode AniList reports as not yet aired; `null` when none is known. */
   nextEpisodeNumber: number | null;
-  /**
-   * That episode's ISO-8601 UTC airing time — the countdown's only source; `null` with the number.
-   * A releasing series counts to its next episode, an announced one to this instant as its premiere.
-   */
+  /** That episode's ISO-8601 UTC airing time — the countdown's only source; `null` with the number. */
   nextEpisodeAt: string | null;
   coverImage: string | null;
-  /**
-   * The AniList synopsis in its original language (plain text), or `null` when AniList has none
-   * (T41). Kept as the fallback: the screens print `descriptionPt` when it exists and this one
-   * otherwise, so a translator outage never blanks the synopsis.
-   */
+  /** AniList banner art; `null` when AniList has none, so the screens fall back to `coverImage`. */
+  bannerImage?: string | null;
+  /** AniList genres in AniList's own order, printed as chips; `[]`, never `null`. */
+  genres?: string[];
+  /** AniList synopsis, plain text; `null` when AniList has none (T41). The `descriptionPt` fallback. */
   description?: string | null;
   /** The same synopsis in pt-BR; `null`/absent until the refresh translated it. */
   descriptionPt?: string | null;
+  /** Studio names, main studio first: `studios[0]` is what the metadata line names. */
+  studios?: string[];
+  /** AniList `averageScore` 0–100; `null` for an unrated entry, never `0`. */
+  averageScore?: number | null;
   createdAt: string;
 }
 
