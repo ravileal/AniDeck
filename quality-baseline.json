@@ -105,6 +105,15 @@
       "params": 2,
       "statements": 1
     },
+    "apps/api/src/common/field-table.ts": {
+      "lines": 54,
+      "functionLines": 9,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 2,
+      "statements": 4
+    },
     "apps/api/src/common/hub-activity.client.spec.ts": {
       "complexity": 2,
       "cognitive": 0,
@@ -1272,7 +1281,7 @@
       "statements": 8
     },
     "apps/api/src/metadata/mapper.ts": {
-      "lines": 246,
+      "lines": 243,
       "functionLines": 29,
       "complexity": 9,
       "cognitive": 8,
@@ -1760,7 +1769,7 @@
       "statements": 4
     },
     "apps/api/src/queue/dto/queue-item.dto.ts": {
-      "lines": 253,
+      "lines": 250,
       "functionLines": 11,
       "complexity": 4,
       "cognitive": 3,
@@ -7177,8 +7186,8 @@
   "duplication": {
     "percentage": 0.15,
     "clones": 8,
-    "lines": 72527,
-    "tokens": 375587,
+    "lines": 72575,
+    "tokens": 375881,
     "pairs": [
       "apps/api/src/airing/airing.service.ts <-> apps/api/src/series/series.refresh.ts",
       "apps/api/src/db/migrations/20261030000003_blocklist.ts <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts",
