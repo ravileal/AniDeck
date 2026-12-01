@@ -5,10 +5,14 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
   schedule:
     # Weekly shape check of the external feeds. The alarm is the point: a rename upstream must
     # fail this job instead of surfacing as a parser that silently reads null.
     - cron: '0 6 * * 1'
+    # Nightly stack smoke. Its own cron so the compose job below runs every night without
+    # dragging the fast jobs with it (each guards against this schedule entry).
+    - cron: '0 3 * * *'
 
 env:
   NX_NO_CLOUD: 'true'
@@ -17,6 +21,8 @@ env:
 
 jobs:
   install:
+    # The nightly cron exists only for stack-smoke; the fast jobs stay off it.
+    if: github.event.schedule != '0 3 * * *'
     name: Install
     runs-on: ubuntu-latest
     steps:
@@ -39,6 +45,8 @@ jobs:
         continue-on-error: true
 
   gate:
+    # The nightly cron exists only for stack-smoke; the fast jobs stay off it.
+    if: github.event.schedule != '0 3 * * *'
     name: Gate (lint + typecheck + test)
     runs-on: ubuntu-latest
     needs: install
@@ -58,6 +66,8 @@ jobs:
         run: pnpm nx graph --file=/tmp/graph.json
 
   format:
+    # The nightly cron exists only for stack-smoke; the fast jobs stay off it.
+    if: github.event.schedule != '0 3 * * *'
     name: Format
     runs-on: ubuntu-latest
     needs: install
@@ -75,6 +85,8 @@ jobs:
         run: pnpm -s format:check
 
   build:
+    # The nightly cron exists only for stack-smoke; the fast jobs stay off it.
+    if: github.event.schedule != '0 3 * * *'
     name: Build
     runs-on: ubuntu-latest
     needs: install
@@ -92,6 +104,8 @@ jobs:
         run: pnpm -s build
 
   sec:
+    # The nightly cron exists only for stack-smoke; the fast jobs stay off it.
+    if: github.event.schedule != '0 3 * * *'
     name: Security floor (secrets + audit)
     runs-on: ubuntu-latest
     steps:
@@ -134,7 +148,7 @@ jobs:
     name: External contract freshness (shape fingerprint)
     # Weekly only: PRs and pushes keep their duration, and the run does not need a lockfile —
     # the snapshot script is plain Node with no dependencies.
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' && github.event.schedule == '0 6 * * 1'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -158,3 +172,49 @@ jobs:
           echo "  node scripts/snapshot-contracts.mjs --write"
           echo
           echo "and commit contracts/external/manifest.json (and any refreshed capture) with the fix."
+
+  stack-smoke:
+    name: Stack smoke (compose + in-place leg)
+    # Manual dispatch and the nightly cron only, deliberately not on every push or PR. This job
+    # builds the api image, pulls Jellyfin (~1.3 GB) and boots a compose project, then runs two
+    # imports through a scratch Jellyfin: minutes and gigabytes for a contract that changes far
+    # less often than the code. The fast jobs keep PR feedback short; this is the nightly alarm
+    # for the layout the media servers must parse, including the ANIME_INPLACE=1 path that the
+    # copy-only E2E never exercises.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the tools the legs drive
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg sqlite3
+
+      - name: Boot the stack (real compose file, generated .env)
+        run: |
+          set -euo pipefail
+          cp infra/sandbox/.env.example infra/sandbox/.env
+          # PLAYER_TOKEN is ${PLAYER_TOKEN:?} in the compose file; sandbox-up.sh generates it on
+          # a real host, and CI has no such host, so the same 48 hex chars are generated here.
+          token=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
+          printf 'PLAYER_TOKEN=%s\n' "$token" >>infra/sandbox/.env
+          # Keep every bind mount inside the runner's scratch space: the defaults live under
+          # /mnt/hdd on the developer box and do not exist on a hosted runner.
+          {
+            printf 'SANDBOX_DOWNLOADS=%s/downloads\n' "$RUNNER_TEMP"
+            printf 'SANDBOX_LIBRARY=%s/library\n' "$RUNNER_TEMP"
+            printf 'SANDBOX_MEDIA_LIBRARY=%s/media-library\n' "$RUNNER_TEMP"
+          } >>infra/sandbox/.env
+          mkdir -p "$RUNNER_TEMP/downloads" "$RUNNER_TEMP/library" "$RUNNER_TEMP/media-library"
+          docker compose -f infra/sandbox/docker-compose.yml \
+            --env-file infra/sandbox/.env up -d --build api
+
+      - name: Copy leg + in-place leg (scratch api and Jellyfin)
+        run: bash scripts/e2e-inplace.sh
+
+      - name: Tear down
+        if: always()
+        run: |
+          docker compose -f infra/sandbox/docker-compose.yml \
+            --env-file infra/sandbox/.env down -v --remove-orphans || true
+          docker rm -f anime-smoke-api anime-smoke-jellyfin >/dev/null 2>&1 || true
