@@ -1,11 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
-import {
-  PlayerNotReadyError,
-  PlayerUnknownTorrentError,
-  PlayerUnreachableError,
-} from './player.port.js';
+import { PlayerUnreachableError } from './player.port.js';
+import { probeFailure } from './player.failures.js';
 import type {
   LiveTranslation,
   PlayerFile,
@@ -21,9 +18,12 @@ import type {
  * a player that accepts the connection and never answers must not hold the request open. The
  * documented failure split is:
  *
- * - transport error, timeout or any non-2xx → `PlayerUnreachableError` (the service answers 502);
+ * - transport error, timeout or any other non-2xx → `PlayerUnreachableError` (the service answers 502);
  * - 404 on a `(hash, index)` route → `PlayerUnknownTorrentError` (the service answers `mode:"none"`,
  *   because an episode the player does not carry is not an outage);
+ * - 403 `outside_library` / 409 → `PlayerRefusedError`: the player is up and rejected this exact
+ *   path, which is a misconfiguration (the two sides mounting the library differently) and not an
+ *   outage, so it must never surface as `player_unreachable`/502;
  * - anything wrong with `POST …/translate` → `null`, never an exception: live subtitles are a
  *   bonus, and a refused pair must not turn a working playback into an error;
  * - anything wrong with `DELETE /api/local/session` → `false`, never an exception (T52): the stop of
@@ -120,13 +120,8 @@ export class PlayerClient implements PlayerPort {
     } catch (error) {
       throw asUnreachable(error);
     }
-    if (response.status === 404) throw new PlayerUnknownTorrentError(identity);
-    // 503 is the player's "not probed yet" (the file is still being fetched): a pending verdict,
-    // which the playback reports as a note instead of failing the request.
-    if (response.status === 503) throw new PlayerNotReadyError(identity, index);
-    if (!response.ok) {
-      throw new PlayerUnreachableError(`player answered ${response.status} for subtitle-info`);
-    }
+    const failure = await probeFailure(response, identity, index);
+    if (failure !== null) throw failure;
     return parseSubtitleInfo(await readJson(response, 'subtitle-info'));
   }
 

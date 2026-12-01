@@ -756,10 +756,14 @@ torrent is played (the fallback the plan allows). Subtitle/`readme` entries are 
    `reason:"translation_pending_import"`.
 
 **Library files (`mode:"file"`, `hash:null`) get the same verdict (T41).** The api probes the player's
-`GET /api/local/subtitle-info?ref=<base64url>` with the same 404/503/unreachable split, and caches the
-answer for 30 s **per absolute path and mtime** — a replaced file is a new key, so a stale track list
-is never served. A pending probe is `reason:"subtitle_pending"`, a refused ref is
-`reason:"library_file_unknown"`; both keep the file playable. The local answer carries the same
+`GET /api/local/subtitle-info?ref=<base64url>` with the same 404/503 split plus the refusal a real
+deployment produces: a 403 `outside_library` (or 409) means the player is up and rejects that exact
+path — usually because the api and the player mount the library at different paths — so it answers
+`reason` with `player_refused:<code>` and the log line names the rejected path, never
+`player_unreachable`/502. The answer is cached for 30 s **per absolute path and mtime** — a replaced
+file is a new key, so a stale track list is never served. A pending probe is
+`reason:"subtitle_pending"`, a 404 is `reason:"library_file_unknown"`; all three keep the file
+playable. The local answer carries the same
 `track`/`translated` shape, and a library file with no PT-BR track is `{state:"none"}` (it is not
 live-translated: the file is already on disk and the permanent path is the importer's).
 
@@ -770,9 +774,10 @@ never imported, or deleted, which the removal stamp on the queue row confirms �
 (`PLAYER_URL` empty, so
 no absolute `hls_url`), `live_translation_unavailable`, `translation_request_failed`,
 `translation_pending_import`, and for a library file `subtitle_pending` (the player has not probed it
-yet) / `library_file_unknown` (the player refused the ref) (T41) / `player_refused`,
-`player_unreachable` or `file_missing` when that is why `enabled` is `false` (T52). A 200 with a
-`reason` is a working answer; a 503/404/502 is not.
+yet) / `library_file_unknown` (the player answered 404 for the ref) (T41) / `player_refused:<code>`
+(the player answered 403 `outside_library` or 409: it is up and refuses that path, with its own code
+in the note) / `player_refused`, `player_unreachable` or `file_missing` when that is why `enabled` is
+`false` (T52). A 200 with a `reason` is a working answer; a 503/404/502 is not.
 
 **The player calls** are bounded by 8 s each (`PLAYER_TIMEOUT_MS`, 3 s for the session stop) and carry
 `X-Player-Token` when `PLAYER_TOKEN` is set. The api uses `GET /api/torrents` (percentDone + files),

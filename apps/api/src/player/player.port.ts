@@ -1,3 +1,5 @@
+import type { PlayerFileVerdict } from './player.failures.js';
+
 /**
  * Player (liveplay) port — task T36 frente B.
  *
@@ -13,7 +15,11 @@
  *
  * `PLAYBACK_TRANSLATION_PORT` is the second, permanent path: when playback starts on a file with no
  * PT-BR track, the api also asks the translator (through the hub) to translate it for the next play.
+ *
+ * The failure vocabulary (what each non-2xx answer means, and the per-file verdict) lives in
+ * `player.failures.ts` and is re-exported here: consumers keep importing it from the port.
  */
+export * from './player.failures.js';
 
 /** DI token; inject with `@Inject(PLAYER_PORT)`. */
 export const PLAYER_PORT = 'ANIME_TRACKER_PLAYER_PORT';
@@ -87,81 +93,6 @@ export interface LiveTranslation {
   /** e.g. `index_vtt_pt.m3u8`, reported for logs; the api always plays `master.m3u8`. */
   playlist: string | null;
 }
-
-/**
- * The player answered 404 for the pair: it does not have that torrent (or file) right now. This is
- * *not* an outage — it is an episode the player cannot stream, and the playback route says so with
- * `mode:"none"` instead of failing the request.
- */
-export class PlayerUnknownTorrentError extends Error {
-  constructor(readonly hash: string) {
-    super(`player does not have torrent ${hash}`);
-    this.name = 'PlayerUnknownTorrentError';
-  }
-}
-
-/**
- * The player has the pair but cannot probe it yet: it answers `503` while a file is still being
- * fetched/segmented. That is the normal state of a torrent the "assistir enquanto baixa" route has
- * just handed over, so it is a *pending* verdict — never an outage, never a 502.
- */
-export class PlayerNotReadyError extends Error {
-  constructor(
-    readonly hash: string,
-    readonly index: number,
-  ) {
-    super(`player is not ready to probe ${hash}/${index}`);
-    this.name = 'PlayerNotReadyError';
-  }
-}
-
-/** Transport error, timeout or a non-2xx answer: the player is unreachable (→ 502). */
-export class PlayerUnreachableError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'PlayerUnreachableError';
-  }
-}
-
-/**
- * Why the player could not open one library file (T47).
- *
- * A downloaded file and a file the player can actually read are two different facts: the importer
- * puts the bytes in place, the player has to prove it can open them. This verdict is the second
- * fact, and it is what keeps "arquivo no lugar" from being shown as "pronto para assistir".
- */
-export type PlayerFileProbeReason =
-  /** The player did not answer at all (transport error, timeout, 5xx). */
-  | 'player_unreachable'
-  /** The player answered 404 for the ref: the path is not one it can open. */
-  | 'player_refused'
-  /** The recorded path is not a regular file inside `LIBRARY_PATH`. */
-  | 'file_missing';
-
-/** Outcome of one "can the player open this file" probe. */
-export interface PlayerFileVerdict {
-  ok: boolean;
-  /** `null` only when `ok`; else the machine reason the episode row shows. */
-  reason: PlayerFileProbeReason | null;
-}
-
-/** The verdict of a probe that succeeded (or one that could not be made at all). */
-export const playerFileOk = (): PlayerFileVerdict => ({ ok: true, reason: null });
-
-/**
- * The verdict of one failed probe, from the error the port threw.
- *
- * `PlayerNotReadyError` (503, probe pending) is deliberately **not** a failure: the player is up and
- * merely has not segmented the file yet, and playback already handles that as a note. Everything
- * else is a file the player cannot open right now — a 404 (`player_refused`) names the path it
- * refuses, any transport error (`player_unreachable`) names a player that did not answer.
- */
-export const playerFileVerdict = (error?: unknown): PlayerFileVerdict => {
-  if (error === undefined || error === null) return playerFileOk();
-  if (error instanceof PlayerNotReadyError) return playerFileOk();
-  if (error instanceof PlayerUnknownTorrentError) return { ok: false, reason: 'player_refused' };
-  return { ok: false, reason: 'player_unreachable' };
-};
 
 /**
  * The per-file player verdict (T47).

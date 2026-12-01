@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../config/config.js';
-import { PlayerNotReadyError } from './player.port.js';
+import { PlayerNotReadyError, playerFileVerdict } from './player.port.js';
 import { PLAYER_ADD_TIMEOUT_MS, PlayerClient } from './player.client.js';
 
 /**
@@ -177,6 +177,62 @@ describe('PlayerClient.localSubtitleInfo — the library-file probe (T41)', () =
     await expect(client().localSubtitleInfo('ref')).rejects.toMatchObject({
       name: 'PlayerNotReadyError',
     });
+  });
+});
+
+/**
+ * A 403 `outside_library` is the player refusing a path it validated against **its own** library
+ * root — the usual cause is the api and the player mounting the library at different paths. It is a
+ * refusal, not an outage: mapped to `PlayerUnreachableError` it reaches the screen as
+ * `player_unreachable`/502 and hides the one fault the operator can actually fix.
+ */
+describe('PlayerClient — a refused file is not an outage (403/409)', () => {
+  it('maps 403 outside_library to a refusal that keeps the player error and path', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          status: 403,
+          body: JSON.stringify({ error: 'outside_library', path: '/animes/x.mkv' }),
+        }),
+      ),
+    );
+
+    const error: unknown = await client()
+      .localSubtitleInfo('ref')
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+
+    expect(playerFileVerdict(error)).toEqual({ ok: false, reason: 'player_refused' });
+    expect(error).toMatchObject({
+      name: 'PlayerRefusedError',
+      reason: 'outside_library',
+      path: '/animes/x.mkv',
+    });
+  });
+
+  it('maps 409 the same way: a refusal with the code the player sent', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          status: 409,
+          body: JSON.stringify({ error: 'refused', path: '/animes/x.mkv' }),
+        }),
+      ),
+    );
+
+    const error: unknown = await client()
+      .localSubtitleInfo('ref')
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+
+    expect(playerFileVerdict(error)).toEqual({ ok: false, reason: 'player_refused' });
+    expect(error).toMatchObject({ name: 'PlayerRefusedError', reason: 'refused' });
   });
 });
 

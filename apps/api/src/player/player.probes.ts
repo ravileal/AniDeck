@@ -5,12 +5,7 @@ import type { AppConfig } from '../config/config.js';
 import type { PlaybackSubtitleDto } from './dto/playback.dto.js';
 import { libraryRef, resolveLibraryFile } from './library-file.js';
 import { playerUnreachable } from './player.errors.js';
-import {
-  PlayerNotReadyError,
-  PlayerUnknownTorrentError,
-  playerFileOk,
-  playerFileVerdict,
-} from './player.port.js';
+import { playerFileOk, playerFileVerdict, probeFailureNoted } from './player.failures.js';
 import type { PlayerFileVerdict, PlayerPort, PlayerSubtitleInfo } from './player.port.js';
 import { noSubtitle, subtitleFromInfo } from './player.subtitles.js';
 
@@ -56,8 +51,10 @@ export class PlayerProbes {
    * mtime**.
    *
    * A library file that cannot be probed is still a playable file: a 503 (not segmented yet) or a
-   * 404 (the file vanished between the stat and the call) is a note, never a failed playback. Only
-   * a player that does not answer at all is the documented 502 — the same split the torrent branch
+   * 404 (the file vanished between the stat and the call) is a note, never a failed playback. A 403
+   * is the player refusing the path (a different library mount on each side, typically) — the log
+   * names that refusal with the path the player rejected, and the answer still does not 502. Only a
+   * player that does not answer at all is the documented 502 — the same split the torrent branch
    * uses.
    */
   async probeLibrarySubtitle(
@@ -77,14 +74,8 @@ export class PlayerProbes {
     } catch (error) {
       // T47: every outcome is also a verdict about the file, remembered for the episode list.
       this.recordVerdict(path, playerFileVerdict(error));
-      if (error instanceof PlayerNotReadyError) {
-        notes.push('subtitle_pending');
-        return noSubtitle();
-      }
-      if (error instanceof PlayerUnknownTorrentError) {
-        notes.push('library_file_unknown');
-        return noSubtitle();
-      }
+      // 503/404/403 are notes about this file; only a player that did not answer is the 502.
+      if (probeFailureNoted(error, path, notes, this.deps.logger)) return noSubtitle();
       throw playerUnreachable(this.deps.logger, 'local subtitle-info', error);
     }
 

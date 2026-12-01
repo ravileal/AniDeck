@@ -6,7 +6,7 @@ import {
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
@@ -19,6 +19,7 @@ import type {
 } from '../db/types.js';
 import {
   PlayerNotReadyError,
+  PlayerRefusedError,
   PlayerUnknownTorrentError,
   PlayerUnreachableError,
   playerFileVerdict,
@@ -32,6 +33,7 @@ import type {
   TranslationRequest,
 } from './player.port.js';
 import { PlayerService } from './player.service.js';
+import { PlayerClient } from './player.client.js';
 
 /**
  * T36 frente B — the subtitle decision, tested where it lives.
@@ -1839,9 +1841,77 @@ describe('playerFileVerdict — the probe outcomes the episode row shows (T47)',
       ok: false,
       reason: 'player_refused',
     });
+    // A 403 outside_library is the same refusal: the player is up and rejects this exact path, so
+    // the row must not read it as an outage.
+    expect(playerFileVerdict(new PlayerRefusedError('outside_library', '/animes/x.mkv'))).toEqual({
+      ok: false,
+      reason: 'player_refused',
+    });
     expect(playerFileVerdict(new PlayerUnreachableError('boom'))).toEqual({
       ok: false,
       reason: 'player_unreachable',
     });
+  });
+});
+
+/**
+ * The real deployment fault behind `player_refused`: the api mounts the library at `/animes` and the
+ * player at `/library`, so the player answers 403 `outside_library` for a ref that is perfectly real
+ * on the api's side. The player is up and the file is on disk — a refusal, which used to reach the
+ * screen as `player_unreachable`/502 and send the operator after an outage that never happened.
+ */
+describe('PlayerService — a library path the player refuses is not an outage', () => {
+  const root = mkdtempSync(join(tmpdir(), 'anime-refused-'));
+  const movie = join(root, 'Animes', 'Tokyo Revengers - S04E06.mkv');
+  const imported = episode({
+    id: 19,
+    season: 4,
+    number: 6,
+    hasFile: true,
+    file: {
+      id: 77,
+      episodeId: 19,
+      path: movie,
+      sourcePath: movie,
+      method: 'none',
+      size: 471_345_200,
+      quality: null,
+      releaseGroup: null,
+      importedAt: '2026-11-13T19:27:31.550Z',
+    },
+  });
+
+  beforeAll(() => {
+    mkdirSync(join(root, 'Animes'), { recursive: true });
+    writeFileSync(movie, 'not really a video, but it is a regular file');
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('names the refusal and the player code, never player_unreachable or a 502', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        json: async () => ({ error: 'outside_library', path: '/animes/x.mkv' }),
+      } satisfies Partial<Response>),
+    );
+    const settings = enabledConfig({ LIBRARY_PATH: root });
+    const service = new PlayerService(
+      settings,
+      new PlayerClient(settings),
+      new FakeTranslation(),
+      new FakeEpisodes(new Map([[19, imported]])) as unknown as EpisodeRepository,
+      new FakeQueue() as unknown as QueueRepository,
+    );
+
+    const answer = await service.forEpisode('19');
+
+    expect(answer).toMatchObject({ enabled: false, mode: 'file' });
+    expect(answer.reason).toContain('player_refused:outside_library');
+    expect(service.verdictFor(movie)).toEqual({ ok: false, reason: 'player_refused' });
   });
 });
