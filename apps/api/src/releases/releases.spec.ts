@@ -48,6 +48,11 @@ import type {
 } from './releases.providers.js';
 import { ReleaseDescriptionsService } from './release-descriptions.service.js';
 import { ReleasesService, scoringProfile, searchAliases } from './releases.service.js';
+import { CoverageReader } from './releases.coverage.read.js';
+import { ReleaseFeed } from './releases.feed.js';
+import { ReleaseProfiles } from './releases.profile.js';
+import { ReleaseRefresher } from './releases.refresh.js';
+import { ReleaseRepricer } from './releases.reprice.js';
 import { buildPreview, rawReleaseFromRow } from '../scoring/scoring.preview.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
 import { SeriesService } from '../series/series.service.js';
@@ -552,6 +557,13 @@ const boot = async (options: BootOptions = {}): Promise<Harness> => {
     controllers: [ReleasesController],
     providers: [
       ReleasesService,
+      // The modules the service delegates to (T19.1/T20.1 splits): they resolve from the fakes
+      // registered below, so the spec still wires one token per collaborator.
+      ReleaseProfiles,
+      ReleaseRefresher,
+      ReleaseRepricer,
+      ReleaseFeed,
+      CoverageReader,
       { provide: RELEASES_SEARCH_PORT, useValue: search },
       { provide: SERIES_REPOSITORY, useValue: series },
       { provide: RELEASE_REPOSITORY, useValue: releases },

@@ -1,4 +1,4 @@
-import { BadGatewayException, Logger } from '@nestjs/common';
+import { BadGatewayException, Inject, Injectable, Logger } from '@nestjs/common';
 import { parseRelease, scoreWithContext } from '@ravileal/anime-tracker-indexers';
 import type {
   RawRelease,
@@ -6,6 +6,7 @@ import type {
   ReleaseDescription,
   SeriesScoreProfile,
 } from '@ravileal/anime-tracker-indexers';
+import { RELEASE_REPOSITORY } from '../db/nest.providers.js';
 import type { ReleaseRepository } from '../db/ports.js';
 import type { Series } from '../db/types.js';
 import {
@@ -17,11 +18,11 @@ import {
 import type { SecondLevelEvidence, SecondLevelRow } from '../scoring/second-level.js';
 import { previewCandidates } from '../scoring/scoring.preview.js';
 import { DESCRIPTION_FETCH_LIMIT, canReadDescription } from './release-descriptions.service.js';
-import type { ReleaseDescriptionsService } from './release-descriptions.service.js';
+import { ReleaseDescriptionsService } from './release-descriptions.service.js';
 import { buildReleaseRows } from './releases.rows.js';
 import type { ParsedFeedRow } from './releases.rows.js';
 import { dedupeReleases } from './releases.query.js';
-import type { ReleaseSearchPort } from './releases.providers.js';
+import { RELEASES_SEARCH_PORT, type ReleaseSearchPort } from './releases.providers.js';
 
 /**
  * `?refresh=true`: search → parse → score → persist (task T9.1 sections 2–8, T14.1, T17.2, T18.2).
@@ -38,14 +39,6 @@ import type { ReleaseSearchPort } from './releases.providers.js';
 export interface RefreshScope {
   season?: number;
   episode?: number;
-}
-
-/** Deps of one refresh: the search port, the persisted rows and the page reader. */
-export interface ReleaseRefresherDeps {
-  readonly search: ReleaseSearchPort;
-  readonly releases: ReleaseRepository;
-  readonly descriptions: ReleaseDescriptionsService;
-  readonly logger: Logger;
 }
 
 /**
@@ -69,8 +62,16 @@ interface DescribedStats {
   elapsedMs: number;
 }
 
+@Injectable()
 export class ReleaseRefresher {
-  constructor(private readonly deps: ReleaseRefresherDeps) {}
+  private readonly logger = new Logger(ReleaseRefresher.name);
+
+  constructor(
+    @Inject(RELEASES_SEARCH_PORT) private readonly search: ReleaseSearchPort,
+    @Inject(RELEASE_REPOSITORY) private readonly releases: ReleaseRepository,
+    @Inject(ReleaseDescriptionsService)
+    private readonly descriptions: ReleaseDescriptionsService,
+  ) {}
 
   async refresh(
     series: Series,
@@ -103,7 +104,7 @@ export class ReleaseRefresher {
     // the refresh cannot walk (and store) a row the preview never sees.
     const walk = await this.walkRows(parsedRows, evidence, scope.episode, stats);
 
-    this.deps.logger.log(
+    this.logger.log(
       `descriptions: ${stats.fetched} fetched, ${stats.cached} cached, ${stats.failed} failed, ${stats.elapsedMs} ms — ${describeWalk(walk)}`,
     );
 
@@ -118,7 +119,7 @@ export class ReleaseRefresher {
       episode: scope.episode,
     });
 
-    if (rows.length > 0) await this.deps.releases.upsertMany(rows);
+    if (rows.length > 0) await this.releases.upsertMany(rows);
   }
 
   /**
@@ -130,7 +131,7 @@ export class ReleaseRefresher {
     profile: SeriesScoreProfile,
     scope: RefreshScope,
   ): Promise<RawRelease[]> {
-    const outcomes = await this.deps.search.search({
+    const outcomes = await this.search.search({
       aliases,
       categories: profile.categories,
       ...(scope.season === undefined ? {} : { season: scope.season }),
@@ -139,7 +140,7 @@ export class ReleaseRefresher {
 
     const failed = outcomes.filter((outcome) => outcome.error !== null);
     for (const outcome of failed) {
-      this.deps.logger.warn(
+      this.logger.warn(
         `indexer ${outcome.indexer} failed: ${outcome.error?.message ?? 'unknown error'}`,
       );
     }
@@ -196,7 +197,7 @@ export class ReleaseRefresher {
   ): Promise<ReleaseDescription | null> {
     const candidate = { url: row.raw.guid, indexer: row.raw.indexer };
     if (!canReadDescription(candidate)) return null;
-    const batch = await this.deps.descriptions.describe([candidate], { maxFetches: 1 });
+    const batch = await this.descriptions.describe([candidate], { maxFetches: 1 });
     stats.fetched += batch.stats.fetched;
     stats.cached += batch.stats.cached;
     stats.failed += batch.stats.failed;
@@ -234,10 +235,9 @@ export class ReleaseRefresher {
     const files = new Map<string, readonly string[]>();
     for (const { raw } of candidates) {
       try {
-        const batch = await this.deps.descriptions.describe(
-          [{ url: raw.guid, indexer: raw.indexer }],
-          { maxFetches: 1 },
-        );
+        const batch = await this.descriptions.describe([{ url: raw.guid, indexer: raw.indexer }], {
+          maxFetches: 1,
+        });
         stats.fetched += batch.stats.fetched;
         stats.cached += batch.stats.cached;
         stats.failed += batch.stats.failed;

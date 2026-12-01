@@ -1,10 +1,11 @@
-import type { Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { RELEASE_REPOSITORY } from '../db/nest.providers.js';
 import type { ReleaseRepository } from '../db/ports.js';
 import type { Release, Series } from '../db/types.js';
 import { priceStoredSeries, repriceStoredSeries } from '../scoring/stored-evaluation.js';
 import type { StoredPrice } from '../scoring/stored-evaluation.js';
-import type { ReleaseDescriptionsService } from './release-descriptions.service.js';
+import { ReleaseDescriptionsService } from './release-descriptions.service.js';
 import type { RefreshScope } from './releases.refresh.js';
 
 /**
@@ -19,17 +20,16 @@ import type { RefreshScope } from './releases.refresh.js';
  * queue instead of racing; the later pass then reads the rows the earlier one wrote.
  */
 
-export interface ReleaseRepricerDeps {
-  readonly releases: ReleaseRepository;
-  readonly descriptions: ReleaseDescriptionsService;
-  readonly logger: Logger;
-}
-
+@Injectable()
 export class ReleaseRepricer {
   /** The tail of each series' reprice chain, removed when it is still the tail. */
   private readonly queue = new Map<number, Promise<void>>();
+  private readonly logger = new Logger(ReleaseRepricer.name);
 
-  constructor(private readonly deps: ReleaseRepricerDeps) {}
+  constructor(
+    @Inject(RELEASE_REPOSITORY) private readonly releases: ReleaseRepository,
+    @Inject(ReleaseDescriptionsService) private readonly descriptions: ReleaseDescriptionsService,
+  ) {}
 
   /** Queue one repricing pass per series (T18.6, requirement 5). */
   reprice(series: Series, profile: SeriesScoreProfile, options: RefreshScope): Promise<void> {
@@ -57,7 +57,7 @@ export class ReleaseRepricer {
     profile: SeriesScoreProfile,
     options: RefreshScope,
   ): Promise<void> {
-    const releases = await this.deps.releases.listBySeries(series.id);
+    const releases = await this.releases.listBySeries(series.id);
     if (releases.length === 0) return;
 
     const result = await repriceStoredSeries({
@@ -68,11 +68,11 @@ export class ReleaseRepricer {
         episode: options.episode ?? null,
         episodesTotal: series.episodesTotal ?? undefined,
       },
-      reader: this.deps.descriptions,
-      write: (updates) => this.deps.releases.updatePrice(updates),
+      reader: this.descriptions,
+      write: (updates) => this.releases.updatePrice(updates),
     });
 
-    this.deps.logger.log(
+    this.logger.log(
       `stored prices series ${series.id}: ${result.written} of ${result.considered} row(s) repriced, ${result.pageReads} page(s) read`,
     );
   }
@@ -95,7 +95,7 @@ export class ReleaseRepricer {
         episode: null,
         ...(series.episodesTotal === null ? {} : { episodesTotal: series.episodesTotal }),
       },
-      reader: this.deps.descriptions,
+      reader: this.descriptions,
     });
   }
 }

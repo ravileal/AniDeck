@@ -11,6 +11,11 @@ import type { NewRelease, ParsedReleaseData, Release, Series } from '../db/types
 import type { ReleaseSearchOutcome, ReleaseSearchPort } from './releases.providers.js';
 import { PACK_FILE_FETCH_LIMIT, ReleasesService, dedupeReleases } from './releases.service.js';
 import type { ReleaseDescriptionsService } from './release-descriptions.service.js';
+import { CoverageReader } from './releases.coverage.read.js';
+import { ReleaseFeed } from './releases.feed.js';
+import { ReleaseProfiles } from './releases.profile.js';
+import { ReleaseRefresher } from './releases.refresh.js';
+import { ReleaseRepricer } from './releases.reprice.js';
 
 /**
  * T20.1 — the releases read names the file a pack would fetch.
@@ -126,6 +131,33 @@ interface DescribeCall {
   maxFetches: number | undefined;
 }
 
+interface Wired {
+  readonly series: SeriesRepository;
+  readonly repository: ReleaseRepository;
+  readonly descriptions: ReleaseDescriptionsService;
+  /** The search port of the refresh; an empty port answers every call with nothing. */
+  readonly search?: ReleaseSearchPort;
+}
+
+/**
+ * The service wired to the pipeline modules it delegates to. Each case builds only the fakes it
+ * needs; the profile reader answers the defaults, like a settings row that was never written.
+ */
+const wire = ({ series, repository, descriptions, search }: Wired): ReleasesService => {
+  const profiles = new ReleaseProfiles(
+    { get: async () => null } as unknown as SettingsRepository,
+    { readStoredScoreProfile: async () => null } as unknown as DatabaseContext,
+  );
+  const repricer = new ReleaseRepricer(repository, descriptions);
+  return new ReleasesService(
+    series,
+    profiles,
+    new ReleaseRefresher(search ?? ({} as ReleaseSearchPort), repository, descriptions),
+    new ReleaseFeed(repository, repricer, descriptions),
+    new CoverageReader({} as unknown as EpisodeRepository, repository, repricer, profiles),
+  );
+};
+
 const buildService = (
   releases: Release[],
   pages: ReadonlyMap<string, ReleaseDescription>,
@@ -161,20 +193,14 @@ const buildService = (
     },
   } as unknown as ReleaseDescriptionsService;
 
-  const service = new ReleasesService(
-    {
-      findById: async (id: number) => (id === SERIES_ID ? seriesRow() : null),
-    } as unknown as SeriesRepository,
-    {
-      listBySeries: async () => releases,
-      updatePrice: async () => 0,
-    } as unknown as ReleaseRepository,
-    {} as unknown as ReleaseSearchPort,
-    {} as unknown as EpisodeRepository,
-    { get: async () => null } as unknown as SettingsRepository,
-    { readStoredScoreProfile: async () => null } as unknown as DatabaseContext,
-    descriptions,
-  );
+  const series = {
+    findById: async (id: number) => (id === SERIES_ID ? seriesRow() : null),
+  } as unknown as SeriesRepository;
+  const repository = {
+    listBySeries: async () => releases,
+    updatePrice: async () => 0,
+  } as unknown as ReleaseRepository;
+  const service = wire({ series, repository, descriptions });
 
   return { service, calls };
 };
@@ -363,17 +389,10 @@ describe('ReleasesService — a dead row is stored but never served (T23.1)', ()
       }),
     } as unknown as ReleaseDescriptionsService;
 
-    const service = new ReleasesService(
-      {
-        findById: async (id: number) => (id === SERIES_ID ? seriesRow() : null),
-      } as unknown as SeriesRepository,
-      repository,
-      search,
-      {} as unknown as EpisodeRepository,
-      { get: async () => null } as unknown as SettingsRepository,
-      { readStoredScoreProfile: async () => null } as unknown as DatabaseContext,
-      descriptions,
-    );
+    const series = {
+      findById: async (id: number) => (id === SERIES_ID ? seriesRow() : null),
+    } as unknown as SeriesRepository;
+    const service = wire({ series, repository, descriptions, search });
 
     return { service, stored, upserts };
   };

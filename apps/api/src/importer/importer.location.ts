@@ -1,5 +1,7 @@
-import type { Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import path from 'node:path';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
 import type { QueueItem, Release } from '../db/types.js';
 import type { DownloadCompletedPayload } from '../queue/importer.port.js';
 import { ImportFailure, IMPORT_ERRORS } from './importer.errors.js';
@@ -26,16 +28,6 @@ export interface DownloadLocation {
   readonly file: string | null;
   /** `true` when the data already sits inside `LIBRARY_PATH`, so the import must not move it. */
   readonly inPlace: boolean;
-}
-
-export interface DownloadLocatorDeps {
-  /** `DOWNLOADS_PATH`, resolved. */
-  readonly downloadsRoot: string;
-  /** `LIBRARY_PATH`, resolved. */
-  readonly libraryRoot: string;
-  /** `ANIME_INPLACE`: the download client wrote straight into the library. */
-  readonly inPlace: boolean;
-  readonly logger: Logger;
 }
 
 interface SearchTerms {
@@ -81,8 +73,18 @@ const isSharedDirectory = (base: string, root: string, name: string, inPlace: bo
   return inPlace && name !== '' && path.basename(resolved) !== name;
 };
 
+@Injectable()
 export class DownloadLocator {
-  constructor(private readonly deps: DownloadLocatorDeps) {}
+  private readonly downloadsRoot: string;
+  private readonly libraryRoot: string;
+  private readonly inPlace: boolean;
+  private readonly logger = new Logger(DownloadLocator.name);
+
+  constructor(@Inject(APP_CONFIG) config: AppConfig) {
+    this.downloadsRoot = path.resolve(config.downloadsPath);
+    this.libraryRoot = path.resolve(config.libraryPath);
+    this.inPlace = config.inPlace;
+  }
 
   async resolve(
     item: QueueItem,
@@ -104,9 +106,7 @@ export class DownloadLocator {
     const found = await this.byName(title === '' ? name : title);
     if (found !== null) return found;
 
-    this.deps.logger.warn(
-      missingMessage(item.id, this.deps.downloadsRoot, this.deps.libraryRoot, this.deps.inPlace),
-    );
+    this.logger.warn(missingMessage(item.id, this.downloadsRoot, this.libraryRoot, this.inPlace));
     throw new ImportFailure(IMPORT_ERRORS.downloadDirMissing);
   }
 
@@ -116,22 +116,20 @@ export class DownloadLocator {
    * the names there).
    */
   private async fromPayload(reported: string, name: string): Promise<DownloadLocation | null> {
-    const base = path.isAbsolute(reported)
-      ? reported
-      : path.join(this.deps.downloadsRoot, reported);
-    if (isInside(this.deps.downloadsRoot, base)) {
-      return this.locate(base, name, this.deps.downloadsRoot, false);
+    const base = path.isAbsolute(reported) ? reported : path.join(this.downloadsRoot, reported);
+    if (isInside(this.downloadsRoot, base)) {
+      return this.locate(base, name, this.downloadsRoot, false);
     }
-    if (this.deps.inPlace && isInside(this.deps.libraryRoot, base)) {
-      return this.locate(base, name, this.deps.libraryRoot, true);
+    if (this.inPlace && isInside(this.libraryRoot, base)) {
+      return this.locate(base, name, this.libraryRoot, true);
     }
     return null;
   }
 
   /** The conventional `<DOWNLOADS_PATH>/anime/<name>` location a multi-file torrent lands in. */
   private async fromConventional(conventional: string): Promise<DownloadLocation | null> {
-    const candidate = path.join(this.deps.downloadsRoot, 'anime', conventional);
-    if (!isInside(this.deps.downloadsRoot, candidate)) return null;
+    const candidate = path.join(this.downloadsRoot, 'anime', conventional);
+    if (!isInside(this.downloadsRoot, candidate)) return null;
     const kind = await pathKind(candidate);
     if (kind === 'directory') return { directory: candidate, file: null, inPlace: false };
     if (kind === 'file') {
@@ -147,11 +145,11 @@ export class DownloadLocator {
    */
   private async byName(searchName: string): Promise<DownloadLocation | null> {
     if (searchName === '') return null;
-    if (this.deps.inPlace) {
-      const inLibrary = await findDirectoryByName(this.deps.libraryRoot, searchName);
+    if (this.inPlace) {
+      const inLibrary = await findDirectoryByName(this.libraryRoot, searchName);
       if (inLibrary !== null) return { directory: inLibrary, file: null, inPlace: true };
     }
-    const found = await findDirectoryByName(this.deps.downloadsRoot, searchName);
+    const found = await findDirectoryByName(this.downloadsRoot, searchName);
     return found === null ? null : { directory: found, file: null, inPlace: false };
   }
 

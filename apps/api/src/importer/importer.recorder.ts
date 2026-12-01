@@ -1,50 +1,44 @@
-import type { Logger } from '@nestjs/common';
-import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type { Episode, ParsedReleaseData, QueueItem, Release, Series } from '../db/types.js';
 import type { PlacedFile } from './copy.js';
+import { ImportBlocklist } from './importer.blocklist.js';
 import { ImportFailure, IMPORT_ERRORS } from './importer.errors.js';
+import { ImportPublisher } from './importer.publish.js';
+import type { ImportedFile } from './importer.publish.js';
 import type { ImportPlan } from './map.types.js';
 
 /**
  * The persistence half of an import (T6.2, T47, T52): one `episode_files` row per placed file, the
- * `has_file` flip, the removal-stamp cleanup and the `media.imported` event.
+ * `has_file` flip, the removal-stamp cleanup, the refusal of a hopeless infohash and the
+ * `media.imported` event.
  *
  * It is deliberately separate from the placement: the bytes are on disk before this runs, so a
- * failure here is a database fact, not a copy problem, and the publisher is best-effort by
- * contract — the DB is already durable, and a hub outage must not fail the import.
+ * failure here is a database fact, not a copy problem. The two side effects that are not episode
+ * rows keep their own module — `importer.publish.ts` (the hub event, best effort by contract) and
+ * `importer.blocklist.ts` (the refusal, one row per infohash) — so this class stays the
+ * `episode_files` writer.
  */
 
-/** `media.imported` payload from docs/contracts.md §Hub event payloads. */
-export interface MediaImportedPayload {
-  event: 'Download';
-  title: string;
-  series_id: number;
-  season: number;
-  episodes: number[];
-  path: string;
-  download_id: string;
-}
+export type { ImportedFile, MediaImportedPayload } from './importer.publish.js';
 
-/**
- * A library file this import produced, kept together with the episode it belongs to so the
- * `media.imported` event can name the exact episode instead of guessing from `paths[0]`.
- */
-export interface ImportedFile {
-  readonly path: string;
-  readonly episodeNumber: number;
-}
-
-export interface ImportRecorderDeps {
-  readonly episodes: EpisodeRepository;
-  /** T52: the removal stamp of the rows that imported this episode; absent means no stamp. */
-  readonly queue: QueueRepository | null;
-  readonly publisher: EventPublisherPort;
-  readonly logger: Logger;
-}
-
+@Injectable()
 export class ImportRecorder {
-  constructor(private readonly deps: ImportRecorderDeps) {}
+  private readonly logger = new Logger(ImportRecorder.name);
+
+  constructor(
+    @Inject(EPISODE_REPOSITORY) private readonly episodes: EpisodeRepository,
+    @Inject(ImportPublisher) private readonly events: ImportPublisher,
+    @Inject(ImportBlocklist) private readonly refusals: ImportBlocklist,
+    /**
+     * T52: the removal stamp of the rows that imported this episode. Optional because an importer
+     * with no queue repository simply has no stamp to clear, and the file is still placed.
+     */
+    @Optional()
+    @Inject(QUEUE_REPOSITORY)
+    private readonly queue: QueueRepository | null = null,
+  ) {}
 
   /**
    * Writes one `episode_files` row and flips `has_file` per placed/skipped episode. An episode the
@@ -59,7 +53,7 @@ export class ImportRecorder {
     release: Release | null,
   ): Promise<ImportedFile[]> {
     const known = new Map<number, Episode>();
-    for (const episode of await this.deps.episodes.listBySeries(item.seriesId, {
+    for (const episode of await this.episodes.listBySeries(item.seriesId, {
       season: item.season,
     })) {
       known.set(episode.number, episode);
@@ -72,7 +66,7 @@ export class ImportRecorder {
     for (const file of placed) {
       let episode = known.get(file.episodeNumber);
       if (episode === undefined) {
-        const [created] = await this.deps.episodes.createMany(item.seriesId, [
+        const [created] = await this.episodes.createMany(item.seriesId, [
           {
             season: item.season,
             number: file.episodeNumber,
@@ -85,7 +79,7 @@ export class ImportRecorder {
         known.set(episode.number, episode);
       }
 
-      await this.deps.episodes.saveFile({
+      await this.episodes.saveFile({
         episodeId: episode.id,
         path: file.targetPath,
         // The torrent's own name for this file: `file.removed` needs it to unselect exactly one file
@@ -98,7 +92,7 @@ export class ImportRecorder {
         quality,
         releaseGroup,
       });
-      await this.deps.episodes.setHasFile(episode.id, true);
+      await this.episodes.setHasFile(episode.id, true);
       // T52: the episode has a file again, so the removal stamp of the rows that imported it is no
       // longer true — kept, it would keep the re-imported file refused as if it were deleted.
       await this.clearRemovalStamp(item, file.episodeNumber);
@@ -108,38 +102,14 @@ export class ImportRecorder {
     return imported;
   }
 
-  /**
-   * One `media.imported` per placed file, in episode order, each carrying that file's own `path`
-   * and a single-episode `episodes` array: a subscriber that only reads one `path` (the media-stack
-   * translator) must receive every file of a pack, not just the first. The idempotency key carries
-   * the episode number for the same reason — a shared key would make the hub drop all but one.
-   */
+  /** One `media.imported` per placed file — see `importer.publish.ts` for the event's contract. */
   async publish(series: Series, item: QueueItem, imported: readonly ImportedFile[]): Promise<void> {
-    const ordered = [...imported].sort((left, right) => left.episodeNumber - right.episodeNumber);
+    await this.events.publish(series, item, imported);
+  }
 
-    for (const file of ordered) {
-      const payload: MediaImportedPayload = {
-        event: 'Download',
-        title: series.titleRomaji,
-        series_id: series.id,
-        season: item.season,
-        episodes: [file.episodeNumber],
-        path: file.path,
-        download_id: item.id,
-      };
-
-      try {
-        await this.deps.publisher.publish('media.imported', payload, {
-          idempotencyKey: `import:${item.id}:${file.episodeNumber}`,
-        });
-      } catch (error) {
-        // One failed file must not swallow the rest of the pack.
-        const message = error instanceof Error ? error.message : String(error);
-        this.deps.logger.error(
-          `could not publish media.imported for ${item.id} episode ${file.episodeNumber}: ${message}`,
-        );
-      }
-    }
+  /** Refuses the same infohash on the next grab — see `importer.blocklist.ts`. */
+  async block(item: QueueItem, reason: string): Promise<void> {
+    await this.refusals.refuse(item, reason);
   }
 
   /**
@@ -151,20 +121,20 @@ export class ImportRecorder {
    * and the next import clears the stamp again.
    */
   private async clearRemovalStamp(item: QueueItem, episodeNumber: number): Promise<void> {
-    if (this.deps.queue === null) return;
+    if (this.queue === null) return;
     try {
-      const cleared = await this.deps.queue.clearEpisodeRemoved(
+      const cleared = await this.queue.clearEpisodeRemoved(
         item.seriesId,
         item.season,
         episodeNumber,
       );
       if (cleared > 0) {
-        this.deps.logger.log(
+        this.logger.log(
           `episode ${episodeNumber} is back on disk: cleared the removal stamp of ${cleared} queue row(s)`,
         );
       }
     } catch (error) {
-      this.deps.logger.warn(
+      this.logger.warn(
         `could not clear the removal stamp of episode ${episodeNumber}: ${describe(error)}`,
       );
     }
