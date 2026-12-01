@@ -1,0 +1,263 @@
+{
+  "arguments": {
+    "torrents": [
+      {
+        "fileStats": [
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 6016310, "priority": 0, "wanted": false },
+          { "bytesCompleted": 279186772, "priority": 0, "wanted": true },
+          { "bytesCompleted": 9590, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false },
+          { "bytesCompleted": 0, "priority": 0, "wanted": false }
+        ],
+        "files": [
+          {
+            "begin_piece": 0,
+            "bytesCompleted": 0,
+            "end_piece": 22,
+            "length": 368463974,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 202.mkv"
+          },
+          {
+            "begin_piece": 21,
+            "bytesCompleted": 0,
+            "end_piece": 42,
+            "length": 331301394,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 197.mkv"
+          },
+          {
+            "begin_piece": 41,
+            "bytesCompleted": 0,
+            "end_piece": 63,
+            "length": 355048306,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 198.mkv"
+          },
+          {
+            "begin_piece": 62,
+            "bytesCompleted": 6016310,
+            "end_piece": 80,
+            "length": 276602700,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 199.mkv"
+          },
+          {
+            "begin_piece": 79,
+            "bytesCompleted": 279186772,
+            "end_piece": 96,
+            "length": 279186772,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 200.mkv"
+          },
+          {
+            "begin_piece": 95,
+            "bytesCompleted": 9590,
+            "end_piece": 118,
+            "length": 354358353,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 201.mkv"
+          },
+          {
+            "begin_piece": 117,
+            "bytesCompleted": 0,
+            "end_piece": 136,
+            "length": 307905955,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 196.mkv"
+          },
+          {
+            "begin_piece": 135,
+            "bytesCompleted": 0,
+            "end_piece": 152,
+            "length": 276256570,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 203.mkv"
+          },
+          {
+            "begin_piece": 151,
+            "bytesCompleted": 0,
+            "end_piece": 165,
+            "length": 206310896,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 204.mkv"
+          },
+          {
+            "begin_piece": 164,
+            "bytesCompleted": 0,
+            "end_piece": 181,
+            "length": 267526931,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 205.mkv"
+          },
+          {
+            "begin_piece": 180,
+            "bytesCompleted": 0,
+            "end_piece": 195,
+            "length": 246348262,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 206.mkv"
+          },
+          {
+            "begin_piece": 194,
+            "bytesCompleted": 0,
+            "end_piece": 209,
+            "length": 228243680,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 207.mkv"
+          },
+          {
+            "begin_piece": 208,
+            "bytesCompleted": 0,
+            "end_piece": 224,
+            "length": 245072543,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 208.mkv"
+          },
+          {
+            "begin_piece": 223,
+            "bytesCompleted": 0,
+            "end_piece": 239,
+            "length": 262348670,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 209.mkv"
+          },
+          {
+            "begin_piece": 238,
+            "bytesCompleted": 0,
+            "end_piece": 257,
+            "length": 294794652,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 210.mkv"
+          },
+          {
+            "begin_piece": 256,
+            "bytesCompleted": 0,
+            "end_piece": 273,
+            "length": 273256203,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 211.mkv"
+          },
+          {
+            "begin_piece": 272,
+            "bytesCompleted": 0,
+            "end_piece": 289,
+            "length": 264773323,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 212.mkv"
+          },
+          {
+            "begin_piece": 288,
+            "bytesCompleted": 0,
+            "end_piece": 306,
+            "length": 280611276,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 213.mkv"
+          },
+          {
+            "begin_piece": 305,
+            "bytesCompleted": 0,
+            "end_piece": 327,
+            "length": 364395064,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 214.mkv"
+          },
+          {
+            "begin_piece": 326,
+            "bytesCompleted": 0,
+            "end_piece": 349,
+            "length": 363972531,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 215.mkv"
+          },
+          {
+            "begin_piece": 348,
+            "bytesCompleted": 0,
+            "end_piece": 367,
+            "length": 305586732,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 216.mkv"
+          },
+          {
+            "begin_piece": 366,
+            "bytesCompleted": 0,
+            "end_piece": 388,
+            "length": 349501469,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 217.mkv"
+          },
+          {
+            "begin_piece": 387,
+            "bytesCompleted": 0,
+            "end_piece": 408,
+            "length": 339637231,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 218.mkv"
+          },
+          {
+            "begin_piece": 407,
+            "bytesCompleted": 0,
+            "end_piece": 430,
+            "length": 363630719,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 219.mkv"
+          },
+          {
+            "begin_piece": 429,
+            "bytesCompleted": 0,
+            "end_piece": 451,
+            "length": 349782071,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 220.mkv"
+          },
+          {
+            "begin_piece": 450,
+            "bytesCompleted": 0,
+            "end_piece": 471,
+            "length": 332356333,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 221.mkv"
+          },
+          {
+            "begin_piece": 470,
+            "bytesCompleted": 0,
+            "end_piece": 493,
+            "length": 367656137,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 222.mkv"
+          },
+          {
+            "begin_piece": 492,
+            "bytesCompleted": 0,
+            "end_piece": 513,
+            "length": 349965640,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/[Judas] Bleach - 223.mkv"
+          },
+          {
+            "begin_piece": 512,
+            "bytesCompleted": 0,
+            "end_piece": 516,
+            "length": 47500778,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/Extras/[Judas] Bleach - NCED 17 - Hitohira no Hanabira.mkv"
+          },
+          {
+            "begin_piece": 515,
+            "bytesCompleted": 0,
+            "end_piece": 518,
+            "length": 23130838,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/Extras/[Judas] Bleach - NCED 18 - Sky Chord ~Otona ni Naru Kimi e~.mkv"
+          },
+          {
+            "begin_piece": 517,
+            "bytesCompleted": 0,
+            "end_piece": 521,
+            "length": 52311042,
+            "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]/Extras/[Judas] Bleach - NCOP 09 - Velonica.mkv"
+          }
+        ],
+        "id": 8,
+        "name": "[Judas] Bleach 196-223 [BD 1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs]"
+      }
+    ]
+  },
+  "result": "success"
+}

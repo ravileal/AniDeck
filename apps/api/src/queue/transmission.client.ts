@@ -1,7 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
+import {
+  readTorrentFiles,
+  TransmissionUnavailableError,
+  type TorrentGetArguments,
+} from './transmission.protocol.js';
 import type { TorrentFile, TransmissionPort } from './transmission.port.js';
+
+export { TransmissionProtocolError } from './transmission.protocol.js';
+export { TransmissionUnavailableError };
 
 /**
  * HTTP adapter for the Transmission RPC (task T9.20).
@@ -19,25 +27,9 @@ import type { TorrentFile, TransmissionPort } from './transmission.port.js';
 /** Budget for a single RPC round trip; the executor has its own, larger, budget. */
 export const TRANSMISSION_TIMEOUT_MS = 10_000;
 
-/** Raised for every failure the routes map to `502 transmission_unavailable`. */
-export class TransmissionUnavailableError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'TransmissionUnavailableError';
-  }
-}
-
 interface RpcEnvelope {
   result?: string;
   arguments?: unknown;
-}
-
-interface TorrentGetArguments {
-  torrents?: {
-    name?: string;
-    files?: { name?: string; length?: number; bytesCompleted?: number }[];
-    fileStats?: { wanted?: boolean }[];
-  }[];
 }
 
 const basicAuthorization = (): string | null => {
@@ -59,24 +51,17 @@ export class TransmissionClient implements TransmissionPort {
     this.authorization = basicAuthorization();
   }
 
+  /**
+   * The answer is read by `readTorrentFiles`, which owns the two invariants this adapter relies
+   * on: `files` and `fileStats` are index-parallel, and every file carries a numeric `length`.
+   * A renamed field therefore throws here instead of answering `size: 0, wanted: false`.
+   */
   async listFiles(infoHash: string): Promise<TorrentFile[]> {
     const args = await this.rpc<TorrentGetArguments>('torrent-get', {
       ids: [infoHash],
       fields: ['id', 'name', 'files', 'fileStats'],
     });
-
-    const torrent = args.torrents?.[0];
-    if (torrent === undefined) return [];
-
-    const files = torrent.files ?? [];
-    const stats = torrent.fileStats ?? [];
-    return files.map((file, index) => ({
-      index,
-      name: file.name ?? '',
-      size: typeof file.length === 'number' ? file.length : 0,
-      bytesCompleted: typeof file.bytesCompleted === 'number' ? file.bytesCompleted : 0,
-      wanted: stats[index]?.wanted === true,
-    }));
+    return readTorrentFiles(args);
   }
 
   /**
