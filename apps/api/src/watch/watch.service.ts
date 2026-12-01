@@ -9,10 +9,12 @@ import { ReleasesService } from '../releases/releases.service.js';
 import { GrabService } from '../queue/grab.service.js';
 import type { EpisodeDto } from '../series/series.dto.js';
 import { SeriesService } from '../series/series.service.js';
-import { isPackRelease, selectBestReleaseForEpisode } from '../series/series.selection.js';
+import { isPackRelease } from '../series/series.selection.js';
 import type { WatchEpisodeDto } from './watch.dto.js';
 import { magnetForRelease, torrentUrlOf } from './watch.magnet.js';
 import { WatchPreparer } from './watch.preparer.js';
+import { resumeFactsOf } from './watch.resume.js';
+import { WatchReleaseSelector } from './watch.select.js';
 
 /**
  * `POST /api/v1/series/:id/episodes/:season/:number/watch` — "assistir enquanto baixa"
@@ -39,10 +41,10 @@ import { WatchPreparer } from './watch.preparer.js';
  * answers 200: an episode with no file is grabbed again, which is what makes "baixar de novo" work
  * after a file was deleted (T53).
  *
- * Release selection reads the **stored** rows first: the indexer search behind `refresh:true`
- * measured ~20 s on this stack, which alone would break the sub-second submission. Only a series
- * whose stored rows do not cover the episode pays one refresh, and that path still finishes well
- * inside the client budget because the player is no longer part of it.
+ * Release selection reads the **stored** rows first (`watch.select.ts`): the indexer search behind
+ * `refresh:true` measured ~20 s on this stack, which alone would break the sub-second submission.
+ * Only a series whose stored rows do not cover the episode pays one refresh, and that path still
+ * finishes well inside the client budget because the player is no longer part of it.
  *
  * A player that cannot be reached (offline, 401, slow) is no longer visible here at all: the phase
  * becomes `failed` with `player_unavailable` on the queue row, which is the one place the screen
@@ -51,6 +53,7 @@ import { WatchPreparer } from './watch.preparer.js';
 @Injectable()
 export class WatchService {
   private readonly logger = new Logger(WatchService.name);
+  private readonly selector: WatchReleaseSelector;
 
   constructor(
     @Inject(SeriesService) private readonly series: SeriesService,
@@ -59,7 +62,9 @@ export class WatchService {
     @Inject(GrabService) private readonly grabs: GrabService,
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
     @Inject(WatchPreparer) private readonly preparer: WatchPreparer,
-  ) {}
+  ) {
+    this.selector = new WatchReleaseSelector(this.releases, this.logger);
+  }
 
   /** `origin` is the request's `Host`, passed through to the playback URL fixing. */
   async watch(
@@ -114,18 +119,8 @@ export class WatchService {
     origin?: string,
   ): Promise<{ status: 200; body: WatchEpisodeDto }> {
     const row = await this.queue.findById(queueItemId);
-    const hash = episode.download?.infoHash ?? row?.infoHash ?? null;
-    const title = episode.title ?? '';
-    const phase =
-      episode.download?.phase ??
-      queuePhaseOf(episode.download?.state ?? 'queued', row?.prepareState ?? null);
-    const built = magnetForRelease({
-      magnet: row?.magnet ?? null,
-      infoHash: hash,
-      title,
-      guid: null,
-    });
-    if (built === null) {
+    const facts = resumeFactsOf(episode, row);
+    if (facts.magnet === null) {
       this.logger.warn(
         `watch: queue row ${queueItemId} has no magnet for the player (episode ${episode.number})`,
       );
@@ -134,15 +129,13 @@ export class WatchService {
     this.preparer.start(
       {
         queueItemId,
-        hash,
-        magnet: built?.magnet ?? null,
+        hash: facts.infoHash,
+        magnet: facts.magnet,
         episodeId: episode.id === null ? null : String(episode.id),
-        title,
+        title: episode.title ?? '',
         ...(origin === undefined ? {} : { origin }),
       },
-      // A row still waiting for its first preparation goes back to `preparing`; one the player
-      // already accepted keeps its phase and is only re-verified.
-      { claim: phase !== 'downloading' },
+      { claim: facts.claim },
     );
     this.logger.log(
       `watch: episode ${episode.number} is already ${episode.download?.state}: preparation of ${queueItemId} runs in the background`,
@@ -152,9 +145,9 @@ export class WatchService {
       status: 200,
       body: {
         queueItemId,
-        state: phase,
+        state: facts.phase,
         playback: null,
-        reason: episode.download?.prepareError ?? null,
+        reason: facts.reason,
       },
     };
   }
@@ -173,7 +166,7 @@ export class WatchService {
     number: number,
     origin?: string,
   ): Promise<{ status: 202; body: WatchEpisodeDto }> {
-    const selected = await this.selectRelease(seriesId, season, number);
+    const selected = await this.selector.select(seriesId, season, number);
     const release = selected.release;
 
     // The claim names the episode, so a pack release only fetches the file being watched
@@ -198,15 +191,7 @@ export class WatchService {
       `watch queued ${queueItemId} for series ${seriesId} S${season}E${number} (release ${release.id}, stored=${selected.stored})`,
     );
 
-    // The row's own magnet is the release's, as the grab stored it (rule 1 of `watch.magnet.ts`):
-    // the player gets the torrent the tracker actually published, not a second guess at it.
-    const row = await this.queue.findById(queueItemId);
-    const built = magnetForRelease({
-      magnet: row?.magnet ?? null,
-      infoHash: release.infoHash,
-      title: release.title,
-      guid: release.guid,
-    });
+    const built = await this.magnetOf(queueItemId, release);
     if (built === null) {
       this.logger.warn(
         `watch: series ${seriesId} S${season}E${number} has no magnet for the player ` +
@@ -230,40 +215,20 @@ export class WatchService {
   }
 
   /**
-   * The release to grab: the stored rows first, one indexer refresh when they cover nothing.
-   *
-   * `stored` is reported so the log line and the tests can tell the two paths apart — the fast path
-   * is the one the submission promises, and a 20 s refresh is exactly what it must not do on an
-   * episode the series screen already knows about.
+   * The row's own magnet, as the grab stored it (rule 1 of `watch.magnet.ts`): the player gets the
+   * torrent the tracker actually published, not a second guess at it.
    */
-  private async selectRelease(
-    seriesId: number,
-    season: number,
-    number: number,
-  ): Promise<{ release: ReleaseDtoOfWatch; stored: boolean }> {
-    const stored = await this.releases.list(seriesId, { season, episode: number, refresh: false });
-    const fromStored = this.best(stored, number);
-    if (fromStored !== null) return { release: fromStored, stored: true };
-
-    this.logger.log(
-      `watch: no stored release covers series ${seriesId} S${season}E${number}; searching the indexers once`,
-    );
-    const refreshed = await this.releases.list(seriesId, {
-      season,
-      episode: number,
-      refresh: true,
+  private async magnetOf(
+    queueItemId: string,
+    release: Awaited<ReturnType<WatchReleaseSelector['select']>>['release'],
+  ): Promise<ReturnType<typeof magnetForRelease>> {
+    const row = await this.queue.findById(queueItemId);
+    return magnetForRelease({
+      magnet: row?.magnet ?? null,
+      infoHash: release.infoHash,
+      title: release.title,
+      guid: release.guid,
     });
-    const fromSearch = this.best(refreshed, number);
-    if (fromSearch === null) throw new NotFoundException({ error: 'no_release' });
-    return { release: fromSearch, stored: false };
-  }
-
-  /** The best served row for the episode, as the full DTO the grab needs (id, hash, guid, title). */
-  private best(candidates: readonly ReleaseDtoOfWatch[], number: number): ReleaseDtoOfWatch | null {
-    const best = selectBestReleaseForEpisode(candidates, number);
-    // The rule ranks by `SelectableRelease`'s four fields; the row that carries the infohash, the
-    // title and the feed handle is the DTO of the same id in the list it was chosen from.
-    return best === null ? null : (candidates.find((row) => row.id === best.id) ?? null);
   }
 
   /**
@@ -302,9 +267,6 @@ export class WatchService {
   }
 }
 
-/** The release DTO the selection returns; named so the file reads without importing the class. */
-type ReleaseDtoOfWatch = Awaited<ReturnType<ReleasesService['list']>>[number];
-
 /**
  * States that mean "the queue already has work for this episode".
  *
@@ -327,3 +289,5 @@ const isLiveQueueRow = (state: QueueState | undefined): boolean =>
 /** Phase of a row the caller already read; `queued` is the honest answer for a missing one. */
 export const phaseOfState = (state: QueueState | undefined): QueuePhase =>
   queuePhaseOf(state ?? 'queued', null);
+
+export type { SelectedRelease, ReleaseDtoOfWatch } from './watch.select.js';

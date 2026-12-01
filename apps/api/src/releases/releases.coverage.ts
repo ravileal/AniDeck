@@ -1,4 +1,7 @@
 import type { Release } from '../db/types.js';
+import { isPackOrBatch, parsedEpisodes, parsedSeason } from './releases.parsed.js';
+
+export { parsedEpisodes, parsedSeason } from './releases.parsed.js';
 import type { CoverageDto, CoverageEpisodeDto } from './releases.dto.js';
 
 /**
@@ -12,38 +15,6 @@ import type { CoverageDto, CoverageEpisodeDto } from './releases.dto.js';
  * `parsed` is an opaque JSON column (the repository only guarantees the parser output round-trips),
  * so every key is read defensively — exactly like `keepForEpisode` in `releases.service.ts`.
  */
-
-interface ParsedReleaseShape {
-  readonly episodes?: unknown;
-  readonly season?: unknown;
-  readonly isSeasonPack?: unknown;
-  readonly isBatch?: unknown;
-}
-
-const asParsed = (parsed: unknown): ParsedReleaseShape =>
-  typeof parsed === 'object' && parsed !== null ? (parsed as ParsedReleaseShape) : {};
-
-/**
- * Episode numbers a release names; anything that is not a number is ignored, never coerced.
- * Exported for the episode-list builder (T9.10): one defensive reader for both consumers.
- */
-export const parsedEpisodes = (parsed: unknown): number[] => {
-  const episodes = asParsed(parsed).episodes;
-  return Array.isArray(episodes)
-    ? episodes.filter((entry): entry is number => typeof entry === 'number')
-    : [];
-};
-
-/** The numeric season a release names, or `null` when absent/garbage. Shared with T9.10. */
-export const parsedSeason = (parsed: unknown): number | null => {
-  const season = asParsed(parsed).season;
-  return typeof season === 'number' && Number.isFinite(season) ? season : null;
-};
-
-const isPackOrBatch = (parsed: unknown): boolean => {
-  const shape = asParsed(parsed);
-  return shape.isSeasonPack === true || shape.isBatch === true;
-};
 
 interface Totals {
   releaseCount: number;
@@ -73,6 +44,51 @@ export interface CoverageEpisodeSource {
   readonly hasFile: boolean;
 }
 
+/** The episode rows of one season (or all), ordered by season then number. */
+const scopedEpisodes = (
+  episodes: readonly CoverageEpisodeSource[],
+  season: number | undefined,
+): CoverageEpisodeSource[] =>
+  (season === undefined ? episodes : episodes.filter((row) => row.season === season))
+    .slice()
+    .sort((left, right) => left.season - right.season || left.number - right.number);
+
+interface CoverageAccumulator {
+  readonly totals: Totals[];
+  packs: number;
+  unnumbered: number;
+}
+
+/** Attribute one release to the scoped episodes, or to one of the two season counters. */
+const attribute = (
+  accumulator: CoverageAccumulator,
+  scoped: readonly CoverageEpisodeSource[],
+  release: Release,
+  season: number | undefined,
+): void => {
+  const releaseSeason = parsedSeason(release.parsed);
+  // A row that says it belongs to another season is not this season's coverage.
+  if (season !== undefined && releaseSeason !== null && releaseSeason !== season) return;
+
+  if (isPackOrBatch(release.parsed)) {
+    if (season !== undefined) accumulator.packs += 1;
+    return;
+  }
+
+  const numbers = parsedEpisodes(release.parsed);
+  if (numbers.length === 0) {
+    if (season !== undefined) accumulator.unnumbered += 1;
+    return;
+  }
+
+  scoped.forEach((episode, index) => {
+    if (!numbers.includes(episode.number)) return;
+    if (releaseSeason !== null && releaseSeason !== episode.season) return;
+    const entry = accumulator.totals[index];
+    if (entry !== undefined) addRelease(entry, release);
+  });
+};
+
 /**
  * The coverage payload for one season — or for every season when `season` is absent.
  *
@@ -97,40 +113,17 @@ export const summariseCoverage = (
   season?: number,
   seriesId?: number,
 ): CoverageDto => {
-  const scoped = (season === undefined ? episodes : episodes.filter((row) => row.season === season))
-    .slice()
-    .sort((left, right) => left.season - right.season || left.number - right.number);
+  const scoped = scopedEpisodes(episodes, season);
+  const accumulator: CoverageAccumulator = {
+    totals: scoped.map(() => emptyTotals()),
+    packs: 0,
+    unnumbered: 0,
+  };
 
-  const totals = scoped.map(() => emptyTotals());
-  let packs = 0;
-  let unnumbered = 0;
-
-  for (const release of releases) {
-    const releaseSeason = parsedSeason(release.parsed);
-    // A row that says it belongs to another season is not this season's coverage.
-    if (season !== undefined && releaseSeason !== null && releaseSeason !== season) continue;
-
-    if (isPackOrBatch(release.parsed)) {
-      if (season !== undefined) packs += 1;
-      continue;
-    }
-
-    const numbers = parsedEpisodes(release.parsed);
-    if (numbers.length === 0) {
-      if (season !== undefined) unnumbered += 1;
-      continue;
-    }
-
-    scoped.forEach((episode, index) => {
-      if (!numbers.includes(episode.number)) return;
-      if (releaseSeason !== null && releaseSeason !== episode.season) return;
-      const entry = totals[index];
-      if (entry !== undefined) addRelease(entry, release);
-    });
-  }
+  for (const release of releases) attribute(accumulator, scoped, release, season);
 
   const coverageEpisodes: CoverageEpisodeDto[] = scoped.map((episode, index) => {
-    const entry = totals[index] ?? emptyTotals();
+    const entry = accumulator.totals[index] ?? emptyTotals();
     return {
       episode: episode.number,
       releaseCount: entry.releaseCount,
@@ -144,7 +137,7 @@ export const summariseCoverage = (
     seriesId: seriesId ?? episodes[0]?.seriesId ?? releases[0]?.seriesId ?? 0,
     season: season ?? null,
     episodes: coverageEpisodes,
-    packs,
-    unnumbered,
+    packs: accumulator.packs,
+    unnumbered: accumulator.unnumbered,
   };
 };

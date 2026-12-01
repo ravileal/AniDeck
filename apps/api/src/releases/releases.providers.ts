@@ -1,6 +1,12 @@
 import type { Provider } from '@nestjs/common';
-import { NYAA_BROWSE_PAGE_LIMIT, getIndexers } from '@ravileal/anime-tracker-indexers';
-import type { IndexerAdapter, IndexerId, RawRelease } from '@ravileal/anime-tracker-indexers';
+import { getIndexers } from '@ravileal/anime-tracker-indexers';
+import type { IndexerAdapter, RawRelease } from '@ravileal/anime-tracker-indexers';
+import { searchRequestOf } from './releases.requests.js';
+import type {
+  ReleaseSearchInput,
+  ReleaseSearchOutcome,
+  ReleaseSearchPort,
+} from './releases.port.js';
 import { CONFIGURED_INDEXERS } from '../config/config.controller.js';
 
 /**
@@ -23,28 +29,11 @@ export const RELEASES_SEARCH_PORT = Symbol('ANIME_TRACKER_RELEASES_SEARCH_PORT')
  */
 export const MAX_ALIAS_QUERIES = 3;
 
-export interface ReleaseSearchInput {
-  /** Aliases in search order (`titleRomaji`, `titleEnglish`, synonyms). */
-  readonly aliases: readonly string[];
-  /** Nyaa category ids from the effective profile; an empty list keeps each adapter's default. */
-  readonly categories?: readonly string[];
-  readonly season?: number;
-  readonly episode?: number;
-}
-
-/**
- * What one indexer answered. `error` distinguishes "the feed answered with nothing" (`null` plus an
- * empty list) from "the network died" — the service turns an all-error batch into a 502.
- */
-export interface ReleaseSearchOutcome {
-  readonly indexer: IndexerId;
-  readonly releases: readonly RawRelease[];
-  readonly error: Error | null;
-}
-
-export interface ReleaseSearchPort {
-  search(input: ReleaseSearchInput): Promise<ReleaseSearchOutcome[]>;
-}
+export type {
+  ReleaseSearchInput,
+  ReleaseSearchOutcome,
+  ReleaseSearchPort,
+} from './releases.port.js';
 
 const toError = (error: unknown): Error =>
   error instanceof Error ? error : new Error(String(error));
@@ -115,13 +104,7 @@ const searchIndexer = async (
   // is already specific. The adapter clamps the value, so a search costs at most 22 requests.
   for (const [index, title] of titles.entries()) {
     try {
-      const releases = await adapter.search({
-        title,
-        ...(index === 0 ? { browsePages: NYAA_BROWSE_PAGE_LIMIT } : {}),
-        ...(input.season === undefined ? {} : { season: input.season }),
-        ...(input.episode === undefined ? {} : { episode: input.episode }),
-        categories: input.categories === undefined ? [] : [...input.categories],
-      });
+      const releases = await adapter.search(searchRequestOf(input, title, index));
       collected.push(...releases);
     } catch (error) {
       // One dead alias is not a dead indexer: keep asking and report the error only if all fail.

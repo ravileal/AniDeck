@@ -45,29 +45,29 @@ function readRequest(body: unknown): LibraryScanRequest {
   }
 
   const record = body as Record<string, unknown>;
-  const request: { dryRun?: boolean; path?: string } = {};
-
-  if (record['dryRun'] !== undefined) {
-    if (typeof record['dryRun'] !== 'boolean') {
-      throw new BadRequestException({ error: 'invalid_body' });
-    }
-    request.dryRun = record['dryRun'];
-  }
-
-  if (record['path'] !== undefined) {
-    const value = record['path'];
-    if (typeof value !== 'string' || value.trim() === '') {
-      throw new BadRequestException({ error: 'invalid_body' });
-    }
-    request.path = value.trim();
-  }
-
-  // Mirror the api-wide policy (`whitelist` + `forbidNonWhitelisted`): an unknown key is a mistake
-  // the caller should see, not something silently ignored.
+  assertKnownKeys(record);
+  return { ...readDryRun(record), ...readPath(record) };
+}
+/** Mirror the api-wide policy (`whitelist` + `forbidNonWhitelisted`): an unknown key is an error. */
+function assertKnownKeys(record: Record<string, unknown>): void {
   const known = new Set(['dryRun', 'path']);
   for (const key of Object.keys(record)) {
     if (!known.has(key)) throw new BadRequestException({ error: 'invalid_body' });
   }
+}
 
-  return request;
+function readDryRun(record: Record<string, unknown>): { dryRun?: boolean } {
+  const value = record['dryRun'];
+  if (value === undefined) return {};
+  if (typeof value !== 'boolean') throw new BadRequestException({ error: 'invalid_body' });
+  return { dryRun: value };
+}
+
+function readPath(record: Record<string, unknown>): { path?: string } {
+  if (record['path'] === undefined) return {};
+  const value = record['path'];
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new BadRequestException({ error: 'invalid_body' });
+  }
+  return { path: value.trim() };
 }

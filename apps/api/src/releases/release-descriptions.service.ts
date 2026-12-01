@@ -2,14 +2,19 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   DESCRIPTION_INDEXERS,
   DESCRIPTION_PARSER_VERSION,
-  descriptionIndexerFor,
   descriptionSubtitleVerdict,
   fetchReleaseDescription,
   supportsDescription,
 } from '@ravileal/anime-tracker-indexers';
-import type { IndexerId, ReleaseDescription } from '@ravileal/anime-tracker-indexers';
+import type { ReleaseDescription } from '@ravileal/anime-tracker-indexers';
 import { DESCRIPTION_REPOSITORY } from '../db/nest.providers.js';
 import type { DescriptionCacheRepository } from '../db/ports.js';
+import { mapLimit } from './map-limit.js';
+import { firstReadableReference, readReference } from './release-descriptions.reference.js';
+import type {
+  DescriptionCandidate,
+  ReleaseDescriptionFetcher,
+} from './release-descriptions.types.js';
 
 /**
  * Description enrichment (T14.1, re-cached by T17.2): the only code in the api that reads a release
@@ -33,8 +38,11 @@ import type { DescriptionCacheRepository } from '../db/ports.js';
 /** Injection token for the page reader, so tests never touch the network. */
 export const RELEASE_DESCRIPTION_FETCHER = 'ANIME_TRACKER_RELEASE_DESCRIPTION_FETCHER';
 
-/** Reads one release page (or answers `null` when the site cannot be read). */
-export type ReleaseDescriptionFetcher = (url: string) => Promise<ReleaseDescription | null>;
+/** The candidate and fetcher shapes, defined once for the service and its reference hop. */
+export type {
+  DescriptionCandidate,
+  ReleaseDescriptionFetcher,
+} from './release-descriptions.types.js';
 
 /** Production reader: 10 s per page, no retry (one stale page is not worth two requests). */
 export const defaultDescriptionFetcher: ReleaseDescriptionFetcher = (url) =>
@@ -55,13 +63,6 @@ export const DESCRIPTION_CACHE_MAX_ROWS = 20_000;
  * as expired (re-reading is always safe, reusing a page of unknown age is not).
  */
 export const DESCRIPTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-
-/** One release the caller wants described. */
-export interface DescriptionCandidate {
-  /** The page URL — the release's `guid` on the feed. */
-  readonly url: string;
-  readonly indexer: IndexerId;
-}
 
 export interface DescriptionStats {
   /** Pages read from the network in this call. */
@@ -111,21 +112,33 @@ const emptyBatch = (elapsedMs: number): DescriptionBatch => ({
   stats: { fetched: 0, cached: 0, failed: 0, skipped: 0, elapsedMs },
 });
 
-/**
- * The first pointer of `page` this module can read, skipping the page itself and the release's own
- * URL (T33.1). `null` when the page points nowhere useful.
- */
-function firstReadableReference(
-  candidate: DescriptionCandidate,
-  page: ReleaseDescription,
-): string | null {
-  for (const reference of page.references ?? []) {
-    if (reference === page.url || reference === candidate.url) continue;
-    if (descriptionIndexerFor(reference) === null) continue;
-    return reference;
-  }
-  return null;
+/** The two budgets of one call, after the options are resolved against the defaults. */
+interface BatchLimits {
+  readonly maxFetches: number;
+  readonly maxReferenceFetches: number;
 }
+
+/** Counters one batch accumulates across its concurrent workers. */
+interface FetchCounters {
+  fetched: number;
+  failed: number;
+  referenceFetches: number;
+}
+
+interface FetchBatch {
+  readonly descriptions: Map<string, ReleaseDescription>;
+  readonly limits: BatchLimits;
+  readonly counters: FetchCounters;
+}
+
+/** Resolve `DescriptionBatchOptions` against the module defaults. */
+const limitsOf = (options: DescriptionBatchOptions): BatchLimits => {
+  const maxFetches = options.maxFetches ?? DESCRIPTION_FETCH_LIMIT;
+  return {
+    maxFetches,
+    maxReferenceFetches: Math.max(0, options.maxReferenceFetches ?? maxFetches),
+  };
+};
 
 @Injectable()
 export class ReleaseDescriptionsService {
@@ -135,28 +148,6 @@ export class ReleaseDescriptionsService {
     @Inject(DESCRIPTION_REPOSITORY) private readonly cache: DescriptionCacheRepository,
     @Inject(RELEASE_DESCRIPTION_FETCHER) private readonly fetchPage: ReleaseDescriptionFetcher,
   ) {}
-
-  /**
-   * Read the referenced page once. A hop that throws or answers `null` is neutral: it is a bonus
-   * read, not the release's page, so it never increments `failed` and leaves the page as it stands.
-   */
-  private async readReference(
-    candidate: DescriptionCandidate,
-    page: ReleaseDescription,
-    reference: string,
-  ): Promise<ReleaseDescription | null> {
-    this.logger.debug(`description ${candidate.url}: following ${page.url} → ${reference}`);
-    try {
-      return await this.fetchPage(reference);
-    } catch (error) {
-      this.logger.debug(
-        `description ${candidate.url}: reference ${reference} failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-      return null;
-    }
-  }
 
   /**
    * Resolve the pages of `candidates`, cache first. Duplicate URLs (the same torrent found under two
@@ -175,6 +166,41 @@ export class ReleaseDescriptionsService {
       if (!unique.has(candidate.url)) unique.set(candidate.url, candidate);
     }
 
+    const { descriptions, misses } = await this.readCached(unique);
+    const batch: FetchBatch = {
+      descriptions,
+      limits: limitsOf(options),
+      counters: { fetched: 0, failed: 0, referenceFetches: 0 },
+    };
+    const budget = misses.slice(0, Math.max(0, batch.limits.maxFetches));
+
+    await mapLimit(budget, DESCRIPTION_FETCH_CONCURRENCY, (candidate) =>
+      this.fetchOne(candidate, batch),
+    );
+
+    if (batch.counters.fetched > 0) await this.cache.prune(DESCRIPTION_CACHE_MAX_ROWS);
+
+    return {
+      descriptions,
+      stats: {
+        fetched: batch.counters.fetched,
+        cached: unique.size - misses.length,
+        failed: batch.counters.failed,
+        skipped: misses.length - budget.length,
+        elapsedMs: Date.now() - startedAt,
+      },
+    };
+  }
+  /**
+   * Serve every fresh cached page and collect the misses in request order. An expired row, one
+   * written before sizes existed (T22.2), or one written by an older parser (T22.3) is a miss, not
+   * a hit: it is re-read and `put` refreshes its clock, stores the sizes and stamps the current
+   * version. A row at this version with `{}` stays a hit — the page really listed no sizes.
+   */
+  private async readCached(unique: ReadonlyMap<string, DescriptionCandidate>): Promise<{
+    descriptions: Map<string, ReleaseDescription>;
+    misses: DescriptionCandidate[];
+  }> {
     const descriptions = new Map<string, ReleaseDescription>();
     const misses: DescriptionCandidate[] = [];
     for (const candidate of unique.values()) {
@@ -185,10 +211,6 @@ export class ReleaseDescriptionsService {
         cached.parserVersion !== DESCRIPTION_PARSER_VERSION ||
         isExpired(cached.fetchedAt)
       ) {
-        // An expired row, one written before sizes existed (T22.2), or one written by an older
-        // parser (T22.3) is a miss, not a hit: it is re-read and `put` refreshes its clock, stores
-        // the sizes and stamps the current version. A row at this version with `{}` stays a hit —
-        // the page really listed no sizes.
         misses.push(candidate);
         continue;
       }
@@ -200,88 +222,64 @@ export class ReleaseDescriptionsService {
       });
       await this.cache.touch(candidate.url);
     }
+    return { descriptions, misses };
+  }
 
-    const maxFetches = options.maxFetches ?? DESCRIPTION_FETCH_LIMIT;
-    const maxReferenceFetches = Math.max(0, options.maxReferenceFetches ?? maxFetches);
-    const budget = misses.slice(0, Math.max(0, maxFetches));
-    const skipped = misses.length - budget.length;
-    let fetched = 0;
-    let failed = 0;
-    let referenceFetches = 0;
+  /**
+   * Read one miss through the fetcher: store it under the release's URL in the map and the cache,
+   * following at most one reference hop when the page states no subtitle class (T33.1). A failure
+   * is counted and logged, never thrown — the caller still owes the other pages.
+   */
+  private async fetchOne(candidate: DescriptionCandidate, batch: FetchBatch): Promise<void> {
+    const { descriptions, limits, counters } = batch;
+    try {
+      let page = await this.fetchPage(candidate.url);
+      if (page === null) return;
+      counters.fetched += 1;
 
-    await mapLimit(budget, DESCRIPTION_FETCH_CONCURRENCY, async (candidate) => {
-      try {
-        let page = await this.fetchPage(candidate.url);
-        if (page === null) return;
-        fetched += 1;
-
-        // One hop, only for a page that was really fetched and stated no subtitle class (T33.1).
-        // A cached row is already the resolved evidence and never hops.
-        const reference =
-          descriptionSubtitleVerdict(page).subs === null && referenceFetches < maxReferenceFetches
-            ? firstReadableReference(candidate, page)
-            : null;
-        if (reference !== null) {
-          referenceFetches += 1;
-          const referenced = await this.readReference(candidate, page, reference);
-          if (referenced !== null) {
-            // The referenced page becomes the release's page, but stays under the release's URL in
-            // the map and the cache: the refresh and the cache-only reprice must not disagree.
-            page = referenced;
-            fetched += 1;
-          }
-        }
-
-        descriptions.set(candidate.url, page);
-        await this.cache.put({
-          url: candidate.url,
-          indexer: candidate.indexer,
-          text: page.text,
-          files: page.files,
-          fileSizes: page.fileSizes ?? {},
-          parserVersion: DESCRIPTION_PARSER_VERSION,
-        });
-      } catch (error) {
-        failed += 1;
-        this.logger.warn(
-          `description ${candidate.url} failed: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+      // One hop, only for a page that was really fetched and stated no subtitle class (T33.1).
+      // A cached row is already the resolved evidence and never hops.
+      const reference =
+        descriptionSubtitleVerdict(page).subs === null &&
+        counters.referenceFetches < limits.maxReferenceFetches
+          ? firstReadableReference(candidate, page)
+          : null;
+      if (reference !== null) {
+        counters.referenceFetches += 1;
+        const referenced = await readReference(
+          candidate,
+          page,
+          reference,
+          this.fetchPage,
+          this.logger,
         );
+        if (referenced !== null) {
+          // The referenced page becomes the release's page, but stays under the release's URL in
+          // the map and the cache: the refresh and the cache-only reprice must not disagree.
+          page = referenced;
+          counters.fetched += 1;
+        }
       }
-    });
 
-    if (fetched > 0) await this.cache.prune(DESCRIPTION_CACHE_MAX_ROWS);
-
-    return {
-      descriptions,
-      stats: {
-        fetched,
-        cached: unique.size - misses.length,
-        failed,
-        skipped,
-        elapsedMs: Date.now() - startedAt,
-      },
-    };
+      descriptions.set(candidate.url, page);
+      await this.cache.put({
+        url: candidate.url,
+        indexer: candidate.indexer,
+        text: page.text,
+        files: page.files,
+        fileSizes: page.fileSizes ?? {},
+        parserVersion: DESCRIPTION_PARSER_VERSION,
+      });
+    } catch (error) {
+      counters.failed += 1;
+      this.logger.warn(
+        `description ${candidate.url} failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 }
 
-/** Run `worker` over `items` with at most `limit` in flight, preserving nothing about order. */
-export async function mapLimit<T>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  const size = Math.max(1, Math.min(limit, items.length));
-  let cursor = 0;
-  const runners = Array.from({ length: size }, async () => {
-    for (;;) {
-      const index = cursor;
-      cursor += 1;
-      const item = items[index];
-      if (item === undefined) return;
-      await worker(item);
-    }
-  });
-  await Promise.all(runners);
-}
+/** The batch's concurrency primitive; re-exported so its own tests keep one import site. */
+export { mapLimit } from './map-limit.js';

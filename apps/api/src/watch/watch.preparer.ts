@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
-import type { PrepareState } from '../db/types.js';
 import { PlayerService } from '../player/player.service.js';
+import { PhaseRecorder } from './watch.phase.js';
 
 /**
  * The background half of `POST …/watch` (T71).
@@ -33,11 +33,14 @@ export class WatchPreparer {
   private readonly logger = new Logger(WatchPreparer.name);
   /** Row id → the preparation still running for it. */
   private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly phases: PhaseRecorder;
 
   constructor(
     @Inject(PlayerService) private readonly player: PlayerService,
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
-  ) {}
+  ) {
+    this.phases = new PhaseRecorder(this.queue, this.logger);
+  }
 
   /**
    * Starts (or joins) the preparation of one queue row. Returns immediately: the caller is a route
@@ -77,9 +80,8 @@ export class WatchPreparer {
   }
 
   private async prepare(input: PrepareRequest, claim: boolean): Promise<void> {
-    if (claim) await this.record(input.queueItemId, 'preparing', null);
+    if (claim) await this.phases.record(input.queueItemId, 'preparing', null);
 
-    let status: string;
     try {
       const prepared = await this.player.preparePlayback({
         hash: input.hash,
@@ -89,60 +91,49 @@ export class WatchPreparer {
         title: input.title,
         ...(input.origin === undefined ? {} : { origin: input.origin }),
       });
-      status = prepared.status;
-      if (status === 'present' || status === 'added') {
-        await this.record(input.queueItemId, 'ready', null);
-        this.logger.log(
-          `watch: ${input.queueItemId} is ready in the player (${status}, torrent ${input.hash ?? 'none'})`,
-        );
-        return;
-      }
-      await this.record(
-        input.queueItemId,
-        'failed',
-        prepared.playback.reason ??
-          (status === 'magnet_unavailable' ? 'magnet_unavailable' : 'player_unavailable'),
-      );
-      this.logger.warn(
-        `watch: player could not prepare ${input.queueItemId} (torrent ${input.hash ?? 'none'}, ${status})`,
-      );
+      await this.settle(input, prepared);
     } catch (error) {
-      // `preparePlayback` refuses with 503 `player_disabled` when the stack has no player: that is a
-      // reason for the row, never a reason for the submission to look like a network failure.
-      const reason =
-        error instanceof Error && /player_disabled/.test(error.message)
-          ? 'player_disabled'
-          : 'player_unavailable';
-      await this.record(input.queueItemId, 'failed', reason);
-      this.logger.warn(
-        `watch: preparation of ${input.queueItemId} failed (${reason}): ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      await this.fail(input, error);
     }
   }
 
-  /**
-   * Writes one phase. A vanished row is not an error: the user may have cancelled the download while
-   * the player was still answering, and there is nothing left to record it on.
-   */
-  private async record(
-    queueItemId: string,
-    state: PrepareState,
-    error: string | null,
+  /** The player answered: `present`/`added` is ready, anything else is a preparation failure. */
+  private async settle(
+    input: PrepareRequest,
+    prepared: Awaited<ReturnType<PlayerService['preparePlayback']>>,
   ): Promise<void> {
-    try {
-      const updated = await this.queue.markPrepareState(queueItemId, state, error);
-      if (updated === null) {
-        this.logger.log(`watch: queue row ${queueItemId} is gone; preparation outcome dropped`);
-      }
-    } catch (failure) {
-      this.logger.error(
-        `watch: could not record ${state} on ${queueItemId}: ${
-          failure instanceof Error ? failure.message : String(failure)
-        }`,
+    const status = prepared.status;
+    if (status === 'present' || status === 'added') {
+      await this.phases.record(input.queueItemId, 'ready', null);
+      this.logger.log(
+        `watch: ${input.queueItemId} is ready in the player (${status}, torrent ${input.hash ?? 'none'})`,
       );
+      return;
     }
+
+    const reason =
+      prepared.playback.reason ??
+      (status === 'magnet_unavailable' ? 'magnet_unavailable' : 'player_unavailable');
+    await this.phases.record(input.queueItemId, 'failed', reason);
+    this.logger.warn(
+      `watch: player could not prepare ${input.queueItemId} (torrent ${input.hash ?? 'none'}, ${status})`,
+    );
+  }
+
+  /** A thrown preparation: `player_disabled` is a reason for the row, never a network failure. */
+  private async fail(input: PrepareRequest, error: unknown): Promise<void> {
+    // `preparePlayback` refuses with 503 `player_disabled` when the stack has no player: that is a
+    // reason for the row, never a reason for the submission to look like a network failure.
+    const reason =
+      error instanceof Error && /player_disabled/.test(error.message)
+        ? 'player_disabled'
+        : 'player_unavailable';
+    await this.phases.record(input.queueItemId, 'failed', reason);
+    this.logger.warn(
+      `watch: preparation of ${input.queueItemId} failed (${reason}): ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
   }
 }
 
