@@ -1,0 +1,171 @@
+import { IconButton } from '@ravileal/ui';
+import type { DataTableColumn } from '@ravileal/ui';
+import type { EpisodeDTO } from '../../api/types';
+import { EpisodeActionsCell, EpisodeStatusCell } from '../components/EpisodeRow';
+import { DownloadIcon } from '../components/icons';
+import { formatAirDate } from './labels';
+import { episodeCode, rowKey } from './rows';
+
+/**
+ * The five columns of the episode table (T26.3, T9.17).
+ *
+ * The leading glyph column is the row's entry to the approved-release picker in every state, the
+ * number is plain text (the api never fills `title`, so a title column printed the number twice),
+ * and the trailing `Ação` column holds the state-dependent verbs. The columns are data, not JSX in
+ * the page, so the table component below only arranges them.
+ */
+export interface EpisodeActionHandlers {
+  onDetails: (episode: EpisodeDTO) => void;
+  onGrab: (episode: EpisodeDTO) => void;
+  onOptions: (episode: EpisodeDTO) => void;
+  /** `PATCH …/episodes/:season/:number`; never called for a synthetic row (T20.1). */
+  onMonitor: (episode: EpisodeDTO, monitored: boolean) => void;
+  /** The user's own watched marker, also for an episode with no file (T45). */
+  onWatched: (episode: EpisodeDTO, watched: boolean) => void;
+  /**
+   * Deletes the episode's file (T44, two clicks since T64): called only for a trash that is already
+   * armed, so the `DELETE` is the second click and never the first.
+   */
+  onDeleteFile: (episode: EpisodeDTO) => void;
+  /** T64: the first click on the trash — it arms the control and writes nothing. */
+  onArmDelete: (episode: EpisodeDTO) => void;
+  onCancel: (episode: EpisodeDTO) => void;
+  onRetry: (episode: EpisodeDTO) => void;
+  /**
+   * T47: asks the api to probe the player again for this episode's file. The retry of a preparation
+   * failure, distinct from retrying a failed download (which re-delivers the torrent).
+   */
+  onRetryPrepare: (episode: EpisodeDTO) => void;
+  busyKey: string | null;
+  /** `season:number` of the row whose file is being deleted right now (T64). */
+  removingKey: string | null;
+  /** `season:number` of the row that is leaving, while its undo window is open (T54/T64). */
+  removedKey: string | null;
+  /** `season:number` of the row whose trash is armed and waiting for the second click (T64). */
+  armedKey: string | null;
+  /** Download share per `season:number`, for the play button's filled border (T64). */
+  progressFor: ReadonlyMap<string, number>;
+  movie: boolean;
+  /** The series already ended: no row of it is ahead of the user (T27). */
+  finished: boolean;
+  /** Series title, so `▶ Assistir` names the episode the player will open (T36). */
+  seriesTitle: string;
+}
+
+/** The episode number: plain text since T26.3 — the picker moved to its own leading column. */
+const episodeCodeStyle = {
+  fontWeight: 600,
+  fontVariantNumeric: 'tabular-nums',
+} as const;
+
+export const buildEpisodeColumns = ({
+  onDetails,
+  onGrab,
+  onOptions,
+  onMonitor,
+  onWatched,
+  onDeleteFile,
+  onArmDelete,
+  onCancel,
+  onRetry,
+  onRetryPrepare,
+  busyKey,
+  removingKey,
+  removedKey,
+  armedKey,
+  progressFor,
+  movie,
+  finished,
+  seriesTitle,
+}: EpisodeActionHandlers): DataTableColumn<EpisodeDTO>[] => [
+  {
+    key: 'options',
+    // A leading icon column, not a repeated `Episódio` header: the glyph is the row's entry to the
+    // approved-release picker in every state (T26.3), while the trailing `Ação` column keeps the
+    // state-dependent buttons. An imported or failed row may still choose another release.
+    header: '',
+    label: 'Opções',
+    width: 44,
+    align: 'center',
+    render: (episode) => {
+      const code = episodeCode(episode, movie);
+      return (
+        <IconButton
+          size="sm"
+          variant="ghost"
+          aria-label={`Opções de download de ${code}`}
+          title={`Opções de download de ${code}`}
+          disabled={busyKey !== null && busyKey !== rowKey(episode)}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOptions(episode);
+          }}
+        >
+          <DownloadIcon />
+        </IconButton>
+      );
+    },
+  },
+  {
+    key: 'number',
+    header: 'Episódio',
+    width: 90,
+    // The api never fills `title`, so the old `Título` column printed `Episódio N` beside `E0N`:
+    // two columns of the same number. The number is plain emphasised text now (T26.3). A film is
+    // one row: `E01` would claim an episode number it does not have (T9.15).
+    render: (episode) => <span style={episodeCodeStyle}>{episodeCode(episode, movie)}</span>,
+  },
+  {
+    key: 'airDate',
+    // `Lançamento` covers both halves of the column: a premiere that already happened and one the
+    // tracker projected for an episode that has not aired yet (T23.2).
+    header: 'Lançamento',
+    width: 130,
+    align: 'center',
+    render: (episode) => formatAirDate(episode.airDate),
+  },
+  {
+    key: 'status',
+    header: 'Status',
+    width: 170,
+    align: 'center',
+    render: (episode) => (
+      <EpisodeStatusCell
+        episode={episode}
+        code={episodeCode(episode, movie)}
+        finished={finished}
+        onDetails={onDetails}
+      />
+    ),
+  },
+  {
+    key: 'action',
+    header: 'Ação',
+    // Wider than the other cells because the player, the state's action and the row's icon controls
+    // share it: the watched marker, the per-episode stopwatch and the file delete (T45).
+    width: 360,
+    align: 'center',
+    render: (episode) => (
+      <EpisodeActionsCell
+        episode={episode}
+        code={episodeCode(episode, movie)}
+        finished={finished}
+        seriesTitle={seriesTitle}
+        busy={busyKey === rowKey(episode)}
+        removing={removingKey === rowKey(episode)}
+        removed={removedKey === rowKey(episode)}
+        armed={armedKey === rowKey(episode)}
+        progressPercent={progressFor.get(rowKey(episode)) ?? null}
+        disabled={busyKey !== null && busyKey !== rowKey(episode)}
+        onGrab={onGrab}
+        onCancel={onCancel}
+        onRetry={onRetry}
+        onDeleteFile={onDeleteFile}
+        onArmDelete={onArmDelete}
+        onMonitor={onMonitor}
+        onWatched={onWatched}
+        onRetryPrepare={onRetryPrepare}
+      />
+    ),
+  },
+];
