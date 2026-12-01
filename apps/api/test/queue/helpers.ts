@@ -10,7 +10,11 @@ import { APP_CONFIG } from '../../src/config/config.module.js';
 import { DATABASE_CONTEXT } from '../../src/db/nest.providers.js';
 import type { DatabaseContext } from '../../src/db/index.js';
 import type { NewRelease, QueueItem, QueueState, Release, Series } from '../../src/db/types.js';
+import { PLAYER_PORT } from '../../src/player/player.port.js';
+import type { PlayerPort } from '../../src/player/player.port.js';
 import { IMPORT_PORT } from '../../src/queue/importer.port.js';
+import { TRANSMISSION_PORT } from '../../src/queue/transmission.port.js';
+import type { TransmissionPort } from '../../src/queue/transmission.port.js';
 import type {
   DownloadCompletedPayload,
   ImportResult,
@@ -59,6 +63,16 @@ export interface QueueTestOptions {
   importer?: RecordingImporter;
   /** Extra environment for `loadConfig` (e.g. `HUB_SUBSCRIBER_SECRET`). */
   env?: Record<string, string | undefined>;
+  /**
+   * The torrent client the transition routes drive (T43). Omitted, the real HTTP adapter is used;
+   * a spec that asserts `torrent-stop`/`torrent-remove` passes a recording stub instead.
+   */
+  transmission?: TransmissionPort;
+  /**
+   * The player's own torrent client the pause path asks (T43). `null` is a stack without a player;
+   * omitted leaves the real adapter in place.
+   */
+  player?: PlayerPort | null;
 }
 
 export const createQueueTestApp = async (options: QueueTestOptions = {}): Promise<QueueTestApp> => {
@@ -78,14 +92,20 @@ export const createQueueTestApp = async (options: QueueTestOptions = {}): Promis
   const publisher = options.publisher ?? new GrabPublisher();
   const importer = options.importer ?? new RecordingImporter();
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const testing = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)
     .useValue(config)
     .overrideProvider(EVENT_PUBLISHER)
     .useValue(publisher)
     .overrideProvider(IMPORT_PORT)
-    .useValue(importer)
-    .compile();
+    .useValue(importer);
+  if (options.transmission !== undefined) {
+    testing.overrideProvider(TRANSMISSION_PORT).useValue(options.transmission);
+  }
+  if (options.player !== undefined) {
+    testing.overrideProvider(PLAYER_PORT).useValue(options.player);
+  }
+  const moduleRef = await testing.compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>(rawBodyOptions);
   app.useGlobalPipes(createValidationPipe());
