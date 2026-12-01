@@ -2,24 +2,10 @@ import { parseNumberArray } from '../codec.js';
 import type { DownloadSwap } from '../types.js';
 import { parseNullableObject } from './json-columns.js';
 import { withDefault } from './row-values.js';
+import type { DownloadSwapRecordRow } from './swap-record.row.js';
 
-/** One row of `download_swaps` (T28.3). */
-export interface DownloadSwapRow {
-  id: string;
-  download_id: string;
-  next_download_id: string | null;
-  series_id: number;
-  season: number;
-  episodes: string;
-  from_info_hash: string | null;
-  from_title: string;
-  from_indexer: string | null;
-  to_info_hash: string | null;
-  to_title: string | null;
-  to_indexer: string | null;
-  reason: string;
-  details: string | null;
-  created_at: string;
+/** One row of the swap feed: the stored columns plus the two columns its joins derive. */
+export interface DownloadSwapRow extends DownloadSwapRecordRow {
   /** `COALESCE(queue_items.chain_id, queue_items.id)` from the join; `NULL` when the row is gone. */
   chain_id: string | null;
   series_title: string;

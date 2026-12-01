@@ -1,19 +1,9 @@
 import type { Knex } from 'knex';
 import { nowIso } from '../codec.js';
 import type { CachedDescription, DescriptionCacheRepository } from '../ports.js';
+import type { DescriptionRow } from '../rows/description.row.js';
 
 const TABLE = 'release_descriptions';
-
-/** One row as stored: `files`/`file_sizes` are JSON because SQLite has no object column. */
-interface DescriptionRow {
-  readonly url: string;
-  readonly indexer: string;
-  readonly text: string;
-  readonly files: string;
-  readonly file_sizes: string | null;
-  readonly parser_version: number | null;
-  readonly fetched_at: string;
-}
 
 /** A NULL `parser_version` is a row written before T22.3, which is exactly version `0`. */
 const parseParserVersion = (raw: number | null): number => (raw === null ? 0 : raw);

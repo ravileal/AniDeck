@@ -3,29 +3,29 @@ import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import { nowIso } from '../codec.js';
 import type { SettingsRepository } from '../ports.js';
+import type { SettingsRow } from '../rows/settings.row.js';
 
 const TABLE = 'settings';
-
 /**
  * The one global scoring profile (task T11.2). The value is the JSON of a validated
  * `SeriesScoreProfile`; a missing row means "the app defaults still score".
  */
 export const SCORING_PROFILE_KEY = 'scoring.profile';
-
 /** knex implementation of `SettingsRepository`; pure class, no Nest imports. */
 export class KnexSettingsRepository implements SettingsRepository {
   constructor(private readonly db: Knex) {}
 
   async get(key: string): Promise<string | null> {
-    const row = await this.db<{ value: string }>(TABLE).where('key', key).first('value');
+    const row = await this.db<SettingsRow>(TABLE).where('key', key).first('value');
     return row?.value ?? null;
   }
 
   async put(key: string, value: string): Promise<void> {
-    await this.db(TABLE)
-      .insert({ key, value, updated_at: nowIso() })
+    const row: SettingsRow = { key, value, updated_at: nowIso() };
+    await this.db<SettingsRow>(TABLE)
+      .insert(row)
       .onConflict('key')
-      .merge({ value, updated_at: nowIso() });
+      .merge({ value: row.value, updated_at: row.updated_at });
   }
 
   async delete(key: string): Promise<void> {

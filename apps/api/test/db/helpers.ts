@@ -43,6 +43,15 @@ export const tableNames = async (context: DatabaseContext): Promise<string[]> =>
     .filter((name): name is string => typeof name === 'string');
 };
 
+/** Column names of one table from `pragma table_info`, in schema order. */
+export const columnNames = async (context: DatabaseContext, table: string): Promise<string[]> => {
+  const rows: unknown = await context.knex.raw(`pragma table_info('${table}')`);
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map((row) => (typeof row === 'object' && row !== null ? (row as { name?: unknown }).name : ''))
+    .filter((name): name is string => typeof name === 'string');
+};
+
 /** Index names for a table, sorted — used to prove `down()` actually drops what `up()` created. */
 export const indexNames = async (context: DatabaseContext): Promise<string[]> => {
   const rows: unknown = await context.knex.raw(
