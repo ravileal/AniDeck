@@ -1,0 +1,13 @@
+: ping
+
+event: ready
+data: {"subscription":["download.progress"],"connections":1,"hint":"live only: no replay, no retry -- resync by REST"}
+
+event: message
+id: 42
+data: {"topic":"download.progress","seq":42,"received_em":"2026-11-04T22:14:14.512Z","payload":{"event":"download.progress","source":"transmission","sampled_at":"2026-11-04T22:14:14Z","count":1,"torrents":[{"info_hash":"1111111111111111111111111111111111111111","name":"[SubsPlease] Yagate Kimi ni Naru - 01 (1080p) [ABCD1234]","percent":42.7,"rate_download":1250000,"rate_upload":34000,"eta_seconds":3600,"status":4,"left_bytes":500000000,"total_bytes":1200000000,"downloaded_bytes":700000000,"download_dir":"/downloads/anime","error":0,"error_string":""}]}}
+
+event: lag
+data: {"skipped":37,"hint":"the client fell behind; resync by REST"}
+
+: ping

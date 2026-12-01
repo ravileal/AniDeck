@@ -13,14 +13,14 @@ import type { QueueItem } from '../db/types.js';
 export const IMPORT_PORT = 'ANIME_TRACKER_IMPORT_PORT';
 
 /**
- * Hub payload of `download.completed` (docs/contracts.md §Hub event payloads). Produced by the
- * transmission done-hook, so every field is optional from the api's point of view — the handler
- * validates what it needs (the queue item is resolved by `download_id`, else by `hash`).
+ * Hub payload of `download.completed` (docs/contracts.md §Hub event payloads), produced by the
+ * transmission done-hook. Every field is optional; the item is resolved by `download_id` or hash.
  */
 export interface DownloadCompletedPayload {
   event?: string;
-  /** Infohash reported by Transmission (uppercase); compared case-insensitively. */
+  /** Infohash, uppercase; `info_hash` is the hub map's spelling, `hash` the documented one. */
   hash?: string;
+  info_hash?: string;
   /** Torrent display name, used by the importer to locate the download directory. */
   name?: string;
   /** Absolute download directory inside `DOWNLOADS_PATH`. */
@@ -31,8 +31,8 @@ export interface DownloadCompletedPayload {
 }
 
 /**
- * Result of one import attempt. `files` lists the library paths written (empty when the importer
- * reused existing files); `already` is set by the real importer when it found nothing to do.
+ * One import attempt: the library paths written (empty when existing files were reused) and
+ * `already` when the real importer found nothing left to do.
  */
 export interface ImportResult {
   imported: boolean;

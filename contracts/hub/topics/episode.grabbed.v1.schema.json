@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/topics/episode.grabbed.v1.schema.json",
+  "title": "episode.grabbed v1",
+  "description": "Published right after download.queued, mirroring the Sonarr Grab shape the hub already routes. No subscriber in the sandbox topology; it exists for consumers that only understand Sonarr-shaped events. `path` is always null: the file does not exist yet.",
+  "type": "object",
+  "required": ["event", "title", "series_id", "season", "episodes", "download_id", "path"],
+  "properties": {
+    "event": {
+      "const": "Grab"
+    },
+    "title": {
+      "type": "string"
+    },
+    "series_id": {
+      "type": "integer"
+    },
+    "season": {
+      "type": "integer"
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1
+    },
+    "download_id": {
+      "type": "string"
+    },
+    "path": {
+      "type": "null"
+    }
+  }
+}

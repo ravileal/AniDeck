@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/topics/media.added.v1.schema.json",
+  "title": "media.added v1",
+  "description": "Published when a series is tracked (POST /api/v1/series). `path` is the series folder under LIBRARY_PATH. Idempotency key `series:<id>:added`.",
+  "type": "object",
+  "required": ["event", "title", "series_id", "anilist_id", "path"],
+  "properties": {
+    "event": {
+      "const": "SeriesAdd"
+    },
+    "title": {
+      "type": "string"
+    },
+    "series_id": {
+      "type": "integer"
+    },
+    "anilist_id": {
+      "type": "integer"
+    },
+    "path": {
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "ok": false,
+  "command": "torrent-health",
+  "exit_code": null,
+  "timed_out": true,
+  "ms": 30000,
+  "stdout": "",
+  "stderr": "container killed after 30s",
+  "result": null
+}

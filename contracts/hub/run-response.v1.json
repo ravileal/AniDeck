@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/run-response.v1.json",
+  "title": "Event-hub POST /run — 200 body (v1)",
+  "description": "The synchronous command answer of the event-hub (src/api.rs, run_command). Pinned here because the api is the client: apps/api/src/common/hub-command.envelope.ts reads this exact object and turns every violation into a HubCommandError. `command` and `stderr` are on the wire but not on the port (HubCommandResult) — they are still required here, so a hub that stops sending them breaks the contract instead of the reader. `exit_code` is null exactly when the container was killed (a timeout is a 200 with timed_out:true, not an error); `result` is stdout parsed by the hub when it is an object or an array, and null otherwise (text, number, empty or invalid JSON). stderr is the last 2000 characters of the stream.",
+  "type": "object",
+  "required": ["ok", "command", "exit_code", "timed_out", "ms", "stdout", "stderr", "result"],
+  "properties": {
+    "ok": {
+      "description": "`exit_code === 0`. A command that answers a verdict exits 0 even when the verdict is bad.",
+      "type": "boolean"
+    },
+    "command": {
+      "description": "The command name the hub ran (1..64 chars of [a-z0-9._-], argv[1] of the runner).",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "exit_code": {
+      "description": "The process exit code, null when the hub had to kill the container.",
+      "type": ["integer", "null"]
+    },
+    "timed_out": {
+      "description": "true when the run hit its budget; the answer is still 200.",
+      "type": "boolean"
+    },
+    "ms": {
+      "description": "Wall-clock duration the hub measured for the run.",
+      "type": "number",
+      "minimum": 0
+    },
+    "stdout": {
+      "description": "Full stdout, untruncated.",
+      "type": "string"
+    },
+    "stderr": {
+      "description": "Tail of stderr (2000 chars).",
+      "type": "string"
+    },
+    "result": {
+      "description": "stdout parsed when it is an object or an array; null otherwise. Never repaired or re-serialised.",
+      "type": ["object", "array", "null"]
+    }
+  }
+}

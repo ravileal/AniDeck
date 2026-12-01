@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/topics/subtitle.status.v1.schema.json",
+  "title": "subtitle.status v1",
+  "description": "Produced by the translator, one event per file it handled, consumed by POST /api/v1/events/subtitle.status. The api keys on `status` plus the file (`file`, or the translator mount's `path`), so one of those two is required; `seconds` and `reason` are informational, and the producer's extra fields (its `event`, `tvdb_id`) are legal because unknown fields are allowed.",
+  "type": "object",
+  "required": ["event", "status"],
+  "properties": {
+    "event": {
+      "type": "string",
+      "description": "The translator's own event name (`translation`)."
+    },
+    "status": {
+      "type": "string",
+      "description": "Documented values: ok | skipped | failure. The api records any non-empty string."
+    },
+    "file": {
+      "type": "string",
+      "description": "Library path the translator worked on."
+    },
+    "path": {
+      "type": "string",
+      "description": "The same fact under the translator mount's name."
+    },
+    "reason": {
+      "type": ["string", "null"]
+    },
+    "seconds": {
+      "type": ["number", "null"]
+    }
+  },
+  "anyOf": [
+    {
+      "required": ["file"]
+    },
+    {
+      "required": ["path"]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/topics/download.files-selected.v1.schema.json",
+  "title": "download.files-selected v1",
+  "description": "Published by the pack-file controls: `files` replaces the wanted selection (POST /api/v1/queue/:id/files) and `episodes` adds the files naming those episodes (a second grab of a live pack). Exactly one of the two arrays is present -- they never travel together. Idempotency key `<download_id>:files:<indices>` or `<download_id>:files:e<episodes>`.",
+  "type": "object",
+  "required": ["download_id", "info_hash"],
+  "properties": {
+    "download_id": {
+      "type": "string"
+    },
+    "info_hash": {
+      "type": "string",
+      "description": "Lower-case hex."
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1
+    }
+  },
+  "oneOf": [
+    {
+      "required": ["files"],
+      "not": {
+        "required": ["episodes"]
+      }
+    },
+    {
+      "required": ["episodes"],
+      "not": {
+        "required": ["files"]
+      }
+    }
+  ]
+}

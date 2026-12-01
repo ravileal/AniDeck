@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/stream-frame.v1.json",
+  "title": "Event-hub GET /stream — SSE frames (v1)",
+  "description": "One SSE frame of the hub's live feed (src/api.rs, stream_live). The stream is live only: no replay, no retry, no storage. `event: ready` opens the connection, `event: message` carries one published sample with `id` = seq, `event: lag` reports how many messages a slow reader lost, and the keep-alive is the SSE comment line `: ping` every 15 s (no data, so no frame reaches the reader). A sample is the object `{topic,seq,received_em,payload}`; `received_em` is RFC 3339 with milliseconds and a `Z`, `seq` is a per-process counter (ordering inside one connection only), and `payload` is whatever the producer published. A malformed sample must be dropped by the reader, never rendered.",
+  "oneOf": [{ "$ref": "#/$defs/message" }, { "$ref": "#/$defs/ready" }, { "$ref": "#/$defs/lag" }],
+  "$defs": {
+    "topic": {
+      "description": "Hub topic name: letters, digits, '.', '_' or '-'.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "message": {
+      "description": "`event: message`, `id: <seq>` — one published sample.",
+      "type": "object",
+      "required": ["topic", "seq", "received_em", "payload"],
+      "properties": {
+        "topic": { "$ref": "#/$defs/topic" },
+        "seq": {
+          "description": "Per-process publish counter, 1-based. Ordering inside one connection only.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "received_em": {
+          "description": "When the hub accepted the message: RFC 3339, millisecond precision, UTC.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+        },
+        "payload": {
+          "description": "Verbatim producer payload; the per-topic shape is contracts/hub/topics/<topic>.v1.schema.json."
+        }
+      }
+    },
+    "ready": {
+      "description": "`event: ready` — the first frame of every connection. It carries no message; a reader must not treat it as a sample.",
+      "type": "object",
+      "required": ["subscription", "connections", "hint"],
+      "properties": {
+        "subscription": {
+          "description": "'*' when the connection subscribes to every topic, else the requested topic list.",
+          "type": ["string", "array"],
+          "items": { "$ref": "#/$defs/topic" }
+        },
+        "connections": {
+          "description": "Connections open at the moment this one was accepted.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "hint": { "type": "string" }
+      }
+    },
+    "lag": {
+      "description": "`event: lag` — the reader fell behind its 1024-message channel and lost `skipped` messages. The connection survives; the client resyncs by REST.",
+      "type": "object",
+      "required": ["skipped", "hint"],
+      "properties": {
+        "skipped": { "type": "integer", "minimum": 1 },
+        "hint": { "type": "string" }
+      }
+    },
+    "keepAlive": {
+      "description": "The keep-alive, kept here so a fixture can pin it: the comment line `: ping` every 15 s. It has no `data:` line, so the SSE parser emits no frame for it.",
+      "const": ": ping"
+    }
+  }
+}

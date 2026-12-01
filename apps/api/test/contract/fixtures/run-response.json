@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "command": "torrent-health",
+  "exit_code": 0,
+  "timed_out": false,
+  "ms": 812,
+  "stdout": "{\"verdict\":\"healthy\",\"peers\":18,\"seeds\":6}",
+  "stderr": "",
+  "result": {
+    "verdict": "healthy",
+    "peers": 18,
+    "seeds": 6
+  }
+}

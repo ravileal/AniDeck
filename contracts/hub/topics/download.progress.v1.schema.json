@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/topics/download.progress.v1.schema.json",
+  "title": "download.progress v1",
+  "description": "Snapshot produced by the hub command `anime-download-progress` on every tick while the topic has a consumer, relayed to the browser over SSE. Join `torrents[].info_hash` (lower-case) against the queue row's hash. `status` is Transmission's own state number (4 downloading, 3 download-wait, 2 checking, 1 check-wait, 5/6 seeding); `percent` is 0..100. The hub command is not in this repo, so every documented torrent field is required here -- this schema is the only place that producer is pinned.",
+  "type": "object",
+  "required": ["event", "source", "sampled_at", "count", "torrents"],
+  "properties": {
+    "event": {
+      "const": "download.progress"
+    },
+    "source": {
+      "type": "string",
+      "description": "'transmission'."
+    },
+    "sampled_at": {
+      "type": "string",
+      "description": "ISO-8601 UTC instant of the sample."
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "torrents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "info_hash",
+          "name",
+          "percent",
+          "rate_download",
+          "rate_upload",
+          "eta_seconds",
+          "status",
+          "left_bytes",
+          "total_bytes",
+          "downloaded_bytes",
+          "download_dir",
+          "error",
+          "error_string"
+        ],
+        "properties": {
+          "info_hash": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "percent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "rate_download": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rate_upload": {
+            "type": "number",
+            "minimum": 0
+          },
+          "eta_seconds": {
+            "type": ["integer", "null"]
+          },
+          "status": {
+            "type": "integer"
+          },
+          "left_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "downloaded_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "download_dir": {
+            "type": "string"
+          },
+          "error": {
+            "type": "integer"
+          },
+          "error_string": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

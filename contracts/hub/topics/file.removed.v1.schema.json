@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/topics/file.removed.v1.schema.json",
+  "title": "file.removed v1",
+  "description": "Published by both delete routes, one event per unlinked file. `torrent_action` is the pack verdict: `keep` drops only this file from the torrent's selection, `remove` lets the client drop the torrent. Every nullable field is null when no queue row covers the episode (an event derived from Sonarr's EpisodeFileDelete has no hash).",
+  "type": "object",
+  "required": [
+    "event",
+    "title",
+    "series_id",
+    "season",
+    "episodes",
+    "path",
+    "torrent_path",
+    "info_hash",
+    "download_id",
+    "torrent_action"
+  ],
+  "properties": {
+    "event": {
+      "const": "EpisodeFileDelete"
+    },
+    "title": {
+      "type": "string"
+    },
+    "series_id": {
+      "type": "integer"
+    },
+    "season": {
+      "type": "integer"
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1
+    },
+    "path": {
+      "type": "string",
+      "description": "Library path that was unlinked."
+    },
+    "torrent_path": {
+      "type": ["string", "null"],
+      "description": "The file's name inside the torrent, relative to its download dir."
+    },
+    "info_hash": {
+      "type": ["string", "null"]
+    },
+    "download_id": {
+      "type": ["string", "null"]
+    },
+    "torrent_action": {
+      "enum": ["keep", "remove"]
+    }
+  }
+}

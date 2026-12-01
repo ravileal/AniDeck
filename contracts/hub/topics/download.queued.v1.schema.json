@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/topics/download.queued.v1.schema.json",
+  "title": "download.queued v1",
+  "description": "Published by the api when a release is accepted (POST /api/v1/queue) and republished when a row is retried; consumed by the executor's `transmission-add`. `dir` is present only with ANIME_INPLACE=1 and is the folder the client must write into. `narrow_to_episodes` is true when only the files naming `episodes` may be downloaded. Additive versioning: a new optional field is legal (unknown fields are allowed here); renaming a required one is not.",
+  "type": "object",
+  "required": [
+    "download_id",
+    "title",
+    "magnet",
+    "torrent_url",
+    "info_hash",
+    "series_id",
+    "series_title",
+    "season",
+    "episodes",
+    "narrow_to_episodes",
+    "indexer",
+    "size",
+    "quality"
+  ],
+  "properties": {
+    "download_id": {
+      "type": "string",
+      "description": "Queue row uuid; also the idempotency key."
+    },
+    "title": {
+      "type": "string",
+      "description": "Release title as the indexer reported it."
+    },
+    "magnet": {
+      "type": ["string", "null"]
+    },
+    "torrent_url": {
+      "type": ["string", "null"]
+    },
+    "info_hash": {
+      "type": ["string", "null"],
+      "description": "Lower-case hex, or null for a TokyoTosho release with no hash."
+    },
+    "series_id": {
+      "type": "integer"
+    },
+    "series_title": {
+      "type": "string",
+      "description": "Romaji title."
+    },
+    "dir": {
+      "type": "string",
+      "description": "Destination directory; omitted when in-place import is off."
+    },
+    "season": {
+      "type": "integer"
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1
+    },
+    "narrow_to_episodes": {
+      "type": "boolean"
+    },
+    "indexer": {
+      "type": "string"
+    },
+    "size": {
+      "type": "integer",
+      "description": "Bytes."
+    },
+    "quality": {
+      "type": ["string", "null"]
+    }
+  }
+}

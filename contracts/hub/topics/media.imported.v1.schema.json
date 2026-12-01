@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anime-tracker.local/contracts/hub/topics/media.imported.v1.schema.json",
+  "title": "media.imported v1",
+  "description": "Published once per placed file after an import (and again, with a playback key, when the player needs a subtitle). The translator and the refresh commands consume it.",
+  "type": "object",
+  "required": ["event", "title", "series_id", "season", "episodes", "path", "download_id"],
+  "properties": {
+    "event": {
+      "const": "Download"
+    },
+    "title": {
+      "type": "string"
+    },
+    "series_id": {
+      "type": "integer"
+    },
+    "season": {
+      "type": "integer"
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 1
+    },
+    "path": {
+      "type": "string",
+      "description": "Library path of the file this event is about."
+    },
+    "download_id": {
+      "type": "string"
+    }
+  }
+}
