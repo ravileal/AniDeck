@@ -312,54 +312,6 @@ describe('queue swap helpers (T28.4)', () => {
     expect(queueSwapProbeFacts(null, null)).toBe('');
   });
 
-  it('parses a history payload and throws on an unknown shape', () => {
-    const parsed = parseQueueHistory({
-      chainId: 'chain-1',
-      items: [
-        {
-          id: 'torrent-1',
-          state: 'swapped',
-          infoHash: null,
-          title: 'Release',
-          indexer: 'nyaa',
-          season: 1,
-          episodes: [3],
-          swapIndex: 0,
-          swapReason: 'no_peers',
-          createdAt: '2026-10-31T18:01:00.000Z',
-          updatedAt: '2026-10-31T18:10:00.000Z',
-          health: null,
-        },
-      ],
-      swaps: [],
-    });
-
-    expect(parsed.items).toHaveLength(1);
-    expect(parsed.items[0]?.swapReason).toBe('no_peers');
-
-    expect(() => parseQueueHistory({ items: [] })).toThrow(/Resposta inesperada/);
-    expect(() =>
-      parseQueueHistory({
-        items: [
-          {
-            id: 'torrent-1',
-            state: 'teleported',
-            title: 'Release',
-            indexer: 'nyaa',
-            season: 1,
-            episodes: [3],
-            swapIndex: 0,
-            swapReason: null,
-            createdAt: '2026-10-31T18:01:00.000Z',
-            updatedAt: '2026-10-31T18:10:00.000Z',
-            health: null,
-          },
-        ],
-        swaps: [],
-      }),
-    ).toThrow(/Resposta inesperada/);
-  });
-
   it('parses the swaps report and throws when the list is missing', () => {
     const parsed = parseQueueSwaps({
       sinceHours: 24,

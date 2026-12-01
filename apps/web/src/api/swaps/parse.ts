@@ -1,12 +1,18 @@
 import type {
-  QueueHistoryDTO,
   QueueHistorySwapDTO,
-  QueueHistoryTorrentDTO,
   QueueState,
   QueueSwapEntryDTO,
-  QueueSwapReason,
   QueueSwapReportDTO,
 } from '../types';
+import {
+  parseVerdict,
+  verdictField,
+  type QueueHistoryHealthParsed,
+  type QueueHistoryParsedDTO,
+  type QueueHistorySwapParsed,
+  type QueueHistoryTorrentParsed,
+  type QueueSwapDetailsParsed,
+} from './verdict';
 
 /**
  * Defensive parsing of the two swap payloads (T28.4): a shape the screen cannot read becomes an
@@ -16,15 +22,6 @@ import type {
 
 /** The job looks 24 h back, the window the banner announces. */
 export const QUEUE_SWAP_WINDOW_HOURS = 24;
-
-/** Wire vocabulary of a swap reason, in the order the api lists it. */
-const SWAP_REASONS: ReadonlySet<string> = new Set<QueueSwapReason>([
-  'no_peers',
-  'idle',
-  'missing',
-  'no_candidate',
-  'manual',
-]);
 
 const QUEUE_STATES: ReadonlySet<string> = new Set<QueueState>([
   'queued',
@@ -75,23 +72,21 @@ const queueState = (value: unknown, what: string): QueueState => {
   return value as QueueState;
 };
 
-const swapReason = (value: unknown, what: string): QueueSwapReason => {
-  if (typeof value !== 'string' || !SWAP_REASONS.has(value)) return invalid(what);
-  return value as QueueSwapReason;
-};
-
-const toHealth = (value: unknown): QueueHistoryDTO['items'][number]['health'] => {
+const toHealth = (value: unknown): QueueHistoryHealthParsed | null => {
   if (value === null || value === undefined) return null;
   if (!isRecord(value)) return invalid('history.health');
+  const verdict = parseVerdict(value.verdict);
+  if (verdict === null) return invalid('history.health.verdict');
   return {
-    verdict: swapReason(value.verdict, 'history.health.verdict'),
+    verdict: verdictField(verdict),
+    verdictRaw: verdict.raw,
     checkedAt: requiredString(value.checkedAt, 'history.health.checkedAt'),
     peersConnected: numberOrNull(value.peersConnected),
     reason: stringOrNull(value.reason),
   };
 };
 
-const toHistoryItem = (value: unknown): QueueHistoryTorrentDTO => {
+const toHistoryItem = (value: unknown): QueueHistoryTorrentParsed => {
   if (!isRecord(value)) return invalid('history.items');
   return {
     id: requiredString(value.id, 'history.items.id'),
@@ -123,17 +118,20 @@ const toSide = (value: unknown, what: string): QueueHistorySwapDTO['from'] => {
 const toSideOrNull = (value: unknown, what: string): QueueHistorySwapDTO['from'] | null =>
   value === null || value === undefined ? null : toSide(value, what);
 
-const toSwapDetails = (value: unknown): QueueHistorySwapDTO['details'] => {
+const toSwapDetails = (value: unknown): QueueSwapDetailsParsed | null => {
   if (value === null || value === undefined) return null;
   if (!isRecord(value)) return invalid('history.swaps.details');
+  const verdict = parseVerdict(value.verdict);
+  if (verdict === null) return invalid('history.swaps.details.verdict');
   return {
-    verdict: swapReason(value.verdict, 'history.swaps.details.verdict'),
+    verdict: verdictField(verdict),
+    verdictRaw: verdict.raw,
     peersConnected: numberOrNull(value.peersConnected),
     ageSeconds: numberOrNull(value.ageSeconds),
   };
 };
 
-const toHistorySwap = (value: unknown): QueueHistorySwapDTO => {
+const toHistorySwap = (value: unknown): QueueHistorySwapParsed => {
   if (!isRecord(value)) return invalid('history.swaps');
   return {
     id: requiredString(value.id, 'history.swaps.id'),
@@ -147,9 +145,10 @@ const toHistorySwap = (value: unknown): QueueHistorySwapDTO => {
 
 /**
  * Parses `GET /queue/:id/history`. Throws on a payload the modal could not render faithfully; the
- * caller turns that into an `ApiError` and the modal shows the retry.
+ * caller turns that into an `ApiError` and the modal shows the retry. A probe verdict the web does
+ * not label is **not** such a payload — the chain is still readable, so it keeps its token.
  */
-export const parseQueueHistory = (value: unknown): QueueHistoryDTO => {
+export const parseQueueHistory = (value: unknown): QueueHistoryParsedDTO => {
   if (!isRecord(value)) return invalid('queue history');
   if (!Array.isArray(value.items) || !Array.isArray(value.swaps)) {
     return invalid('queue history');
