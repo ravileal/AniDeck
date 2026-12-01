@@ -832,11 +832,9 @@ export interface PlaybackDTO {
   playerToken?: string;
 }
 
-/**
- * The playback client lives beside the DTO it mirrors (task T36), and is re-exported here so the
- * screen has one import for the contract: `import { getPlayback } from '../api/types'`.
- */
-export { getPlayback, playbackPath } from './playback';
+// The playback client lives beside the DTO it mirrors (task T36) and is deliberately NOT re-exported
+// from this module: a type module that also re-exports a value module which imports the HTTP client
+// closes a cycle (`types -> playback -> client -> types`). Consumers import it from `./playback`.
 
 /** Verbatim hub payload accepted by `POST /api/v1/events/download.completed` (snake_case). */
 export interface DownloadCompletedPayload {

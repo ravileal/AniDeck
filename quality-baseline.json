@@ -2071,7 +2071,7 @@
       "statements": 23
     },
     "apps/web/src/api/types.ts": {
-      "lines": 854,
+      "lines": 852,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -3054,13 +3054,22 @@
       "statements": 11
     },
     "packages/domain/src/queue-state.ts": {
-      "lines": 86,
+      "lines": 80,
       "functionLines": 6,
       "complexity": 2,
       "cognitive": 1,
       "depth": 1,
       "params": 2,
       "statements": 3
+    },
+    "packages/domain/src/queue-states.ts": {
+      "lines": 26,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
     },
     "packages/event-hub/src/delivery-verifier.ts": {
       "lines": 34,
@@ -3521,8 +3530,8 @@
   "duplication": {
     "percentage": 0.512,
     "clones": 20,
-    "lines": 61665,
-    "tokens": 326161,
+    "lines": 61657,
+    "tokens": 326140,
     "pairs": [
       "apps/api/src/airing/airing.service.ts <-> apps/api/src/series/series.refresh.ts",
       "apps/api/src/db/migrations/20261030000003_blocklist.ts <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts",

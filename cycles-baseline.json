@@ -1,0 +1,4 @@
+{
+  "note": "Known circular dependencies, read by scripts/quality.mjs. Shrink-only: regenerate with `pnpm quality --update` (which only removes entries; `--force` records a new cycle).",
+  "cycles": []
+}

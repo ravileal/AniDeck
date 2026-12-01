@@ -5,7 +5,7 @@
  * error mapping) branch on the class, and `InvalidTransitionError` carries the rejected edge so a
  * 409 response can name it without re-deriving anything from the message.
  */
-import type { QueueState } from './queue-state.js';
+import type { QueueState } from './queue-states.js';
 
 /** Base class so callers can tell domain rejections apart from programming errors. */
 export class DomainError extends Error {

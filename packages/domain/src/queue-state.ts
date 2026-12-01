@@ -18,20 +18,14 @@
  *   of a user cancel, so it can only finish or fail.
  */
 import { InvalidQueueStateError } from './errors.js';
+import { QUEUE_STATES, type QueueState } from './queue-states.js';
 
-/** The eight persisted states, in pipeline order with the terminal escapes after `imported`. */
-export const QUEUE_STATES = [
-  'queued',
-  'published',
-  'downloading',
-  'importing',
-  'imported',
-  'failed',
-  'cancelled',
-  'swapped',
-] as const;
-
-export type QueueState = (typeof QUEUE_STATES)[number];
+/**
+ * The states live in `queue-states.ts`, the leaf both this file and `errors.ts` depend on; they are
+ * re-exported here because this is where a state machine reader looks for them.
+ */
+export { QUEUE_STATES } from './queue-states.js';
+export type { QueueState } from './queue-states.js';
 
 /** The only state a failed item can reach, and only through `POST /queue/:id/retry`. */
 export const RETRY_STATE: QueueState = 'queued';

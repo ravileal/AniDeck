@@ -40,6 +40,7 @@
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^4.1.12",
     "conventional-changelog-conventionalcommits": "^10.4.1",
+    "dependency-cruiser": "^18.9.0",
     "eslint": "^9.39.5",
     "eslint-plugin-sonarjs": "^4.2.3",
     "globals": "^15.15.0",

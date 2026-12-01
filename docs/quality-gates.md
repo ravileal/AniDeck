@@ -7,7 +7,7 @@ substituem o CI: o CI roda o gate completo (`scripts/gate.sh`), que agora inclui
 
 | onde | comando | o que roda |
 |---|---|---|
-| manual | `pnpm quality` | métricas do ESLint + duplicação do jscpd, comparadas com a baseline |
+| manual | `pnpm quality` | métricas do ESLint + duplicação do jscpd + ciclos do dependency-cruiser, comparadas com as baselines |
 | gate local/CI | `node scripts/gate.sh` | `lint`, `typecheck`, **`quality`**, `test`, contrato do player |
 | hook | `.husky/pre-push` | `pnpm -s quality` (só o passo barato, antes de cada push) |
 
@@ -27,6 +27,7 @@ responde à pergunta "posso empurrar isto?".
 | parâmetros por função | `max-params` (core) | função que recebe o mundo em vez de um objeto |
 | statements por função | `max-statements` (core) | função que faz demais antes de retornar |
 | duplicação entre arquivos * | `jscpd` (`min-tokens` 70) | bloco copiado de outro arquivo (o `no-identical-functions` do sonarjs só olha dentro do arquivo) |
+| ciclos de import | `dependency-cruiser` (`no-circular`) | dois módulos (ou uma volta maior) que se importam, mesmo quando a volta é `import type` |
 
 \* isentas em arquivos de teste (`*.spec.ts`, `*.test.ts`, `*.test.tsx`) e em migrações — a regra
 exata está em [Testes](#testes) e [Migrações](#migrações).
@@ -108,6 +109,8 @@ Por isso o gate é uma **catraca por arquivo** (`quality-baseline.json`, commita
 - **duplicação**: a porcentagem global não pode passar da baseline + 0,5 p.p., e **nenhum par novo**
   de arquivos duplicados é aceito — mesmo um bloco de 80 tokens num arquivo novo reprova, porque o
   0,5 p.p. sozinho não veria uma cópia pequena no meio de 60 mil linhas.
+- **ciclos**: `cycles-baseline.json` começa **vazio** e nenhum ciclo novo é aceito. O medidor é
+  type-aware, então fechar a volta com `import type` não é saída.
 
 ### Testes
 
@@ -161,7 +164,12 @@ quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, 
     duplication; complexity, cognitive complexity, depth, params and statements still apply.
   * migrations (apps/api/src/**/migrations/**) are exempt from file lines and function lines;
     complexity, cognitive complexity, depth, params and statements still apply.
-  duplication            +0.5pp  20 clones, 282 files, 60911 lines duplicated: 0.52% (baseline 0.52%, +0.00 pp)
+  duplication            +0.5pp  20 clones, 302 files, 61657 lines duplicated: 0.51% (baseline 0.51%, +0.00 pp)
+  cycles                   0  0 known, 0 found — 431 modules, dependency-cruiser, import type included
+  baseline: 423 files, 16 known duplicate pairs, quality-baseline.json
+  baseline: 0 known cycles, cycles-baseline.json
+  timings: eslint 0.5s, jscpd 0.1s, depcruise 2.4s
+QUALITY: PASS
 ```
 
 `over cap` é quantos arquivos passam do teto **do próprio perfil** hoje (é o tamanho da dívida
@@ -178,8 +186,9 @@ pnpm quality --update --force  # aceita crescimento (use com motivo no corpo do 
 
 `--update` sem `--force` é **shrink-only**: uma métrica que piorou continua registrada no valor
 antigo, arquivos novos entram, arquivos apagados saem, e pares de duplicação que deixaram de existir
-saem da lista. Aceitar duplicação nova ou crescimento exige `--force` explícito — é assim que o
-commit mostra que alguém decidiu, e não que a catraca escorregou.
+saem da lista. O mesmo vale para `cycles-baseline.json`: ciclo que deixou de existir sai, ciclo novo
+não entra. Aceitar duplicação nova, ciclo novo ou crescimento exige `--force` explícito — é assim que
+o commit mostra que alguém decidiu, e não que a catraca escorregou.
 
 A baseline deve ser regravada no mesmo commit da refatoração que a justifica, nunca num commit
 separado e nunca "só para o push passar".
@@ -209,11 +218,60 @@ o gate guarda duas coisas: a porcentagem e a lista de pares de arquivos que já 
 falha nomeando os dois trechos (`arquivo:linha-inicial-linha-final`), mesmo que a porcentagem global
 suba menos de 0,5 p.p.
 
+## Ciclos em detalhe
+
+O `dependency-cruiser` roda sobre `apps/*/src` e `packages/*/src` com a config
+[`.dependency-cruiser.cjs`](../.dependency-cruiser.cjs) e uma única regra: `no-circular` reprova
+qualquer módulo que faça parte de uma volta. O relatório é JSON (`--output-type json`) e o
+`scripts/quality.mjs` lê `summary.violations`, não a saída do reporter.
+
+O ponto que faz o medidor valer: `tsPreCompilationDeps: true`. Sem ele o grafo só tem imports de
+valor e os dois ciclos que existiam no repo — `domain/errors.ts` ↔ `domain/queue-state.ts` e
+`indexers/http.ts` ↔ `indexers/port.ts` — eram **invisíveis**, porque a volta dos dois era
+`import type`. Com ele, `import type` é aresta como qualquer outra: o acoplamento é o mesmo (o par
+passa a ter dois motivos para mudar junto), então o gate trata igual. Prova: dois arquivos que se
+importam com a volta por `import type` reprovam com
+`FAIL cycles  new circular dependency: … (closes through import type)`; a mesma dupla, num grafo
+só de valores, não acusa nada.
+
+Cada ciclo é identificado pelos seus arquivos em ordem (`.dependency-cruiser.cjs` não influencia
+na chave), então a rotação escolhida pela ferramenta não muda a entrada da baseline. A baseline é
+`cycles-baseline.json`, separada da `quality-baseline.json` porque o ciclo é propriedade do grafo,
+não de um arquivo:
+
+```json
+{
+  "note": "Known circular dependencies, read by scripts/quality.mjs. Shrink-only: …",
+  "cycles": []
+}
+```
+
+- ciclo medido que não está na baseline → `FAIL cycles  new circular dependency: a.ts <-> b.ts` e
+  código de saída 1;
+- ciclo da baseline que sumiu → aviso `WARN cycles … (`pnpm quality --update` removes it)`, sem
+  reprovar: dívida paga não pode manter o gate vermelho;
+- `--update` remove entradas que deixaram de existir e **não** grava ciclo novo; gravar exige
+  `--force`, com o motivo no corpo do commit.
+
+A baseline começa em zero de propósito. Os dois ciclos originais foram corrigidos em vez de
+tolerados:
+
+- `packages/domain`: `QUEUE_STATES` e o tipo `QueueState` saíram para `queue-states.ts`, um módulo
+  folha que não importa nada. `errors.ts` (que tipa a transição rejeitada) e `queue-state.ts` (que
+  tem a tabela de arestas) passaram a depender dele, e `queue-state.ts` reexporta os dois nomes —
+  o barrel de `packages/domain` não mudou;
+- `packages/indexers`: já estava separado (`http-types.ts`, `port.ts` sem a classe de erro na volta);
+- `apps/web`: `api/types.ts` reexportava `getPlayback`/`playbackPath` de `api/playback.ts`, que
+  importa `api/client.ts`, que importa `api/queueSwap.ts`, que importa `api/types.ts` — três ciclos
+  com uma causa só. A reexportação saiu (todo consumidor já importava de `./playback`) e o grafo
+  ficou limpo.
+
 ## Custo
 
-Uma execução a frio leva ~7 s no total: ~5 s de ESLint (um único passe, com todos os máximos em zero
-para colher o valor exato de cada função), ~0,2 s de jscpd e o resto é inicialização do Node/pnpm. O
-cache do ESLint (`node_modules/.cache/quality`) derruba o passe repetido para menos de 2 s no comando
+Uma execução a frio leva ~8 s no total: ~5 s de ESLint (um único passe, com todos os máximos em zero
+para colher o valor exato de cada função), ~0,2 s de jscpd, ~1 s de dependency-cruiser (431 módulos,
+type-aware) e o resto é inicialização do Node/pnpm. O
+cache do ESLint (`node_modules/.cache/quality`) derruba o passe repetido para menos de 3 s no comando
 inteiro, que é o que o `pre-push` sente. Nada disso usa rede.
 
 ## Por que as regras de métrica não estão no `eslint.config.js`

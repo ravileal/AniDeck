@@ -2,12 +2,16 @@
 /**
  * Local quality gate.
  *
- * Two independent measurements, both compared against the committed `quality-baseline.json`:
+ * Three independent measurements, both compared against committed baselines
+ * (`quality-baseline.json` for the first two, `cycles-baseline.json` for the third):
  *
  *   1. Per-file code metrics, from ESLint core + eslint-plugin-sonarjs:
  *      file lines, function lines, cyclomatic complexity, cognitive complexity, nesting depth,
  *      parameters and statements per function.
  *   2. Cross-file duplication, from jscpd (80+ languages, token based, repo wide).
+ *   3. Circular dependencies, from dependency-cruiser over the `apps/*` and `packages/*` sources.
+ *      Type-aware on purpose: a cycle that closes through `import type` is still a cycle, and
+ *      skipping those edges would make the meter trivially bypassable.
  *
  * The repo already has 44 files over 400 lines, so a plain threshold gate would fail on day one.
  * The gate is therefore a ratchet: a file that is in the baseline may not grow on any metric,
@@ -32,7 +36,16 @@ import sonarjs from 'eslint-plugin-sonarjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE_PATH = path.join(ROOT, 'quality-baseline.json');
+const CYCLES_BASELINE_PATH = path.join(ROOT, 'cycles-baseline.json');
 const CACHE_DIR = path.join(ROOT, 'node_modules', '.cache', 'quality');
+const DEPCRUISE_BIN = path.join(
+  ROOT,
+  'node_modules',
+  'dependency-cruiser',
+  'bin',
+  'dependency-cruiser.mjs',
+);
+const DEPCRUISE_CONFIG = path.join(ROOT, '.dependency-cruiser.cjs');
 
 /**
  * Hard caps for code that is not in the baseline yet, per context.
@@ -345,6 +358,67 @@ function pairKey(a, b) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Circular dependencies (dependency-cruiser)
+// ---------------------------------------------------------------------------------------------
+/**
+ * One entry per cycle, keyed by its members in path order, so the key is stable no matter which
+ * module dependency-cruiser picks as the start of the rotation. `typeOnly` records that at least
+ * one edge of the cycle is an `import type` — the shape both original cycles had, and the shape a
+ * value-only gate would miss entirely.
+ */
+function describeCycle(violation) {
+  const names = violation.cycle.map((edge) => edge.name.split(path.sep).join('/'));
+  const files = [...new Set(names)].sort();
+  return {
+    key: files.join(' <-> '),
+    files,
+    typeOnly: violation.cycle.some((edge) => (edge.dependencyTypes || []).includes('type-only')),
+  };
+}
+
+function measureCycles() {
+  const args = [
+    DEPCRUISE_BIN,
+    ...['apps', 'packages'],
+    '--config',
+    DEPCRUISE_CONFIG,
+    '--output-type',
+    'json',
+  ];
+
+  const started = Date.now();
+  const run = spawnSync(process.execPath, args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const elapsedMs = Date.now() - started;
+
+  let report;
+  try {
+    report = JSON.parse(run.stdout || '');
+  } catch {
+    console.error(run.stdout || '');
+    console.error(run.stderr || '');
+    throw new Error(`dependency-cruiser produced no JSON (exit ${run.status})`);
+  }
+
+  // Non-zero exit is the normal case when cycles exist: the JSON is the report, not the status.
+  const byKey = new Map();
+  for (const violation of report.summary?.violations ?? []) {
+    if (violation.rule?.name !== 'no-circular') continue;
+    const cycle = describeCycle(violation);
+    if (!byKey.has(cycle.key)) byKey.set(cycle.key, cycle);
+  }
+
+  return {
+    list: [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key)),
+    modules: report.summary?.totalCruised ?? 0,
+    elapsedMs,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Baseline
 // ---------------------------------------------------------------------------------------------
 function readBaseline() {
@@ -357,6 +431,29 @@ function serialiseBaseline(baseline) {
   for (const relPath of Object.keys(baseline.files).sort())
     files[relPath] = baseline.files[relPath];
   return `${JSON.stringify({ ...baseline, files }, null, 2)}\n`;
+}
+
+/**
+ * Cycles live in their own file: they are a property of the module graph, not of a file, and the
+ * quality baseline is rewritten per file by every `--update` — mixing the two would make the diff
+ * of a cycle decision unreadable.
+ */
+function readCyclesBaseline() {
+  if (!fs.existsSync(CYCLES_BASELINE_PATH)) return null;
+  return JSON.parse(fs.readFileSync(CYCLES_BASELINE_PATH, 'utf8'));
+}
+
+function serialiseCyclesBaseline(cycles) {
+  return `${JSON.stringify(
+    {
+      note:
+        'Known circular dependencies, read by scripts/quality.mjs. Shrink-only: regenerate with ' +
+        '`pnpm quality --update` (which only removes entries; `--force` records a new cycle).',
+      cycles,
+    },
+    null,
+    2,
+  )}\n`;
 }
 
 function snapshot(metrics, duplication) {
@@ -389,7 +486,7 @@ function snapshot(metrics, duplication) {
 // ---------------------------------------------------------------------------------------------
 // Ratchet comparison
 // ---------------------------------------------------------------------------------------------
-function compare(metrics, duplication, baseline) {
+function compare(metrics, duplication, cycles, baseline) {
   const violations = [];
 
   for (const [relPath, entry] of metrics.files) {
@@ -454,13 +551,31 @@ function compare(metrics, duplication, baseline) {
     });
   }
 
+  // Every measured cycle must already be in cycles-baseline.json. A cycle that closes through
+  // `import type` lands here too — dependency-cruiser is configured with tsPreCompilationDeps, so
+  // "make the return edge a type import" is not an escape hatch.
+  const knownCycles = new Set(baseline.cycles || []);
+  for (const cycle of cycles.list) {
+    if (knownCycles.has(cycle.key)) continue;
+    violations.push({
+      kind: 'cycle',
+      file: cycle.files[0],
+      metric: 'cycles',
+      value: cycle.files.length,
+      allowed: 0,
+      detail:
+        `new circular dependency: ${cycle.key}` +
+        (cycle.typeOnly ? ' (closes through import type)' : ''),
+    });
+  }
+
   return violations;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Reporting
 // ---------------------------------------------------------------------------------------------
-function printTable(metrics, duplication, baseline) {
+function printTable(metrics, duplication, cycles, baseline) {
   const testCount = [...metrics.files.keys()].filter(isTest).length;
   const migrationCount = [...metrics.files.keys()].filter(isMigration).length;
 
@@ -550,13 +665,28 @@ function printTable(metrics, duplication, baseline) {
       `${duplication.percentage.toFixed(2)}% (baseline ${baselinePct.toFixed(2)}%, ` +
       `${delta > 0 ? '+' : ''}${delta.toFixed(2)} pp)`,
   );
+  const knownCycles = baseline.cycles || [];
+  const measuredCycles = new Set(cycles.list.map((cycle) => cycle.key));
+  console.log(
+    `  ${'cycles'.padEnd(widths.metric)}  ${String(cycles.list.length).padStart(widths.cap)}  ` +
+      `${knownCycles.length} known, ${cycles.list.length} found — ${cycles.modules} modules, ` +
+      'dependency-cruiser, import type included',
+  );
+  for (const key of knownCycles) {
+    if (measuredCycles.has(key)) continue;
+    console.log(
+      `  WARN cycles  cycles-baseline.json still lists a cycle that no longer exists: ${key} ` +
+        '(`pnpm quality --update` removes it)',
+    );
+  }
   console.log(
     `  baseline: ${Object.keys(baseline.files).length} files, ` +
-      `${(baseline.duplication.pairs || []).length} known duplicate pairs, ` +
-      `quality-baseline.json`,
+      `${(baseline.duplication.pairs || []).length} known duplicate pairs, quality-baseline.json`,
   );
+  console.log(`  baseline: ${knownCycles.length} known cycles, cycles-baseline.json`);
   console.log(
-    `  timings: eslint ${(metrics.elapsedMs / 1000).toFixed(1)}s, jscpd ${(duplication.elapsedMs / 1000).toFixed(1)}s`,
+    `  timings: eslint ${(metrics.elapsedMs / 1000).toFixed(1)}s, jscpd ${(duplication.elapsedMs / 1000).toFixed(1)}s, ` +
+      `depcruise ${(cycles.elapsedMs / 1000).toFixed(1)}s`,
   );
 }
 
@@ -571,6 +701,10 @@ function printViolations(violations) {
       console.log(`  FAIL duplication  ${violation.detail}`);
       continue;
     }
+    if (violation.kind === 'cycle') {
+      console.log(`  FAIL cycles  ${violation.detail}`);
+      continue;
+    }
     console.log(`  FAIL ${violation.file}  [${violation.metric}] ${violation.detail}`);
   }
   console.log(
@@ -582,7 +716,7 @@ function printViolations(violations) {
 // ---------------------------------------------------------------------------------------------
 // --update
 // ---------------------------------------------------------------------------------------------
-function updateBaseline(baseline, metrics, duplication) {
+function updateBaseline(baseline, cyclesBaseline, metrics, duplication, cycles) {
   const current = snapshot(metrics, duplication);
   const changes = [];
   const files = {};
@@ -646,6 +780,18 @@ function updateBaseline(baseline, metrics, duplication) {
   };
 
   fs.writeFileSync(BASELINE_PATH, serialiseBaseline(next));
+
+  // Cycles: `--update` drops the entries that are gone and keeps the rest; it never records a new
+  // cycle (that is what `--force` is for), so the ratchet cannot grow by accident either.
+  const knownCycles = cyclesBaseline?.cycles || [];
+  const measuredCycles = cycles.list.map((cycle) => cycle.key).sort();
+  const cycleKeys = force
+    ? measuredCycles
+    : measuredCycles.filter((key) => knownCycles.includes(key));
+  for (const key of cycleKeys) if (!knownCycles.includes(key)) changes.push(`+ cycle ${key}`);
+  for (const key of knownCycles) if (!measuredCycles.includes(key)) changes.push(`- cycle ${key}`);
+  fs.writeFileSync(CYCLES_BASELINE_PATH, serialiseCyclesBaseline(cycleKeys));
+
   if (changes.length === 0) {
     console.log('quality: baseline updated (no changes)');
   } else {
@@ -654,7 +800,7 @@ function updateBaseline(baseline, metrics, duplication) {
     );
     for (const change of changes) console.log(`  ${change}`);
   }
-  return next;
+  return { ...next, cycles: cycleKeys };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -662,11 +808,18 @@ function updateBaseline(baseline, metrics, duplication) {
 // ---------------------------------------------------------------------------------------------
 async function main() {
   const baseline = readBaseline();
-  if (!baseline && !update) {
-    console.error(
-      'quality: quality-baseline.json not found. Create it with `pnpm quality --update --force`.',
-    );
-    process.exit(1);
+  const cyclesBaseline = readCyclesBaseline();
+  if (!update) {
+    const missing = [
+      baseline ? null : 'quality-baseline.json',
+      cyclesBaseline ? null : 'cycles-baseline.json',
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      console.error(
+        `quality: ${missing.join(' and ')} not found. Create it with \`pnpm quality --update --force\`.`,
+      );
+      process.exit(1);
+    }
   }
 
   const metrics = await measureMetrics();
@@ -675,15 +828,19 @@ async function main() {
     process.exit(1);
   }
   const duplication = measureDuplication();
+  const cycles = measureCycles();
 
   if (update) {
-    const next = updateBaseline(baseline, metrics, duplication);
-    printTable(metrics, duplication, next);
+    const next = updateBaseline(baseline, cyclesBaseline, metrics, duplication, cycles);
+    printTable(metrics, duplication, cycles, next);
     process.exit(0);
   }
 
-  printTable(metrics, duplication, baseline);
-  const violations = compare(metrics, duplication, baseline);
+  printTable(metrics, duplication, cycles, { ...baseline, cycles: cyclesBaseline.cycles });
+  const violations = compare(metrics, duplication, cycles, {
+    ...baseline,
+    cycles: cyclesBaseline.cycles,
+  });
   if (violations.length > 0) {
     printViolations(violations);
     process.exit(1);
