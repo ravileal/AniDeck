@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { approvedOptions, fetchEpisodeOptions, seedersLabel } from './releases';
+import {
+  approvedOptions,
+  codecLabel,
+  fetchEpisodeOptions,
+  seedersLabel,
+  sourceLabel,
+  subsLabel,
+} from './releases';
 import type { ParsedReleaseDTO, ReleaseDTO } from './types';
 
 /**
@@ -131,5 +138,51 @@ describe('seedersLabel', () => {
   it('renders an unknown count as a dash instead of null or a fake zero', () => {
     expect(seedersLabel(release({ seeders: null }))).toBe('— seeders');
     expect(seedersLabel(release({ seeders: 0 }))).toBe('0 seeders');
+  });
+});
+
+/**
+ * The api forwards parser tokens unchanged, so the day an indexer teaches the parser `x265` or a new
+ * subtitle verdict, the chip must still say something. An exhaustive `switch` with no default renders
+ * `''` for a token it has never seen — an invisible chip the user cannot even report.
+ */
+describe('token labels fall back instead of rendering nothing', () => {
+  it('keeps the known subtitle tokens', () => {
+    expect(subsLabel('ptbr')).toBe('PT-BR');
+    expect(subsLabel('multi')).toBe('Multi');
+    expect(subsLabel('eng')).toBe('Inglês');
+    expect(subsLabel('raw')).toBe('Raw');
+    expect(subsLabel('unknown')).toBe('Desconhecido');
+  });
+
+  it('keeps the known codec tokens and the empty case', () => {
+    expect(codecLabel('h264')).toBe('H.264');
+    expect(codecLabel('h265')).toBe('H.265');
+    expect(codecLabel('av1')).toBe('AV1');
+    expect(codecLabel(null)).toBe('—');
+  });
+
+  it('keeps the known source tokens and the empty case', () => {
+    expect(sourceLabel('BD')).toBe('Blu-ray');
+    expect(sourceLabel('WEB')).toBe('WEB');
+    expect(sourceLabel('TV')).toBe('TV');
+    expect(sourceLabel('DVD')).toBe('DVD');
+    expect(sourceLabel(null)).toBe('—');
+  });
+
+  it('humanises a codec the web does not know yet', () => {
+    expect(codecLabel('x265')).toBe('X265');
+  });
+
+  it('humanises a source the web does not know yet', () => {
+    expect(sourceLabel('web-dl')).toBe('WEB-DL');
+  });
+
+  it('humanises a subs value the web does not know yet', () => {
+    expect(subsLabel('spa')).toBe('SPA');
+  });
+
+  it('turns a separator into a space instead of leaking snake_case', () => {
+    expect(subsLabel('pt_br')).toBe('PT BR');
   });
 });

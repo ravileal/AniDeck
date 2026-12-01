@@ -1,12 +1,6 @@
 import { api } from './client';
 import type { RequestOptions } from './client';
-import type {
-  EpisodeDownloadDTO,
-  ListReleasesQuery,
-  ReleaseDTO,
-  ReleaseVerdict,
-  SubtitleVerdict,
-} from './types';
+import type { EpisodeDownloadDTO, ListReleasesQuery, ReleaseDTO, ReleaseVerdict } from './types';
 
 /**
  * Release data access and presentation helpers (task T7.3).
@@ -68,33 +62,11 @@ export const formatBytes = (bytes: number): string => {
   return `${value.toFixed(digits)} ${SIZE_UNITS[unit] ?? 'B'}`;
 };
 
-/** Subtitle verdict as the one word a user scanning the table needs. */
-export const subsLabel = (subs: SubtitleVerdict): string => {
-  switch (subs) {
-    case 'ptbr':
-      return 'PT-BR';
-    case 'multi':
-      return 'Multi';
-    case 'eng':
-      return 'Inglês';
-    case 'raw':
-      return 'Raw';
-    case 'unknown':
-      return 'Desconhecido';
-  }
-};
-
-/** Scorer verdict, in PT-BR because it is user-facing. */
-export const verdictLabel = (verdict: ReleaseVerdict): string => {
-  switch (verdict) {
-    case 'accepted':
-      return 'Aprovado';
-    case 'rejected':
-      return 'Rejeitado';
-    case 'unsure':
-      return 'Em dúvida';
-  }
-};
+/**
+ * Token labels live in `./releaseLabels` and are re-exported here: they are part of this module's
+ * public face, but the fallback for an unknown parser token does not belong beside the reads.
+ */
+export { codecLabel, sourceLabel, subsLabel, verdictLabel } from './releaseLabels';
 
 /**
  * Why the scorer rejected or flagged a row, as the sentence the user needs (T9.8).
