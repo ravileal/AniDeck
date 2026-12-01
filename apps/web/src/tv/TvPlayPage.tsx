@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { PlaybackDTO } from '../api/types';
 import { playbackTarget, playerBase, playerCredential } from '../player/playbackTarget';
 import { mountPlayer } from '../player/playerMount';
 import type { PlayerHandle, PlayerReport } from '../player/playerMount';
 import { reportProgress } from '../player/progressReport';
 import { usePlayerKeys } from '../player/usePlayerKeys';
-import { isPlayablePlayback, playerLabel } from './seriesNavigation';
-import type { PlayerLabel } from './seriesNavigation';
-import { fetchEpisodePlayback, fetchTvSeries } from './tvSeriesApi';
-import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
+import { useNextEpisode } from './episode/nextEpisode';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import './tvPlay.css';
 
@@ -74,91 +70,14 @@ export function TvPlayPage(): ReactElement {
 
   /* --- the next episode ------------------------------------------------------ */
 
-  /** What `onNext` opens: the following episode's answer, ready to become a route state. */
-  interface NextEpisode {
-    playback: PlaybackDTO;
-    episodeId: number | null;
-    title: PlayerLabel;
-  }
-
-  /** One series read per series, even across episodes: pressing next must not re-read the season. */
-  const seriesCache = useRef(new Map<number, Promise<TvSeriesDetail>>());
-  const seriesFor = useCallback((id: number): Promise<TvSeriesDetail> => {
-    const cached = seriesCache.current.get(id);
-    if (cached !== undefined) return cached;
-    const request = fetchTvSeries(id).catch((reason: unknown) => {
-      seriesCache.current.delete(id);
-      throw reason;
-    });
-    seriesCache.current.set(id, request);
-    return request;
-  }, []);
-
   /**
-   * The plan for *this* episode: the next one the series can open, or nothing.
-   *
-   * `key` is what makes it a plan for this route instead of the previous one: the pill navigates to
-   * `/tv/play` again with a new state, and the player must not be mounted with the old episode's
-   * "next" while the new answer is still being read.
+   * "Próximo episódio" is a real action (T40 §2): the plan for *this* route, or `null` while the
+   * season is being read. `useNextEpisode` owns the per-series cache and the ordering rule, so this
+   * screen only decides what to do with the answer (the pill's `onNext`).
    */
-  const planKey = `${seriesId ?? 'none'}:${state?.episodeId ?? 'none'}`;
-  const [plan, setPlan] = useState<{ key: string; next: NextEpisode | null } | null>(null);
-  const ready = plan !== null && plan.key === planKey;
-  const nextEpisode = ready ? plan.next : null;
-
-  /**
-   * "Próximo episódio" is a real action now (T40 §2): the pill exists because the host passes
-   * `onNext`, and it must open the *next episode of the series* — the next persisted, aired episode
-   * after this one that has something to play — not a no-op.
-   *
-   * The lookup is why the player route waits for one read before mounting: the library decides at
-   * mount time whether to paint the pill at all (`onNext` present or not), so a callback installed
-   * after a reader arrives could never make it appear.
-   */
-  useEffect(() => {
-    if (state === null) return;
-    const id = state.seriesId;
-    const currentId = state.episodeId;
-    if (id === null || currentId === null) {
-      setPlan({ key: planKey, next: null });
-      return;
-    }
-
-    let active = true;
-    void (async () => {
-      let next: NextEpisode | null = null;
-      try {
-        const series = await seriesFor(id);
-        const ordered: TvEpisode[] = [...series.episodes].sort((left, right) =>
-          left.season === right.season ? left.number - right.number : left.season - right.season,
-        );
-        const at = ordered.findIndex((row) => row.id === currentId);
-        const following =
-          at < 0 ? undefined : ordered.slice(at + 1).find((row) => row.id !== null && row.aired);
-        if (following !== undefined && following.id !== null) {
-          const playback = await fetchEpisodePlayback(following.id);
-          if (isPlayablePlayback(playback) && playback !== null) {
-            next = {
-              playback,
-              episodeId: following.id,
-              // T46 §7: episode first, series after it — the same heading the series screen hands
-              // this route when the viewer presses OK on a still, as the two halves the 0.4.0 bar
-              // paints instead of one sentence.
-              title: playerLabel(following.season, following.number, series.titleRomaji),
-            };
-          }
-        }
-      } catch {
-        // No next episode is not an error: the pill simply does not appear.
-        next = null;
-      }
-      if (active) setPlan({ key: planKey, next });
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [planKey, seriesFor, state]);
+  const plan = useNextEpisode(seriesId, state?.episodeId ?? null);
+  const ready = plan.ready;
+  const nextEpisode = plan.next;
 
   /**
    * The pill's action: the same route, with the next answer as its state (T40 §2).

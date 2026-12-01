@@ -1,37 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
-import {
-  Alert,
-  Button,
-  EmptyState,
-  Item,
-  ItemGrid,
-  PageHeader,
-  useToast,
-  ViewSwitcher,
-} from '@ravileal/ui';
+import { PageHeader, useToast, ViewSwitcher } from '@ravileal/ui';
 import type { ItemGridLayout } from '@ravileal/ui';
-import { Link, useSearchParams } from 'react-router-dom';
-import {
-  fetchSeasonalAnime,
-  fetchSeries,
-  removeSeries,
-  seasonWindowFor,
-  titleInitials,
-  titleMetaCardLabel,
-} from '../api/series';
-import { toApiError } from '../api/client';
-import type { AnimeMetadataDTO, SeriesDTO } from '../api/types';
+import { useSearchParams } from 'react-router-dom';
+import { fetchSeasonalAnime, fetchSeries, seasonWindowFor } from '../api/series';
+import type { SeriesDTO } from '../api/types';
 import { useApi } from '../state/useApi';
 import { AnimeSearchPanel, SUGGESTION_MIN_CHARS } from './components/AnimeSearchPanel';
 import { ContinueWatching } from './components/ContinueWatching';
 import { SeriesCard } from './components/SeriesCard';
-import {
-  RemoveSeriesDialog,
-  SeriesModeModal,
-  removalToastDescription,
-} from './components/SeriesModeModal';
+import { RemoveSeriesDialog, SeriesModeModal } from './components/SeriesModeModal';
 import type { SeriesModeAction } from './components/SeriesModeModal';
+import { LibraryResults } from './components/library/LibraryResults';
+import { SeasonAside } from './components/library/SeasonAside';
+import { useCountdownClock } from './components/library/useCountdownClock';
+import { useLibraryRemoval } from './components/library/useLibraryRemoval';
 
 /**
  * `/` — the tracked-series library (task T7.2, search moved inline in T20.2, add moved onto the
@@ -59,8 +42,8 @@ import type { SeriesModeAction } from './components/SeriesModeModal';
  * the whole decision in this component.
  *
  * The mode dialog's open state (one dialog at a time, owned here, because `onDone` has to re-read
- * the whole library) and the airing countdown's clock (one interval for the page, so a library of 40
- * airing shows still costs one timer and one re-render per minute) stay page-level responsibilities.
+ * the whole library) stays a page-level responsibility, and so do the two columns' states and the
+ * countdown's clock (`components/library/`): this file composes them.
  *
  * T44 adds a second dialog with the same ownership: the card's action menu reports "remove this
  * series" and the page owns the confirmation (with the "and the files?" choice), the write and the
@@ -72,15 +55,8 @@ import type { SeriesModeAction } from './components/SeriesModeModal';
  * the toast prints how many files the api actually deleted.
  */
 
-/** Gap of the gallery grid, equal on both axes so rows and columns breathe the same. */
-const GRID_GAP = 20;
-
-/** The countdown's resolution: a minute is all the label shows, so it is all it needs to tick at. */
-const COUNTDOWN_TICK_MS = 60_000;
-
-/** Minimum widths of the two columns; below their sum the aside wraps under the library. */
+/** Minimum width of the library column; below it (plus the aside) the aside wraps under the grid. */
 const LIBRARY_COLUMN_MIN_WIDTH = 560;
-const SEASON_COLUMN_WIDTH = 288;
 
 /** A `RELEASING` series with a known airing time is the only thing the countdown can render. */
 const countsDown = (series: SeriesDTO): boolean =>
@@ -98,10 +74,6 @@ export function LibraryPage(): ReactElement {
   // needs no second state to keep in sync — an empty query is an unfiltered library.
   const term = searchParams.get('q') ?? '';
   const [modeSeries, setModeSeries] = useState<SeriesDTO | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<SeriesDTO | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
 
   /**
    * The cour the library is watching: the calendar season plus the year of the airing series when
@@ -113,25 +85,21 @@ export function LibraryPage(): ReactElement {
     (signal) => fetchSeasonalAnime(seasonWindow, { signal }),
     [seasonWindow.season, seasonWindow.year],
   );
+  const now = useCountdownClock(series.some(countsDown));
 
-  const handleLayoutChange = useCallback((next: ItemGridLayout): void => {
-    setLayout(next);
-  }, []);
+  const removal = useLibraryRemoval({
+    onRemoved: (seriesId) => setSeries((current) => current.filter((item) => item.id !== seriesId)),
+    onSettled: reload,
+    showToast: toast.showToast,
+  });
 
   useEffect(() => {
     if (data !== null) setSeries(data);
   }, [data]);
 
-  const ticking = series.some(countsDown);
-
-  useEffect(() => {
-    if (!ticking) return;
-    // Re-read the clock as soon as there is something to count down to, so a freshly loaded
-    // library does not show a stale minute until the first tick.
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), COUNTDOWN_TICK_MS);
-    return () => clearInterval(timer);
-  }, [ticking]);
+  const handleLayoutChange = useCallback((next: ItemGridLayout): void => {
+    setLayout(next);
+  }, []);
 
   const handleOpenMode = useCallback((target: SeriesDTO): void => {
     setModeSeries(target);
@@ -166,93 +134,14 @@ export function LibraryPage(): ReactElement {
     [reload, toast],
   );
 
-  /**
-   * The card menu's removal (T44, T49): the page owns the dialog, the write and the toast; the card
-   * only says which series the user picked. `deleteFiles` comes from the dialog's two-item choice
-   * and is passed through untranslated, so "and the files" is always the user's sentence, never a
-   * default. The answer's `deletedFiles` is what the toast names (T49): the removal reports the
-   * files it actually took off the disk instead of hiding them behind "arquivos apagados".
-   */
-  const handleOpenRemove = useCallback((target: SeriesDTO): void => {
-    setRemoveError(null);
-    setRemoveTarget(target);
-  }, []);
-
-  const handleCloseRemove = useCallback((): void => {
-    if (removing) return;
-    setRemoveTarget(null);
-    setRemoveError(null);
-  }, [removing]);
-
-  const handleConfirmRemove = useCallback(
-    (deleteFiles: boolean): void => {
-      const target = removeTarget;
-      if (target === null || removing) return;
-
-      setRemoving(true);
-      setRemoveError(null);
-
-      void removeSeries(target.id, { deleteFiles }).then(
-        (result) => {
-          setRemoving(false);
-          setRemoveTarget(null);
-          // The row leaves now: the DELETE already happened, and a grid that keeps a removed series
-          // until the next read is the one thing the user would call broken. The reload reconciles
-          // the rest of the list with the api, never re-adding the row it already answered without.
-          setSeries((current) => current.filter((item) => item.id !== target.id));
-          toast.showToast({
-            title: 'Série removida',
-            description: removalToastDescription(
-              target.titleRomaji,
-              deleteFiles,
-              result.deletedFiles,
-            ),
-            tone: 'success',
-          });
-          reload();
-        },
-        (reason: unknown) => {
-          setRemoving(false);
-          setRemoveError(toApiError(reason).message);
-        },
-      );
-    },
-    [reload, removeTarget, removing, toast],
-  );
-
-  const showInitialLoading = loading && series.length === 0 && error === null;
-
   const renderSeries = (item: SeriesDTO): ReactElement => (
     <SeriesCard
       series={item}
       layout={layout}
       now={now}
       onOpenMode={handleOpenMode}
-      onRemove={handleOpenRemove}
+      onRemove={removal.open}
       onLibraryChanged={reload}
-    />
-  );
-
-  const renderSeasonal = (anime: AnimeMetadataDTO): ReactElement => (
-    <Item
-      variant="poster"
-      size="sm"
-      media={{
-        src: anime.coverImage,
-        initials: titleInitials(anime.titleRomaji),
-        alt: '',
-      }}
-      title={anime.titleRomaji}
-      {...(anime.titleEnglish === null || anime.titleEnglish === ''
-        ? {}
-        : { subtitle: anime.titleEnglish })}
-      meta={titleMetaCardLabel(anime)}
-      href={`/anilist/${anime.anilistId}`}
-      renderLink={({ href, className, children }) => (
-        <Link to={href} className={className}>
-          {children}
-        </Link>
-      )}
     />
   );
 
@@ -294,113 +183,34 @@ export function LibraryPage(): ReactElement {
             gap: 16,
           }}
         >
-          {error !== null ? (
-            <Alert
-              tone="danger"
-              title="Não foi possível carregar a biblioteca"
-              action={
-                <Button variant="secondary" size="sm" onClick={reload}>
-                  Tentar novamente
-                </Button>
-              }
-            >
-              {error.message}
-            </Alert>
-          ) : null}
-
-          {showInitialLoading ? (
-            <div role="status" aria-label="Carregando biblioteca">
-              <ItemGrid
-                items={series}
-                layout={layout}
-                getKey={(item) => item.id}
-                gap={GRID_GAP}
-                loading
-                renderItem={renderSeries}
-              />
-            </div>
-          ) : series.length > 0 || (error === null && !loading) ? (
-            <div role="group" aria-label="Séries acompanhadas">
-              <ItemGrid
-                items={series}
-                layout={layout}
-                getKey={(item) => item.id}
-                gap={GRID_GAP}
-                renderItem={renderSeries}
-                empty={
-                  <EmptyState
-                    title="Nenhuma série na biblioteca"
-                    description="Adicione um anime pela busca do AniList para começar a acompanhar episódios."
-                  />
-                }
-              />
-            </div>
-          ) : null}
+          <LibraryResults
+            series={series}
+            layout={layout}
+            loading={loading}
+            error={error}
+            onRetry={reload}
+            renderSeries={renderSeries}
+          />
         </div>
 
-        <aside
-          aria-label="Lançando agora"
-          style={{
-            flex: `0 1 ${SEASON_COLUMN_WIDTH}px`,
-            minWidth: 240,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-          }}
-        >
-          <div>
-            <h2 style={{ margin: 0, fontSize: 16 }}>Lançando agora</h2>
-            <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted)' }}>
-              {`Temporada ${seasonWindow.season.toLowerCase()} de ${seasonWindow.year}`}
-            </p>
-          </div>
-
-          {seasonal.error !== null ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                Não foi possível carregar os lançamentos.
-              </span>
-              <Button variant="secondary" size="sm" onClick={seasonal.reload}>
-                Tentar novamente
-              </Button>
-            </div>
-          ) : seasonal.loading && (seasonal.data ?? []).length === 0 ? (
-            <div role="status" aria-label="Carregando lançamentos">
-              <ItemGrid
-                items={[]}
-                layout="grid"
-                columns={2}
-                gap={12}
-                renderItem={renderSeasonal}
-                loading
-                skeletonCount={4}
-              />
-            </div>
-          ) : (seasonal.data ?? []).length > 0 ? (
-            <ItemGrid
-              items={seasonal.data ?? []}
-              layout="grid"
-              columns={2}
-              gap={12}
-              getKey={(anime) => anime.anilistId}
-              renderItem={renderSeasonal}
-            />
-          ) : (
-            <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-              Nenhum lançamento para esta temporada.
-            </span>
-          )}
-        </aside>
+        <SeasonAside
+          season={seasonWindow.season}
+          year={seasonWindow.year}
+          data={seasonal.data}
+          loading={seasonal.loading}
+          error={seasonal.error === null ? null : seasonal.error.message}
+          onRetry={seasonal.reload}
+        />
       </div>
 
       <SeriesModeModal series={modeSeries} onClose={handleCloseMode} onDone={handleModeDone} />
 
       <RemoveSeriesDialog
-        series={removeTarget}
-        busy={removing}
-        error={removeError}
-        onClose={handleCloseRemove}
-        onConfirm={handleConfirmRemove}
+        series={removal.target}
+        busy={removal.busy}
+        error={removal.error}
+        onClose={removal.close}
+        onConfirm={removal.confirm}
       />
     </section>
   );

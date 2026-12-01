@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
-import { Alert, Badge, Button, Modal, Spinner } from '@ravileal/ui';
+import { Badge, Button, Modal } from '@ravileal/ui';
 import { toApiError } from '../../api/client';
 import {
   PLAYER_DISABLED_MESSAGE,
@@ -15,6 +15,7 @@ import { mountPlayer } from '../../player/playerMount';
 import type { PlayerHandle, PlayerReport } from '../../player/playerMount';
 import { reportProgress } from '../../player/progressReport';
 import { usePlayerKeys } from '../../player/usePlayerKeys';
+import { PlayerSurface } from './player-modal/PlayerSurface';
 import './playerModal.css';
 
 /**
@@ -51,21 +52,6 @@ export interface PlayerModalProps {
   target: PlaybackTarget | null;
   onClose: () => void;
 }
-
-/** The rounded black box the player is mounted in; `position: relative` anchors the override. */
-const surfaceStyle: CSSProperties = {
-  position: 'relative',
-  width: '100%',
-  aspectRatio: '16 / 9',
-  background: '#000',
-  borderRadius: 8,
-  overflow: 'hidden',
-};
-
-const hostStyle: CSSProperties = {
-  position: 'absolute',
-  inset: 0,
-};
 
 const headerRowStyle: CSSProperties = {
   display: 'flex',
@@ -207,8 +193,6 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
 
   usePlayerKeys(handleRef);
 
-  const ready = baseUrl !== null && targetKey !== null;
-
   return (
     <Modal
       open={target !== null}
@@ -227,47 +211,14 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
           ) : null}
         </div>
 
-        {loading ? (
-          <div style={surfaceStyle}>
-            {/* The kit's spinner is itself `role="status"`, so it owns the accessible name; the
-                surface around it keeps the modal from resizing when the answer lands (T36). */}
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Spinner size={24} label="Carregando player" />
-            </div>
-          </div>
-        ) : error !== null ? (
-          <Alert tone="danger" title="Não foi possível abrir o player">
-            {error}
-          </Alert>
-        ) : mountError !== null ? (
-          <Alert tone="danger" title="Não foi possível abrir o player">
-            {mountError}
-          </Alert>
-        ) : !ready ? (
-          <Alert tone="warning" title="Nada para reproduzir">
-            O player não informou o arquivo deste episódio. Tente novamente quando o download
-            começar.
-          </Alert>
-        ) : (
-          <div style={surfaceStyle} className="player-modal-surface" data-player-surface>
-            {/* The library paints its own `.lp-root` subtree here; the host owns the box. */}
-            <div
-              style={hostStyle}
-              ref={hostRef}
-              data-player-host
-              aria-label={`Player — ${title}`}
-              role="group"
-            />
-          </div>
-        )}
+        <PlayerSurface
+          loading={loading}
+          error={error}
+          mountError={mountError}
+          ready={baseUrl !== null && targetKey !== null}
+          title={title}
+          hostRef={hostRef}
+        />
 
         <div style={footerStyle}>
           <Button variant="secondary" size="sm" onClick={onClose}>

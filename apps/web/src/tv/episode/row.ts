@@ -13,9 +13,9 @@ import {
 import type { EpisodeOrb } from '../seriesNavigation';
 import type { TvEpisode, TvEpisodeProgress } from '../tvSeriesApi';
 import { actionsFor } from './actions';
-import { failureCopy } from './copy';
 import type { EpisodeCardAction } from './actions';
 import { deriveEpisodeCardState } from './state';
+import { stillNote } from './stillNote';
 import type { EpisodeCardState, EpisodePlaybackAnswer, EpisodeRemovalFlags } from './state';
 
 /**
@@ -39,6 +39,7 @@ export type EpisodeControl = 'play' | 'download' | 'cancel' | 'delete';
 
 /** The old name of `EpisodeCardAction`, kept for the screen's imports. */
 export type { EpisodeCardAction };
+export { stillNote } from './stillNote';
 
 /** One episode, as the list renders it. */
 export interface TvEpisodeRow {
@@ -125,49 +126,6 @@ const answerOf = (
   return { enabled: playback.enabled === true, mode: playback.mode, reason: kept };
 };
 
-/**
- * The still's sentence, in the words the TV already approved (Onda 0), derived from the union.
- *
- * `null` where the still deliberately prints nothing: a downloaded row is described by its circle,
- * a row the removal owns by its band, and a file nobody has answered for yet by nothing at all —
- * the reviewer's `Falhou: player_unavailable` came from this function inventing a verdict.
- *
- * Two rules the reviewed bundle broke:
- *
- * - **A failure prints a sentence, never a code** (T83 §4): `Falhou: player_unavailable` became
- *   "O player não conseguiu abrir este episódio.", and the code itself only travels as `data-*`.
- * - **An in-flight row always says it is downloading** (T83 §5): the note used to be suppressed as
- *   soon as play was offered, so two rows of the same state read differently on the same screen.
- */
-export function stillNote(
-  state: EpisodeCardState,
-  episode: Pick<TvEpisode, 'id'>,
-  playback: PlaybackDTO | null,
-): string | null {
-  switch (state.kind) {
-    case 'upcoming':
-      // The one sentence of a row that has not aired, date included (T83 §2).
-      return state.note;
-    case 'downloaded':
-    case 'removing':
-    case 'unanswered':
-      return null;
-    case 'unavailable':
-      return playback?.reason?.trim() || 'sem arquivo';
-    case 'missing':
-      // The still's own hint: OK on a known episode is "assistir enquanto baixa".
-      return episode.id === null
-        ? playback?.reason?.trim() || 'sem arquivo'
-        : 'Assistir enquanto baixa';
-    case 'preparing':
-    case 'downloading':
-      // Whether or not the row can be watched while it lands, it is still downloading.
-      return 'Baixando…';
-    case 'failed':
-      return failureCopy(state.reason);
-  }
-}
-
 /** The union's grants, in the still's vocabulary. `retry` shares the action corner with `download`. */
 const controlsOf = (state: EpisodeCardState): EpisodeControl[] => {
   const granted = actionsFor(state);
@@ -213,6 +171,61 @@ const sealOf = (
   }
 };
 
+/** The row's visible name: the api's own title, or `Episódio N` when it has none. */
+const rowTitleOf = (episode: TvEpisode): string => {
+  const title = episode.title === null ? '' : episode.title.trim();
+  return title === '' ? `Episódio ${episode.number}` : title;
+};
+
+/** Everything the row paints that is a *reading* of its union state and of the api's answer. */
+interface RowFacts {
+  controls: EpisodeControl[];
+  playable: boolean;
+  upcoming: boolean;
+  actionable: boolean;
+  playerUrl: string | null;
+  stateLabel: string | null;
+  cancelItemId: string | null;
+  percent: number | null;
+  downloadPercent: number | null;
+}
+
+const rowFactsOf = ({
+  episode,
+  state,
+  playback,
+  options,
+  now,
+}: {
+  episode: TvEpisode;
+  state: EpisodeCardState;
+  playback: PlaybackDTO | null;
+  options: EpisodeRowOptions;
+  now: number;
+}): RowFacts => {
+  const controls = controlsOf(state);
+  const playable = controls.includes('play');
+  const cancelable = controls.includes('cancel');
+  const download = episode.download ?? null;
+  const upcoming = isUpcoming(episode.airDate, now);
+  // Onda 0's own definition: the row is actionable when it is aired, known and not playable. It is a
+  // fact about the episode, not about which corner happens to be painted (`Cancelar` wins it).
+  const actionable = !playable && episode.aired === true && episode.id !== null && !upcoming;
+
+  return {
+    controls,
+    playable,
+    upcoming,
+    actionable,
+    // No answer yet (T83 §1): the row may grant `play`, but there is no URL to build from nothing.
+    playerUrl: playable && playback !== null ? playerSrc(playback) : null,
+    stateLabel: playable ? progressLabel(episode.progress) : null,
+    cancelItemId: cancelable && download !== null ? download.queueItemId : null,
+    percent: playable ? progressPercent(episode.progress) : null,
+    downloadPercent: options.downloadPercent ?? null,
+  };
+};
+
 /**
  * The row of one episode.
  *
@@ -226,55 +239,40 @@ export function episodeRow(
   now: number = Date.now(),
   options: EpisodeRowOptions = {},
 ): TvEpisodeRow {
-  const hasFile = episode.hasFile === true;
-  const answer = answerOf(episode, playback);
   const state = deriveEpisodeCardState({
     episode: cardEpisodeOf(episode),
-    playback: answer,
+    playback: answerOf(episode, playback),
     removal: options.removal ?? null,
     downloadPercent: options.downloadPercent ?? null,
     now,
   });
-
-  const controls = controlsOf(state);
-  const playable = controls.includes('play');
-  const cancelable = controls.includes('cancel');
-  const download = episode.download ?? null;
-  const upcoming = isUpcoming(episode.airDate, now);
-  const aired = episode.aired === true;
-  const known = episode.id !== null;
+  const facts = rowFactsOf({ episode, state, playback, options, now });
 
   return {
     key: episodeKey(episode),
     code: episodeCode(episode.season, episode.number),
-    title:
-      episode.title === null || episode.title.trim() === ''
-        ? `Episódio ${episode.number}`
-        : episode.title.trim(),
+    title: rowTitleOf(episode),
     season: episode.season,
     number: episode.number,
     episodeId: episode.id,
     thumbUrl: episode.thumbUrl,
     card: state,
-    playable,
-    controls,
-    canWatchNow: !playable && aired && known && !upcoming,
-    // Onda 0's own definition: the row is actionable when it is aired, known and not playable. It is
-    // a fact about the episode, not about which corner happens to be painted (`Cancelar` wins it).
-    downloadable: !playable && aired && known && !upcoming,
-    upcoming,
-    hasFile,
-    // No answer yet (T83 §1): the row may grant `play`, but there is no URL to build from nothing.
-    playerUrl: playable && playback !== null ? playerSrc(playback) : null,
+    playable: facts.playable,
+    controls: facts.controls,
+    canWatchNow: facts.actionable,
+    downloadable: facts.actionable,
+    upcoming: facts.upcoming,
+    hasFile: episode.hasFile === true,
+    playerUrl: facts.playerUrl,
     answer: playback,
     progress: episode.progress,
-    stateLabel: playable ? progressLabel(episode.progress) : null,
-    cancelItemId: cancelable && download !== null ? download.queueItemId : null,
-    percent: playable ? progressPercent(episode.progress) : null,
-    downloadPercent: options.downloadPercent ?? null,
+    stateLabel: facts.stateLabel,
+    cancelItemId: facts.cancelItemId,
+    percent: facts.percent,
+    downloadPercent: facts.downloadPercent,
     orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
     // T46 §2 + T84 §1: the badge is the union's, not the api's `hasFile` — see `sealOf`.
-    seal: sealOf(state, playable, playback?.subtitle?.state ?? null),
+    seal: sealOf(state, facts.playable, playback?.subtitle?.state ?? null),
     note: stillNote(state, episode, playback),
     synthetic: episode.synthetic === true,
   };

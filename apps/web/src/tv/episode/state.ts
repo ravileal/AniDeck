@@ -4,18 +4,11 @@ import { upcomingNote } from './copy';
 /**
  * The one state union the episode card renders (`docs/plans/episode-item-refactor.md` §2.1).
  *
- * Why this file exists: the screen used to decide the same row four times with independent
- * booleans (`playable`, `canWatchNow`, `downloadable`, `cancelItemId` plus a removal condition),
- * and there was a combination where all of them were false — a row with no `Baixar`, no `Assistir`
- * and no `Excluir`, and no sentence saying why. Product of two defects that the union makes
- * unrepresentable:
- *
- * 1. **A ghost playable row.** The playback answer was cached and never invalidated when the
- *    episode lost its file, so a deleted episode still said `data-playable="true"`. Here
- *    `downloaded` requires `hasFile` *and* a playable answer; a stale answer for a fileless episode
- *    can only fall through to `missing` (or to the queue state that really is in flight).
- * 2. **A row with zero controls.** Every member of the union has at least one allowed action or a
- *    reason (`failed`, `unavailable`, `removing` busy), and the card renders the reason always.
+ * The screen used to decide the same row four times with independent booleans, and two defects were
+ * products of that: **a ghost playable row** (the playback answer was cached and never invalidated
+ * when the episode lost its file, so a deleted episode still said `data-playable="true"` — here
+ * `downloaded` needs `hasFile` *and* a playable answer), and **a row with zero controls** (every
+ * member below has an allowed action or a reason, and the card prints the reason always).
  *
  * The module is pure: no React, no fetch, no DOM, no clock but the `now` the caller passes.
  */
@@ -28,19 +21,7 @@ export interface EpisodeProgress {
 }
 
 /** `upcoming` — not aired; `unavailable` — aired, nothing to fetch; the rest speak for themselves. */
-export const EPISODE_CARD_KINDS = [
-  'upcoming',
-  'unavailable',
-  'missing',
-  'unanswered',
-  'preparing',
-  'downloading',
-  'downloaded',
-  'removing',
-  'failed',
-] as const;
-
-export type EpisodeCardKind = (typeof EPISODE_CARD_KINDS)[number];
+export { EPISODE_CARD_KINDS, type EpisodeCardKind } from './episodeKinds';
 
 export type EpisodeCardState =
   /**
@@ -186,72 +167,72 @@ const failureReasonOf = (download: EpisodeDownloadRef): string => {
 };
 
 /**
- * The decision, in the order the plan's table reads: removal owns the card, the calendar comes
- * before any download decision, a proved file beats a queue row, and everything else is what the
- * queue says (or `missing`, which always has the download action).
+ * 1. The removal owns the card for its whole length. Halfway through the read the file is already
+ * gone, and that is exactly the moment the card used to blink into `missing` and back.
  */
-export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardState {
-  const { episode, playback, removal, now } = input;
+const removalStep = (removal: EpisodeRemovalFlags | null | undefined): EpisodeCardState | null => {
+  if (removal === null || removal === undefined || removal.active !== true) return null;
+  return { kind: 'removing', undoOpen: removal.undoOpen === true, busy: removal.busy === true };
+};
 
-  // 1. The removal owns the card for its whole length. Halfway through the read the file is already
-  //    gone, and that is exactly the moment the card used to blink into `missing` and back.
-  if (removal !== null && removal !== undefined && removal.active === true) {
-    return { kind: 'removing', undoOpen: removal.undoOpen === true, busy: removal.busy === true };
-  }
+/**
+ * 2. The calendar first: an episode that has not aired is not a defect and has nothing to offer.
+ * `aired === false` only — an api that predates the flag must not turn every row into a date.
+ */
+const calendarStep = (episode: EpisodeCardEpisode, now: number): EpisodeCardState | null => {
+  if (episode.aired !== false && !isAheadOf(episode.airDate, now)) return null;
+  // The sentence is derived here, with the date, so the screen appends nothing and the aria reads
+  // it once (T83 §2). A row the api calls unaired with no future date keeps its plain sentence.
+  return {
+    kind: 'upcoming',
+    airDate: episode.airDate,
+    note: isAheadOf(episode.airDate, now) ? upcomingNote(episode.airDate) : 'ainda não foi ao ar',
+  };
+};
 
-  // 2. The calendar first: an episode that has not aired is not a defect and has nothing to offer.
-  //    `aired === false` only — an api that predates the flag must not turn every row into a date.
-  if (episode.aired === false || isAheadOf(episode.airDate, now)) {
-    // The sentence is derived here, with the date, so the screen appends nothing and the aria reads
-    // it once (T83 §2). A row the api calls unaired with no future date keeps its plain sentence.
-    return {
-      kind: 'upcoming',
-      airDate: episode.airDate,
-      note: isAheadOf(episode.airDate, now) ? upcomingNote(episode.airDate) : 'ainda não foi ao ar',
-    };
-  }
-
-  const hasFile = episode.hasFile === true;
-  const answer = playableAnswer(playback);
-
-  // 3. `downloaded` requires both halves. A cached "yes" that outlived the file is not playable:
-  //    the answer is only trusted when the file it speaks about is still on disk.
-  if (hasFile && answer !== null) {
+/**
+ * 3–5. Everything a **file on disk** decides, together, because the three answers only make sense
+ * as a set: `downloaded` needs the file *and* a playable answer (a cached "yes" that outlived the
+ * file is not playable); a file nobody answered for is **not** a failure (T83 §1) — that is a fact
+ * about the screen, never a verdict about the player; and a file with a **negative** answer is the
+ * failure, with the backend's own reason and no retry (another download cannot fix a player that
+ * refuses the file on disk).
+ */
+const fileStep = (
+  input: EpisodeCardInput,
+  answer: EpisodePlaybackAnswer | null,
+): EpisodeCardState | null => {
+  const { episode, playback } = input;
+  if (episode.hasFile !== true) return null;
+  if (answer !== null) {
     return episode.progress === null || episode.progress === undefined
       ? { kind: 'downloaded' }
       : { kind: 'downloaded', progress: episode.progress };
   }
+  if (playback === null) return { kind: 'unanswered' };
+  const reason = playback.reason?.trim();
+  return {
+    kind: 'failed',
+    reason: reason === undefined || reason === '' ? 'player_unavailable' : reason,
+    retryable: false,
+  };
+};
 
-  // 4. A file nobody has answered for yet is **not** a failure (T83 §1). `playback === null` is "the
-  //    api was not asked, or the read has not landed" — a fact about the screen, never a verdict
-  //    about the player. The row keeps the file's own verbs and says nothing about failing.
-  if (hasFile && playback === null) return { kind: 'unanswered' };
-
-  // 5. A file with a **negative** answer is the failure: the backend said it cannot serve this file,
-  //    and the reason is the backend's. Not retryable: another download cannot fix a player that
-  //    refuses the file on disk (the trash stays, `Tentar de novo` re-asks `/playback`).
-  if (hasFile) {
-    const reason = playback?.reason?.trim();
-    return {
-      kind: 'failed',
-      reason: reason === undefined || reason === '' ? 'player_unavailable' : reason,
-      retryable: false,
-    };
-  }
-
-  const download = episode.download ?? null;
-  const phase = download === null ? null : phaseOf(download);
-
-  // 6. A queue row that gave up says why, and offers the attempt again.
-  if (download !== null && phase === 'failed') {
+/**
+ * 6–7. What the queue row says, in the phase's own order: a row that gave up says why and offers
+ * the attempt again; bytes moving are cancelable; `importing` is a full bar the queue would refuse
+ * to cancel; `queued`/`preparing` carry the api's sentence when it has one.
+ *
+ * `playable` is the same question `downloaded` answers from the file: without a file, only a live
+ * answer makes the row watchable now.
+ */
+const queueStep = (input: EpisodeCardInput, playable: boolean): EpisodeCardState | null => {
+  const download = input.episode.download ?? null;
+  if (download === null) return null;
+  const phase = phaseOf(download);
+  if (phase === 'failed')
     return { kind: 'failed', reason: failureReasonOf(download), retryable: true };
-  }
-
-  // 7. In flight: bytes moving (cancelable) or the file being placed (`importing`, a full bar the
-  //    queue would refuse to cancel). `playable` is the same question `downloaded` answers from the
-  //    file: without a file, only a live answer makes the row watchable now.
-  const playable = watchableInFlight(hasFile, answer);
-  if (download !== null && phase === 'downloading') {
+  if (phase === 'downloading') {
     return {
       kind: 'downloading',
       percent: percentOf(input.downloadPercent),
@@ -259,33 +240,46 @@ export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardStat
       playable,
     };
   }
-  if (download !== null && phase === 'importing') {
+  if (phase === 'importing')
     return { kind: 'downloading', percent: 100, cancelable: false, playable };
-  }
-  if (download !== null && (phase === 'queued' || phase === 'preparing')) {
-    const note = input.note?.trim();
-    return note === undefined || note === ''
-      ? { kind: 'preparing', playable }
-      : { kind: 'preparing', note, playable };
-  }
+  if (phase !== 'queued' && phase !== 'preparing') return null;
+  const note = input.note?.trim();
+  return note === undefined || note === ''
+    ? { kind: 'preparing', playable }
+    : { kind: 'preparing', note, playable };
+};
 
-  // 8. Aired, unqueued, nothing on disk and the api says there is nothing to grab — the indexers
-  //    answered no release, or the row is synthetic (the tracker holds no episode to download).
-  if (episode.id === null || playback?.reason === 'no_release') {
-    return { kind: 'unavailable', reason: 'no_release' };
-  }
+/**
+ * 8. Aired, unqueued, nothing on disk and the api says there is nothing to grab — the indexers
+ * answered no release, or the row is synthetic (the tracker holds no episode to download).
+ */
+const nothingToGrabStep = (
+  episode: EpisodeCardEpisode,
+  playback: EpisodePlaybackAnswer | null,
+): EpisodeCardState | null =>
+  episode.id === null || playback?.reason === 'no_release'
+    ? { kind: 'unavailable', reason: 'no_release' }
+    : null;
 
-  // 9. Everything else: the one action that leaves this state.
-  return { kind: 'missing' };
+/**
+ * The decision, in the order the plan's table reads: removal owns the card, the calendar comes
+ * before any download decision, a proved file beats a queue row, and everything else is what the
+ * queue says (or `missing`, which always has the download action).
+ *
+ * Each step answers `null` when it has nothing to say, so the order above is the only thing this
+ * function states — the branches live with the facts they read.
+ */
+export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardState {
+  const { episode, playback } = input;
+  const answer = playableAnswer(playback);
+
+  return (
+    removalStep(input.removal) ??
+    calendarStep(episode, input.now) ??
+    fileStep(input, answer) ??
+    queueStep(input, watchableInFlight(episode.hasFile === true, answer)) ??
+    nothingToGrabStep(episode, playback) ?? { kind: 'missing' }
+  );
 }
 
-const KIND_NAMES: readonly string[] = EPISODE_CARD_KINDS;
-
-/** A runtime guard for values that crossed a boundary the type system does not cover. */
-export const isEpisodeCardKind = (value: unknown): value is EpisodeCardKind =>
-  typeof value === 'string' && KIND_NAMES.includes(value);
-
-export const isEpisodeCardState = (value: unknown): value is EpisodeCardState =>
-  typeof value === 'object' &&
-  value !== null &&
-  isEpisodeCardKind((value as { kind?: unknown }).kind);
+export { isEpisodeCardKind, isEpisodeCardState } from './stateGuards';

@@ -3,19 +3,18 @@ import type { EpisodeVerb } from '../seriesNavigation';
 import { followSubfocus, subfocusVerbs } from '../seriesNavigation';
 import type { TvFocus } from '../useTvFocus';
 import type { TvEpisodeRow } from './row';
+import type { SubfocusEntry, SubfocusKeyContext } from './subfocusTypes';
+export type { SubfocusEntry };
 
 /**
  * The four corners of a still, and the grammar of entering and leaving them (T40 §5, T44, T81, T83).
  *
- * A still carries up to two controls beside itself: one shared corner (`Baixar`/`Cancelar`) and the
- * trash. The remote enters the corner with `→`, `OK` there does that verb, `←` goes back to the
- * still, and a destructive verb asks on the control itself before it runs. That is a *state*
- * (`which verb of which row is entered`, plus the cancellation's question), and it used to live in
- * four `useState` calls inside a 1 683-line screen — three of them written together by hand every
- * time, which is how the live TV ended up with two sub-focuses at once.
- *
- * Here the four are one state machine: the entry is a value, the question belongs to the
- * cancellation, and every clearing path goes through `clear()`.
+ * `→` enters the corner, `OK` there does that verb, `←` goes back to the still, and a destructive
+ * verb asks on the control itself before it runs. That is a *state* (`which verb of which row is
+ * entered`, plus the cancellation's question), and it used to be four `useState` calls written
+ * together by hand inside the screen — which is how the live TV ended up with two sub-focuses at
+ * once. Here it is one machine: the entry is a value, the question belongs to the cancellation, and
+ * every clearing path goes through `clear()`.
  */
 
 /** What the hook needs from the screen: the rows, the ring, and the writes a press runs. */
@@ -24,9 +23,8 @@ export interface RowSubfocusOptions {
   rows: readonly TvEpisodeRow[];
   /** The stop the ring is on, or `null` before the season lands. */
   focused: TvFocus | null;
-  /** The row the removal owns (T70), if any. */
+  /** The row the removal owns, and the row whose undo window is open (T70), if any. */
   removalKey: string | null;
-  /** The row whose undo window is open (T70), if any. */
   undoKey: string | null;
   /** The row of the season at a stop index — the ring's own reading of `focused`. */
   rowAt: (index: number) => TvEpisodeRow | undefined;
@@ -34,13 +32,11 @@ export interface RowSubfocusOptions {
   episodeRow: number;
   /** The viewer is steering: the ring stops following the screen's "on deck" episode. */
   claim: () => void;
-  /** `Enter` on the download corner, or the corner's own click. */
+  /** The four writes a press runs: `Enter` on the download corner, the second `Enter` on the cancel
+   * corner, `Enter` on the trash, and `Desfazer` of the undo window. */
   onDownload: (row: TvEpisodeRow) => void;
-  /** The second `Enter` on the cancel corner: the write. */
   onCancel: (row: TvEpisodeRow) => void;
-  /** `Enter` on the trash. */
   onDelete: (row: TvEpisodeRow) => void;
-  /** `Desfazer` of the undo window. */
   onUndo: () => void;
 }
 
@@ -59,15 +55,88 @@ export interface RowSubfocus {
   answerCancel: () => void;
   /** The `←` of an entered corner. */
   leave: () => void;
-  /** The entry right now, for a caller that must act on the key it names without re-rendering. */
+  /** The entry right now, for a caller that must act on it without re-rendering. */
   current: () => SubfocusEntry | null;
 }
 
-/** Which verb of which row is entered right now. */
-export interface SubfocusEntry {
-  key: string;
-  verb: EpisodeVerb;
-}
+/** A key the ring cannot own: consumed on the window before `useTvFocus` ever sees it. */
+const swallow = (event: KeyboardEvent): void => {
+  event.preventDefault();
+  event.stopPropagation();
+};
+
+/**
+ * `Enter` inside an entered corner — the verb's own write. `cancel` asks first and writes on the
+ * second press (the api cannot undo it); `delete` follows T70 instead: once the removal owns the row
+ * the only press it answers is the undo, the same decision the card's OK takes.
+ */
+const pressCorner = (ctx: SubfocusKeyContext, row: TvEpisodeRow): void => {
+  if (ctx.verb === 'download') {
+    ctx.onDownload(row);
+    return;
+  }
+  if (ctx.verb === 'cancel') {
+    if (ctx.question() === row.key) ctx.onCancel(row);
+    else ctx.ask(row.key);
+    return;
+  }
+  if (row.key === ctx.removalKey) {
+    if (row.key === ctx.undoKey) ctx.onUndo();
+    return;
+  }
+  ctx.onDelete(row);
+};
+
+/**
+ * The corner's own keys. A press it does not act on is *not* swallowed: Back still belongs to the
+ * ring; only `←` (back to the still) and `→` (nowhere: the last column inside the row) are consumed.
+ */
+const cornerKeys = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
+  if (event.key === 'Enter') {
+    swallow(event);
+    const row = ctx.rows.find((candidate) => candidate.key === ctx.entry()?.key);
+    if (row !== undefined) pressCorner(ctx, row);
+    return;
+  }
+  if (event.key === 'ArrowLeft') {
+    swallow(event);
+    ctx.leave();
+    return;
+  }
+  if (event.key === 'ArrowRight') swallow(event);
+};
+
+/**
+ * `→` on the still: enter the row's corner, reading the verbs it is **really** painting from the same
+ * rule the sub-focus uses (T81) — a row with none of them (a future episode, a synthetic one) grows
+ * no corner.
+ */
+const enterCorner = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
+  if (event.key !== 'ArrowRight' || ctx.focused === null || ctx.focused.row !== ctx.episodeRow) {
+    return;
+  }
+  const row = ctx.rowAt(ctx.focused.index);
+  if (row === undefined) return;
+  const offered = subfocusVerbs(row, row.key === ctx.removalKey);
+  if (offered.length === 0) return;
+  swallow(event);
+  ctx.enterRow(
+    row.key,
+    offered.includes('delete') ? 'delete' : offered.includes('cancel') ? 'cancel' : 'download',
+  );
+};
+
+/** One press, routed: the entered corner owns it when there is one, the still otherwise. */
+const handleSubfocusKey = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
+  // A key the screen acts on is the viewer steering: the ring stops following `initial`.
+  ctx.claim();
+  const current = ctx.entry();
+  if (current !== null) {
+    cornerKeys(event, { ...ctx, verb: current.verb });
+    return;
+  }
+  enterCorner(event, ctx);
+};
 
 export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
   const {
@@ -159,107 +228,38 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
 
   /**
    * The keys the ring cannot own (S2, pedido 6; T40 §5), captured on the window **before** it.
+   * `useTvFocus` listens on `window` in the bubble phase and swallows every arrow and Enter; a
+   * capture listener on the same target runs first, and `stopPropagation` keeps the press from ever
+   * reaching the ring. That is what lets `→` enter the row's action inside the still, `Enter` there
+   * download (or ask to cancel) without navigating, and `←` come back to the still.
    *
-   * `useTvFocus` listens on `window` in the bubble phase and deliberately swallows every arrow and
-   * Enter; a capture listener on the same target runs first, and `stopPropagation` keeps the press
-   * from ever reaching the ring. That is what lets `→` enter the row's action inside the still
-   * instead of leaving the season sideways, `Enter` there download (or ask to cancel) without
-   * navigating, and `←` come back to the still.
+   * The grammar lives above, in `handleSubfocusKey` and its helpers: this effect only resolves the
+   * screen's current facts into the context one press reads.
    */
   useEffect(() => {
-    const swallow = (event: KeyboardEvent): void => {
-      event.preventDefault();
-      event.stopPropagation();
+    const ctx: SubfocusKeyContext = {
+      verb: null,
+      entry: () => entryRef.current,
+      question: () => questionRef.current,
+      ask: setQuestion,
+      enterRow: (key, verb) => {
+        setEntry({ key, verb });
+        if (verb !== 'cancel') setQuestion(null);
+      },
+      leave,
+      rows,
+      focused,
+      episodeRow,
+      removalKey,
+      undoKey,
+      rowAt,
+      claim,
+      onDownload,
+      onCancel,
+      onDelete,
+      onUndo,
     };
-    const byKey = (key: string): TvEpisodeRow | undefined =>
-      rows.find((candidate) => candidate.key === key);
-
-    const onKeyDown = (event: KeyboardEvent): void => {
-      // A key the screen acts on is the viewer steering: the ring stops following `initial`.
-      claim();
-      const current = entryRef.current;
-
-      if (current?.verb === 'download') {
-        if (event.key === 'Enter') {
-          swallow(event);
-          const row = byKey(current.key);
-          if (row !== undefined) onDownload(row);
-          return;
-        }
-        if (event.key === 'ArrowLeft') {
-          swallow(event);
-          leave();
-          return;
-        }
-        if (event.key === 'ArrowRight') swallow(event);
-        return;
-      }
-
-      if (current?.verb === 'cancel') {
-        // The cancellation is destructive on the api, so Enter asks first and only the second Enter
-        // does it; `←` leaves the action without touching the download.
-        if (event.key === 'Enter') {
-          swallow(event);
-          const row = byKey(current.key);
-          if (row === undefined) return;
-          if (questionRef.current === row.key) onCancel(row);
-          else setQuestion(row.key);
-          return;
-        }
-        if (event.key === 'ArrowLeft') {
-          swallow(event);
-          leave();
-          return;
-        }
-        if (event.key === 'ArrowRight') swallow(event);
-        return;
-      }
-
-      if (current?.verb === 'delete') {
-        // T44, the same grammar as `Cancelar`: the first Enter asks, the second deletes the file,
-        // and `←` puts the ring back on the still without touching anything.
-        if (event.key === 'Enter') {
-          swallow(event);
-          const row = byKey(current.key);
-          if (row === undefined) return;
-          // T70: once the removal owns this row, the only press it answers is the undo — the same
-          // decision the card's own OK takes, so the remote never has to find the toast.
-          if (row.key === removalKey) {
-            if (row.key === undoKey) onUndo();
-            return;
-          }
-          onDelete(row);
-          return;
-        }
-        if (event.key === 'ArrowLeft') {
-          swallow(event);
-          leave();
-          return;
-        }
-        if (event.key === 'ArrowRight') swallow(event);
-        return;
-      }
-
-      if (event.key !== 'ArrowRight' || focused === null || focused.row !== episodeRow) return;
-      const row = rowAt(focused.index);
-      if (row === undefined) return;
-      // The verbs the row is really painting, from the same rule the sub-focus uses (T81). A row
-      // with none of them (a future episode, a synthetic row) grows no corner.
-      const offered = subfocusVerbs(row, row.key === removalKey);
-      if (offered.length === 0) return;
-      swallow(event);
-      if (offered.includes('delete')) {
-        setQuestion(null);
-        setEntry({ key: row.key, verb: 'delete' });
-        return;
-      }
-      if (offered.includes('cancel')) {
-        setEntry({ key: row.key, verb: 'cancel' });
-        return;
-      }
-      setEntry({ key: row.key, verb: 'download' });
-    };
-
+    const onKeyDown = (event: KeyboardEvent): void => handleSubfocusKey(event, ctx);
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
