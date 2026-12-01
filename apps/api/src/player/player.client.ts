@@ -224,11 +224,12 @@ const asNumberOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 /**
- * `{"torrents":[…]}` → the port shape. Index is the position in `files`, which is what every player
- * route expects; an entry the player cannot name is skipped instead of throwing, because one bad
- * torrent must not blind the whole playback route.
+ * `{"torrents":[…]}` → the port shape. `index` is `files[].index` — the value every player route
+ * takes — and only falls back to the array position for a payload that omits it; an entry the
+ * player cannot name is skipped instead of throwing, because one bad torrent must not blind the
+ * whole playback route.
  */
-const parseTorrents = (body: unknown): PlayerTorrent[] => {
+export const parseTorrents = (body: unknown): PlayerTorrent[] => {
   const list = asRecord(body).torrents;
   if (!Array.isArray(list)) throw new PlayerUnreachableError('player list has no torrents array');
 
@@ -248,19 +249,20 @@ const parseTorrents = (body: unknown): PlayerTorrent[] => {
   return torrents;
 };
 
-const parseFile = (file: unknown, index: number): PlayerFile => {
+const parseFile = (file: unknown, position: number): PlayerFile => {
   const record = asRecord(file);
   const length = asNumber(record.length);
   const completed = asNumber(record.bytesCompleted);
+  const index = asNumberOrNull(record.index);
   return {
-    index,
+    index: index === null || index < 0 ? position : index,
     name: asString(record.name),
     length,
     bytesCompleted: completed > length ? length : completed,
   };
 };
 
-const parseSubtitleInfo = (body: unknown): PlayerSubtitleInfo => {
+export const parseSubtitleInfo = (body: unknown): PlayerSubtitleInfo => {
   const record = asRecord(body);
   const tracks = Array.isArray(record.tracks) ? record.tracks : [];
   return {

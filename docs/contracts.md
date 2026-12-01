@@ -789,6 +789,16 @@ media never passes through the api — the player's own `/hls/…`
 playlist is fetched by the client (the library, see below), which the player serves with
 `Access-Control-Allow-Origin: *` and `X-Player-Token` in the allowlist.
 
+**The two payloads are pinned, not described (T1.3).** `contracts/player/torrents.v1.json` and
+`contracts/player/subtitle-info.v1.json` are a capture of what the player answers (contract 1), and
+both repositories assert against them: the player drives `_list_torrents` and the subtitle-info
+handler and compares the JSON to its own vendored copy (`test/test_contract.py`), the api feeds the
+same bodies through `parseTorrents`/`parseSubtitleInfo`
+(`apps/api/src/player/player.contract.spec.ts`). A field renamed on one side turns one of the two
+suites red. `files[].index` is the `{index}` every player route takes, so the parser keeps it and
+falls back to the array position only when the payload omits it — the two stopped agreeing the day a
+torrent list stopped being the identity permutation.
+
 ### Player UI library (T38) — the UI contract
 
 The player's **UI** is consumed as a package, not embedded from another origin:
