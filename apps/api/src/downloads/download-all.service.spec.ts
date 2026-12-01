@@ -492,16 +492,18 @@ const createSeriesService = (options: CreateFixtureOptions = {}) => {
     : vi.fn(async () => ({ seriesId: 55, queued: 0, skipped: 0, episodes: [], failed: [] }));
   const downloadAll = { run } as unknown as DownloadAllService;
 
-  const service = new SeriesService(
+  const service = new SeriesService({
     seriesRepo,
     episodeRepo,
     releaseRepo,
     queueRepo,
     aniList,
-    publisher as never,
+    publisher: publisher as never,
     config,
     downloadAll,
-  );
+    playerVerdicts: null,
+    playerSessions: null,
+  });
 
   return { service, seriesRepo, episodeRepo, run, publisher };
 };

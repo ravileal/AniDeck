@@ -11,14 +11,8 @@ import type { DownloadAllService } from '../downloads/download-all.service.js';
 import type { PlayerFileVerdictPort, PlayerSessionPort } from '../player/player.port.js';
 import type { AniListPort } from './series.providers.js';
 
-/**
- * Everything the series use cases need from the outside world (T2.2).
- *
- * `SeriesService` owns the Nest injection and builds this once; the use-case modules (create, read,
- * update flow, download, removal) take it as their single argument, so none of them grows a
- * ten-parameter constructor of its own and every dependency stays explicit at the call site.
- */
-export interface SeriesDeps {
+/** What the series use cases read from outside (T2.2), assembled as `SERIES_SERVICE_DEPS`. */
+export interface SeriesServiceDeps {
   readonly seriesRepo: SeriesRepository;
   readonly episodeRepo: EpisodeRepository;
   readonly releaseRepo: ReleaseRepository;
@@ -31,5 +25,10 @@ export interface SeriesDeps {
   readonly playerVerdicts: PlayerFileVerdictPort | null;
   /** T52: absent means the stack has no player, so the delete has nothing to stop. */
   readonly playerSessions: PlayerSessionPort | null;
-  readonly logger: Logger;
 }
+
+/** What the use cases read: the collaborators above plus the facade's own logger. */
+export type SeriesDeps = SeriesServiceDeps & { readonly logger: Logger };
+
+/** Token of the object the module assembles for `SeriesService`. */
+export const SERIES_SERVICE_DEPS = Symbol('SeriesServiceDeps');

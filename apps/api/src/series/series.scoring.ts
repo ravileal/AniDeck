@@ -1,29 +1,9 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DEFAULT_SCORE_PROFILE, mergeScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
-import {
-  DATABASE_CONTEXT,
-  EPISODE_REPOSITORY,
-  RELEASE_REPOSITORY,
-  SERIES_REPOSITORY,
-  SETTINGS_REPOSITORY,
-} from '../db/nest.providers.js';
-import type { DatabaseContext } from '../db/index.js';
-import type {
-  EpisodeRepository,
-  ReleaseRepository,
-  SeriesRepository,
-  SettingsRepository,
-} from '../db/ports.js';
 import { readScoringProfile } from '../db/repositories/settings.repository.js';
 import type { Release, Series } from '../db/types.js';
-import { ReleaseDescriptionsService } from '../releases/release-descriptions.service.js';
-import {
-  ReleasesService,
-  keepForSeriesTitle,
-  scoringProfile,
-  searchAliases,
-} from '../releases/releases.service.js';
+import { keepForSeriesTitle, scoringProfile, searchAliases } from '../releases/releases.service.js';
 import {
   buildAttributes,
   mergeProfilePatches,
@@ -37,6 +17,8 @@ import {
   resolvePreviewEpisode,
 } from '../scoring/scoring.preview.js';
 import { PREVIEW_DESCRIPTION_FETCHES } from '../scoring/scoring.service.js';
+import { SERIES_SCORING_DEPS } from './series.scoring.deps.js';
+import type { SeriesScoringDeps } from './series.scoring.deps.js';
 import type { ScoringDto, ScoringPreviewDto, ScoringProfilePatch } from './series.scoring.dto.js';
 
 /**
@@ -53,23 +35,15 @@ import type { ScoringDto, ScoringPreviewDto, ScoringProfilePatch } from './serie
 export class SeriesScoringService {
   private readonly logger = new Logger(SeriesScoringService.name);
 
-  constructor(
-    @Inject(SERIES_REPOSITORY) private readonly seriesRepo: SeriesRepository,
-    @Inject(RELEASE_REPOSITORY) private readonly releaseRepo: ReleaseRepository,
-    @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
-    @Inject(EPISODE_REPOSITORY) private readonly episodeRepo: EpisodeRepository,
-    @Inject(DATABASE_CONTEXT) private readonly database: DatabaseContext,
-    @Inject(ReleasesService) private readonly releaseSearch: ReleasesService,
-    @Inject(ReleaseDescriptionsService)
-    private readonly descriptions: ReleaseDescriptionsService,
-  ) {}
+  /** One value assembled by `SeriesModule` (`SERIES_SCORING_DEPS`), named here field by field. */
+  constructor(@Inject(SERIES_SCORING_DEPS) private readonly deps: SeriesScoringDeps) {}
 
   async get(seriesId: number): Promise<ScoringDto> {
     const series = await this.findSeriesOrThrow(seriesId);
     const [stored, global, releases] = await Promise.all([
-      this.database.readStoredScoreProfile(seriesId),
-      readScoringProfile(this.settings),
-      this.releaseRepo.listBySeries(seriesId),
+      this.deps.database.readStoredScoreProfile(seriesId),
+      readScoringProfile(this.deps.settings),
+      this.deps.releaseRepo.listBySeries(seriesId),
     ]);
     return this.toDto(series, stored, global, releases);
   }
@@ -79,8 +53,8 @@ export class SeriesScoringService {
     const series = await this.findSeriesOrThrow(seriesId);
     const patch = toProfilePatch(body);
     const [stored, global] = await Promise.all([
-      this.database.readStoredScoreProfile(seriesId),
-      readScoringProfile(this.settings),
+      this.deps.database.readStoredScoreProfile(seriesId),
+      readScoringProfile(this.deps.settings),
     ]);
 
     const combined = mergeProfilePatches((stored as ScoringProfilePatch | null) ?? {}, patch);
@@ -89,19 +63,19 @@ export class SeriesScoringService {
     const next = profilesEqual(mergeScoreProfile(base, combined), base) ? null : combined;
 
     // `score_profile` is typed as a complete profile for pre-T11.2 rows; this task stores the patch.
-    const updated = await this.seriesRepo.update(seriesId, {
+    const updated = await this.deps.seriesRepo.update(seriesId, {
       scoreProfile: next as SeriesScoreProfile | null,
     });
     if (updated === null) throw new NotFoundException({ error: 'not_found' });
 
-    const releases = await this.releaseRepo.listBySeries(seriesId);
+    const releases = await this.deps.releaseRepo.listBySeries(seriesId);
     return this.toDto(series, next as SeriesScoreProfile | null, global, releases);
   }
 
   /** `DELETE`: clears the column so the series inherits the global profile again. */
   async remove(seriesId: number): Promise<void> {
     await this.findSeriesOrThrow(seriesId);
-    const updated = await this.seriesRepo.update(seriesId, { scoreProfile: null });
+    const updated = await this.deps.seriesRepo.update(seriesId, { scoreProfile: null });
     if (updated === null) throw new NotFoundException({ error: 'not_found' });
   }
 
@@ -121,13 +95,13 @@ export class SeriesScoringService {
     const series = await this.findSeriesOrThrow(seriesId);
     // T14.3: the per-series preview searches once when the series has no stored row yet, exactly
     // like the global preview, so both screens answer about a feed somebody read.
-    await this.releaseSearch.ensureStored(seriesId, { season: series.seasonIndex });
+    await this.deps.releaseSearch.ensureStored(seriesId, { season: series.seasonIndex });
 
     const patch = toProfilePatch(body);
     const [stored, global, releases] = await Promise.all([
-      this.database.readStoredScoreProfile(seriesId),
-      readScoringProfile(this.settings),
-      this.releaseRepo.listBySeries(seriesId),
+      this.deps.database.readStoredScoreProfile(seriesId),
+      readScoringProfile(this.deps.settings),
+      this.deps.releaseRepo.listBySeries(seriesId),
     ]);
 
     // T9.11 + T14.2: the candidate is the profile the feed scores with — the derived title aliases
@@ -147,7 +121,7 @@ export class SeriesScoringService {
       series,
       requestedEpisode: options.episode,
       releases: served,
-      episodes: this.episodeRepo,
+      episodes: this.deps.episodeRepo,
     });
 
     // Level 2 (T17.2): the same walk the global preview and the refresh call — evidence first, the
@@ -156,7 +130,7 @@ export class SeriesScoringService {
       releases: served,
       candidate,
       context: { season, episode },
-      service: this.descriptions,
+      service: this.deps.descriptions,
       budget: PREVIEW_DESCRIPTION_FETCHES,
     });
     this.logger.log(`preview series ${seriesId}: ${reading.logLine}`);
@@ -202,7 +176,7 @@ export class SeriesScoringService {
   }
 
   private async findSeriesOrThrow(id: number): Promise<Series> {
-    const series = await this.seriesRepo.findById(id);
+    const series = await this.deps.seriesRepo.findById(id);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
     return series;
   }

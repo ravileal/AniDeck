@@ -20,19 +20,16 @@ import {
   AniListResponseError,
   AniListUnavailableError,
   DEFAULT_SEARCH_LIMIT,
-  DEFAULT_SEASONAL_LIMIT,
-  MAX_SEASONAL_LIMIT,
-  currentSeason,
-  isMediaSeason,
   localSeriesToMetadata,
   rankSearchResults,
   SeasonListing,
   tokenizeQuery,
   type AnimeMetadata,
-  type MediaSeason,
   type RankedAnime,
   type SeasonPageAnswer,
 } from '../metadata/index.js';
+import { parseLimit, readSeasonQuery } from './metadata.query.js';
+import type { SeasonQuery } from './metadata.query.js';
 import type { AnimePreviewDto } from './series.dto.js';
 import { ANILIST_CLIENT } from './series.providers.js';
 import type { AniListPort } from './series.providers.js';
@@ -114,21 +111,10 @@ export class MetadataController {
    */
   @Get('season')
   async season(
-    @Query('season') seasonRaw: string | undefined,
-    @Query('year') yearRaw: string | undefined,
-    @Query('limit') limitRaw: string | undefined,
-    @Query('page') pageRaw: string | undefined,
-    @Query('refresh') refreshRaw: string | undefined,
+    @Query() query: SeasonQuery,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AnimeMetadata[]> {
-    const fallback = currentSeason();
-    const answer = await this.seasons.page({
-      season: readSeason(seasonRaw, fallback.season),
-      year: readYear(yearRaw, fallback.year),
-      perPage: parseLimit(limitRaw, DEFAULT_SEASONAL_LIMIT, MAX_SEASONAL_LIMIT),
-      page: parsePage(pageRaw),
-      refresh: parseFlag(refreshRaw),
-    });
+    const answer = await this.seasons.page(readSeasonQuery(query));
     writeSeasonHeaders(response, answer);
     return answer.entries;
   }
@@ -198,63 +184,10 @@ const writeSeasonHeaders = (response: Response, answer: SeasonPageAnswer): void 
   }
 };
 
-/** The `season` query value: the current cour when blank, a 400 when it is not AniList's word. */
-const readSeason = (raw: string | undefined, fallback: MediaSeason): MediaSeason => {
-  const value = (raw ?? '').trim().toUpperCase();
-  if (value === '') return fallback;
-  if (!isMediaSeason(value)) throw new BadRequestException({ error: 'invalid_season' });
-  return value;
-};
-
-/** The `year` query value: the current cour's year when blank, a 400 on anything not four digits. */
-const readYear = (raw: string | undefined, fallback: number): number => {
-  const value = (raw ?? '').trim();
-  return value === '' ? fallback : parseSeasonYear(value);
-};
-
 const toSearchResult = (ranked: RankedAnime): MetadataSearchResultDto => ({
   ...ranked.media,
   matchScore: Math.round(ranked.matchScore * 1000) / 1000,
 });
-
-/** `limit` is a convenience, not a contract: a bad or negative value falls back to the default and
- * a value past the ceiling is clamped, so a client can never ask for more than the route promises. */
-function parseLimit(raw: string | undefined, fallback: number, max: number): number {
-  const value = raw?.trim() ?? '';
-  if (value === '') return fallback;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(Math.max(Math.trunc(parsed), 1), max);
-}
-
-/** Hard stop for the page index: AniList caps a cour well below this, and the key is a string. */
-const MAX_SEASON_PAGE = 500;
-
-/** `page` is 1-based and forgiving like `limit`: blank/non-numeric is page 1 and an absurd index
- * is clamped, so a broken URL still answers the first page instead of a 400. */
-function parsePage(raw: string | undefined): number {
-  const value = raw?.trim() ?? '';
-  if (value === '') return 1;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return 1;
-  return Math.min(Math.max(Math.trunc(parsed), 1), MAX_SEASON_PAGE);
-}
-
-/** `refresh=1` / `refresh=true` (T63): read past the cache. Anything else is "use the cache". */
-function parseFlag(raw: string | undefined): boolean {
-  const value = raw?.trim().toLowerCase() ?? '';
-  return value === '1' || value === 'true' || value === 'yes';
-}
-
-/** Four-digit release year; anything else is a 400 `{error:'invalid_year'}`. */
-function parseSeasonYear(raw: string): number {
-  if (!/^\d{4}$/.test(raw)) throw new BadRequestException({ error: 'invalid_year' });
-  const year = Number(raw);
-  if (!Number.isSafeInteger(year) || year < 1940 || year > 2100) {
-    throw new BadRequestException({ error: 'invalid_year' });
-  }
-  return year;
-}
 
 /** Positive integer path segment; `12abc` and `0` are both a 400, never an AniList call. */
 const parsePositiveInteger = (raw: string): number => {

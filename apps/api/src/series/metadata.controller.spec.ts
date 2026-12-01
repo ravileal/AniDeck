@@ -265,14 +265,7 @@ describe('GET /api/v1/metadata/season (T42/T63)', () => {
     const test = harness();
     const expected = currentSeason();
 
-    const result = await test.controller.season(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      test.response,
-    );
+    const result = await test.controller.season({}, test.response);
 
     expect(test.seasonPage).toHaveBeenCalledWith(expected.season, expected.year, {
       page: 1,
@@ -288,11 +281,7 @@ describe('GET /api/v1/metadata/season (T42/T63)', () => {
     const test = harness({ seasonal: [media({ anilistId: 7 })], hasNextPage: true });
 
     const result = await test.controller.season(
-      'winter',
-      '2026',
-      '99',
-      '2',
-      undefined,
+      { season: 'winter', year: '2026', limit: '99', page: '2' },
       test.response,
     );
 
@@ -310,22 +299,14 @@ describe('GET /api/v1/metadata/season (T42/T63)', () => {
     const expected = currentSeason();
 
     await test.controller.season(
-      expected.season,
-      String(expected.year),
-      undefined,
-      undefined,
-      undefined,
+      { season: expected.season, year: String(expected.year) },
       test.response,
     );
     const first = { ...test.headers };
 
     // Second read: the api's own cache answers, and the headers say so with its age.
     await test.controller.season(
-      expected.season,
-      String(expected.year),
-      undefined,
-      undefined,
-      undefined,
+      { season: expected.season, year: String(expected.year) },
       test.response,
     );
 
@@ -340,13 +321,13 @@ describe('GET /api/v1/metadata/season (T42/T63)', () => {
   it('reads past the cache on refresh=1 and replaces the stored page', async () => {
     const test = harness({ seasonal: [media()] });
 
-    await test.controller.season('FALL', '2026', undefined, undefined, undefined, test.response);
+    await test.controller.season({ season: 'FALL', year: '2026' }, test.response);
     expect(test.headers['x-season-cache']).toBe('miss');
 
-    await test.controller.season('FALL', '2026', undefined, undefined, undefined, test.response);
+    await test.controller.season({ season: 'FALL', year: '2026' }, test.response);
     expect(test.headers['x-season-cache']).toBe('hit');
 
-    await test.controller.season('FALL', '2026', undefined, undefined, '1', test.response);
+    await test.controller.season({ season: 'FALL', year: '2026', refresh: '1' }, test.response);
     expect(test.headers['x-season-cache']).toBe('miss');
     expect(test.seasonPage).toHaveBeenCalledTimes(2);
   });
@@ -355,13 +336,13 @@ describe('GET /api/v1/metadata/season (T42/T63)', () => {
     const test = harness();
 
     await expect(
-      test.controller.season('MONSOON', undefined, undefined, undefined, undefined, test.response),
+      test.controller.season({ season: 'MONSOON' }, test.response),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      test.controller.season('WINTER', '20x6', undefined, undefined, undefined, test.response),
+      test.controller.season({ season: 'WINTER', year: '20x6' }, test.response),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      test.controller.season('WINTER', '0', undefined, undefined, undefined, test.response),
+      test.controller.season({ season: 'WINTER', year: '0' }, test.response),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(test.seasonPage).not.toHaveBeenCalled();
   });
@@ -378,7 +359,7 @@ describe('GET /api/v1/metadata/season (T42/T63)', () => {
     } as unknown as SeriesRepository);
     const { response, headers } = responseSpy();
 
-    const result = await controller.season('FALL', '2024', '50', undefined, undefined, response);
+    const result = await controller.season({ season: 'FALL', year: '2024', limit: '50' }, response);
 
     expect(result).toHaveLength(50);
     expect(result[0]?.anilistId).toBe(11);
@@ -390,7 +371,10 @@ describe('GET /api/v1/metadata/season (T42/T63)', () => {
   it('writes every header of the SEASON_HEADERS table and nothing else', async () => {
     const test = harness({ seasonal: [media({ anilistId: 7 })], hasNextPage: true });
 
-    await test.controller.season('winter', '2026', '50', '3', '1', test.response);
+    await test.controller.season(
+      { season: 'winter', year: '2026', limit: '50', page: '3', refresh: '1' },
+      test.response,
+    );
 
     expect(Object.keys(test.headers).sort()).toEqual([
       'x-season-cache',

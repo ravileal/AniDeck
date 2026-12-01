@@ -166,21 +166,28 @@ const buildService = (
 ): { service: SeriesService; series: FakeSeriesRepository; runs: number[] } => {
   const series = new FakeSeriesRepository();
   const runs: number[] = [];
-  const service = new SeriesService(
-    series,
-    { createMany: async () => [], listBySeries: async () => [] } as unknown as EpisodeRepository,
-    {} as unknown as ReleaseRepository,
-    {} as unknown as QueueRepository,
-    new FakeAniList(entry),
-    { publish: async () => ({ eventId: 1, status: 202 }) } as unknown as EventPublisherPort,
-    { libraryPath: '/library' } as unknown as AppConfig,
-    {
+  const service = new SeriesService({
+    seriesRepo: series,
+    episodeRepo: {
+      createMany: async () => [],
+      listBySeries: async () => [],
+    } as unknown as EpisodeRepository,
+    releaseRepo: {} as unknown as ReleaseRepository,
+    queueRepo: {} as unknown as QueueRepository,
+    aniList: new FakeAniList(entry),
+    publisher: {
+      publish: async () => ({ eventId: 1, status: 202 }),
+    } as unknown as EventPublisherPort,
+    config: { libraryPath: '/library' } as unknown as AppConfig,
+    downloadAll: {
       run: async (id: number) => {
         runs.push(id);
         return { queued: 0, skipped: 0, episodes: [], failed: [] };
       },
     } as unknown as DownloadAllService,
-  );
+    playerVerdicts: null,
+    playerSessions: null,
+  });
   return { service, series, runs };
 };
 
@@ -363,15 +370,15 @@ const seriesRow = (overrides: Partial<Series> = {}): Series => ({
 describe('SeriesService.get — the detail list reaches the airing schedule (T9.10)', () => {
   it('lists the next episodes of a releasing series whose count AniList does not know', async () => {
     const row = seriesRow();
-    const service = new SeriesService(
-      {
+    const service = new SeriesService({
+      seriesRepo: {
         findById: async () => row,
         list: async () => [row],
       } as unknown as SeriesRepository,
-      { listBySeries: async () => [] } as unknown as EpisodeRepository,
-      { listBySeries: async () => [] } as unknown as ReleaseRepository,
-      { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
-      new FakeAniList(
+      episodeRepo: { listBySeries: async () => [] } as unknown as EpisodeRepository,
+      releaseRepo: { listBySeries: async () => [] } as unknown as ReleaseRepository,
+      queueRepo: { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
+      aniList: new FakeAniList(
         media({
           episodesTotal: null,
           airDates: {
@@ -381,12 +388,16 @@ describe('SeriesService.get — the detail list reaches the airing schedule (T9.
           },
         }),
       ),
-      { publish: async () => ({ eventId: 1, status: 202 }) } as unknown as EventPublisherPort,
-      { libraryPath: '/library' } as unknown as AppConfig,
-      {
+      publisher: {
+        publish: async () => ({ eventId: 1, status: 202 }),
+      } as unknown as EventPublisherPort,
+      config: { libraryPath: '/library' } as unknown as AppConfig,
+      downloadAll: {
         run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
       } as unknown as DownloadAllService,
-    );
+      playerVerdicts: null,
+      playerSessions: null,
+    });
 
     const dto = await service.get(1);
 
@@ -405,12 +416,12 @@ describe('SeriesService.get — the detail list reaches the airing schedule (T9.
       nextEpisodeNumber: null,
       nextEpisodeAt: null,
     });
-    const service = new SeriesService(
-      {
+    const service = new SeriesService({
+      seriesRepo: {
         findById: async () => row,
         list: async () => [row],
       } as unknown as SeriesRepository,
-      {
+      episodeRepo: {
         listBySeries: async () => [
           {
             id: 11,
@@ -425,21 +436,25 @@ describe('SeriesService.get — the detail list reaches the airing schedule (T9.
           },
         ],
       } as unknown as EpisodeRepository,
-      { listBySeries: async () => [] } as unknown as ReleaseRepository,
-      { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
-      new FakeAniList(
+      releaseRepo: { listBySeries: async () => [] } as unknown as ReleaseRepository,
+      queueRepo: { listBySeriesWithContext: async () => [] } as unknown as QueueRepository,
+      aniList: new FakeAniList(
         media({
           status: 'FINISHED',
           episodesTotal: null,
           airDates: { 1: '2020-10-03T12:00:00.000Z', 2: '2020-10-10T12:00:00.000Z' },
         }),
       ),
-      { publish: async () => ({ eventId: 1, status: 202 }) } as unknown as EventPublisherPort,
-      { libraryPath: '/library' } as unknown as AppConfig,
-      {
+      publisher: {
+        publish: async () => ({ eventId: 1, status: 202 }),
+      } as unknown as EventPublisherPort,
+      config: { libraryPath: '/library' } as unknown as AppConfig,
+      downloadAll: {
         run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
       } as unknown as DownloadAllService,
-    );
+      playerVerdicts: null,
+      playerSessions: null,
+    });
 
     const dto = await service.get(1);
 
@@ -643,30 +658,31 @@ const buildEpisodeHarness = (
   const queueRepo = Array.isArray(queue) ? new FakeQueueRepository(queue) : queue;
   const sessionPort = sessions instanceof FakePlayerSessions ? sessions : new FakePlayerSessions();
   const published: { topic: string; payload: unknown; key: string }[] = [];
-  const service = new SeriesService(
-    {
+  const service = new SeriesService({
+    seriesRepo: {
       findById: async (id: number) => (id === row.id ? row : null),
       list: async () => [row],
       delete: async () => true,
     } as unknown as SeriesRepository,
-    episodes as unknown as EpisodeRepository,
-    { listBySeries: async () => [] } as unknown as ReleaseRepository,
-    queueRepo as unknown as QueueRepository,
-    new FakeAniList(media({ episodesTotal: null })),
-    publisher ??
+    episodeRepo: episodes as unknown as EpisodeRepository,
+    releaseRepo: { listBySeries: async () => [] } as unknown as ReleaseRepository,
+    queueRepo: queueRepo as unknown as QueueRepository,
+    aniList: new FakeAniList(media({ episodesTotal: null })),
+    publisher:
+      publisher ??
       ({
         publish: async (topic: string, payload: unknown, options: { idempotencyKey: string }) => {
           published.push({ topic, payload, key: options.idempotencyKey });
           return { eventId: published.length, status: 202 };
         },
       } as unknown as EventPublisherPort),
-    { libraryPath } as unknown as AppConfig,
-    {
+    config: { libraryPath } as unknown as AppConfig,
+    downloadAll: {
       run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
     } as unknown as DownloadAllService,
-    verdicts ?? null,
-    sessionPort,
-  );
+    playerVerdicts: verdicts ?? null,
+    playerSessions: sessionPort,
+  });
   return { service, episodes, queue: queueRepo, published, sessions: sessionPort };
 };
 

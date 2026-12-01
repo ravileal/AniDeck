@@ -575,12 +575,28 @@ describe('buildEpisodeList — the six states and the covering download (T20.1)'
   });
 
   it('answers upcoming for a future air date, and ready for a past or null one', () => {
-    expect(episodeStatus(false, true, null, future, now)).toBe('upcoming');
-    expect(episodeStatus(false, true, null, past, now)).toBe('ready');
-    expect(episodeStatus(false, true, null, null, now)).toBe('ready');
+    expect(
+      episodeStatus({ hasFile: false, monitored: true, match: null, airDate: future, now }),
+    ).toBe('upcoming');
+    expect(
+      episodeStatus({ hasFile: false, monitored: true, match: null, airDate: past, now }),
+    ).toBe('ready');
+    expect(
+      episodeStatus({ hasFile: false, monitored: true, match: null, airDate: null, now }),
+    ).toBe('ready');
     // An unparseable date, or a missing clock, is not upcoming either.
-    expect(episodeStatus(false, true, null, 'not a date', now)).toBe('ready');
-    expect(episodeStatus(false, true, null, future, new Date(''))).toBe('ready');
+    expect(
+      episodeStatus({ hasFile: false, monitored: true, match: null, airDate: 'not a date', now }),
+    ).toBe('ready');
+    expect(
+      episodeStatus({
+        hasFile: false,
+        monitored: true,
+        match: null,
+        airDate: future,
+        now: new Date(''),
+      }),
+    ).toBe('ready');
   });
 
   it('carries the covering queue id and state, and null when nothing covers the episode', () => {
@@ -1099,12 +1115,50 @@ describe('buildEpisodeList — the file × player state (T47)', () => {
     const now = new Date(NOW);
     const failed = { state: 'player_unavailable', reason: 'player_unreachable' } as const;
 
-    expect(episodeStatus(true, true, null, null, now, false, failed)).toBe('failed');
     expect(
-      episodeStatus(true, true, null, null, now, false, { state: 'ready', reason: null }),
+      episodeStatus({
+        hasFile: true,
+        monitored: true,
+        match: null,
+        airDate: null,
+        now,
+        unaired: false,
+        player: failed,
+      }),
+    ).toBe('failed');
+    expect(
+      episodeStatus({
+        hasFile: true,
+        monitored: true,
+        match: null,
+        airDate: null,
+        now,
+        unaired: false,
+        player: { state: 'ready', reason: null },
+      }),
     ).toBe('imported');
     // A player failure never changes a row that has no file: that row is judged by its download.
-    expect(episodeStatus(false, true, null, null, now, false, failed)).toBe('ready');
-    expect(episodeStatus(false, false, null, null, now, false, failed)).toBe('untracked');
+    expect(
+      episodeStatus({
+        hasFile: false,
+        monitored: true,
+        match: null,
+        airDate: null,
+        now,
+        unaired: false,
+        player: failed,
+      }),
+    ).toBe('ready');
+    expect(
+      episodeStatus({
+        hasFile: false,
+        monitored: false,
+        match: null,
+        airDate: null,
+        now,
+        unaired: false,
+        player: failed,
+      }),
+    ).toBe('untracked');
   });
 });

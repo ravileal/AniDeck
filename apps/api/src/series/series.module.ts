@@ -7,6 +7,7 @@ import { ReleaseDescriptionsModule } from '../releases/release-descriptions.modu
 import { ReleasesModule } from '../releases/releases.module.js';
 import { MetadataController } from './metadata.controller.js';
 import { SeriesController } from './series.controller.js';
+import { seriesScoringDepsProvider, seriesServiceDepsProvider } from './series.deps.providers.js';
 import { aniListClientProvider, ANILIST_CLIENT } from './series.providers.js';
 import { SeriesRefreshService } from './series.refresh.js';
 import { SeriesScoringService } from './series.scoring.js';
@@ -14,21 +15,17 @@ import { SeriesService } from './series.service.js';
 import { translatorClientProvider } from './series.translation.js';
 
 /**
- * Tracking list feature module (task T2.2).
- *
- * `DatabaseModule` is imported again even though `AppModule` already does: Nest shares the module
- * instance, so this is the same knex pool and the same repository singletons, not a second
- * connection. The event publisher comes from the global `EventHubModule` (T4.1). `ReleasesModule`
- * gives the series preview the release search a series with no stored row runs once (T14.3), and
- * `ReleaseDescriptionsModule` gives it the one page reader the preview shares with the refresh — the
- * same cache and cap, never a second client behind the same table (T14.1/T15.2).
+ * Tracking list feature module (task T2.2). `DatabaseModule` is imported again even though
+ * `AppModule` already does: Nest shares the module instance, so this is the same knex pool and the
+ * same repository singletons, not a second connection. The event publisher comes from the global
+ * `EventHubModule` (T4.1), `ReleasesModule` and `ReleaseDescriptionsModule` give the preview its one
+ * search and one page reader (T14.3), the two `*DepsProvider` entries assemble the dependency
+ * objects the services take (W8a), and `PlayerModule` shares the T47 verdict store per process.
  */
 @Module({
   imports: [
     DatabaseModule,
     DownloadsModule,
-    // T47: the episode list reads the last player verdict of each file (and the delete forgets it),
-    // so the series feature and the player share one verdict store per process.
     PlayerModule,
     ProgressModule,
     ReleaseDescriptionsModule,
@@ -36,6 +33,8 @@ import { translatorClientProvider } from './series.translation.js';
   ],
   controllers: [SeriesController, MetadataController],
   providers: [
+    seriesServiceDepsProvider,
+    seriesScoringDepsProvider,
     SeriesService,
     SeriesRefreshService,
     SeriesScoringService,
