@@ -34,7 +34,7 @@ Por quê (registrar no doc):
 
 ## Exceções adicionais
 
-- `apps/api/src/migrations/**`: **fora das métricas de tamanho** (igual a teste) — são scripts datados e mecânicos; continuam sob complexidade e aninhamento.
+- `apps/api/src/**/migrations/**`: **fora das métricas de tamanho** (igual a teste) — são scripts datados e mecânicos; continuam sob complexidade e aninhamento.
 - Testes seguem como estão hoje (fora de tamanho e duplicação).
 
 ## Regra da catraca (não mudar)
@@ -50,7 +50,7 @@ A tabela do `pnpm quality` passa a mostrar **uma seção por perfil** (api, web,
 1. `pnpm -s quality` → `QUALITY: PASS` na árvore atual, com a tabela por perfil.
 2. Prova de que os contextos são diferentes: um arquivo descartável em `apps/api/src` com função de 150 linhas → **FAIL** (teto 80); a **mesma** função num arquivo descartável em `apps/web/src` → **PASS** (teto 200). Apagar depois.
 3. Prova do `default`: arquivo descartável fora de `apps/*/src` não existe no scan — então prove o `default` com um arquivo em `packages/x/src` que viole o teto de packages (function 130 > 120) → FAIL.
-4. Migração: um arquivo descartável em `apps/api/src/migrations/` com 500 linhas → **PASS** (isento de tamanho), mas com complexidade 20 → **FAIL**.
+4. Migração: um arquivo descartável em `apps/api/src/**/migrations/**` com 500 linhas → **PASS** (isento de tamanho), mas com complexidade 20 → **FAIL**.
 5. `node scripts/gate.sh` → `GATE: PASS` (5/5).
 6. `docs/quality-gates.md` com a tabela de perfis, os números medidos e o parágrafo do "por quê".
 7. Baseline só muda se necessário; se mudar, explicar.
