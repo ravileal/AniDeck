@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
-import { GrabService } from '../queue/grab.service.js';
+import { grabProviders } from '../queue/grab.providers.js';
 import { WatchdogClockModule } from '../queue/watchdog-clock.module.js';
 import { ReleasesModule } from '../releases/releases.module.js';
 import { SeriesModule } from '../series/series.module.js';
@@ -18,16 +18,16 @@ import { AiringSubscriber } from './airing.subscriber.js';
  * included, as the add and the metadata routes. The hub subscriber base resolves `DeliveryVerifier`
  * from the global `EventHubModule` (T4.1).
  *
- * `ReleasesModule` exports the search-and-persist service the policy reads. `GrabService` is
- * provided here as well as in `AppModule` (and in `DownloadsModule`): it is a stateless class that
- * writes through the shared repositories and publisher, so a second instance is not a second
- * publish path — the scan queues exactly like the button does. Its hub clock (T28.5) comes from
- * `WatchdogClockModule`, imported here for the same reason the repositories are.
+ * `ReleasesModule` exports the search-and-persist service the policy reads. The grab comes from
+ * `grabProviders`, as in the other modules: `GrabService`'s one `GrabDeps` argument is an interface
+ * Nest cannot resolve by type, so only that list supplies the database, publisher, config and hub
+ * clock (`WatchdogClockModule`, imported for the same reason as the repositories). The instance is
+ * stateless, so a second one writes through the same repositories and publisher, not a second path.
  */
 @Module({
   imports: [DatabaseModule, SeriesModule, ReleasesModule, WatchdogClockModule],
   controllers: [AiringController, AiringSubscriber],
-  providers: [AiringScanService, AiringGrabService, GrabService],
+  providers: [AiringScanService, AiringGrabService, ...grabProviders],
   exports: [AiringScanService],
 })
 export class AiringModule {}
