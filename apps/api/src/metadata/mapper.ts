@@ -6,6 +6,7 @@
  * title", and the UI would otherwise render a blank line.
  */
 import type { AnimeMetadata, AnimeRelation, AniListMediaNode } from './types.js';
+import { readRequiredTable, type TableRow } from '../common/field-table.js';
 
 /** Trimmed string, or `null` for missing/blank/non-string values. */
 export function textOrNull(value: unknown): string | null {
@@ -173,7 +174,7 @@ export function mapRelations(value: unknown): AnimeRelation[] {
 type Node = Record<string, unknown>;
 
 /** One row per `AnimeRelation` leaf: how it is read, and whether an edge without it is no edge. */
-type RelationRow = readonly [(node: Node, edge: Node) => string | number | null, boolean];
+type RelationRow<K extends keyof AnimeRelation> = TableRow<AnimeRelation, K, [Node, Node]>;
 
 /** The title as an edge reads it: romaji, else english — AniList always sends one of the two. */
 const relationTitle = (node: Node): string | null =>
@@ -189,17 +190,13 @@ const RELATION_ROWS = {
   year: [(node: Node) => numberOrNull(node.seasonYear), false],
   status: [(node: Node) => textOrNull(node.status), false],
   coverImage: [(node: Node) => textOrNull(asRecord(node.coverImage)?.large), false],
-} satisfies Record<keyof AnimeRelation, RelationRow>;
+} satisfies { readonly [K in keyof AnimeRelation]: RelationRow<K> };
 
 function mapRelation(value: unknown): AnimeRelation | null {
   const edge = asRecord(value);
   const node = edge === null ? null : asRecord(edge.node);
   if (edge === null || node === null) return null;
-
-  const rows = Object.entries(RELATION_ROWS) as [keyof AnimeRelation, RelationRow][];
-  const leaves = Object.fromEntries(rows.map(([field, [read]]) => [field, read(node, edge)]));
-  if (rows.some(([field, [, required]]) => required && leaves[field] === null)) return null;
-  return leaves as unknown as AnimeRelation;
+  return readRequiredTable<AnimeRelation, [Node, Node]>(RELATION_ROWS, node, edge);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

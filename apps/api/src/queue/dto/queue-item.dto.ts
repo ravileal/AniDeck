@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { readTable } from '../../common/field-table.js';
 import type {
   QueueFileInfo,
   QueueItem,
@@ -245,9 +246,5 @@ const QUEUE_ITEM_FIELDS = {
 };
 
 /** Domain queue item + context → HTTP shape; every field is read by `QUEUE_ITEM_FIELDS`. */
-export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): QueueItemDto => {
-  const dto: Record<string, unknown> = {};
-  const rows = Object.entries(QUEUE_ITEM_FIELDS) as [string, FieldReader<keyof QueueItemDto>][];
-  for (const [field, read] of rows) dto[field] = read(item, context);
-  return dto as unknown as QueueItemDto;
-};
+export const toQueueItemDto = (item: QueueItem, context: QueueItemContext): QueueItemDto =>
+  readTable(QUEUE_ITEM_FIELDS, item, context);
