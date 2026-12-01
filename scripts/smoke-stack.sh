@@ -19,6 +19,12 @@
 #                different numbering for one episode is the classic duplicate.
 #   4. counts    the series' episode_files rows equal the episodes Jellyfin
 #                reports for the same series; on a mismatch both numbers print.
+#                A run that cannot read the key FAILS instead of skipping: a
+#                library check without the media server proves half a contract.
+#   5. rows      every episode_files row of a series present in this root names
+#                a file that is actually in its folder. A row left behind by a
+#                rename, a delete or an api pointed at a different LIBRARY_PATH
+#                is named here instead of hiding behind an equal count.
 #
 # Exit 0 with `SMOKE: PASS`; exit 1 with one `VIOLATION:` line per problem.
 #
@@ -30,14 +36,16 @@
 #   --series TITLE       only check this series (romaji title, exact)
 #   --jellyfin URL       Jellyfin base URL (default: from JELLYFIN_PORT/BIND)
 #   --jellyfin-key KEY   Jellyfin API key (default: JELLYFIN_API_KEY in .env)
-#   --skip-counts        skip the DB<->Jellyfin comparison (structure only)
+#   --skip-counts        skip the DB<->Jellyfin comparison (structure only); the
+#                        only way to run without counts. Without the flag a
+#                        missing Jellyfin key is a VIOLATION, never a silent pass.
 # ============================================================================
 set -euo pipefail
 
 ORIGINAL_PWD=$PWD
 
 usage() {
-	sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
+	awk 'NR == 1 { next } /^set -euo pipefail/ { exit } /^# =+$/ { next } { sub(/^# ?/, ""); print }' "$0"
 }
 
 LIBRARY=
@@ -62,7 +70,21 @@ done
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
-ENV_FILE="$REPO_ROOT/infra/sandbox/.env"
+
+# The stack's .env is untracked, so a worktree of this repo has none. Read it (and default the DB
+# path) from the main worktree, where the sandbox actually runs; otherwise a run from a worktree
+# quietly lost the key and the live DB, and `SMOKE: PASS` was printed with counts never compared.
+CONFIG_ROOT=$REPO_ROOT
+if [ ! -f "$CONFIG_ROOT/infra/sandbox/.env" ]; then
+	common_dir=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+	if [ -n "$common_dir" ]; then
+		candidate=$(cd "$common_dir/.." 2>/dev/null && pwd || true)
+		if [ -n "$candidate" ] && [ -f "$candidate/infra/sandbox/.env" ]; then
+			CONFIG_ROOT=$candidate
+		fi
+	fi
+fi
+ENV_FILE="$CONFIG_ROOT/infra/sandbox/.env"
 
 env_get() {
 	local key=$1 fallback=$2 value=
@@ -83,7 +105,7 @@ absolute() {
 }
 
 LIBRARY=${LIBRARY:-$(env_get SANDBOX_LIBRARY /mnt/hdd/anime-tracker-sandbox/animes)}
-DB_PATH=${DB_PATH:-$(env_get SANDBOX_DB "$REPO_ROOT/infra/sandbox/data/api/anime-tracker.db")}
+DB_PATH=${DB_PATH:-$(env_get SANDBOX_DB "$CONFIG_ROOT/infra/sandbox/data/api/anime-tracker.db")}
 LIBRARY=$(absolute "$LIBRARY")
 DB_PATH=$(absolute "$DB_PATH")
 
@@ -94,7 +116,6 @@ if [ -z "$JELLYFIN_URL" ]; then
 	JELLYFIN_URL="http://$JELLYFIN_BIND:$JELLYFIN_PORT"
 fi
 JELLYFIN_KEY=${JELLYFIN_KEY:-$(env_get JELLYFIN_API_KEY '')}
-[ -n "$JELLYFIN_KEY" ] || SKIP_COUNTS=1
 
 SMOKE_LIBRARY=$LIBRARY \
 	SMOKE_DB=$DB_PATH \
@@ -211,7 +232,7 @@ for (series_folder, season, episode), paths in sorted(duplicates.items()):
 if not duplicates and videos:
     print("ok: uniqueness (one file per episode)")
 
-# 4: the DB's episode count equals what Jellyfin reports, per series folder here.
+# 4a: every episode_files row of a series in this root names a file in its folder.
 if DB_PATH and Path(DB_PATH).is_file():
     connection = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     rows = connection.execute(
@@ -222,16 +243,50 @@ if DB_PATH and Path(DB_PATH).is_file():
         "GROUP BY s.id "
         "ORDER BY s.title_romaji"
     ).fetchall()
+    file_rows = connection.execute(
+        "SELECT s.title_romaji, f.path "
+        "FROM episode_files f "
+        "JOIN episodes e ON e.id = f.episode_id "
+        "JOIN series s ON s.id = e.series_id "
+        "ORDER BY s.id, f.id"
+    ).fetchall()
     connection.close()
 else:
     rows = []
+    file_rows = []
     if not SKIP_COUNTS:
         violation(f"api database {DB_PATH or '(unset)'} does not exist")
+
+present = {relative.parts[0] for relative in videos if len(relative.parts) >= 2}
+stale_rows = 0
+rows_checked = 0
+for title, row_path in file_rows:
+    folder = sanitize(title)
+    if folder not in present:
+        continue
+    if SERIES_FILTER and sanitize(SERIES_FILTER) != folder:
+        continue
+    rows_checked += 1
+    name = Path(row_path).name
+    if not (ROOT / folder / name).is_file():
+        stale_rows += 1
+        violation(
+            f'database file row for "{title}": {name} is not in {folder}/ '
+            "(renamed, deleted, or indexed against another library root)"
+        )
+if rows_checked and stale_rows == 0:
+    print(f"ok: file rows ({rows_checked} row(s) resolve inside the library)")
 
 by_folder = {sanitize(title): (title, count) for title, count in rows}
 checked = 0
 
-if not SKIP_COUNTS and videos:
+if not SKIP_COUNTS and not JELLYFIN_KEY:
+    violation(
+        "counts not checked: no Jellyfin API key (pass --jellyfin-key, or --skip-counts "
+        "to skip the media-server half on purpose)"
+    )
+
+if not SKIP_COUNTS and videos and JELLYFIN_KEY:
     def jellyfin(path):
         request = urllib.request.Request(
             f"{JELLYFIN_URL}{path}",
