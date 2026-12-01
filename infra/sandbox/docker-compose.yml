@@ -400,6 +400,12 @@ services:
       PLAYER_ENABLED: 1
       # service name on the sandbox network — the api calls the player directly, never via 8498
       PLAYER_INTERNAL_URL: http://player:8080
+      # The oldest player contract THESE routes can drive (torrents, HLS, subtitle-info,
+      # translate, progress). It is a promise the api makes about its own calls, not a knob of the
+      # player: raise it in the commit that changes the calls, and never to match whatever the
+      # player happens to announce. scripts/check-player-contract.sh reads the same key from
+      # infra/sandbox/.env to judge the running player against it.
+      PLAYER_CONTRACT_MIN: ${PLAYER_CONTRACT_MIN:-1}
       # what the web receives to build the iframe src (the token is appended by the api)
       PLAYER_URL: ${PLAYER_PUBLIC_URL:-http://127.0.0.1:8498}
       PLAYER_TOKEN: ${PLAYER_TOKEN:-}
