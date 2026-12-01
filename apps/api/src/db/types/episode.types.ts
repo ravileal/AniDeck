@@ -1,10 +1,8 @@
 /**
- * How the file reached the library (docs/contracts.md §Import contract).
- *
- * `copy`/`hardlink` mean the importer placed it; `none` means it was already where it belongs — the
- * in-place import and the library scan, which only records what is on disk. Declared here instead of
- * importing `PlacementMethod` from the importer because persistence must not depend on the fs layer;
- * the two unions are kept in step by the compiler at the one place they meet (`ImporterService`).
+ * How the file reached the library (docs/contracts.md §Import contract): `copy`/`hardlink` when the
+ * importer placed it, `none` when it was already where it belongs (in-place import, library scan).
+ * Declared here instead of importing `PlacementMethod` because persistence must not depend on the fs
+ * layer; the compiler keeps the two unions in step where they meet (`ImporterService`).
  */
 export type EpisodeFileMethod = 'copy' | 'hardlink' | 'none';
 
@@ -16,6 +14,8 @@ export interface EpisodeFile {
   sourcePath?: string | null;
   /** `null` for rows written before the column existed; nothing backfills it. */
   method?: EpisodeFileMethod | null;
+  /** The queue row that imported this file (T65); `null` when unknown, which is never removed. */
+  queueItemId?: string | null;
   size: number;
   quality: string | null;
   releaseGroup: string | null;
@@ -24,12 +24,13 @@ export interface EpisodeFile {
 
 export interface NewEpisodeFile {
   episodeId: number;
-  /** Where the importer put the file (the library path). */
   path: string;
   /** The name the torrent carries for that same file, relative to its download dir (T25.3). */
   sourcePath?: string | null;
   /** `none` when nothing was moved (in-place import, library scan); omitted keeps it unknown. */
   method?: EpisodeFileMethod | null;
+  /** The queue row importing it (T65); omitted leaves the origin unknown. */
+  queueItemId?: string | null;
   size: number;
   quality?: string | null;
   releaseGroup?: string | null;
@@ -46,10 +47,9 @@ export interface Episode {
   monitored: boolean;
   hasFile: boolean;
   /**
-   * The user's own "assistido" marker (T45). Independent of `hasFile` on purpose: an episode with
-   * no file at all can still be watched, and the flag is never derived from a download.
-   * Optional only so fixtures written before the column existed stay valid; the repository always
-   * answers a boolean.
+   * The user's own "assistido" marker (T45). Independent of `hasFile`: an episode with no file can
+   * still be watched, and the flag is never derived from a download. Optional only so fixtures
+   * written before the column existed stay valid; the repository always answers a boolean.
    */
   watched?: boolean;
   /** One file per episode today; the nullable shape matches `EpisodeDTO.file`. */

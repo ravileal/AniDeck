@@ -76,6 +76,7 @@ const service = (): QueueService => {
         transmission,
         player: null,
         clock: noClock,
+        removal: async () => 0,
       },
       (id) => reads.detail(id),
     ),

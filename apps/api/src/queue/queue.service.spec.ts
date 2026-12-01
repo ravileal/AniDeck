@@ -147,6 +147,7 @@ const build = (
     config: { hubUrl: 'http://127.0.0.1:8495/', importMode } as unknown as AppConfig,
     clock: clock as unknown as TorrentWatchdogClock,
     player: player === null ? null : (player as unknown as PlayerPort),
+    removal: async () => 0,
   });
   return {
     service,

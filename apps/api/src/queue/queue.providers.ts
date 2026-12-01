@@ -1,11 +1,7 @@
 /**
- * Module-owned wiring for the three queue seams (`queue.reads`, `queue.lifecycle`,
- * `queue.events`) and the facade the controllers inject.
- *
- * Each seam is registered with the ports it declares in `queue.deps.ts`; the two slices they share
- * — the queue's rows and the download clients — are resolved once here (`QUEUE_ROWS`,
- * `DOWNLOAD_CONTROL`) instead of every seam receiving the union of them. `QueueService` therefore
- * has exactly three collaborators, and a port that no seam uses cannot be reached from any of them.
+ * Module-owned wiring for the three queue seams, the facade the controllers inject and the cancel's
+ * library half (T65). Each seam gets the ports it declares in `queue.ports.ts`, sharing the two
+ * slices resolved once here: `QUEUE_ROWS` (the rows a document joins) and `DOWNLOAD_CONTROL`.
  */
 import type { Provider } from '@nestjs/common';
 import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
@@ -18,6 +14,8 @@ import { PLAYER_PORT } from '../player/player.port.js';
 import type { PlayerPort } from '../player/player.port.js';
 import { IMPORT_PORT } from './importer.port.js';
 import type { ImporterPort } from './importer.port.js';
+import { CANCEL_REMOVAL, cancelRemovalProvider } from './queue.cancel.providers.js';
+import type { CancelRemoval } from './queue.cancel.providers.js';
 import { QueueEventService } from './queue.events.js';
 import { QueueLifecycleService } from './queue.lifecycle.js';
 import { QueueReadService } from './queue.reads.js';
@@ -30,10 +28,11 @@ import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 /** The three rows every queue document joins, resolved from the pool the api already opened. */
 export const QUEUE_ROWS = Symbol('QUEUE_ROWS');
 
-/** The clients a transition can drive: the torrent client and the player's own (T36). */
+/** What a transition drives outside its row: the clients (T36) and the cancel's files (T65). */
 export const DOWNLOAD_CONTROL = Symbol('DOWNLOAD_CONTROL');
 
 export const queueProviders: Provider[] = [
+  cancelRemovalProvider,
   {
     provide: QUEUE_ROWS,
     inject: [DATABASE_CONTEXT],
@@ -45,12 +44,13 @@ export const queueProviders: Provider[] = [
   },
   {
     provide: DOWNLOAD_CONTROL,
-    inject: [TRANSMISSION_PORT, PLAYER_PORT, TorrentWatchdogClock],
+    inject: [TRANSMISSION_PORT, PLAYER_PORT, TorrentWatchdogClock, CANCEL_REMOVAL],
     useFactory: (
       transmission: TransmissionPort,
       player: PlayerPort,
       clock: TorrentWatchdogClock,
-    ): DownloadControl => ({ transmission, player, clock }),
+      removal: CancelRemoval,
+    ): DownloadControl => ({ transmission, player, clock, removal }),
   },
   {
     provide: QueueReadService,

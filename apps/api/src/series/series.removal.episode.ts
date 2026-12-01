@@ -2,10 +2,8 @@ import { unlink } from 'node:fs/promises';
 import { ConflictException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import type { Logger } from '@nestjs/common';
 import type { Episode, EpisodeFile, Series } from '../db/types.js';
-import type { FileRemovedPayload } from './series.events.js';
-import { fileRemovedKey } from './series.events.js';
 import { isMissingFileError } from './series.errors.js';
-import { publishBestEffort } from './series.publish.js';
+import { publishFileRemoved } from './series.removal.publish.js';
 import type { RemovalDeps } from './series.removal.support.js';
 import {
   afterFileRemoved,
@@ -127,20 +125,13 @@ export const deleteEpisodeFile = async (
   assertFileGone(deps.logger, remaining, series, episode, file.path);
   const torrentAction = packTorrentAction(remaining, torrent, episode.season, episode.number);
 
-  await publishBestEffort<FileRemovedPayload>(deps.publisher, deps.logger, {
-    topic: 'file.removed',
-    payload: {
-      event: 'EpisodeFileDelete',
-      title: series.titleRomaji,
-      series_id: series.id,
-      season: episode.season,
-      episodes: [episode.number],
-      path: file.path,
-      torrent_path: file.sourcePath ?? null,
-      info_hash: torrent.infoHash,
-      download_id: torrent.downloadId,
-      torrent_action: torrentAction,
-    },
-    idempotencyKey: fileRemovedKey(file.id),
+  await publishFileRemoved(deps.publisher, deps.logger, {
+    seriesId: series.id,
+    title: series.titleRomaji,
+    season: episode.season,
+    episode: episode.number,
+    file,
+    torrent,
+    action: torrentAction,
   });
 };

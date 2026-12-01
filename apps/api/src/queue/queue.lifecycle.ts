@@ -65,18 +65,12 @@ export class QueueLifecycleService {
    * `lastError='cancelled_by_user'`; terminal states (`imported`, `failed`, `cancelled`) and
    * `importing` answer 409 (T31.1).
    *
-   * The transition is written **before** the download client is called, so a dead or slow
-   * Transmission can never leave an active row behind. Once the row is durable in `cancelled` the
-   * torrent and the bytes it already wrote are removed from the client and `downloadRemovedAt` is
-   * stamped.
-   *
-   * A removal failure is logged once and swallowed: the request did what it promised (the row is
-   * cancelled), and returning 502 after the state changed would report a failure that did not
-   * happen. The payload can still be cleaned later through `DELETE /api/v1/queue/:id/file`, which
-   * accepts a `cancelled` row precisely because it is terminal.
-   *
-   * The library is not touched: `episode_files` is written only by the importer, which runs after
-   * the row left the active states, so cancelling an active row can never own a library file.
+   * The transition is written **before** either removal, so a dead client never leaves an active
+   * row behind. The torrent and its payload go first; then the library files **attributed to this
+   * row** (T65) — `episode_files.queue_item_id` says which, so a cancel inside the import window
+   * takes back exactly what it placed, never a file a different row imported, and never a file
+   * whose origin is unknown. Both removals are best effort: one `warn` line, the row stays
+   * `cancelled`, and `DELETE /api/v1/queue/:id/file` can still clean the payload later.
    */
   async cancel(id: string): Promise<QueueItemDto> {
     const item = await this.findOrThrow(id);
@@ -88,25 +82,31 @@ export class QueueLifecycleService {
       lastError: CANCELLED_BY_USER,
     });
     if (cancelled === null) throw new NotFoundException({ error: 'not_found' });
-    /*
-     * A paused row that is cancelled has no stopped torrent to resume (T43): clearing the marker
-     * keeps the row honest. The DTO already hides it on terminal states; this keeps the column from
-     * carrying a fact that no longer exists.
-     */
+    // A paused row that is cancelled has no stopped torrent to resume (T43): the marker goes.
     if (cancelled.pausedAt != null) await this.deps.queue.markPaused(id, null);
 
-    const infoHash = cancelled.infoHash?.trim() ?? '';
-    if (infoHash !== '') {
-      try {
-        await this.deps.transmission.removeTorrent(infoHash, true);
-        await this.deps.queue.markDownloadRemoved(id, new Date().toISOString());
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.logger.warn(`could not remove the torrent of download ${id}: ${message}`);
-      }
-    }
+    await this.removeTorrent(cancelled);
+    // T65: the library files this row itself imported, under the same best-effort rule.
+    await this.deps.removal(cancelled);
 
     return this.detail(id);
+  }
+
+  /**
+   * `torrent-remove` with `delete-local-data`, then the `downloadRemovedAt` stamp. A client that
+   * cannot answer is one `warn` line: the row already answered `cancelled`, and the payload route
+   * stays available for a later try.
+   */
+  private async removeTorrent(item: QueueItem): Promise<void> {
+    const infoHash = item.infoHash?.trim() ?? '';
+    if (infoHash === '') return;
+    try {
+      await this.deps.transmission.removeTorrent(infoHash, true);
+      await this.deps.queue.markDownloadRemoved(item.id, new Date().toISOString());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`could not remove the torrent of download ${item.id}: ${message}`);
+    }
   }
 
   /**

@@ -1,11 +1,9 @@
 /**
- * The ports each queue seam declares for itself.
- *
- * `QueueService` used to take all nine collaborators and hand the same object to three seams that
- * each read a different slice of it. The slices are separate interfaces now: a document is built
- * from the queue rows and the release/series they join, a transition writes the row and acts on the
- * download clients, and the subscribers own the importer and the progress tick. `queue.providers.ts`
- * wires each seam, so a port is only injectable where it is actually used.
+ * The ports each queue seam declares for itself: `QueueService` used to take all nine collaborators
+ * and hand the same object to three seams that each read a different slice of it. Now a document is
+ * built from the rows and the release/series they join, a transition writes the row and acts on the
+ * download clients and the files the row imported, and the subscribers own the importer and the
+ * progress tick. `queue.providers.ts` wires each seam, so a port is injectable only where it is used.
  */
 import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import type { AppConfig } from '../config/config.js';
@@ -13,6 +11,7 @@ import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import type { ImporterPort } from './importer.port.js';
 import type { PlayerPort } from '../player/player.port.js';
+import type { CancelRemoval } from './queue.cancel.providers.js';
 import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import type { TransmissionPort } from './transmission.port.js';
 
@@ -23,11 +22,12 @@ export interface QueueRows {
   readonly series: SeriesRepository;
 }
 
-/** The clients a transition can act on, plus the watchdog clock every write wakes. */
+/** What a transition acts on outside its row: the clients, the clock and the files it imported (T65). */
 export interface DownloadControl {
   readonly transmission: TransmissionPort;
   readonly player: PlayerPort | null;
   readonly clock: TorrentWatchdogClock;
+  readonly removal: CancelRemoval;
 }
 
 /** `GET` side: the documents and the rows they are built from. */

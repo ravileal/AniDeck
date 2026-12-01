@@ -112,6 +112,7 @@ beforeEach(async () => {
         transmission,
         player: null,
         clock: noClock,
+        removal: async () => 0,
       },
       (id) => reads.detail(id),
     ),

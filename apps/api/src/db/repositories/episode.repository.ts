@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { nowIso, readCount, toBooleanFlag } from '../codec.js';
 import type { EpisodeRepository } from '../ports.js';
 import { mapEpisode, mapEpisodeFile } from '../rows.js';
+import { withDefault } from '../rows/row-values.js';
 import type { EpisodeFileRow, EpisodeRow } from '../rows.js';
 import type { Episode, EpisodeFile, EpisodeFilter, NewEpisode, NewEpisodeFile } from '../types.js';
 
@@ -10,11 +11,10 @@ const FILES = 'episode_files';
 const PROGRESS = 'episode_progress';
 
 /**
- * knex implementation of `EpisodeRepository`.
- *
- * Files are fetched in a second `whereIn` query and attached in TypeScript instead of a join: it
- * keeps the row decoding trivial and avoids a cartesian fan-out when more file columns appear.
- * SQLite's `onConflict(...).ignore()` keeps `createMany` idempotent without SQLite-only JSON/SQL.
+ * knex implementation of `EpisodeRepository`: files are fetched in a second `whereIn` query and
+ * attached in TypeScript instead of a join, which keeps row decoding trivial and avoids a cartesian
+ * fan-out when more file columns appear. `onConflict(...).ignore()` keeps `createMany` idempotent
+ * without SQLite-only JSON/SQL.
  */
 export class KnexEpisodeRepository implements EpisodeRepository {
   constructor(private readonly db: Knex) {}
@@ -106,15 +106,15 @@ export class KnexEpisodeRepository implements EpisodeRepository {
       path: input.path,
       source_path: input.sourcePath ?? null,
       method: input.method ?? null,
+      queue_item_id: withDefault(input.queueItemId, null), // T65: the row that imported it.
       size: input.size,
       quality: input.quality ?? null,
       release_group: input.releaseGroup ?? null,
       imported_at: input.importedAt ?? nowIso(),
     };
-    await this.db(FILES)
-      .insert(row)
-      .onConflict(['episode_id'])
-      .merge(['path', 'source_path', 'method', 'size', 'quality', 'release_group', 'imported_at']);
+    // A re-import rewrites the whole row: the episode keeps one file, so every column (the new
+    // `queue_item_id` included) belongs to whoever imported it last.
+    await this.db(FILES).insert(row).onConflict(['episode_id']).merge();
 
     const saved = await this.findFile(input.episodeId);
     if (!saved) throw new Error('episode file save succeeded but the row cannot be read back');
@@ -127,24 +127,17 @@ export class KnexEpisodeRepository implements EpisodeRepository {
   }
 
   /**
-   * The DELETE of an episode's library file (T20.1) as one write (T47, completed by T52).
+   * The DELETE of an episode's library file (T20.1) as one transaction (T47, T52): the
+   * `episode_progress` row goes (nothing to resume, and a re-import must start from zero), the
+   * `episode_files` row goes and `episodes.has_file` returns to 0 — three facts describing one
+   * thing, so a failure in one must not leave the others committed. Two separate statements left a
+   * window where the row claimed a file (or had no file row while `has_file` still said 1) after an
+   * error in the second one. T52 measured the cost of
+   * leaving the progress row out: the watched time survived the delete and came back on the next
+   * import. `episodes.watched` is deliberately **not** cleared — it is the user's marker, a fact
+   * about the episode, not about the file (T45).
    *
-   * Three facts describe the same thing — "this episode has no file" — and all three are written
-   * here or nowhere: the `episode_progress` row goes (there is nothing to resume, and a later
-   * re-import must start from zero instead of inheriting the position of a file that no longer
-   * exists), the `episode_files` row goes, and `episodes.has_file` returns to 0.
-   *
-   * Two separate statements left a window where the row said "has a file" (or "no file row" while
-   * `has_file` still said 1) after an error in the second one — the database claiming a file that
-   * the user just removed. Both facts are one fact, so they commit or roll back together.
-   *
-   * T52 measured the cost of leaving the progress row out of this transaction: the watched time
-   * (and the derived ✓) survived the delete, came back on the next import, and made the screen
-   * claim an episode the user had just cleared. `episodes.watched` is deliberately **not** cleared:
-   * it is the user's own marker, a fact about the episode and not about the file (T45).
-   *
-   * `true` when a file row was deleted; the progress row is dropped either way, because a timing
-   * without a file is exactly the stale state this method exists to prevent.
+   * `true` when a file row was deleted; the progress row is dropped either way.
    */
   async removeFile(episodeId: number): Promise<boolean> {
     return this.db.transaction(async (trx) => {
