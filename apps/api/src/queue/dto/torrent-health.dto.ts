@@ -108,21 +108,13 @@ const trackerOf = (value: unknown): TorrentHealthTracker | null => {
   };
 };
 
-/**
- * Validates one `torrent-health` stdout document. `null` when anything the watchdog or the screen
- * reads is missing or mistyped, when `trackers` is not an array, or when the verdict is not one of
- * the six the command promises. Never guesses a verdict from percentages and never repairs a field.
- */
-export const toTorrentHealth = (payload: unknown): TorrentHealth | null => {
-  if (!isRecord(payload)) return null;
+/** The six numeric facts, or `null` when any of them is missing or mistyped. */
+type HealthNumbers = Pick<
+  TorrentHealth,
+  'peersConnected' | 'status' | 'percent' | 'rateDownload' | 'ageSeconds' | 'idleSeconds'
+>;
 
-  const verdict = payload.verdict;
-  if (!isTorrentHealthVerdict(verdict)) return null;
-
-  if (typeof payload.found !== 'boolean') return null;
-  if (typeof payload.status_name !== 'string') return null;
-  if (typeof payload.reason !== 'string') return null;
-
+const healthNumbers = (payload: Record<string, unknown>): HealthNumbers | null => {
   const peersConnected = finiteNumber(payload.peers_connected);
   const status = finiteNumber(payload.status);
   const percent = finiteNumber(payload.percent);
@@ -139,7 +131,19 @@ export const toTorrentHealth = (payload: unknown): TorrentHealth | null => {
   ) {
     return null;
   }
+  return { peersConnected, status, percent, rateDownload, ageSeconds, idleSeconds };
+};
 
+/** Validates one `torrent-health` stdout document; `null` when a field the watchdog reads is bad. */
+export const toTorrentHealth = (payload: unknown): TorrentHealth | null => {
+  if (!isRecord(payload)) return null;
+  const verdict = payload.verdict;
+  if (!isTorrentHealthVerdict(verdict)) return null;
+  if (typeof payload.found !== 'boolean') return null;
+  if (typeof payload.status_name !== 'string') return null;
+  if (typeof payload.reason !== 'string') return null;
+  const numbers = healthNumbers(payload);
+  if (numbers === null) return null;
   if (!Array.isArray(payload.trackers)) return null;
   const trackers: TorrentHealthTracker[] = [];
   for (const entry of payload.trackers) {
@@ -147,17 +151,11 @@ export const toTorrentHealth = (payload: unknown): TorrentHealth | null => {
     if (tracker === null) return null;
     trackers.push(tracker);
   }
-
   return {
     verdict,
     found: payload.found,
-    peersConnected,
-    status,
+    ...numbers,
     statusName: payload.status_name,
-    percent,
-    rateDownload,
-    ageSeconds,
-    idleSeconds,
     trackers,
     reason: payload.reason,
   };

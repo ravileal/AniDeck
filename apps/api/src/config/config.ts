@@ -1,5 +1,7 @@
 import { DEFAULT_DB_PATH } from '../db/config.js';
 import { readApiVersion } from './version.js';
+import { assertHttpUrl, isHttpUrl, readCorsOrigins, readInteger, readText } from './env.js';
+import type { ConfigEnv } from './env.js';
 
 /**
  * Typed runtime configuration (task T1.3).
@@ -9,6 +11,8 @@ import { readApiVersion } from './version.js';
  * once. The result is a frozen plain object — no `@nestjs/config`, no string keys leaking into the
  * feature code, no secret in the shape that `GET /config` returns.
  */
+
+export type { ConfigEnv } from './env.js';
 
 export type ImportMode = 'copy' | 'hardlink' | 'auto';
 export const IMPORT_MODES: readonly ImportMode[] = ['copy', 'hardlink', 'auto'];
@@ -105,9 +109,6 @@ export interface AppConfig {
   readonly version: string;
 }
 
-/** Environment shape accepted by `loadConfig` (a subset of `process.env`). */
-export type ConfigEnv = Readonly<Record<string, string | undefined>>;
-
 /** Thrown by `loadConfig` when one or more variables are malformed; nothing is started. */
 export class ConfigError extends Error {
   readonly problems: readonly string[];
@@ -119,102 +120,24 @@ export class ConfigError extends Error {
   }
 }
 
-/** Reads a variable, treating an empty/whitespace-only value as "unset" (compose `${VAR:-}`). */
-const readText = (env: ConfigEnv, key: string, fallback: string): string => {
-  const raw = env[key];
-  if (raw === undefined) return fallback;
-  const value = raw.trim();
-  return value === '' ? fallback : value;
-};
-
-/** Absolute `http(s)` URL — the only shape a service address may take (T36 uses it for the player). */
-const isHttpUrl = (value: string): boolean => {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
+/** `API_PORT` — its own reader because the range check is the only nested branch of the section. */
+const readApiPort = (env: ConfigEnv, problems: string[]): number => {
+  const raw = readText(env, 'API_PORT', String(CONFIG_DEFAULTS.apiPort));
+  if (!/^\d+$/.test(raw)) {
+    problems.push(`API_PORT must be an integer between 1 and 65535 (got "${raw}")`);
+    return CONFIG_DEFAULTS.apiPort;
   }
-};
-
-/**
- * One `CORS_ORIGINS` entry as a normalized origin, or `null` when it is not one.
- *
- * Only an origin is accepted — scheme, host and optional port, no path, query or fragment. A
- * browser sends `Origin: scheme://host[:port]` and nothing else, so an entry with a trailing `/path`
- * would never match and would silently allow nobody; failing at boot is cheaper to find.
- * Normalization goes through `URL.origin`, which lowercases the host, drops a trailing slash and
- * keeps the port exactly as written.
- */
-const parseCorsOrigin = (value: string): string | null => {
-  if (value === '' || value === '*' || !isHttpUrl(value)) return null;
-  const parsed = new URL(value);
-  if (parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '') return null;
-  if (parsed.hostname === '') return null;
-  return parsed.origin;
-};
-
-/**
- * `CORS_ORIGINS` → normalized, de-duplicated origin list.
- *
- * An unset/empty value and the single token `*` both mean "echo any origin" (`[]`, see
- * `common/cors.ts`); `*` is accepted because operators reach for it, but it is never emitted as a
- * literal header — the caller's origin is echoed instead.
- */
-const readCorsOrigins = (env: ConfigEnv, problems: string[]): readonly string[] => {
-  const raw = readText(env, 'CORS_ORIGINS', '');
-  if (raw === '' || raw === '*') return Object.freeze([]);
-
-  const origins: string[] = [];
-  for (const chunk of raw.split(',')) {
-    const entry = chunk.trim();
-    if (entry === '') continue;
-    const origin = parseCorsOrigin(entry);
-    if (origin === null) {
-      problems.push(
-        `CORS_ORIGINS entries must be origins like "http://192.168.1.12:8498" (got "${entry}")`,
-      );
-      continue;
-    }
-    if (!origins.includes(origin)) origins.push(origin);
+  const parsed = Number(raw);
+  if (parsed < 1 || parsed > 65535) {
+    problems.push(`API_PORT must be an integer between 1 and 65535 (got "${raw}")`);
+    return CONFIG_DEFAULTS.apiPort;
   }
-  return Object.freeze(origins);
+  return parsed;
 };
 
-export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
-  const problems: string[] = [];
-
-  /**
-   * Non-negative integer coerced from the env. An empty value is "unset" (compose `${VAR:-}`);
-   * anything else must be plain digits inside the inclusive range, or it is reported and the
-   * default kept so every malformed variable is listed in one `ConfigError`.
-   */
-  const readInteger = (key: string, fallback: number, min: number, max: number): number => {
-    const raw = readText(env, key, String(fallback));
-    if (!/^\d+$/.test(raw)) {
-      problems.push(`${key} must be an integer between ${min} and ${max} (got "${raw}")`);
-      return fallback;
-    }
-    const parsed = Number(raw);
-    if (parsed < min || parsed > max) {
-      problems.push(`${key} must be an integer between ${min} and ${max} (got "${raw}")`);
-      return fallback;
-    }
-    return parsed;
-  };
-
-  const apiPortRaw = readText(env, 'API_PORT', String(CONFIG_DEFAULTS.apiPort));
-  let apiPort: number = CONFIG_DEFAULTS.apiPort;
-  if (!/^\d+$/.test(apiPortRaw)) {
-    problems.push(`API_PORT must be an integer between 1 and 65535 (got "${apiPortRaw}")`);
-  } else {
-    const parsed = Number(apiPortRaw);
-    if (parsed < 1 || parsed > 65535) {
-      problems.push(`API_PORT must be an integer between 1 and 65535 (got "${apiPortRaw}")`);
-    } else {
-      apiPort = parsed;
-    }
-  }
+/** The first slice of the table: port, mode, log level, hub address and in-place. */
+const readCoreSection = (env: ConfigEnv, problems: string[]) => {
+  const apiPort = readApiPort(env, problems);
 
   const importModeRaw = readText(env, 'IMPORT_MODE', CONFIG_DEFAULTS.importMode);
   if (!IMPORT_MODES.includes(importModeRaw as ImportMode)) {
@@ -227,14 +150,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   }
 
   const hubUrl = readText(env, 'HUB_URL', CONFIG_DEFAULTS.hubUrl);
-  try {
-    const parsed = new URL(hubUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      problems.push(`HUB_URL must be an absolute http(s) URL (got "${hubUrl}")`);
-    }
-  } catch {
-    problems.push(`HUB_URL must be an absolute http(s) URL (got "${hubUrl}")`);
-  }
+  assertHttpUrl(hubUrl, problems, 'HUB_URL');
 
   // In-place is the anime-stack behaviour, so an unset variable means "on"; only `0` opts out.
   const inPlaceRaw = readText(env, 'ANIME_INPLACE', '1');
@@ -242,47 +158,60 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     problems.push(`ANIME_INPLACE must be 0 or 1 (got "${inPlaceRaw}")`);
   }
 
+  return { apiPort, importModeRaw, logLevelRaw, hubUrl, inPlaceRaw };
+};
+
+/** The watchdog block: its switch and the four numeric budgets, in table order. */
+const readWatchdogSection = (env: ConfigEnv, problems: string[]) => {
   const torrentWatchdogRaw = readText(env, 'TORRENT_WATCHDOG', '1');
   if (torrentWatchdogRaw !== '0' && torrentWatchdogRaw !== '1') {
     problems.push(`TORRENT_WATCHDOG must be 0 or 1 (got "${torrentWatchdogRaw}")`);
   }
-  const torrentWatchdogMinAgeSeconds = readInteger(
-    'TORRENT_WATCHDOG_MIN_AGE_SECONDS',
-    CONFIG_DEFAULTS.torrentWatchdogMinAgeSeconds,
-    0,
-    86_400,
-  );
-  const torrentWatchdogStrikes = readInteger(
-    'TORRENT_WATCHDOG_STRIKES',
-    CONFIG_DEFAULTS.torrentWatchdogStrikes,
-    1,
-    100,
-  );
-  const torrentWatchdogMaxSwaps = readInteger(
-    'TORRENT_WATCHDOG_MAX_SWAPS',
-    CONFIG_DEFAULTS.torrentWatchdogMaxSwaps,
-    0,
-    100,
-  );
-  const torrentWatchdogProbeTimeoutMs = readInteger(
-    'TORRENT_WATCHDOG_PROBE_TIMEOUT_MS',
-    CONFIG_DEFAULTS.torrentWatchdogProbeTimeoutMs,
-    1_000,
-    120_000,
-  );
 
+  const torrentWatchdogMinAgeSeconds = readInteger(env, problems, {
+    key: 'TORRENT_WATCHDOG_MIN_AGE_SECONDS',
+    fallback: CONFIG_DEFAULTS.torrentWatchdogMinAgeSeconds,
+    min: 0,
+    max: 86_400,
+  });
+  const torrentWatchdogStrikes = readInteger(env, problems, {
+    key: 'TORRENT_WATCHDOG_STRIKES',
+    fallback: CONFIG_DEFAULTS.torrentWatchdogStrikes,
+    min: 1,
+    max: 100,
+  });
+  const torrentWatchdogMaxSwaps = readInteger(env, problems, {
+    key: 'TORRENT_WATCHDOG_MAX_SWAPS',
+    fallback: CONFIG_DEFAULTS.torrentWatchdogMaxSwaps,
+    min: 0,
+    max: 100,
+  });
+  const torrentWatchdogProbeTimeoutMs = readInteger(env, problems, {
+    key: 'TORRENT_WATCHDOG_PROBE_TIMEOUT_MS',
+    fallback: CONFIG_DEFAULTS.torrentWatchdogProbeTimeoutMs,
+    min: 1_000,
+    max: 120_000,
+  });
+
+  return {
+    torrentWatchdogRaw,
+    torrentWatchdogMinAgeSeconds,
+    torrentWatchdogStrikes,
+    torrentWatchdogMaxSwaps,
+    torrentWatchdogProbeTimeoutMs,
+  };
+};
+
+/**
+ * The service-address block: the download client, the player (T36) and the translator (T41).
+ *
+ * The player is opt-in and only the api's own address is required to be an absolute URL. The
+ * public one may be empty (the bundle then carries it), and the token may be empty in standalone.
+ */
+const readServiceSection = (env: ConfigEnv, problems: string[]) => {
   const transmissionUrl = readText(env, 'TRANSMISSION_URL', CONFIG_DEFAULTS.transmissionUrl);
-  try {
-    const parsed = new URL(transmissionUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      problems.push(`TRANSMISSION_URL must be an absolute http(s) URL (got "${transmissionUrl}")`);
-    }
-  } catch {
-    problems.push(`TRANSMISSION_URL must be an absolute http(s) URL (got "${transmissionUrl}")`);
-  }
+  assertHttpUrl(transmissionUrl, problems, 'TRANSMISSION_URL');
 
-  // T36: the player is opt-in and only the api's own address is required to be an absolute URL. The
-  // public one may be empty (the bundle then carries it), and the token may be empty in standalone.
   const playerEnabledRaw = readText(env, 'PLAYER_ENABLED', '0');
   if (playerEnabledRaw !== '0' && playerEnabledRaw !== '1') {
     problems.push(`PLAYER_ENABLED must be 0 or 1 (got "${playerEnabledRaw}")`);
@@ -307,18 +236,29 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     problems.push(`TRANSLATOR_URL must be an absolute http(s) URL (got "${translatorUrl}")`);
   }
 
-  // Read before the throw below: a malformed origin is a boot error, and the list is derived from
-  // the same env read as every other variable.
+  return { transmissionUrl, playerEnabledRaw, playerUrl, playerInternalUrl, translatorUrl };
+};
+
+export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
+  const problems: string[] = [];
+
+  // Each section reads and validates its variables in table order; the sections themselves are
+  // called in that same order, so `ConfigError.problems` lists every malformed variable exactly as
+  // it always has. Reading a malformed origin is a boot error, and the list is derived from the same
+  // env read as every other variable.
+  const core = readCoreSection(env, problems);
+  const watchdog = readWatchdogSection(env, problems);
+  const services = readServiceSection(env, problems);
   const corsOrigins = readCorsOrigins(env, problems);
 
   if (problems.length > 0) throw new ConfigError(problems);
 
   return Object.freeze({
-    apiPort,
+    apiPort: core.apiPort,
     apiHost: readText(env, 'API_HOST', CONFIG_DEFAULTS.apiHost),
     dbPath: readText(env, 'DB_PATH', CONFIG_DEFAULTS.dbPath),
-    hubUrl,
-    transmissionUrl,
+    hubUrl: core.hubUrl,
+    transmissionUrl: services.transmissionUrl,
     hubSubscriberSecret: readText(
       env,
       'HUB_SUBSCRIBER_SECRET',
@@ -327,19 +267,19 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     libraryPath: readText(env, 'LIBRARY_PATH', CONFIG_DEFAULTS.libraryPath),
     downloadsPath: readText(env, 'DOWNLOADS_PATH', CONFIG_DEFAULTS.downloadsPath),
     webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
-    importMode: importModeRaw as ImportMode,
-    inPlace: inPlaceRaw !== '0',
-    logLevel: logLevelRaw as LogLevel,
-    torrentWatchdog: torrentWatchdogRaw !== '0',
-    torrentWatchdogMinAgeSeconds,
-    torrentWatchdogStrikes,
-    torrentWatchdogMaxSwaps,
-    torrentWatchdogProbeTimeoutMs,
-    playerEnabled: playerEnabledRaw === '1',
-    playerUrl,
-    playerInternalUrl,
+    importMode: core.importModeRaw as ImportMode,
+    inPlace: core.inPlaceRaw !== '0',
+    logLevel: core.logLevelRaw as LogLevel,
+    torrentWatchdog: watchdog.torrentWatchdogRaw !== '0',
+    torrentWatchdogMinAgeSeconds: watchdog.torrentWatchdogMinAgeSeconds,
+    torrentWatchdogStrikes: watchdog.torrentWatchdogStrikes,
+    torrentWatchdogMaxSwaps: watchdog.torrentWatchdogMaxSwaps,
+    torrentWatchdogProbeTimeoutMs: watchdog.torrentWatchdogProbeTimeoutMs,
+    playerEnabled: services.playerEnabledRaw === '1',
+    playerUrl: services.playerUrl,
+    playerInternalUrl: services.playerInternalUrl,
     playerToken: readText(env, 'PLAYER_TOKEN', CONFIG_DEFAULTS.playerToken),
-    translatorUrl,
+    translatorUrl: services.translatorUrl,
     corsOrigins,
     version: readApiVersion(),
   });

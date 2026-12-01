@@ -1,13 +1,15 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EPISODE_REPOSITORY, SERIES_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeRepository, SeriesRepository } from '../db/ports.js';
-import type { Episode, Series } from '../db/types.js';
+import type { Series } from '../db/types.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import type { AiringState } from '../series/series.airing.js';
 import { deriveAiring, isAired } from '../series/series.airing.js';
 import { buildEpisodeList, hasKnownTotal } from '../series/series.episodes.js';
 import { ANILIST_CLIENT } from '../series/series.providers.js';
 import type { AniListPort } from '../series/series.providers.js';
+import { compareCandidates, isCandidate } from './airing.candidates.js';
+import type { OwedEpisode } from './airing.candidates.js';
 import type { AiringScanDueDto, AiringScanFailureDto, AiringScanResultDto } from './airing.dto.js';
 import type { RefreshedSeries } from './airing.grab.js';
 import { AiringGrabService } from './airing.grab.js';
@@ -28,33 +30,6 @@ import { AiringGrabService } from './airing.grab.js';
 
 /** Hard cap per run: one AniList pacer and one SQLite file are shared by the whole process. */
 export const MAX_SCAN = 25;
-
-/** AniList status that can still produce a future episode; every other value is skipped. */
-const RELEASING = 'RELEASING';
-
-/** The facts a due decision reads, whichever way the episode list was built. */
-type OwedEpisode = Pick<Episode, 'number' | 'airDate' | 'hasFile' | 'monitored'>;
-
-/** A series worth asking AniList about: still airing, and either due or with unknown state. */
-const isCandidate = (series: Series, now: Date): boolean => {
-  if (series.airingStatus !== RELEASING) return false;
-  if (series.nextEpisodeAt === null) return true;
-  return new Date(series.nextEpisodeAt).getTime() <= now.getTime();
-};
-
-/**
- * Cheapest first: unknown state before any known date, then the earliest due episode, then `id` so
- * two runs over an unchanged database pick the same series.
- */
-const compareCandidates = (a: Series, b: Series): number => {
-  if (a.nextEpisodeAt === null && b.nextEpisodeAt !== null) return -1;
-  if (a.nextEpisodeAt !== null && b.nextEpisodeAt === null) return 1;
-  if (a.nextEpisodeAt !== null && b.nextEpisodeAt !== null) {
-    const delta = new Date(a.nextEpisodeAt).getTime() - new Date(b.nextEpisodeAt).getTime();
-    if (delta !== 0) return delta;
-  }
-  return a.id - b.id;
-};
 
 @Injectable()
 export class AiringScanService {
@@ -85,55 +60,14 @@ export class AiringScanService {
     // Sequential on purpose: one AniList pacer and a single SQLite file are behind these calls, and
     // one bad series must never abort the sweep.
     for (const series of candidates) {
-      let media: AnimeMetadata | null;
-      try {
-        media = await this.aniList.getById(series.anilistId);
-      } catch {
-        failed.push({ seriesId: series.id, reason: 'metadata_unavailable' });
+      const outcome = await this.refreshSeries(series, now, schedules);
+      if ('failure' in outcome) {
+        failed.push({ seriesId: series.id, reason: outcome.failure });
         continue;
       }
-      if (media === null) {
-        failed.push({ seriesId: series.id, reason: 'metadata_missing' });
-        continue;
-      }
-
-      const airing = deriveAiring(media, now);
-      refreshed.push({ series, airing });
-      schedules.set(series.id, media.airDates ?? {});
-
-      // T37 F5: this is the existing metadata refresh, so it is also where `banner_image` is
-      // backfilled — one write, only when AniList answered a banner the row does not carry yet. A
-      // `null` answer never clears a stored one (an entry that lost its artwork is not a reason to
-      // erase what the TV screen is already painting).
-      if (media.bannerImage !== null && media.bannerImage !== (series.bannerImage ?? null)) {
-        await this.seriesRepo.updateBannerImage(series.id, media.bannerImage);
-      }
-
-      // Same refresh, same rule: the genre chips, the studio and the score badge the TV series page
-      // reads are backfilled here from the payload the scan already fetched. `updateMetadata` is
-      // additive on its own (an empty answer leaves the stored column alone), so no comparison is
-      // duplicated at this call site.
-      await this.seriesRepo.updateMetadata(series.id, {
-        genres: media.genres ?? [],
-        studios: media.studios ?? [],
-        averageScore: media.averageScore ?? null,
-        description: media.description ?? null,
-      });
-
-      const unchangedColumns =
-        airing.airingStatus === series.airingStatus &&
-        airing.nextEpisodeNumber === series.nextEpisodeNumber &&
-        airing.nextEpisodeAt === series.nextEpisodeAt;
-
-      if (unchangedColumns) {
-        // No write: the three columns still describe what AniList answered.
-        unchanged += 1;
-        continue;
-      }
-
-      // A `null` answer means the series was deleted mid-run; it still counts as a rewrite attempt.
-      await this.seriesRepo.updateAiring(series.id, airing);
-      changed += 1;
+      refreshed.push({ series, airing: outcome.airing });
+      if (outcome.changed) changed += 1;
+      else unchanged += 1;
     }
 
     const due = await this.collectDue(refreshed, schedules, now);
@@ -164,6 +98,61 @@ export class AiringScanService {
   }
 
   /**
+   * One candidate's AniList read, its three column writes and the "did anything move" verdict.
+   *
+   * T37 F5: this is the existing metadata refresh, so it is also where `banner_image` is backfilled
+   * — one write, only when AniList answered a banner the row does not carry yet. A `null` answer
+   * never clears a stored one (an entry that lost its artwork is not a reason to erase what the TV
+   * screen is already painting). The genre chips, studio and score badge follow the same rule.
+   */
+  private async refreshSeries(
+    series: Series,
+    now: Date,
+    schedules: Map<number, Record<number, string>>,
+  ): Promise<{ airing: AiringState; changed: boolean } | { failure: string }> {
+    let media: AnimeMetadata | null;
+    try {
+      media = await this.aniList.getById(series.anilistId);
+    } catch {
+      return { failure: 'metadata_unavailable' };
+    }
+    if (media === null) return { failure: 'metadata_missing' };
+
+    const airing = deriveAiring(media, now);
+    schedules.set(series.id, media.airDates ?? {});
+    await this.applyMetadata(series, media);
+
+    const unchangedColumns =
+      airing.airingStatus === series.airingStatus &&
+      airing.nextEpisodeNumber === series.nextEpisodeNumber &&
+      airing.nextEpisodeAt === series.nextEpisodeAt;
+    // No write when the three columns still describe what AniList answered.
+    if (unchangedColumns) return { airing, changed: false };
+
+    // A `null` answer means the series was deleted mid-run; it still counts as a rewrite attempt.
+    await this.seriesRepo.updateAiring(series.id, airing);
+    return { airing, changed: true };
+  }
+
+  /**
+   * T37 F5 + the additive metadata refresh: `banner_image` only when AniList answered one the row
+   * does not carry, and the genre chips, studio and score badge from the payload the scan already
+   * fetched. `updateMetadata` is additive on its own, so no comparison is duplicated here.
+   */
+  private async applyMetadata(series: Series, media: AnimeMetadata): Promise<void> {
+    if (media.bannerImage !== null && media.bannerImage !== (series.bannerImage ?? null)) {
+      await this.seriesRepo.updateBannerImage(series.id, media.bannerImage);
+    }
+
+    await this.seriesRepo.updateMetadata(series.id, {
+      genres: media.genres ?? [],
+      studios: media.studios ?? [],
+      averageScore: media.averageScore ?? null,
+      description: media.description ?? null,
+    });
+  }
+
+  /**
    * Episodes the tracker owes: monitored candidate, aired, no file. A candidate whose metadata could
    * not be read has no freshly derived state to judge against and is left out (it is in `failed`).
    * Ordered by series id then episode number, so the answer is stable run to run.
@@ -182,18 +171,23 @@ export class AiringScanService {
       if (!series.monitored) continue;
       const episodes = await this.owedEpisodes(series, airing, airDates.get(series.id) ?? {});
       for (const episode of episodes) {
-        if (episode.hasFile) continue;
-        // T45: the per-episode stopwatch also decides what the sweep owes. An episode the user
-        // unmonitored is skipped even while its series is monitored.
-        if (!episode.monitored) continue;
-        // The only gate to being owed. An episode whose known air date is still ahead is never due,
-        // so the rows that exist to be seen are never rows that can be queued early.
-        if (!isAired(episode.number, episode.airDate, airing, now)) continue;
+        if (!this.isOwed(episode, airing, now)) continue;
         due.push({ seriesId: series.id, episode: episode.number });
       }
     }
 
     return due.sort((a, b) => a.seriesId - b.seriesId || a.episode - b.episode);
+  }
+
+  /**
+   * The only gate to being owed: monitored (T45's per-episode stopwatch included), no file yet and
+   * its airing — never an episode whose known air date is still ahead, so the rows that exist to be
+   * seen are never rows that can be queued early.
+   */
+  private isOwed(episode: OwedEpisode, airing: AiringState, now: Date): boolean {
+    if (episode.hasFile) return false;
+    if (!episode.monitored) return false;
+    return isAired(episode.number, episode.airDate, airing, now);
   }
 
   /**

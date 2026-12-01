@@ -1,97 +1,3 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
-import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
-import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
-import type {
-  AppTopic,
-  EventPublisherPort,
-  PublishResult,
-} from '@ravileal/anime-tracker-event-hub';
-import path from 'node:path';
-import { APP_CONFIG } from '../config/config.module.js';
-import type { AppConfig } from '../config/config.js';
-import {
-  DATABASE_CONTEXT,
-  QUEUE_REPOSITORY,
-  RELEASE_REPOSITORY,
-  SERIES_REPOSITORY,
-} from '../db/nest.providers.js';
-import type { DatabaseContext } from '../db/index.js';
-import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
-import type { ParsedReleaseData, QueueItem, QueueState, Release } from '../db/types.js';
-import { sanitizeSegment } from '../importer/naming.js';
-import type { CreateGrabDto } from './dto/grab.dto.js';
-import type {
-  DownloadEpisodesSelectedPayload,
-  DownloadQueuedPayload,
-  EpisodeGrabbedPayload,
-} from './dto/grab.events.js';
-import type { QueueItemDto } from './dto/queue-item.dto.js';
-import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
-import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
-
-/**
- * `last_error` written when a hub publish does not produce an event id. Shared with T4.3: the
- * retry endpoint reads it and republishes `download.queued` for the same row.
- */
-export const HUB_UNAVAILABLE = 'hub_unavailable';
-
-/**
- * Idempotency key of `episode.grabbed`. The hub deduplicates keys **globally**, not per topic (the
- * real sandbox answers 200 with the `download.queued` event id when both use `download_id`), so the
- * grab event needs its own derived key to exist at all while staying independently idempotent.
- */
-export const grabbedIdempotencyKey = (downloadId: string): string => `${downloadId}:grabbed`;
-
-/**
- * In-place destination of a torrent (`ANIME_INPLACE=1`): the series folder inside `LIBRARY_PATH`,
- * built with the same sanitiser the target-path builder uses, so the downloader writes exactly
- * where the importer will look. `undefined` keeps the client's configured download dir.
- */
-export const inPlaceDirectory = (config: AppConfig, seriesTitle: string): string | undefined => {
-  if (!config.inPlace) return undefined;
-  const series = sanitizeSegment(seriesTitle) || 'Unknown Series';
-  return path.join(config.libraryPath, series);
-};
-
-/**
- * `true` when the row asks for fewer episodes than the release names (T19.3): the row's list is the
- * caller's intent, `parsed.episodes` is the title's coverage, and a season grab leaves the two equal.
- */
-export const narrowsToEpisodes = (
-  episodes: readonly number[],
-  parsed: ParsedReleaseData,
-): boolean => {
-  if (episodes.length === 0) return false;
-  const named = parsedEpisodes(parsed);
-  return episodes.length !== named.length || episodes.some((n) => !named.includes(n));
-};
-
-export interface GrabOutcome {
-  item: QueueItemDto;
-  /** `true` for a fresh grab (202), `false` when an active row already existed (200). */
-  created: boolean;
-}
-
-/**
- * Watchdog chain fields of a replacement row (T28.3). Deliberately a second argument instead of
- * widening `CreateGrabDto`: the HTTP body never sets a chain, only `TorrentSwapService` does.
- */
-export interface GrabChainOptions {
-  /** Root download id of the chain. */
-  chainId: string;
-  /** Position of the new row in the chain (previous row's `swapIndex` + 1). */
-  swapIndex: number;
-  /** Verdict that caused the replacement (`no_peers` | `idle` | `missing`). */
-  swapReason: string;
-}
-
 /**
  * Business logic of `POST /api/v1/queue` (task T4.2).
  *
@@ -123,6 +29,49 @@ export interface GrabChainOptions {
  * when there is no infohash (TokyoTosho), because then `guid` is the only handle the downloader
  * has. The T5.1 executor accepts either field and fails when both are absent.
  */
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { normaliseInfoHash } from '@ravileal/anime-tracker-domain';
+import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import type {
+  AppTopic,
+  EventPublisherPort,
+  PublishResult,
+} from '@ravileal/anime-tracker-event-hub';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/config.js';
+import {
+  DATABASE_CONTEXT,
+  QUEUE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  SERIES_REPOSITORY,
+} from '../db/nest.providers.js';
+import type { DatabaseContext } from '../db/index.js';
+import type { QueueRepository, ReleaseRepository, SeriesRepository } from '../db/ports.js';
+import type { QueueItem, QueueState, Release } from '../db/types.js';
+import type { CreateGrabDto } from './dto/grab.dto.js';
+import { toQueueItemDto, toQueueTransitionDto } from './dto/queue-item.dto.js';
+import { extendActiveGrab } from './grab.extend.js';
+import {
+  HUB_UNAVAILABLE,
+  buildCreateInput,
+  grabbedIdempotencyKey,
+  parseGrabInput,
+  parsedEpisodes,
+  parsedSeason,
+  sortedUnique,
+} from './grab.helpers.js';
+import type { GrabChainOptions, GrabOutcome } from './grab.helpers.js';
+import { buildGrabQueuedPayload, buildGrabbedPayload } from './grab.payload.js';
+import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
+
+export {
+  HUB_UNAVAILABLE,
+  grabbedIdempotencyKey,
+  inPlaceDirectory,
+  narrowsToEpisodes,
+} from './grab.helpers.js';
+export type { GrabChainOptions, GrabOutcome } from './grab.helpers.js';
+
 @Injectable()
 export class GrabService {
   private readonly logger = new Logger(GrabService.name);
@@ -138,9 +87,7 @@ export class GrabService {
   ) {}
 
   async grab(input: CreateGrabDto, chain?: GrabChainOptions): Promise<GrabOutcome> {
-    const releaseId = requirePositiveInteger('releaseId', input?.releaseId);
-    const seasonOverride = optionalPositiveInteger('season', input?.season);
-    const episodesOverride = optionalEpisodes(input?.episodes);
+    const { releaseId, seasonOverride, episodesOverride } = parseGrabInput(input);
 
     const release = await this.releases.findById(releaseId);
     if (release === null) throw new NotFoundException({ error: 'release_not_found' });
@@ -152,7 +99,7 @@ export class GrabService {
 
     const existing = await this.queue.findActiveByRelease(releaseId);
     if (existing !== null) {
-      return this.extendActive(existing, release, series.titleRomaji, episodesOverride ?? null);
+      return this.extend(existing, release, series.titleRomaji, episodesOverride ?? null);
     }
 
     // An unnumbered pack names no season (T9.8), so the series' own season is the only honest
@@ -165,107 +112,66 @@ export class GrabService {
     // is gone, or the user gave up on that attempt — and "baixar de novo" is exactly the request a
     // terminal row used to make impossible.
     await this.rejectEpisodeAlreadyActive(release.seriesId, season, episodesOverride);
-    const magnet = release.infoHash === null ? null : `magnet:?xt=urn:btih:${release.infoHash}`;
-    // Without an infohash the feed's guid is the only download handle the executor can use.
-    const torrentUrl = release.infoHash === null ? release.guid : null;
 
-    let item = await this.queue.create({
-      seriesId: release.seriesId,
-      releaseId: release.id,
-      season,
-      episodes,
-      magnet,
-      torrentUrl,
-      infoHash: release.infoHash,
-      chainId: chain?.chainId ?? null,
-      swapIndex: chain?.swapIndex ?? 0,
-      swapReason: chain?.swapReason ?? null,
-    });
+    const item = await this.queue.create(buildCreateInput(release, season, episodes, chain));
     this.logger.log(`queued download ${item.id} for release ${release.id}`);
     // The watchdog's clock lives in the hub and is paused while nothing is in flight: this row is
     // the reason to wake it. Not awaited — a slow hub must not delay the grab (T28.5).
     void this.clock.wake();
 
+    const finalItem = await this.publishPipeline(item, release, series.titleRomaji, series.id);
+    return this.outcome(finalItem, release, series.titleRomaji, true);
+  }
+
+  /** `download.queued`, the `published` record, `episode.grabbed` and its audit row, in order. */
+  private async publishPipeline(
+    item: QueueItem,
+    release: Release,
+    seriesTitle: string,
+    seriesId: number,
+  ): Promise<QueueItem> {
     const queued = await this.publish(
       'download.queued',
-      this.queuedPayload(item, release, series.titleRomaji),
+      buildGrabQueuedPayload(this.config, item, release, seriesTitle),
       item.id,
     );
     if (queued.eventId === null) {
       // Nothing was delivered, so the pipeline stays at its first state until a retry republishes.
-      item = await this.record(item.id, 'queued', null, HUB_UNAVAILABLE);
-      return this.outcome(item, release, series.titleRomaji, true);
+      return this.record(item.id, 'queued', null, HUB_UNAVAILABLE);
     }
-    item = await this.record(item.id, 'published', queued.eventId);
+    const published = await this.record(item.id, 'published', queued.eventId);
 
     const grabbed = await this.publish(
       'episode.grabbed',
-      this.grabbedPayload(item, series.titleRomaji, series.id),
-      grabbedIdempotencyKey(item.id),
+      buildGrabbedPayload(published, seriesTitle, seriesId),
+      grabbedIdempotencyKey(published.id),
     );
-    item = await this.record(
-      item.id,
+    return this.record(
+      published.id,
       'published',
       grabbed.eventId,
       grabbed.eventId === null ? HUB_UNAVAILABLE : null,
     );
-
-    return this.outcome(item, release, series.titleRomaji, true);
   }
 
-  /**
-   * A second grab of the same live pack **adds** an episode instead of returning a row that never
-   * learns about it (T19.3). Only an explicit `episodes` can extend: a season grab is still answered
-   * as-is, and a request that names nothing new writes nothing and publishes nothing.
-   */
-  private async extendActive(
+  /** A second grab of the same live pack adds an episode instead of answering a stale row. */
+  private extend(
     existing: QueueItem,
     release: Release,
     seriesTitle: string,
     requested: number[] | null,
   ): Promise<GrabOutcome> {
-    if (requested === null || requested.length === 0) {
-      return this.outcome(existing, release, seriesTitle, false);
-    }
-
-    const known = new Set(existing.episodes);
-    const added = sortedUnique(requested.filter((episode) => !known.has(episode)));
-    if (added.length === 0) {
-      return this.outcome(existing, release, seriesTitle, false);
-    }
-
-    // A TokyoTosho release has no infohash, so no file can be selected by hash. The row keeps its
-    // list and records the honest reason instead of publishing an event the client cannot apply.
-    if (release.infoHash === null) {
-      const recorded = await this.queue.setEpisodes(existing.id, [...existing.episodes], {
-        lastError: 'info_hash_missing',
-      });
-      return this.outcome(recorded ?? existing, release, seriesTitle, false);
-    }
-
-    const union = sortedUnique([...existing.episodes, ...added]);
-    // A retried union clears an earlier transient failure; the publish below writes a fresh one.
-    const updated = await this.queue.setEpisodes(existing.id, union, { lastError: null });
-    if (updated === null) throw new Error(`queue item ${existing.id} disappeared during the grab`);
-
-    const published = await this.publish(
-      'download.files-selected',
+    return extendActiveGrab(
       {
-        download_id: updated.id,
-        info_hash: normaliseInfoHash(release.infoHash),
-        episodes: added,
-      } satisfies DownloadEpisodesSelectedPayload,
-      `${updated.id}:files:e${added.join('-')}`,
+        queue: this.queue,
+        publish: (topic, payload, key) => this.publish(topic, payload, key),
+        outcome: (item, row, title, created) => this.outcome(item, row, title, created),
+      },
+      existing,
+      release,
+      seriesTitle,
+      requested,
     );
-
-    if (published.eventId === null) {
-      const failed = await this.queue.setEpisodes(existing.id, union, {
-        lastError: HUB_UNAVAILABLE,
-      });
-      return this.outcome(failed ?? updated, release, seriesTitle, false);
-    }
-
-    return this.outcome(updated, release, seriesTitle, false);
   }
 
   /**
@@ -318,47 +224,6 @@ export class GrabService {
     }
   }
 
-  private queuedPayload(
-    item: QueueItem,
-    release: Release,
-    seriesTitle: string,
-  ): DownloadQueuedPayload {
-    const dir = inPlaceDirectory(this.config, seriesTitle);
-    return {
-      download_id: item.id,
-      title: release.title,
-      magnet: item.magnet,
-      torrent_url: item.torrentUrl,
-      info_hash: item.infoHash,
-      series_id: release.seriesId,
-      series_title: seriesTitle,
-      // Only in-place grabs name a destination; otherwise the download dir is the client's own.
-      ...(dir === undefined ? {} : { dir }),
-      season: item.season,
-      episodes: [...item.episodes],
-      narrow_to_episodes: narrowsToEpisodes(item.episodes, release.parsed),
-      indexer: release.indexer,
-      size: release.size,
-      quality: qualityOf(release.parsed),
-    };
-  }
-
-  private grabbedPayload(
-    item: QueueItem,
-    seriesTitle: string,
-    seriesId: number,
-  ): EpisodeGrabbedPayload {
-    return {
-      event: 'Grab',
-      title: seriesTitle,
-      series_id: seriesId,
-      season: item.season,
-      episodes: [...item.episodes],
-      download_id: item.id,
-      path: null,
-    };
-  }
-
   /**
    * Appends a transition row and returns the updated item. A `null` here means the row vanished
    * between two writes (a concurrent delete), which is a bug rather than a user-facing 404.
@@ -404,52 +269,9 @@ export class GrabService {
     try {
       return await this.publisher.publish(topic, payload, { idempotencyKey });
     } catch (error) {
-      this.logger.error(`could not publish ${topic} (${idempotencyKey}): ${describe(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`could not publish ${topic} (${idempotencyKey}): ${message}`);
       return { eventId: null, status: 0 };
     }
   }
 }
-
-const isPositiveInteger = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value > 0;
-
-const requirePositiveInteger = (name: string, value: unknown): number => {
-  if (!isPositiveInteger(value))
-    throw new BadRequestException(`${name} must be a positive integer`);
-  return value;
-};
-
-const optionalPositiveInteger = (name: string, value: unknown): number | undefined => {
-  if (value === undefined) return undefined;
-  return requirePositiveInteger(name, value);
-};
-
-const optionalEpisodes = (value: unknown): number[] | undefined => {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length === 0 || !value.every(isPositiveInteger)) {
-    throw new BadRequestException('episodes must be a non-empty array of positive integers');
-  }
-  return [...value];
-};
-
-const parsedSeason = (parsed: ParsedReleaseData): number | null => {
-  const season = parsed.season;
-  return isPositiveInteger(season) ? season : null;
-};
-
-const parsedEpisodes = (parsed: ParsedReleaseData): number[] => {
-  const episodes = parsed.episodes;
-  return Array.isArray(episodes) ? episodes.filter(isPositiveInteger) : [];
-};
-
-/** Ascending, de-duplicated episode list (`setEpisodes` persists the same shape). */
-const sortedUnique = (episodes: readonly number[]): number[] =>
-  [...new Set(episodes.filter(isPositiveInteger))].sort((left, right) => left - right);
-
-const qualityOf = (parsed: ParsedReleaseData): string | null => {
-  const resolution = parsed.resolution;
-  return typeof resolution === 'string' && resolution !== '' ? resolution : null;
-};
-
-const describe = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
