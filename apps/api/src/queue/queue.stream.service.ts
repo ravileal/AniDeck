@@ -1,13 +1,36 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { createSseParser } from '../common/sse.js';
 import type { SseFrame } from '../common/sse.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
-import { toDownloadProgressDto } from './dto/download-progress.dto.js';
-import type { DownloadProgressDto } from './dto/download-progress.dto.js';
-import type { QueueItemDto } from './dto/queue-item.dto.js';
+import {
+  QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS,
+  QUEUE_STREAM_TOPIC,
+  backoffFor,
+  parseEnvelope,
+  parseSkipped,
+  readSse,
+  sleep,
+} from './queue.stream.frames.js';
+import type {
+  HubState,
+  ProgressEnvelopeDto,
+  QueueSnapshotDto,
+  QueueStreamFrame,
+  Sink,
+} from './queue.stream.frames.js';
 import { QueueChangeNotifier } from './queue.change.notifier.js';
 import { QueueService } from './queue.service.js';
+
+export {
+  QUEUE_STREAM_BACKOFF_MS,
+  QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS,
+  QUEUE_STREAM_TOPIC,
+} from './queue.stream.frames.js';
+export type {
+  ProgressEnvelopeDto,
+  QueueSnapshotDto,
+  QueueStreamFrame,
+} from './queue.stream.frames.js';
 
 /**
  * The one live feed of `/queue` (tasks T24.1 and T29.1).
@@ -33,106 +56,10 @@ import { QueueService } from './queue.service.js';
  * set (there is no shutdown hook to get wrong). A transport error, a non-2xx answer or an unexpected
  * close is reported as `hub reconnecting` and retried with the declared backoff while anyone is
  * still watching; the loop never throws out.
+ *
+ * The frames and the pure parsers live in `queue.stream.frames.ts`, re-exported here; this module
+ * owns the connections and the fan-out.
  */
-
-export const QUEUE_STREAM_TOPIC = 'download.progress';
-export const QUEUE_STREAM_BACKOFF_MS = [1000, 2000, 5000] as const;
-
-/**
- * How long a change waits for its neighbours before the list is rebuilt and sent. Short enough to
- * feel immediate, long enough to collapse the writes of one action into a single frame.
- */
-export const QUEUE_STREAM_SNAPSHOT_DEBOUNCE_MS = 100;
-
-export interface ProgressEnvelopeDto {
-  topic: string;
-  seq: number;
-  receivedAt: string;
-  payload: DownloadProgressDto;
-}
-
-/**
- * The queue as the browser paints it: the same rows the REST route answers, plus the bookkeeping
- * that makes a late frame harmless. `revision` grows by one per build, so a client can drop a frame
- * that lost the race with the one it already applied; `generatedAt` is when the read happened, not
- * when a row changed.
- */
-export interface QueueSnapshotDto {
-  revision: number;
-  generatedAt: string;
-  count: number;
-  items: QueueItemDto[];
-}
-
-export type QueueStreamFrame =
-  | { event: 'queue'; snapshot: QueueSnapshotDto }
-  | { event: 'progress'; envelope: ProgressEnvelopeDto }
-  | { event: 'lag'; skipped: number }
-  | { event: 'hub'; state: 'live' | 'reconnecting' | 'down'; attempts: number };
-
-type Sink = (frame: QueueStreamFrame) => void;
-type HubState = 'live' | 'reconnecting' | 'down';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** Resolves after `ms`, or immediately once `signal` aborts; the timer is always cleared. */
-const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const done = (): void => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener('abort', done, { once: true });
-  });
-
-/** Backoff for the n-th consecutive failed attempt (1-based), clamped to the last entry. */
-const backoffFor = (attempt: number): number =>
-  QUEUE_STREAM_BACKOFF_MS[Math.min(attempt - 1, QUEUE_STREAM_BACKOFF_MS.length - 1)] ??
-  QUEUE_STREAM_BACKOFF_MS[0];
-
-const parseEnvelope = (data: string): ProgressEnvelopeDto | null => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(data);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed)) return null;
-
-  const { topic, seq, payload, received_em: receivedAt } = parsed;
-  if (typeof topic !== 'string') return null;
-  if (typeof seq !== 'number' || !Number.isFinite(seq)) return null;
-
-  const dto = toDownloadProgressDto(payload);
-  if (dto === null) return null;
-
-  return {
-    topic,
-    seq,
-    receivedAt: typeof receivedAt === 'string' ? receivedAt : '',
-    payload: dto,
-  };
-};
-
-const parseSkipped = (data: string): number | null => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(data);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed)) return null;
-  const { skipped } = parsed;
-  return typeof skipped === 'number' && Number.isFinite(skipped) ? skipped : null;
-};
-
 @Injectable()
 export class QueueStreamService {
   private readonly logger = new Logger(QueueStreamService.name);
@@ -162,17 +89,7 @@ export class QueueStreamService {
 
   subscribe(sink: Sink): () => void {
     this.sinks.add(sink);
-    // A viewer that joins while the upstream is already connected missed the transition that said
-    // so, and would sit on `connecting` while samples arrived. The state is replayed to the new
-    // sink only — the same rule the controller follows for the last sample (T24.1).
-    if (this.state !== 'idle') {
-      const attempts = this.state === 'live' ? 0 : this.failures;
-      try {
-        sink({ event: 'hub', state: this.state, attempts });
-      } catch {
-        // A sink that throws on its first frame is dropped by the caller's own write path.
-      }
-    }
+    this.replayHubState(sink);
     this.ensureRunning();
 
     let active = true;
@@ -199,6 +116,21 @@ export class QueueStreamService {
   currentQueue(): Promise<QueueSnapshotDto | null> {
     this.queueDirty = true;
     return this.buildQueue();
+  }
+
+  /**
+   * A viewer that joins while the upstream is already connected missed the transition that said
+   * so, and would sit on `connecting` while samples arrived. The state is replayed to the new sink
+   * only — the same rule the controller follows for the last sample (T24.1).
+   */
+  private replayHubState(sink: Sink): void {
+    if (this.state === 'idle') return;
+    const attempts = this.state === 'live' ? 0 : this.failures;
+    try {
+      sink({ event: 'hub', state: this.state, attempts });
+    } catch {
+      // A sink that throws on its first frame is dropped by the caller's own write path.
+    }
   }
 
   private ensureRunning(): void {
@@ -289,51 +221,42 @@ export class QueueStreamService {
     }
   }
 
+  /**
+   * One upstream connection per viewer set, retried until the last viewer leaves: a failed attempt
+   * is reported, sleeps the declared backoff, and the loop tries again.
+   */
   private async run(signal: AbortSignal): Promise<void> {
     while (!signal.aborted && this.sinks.size > 0) {
       this.failures += 1;
       try {
-        const response = await fetch(
-          `${this.hubUrl}/stream?topic=${encodeURIComponent(QUEUE_STREAM_TOPIC)}`,
-          { signal, headers: { accept: 'text/event-stream' } },
-        );
-        if (!response.ok || response.body === null) {
-          throw new Error(`hub stream answered ${response.status}`);
-        }
-
+        const body = await this.openStream(signal);
         this.failures = 0;
         this.setHubState('live', 0);
-        await this.consume(response.body, signal);
+        await readSse(body, signal, (frame) => this.handleFrame(frame));
         if (signal.aborted) return;
         throw new Error('hub stream closed');
       } catch {
         if (signal.aborted) return;
-        if (this.failures === 0) this.failures = 1;
-        this.setHubState('reconnecting', this.failures);
-        await sleep(backoffFor(this.failures), signal);
+        await this.retreat(signal);
       }
     }
   }
 
-  private async consume(body: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<void> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    const parser = createSseParser((frame) => this.handleFrame(frame));
+  /** Opens the hub's SSE stream; a non-2xx answer or a missing body is a failed attempt. */
+  private async openStream(signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+    const response = await fetch(
+      `${this.hubUrl}/stream?topic=${encodeURIComponent(QUEUE_STREAM_TOPIC)}`,
+      { signal, headers: { accept: 'text/event-stream' } },
+    );
+    if (response.ok && response.body !== null) return response.body;
+    throw new Error(`hub stream answered ${response.status}`);
+  }
 
-    try {
-      while (!signal.aborted) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        parser.push(decoder.decode(value, { stream: true }));
-      }
-    } finally {
-      try {
-        await reader.cancel();
-      } catch {
-        // The abort already destroyed the socket; there is nothing left to cancel.
-      }
-      reader.releaseLock();
-    }
+  /** Reports the failed attempt and waits its backoff — or the abort, whichever comes first. */
+  private async retreat(signal: AbortSignal): Promise<void> {
+    if (this.failures === 0) this.failures = 1;
+    this.setHubState('reconnecting', this.failures);
+    await sleep(backoffFor(this.failures), signal);
   }
 
   private handleFrame(frame: SseFrame): void {

@@ -12,39 +12,24 @@ import type {
   SeriesRepository,
 } from '../db/ports.js';
 import { ACTIVE_QUEUE_STATES } from '../db/types.js';
+import type { Series } from '../db/types.js';
 import { GrabService } from '../queue/grab.service.js';
 import { ReleasesService } from '../releases/releases.service.js';
 import { buildEpisodeList } from '../series/series.episodes.js';
-import {
-  coversEpisode,
-  episodesNamedBy,
-  isPackRelease,
-  selectBestReleaseForEpisode,
-} from '../series/series.selection.js';
+import { isPackRelease, selectBestReleaseForEpisode } from '../series/series.selection.js';
 import type { SelectableRelease } from '../series/series.selection.js';
+import type { EpisodeDto } from '../series/series.dto.js';
+import { claimEpisodes, coverageFor, createFanoutState } from './download-all.plan.js';
+import type { DownloadAllResultDto, FanoutState } from './download-all.plan.js';
+import {
+  recordFailure,
+  recordQueued,
+  selectMissing,
+  sortByNumber,
+  toResult,
+} from './download-all.plan.js';
 
-/** One episode the call could not queue, with the stable reason the web toast counts. */
-export interface DownloadAllFailureDto {
-  episode: number;
-  /** `no_release` | `release_blocked` | `grab_failed`. */
-  reason: string;
-}
-
-/**
- * Answer of `POST /api/v1/series/:id/download-all`.
- *
- * A command that reports what it did, not a created resource: `queued` is the number of episodes
- * this call put in the queue, `skipped` the ones that already had a file, were already in flight or
- * belong to an unmonitored series, and `failed` names every episode it could not queue.
- */
-export interface DownloadAllResultDto {
-  seriesId: number;
-  queued: number;
-  skipped: number;
-  /** Episode numbers queued by this call, ascending. */
-  episodes: number[];
-  failed: DownloadAllFailureDto[];
-}
+export type { DownloadAllFailureDto, DownloadAllResultDto } from './download-all.plan.js';
 
 /**
  * "Download every missing episode of this series" (task T9.18).
@@ -72,6 +57,9 @@ export interface DownloadAllResultDto {
  *
  * Episodes are never grabbed via `Promise.all`; a single slow indexer refresh is amortised by step
  * 2 instead.
+ *
+ * The decisions themselves — which episodes are missing, what a pack covers, how the answer is
+ * counted — are pure functions in `download-all.plan.ts`; this class only reads, grabs and logs.
  */
 @Injectable()
 export class DownloadAllService {
@@ -91,86 +79,76 @@ export class DownloadAllService {
     if (series === null) throw new NotFoundException({ error: 'not_found' });
 
     const releases = await this.releasesService.list(seriesId, { refresh: true });
+    const ordered = sortByNumber(await this.episodeList(series));
+    const inFlight = await this.inFlightEpisodes(seriesId);
+    const missing = series.monitored ? selectMissing(ordered, inFlight) : [];
 
-    const rows = await this.episodeRepo.listBySeries(seriesId);
-    const stored = await this.releaseRepo.listBySeries(seriesId);
-    const episodes = buildEpisodeList(rows, stored, series.episodesTotal, {
+    const state = createFanoutState();
+    for (const episode of missing)
+      await this.claimEpisode(seriesId, releases, missing, episode, state);
+
+    return toResult(seriesId, ordered, missing, state);
+  }
+
+  /** The list the detail screen shows: persisted rows plus the releases' synthetic episodes. */
+  private async episodeList(series: Series): Promise<EpisodeDto[]> {
+    const rows = await this.episodeRepo.listBySeries(series.id);
+    const stored = await this.releaseRepo.listBySeries(series.id);
+    return buildEpisodeList(rows, stored, series.episodesTotal, {
       seriesId: series.id,
       monitored: series.monitored,
       season: series.seasonIndex,
     });
+  }
 
-    const inFlight = await this.inFlightEpisodes(seriesId);
+  /**
+   * One episode of the walk: select, claim, count. A pack claimed for an earlier episode already
+   * carries this one, and a release refused once is refused for every episode it covers.
+   */
+  private async claimEpisode(
+    seriesId: number,
+    releases: readonly SelectableRelease[],
+    missing: readonly EpisodeDto[],
+    episode: EpisodeDto,
+    state: FanoutState,
+  ): Promise<void> {
+    if (state.queued.has(episode.number)) return;
 
-    const ordered = [...episodes].sort((left, right) => left.number - right.number);
-    // T45: the per-episode stopwatch is a real gate. An episode the user unmonitored is skipped
-    // even when the series is still monitored, which is what makes the row icon mean something.
-    const missing = series.monitored
-      ? ordered.filter(
-          (episode) => episode.monitored && !episode.hasFile && !inFlight.has(episode.number),
-        )
-      : [];
-
-    /** Episode numbers this call already put in the queue, one or many per grab. */
-    const queued = new Set<number>();
-    /** `episode → reason` for the episodes a grab could not cover; last reason wins. */
-    const failed = new Map<number, string>();
-    /** `releaseId → reason` for the releases already tried and refused, so a pack is asked once. */
-    const attempted = new Map<number, string>();
-
-    for (const episode of missing) {
-      // A pack claimed for an earlier episode already carries this one.
-      if (queued.has(episode.number)) continue;
-
-      const release = selectBestReleaseForEpisode(releases, episode.number);
-      if (release === null) {
-        recordFailure(failed, [episode.number], 'no_release');
-        continue;
-      }
-
-      const pack = isPackRelease(release);
-      const coverage = pack
-        ? [episode.number, ...episodesCarriedAfter(release, missing, queued, episode.number)]
-        : [episode.number];
-
-      const refusal = attempted.get(release.id);
-      if (refusal !== undefined) {
-        recordFailure(failed, coverage, refusal);
-        continue;
-      }
-
-      try {
-        await this.grabs.grab(
-          pack
-            ? { releaseId: release.id, episodes: claimEpisodes(release, coverage) }
-            : { releaseId: release.id },
-        );
-        for (const number of coverage) {
-          queued.add(number);
-          failed.delete(number);
-        }
-      } catch (error) {
-        const reason = error instanceof ConflictException ? 'release_blocked' : 'grab_failed';
-        if (reason === 'grab_failed') {
-          this.logger.warn(
-            `could not grab episodes ${coverage.join(',')} of series ${seriesId} from release ${release.id}: ${describe(error)}`,
-          );
-        }
-        attempted.set(release.id, reason);
-        recordFailure(failed, coverage, reason);
-      }
+    const release = selectBestReleaseForEpisode(releases, episode.number);
+    if (release === null) {
+      recordFailure(state.failed, [episode.number], 'no_release');
+      return;
     }
 
-    const queuedEpisodes = [...queued].sort((left, right) => left - right);
-    return {
-      seriesId,
-      queued: queuedEpisodes.length,
-      skipped: ordered.length - missing.length,
-      episodes: queuedEpisodes,
-      failed: [...failed.entries()]
-        .sort(([left], [right]) => left - right)
-        .map(([episode, reason]) => ({ episode, reason })),
-    };
+    const coverage = coverageFor(release, missing, state.queued, episode.number);
+    const refusal = state.attempted.get(release.id);
+    if (refusal !== undefined) {
+      recordFailure(state.failed, coverage, refusal);
+      return;
+    }
+
+    try {
+      await this.claim(release, coverage);
+      recordQueued(state, coverage);
+    } catch (error) {
+      const reason = error instanceof ConflictException ? 'release_blocked' : 'grab_failed';
+      if (reason === 'grab_failed') {
+        this.logger.warn(
+          `could not grab episodes ${coverage.join(',')} of series ${seriesId} from release ${release.id}: ${describe(error)}`,
+        );
+      }
+      state.attempted.set(release.id, reason);
+      recordFailure(state.failed, coverage, reason);
+    }
+  }
+
+  /** One grab for the whole coverage of the release that won the episode. */
+  private async claim(release: SelectableRelease, coverage: readonly number[]): Promise<void> {
+    await this.grabs.grab(
+      isPackRelease(release)
+        ? { releaseId: release.id, episodes: claimEpisodes(release, coverage) }
+        : { releaseId: release.id },
+    );
   }
 
   /** Episode numbers already occupying the release: the union over the three active states. */
@@ -186,46 +164,6 @@ export class DownloadAllService {
     return episodes;
   }
 }
-
-/**
- * The missing episodes that come after `first` and that this pack carries without an earlier grab
- * already covering them, ascending because `missing` is.
- */
-const episodesCarriedAfter = (
-  release: SelectableRelease,
-  missing: readonly { number: number }[],
-  queued: ReadonlySet<number>,
-  first: number,
-): number[] =>
-  missing
-    .filter(
-      (episode) =>
-        episode.number > first &&
-        !queued.has(episode.number) &&
-        coversEpisode(release, episode.number),
-    )
-    .map((episode) => episode.number);
-
-/**
- * Episode list a pack claim records on the queue row: the numbers the release itself names plus the
- * ones this call needed, deduplicated and ascending like every other episode list the api stores.
- *
- * The release's own numbers are kept because the queue row must describe the torrent the importer
- * will see — its parsed-episode fallback aligns files and numbers by position, so a subset would
- * break that alignment. `needed` only adds anything for an unnumbered pack, which would otherwise
- * store an empty list and leave the row unable to say what it covers.
- */
-const claimEpisodes = (release: SelectableRelease, needed: readonly number[]): number[] =>
-  [...new Set([...episodesNamedBy(release), ...needed])].sort((left, right) => left - right);
-
-/** Records the reason for each episode a grab did not cover. Last write wins. */
-const recordFailure = (
-  failed: Map<number, string>,
-  episodes: readonly number[],
-  reason: string,
-): void => {
-  for (const episode of episodes) failed.set(episode, reason);
-};
 
 const describe = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);

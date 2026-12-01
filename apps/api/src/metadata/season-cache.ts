@@ -1,15 +1,9 @@
 /**
  * T63 — the season cache: one TTL per *window*, persisted on disk, with the age of the answer.
  *
- * The rule the user asked for is a clock, not a memory budget:
- *
- * - the **current** cour changes during the day (an episode airs, a score moves), so its page lives
- *   one day;
- * - the **future** cour is announced and then filled in, and a stale "nothing listed yet" is the
- *   worst answer of the three, so it lives 15 minutes;
- * - a **past** cour is history: three days is plenty.
- *
- * Three consequences shape this file:
+ * The rule the user asked for is a clock, not a memory budget — its three lifetimes and the
+ * calendar classification live in `season-cache.windows.ts` and are re-exported here. What this
+ * file owns is the store and its three consequences:
  *
  * 1. **The TTL is the server's.** The browser never decides how old a cour may be, and the store
  *    hands the age back with the answer so the route can prove it (`x-season-cache-age-ms`).
@@ -26,24 +20,19 @@
  */
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { seasonCacheKey, isExpired } from './season-cache.windows.js';
 import type { AnimeMetadata, AniListPageInfo } from './types.js';
 import type { MediaSeason } from './client.js';
 
-/** Which side of the calendar a cour sits on. The *only* input to the TTL. */
-export type SeasonWindowKind = 'current' | 'future' | 'past';
-
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-
-/**
- * The three lifetimes, in milliseconds (T63 §3): current 1 day, future 15 minutes, past 3 days.
- * Exported as a frozen record so the tests and the docs quote the same numbers the route uses.
- */
-export const SEASON_WINDOW_TTL_MS: Readonly<Record<SeasonWindowKind, number>> = Object.freeze({
-  current: DAY_MS,
-  future: 15 * 60 * 1000,
-  past: 3 * DAY_MS,
-});
+export {
+  SEASON_WINDOW_TTL_MS,
+  isExpired,
+  seasonCacheKey,
+  seasonOrdinal,
+  seasonWindowKind,
+  seasonWindowTtlMs,
+} from './season-cache.windows.js';
+export type { ExpiryStamp, SeasonWindowKind } from './season-cache.windows.js';
 
 /**
  * Default store path when neither `SEASON_CACHE_PATH` nor `DB_PATH` says otherwise: beside the
@@ -79,38 +68,6 @@ function defaultStorePath(): string {
 /** Hard cap, so a store that is never cleaned cannot grow without bound. */
 export const DEFAULT_SEASON_CACHE_MAX_ENTRIES = 200;
 
-/** `WINTER`/`SPRING`/`SUMMER`/`FALL` in calendar order — the same list the client sends AniList. */
-const SEASON_ORDER: readonly MediaSeason[] = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
-
-/** A cour as one integer: `year * 4 + seasonIndex`, which is what "before/after" means. */
-export function seasonOrdinal(season: MediaSeason, year: number): number {
-  const index = SEASON_ORDER.indexOf(season);
-  return year * SEASON_ORDER.length + (index < 0 ? 0 : index);
-}
-
-/**
- * The window a cour belongs to, relative to `now`: the calendar cour is **current**, anything
- * later is **future** and anything earlier is **past**. The comparison is by ordinal (not by year)
- * so `WINTER 2027` seen from `FALL 2026` is future while `SUMMER 2026` is past.
- */
-export function seasonWindowKind(
-  season: MediaSeason,
-  year: number,
-  now: Date = new Date(),
-): SeasonWindowKind {
-  const currentMonth = now.getMonth();
-  const currentSeason = SEASON_ORDER[Math.floor(currentMonth / 3)] ?? 'WINTER';
-  const current = seasonOrdinal(currentSeason, now.getFullYear());
-  const target = seasonOrdinal(season, year);
-  if (target === current) return 'current';
-  return target > current ? 'future' : 'past';
-}
-
-/** How long an answer for this window may be served. */
-export function seasonWindowTtlMs(kind: SeasonWindowKind): number {
-  return SEASON_WINDOW_TTL_MS[kind];
-}
-
 /** One cached page. Plain JSON: the store writes these objects verbatim. */
 export interface SeasonCacheEntry {
   readonly season: MediaSeason;
@@ -129,16 +86,6 @@ export interface SeasonCacheEntry {
 export interface SeasonCacheHit {
   readonly entry: SeasonCacheEntry;
   readonly ageMs: number;
-}
-
-/** Stable cache key: the cour, the page and the page size (T63 §3). */
-export function seasonCacheKey(input: {
-  season: MediaSeason;
-  year: number;
-  page: number;
-  perPage: number;
-}): string {
-  return `season:${input.season}:${input.year}:${input.page}:${input.perPage}`;
 }
 
 export interface SeasonCacheStoreOptions {
@@ -196,9 +143,9 @@ export class SeasonCacheStore {
     const entry = this.entries.get(key);
     if (entry === undefined) return null;
 
-    const ageMs = this.now() - entry.storedAt;
-    if (ageMs < 0 || ageMs >= ttlMs) return null;
-    return { entry, ageMs };
+    const now = this.now();
+    if (isExpired(entry, now, ttlMs)) return null;
+    return { entry, ageMs: now - entry.storedAt };
   }
 
   /** Stores one page and persists the file (atomically: temp file, then rename). */
@@ -221,7 +168,7 @@ export class SeasonCacheStore {
     const now = this.now();
     let removed = 0;
     for (const [key, entry] of this.entries) {
-      if (entry.storedAt + entry.ttlMs <= now) {
+      if (isExpired(entry, now)) {
         this.entries.delete(key);
         removed += 1;
       }
