@@ -7364,17 +7364,68 @@
     }
   },
   "duplication": {
+    "keyVersion": 2,
     "percentage": 0.149,
     "clones": 8,
     "lines": 73023,
     "tokens": 377611,
-    "pairs": [
-      "apps/api/src/airing/airing.service.ts <-> apps/api/src/series/series.refresh.ts",
-      "apps/api/src/db/migrations/20261030000003_blocklist.ts <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts",
-      "apps/api/src/db/repositories/release.repository.ts <-> apps/api/src/db/repositories/release.repository.ts",
-      "apps/api/src/releases/releases.controller.ts <-> apps/api/src/series/series.controller.ts",
-      "apps/api/src/series/series.format.ts <-> apps/web/src/api/series.ts",
-      "apps/web/src/tv/tvSeries.css <-> apps/web/src/tv/tvSeries.css"
+    "blocks": [
+      {
+        "key": "504da4bfbcf90730",
+        "tokens": 89,
+        "lines": 11,
+        "instances": 2,
+        "where": "apps/api/src/airing/airing.service.ts:142-152 <-> apps/api/src/series/series.refresh.ts:168-178"
+      },
+      {
+        "key": "507ad0d2b11c803f",
+        "tokens": 93,
+        "lines": 13,
+        "instances": 2,
+        "where": "apps/api/src/db/repositories/release.repository.ts:167-179 <-> apps/api/src/db/repositories/release.repository.ts:78-90"
+      },
+      {
+        "key": "614977b8138cdd90",
+        "tokens": 70,
+        "lines": 10,
+        "instances": 2,
+        "where": "apps/web/src/tv/tvSeries.css:648-657 <-> apps/web/src/tv/tvSeries.css:703-713"
+      },
+      {
+        "key": "627dab9a2e3327b8",
+        "tokens": 84,
+        "lines": 9,
+        "instances": 2,
+        "where": "apps/api/src/db/migrations/20261030000003_blocklist.ts:20-28 <-> apps/api/src/db/migrations/20261116000001_blocklist_transient_peers.ts:36-44"
+      },
+      {
+        "key": "9d9249c71bccd79d",
+        "tokens": 156,
+        "lines": 22,
+        "instances": 2,
+        "where": "apps/api/src/releases/releases.controller.ts:51-72 <-> apps/api/src/series/series.controller.ts:195-216"
+      },
+      {
+        "key": "a9faa11be0d24063",
+        "tokens": 73,
+        "lines": 13,
+        "instances": 2,
+        "where": "apps/web/src/tv/tvSeries.css:571-583 <-> apps/web/src/tv/tvSeries.css:616-628"
+      },
+      {
+        "key": "c628ae9398a8b9ec",
+        "tokens": 71,
+        "lines": 16,
+        "instances": 2,
+        "where": "apps/api/src/series/series.format.ts:11-26 <-> apps/web/src/api/series.ts:36-52"
+      },
+      {
+        "key": "e14f1660dd2c4504",
+        "tokens": 85,
+        "lines": 15,
+        "instances": 2,
+        "where": "apps/web/src/tv/tvSeries.css:614-628 <-> apps/web/src/tv/tvSeries.css:669-683"
+      }
     ]
   }
 }

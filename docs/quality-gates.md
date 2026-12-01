@@ -106,9 +106,11 @@ Por isso o gate é uma **catraca por arquivo** (`quality-baseline.json`, commita
   permitido e o `--update` registra o valor menor;
 - arquivo **fora da baseline** (código novo): tem de respeitar os tetos **do seu perfil** — a
   comparação resolve o perfil por arquivo, não por execução;
-- **duplicação**: a porcentagem global não pode passar da baseline + 0,5 p.p., e **nenhum par novo**
-  de arquivos duplicados é aceito — mesmo um bloco de 80 tokens num arquivo novo reprova, porque o
-  0,5 p.p. sozinho não veria uma cópia pequena no meio de 60 mil linhas.
+- **duplicação**: a porcentagem global não pode passar da baseline + 0,5 p.p., e **nenhum bloco
+  novo** é aceito — mesmo um bloco de 80 tokens num arquivo novo reprova, porque o 0,5 p.p. sozinho
+  não veria uma cópia pequena no meio de 60 mil linhas. O bloco é reconhecido pelo **conteúdo**
+  (hash do fluxo de tokens normalizado), não pelo par de arquivos, então um clone novo reprova
+  mesmo dentro de um par que já está na baseline.
 - **ciclos**: `cycles-baseline.json` começa **vazio** e nenhum ciclo novo é aceito. O medidor é
   type-aware, então fechar a volta com `import type` não é saída.
 
@@ -164,9 +166,9 @@ quality: 399 files measured in apps/api/src, apps/web/src, packages/domain/src, 
     duplication; complexity, cognitive complexity, depth, params and statements still apply.
   * migrations (apps/api/src/**/migrations/**) are exempt from file lines and function lines;
     complexity, cognitive complexity, depth, params and statements still apply.
-  duplication            +0.5pp  20 clones, 302 files, 61657 lines duplicated: 0.51% (baseline 0.51%, +0.00 pp)
+  duplication            +0.5pp  8 clones in 8 distinct blocks, 656 files, 73023 lines duplicated: 0.15% (baseline 0.15%, +0.00 pp)
   cycles                   0  0 known, 0 found — 431 modules, dependency-cruiser, import type included
-  baseline: 423 files, 16 known duplicate pairs, quality-baseline.json
+  baseline: 863 files, 8 known duplicate blocks (content keys), quality-baseline.json
   baseline: 0 known cycles, cycles-baseline.json
   timings: eslint 0.5s, jscpd 0.1s, depcruise 2.4s
 QUALITY: PASS
@@ -185,10 +187,13 @@ pnpm quality --update --force  # aceita crescimento (use com motivo no corpo do 
 ```
 
 `--update` sem `--force` é **shrink-only**: uma métrica que piorou continua registrada no valor
-antigo, arquivos novos entram, arquivos apagados saem, e pares de duplicação que deixaram de existir
-saem da lista. O mesmo vale para `cycles-baseline.json`: ciclo que deixou de existir sai, ciclo novo
-não entra. Aceitar duplicação nova, ciclo novo ou crescimento exige `--force` explícito — é assim que
-o commit mostra que alguém decidiu, e não que a catraca escorregou.
+antigo, arquivos novos entram, arquivos apagados saem, e blocos de duplicação que deixaram de
+existir saem da lista. Para duplicação é mais rígido que isso: um bloco medido que a baseline não
+conhece **não entra**. Ele é impresso como `! … was NOT recorded` e o comando termina com código 1,
+porque um `--update` que recusa não é um `--update` que aceitou — se ele saísse 0, um script
+concluiria que a catraca absorveu o clone novo. O mesmo vale para `cycles-baseline.json`: ciclo que
+deixou de existir sai, ciclo novo não entra. Aceitar duplicação nova, ciclo novo ou crescimento exige
+`--force` explícito — é assim que o commit mostra que alguém decidiu, e não que a catraca escorregou.
 
 A baseline deve ser regravada no mesmo commit da refatoração que a justifica, nunca num commit
 separado e nunca "só para o push passar".
@@ -214,9 +219,105 @@ Regras:
 
 O `jscpd` roda sobre os mesmos diretórios de fonte, com `--min-tokens 70`, ignorando `*.spec.ts`,
 `*.test.ts`, `*.test.tsx` e `*.d.ts`. O relatório é JSON (`statistics.total.percentage` por linhas) e
-o gate guarda duas coisas: a porcentagem e a lista de pares de arquivos que já duplicam. Um par novo
-falha nomeando os dois trechos (`arquivo:linha-inicial-linha-final`), mesmo que a porcentagem global
-suba menos de 0,5 p.p.
+o gate guarda duas coisas: a porcentagem e a lista de **blocos** duplicados conhecidos.
+
+### A chave é o conteúdo, não o par de arquivos
+
+Cada clone é identificado por um `sha256` do seu fluxo de tokens normalizado, em 16 caracteres hex —
+nunca pelo par de arquivos onde ele vive. A diferença não é cosmética: com chave de par, todo par que
+já estava na baseline virava um corredor livre, e qualquer segundo clone, de conteúdo completamente
+diferente, passava calado. Foi o que aconteceu aqui: `ScoringPage.tsx` e `ScoringGlobalPage.tsx`
+carregavam um bloco `PREVIEW_COLUMNS` de 28 linhas e um esqueleto de carregamento de 15 linhas
+byte a byte idênticos, e nada foi reportado, porque aquele par já duplicava outra coisa. O vazamento
+só apareceu quando uma pessoa leu os dois arquivos.
+
+A normalização, e o motivo de cada passo:
+
+| passo | efeito na chave | por quê |
+|---|---|---|
+| comentários e espaços fora | reindentar ou reescrever um comentário não muda a chave | comentário não é conteúdo copiado |
+| identificador comum vira `$` | renomear `rows` para `records` não muda a chave | renomear local é o que toda refatoração faz |
+| palavras-chave, nomes de membro (depois de `.` ou `?.`) e literais ficam | a chave ainda diz o que o bloco faz | são contrato do código, não nome local |
+| linha e arquivo fora da chave | mover o bloco 40 linhas abaixo não muda a chave | posição é consultiva: aparece em `where`, só para o relatório ser legível |
+
+Consequências, na ordem em que importam:
+
+- **bloco novo reprova onde estiver**, inclusive dentro de um par de arquivos que já está na
+  baseline — que é exatamente o furo que isto fechou;
+- **bloco conhecido passa depois de movido, renomeado ou cercado de código novo**, porque nada disso
+  entra na chave;
+- **`--update` só remove chaves**: o bloco novo é impresso como `! … was NOT recorded`, não entra no
+  arquivo, e o comando sai com código 1. Gravar um bloco novo é `--force`, decisão de uma pessoa,
+  registrada no commit.
+
+### O que a baseline guarda
+
+```json
+"duplication": {
+  "keyVersion": 2,
+  "percentage": 0.149,
+  "clones": 8,
+  "lines": 73023,
+  "tokens": 377611,
+  "blocks": [
+    {
+      "key": "504da4bfbcf90730",
+      "tokens": 89,
+      "lines": 11,
+      "instances": 2,
+      "where": "apps/api/src/airing/airing.service.ts:142-152 <-> apps/api/src/series/series.refresh.ts:168-178"
+    }
+  ]
+}
+```
+
+`key` é a identidade. `where` e `instances` são **relatório**, não decisão: `where` é o par de
+trechos ordenado (para o aviso ficar legível) e `instances` conta os trechos distintos que o `jscpd`
+reportou para aquele conteúdo. Nenhum dos dois entra na comparação — um clone que se mudou mantém a
+chave e reescreve o `where` no próximo `--update`.
+
+### Migração da baseline antiga
+
+A baseline anterior guardava `pairs` (pares de arquivos). `keyVersion` é o que separa os dois
+formatos: com `keyVersion` ausente, o gate **reprova** com uma violação única pedindo a migração, em
+vez de tratar todos os clones como novos. `--update` faz a migração uma vez — imprime uma linha
+`migrate` por bloco e grava `keyVersion: 2`; depois disso volta a ser shrink-only. No repo, a
+migração foi seis pares virando oito blocos: `tvSeries.css` sozinho contribui com três clones
+distintos no mesmo par, que a chave de par colapsava numa linha só.
+
+### Limites conhecidos
+
+- **a mesma cópia, mais uma vez, pode passar.** Se um bloco já conhecido for copiado para um terceiro
+  lugar com o mesmo conteúdo exato, a chave é a mesma e o gate não reprova. O `jscpd` reporta clones
+  em pares e nem sempre enumera todas as instâncias (três arquivos idênticos podem virar dois pares;
+  uma cópia a mais de um trecho já coberto pode não virar nenhum), então `instances` é um aviso
+  (`WARN duplication  duplicate block … now spans N places`) e não uma reprovação — transformá-lo em
+  regra produziria falha falsa nos clones sobrepostos de `tvSeries.css`.
+- **mexer nos tokens exatamente na borda do clone muda a chave.** A borda é o que o `jscpd` casou;
+  editar o vizinho sem tocar nos tokens do clone (o caso comum, e o que o probe B exercita) não muda
+  nada, mas fazer o vizinho ficar idêntico (ou deixar de ser) encurta ou estica o trecho casado, e aí
+  o bloco é outro. A saída é a mesma de sempre: extrair, ou `--update --force` com o motivo no
+  commit — o relatório nomeia os dois trechos, então a revisão é curta.
+- **qualquer coisa abaixo de 70 tokens não é medida**, por construção (`--min-tokens`), e arquivos de
+  teste ficam fora do `jscpd` inteiro.
+
+### As provas
+
+`scripts/probe-duplication-key.mjs` roda o gate de verdade sobre uma árvore descartável
+(`node_modules/.cache/quality/probe-dup-key/`), com a cópia do `quality.mjs` verificada por hash para
+o probe nunca medir uma implementação velha:
+
+```sh
+node scripts/probe-duplication-key.mjs          # 3/3 probes hold
+node scripts/probe-duplication-key.mjs --keep   # deixa as árvores para inspeção
+```
+
+- **probe A**: um clone novo de 155 tokens entra nos dois arquivos de um par que já está na baseline
+  → o gate reprova nomeando a chave e os dois trechos;
+- **probe B**: o clone conhecido desce 40 linhas, tem os locais renomeados e o vizinho editado → a
+  chave não muda e o gate passa;
+- **probe C**: `--update` sobre a árvore do probe A → recusa (`was NOT recorded`, código 1), a
+  baseline continua com uma chave só, e o gate segue vermelho.
 
 ## Ciclos em detalhe
 

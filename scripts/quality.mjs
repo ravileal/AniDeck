@@ -8,7 +8,9 @@
  *   1. Per-file code metrics, from ESLint core + eslint-plugin-sonarjs:
  *      file lines, function lines, cyclomatic complexity, cognitive complexity, nesting depth,
  *      parameters and statements per function.
- *   2. Cross-file duplication, from jscpd (80+ languages, token based, repo wide).
+ *   2. Cross-file duplication, from jscpd (80+ languages, token based, repo wide). Each clone is
+ *      identified by a hash of its normalised token stream, never by the pair of files it lives in:
+ *      see the "Duplication" section for why a pair key hides new clones.
  *   3. Circular dependencies, from dependency-cruiser over the `apps/*` and `packages/*` sources.
  *      Type-aware on purpose: a cycle that closes through `import type` is still a cycle, and
  *      skipping those edges would make the meter trivially bypassable.
@@ -28,9 +30,10 @@
  * Usage: node scripts/quality.mjs [--update [--force]]
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ESLint } from 'eslint';
 import sonarjs from 'eslint-plugin-sonarjs';
 
@@ -201,19 +204,25 @@ const sourceGlobs = sourceRoots.map((root) => `${root}/**/*.{ts,tsx}`);
 // ---------------------------------------------------------------------------------------------
 // Argument parsing
 // ---------------------------------------------------------------------------------------------
-const argv = process.argv.slice(2);
-const update = argv.includes('--update');
-const force = argv.includes('--force');
-for (const arg of argv) {
-  if (arg !== '--update' && arg !== '--force') {
-    console.error(`quality: unknown argument ${arg}`);
-    console.error('usage: node scripts/quality.mjs [--update [--force]]');
+/**
+ * Parsed in `main`, not at module load: `scripts/probe-duplication-key.mjs` imports
+ * `duplicateKeyFor` from this file, and an import must not read (or reject) the importer's argv.
+ */
+function parseArgs(argv) {
+  const update = argv.includes('--update');
+  const force = argv.includes('--force');
+  for (const arg of argv) {
+    if (arg !== '--update' && arg !== '--force') {
+      console.error(`quality: unknown argument ${arg}`);
+      console.error('usage: node scripts/quality.mjs [--update [--force]]');
+      process.exit(2);
+    }
+  }
+  if (force && !update) {
+    console.error('quality: --force only makes sense together with --update');
     process.exit(2);
   }
-}
-if (force && !update) {
-  console.error('quality: --force only makes sense together with --update');
-  process.exit(2);
+  return { update, force };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -292,6 +301,189 @@ async function measureMetrics() {
 // ---------------------------------------------------------------------------------------------
 // Duplication (jscpd)
 // ---------------------------------------------------------------------------------------------
+/**
+ * A clone is identified by WHAT it says, never by WHERE it sits.
+ *
+ * Keying a clone by the pair of files it spans is blind by construction: the moment a pair is in
+ * the baseline, that pair can hold a second, entirely different clone and the gate stays green.
+ * That is not hypothetical here — a 28-line `PREVIEW_COLUMNS` block and a 15-line loading skeleton,
+ * byte-identical between `ScoringPage.tsx` and `ScoringGlobalPage.tsx`, went unreported because
+ * those two files already shared an unrelated clone. A human found them by reading the files.
+ *
+ * The key is `sha256(normalised token stream)`, truncated to `DUPLICATE_KEY_LENGTH` hex chars:
+ *
+ *   - comments and whitespace are dropped, so reindenting a block or editing its comments is the
+ *     same clone;
+ *   - plain identifiers become `$`, so renaming a local — the thing every refactor does — is the
+ *     same clone. Keywords, member names (after `.` / `?.`) and literals are kept verbatim: they
+ *     are what the copy actually says.
+ *   - no line number and no file name enters the key, so moving the block 40 lines down, to another
+ *     function or to another file is the same clone. Position is advisory: it is recorded in
+ *     `where`, and only so the report can be read by a human.
+ *
+ * The gate then compares sets of keys, not pairs:
+ *
+ *   - a measured key the baseline does not have is a NEW clone and fails, naming both spans —
+ *     including when its file pair is already known, which is the hole this replaced;
+ *   - a known key passes wherever it ended up;
+ *   - `--update` only keeps keys it already knew (a key that disappeared is dropped), so a new
+ *     clone can never slip into the baseline through an update: accepting one is `--force`, a
+ *     decision a human makes and the commit records.
+ */
+const DUPLICATE_KEY_VERSION = 2;
+const DUPLICATE_KEY_LENGTH = 16;
+
+/** Words that carry the shape of the code: they cannot be renamed, so they stay in the key. */
+const CLONE_KEYWORDS = new Set([
+  'abstract',
+  'as',
+  'async',
+  'await',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'declare',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'from',
+  'function',
+  'get',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'infer',
+  'instanceof',
+  'interface',
+  'is',
+  'keyof',
+  'let',
+  'namespace',
+  'new',
+  'null',
+  'of',
+  'private',
+  'protected',
+  'public',
+  'readonly',
+  'return',
+  'satisfies',
+  'set',
+  'static',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'type',
+  'typeof',
+  'undefined',
+  'unique',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+]);
+
+/**
+ * One pass, ordered so that the ambiguous openers are decided before the alternatives that would
+ * swallow them: block and line comments, then quoted strings, then template literals, then members,
+ * then plain identifiers (unicode aware), then the single-character catch-all that keeps every
+ * punctuation mark and never loses a byte.
+ */
+const CLONE_TOKEN =
+  /(\/\*[\s\S]*?\*\/)|(\/\/[^\n]*)|('(?:\\.|[^'\\\n])*')|("(?:\\.|[^"\\\n])*")|(`(?:\\[\s\S]|[^`\\])*`)|([A-Za-z_$\u00A0-\uFFFF][\w$\u00A0-\uFFFF]*)|(\s+)|([\s\S])/g;
+
+/**
+ * The token stream the key is computed over. `fragment` comes from jscpd: the raw source of the
+ * matched span, from the first side of the pair. Both sides are token-identical by definition, so
+ * which side jscpd reports first does not change the key, and neither does a comment that only one
+ * side carries — it is dropped here.
+ */
+function normaliseClone(fragment) {
+  const tokens = [];
+  let previous = '';
+  CLONE_TOKEN.lastIndex = 0;
+  for (let match = CLONE_TOKEN.exec(fragment); match !== null; match = CLONE_TOKEN.exec(fragment)) {
+    const [, blockComment, lineComment, singleQuoted, doubleQuoted, template, identifier] = match;
+    if (blockComment !== undefined || lineComment !== undefined) continue;
+    if (match[0].trim() === '') continue;
+    if (singleQuoted !== undefined || doubleQuoted !== undefined || template !== undefined) {
+      tokens.push(match[0]);
+      previous = 'literal';
+      continue;
+    }
+    if (identifier !== undefined) {
+      const isMember = previous === '.' || previous === '?.';
+      tokens.push(isMember || CLONE_KEYWORDS.has(identifier) ? identifier : '$');
+      previous = identifier;
+      continue;
+    }
+    tokens.push(match[0]);
+    previous = match[0];
+  }
+  return tokens;
+}
+
+const duplicateKeyFor = (fragment) =>
+  createHash('sha256')
+    .update(normaliseClone(fragment).join(' '))
+    .digest('hex')
+    .slice(0, DUPLICATE_KEY_LENGTH);
+
+const cloneSpan = (side) => `${side.file}:${side.start}-${side.end}`;
+
+/** Both spans, ordered, so the report line is stable no matter which side jscpd reported first. */
+function cloneWhere(clone) {
+  const spans = [cloneSpan(clone.first), cloneSpan(clone.second)].sort();
+  return `${spans[0]} <-> ${spans[1]}`;
+}
+
+/**
+ * One entry per distinct content, not per pair: a block copied into three files is reported by
+ * jscpd as several pairs (which pairs it picks is an artefact of its store, not a fact about the
+ * code), and all of them carry the same key. `instances` counts the distinct locations, so the
+ * report can say "known, but now in four places" without that count ever deciding pass or fail —
+ * see the note on `occurrence` growth in docs/quality-gates.md.
+ */
+function groupBlocks(duplicates) {
+  const blocks = new Map();
+  for (const clone of duplicates) {
+    const entry = blocks.get(clone.key) ?? {
+      key: clone.key,
+      tokens: clone.tokens,
+      lines: clone.lines,
+      instances: 0,
+      where: cloneWhere(clone),
+      locations: new Set(),
+    };
+    entry.tokens = Math.max(entry.tokens, clone.tokens);
+    entry.lines = Math.max(entry.lines, clone.lines);
+    entry.locations.add(`${clone.first.file}:${clone.first.start}`);
+    entry.locations.add(`${clone.second.file}:${clone.second.start}`);
+    entry.instances = entry.locations.size;
+    entry.where = [entry.where, cloneWhere(clone)].sort()[0];
+    blocks.set(clone.key, entry);
+  }
+  return [...blocks.values()]
+    .map(({ locations, ...block }) => block)
+    .sort((a, b) => a.key.localeCompare(b.key));
+}
+
 function measureDuplication() {
   const outputDir = path.join(CACHE_DIR, 'jscpd');
   fs.rmSync(outputDir, { recursive: true, force: true });
@@ -324,17 +516,25 @@ function measureDuplication() {
   const reportPath = path.join(outputDir, 'jscpd-report.json');
   const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
   const total = report.statistics.total;
-  const duplicates = report.duplicates.map((clone) => {
-    const first = relativise(clone.firstFile.name);
-    const second = relativise(clone.secondFile.name);
-    return {
-      tokens: clone.tokens,
-      lines: clone.lines,
-      first: { file: first, start: clone.firstFile.start, end: clone.firstFile.end },
-      second: { file: second, start: clone.secondFile.start, end: clone.secondFile.end },
-      pair: pairKey(first, second),
-    };
-  });
+  const duplicates = report.duplicates
+    .map((clone) => {
+      if (typeof clone.fragment !== 'string' || clone.fragment === '') {
+        throw new Error(
+          `jscpd reported a clone without a fragment (${relativise(clone.firstFile.name)}); ` +
+            'the content key cannot be computed without it',
+        );
+      }
+      const first = relativise(clone.firstFile.name);
+      const second = relativise(clone.secondFile.name);
+      return {
+        key: duplicateKeyFor(clone.fragment),
+        tokens: clone.tokens,
+        lines: clone.lines,
+        first: { file: first, start: clone.firstFile.start, end: clone.firstFile.end },
+        second: { file: second, start: clone.secondFile.start, end: clone.secondFile.end },
+      };
+    })
+    .sort((a, b) => cloneWhere(a).localeCompare(cloneWhere(b)));
 
   return {
     percentage: total.percentage,
@@ -343,7 +543,7 @@ function measureDuplication() {
     tokens: total.tokens,
     sources: total.sources,
     duplicates,
-    pairs: new Set(duplicates.map((clone) => clone.pair)),
+    blocks: groupBlocks(duplicates),
     elapsedMs,
   };
 }
@@ -351,10 +551,6 @@ function measureDuplication() {
 function relativise(name) {
   const absolute = path.isAbsolute(name) ? name : path.join(ROOT, name);
   return path.relative(ROOT, absolute).split(path.sep).join('/');
-}
-
-function pairKey(a, b) {
-  return [a, b].sort().join(' <-> ');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -474,11 +670,12 @@ function snapshot(metrics, duplication) {
       '`pnpm quality --update` (shrink-only; `--force` accepts growth).',
     files,
     duplication: {
+      keyVersion: DUPLICATE_KEY_VERSION,
       percentage: Number(duplication.percentage.toFixed(3)),
       clones: duplication.clones,
       lines: duplication.lines,
       tokens: duplication.tokens,
-      pairs: [...duplication.pairs].sort(),
+      blocks: duplication.blocks,
     },
   };
 }
@@ -488,6 +685,7 @@ function snapshot(metrics, duplication) {
 // ---------------------------------------------------------------------------------------------
 function compare(metrics, duplication, cycles, baseline) {
   const violations = [];
+  const warnings = [];
 
   for (const [relPath, entry] of metrics.files) {
     const recorded = baseline.files[relPath];
@@ -536,19 +734,51 @@ function compare(metrics, duplication, cycles, baseline) {
     });
   }
 
-  const knownPairs = new Set(baseline.duplication.pairs || []);
-  for (const clone of duplication.duplicates) {
-    if (knownPairs.has(clone.pair)) continue;
+  // Duplication, by content. The baseline keys are hashes of normalised token streams, so a clone
+  // is matched wherever it sits; a key the baseline does not carry is a clone that did not exist
+  // before — including inside a file pair that is already known, which is where the old pair key
+  // was blind.
+  if (baseline.duplication.keyVersion !== DUPLICATE_KEY_VERSION) {
     violations.push({
-      kind: 'duplication-pair',
-      file: clone.first.file,
+      kind: 'duplication-key',
+      file: 'quality-baseline.json',
       metric: 'duplication',
-      value: clone.tokens,
-      allowed: 0,
+      value: baseline.duplication.keyVersion ?? 0,
+      allowed: DUPLICATE_KEY_VERSION,
       detail:
-        `new duplicate pair: ${clone.first.file}:${clone.first.start}-${clone.first.end} <-> ` +
-        `${clone.second.file}:${clone.second.start}-${clone.second.end} (${clone.tokens} tokens)`,
+        'duplication baseline is keyed by file pair, not by clone content, so it cannot tell a new ' +
+        'clone from a moved one: run `pnpm quality --update` once to migrate it',
     });
+  } else {
+    const knownBlocks = new Map(
+      (baseline.duplication.blocks ?? []).map((block) => [block.key, block]),
+    );
+    for (const block of duplication.blocks) {
+      const known = knownBlocks.get(block.key);
+      if (!known) {
+        violations.push({
+          kind: 'duplication-clone',
+          file: block.where.split(':')[0],
+          metric: 'duplication',
+          value: block.tokens,
+          allowed: 0,
+          detail:
+            `new duplicate block ${block.key} ${block.where} (${block.tokens} tokens) — this ` +
+            'content is not in the baseline; extract it, or record it with `--update --force`',
+        });
+        continue;
+      }
+      // Occurrence growth is reported, never failed on: jscpd enumerates clones pairwise, so the
+      // number of reported spans for one content depends on which pairs its store picked, and a
+      // block repeated inside one file lands as overlapping spans. That count is too noisy to gate
+      // on, and a false failure would teach people to reach for `--force`.
+      if (block.instances > known.instances) {
+        warnings.push(
+          `duplicate block ${block.key} now spans ${block.instances} places, baseline recorded ` +
+            `${known.instances}: ${block.where} — same content, more copies`,
+        );
+      }
+    }
   }
 
   // Every measured cycle must already be in cycles-baseline.json. A cycle that closes through
@@ -569,7 +799,7 @@ function compare(metrics, duplication, cycles, baseline) {
     });
   }
 
-  return violations;
+  return { violations, warnings };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -661,7 +891,8 @@ function printTable(metrics, duplication, cycles, baseline) {
   const delta = Number((duplication.percentage - baselinePct).toFixed(2));
   console.log(
     `  ${'duplication'.padEnd(widths.metric)}  ${`+${DUPLICATION_HEADROOM_PP}pp`.padStart(widths.cap)}  ` +
-      `${duplication.clones} clones, ${duplication.sources} files, ${duplication.lines} lines duplicated: ` +
+      `${duplication.clones} clones in ${duplication.blocks.length} distinct blocks, ` +
+      `${duplication.sources} files, ${duplication.lines} lines duplicated: ` +
       `${duplication.percentage.toFixed(2)}% (baseline ${baselinePct.toFixed(2)}%, ` +
       `${delta > 0 ? '+' : ''}${delta.toFixed(2)} pp)`,
   );
@@ -681,7 +912,8 @@ function printTable(metrics, duplication, cycles, baseline) {
   }
   console.log(
     `  baseline: ${Object.keys(baseline.files).length} files, ` +
-      `${(baseline.duplication.pairs || []).length} known duplicate pairs, quality-baseline.json`,
+      `${(baseline.duplication.blocks || []).length} known duplicate blocks (content keys), ` +
+      'quality-baseline.json',
   );
   console.log(`  baseline: ${knownCycles.length} known cycles, cycles-baseline.json`);
   console.log(
@@ -693,7 +925,7 @@ function printTable(metrics, duplication, cycles, baseline) {
 function printViolations(violations) {
   console.log(`quality: ${violations.length} violation(s)`);
   for (const violation of violations) {
-    if (violation.kind === 'duplication-pair') {
+    if (violation.kind === 'duplication-clone' || violation.kind === 'duplication-key') {
       console.log(`  FAIL duplication  ${violation.detail}`);
       continue;
     }
@@ -716,7 +948,67 @@ function printViolations(violations) {
 // ---------------------------------------------------------------------------------------------
 // --update
 // ---------------------------------------------------------------------------------------------
-function updateBaseline(baseline, cyclesBaseline, metrics, duplication, cycles) {
+/**
+ * Duplication half of `--update`, kept separate because it has its own rules.
+ *
+ * Three regimes, in this order:
+ *
+ *   1. `--force` records everything, including a new clone. That is the only door growth fits
+ *      through, and the commit body has to say why.
+ *   2. a legacy baseline (no `keyVersion`, keys stored as file pairs) is migrated: every measured
+ *      block is recorded, because a legacy file has no content keys to be shrink-only against.
+ *      This happens exactly once per repository and prints a `migrate` line per block.
+ *   3. otherwise it is shrink-only: keys the baseline already had are kept, keys that disappeared
+ *      are dropped, and a measured key that is not in the baseline is REFUSED — printed, not
+ *      written — so `--update` can never turn a new clone green. The caller exits 1 in that case.
+ */
+function updateDuplication(baseline, duplication, force) {
+  const recorded = baseline?.duplication;
+  const legacy = recorded?.keyVersion !== DUPLICATE_KEY_VERSION;
+  const known = new Map((recorded?.blocks ?? []).map((block) => [block.key, block]));
+  const measured = duplication.blocks;
+  const changes = [];
+  const refused = [];
+
+  let blocks;
+  if (legacy || force) {
+    blocks = measured;
+    for (const block of measured) {
+      if (known.has(block.key)) continue;
+      changes.push(
+        `${legacy ? 'migrate' : '+'} duplicate block ${block.key} ${block.where} (${block.tokens} tokens)`,
+      );
+    }
+    if (legacy) {
+      changes.unshift(
+        'migrate duplication keys: file pairs -> clone content ' +
+          `(keyVersion ${recorded?.keyVersion ?? 'none'} -> ${DUPLICATE_KEY_VERSION})`,
+      );
+    }
+  } else {
+    blocks = measured.filter((block) => known.has(block.key));
+    for (const block of measured) {
+      if (known.has(block.key)) continue;
+      refused.push(
+        `new duplicate block ${block.key} ${block.where} (${block.tokens} tokens) was NOT recorded`,
+      );
+    }
+    for (const block of known.values()) {
+      if (measured.some((entry) => entry.key === block.key)) continue;
+      changes.push(`- duplicate block ${block.key} ${block.where}`);
+    }
+  }
+
+  return {
+    blocks,
+    changes,
+    refused,
+    keyVersion: DUPLICATE_KEY_VERSION,
+    legacy,
+  };
+}
+
+function updateBaseline(baseline, cyclesBaseline, metrics, duplication, cycles, force) {
   const current = snapshot(metrics, duplication);
   const changes = [];
   const files = {};
@@ -756,26 +1048,20 @@ function updateBaseline(baseline, cyclesBaseline, metrics, duplication, cycles) 
   if (percentage !== oldPercentage) {
     changes.push(`~ duplication ${oldPercentage ?? '-'}% -> ${percentage}%`);
   }
-  const knownPairs = new Set(baseline?.duplication?.pairs || []);
-  const measuredPairs = new Set(current.duplication.pairs);
-  const pairs = force
-    ? current.duplication.pairs
-    : current.duplication.pairs.filter((pair) => knownPairs.has(pair));
-  for (const pair of pairs) if (!knownPairs.has(pair)) changes.push(`+ duplicate pair ${pair}`);
-  if (!force) {
-    for (const pair of knownPairs)
-      if (!measuredPairs.has(pair)) changes.push(`- duplicate pair ${pair}`);
-  }
+
+  const duplicated = updateDuplication(baseline, duplication, force);
+  changes.push(...duplicated.changes);
 
   const next = {
     note: current.note,
     files,
     duplication: {
+      keyVersion: DUPLICATE_KEY_VERSION,
       percentage: Number(percentage.toFixed(3)),
       clones: current.duplication.clones,
       lines: current.duplication.lines,
       tokens: current.duplication.tokens,
-      pairs: [...pairs].sort(),
+      blocks: duplicated.blocks,
     },
   };
 
@@ -792,21 +1078,31 @@ function updateBaseline(baseline, cyclesBaseline, metrics, duplication, cycles) 
   for (const key of knownCycles) if (!measuredCycles.includes(key)) changes.push(`- cycle ${key}`);
   fs.writeFileSync(CYCLES_BASELINE_PATH, serialiseCyclesBaseline(cycleKeys));
 
-  if (changes.length === 0) {
+  if (changes.length === 0 && duplicated.refused.length === 0) {
     console.log('quality: baseline updated (no changes)');
   } else {
+    const regime = force ? 'growth allowed' : duplicated.legacy ? 'migration' : 'shrink-only';
     console.log(
-      `quality: baseline updated (${force ? 'growth allowed' : 'shrink-only'}), ${changes.length} change(s)`,
+      `quality: baseline updated (${regime}), ${changes.length} change(s)` +
+        (duplicated.refused.length > 0 ? `, ${duplicated.refused.length} refused` : ''),
     );
     for (const change of changes) console.log(`  ${change}`);
+    for (const refusal of duplicated.refused) console.log(`  ! ${refusal}`);
   }
-  return { ...next, cycles: cycleKeys };
+  if (duplicated.refused.length > 0) {
+    console.log(
+      'quality: --update is shrink-only for duplication; a new clone is recorded only by ' +
+        '`--update --force`, with the reason in the commit body. The gate stays red until then.',
+    );
+  }
+  return { ...next, cycles: cycleKeys, refusedDuplication: duplicated.refused };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------------------------
 async function main() {
+  const { update, force } = parseArgs(process.argv.slice(2));
   const baseline = readBaseline();
   const cyclesBaseline = readCyclesBaseline();
   if (!update) {
@@ -831,16 +1127,19 @@ async function main() {
   const cycles = measureCycles();
 
   if (update) {
-    const next = updateBaseline(baseline, cyclesBaseline, metrics, duplication, cycles);
+    const next = updateBaseline(baseline, cyclesBaseline, metrics, duplication, cycles, force);
     printTable(metrics, duplication, cycles, next);
-    process.exit(0);
+    // A shrink-only update that had to refuse a new clone leaves the tree red: exiting 0 here
+    // would let a script mistake "I refused to record it" for "the ratchet accepted it".
+    process.exit(next.refusedDuplication.length > 0 ? 1 : 0);
   }
 
   printTable(metrics, duplication, cycles, { ...baseline, cycles: cyclesBaseline.cycles });
-  const violations = compare(metrics, duplication, cycles, {
+  const { violations, warnings } = compare(metrics, duplication, cycles, {
     ...baseline,
     cycles: cyclesBaseline.cycles,
   });
+  for (const warning of warnings) console.log(`  WARN duplication  ${warning}`);
   if (violations.length > 0) {
     printViolations(violations);
     process.exit(1);
@@ -848,4 +1147,11 @@ async function main() {
   console.log('QUALITY: PASS');
 }
 
-await main();
+// `scripts/probe-duplication-key.mjs` imports `duplicateKeyFor` to assert that a moved, renamed
+// clone keeps its key and a new one does not. Importing must not run the gate, so `main` only runs
+// when this file is the entry point.
+export { duplicateKeyFor };
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await main();
+}
