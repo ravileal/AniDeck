@@ -3,6 +3,7 @@ import type { ReactElement, RefObject } from 'react';
 import { IconButton } from '@ravileal/ui';
 import type { SeriesDTO } from '../../../api/types';
 import { DownloadIcon, TrashIcon } from '../icons';
+import { coverChipStyle } from './coverChip';
 
 /**
  * The card's explicit action menu (T44, extended by T49).
@@ -140,6 +141,9 @@ export function CardActionMenu({
         aria-expanded={open}
         aria-label={label}
         title="Mais ações"
+        // On the cover the trigger wears the same chip as the marker beside it; in the row it sits
+        // on the card's own surface and keeps the ghost shape.
+        style={variant === 'glass' ? coverChipStyle('var(--ui-text)') : undefined}
         onClick={() => setOpen((current) => !current)}
       >
         <MoreIcon />

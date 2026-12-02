@@ -193,7 +193,8 @@ describe('SeriesCard', () => {
     const offToggle = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
     expect(offToggle.getAttribute('aria-pressed')).toBe('false');
     expect(offToggle.querySelector('svg')?.getAttribute('fill')).toBe('none');
-    expect(offToggle.getAttribute('style')).toContain('--ui-text-3');
+    // T-H4 moved the idle glyph off `--ui-text-3`, which only cleared 1.6:1 on the cover chip.
+    expect(offToggle.getAttribute('style')).toContain('--muted');
 
     cleanup();
 
@@ -406,6 +407,97 @@ describe('SeriesCard', () => {
     ).toBe(true);
     // A dialog, never a route change: the poster's title still points at the detail page.
     expect(container.textContent).not.toContain('detalhe da série');
+  });
+});
+
+/**
+ * T-H4: the desktop home is a 6-column wall, so the card's text column has to start every row at
+ * the same height. Two things broke that on a light cover and a long romaji: the title block grew
+ * with the title (pushing its own status and meta lines down) and the cover controls relied on a
+ * translucent dark backing that vanished over white artwork.
+ */
+describe('the card as a cell of the desktop wall (T-H4)', () => {
+  it('reserves the same two-line title block for a one-line and a wrapping title', () => {
+    // Two neighbours of the same row: a short title and a romaji long enough to wrap twice.
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <SeriesCard series={{ ...series, id: 1, titleRomaji: 'Bleach' }} onOpenMode={vi.fn()} />
+        <SeriesCard
+          series={{ ...series, id: 2, titleRomaji: 'Shingeki no Kyojin Zenpen: Guren no Yumiya' }}
+          onOpenMode={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const blocks = Array.from(document.querySelectorAll<HTMLElement>('.series-card-title'));
+    expect(blocks).toHaveLength(2);
+
+    // The block owns the box: two lines of the title's own 1.3 line-height is the reserved height,
+    // whatever the title actually needs, and the third line is clamped away.
+    for (const block of blocks) {
+      expect(block.style.minHeight).toBe('2.6em');
+      expect(block.style.lineHeight).toBe('1.3');
+      expect(block.style.display).toBe('-webkit-box');
+      expect(block.style.getPropertyValue('-webkit-line-clamp')).toBe('2');
+      expect(block.style.getPropertyValue('line-clamp')).toBe('2');
+      expect(block.style.overflow).toBe('hidden');
+    }
+    // Same declared height and same clamp on both cards, so the status tag that follows starts at
+    // the same y in the row.
+    expect(blocks.map((block) => block.style.minHeight)).toEqual(['2.6em', '2.6em']);
+    expect(blocks.map((block) => block.style.getPropertyValue('-webkit-line-clamp'))).toEqual([
+      '2',
+      '2',
+    ]);
+  });
+
+  it('keeps the reserved block out of the list row, which is one line by design', () => {
+    const { container } = renderCard({}, vi.fn(), 'list');
+
+    // A horizontal row has no grid to align to; reserving a second line there only adds air, so the
+    // title reaches the kit as the plain string it always was.
+    expect(container.querySelector('.series-card-title')).toBeNull();
+  });
+
+  it('backs the cover controls with an opaque token surface so a light cover cannot wash them out', () => {
+    // The bench case: white artwork under a `glass` button left the glyph at 1.6:1. The chip is the
+    // card surface and its border — no invented colour, no fixed hex.
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route
+            path="/"
+            element={<SeriesCard series={series} onOpenMode={vi.fn()} onRemove={vi.fn()} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const marker = screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' });
+    const menu = screen.getByRole('button', { name: 'Ações de Yagate Kimi ni Naru' });
+
+    for (const control of [marker, menu]) {
+      // Both controls sit on the cover corner, so both carry the same chip.
+      expect(control.closest('.ui-item-cover-action')).not.toBeNull();
+      const style = control.getAttribute('style') ?? '';
+      expect(style).toContain('background: var(--surface)');
+      expect(style).toContain('border: 1px solid var(--ui-border)');
+      // Nothing hard-coded: a literal colour would drift from the palette.
+      expect(style).not.toMatch(/#[0-9a-f]{3,8}/i);
+    }
+
+    // The monitored glyph keeps its accent, the idle one steps up from `--ui-text-3` (1.6:1 on the
+    // chip) to `--muted`, which clears 4.5:1 on `--surface`.
+    expect(marker.getAttribute('style')).toContain('color: var(--ui-accent)');
+    cleanup();
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <SeriesCard series={{ ...series, monitored: false }} onOpenMode={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' }).getAttribute('style'),
+    ).toContain('color: var(--muted)');
   });
 });
 

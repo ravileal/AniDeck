@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import { IconButton, Item } from '@ravileal/ui';
 import type { ItemGridLayout } from '@ravileal/ui';
 import { Link } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { BookmarkIcon, ClockIcon } from './icons';
 import { PlayerModal } from './PlayerModal';
 import type { PlaybackTarget } from './PlayerModal';
 import { CardActionMenu } from './series-card/cardMenu';
+import { coverChipStyle } from './series-card/coverChip';
 import { SeriesEpisodeMenu } from './series-card/episodeMenu';
 import { StatusTagView, airingCountdown, seriesStatusTag } from './series-card/status';
 
@@ -87,6 +88,30 @@ export interface SeriesCardProps {
 }
 
 /**
+ * The title block of a poster card (T-H4).
+ *
+ * The desktop wall reads by column: the second card's title block has to end where the first one's
+ * does, or the status tag and the meta line (`titleMetaCardLabel`) start at two different heights in
+ * the same row. A one-line romaji therefore reserves two lines rather than shrinking its own box:
+ * `2.6em` is two lines of the `1.3` line-height this block pins, and `line-clamp: 2` stops a third
+ * line from doing to the next row what the short title did to its neighbour. Both the prefixed and
+ * the standard property are set — the kit ships only the prefixed one, and an engine that reads the
+ * standard name should not be left unclamped.
+ *
+ * The list row passes no block: a horizontal row has no neighbour to align to, and reserving a
+ * second line there would only add air to every row.
+ */
+const titleBlock: CSSProperties = {
+  display: '-webkit-box',
+  overflow: 'hidden',
+  minHeight: '2.6em',
+  lineHeight: 1.3,
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 2,
+  lineClamp: 2,
+};
+
+/**
  * The card's controls: the monitor marker, and — when the page wired a removal — the action menu
  * beside it.
  *
@@ -110,9 +135,11 @@ function CardControls({
 }): ReactElement {
   const monitored = series.monitored;
   const variant = isList ? 'ghost' : 'glass';
+  const glyphColor = monitored ? 'var(--ui-accent)' : 'var(--muted)';
 
   // One element for both shapes: same accessible name, same reported state, same glyph. Only the
-  // surface differs — a glass button overlays a cover, a ghost one sits in a row's action slot.
+  // surface differs — the chip on the cover, the row's own surface in `list` — and the glyph states
+  // the state: accent while monitored, `--muted` (8:1 on the chip) while not.
   const marker = (
     <IconButton
       variant={variant}
@@ -120,7 +147,7 @@ function CardControls({
       aria-pressed={monitored}
       aria-label={`Monitorar ${series.titleRomaji}`}
       title={monitored ? 'Baixar e acompanhar' : 'Sem monitoramento'}
-      style={{ color: monitored ? 'var(--ui-accent)' : 'var(--ui-text-3)' }}
+      style={isList ? { color: glyphColor } : coverChipStyle(glyphColor)}
       onClick={() => onOpenMode(series)}
     >
       <BookmarkIcon filled={monitored} />
@@ -212,7 +239,15 @@ export function SeriesCard({
         variant={isList ? 'surface' : 'poster'}
         mediaPosition={isList ? 'start' : 'top'}
         size={isList ? 'md' : undefined}
-        title={series.titleRomaji}
+        title={
+          isList ? (
+            series.titleRomaji
+          ) : (
+            <span className="series-card-title" style={titleBlock}>
+              {series.titleRomaji}
+            </span>
+          )
+        }
         subtitle={statusTag === null ? undefined : <StatusTagView tag={statusTag} />}
         meta={cardMeta(series, now)}
         coverAction={isList ? undefined : controls}
