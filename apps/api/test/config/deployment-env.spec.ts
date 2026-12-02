@@ -14,6 +14,10 @@
  *   - `ANIME_INPLACE`: the api builds the torrent's `dir` from it and the client decides where the
  *     bytes land, so the two have to mean the same thing in one deployment;
  *   - `PLAYER_ENABLED`: whether the playback routes answer at all;
+ *   - `PLAYER_URL` / `PLAYER_INTERNAL_URL`: the public origin handed to the web and the in-stack
+ *     address the api calls. A deployment that sets neither leaves every playback answer on
+ *     `player_url_unset`; one that points `PLAYER_URL` at the service name hands the browser an
+ *     origin only the compose network resolves;
  *   - a template key nothing consumes — a knob that documents a behaviour nobody implements.
  *
  * The ratchet: `findingsOf()` derives violations from the files and `KNOWN_SPLITS` pins the ones
@@ -21,10 +25,11 @@
  * that no longer reproduces fails too, so closing a split means deleting its entry. Every pin is an
  * id that names the deployment and the key, so the list reads as the current state of the contract.
  *
- * The three switches the api could not see are wired now, and what keeps them wired is the rule,
- * not a pin: `ANIME_INPLACE` reaches the api in both deployments with the exact expression the
- * downloader reads, `PLAYER_ENABLED` is set wherever a player service is declared, and the sandbox
- * api gets `MEDIA_LINKS_DIR`. Delete one of those lines and these specs fail.
+ * The switches the api could not see are wired now, and what keeps them wired is the rule, not a
+ * pin: `ANIME_INPLACE` reaches the api in both deployments with the exact expression the downloader
+ * reads, `PLAYER_ENABLED` is set wherever a player service is declared, the sandbox api gets
+ * `MEDIA_LINKS_DIR`, and production hands the api both player origins with the public one on the
+ * ingress rather than on the service. Delete one of those lines and these specs fail.
  *
  * What this spec cannot see: the host `.env` (gitignored — a deploy may set any of these at
  * runtime), the secrets `setup.sh` writes into it, whether production actually runs `PLAYER=1`
@@ -404,7 +409,15 @@ const useSiteReads = (): string[] => {
 // ---------------------------------------------------------------------------------------------
 // The contract
 // ---------------------------------------------------------------------------------------------
-type Rule = 'covered' | 'in-place' | 'inert-knob' | 'player' | 'alias-seed' | 'dead-key' | 'unread';
+type Rule =
+  | 'covered'
+  | 'in-place'
+  | 'inert-knob'
+  | 'player'
+  | 'player-origin'
+  | 'alias-seed'
+  | 'dead-key'
+  | 'unread';
 
 interface Finding {
   readonly deployment: DeploymentId;
@@ -450,16 +463,6 @@ const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> 
     // Opt-in and documented, never enabled by the stack that ships: the media server has no library
     // pointed at it, so a value here would only create names nothing reads.
     MEDIA_LINKS_DIR: MEDIA_LINKS_SAFE,
-    PLAYER_URL: {
-      field: 'playerUrl',
-      value: '',
-      why: 'empty means the bundle carries the public origin; the api hands the web whatever it has',
-    },
-    PLAYER_INTERNAL_URL: {
-      field: 'playerInternalUrl',
-      value: 'http://player:8080',
-      why: 'the overlay names the service `player` on media_net, which is exactly the default',
-    },
     TRANSLATOR_URL: {
       field: 'translatorUrl',
       value: 'http://translator:8080',
@@ -475,6 +478,8 @@ const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> 
 const OWNED_BY_SPECIFIC_RULE = new Map<string, Rule>([
   ['ANIME_INPLACE', 'in-place'],
   ['PLAYER_ENABLED', 'player'],
+  ['PLAYER_URL', 'player-origin'],
+  ['PLAYER_INTERNAL_URL', 'player-origin'],
 ]);
 
 /** Keys a deployment hands the api container that the api never reads, each with its consumer. */
@@ -494,6 +499,9 @@ const ALIASES: Record<DeploymentId, Readonly<Record<string, string>>> = {
     HUB_URL: 'ANIME_HUB_URL',
     IMPORT_MODE: 'ANIME_IMPORT_MODE',
     LOG_LEVEL: 'ANIME_LOG_LEVEL',
+    // `PLAYER_URL` is the public origin; `PLAYER_PUBLIC_URL` is the name the operator sets, so the
+    // same key can move between a stack that publishes the player port and one that fronts it.
+    PLAYER_URL: 'PLAYER_PUBLIC_URL',
     TORRENT_WATCHDOG: 'ANIME_TORRENT_WATCHDOG',
     TORRENT_WATCHDOG_MIN_AGE_SECONDS: 'ANIME_TORRENT_WATCHDOG_MIN_AGE_SECONDS',
     TORRENT_WATCHDOG_STRIKES: 'ANIME_TORRENT_WATCHDOG_STRIKES',
@@ -598,6 +606,82 @@ const playerFindings = (deployment: Deployment): Finding[] => {
   ];
 };
 
+/**
+ * The two player origins are one decision each, and swapping them is silent.
+ *
+ * `PLAYER_URL` is the PUBLIC origin: the api hands it to the web, which puts it in an iframe/new tab,
+ * so it must be the ingress the browser can resolve (`player.localhost`, `player.<LAN_DOMAIN>`).
+ * `PLAYER_INTERNAL_URL` is what the api calls from inside `media_net` (`http://player:8080`). A
+ * compose that sets neither reproduces `player_url_unset` on every playback answer — and nothing
+ * else notices, because the overlay still declares the player service. One that points `PLAYER_URL`
+ * at the service name (or copies the internal value into it) hands the web an address only the
+ * compose network resolves, and the iframe never loads.
+ */
+const PLAYER_ORIGINS = ['PLAYER_URL', 'PLAYER_INTERNAL_URL'] as const;
+
+/**
+ * The value a deployment lands on: the literal, or the `${NAME:-default}` fallback. `null` when the
+ * shell has to supply it (`${NAME}` with no default) — a `.env` value this spec cannot see.
+ */
+const effectiveValue = (entry: EnvEntry): string | null =>
+  entry.source === null ? entry.raw : entry.fallback;
+
+/** Host of an absolute URL, or `null` when the value does not parse. */
+const hostOf = (value: string): string | null => {
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return null;
+  }
+};
+
+/** A host with no dot is a compose service name: resolvable on media_net, never by a browser. */
+const serviceAddress = (host: string): boolean => !host.includes('.') && host !== 'localhost';
+
+const playerOriginFindings = (deployment: Deployment): Finding[] => {
+  const findings: Finding[] = [];
+  for (const key of PLAYER_ORIGINS) {
+    if (!deployment.api.has(key)) {
+      findings.push({
+        deployment: deployment.id,
+        rule: 'player-origin',
+        key,
+        note: `loadConfig reads ${key} and ${deployment.id} never sets it for the api`,
+      });
+    }
+  }
+  if (findings.length > 0) return findings;
+  const publicEntry = deployment.api.get('PLAYER_URL');
+  const internalEntry = deployment.api.get('PLAYER_INTERNAL_URL');
+  if (publicEntry === undefined || internalEntry === undefined) return findings;
+  const publicValue = effectiveValue(publicEntry);
+  const internalValue = effectiveValue(internalEntry);
+  if (publicValue === null) return findings;
+  const host = hostOf(publicValue);
+  if (host !== null && serviceAddress(host)) {
+    return [
+      {
+        deployment: deployment.id,
+        rule: 'player-origin',
+        key: 'PLAYER_URL',
+        note: `PLAYER_URL is ${publicValue}: a bare service name resolves on media_net only, so the browser never loads it — the public origin is the ingress (player.localhost / player.<LAN_DOMAIN>)`,
+      },
+    ];
+  }
+  const trim = (value: string): string => value.replace(/\/+$/, '');
+  if (internalValue !== null && trim(publicValue) === trim(internalValue)) {
+    return [
+      {
+        deployment: deployment.id,
+        rule: 'player-origin',
+        key: 'PLAYER_URL',
+        note: `PLAYER_URL and PLAYER_INTERNAL_URL are both ${publicValue}: the public origin is the ingress, the internal one the address the api calls`,
+      },
+    ];
+  }
+  return findings;
+};
+
 /** An alias whose source the deployment never sets can only ever deliver the compose fallback. */
 const aliasSeedFindings = (deployment: Deployment): Finding[] =>
   Object.entries(derivedAliases(deployment))
@@ -642,6 +726,7 @@ const findingsOf = (deployment: Deployment): Finding[] => [
   ...inPlaceFindings(deployment),
   ...inertKnobFindings(deployment),
   ...playerFindings(deployment),
+  ...playerOriginFindings(deployment),
   ...aliasSeedFindings(deployment),
   ...deadKeyFindings(deployment),
   ...unreadFindings(deployment),
@@ -771,6 +856,10 @@ for (const deployment of DEPLOYMENTS) {
 
     it('enables playback wherever the deployment runs a player', () => {
       expect(unpinned(playerFindings(deployment))).toEqual([]);
+    });
+
+    it('hands the api both player origins, the public one on the ingress', () => {
+      expect(unpinned(playerOriginFindings(deployment))).toEqual([]);
     });
 
     it('declares every alias compose uses, and only those', () => {
