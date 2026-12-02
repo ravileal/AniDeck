@@ -1,17 +1,19 @@
 import { useState } from 'react';
-import type { CSSProperties, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { IconButton, Item } from '@ravileal/ui';
 import type { ItemGridLayout } from '@ravileal/ui';
 import { Link } from 'react-router-dom';
-import { titleInitials, titleMetaCardLabel } from '../../api/series';
+import { titleInitials } from '../../api/series';
 import type { SeriesDTO } from '../../api/types';
-import { BookmarkIcon, ClockIcon } from './icons';
+import { BookmarkIcon } from './icons';
 import { PlayerModal } from './PlayerModal';
 import type { PlaybackTarget } from './PlayerModal';
 import { CardActionMenu } from './series-card/cardMenu';
 import { coverChipStyle } from './series-card/coverChip';
 import { SeriesEpisodeMenu } from './series-card/episodeMenu';
-import { StatusTagView, airingCountdown, seriesStatusTag } from './series-card/status';
+import { StatusTagView, seriesStatusTag } from './series-card/status';
+import type { SeriesStatusTag } from './series-card/status';
+import { SeriesCardTitle, cardMeta } from './series-card/titleBlock';
 
 export {
   airingCountdown,
@@ -49,16 +51,14 @@ export type { SeriesEpisodeMenuProps } from './series-card/episodeMenu';
  * `nextEpisodeAt` is in the future. `now` comes from the page, which owns the single 60 s ticker.
  *
  * T44 finishes the separation the marker started: the marker states (and opens) the monitoring
- * mode, while every *other* verb lives in the card's action menu beside it. Removing a series from
- * the library used to be one row inside the marker's dialog — behind a control labelled
- * "Monitorar" — and on a poster card that is the difference between a user finding the verb and
- * never suspecting it exists.
+ * mode, while every *other* verb lives in the card's action menu beside it — removal used to hide
+ * inside the marker's dialog, behind a control labelled "Monitorar".
  *
- * The three readings this card is made of live beside it: `series-card/status` (tag + countdown),
- * `series-card/cardMenu` (the action menu) and `series-card/episodeMenu` (the episode list, its two
- * verbs and the availability sentence). What is left here is the paint and the two card-local
- * dialogs. Every `data-*` hook, class and aria label is unchanged — the TV and the desktop screens
- * read them.
+ * The readings this card is made of live beside it: `series-card/status` (tag + countdown),
+ * `series-card/titleBlock` (the reserved title box and the meta line), `series-card/cardMenu` (the
+ * action menu) and `series-card/episodeMenu` (the episode list). What is left here is the
+ * composition: the paint of the two shapes and the two card-local dialogs. Every `data-*` hook,
+ * class and aria label is unchanged — the TV and the desktop screens read them.
  */
 
 export interface SeriesCardProps {
@@ -86,30 +86,6 @@ export interface SeriesCardProps {
   /** Current time for the countdown, in epoch milliseconds. The page ticks it once a minute. */
   now?: number;
 }
-
-/**
- * The title block of a poster card (T-H4).
- *
- * The desktop wall reads by column: the second card's title block has to end where the first one's
- * does, or the status tag and the meta line (`titleMetaCardLabel`) start at two different heights in
- * the same row. A one-line romaji therefore reserves two lines rather than shrinking its own box:
- * `2.6em` is two lines of the `1.3` line-height this block pins, and `line-clamp: 2` stops a third
- * line from doing to the next row what the short title did to its neighbour. Both the prefixed and
- * the standard property are set — the kit ships only the prefixed one, and an engine that reads the
- * standard name should not be left unclamped.
- *
- * The list row passes no block: a horizontal row has no neighbour to align to, and reserving a
- * second line there would only add air to every row.
- */
-const titleBlock: CSSProperties = {
-  display: '-webkit-box',
-  overflow: 'hidden',
-  minHeight: '2.6em',
-  lineHeight: 1.3,
-  WebkitBoxOrient: 'vertical',
-  WebkitLineClamp: 2,
-  lineClamp: 2,
-};
 
 /**
  * The card's controls: the monitor marker, and — when the page wired a removal — the action menu
@@ -169,38 +145,48 @@ function CardControls({
 }
 
 /**
- * The card's meta line: the same label as every other surface, plus the countdown when there is one.
+ * The kit's `Item` in the shape the layout asks for.
  *
- * The kit decorates a bare string meta (it splits on `·` and draws real dots); a node is passed
- * through as is, so the countdown travels beside the same label inside the same line.
+ * The poster sends the title as the reserved block and puts the controls on the cover corner; the
+ * row sends the plain romaji and the controls in the action slot. That is the whole difference — the
+ * card never renders either shape itself, so the two cannot drift.
  */
-function cardMeta(series: SeriesDTO, now: number): string | ReactElement {
-  const label = titleMetaCardLabel(series);
-  const countdown = airingCountdown(series, now);
-  // A **string** when there is nothing to count down to: the kit decorates a bare string by
-  // splitting it on `·` and drawing real dots, and a node would lose them.
-  if (countdown === null) return label;
-
+function CardItem({
+  series,
+  isList,
+  statusTag,
+  controls,
+  meta,
+}: {
+  series: SeriesDTO;
+  isList: boolean;
+  statusTag: SeriesStatusTag | null;
+  controls: ReactElement;
+  meta: string | ReactElement;
+}): ReactElement {
   return (
-    <>
-      {label}
-      <span
-        className="series-card-countdown"
-        title={series.nextEpisodeAt ?? undefined}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 4,
-          marginLeft: 8,
-          color: 'var(--ui-blue)',
-          fontWeight: 600,
-          whiteSpace: 'nowrap',
-        }}
-      >
-        <ClockIcon />
-        {countdown}
-      </span>
-    </>
+    <Item
+      media={{
+        src: series.coverImage,
+        initials: titleInitials(series.titleRomaji),
+        alt: '',
+      }}
+      variant={isList ? 'surface' : 'poster'}
+      mediaPosition={isList ? 'start' : 'top'}
+      size={isList ? 'md' : undefined}
+      title={isList ? series.titleRomaji : <SeriesCardTitle title={series.titleRomaji} />}
+      subtitle={statusTag === null ? undefined : <StatusTagView tag={statusTag} />}
+      meta={meta}
+      coverAction={isList ? undefined : controls}
+      href={`/series/${series.id}`}
+      renderLink={({ href, className, children }) => (
+        <Link to={href} className={className}>
+          {children}
+        </Link>
+      )}
+      actions={isList ? controls : undefined}
+      interactive
+    />
   );
 }
 
@@ -216,7 +202,6 @@ export function SeriesCard({
   /** Which dialog the card's menu opened; both are card-local, the page owns only the removal. */
   const [episodesOpen, setEpisodesOpen] = useState(false);
   const [playTarget, setPlayTarget] = useState<PlaybackTarget | null>(null);
-  const statusTag = seriesStatusTag(series);
 
   const controls = (
     <CardControls
@@ -230,35 +215,12 @@ export function SeriesCard({
 
   return (
     <>
-      <Item
-        media={{
-          src: series.coverImage,
-          initials: titleInitials(series.titleRomaji),
-          alt: '',
-        }}
-        variant={isList ? 'surface' : 'poster'}
-        mediaPosition={isList ? 'start' : 'top'}
-        size={isList ? 'md' : undefined}
-        title={
-          isList ? (
-            series.titleRomaji
-          ) : (
-            <span className="series-card-title" style={titleBlock}>
-              {series.titleRomaji}
-            </span>
-          )
-        }
-        subtitle={statusTag === null ? undefined : <StatusTagView tag={statusTag} />}
+      <CardItem
+        series={series}
+        isList={isList}
+        statusTag={seriesStatusTag(series)}
+        controls={controls}
         meta={cardMeta(series, now)}
-        coverAction={isList ? undefined : controls}
-        href={`/series/${series.id}`}
-        renderLink={({ href, className, children }) => (
-          <Link to={href} className={className}>
-            {children}
-          </Link>
-        )}
-        actions={isList ? controls : undefined}
-        interactive
       />
 
       {episodesOpen ? (

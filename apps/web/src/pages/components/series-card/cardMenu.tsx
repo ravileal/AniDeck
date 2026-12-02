@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactElement, RefObject } from 'react';
+import type { ReactElement } from 'react';
 import { IconButton } from '@ravileal/ui';
 import type { SeriesDTO } from '../../../api/types';
-import { DownloadIcon, TrashIcon } from '../icons';
 import { coverChipStyle } from './coverChip';
+import { CardMenuPanel } from './cardMenuPanel';
 
 /**
  * The card's explicit action menu (T44, extended by T49).
@@ -19,6 +19,9 @@ import { coverChipStyle } from './coverChip';
  * row's action slot — so the trigger here is the same `IconButton` the marker uses and the list is
  * the minimum a menu needs: `role="menu"`, `role="menuitem"`, Escape and a click outside to close.
  * The list closes before it hands the series to the page, so no dialog ever opens under an open menu.
+ *
+ * The list itself is `cardMenuPanel`, beside this file: this module owns the behaviour (trigger,
+ * outside click, Escape, focus) and that one owns the two rows it offers.
  */
 
 /**
@@ -39,51 +42,6 @@ function MoreIcon(): ReactElement {
       <circle cx="12" cy="12" r="1.9" />
       <circle cx="19" cy="12" r="1.9" />
     </svg>
-  );
-}
-
-/** One row of the menu: the same box both verbs wear, only the colour and the border differ. */
-function MenuItem({
-  label,
-  danger,
-  topBorder,
-  onPress,
-  itemRef,
-  icon,
-}: {
-  label: string;
-  danger: boolean;
-  topBorder: boolean;
-  onPress: () => void;
-  itemRef?: RefObject<HTMLButtonElement>;
-  icon: ReactElement;
-}): ReactElement {
-  return (
-    <button
-      ref={itemRef}
-      type="button"
-      role="menuitem"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        width: '100%',
-        padding: '8px 10px',
-        border: 'none',
-        ...(topBorder ? { borderTop: '1px solid var(--ui-border)' } : {}),
-        borderRadius: 7,
-        background: 'none',
-        color: danger ? 'var(--ui-red)' : 'var(--ui-text)',
-        font: 'inherit',
-        fontSize: 13,
-        textAlign: 'left',
-        cursor: 'pointer',
-      }}
-      onClick={onPress}
-    >
-      {icon}
-      {label}
-    </button>
   );
 }
 
@@ -150,46 +108,18 @@ export function CardActionMenu({
       </IconButton>
 
       {open ? (
-        <div
-          role="menu"
-          aria-label={label}
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 6px)',
-            right: 0,
-            zIndex: 30,
-            display: 'flex',
-            flexDirection: 'column',
-            minWidth: 210,
-            padding: 4,
-            background: 'var(--ui-surface)',
-            border: '1px solid var(--ui-border)',
-            borderRadius: 10,
-            boxShadow: 'var(--ui-shadow)',
+        <CardMenuPanel
+          label={label}
+          firstItemRef={firstItem}
+          onEpisodes={() => {
+            setOpen(false);
+            onEpisodes(series);
           }}
-        >
-          <MenuItem
-            itemRef={firstItem}
-            label="Episódios"
-            danger={false}
-            topBorder={false}
-            icon={<DownloadIcon />}
-            onPress={() => {
-              setOpen(false);
-              onEpisodes(series);
-            }}
-          />
-          <MenuItem
-            label="Remover da biblioteca"
-            danger
-            topBorder
-            icon={<TrashIcon />}
-            onPress={() => {
-              setOpen(false);
-              onRemove(series);
-            }}
-          />
-        </div>
+          onRemove={() => {
+            setOpen(false);
+            onRemove(series);
+          }}
+        />
       ) : null}
     </span>
   );
