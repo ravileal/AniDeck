@@ -7,13 +7,12 @@ import type { SeriesModeTone } from './types';
  */
 
 /**
- * Tone → colour. The kit ships `--ui-accent`, `--ui-blue` and `--ui-red` but no info token, so
- * `info` borrows its blue instead of introducing an app-level palette entry the rest of the shell
- * does not use yet.
+ * Tone → colour, all of them tokens `theme.css` actually defines: `--ui-blue` is a kit variable the
+ * app never declares, so it resolved to the kit's default blue and left the closed palette.
  */
 const TONE_COLOR: Readonly<Record<SeriesModeTone, string>> = {
   accent: 'var(--ui-accent)',
-  info: 'var(--ui-blue)',
+  info: 'var(--ui-text-3)',
   neutral: 'var(--ui-text-2)',
   danger: 'var(--ui-red)',
 };

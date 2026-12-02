@@ -38,7 +38,7 @@ export function seriesStatusTag(series: SeriesDTO): SeriesStatusTag | null {
       return {
         key: 'anunciado',
         label: 'anunciado',
-        color: 'var(--ui-blue)',
+        color: 'var(--accent)',
         icon: <ClockIcon />,
       };
     case 'RELEASING':
