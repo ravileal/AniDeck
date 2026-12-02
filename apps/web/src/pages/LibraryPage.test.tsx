@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { ReactElement } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryPage } from './LibraryPage';
@@ -47,6 +48,37 @@ const yagateSeries: SeriesDTO = {
   averageScore: null,
   createdAt: '2026-10-30T03:00:00.000Z',
 };
+
+/** A library row with its own identity: the status is the only thing these tests vary. */
+const seriesFixture = (id: number, overrides: Partial<SeriesDTO> = {}): SeriesDTO => ({
+  ...yagateSeries,
+  id,
+  anilistId: 10_000 + id,
+  titleRomaji: `Série ${id}`,
+  airingStatus: 'FINISHED',
+  ...overrides,
+});
+
+/** The 14-series shelf the mockup counts: 1 em exibição, 11 finalizadas, 2 anunciadas. */
+const shelf = (): SeriesDTO[] => [
+  seriesFixture(7, {
+    anilistId: 104103,
+    titleRomaji: 'Yagate Kimi ni Naru',
+    airingStatus: 'RELEASING',
+  }),
+  ...Array.from({ length: 11 }, (_, index) =>
+    seriesFixture(100 + index, {
+      titleRomaji: `Finalizada ${index + 1}`,
+      airingStatus: 'FINISHED',
+    }),
+  ),
+  ...Array.from({ length: 2 }, (_, index) =>
+    seriesFixture(300 + index, {
+      titleRomaji: `Anunciada ${index + 1}`,
+      airingStatus: 'NOT_YET_RELEASED',
+    }),
+  ),
+];
 
 const yagateMetadata: AnimeMetadataDTO = {
   anilistId: 104103,
@@ -190,14 +222,18 @@ const stubApi = (
   return mock;
 };
 
+/** Reports where the router currently is, so a pill's URL write can be read as a string. */
+const LocationProbe = (): ReactElement => <div data-testid="location">{useLocation().search}</div>;
+
 /**
  * The page plus the rail's search, which is where T48 put the input. The term travels through the
- * URL (`?q=`), exactly as it does in the real shell.
+ * URL (`?q=`), exactly as it does in the real shell; the status filter travels the same way.
  */
-const renderPage = (): ReturnType<typeof render> =>
+const renderPage = (initialEntries: string[] = ['/']): ReturnType<typeof render> =>
   render(
     <ToastProvider>
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter initialEntries={initialEntries}>
+        <LocationProbe />
         <SidebarSearch />
         <Routes>
           <Route path="/" element={<LibraryPage />} />
@@ -206,6 +242,22 @@ const renderPage = (): ReturnType<typeof render> =>
       </MemoryRouter>
     </ToastProvider>,
   );
+
+/** Answers the library read and the per-series detail that "Continuar assistindo" asks for. */
+const shelfHandler =
+  (library: SeriesDTO[]): ApiHandler =>
+  (url, init) => {
+    const method = methodOf(init);
+    if (url === '/api/v1/series' && method === 'GET') return jsonResponse({ body: library });
+    const detail = /^\/api\/v1\/series\/(\d+)$/u.exec(url);
+    if (detail !== null && method === 'GET') {
+      const match = library.find((item) => item.id === Number(detail[1]));
+      return jsonResponse({
+        body: { ...(match ?? yagateSeries), episodes: [], relations: [] },
+      });
+    }
+    throw new Error(`unexpected request: ${method} ${url}`);
+  };
 
 const searchFor = (value: string): void => {
   const input = screen.getByRole('combobox', { name: 'Buscar anime no AniList' });
@@ -366,6 +418,129 @@ describe('LibraryPage', () => {
     expect(fetchMock.mock.calls.some(([, init]) => methodOf(init) === 'POST')).toBe(false);
   });
 
+  it('counts each status in the header and in the filter pills (T-H1, T-H2)', async () => {
+    stubApi(shelfHandler(shelf()));
+
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Biblioteca' })).toBeTruthy();
+    expect(screen.getByText('1 em exibição · 11 finalizadas · 2 anunciadas')).toBeTruthy();
+
+    const filters = await screen.findByRole('group', { name: 'Filtrar a biblioteca' });
+    expect(within(filters).getAllByRole('button')).toHaveLength(4);
+    expect(within(filters).getByRole('button', { name: /^Todas 14$/u })).toBeTruthy();
+    expect(within(filters).getByRole('button', { name: /^Em exibição 1$/u })).toBeTruthy();
+    expect(within(filters).getByRole('button', { name: /^Finalizadas 11$/u })).toBeTruthy();
+    expect(within(filters).getByRole('button', { name: /^Anunciadas 2$/u })).toBeTruthy();
+    // No filter is applied on arrival: "Todas" is the shelf's own state.
+    expect(
+      within(filters)
+        .getByRole('button', { name: /^Todas/u })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  it('spells the header counts in the singular for a one-series status (T-H1)', async () => {
+    stubApi(shelfHandler([seriesFixture(101, { airingStatus: 'FINISHED' })]));
+
+    renderPage();
+
+    expect(await screen.findByText('0 em exibição · 1 finalizada · 0 anunciadas')).toBeTruthy();
+  });
+
+  it('shows only the chosen status in the grid when a pill is pressed (T-H2)', async () => {
+    stubApi(shelfHandler(shelf()));
+
+    renderPage();
+
+    expect(
+      await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Monitorar Finalizada 1' })).toBeTruthy();
+
+    const filters = screen.getByRole('group', { name: 'Filtrar a biblioteca' });
+    fireEvent.click(within(filters).getByRole('button', { name: /^Em exibição/u }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Monitorar Finalizada 1' })).toBeNull(),
+    );
+    expect(screen.getByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeTruthy();
+    expect(
+      within(filters)
+        .getByRole('button', { name: /^Em exibição/u })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      within(filters)
+        .getByRole('button', { name: /^Todas/u })
+        .getAttribute('aria-pressed'),
+    ).toBe('false');
+
+    // "Todas" is the way back to the whole shelf.
+    fireEvent.click(within(filters).getByRole('button', { name: /^Todas/u }));
+
+    expect(await screen.findByRole('button', { name: 'Monitorar Finalizada 1' })).toBeTruthy();
+  });
+
+  it('reads ?status= on arrival and writes the pill back to the URL (T-H2)', async () => {
+    stubApi(shelfHandler(shelf()));
+
+    renderPage(['/?status=finished']);
+
+    expect(await screen.findByRole('button', { name: 'Monitorar Finalizada 1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' })).toBeNull();
+    const filters = screen.getByRole('group', { name: 'Filtrar a biblioteca' });
+    expect(
+      within(filters)
+        .getByRole('button', { name: /^Finalizadas/u })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    // A new pill is a new history entry, so back/forward walks the filters.
+    fireEvent.click(within(filters).getByRole('button', { name: /^Anunciadas/u }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('?status=announced'),
+    );
+    expect(await screen.findByRole('button', { name: 'Monitorar Anunciada 1' })).toBeTruthy();
+
+    // The unfiltered shelf is the absence of the parameter, not `status=all`.
+    fireEvent.click(within(filters).getByRole('button', { name: /^Todas/u }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(''));
+    expect(
+      await screen.findByRole('button', { name: 'Monitorar Yagate Kimi ni Naru' }),
+    ).toBeTruthy();
+  });
+
+  it('renders Lançando agora as a strip below the library, outside the columns wrapper (T-H6)', async () => {
+    stubApi(shelfHandler([yagateSeries]), [yagateMetadata]);
+
+    renderPage();
+
+    const aside = await screen.findByRole('complementary', { name: 'Lançando agora' });
+    const columns = document.querySelector('.library-columns');
+    expect(columns).not.toBeNull();
+    // The grid no longer shares its row with a side column.
+    expect(columns?.contains(aside)).toBe(false);
+
+    const grid = await screen.findByRole('group', { name: 'Séries acompanhadas' });
+    expect(grid.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('names the empty filter instead of claiming the shelf is empty (T-H2)', async () => {
+    stubApi(shelfHandler([seriesFixture(101, { airingStatus: 'FINISHED' })]));
+
+    renderPage(['/?status=releasing']);
+
+    expect(await screen.findByText('Nenhuma série em exibição')).toBeTruthy();
+    expect(screen.queryByText('Nenhuma série na biblioteca')).toBeNull();
+    // The way out is one click, and it is the same URL write the pills make.
+    fireEvent.click(screen.getByRole('button', { name: 'Ver todas' }));
+
+    expect(await screen.findByRole('button', { name: 'Monitorar Série 101' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(''));
+  });
+
   it('leaves the add flow to the preview: the search has no mode rows at all (T42)', async () => {
     stubApi((url, init) => {
       if (url === '/api/v1/series' && methodOf(init) === 'GET') {
@@ -451,7 +626,7 @@ describe('LibraryPage', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
     // Still on the library: the dialog is the whole click, and neither marker navigated.
-    expect(screen.getByRole('heading', { name: '1 série' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Biblioteca' })).toBeTruthy();
   });
 
   it('removes a series from the card menu, keeps the files and empties the grid (T49)', async () => {
@@ -1007,7 +1182,7 @@ describe('LibraryPage', () => {
     expect(watched).toEqual(['/api/v1/series/7/episodes/1/3/watch']);
     // The player opens for episode 3 — not the series page and not the first episode.
     expect(await screen.findByText('Yagate Kimi ni Naru - 03')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '1 série' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Biblioteca' })).toBeTruthy();
   });
 
   it('shows the episode and progress in "Continuar assistindo" and opens that episode (T49)', async () => {
@@ -1078,6 +1253,6 @@ describe('LibraryPage', () => {
 
     expect(await screen.findByText('Yagate Kimi ni Naru - 03')).toBeTruthy();
     // The player is the episode's, and the click never navigated to the series page.
-    expect(screen.getByRole('heading', { name: '2 séries' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Biblioteca' })).toBeTruthy();
   });
 });

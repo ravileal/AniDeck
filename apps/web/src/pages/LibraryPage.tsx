@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
-import { PageHeader, useToast, ViewSwitcher } from '@ravileal/ui';
+import { Button, EmptyState, PageHeader, useToast, ViewSwitcher } from '@ravileal/ui';
 import type { ItemGridLayout } from '@ravileal/ui';
 import { useSearchParams } from 'react-router-dom';
 import { fetchSeasonalAnime, fetchSeries, seasonWindowFor } from '../api/series';
@@ -11,6 +11,13 @@ import { ContinueWatching } from './components/ContinueWatching';
 import { SeriesCard } from './components/SeriesCard';
 import { RemoveSeriesDialog, SeriesModeModal } from './components/SeriesModeModal';
 import type { SeriesModeAction } from './components/SeriesModeModal';
+import { LibraryFilters } from './components/library/LibraryFilters';
+import type { LibraryStatusFilter } from './components/library/LibraryFilters';
+import {
+  filterByStatus,
+  libraryStatusCounts,
+  parseStatusFilter,
+} from './components/library/LibraryFilters';
 import { LibraryResults } from './components/library/LibraryResults';
 import { SeasonAside } from './components/library/SeasonAside';
 import { useCountdownClock } from './components/library/useCountdownClock';
@@ -35,11 +42,16 @@ import { useLibraryRemoval } from './components/library/useLibraryRemoval';
  * and shows the whole library otherwise, so the × / Escape in the rail is the whole "limpar tudo"
  * story. There is no sticky header above the content any more — only the sidebar stays put.
  *
- * The page is also two columns on a desktop: the library on the left and **Lançando agora** on the
- * right, the current cour's popular entries from `GET /api/v1/metadata/season`. The split is a
- * wrapping flex row instead of a media query in CSS: when the viewport cannot hold both minimums the
- * aside wraps under the grid, which is the "stacked on narrow screens" the spec asks for and keeps
- * the whole decision in this component.
+ * The page is one full-width column (T-H6): the library, then **Lançando agora** as a strip
+ * underneath, the current cour's popular entries from `GET /api/v1/metadata/season`. The strip used
+ * to be a second column beside the grid; it now sits below it, so the grid owns the whole measure
+ * and the season has as many tiles across as the window allows.
+ *
+ * T-H1/T-H2 give the header its counts and the shelf its filter. The subtitle is derived from the
+ * array already loaded (`1 em exibição · 11 finalizadas · 2 anunciadas`) — the same numbers the pill
+ * row prints — and the filter lives in `?status=`, read exactly like `?q=` and written back on every
+ * pill press so a reload or a back/forward step lands on the same shelf. Filtering happens here,
+ * before `LibraryResults`: the grid only ever receives a list it should draw.
  *
  * The mode dialog's open state (one dialog at a time, owned here, because `onDone` has to re-read
  * the whole library) stays a page-level responsibility, and so do the two columns' states and the
@@ -55,8 +67,29 @@ import { useLibraryRemoval } from './components/library/useLibraryRemoval';
  * the toast prints how many files the api actually deleted.
  */
 
-/** Minimum width of the library column; below it (plus the aside) the aside wraps under the grid. */
-const LIBRARY_COLUMN_MIN_WIDTH = 560;
+/** `1 finalizada` / `11 finalizadas`: the count and its noun, agreeing in PT-BR. */
+const counted = (count: number, singular: string, plural: string): string =>
+  `${count} ${count === 1 ? singular : plural}`;
+
+/**
+ * The header's subtitle: the three statuses the shelf is read by, in the mockup's order. "em
+ * exibição" does not inflect (`1 em exibição`, `2 em exibição`), so it passes the same word twice.
+ * A zero still prints — the header is the shelf's census, and a missing line would read as "no
+ * such state" rather than "none right now".
+ */
+const statusSummary = (counts: Record<LibraryStatusFilter, number>): string =>
+  [
+    counted(counts.releasing, 'em exibição', 'em exibição'),
+    counted(counts.finished, 'finalizada', 'finalizadas'),
+    counted(counts.announced, 'anunciada', 'anunciadas'),
+  ].join(' · ');
+
+/** The empty state's noun per filter, in the singular: "Nenhuma série em exibição". */
+const EMPTY_NOUN: Record<Exclude<LibraryStatusFilter, 'all'>, string> = {
+  releasing: 'em exibição',
+  finished: 'finalizada',
+  announced: 'anunciada',
+};
 
 /** A `RELEASING` series with a known airing time is the only thing the countdown can render. */
 const countsDown = (series: SeriesDTO): boolean =>
@@ -69,11 +102,16 @@ export function LibraryPage(): ReactElement {
   const { data, error, loading, reload } = useApi((signal) => fetchSeries({ signal }));
   const [series, setSeries] = useState<SeriesDTO[]>([]);
   const [layout, setLayout] = useState<ItemGridLayout>('grid');
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   // T48: the sidebar search writes `?q=`; the URL is the one term the page reads, so "limpar tudo"
-  // needs no second state to keep in sync — an empty query is an unfiltered library.
+  // needs no second state to keep in sync — an empty query is an unfiltered library. T-H2's filter
+  // rides the same road: `?status=`, parsed on every render, never mirrored in `useState`.
   const term = searchParams.get('q') ?? '';
+  const statusFilter = parseStatusFilter(searchParams.get('status'));
   const [modeSeries, setModeSeries] = useState<SeriesDTO | null>(null);
+
+  const statusCounts = useMemo(() => libraryStatusCounts(series), [series]);
+  const visibleSeries = useMemo(() => filterByStatus(series, statusFilter), [series, statusFilter]);
 
   /**
    * The cour the library is watching: the calendar season plus the year of the airing series when
@@ -104,6 +142,21 @@ export function LibraryPage(): ReactElement {
   const handleOpenMode = useCallback((target: SeriesDTO): void => {
     setModeSeries(target);
   }, []);
+
+  /**
+   * A pill press writes `?status=` and leaves the rest of the query alone, so the rail's term
+   * survives a filter change. `setSearchParams` pushes by default, which is what makes back walk
+   * the filters; "Todas" is the absence of the parameter, not `status=all`.
+   */
+  const handleStatusChange = useCallback(
+    (next: LibraryStatusFilter): void => {
+      const params = new URLSearchParams(searchParams);
+      if (next === 'all') params.delete('status');
+      else params.set('status', next);
+      setSearchParams(params);
+    },
+    [searchParams, setSearchParams],
+  );
 
   const handleCloseMode = useCallback((): void => {
     setModeSeries(null);
@@ -148,8 +201,8 @@ export function LibraryPage(): ReactElement {
   return (
     <section className="library-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <PageHeader
-        title={`${series.length} ${series.length === 1 ? 'série' : 'séries'}`}
-        subtitle="Biblioteca, lançamentos e fila de downloads"
+        title="Biblioteca"
+        subtitle={statusSummary(statusCounts)}
         actions={
           <div className="library-toolbar">
             <ViewSwitcher
@@ -171,28 +224,50 @@ export function LibraryPage(): ReactElement {
 
       <div
         className="library-columns"
-        style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}
+        style={{ display: 'flex', flexDirection: 'column', gap: 24 }}
       >
         <div
           className="library-main"
           style={{
-            flex: `1 1 ${LIBRARY_COLUMN_MIN_WIDTH}px`,
             minWidth: 0,
             display: 'flex',
             flexDirection: 'column',
             gap: 16,
           }}
         >
-          <LibraryResults
-            series={series}
-            layout={layout}
-            loading={loading}
-            error={error}
-            onRetry={reload}
-            renderSeries={renderSeries}
+          <LibraryFilters
+            value={statusFilter}
+            counts={statusCounts}
+            onChange={handleStatusChange}
           />
-        </div>
 
+          {statusFilter !== 'all' && visibleSeries.length === 0 && series.length > 0 ? (
+            // A filtered shelf with nothing in it must not borrow the grid's "no series at all"
+            // empty state: the library is not empty, the filter is.
+            <EmptyState
+              title={`Nenhuma série ${EMPTY_NOUN[statusFilter]}`}
+              description={`A estante tem ${counted(statusCounts.all, 'série', 'séries')} — escolha "Todas" para ver a estante inteira.`}
+              action={
+                <Button variant="secondary" size="sm" onClick={() => handleStatusChange('all')}>
+                  Ver todas
+                </Button>
+              }
+            />
+          ) : (
+            <LibraryResults
+              series={visibleSeries}
+              layout={layout}
+              loading={loading}
+              error={error}
+              onRetry={reload}
+              renderSeries={renderSeries}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* T-H6: the season strip is a full-width sibling of the library, below the grid. */}
+      <div className="library-season-strip" style={{ width: '100%' }}>
         <SeasonAside
           season={seasonWindow.season}
           year={seasonWindow.year}
