@@ -88,7 +88,6 @@ const API_PAYLOADS: Record<string, { file: string; types: string[] }> = {
 const IGNORED_FIELDS: Record<string, string> = {
   'sonarr.tvdb_id':
     'the api files a series under series_id; the tvdb id is for the Sonarr-side consumers',
-  'translator.tvdb_id': 'the api resolves the delivered file by path, never by tvdb id',
   'translator.event': "the translator's own event name; the subscriber keys on status + file",
 };
 

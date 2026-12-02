@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://anime-tracker.local/contracts/hub/topics/subtitle.status.v1.schema.json",
   "title": "subtitle.status v1",
-  "description": "Produced by the translator, one event per file it handled, consumed by POST /api/v1/events/subtitle.status. The api keys on `status` plus the file (`file`, or the translator mount's `path`), so one of those two is required; `seconds` and `reason` are informational, and the producer's extra fields (its `event`, `tvdb_id`) are legal because unknown fields are allowed.",
+  "description": "Produced by the translator, one event per file it handled, consumed by POST /api/v1/events/subtitle.status. The api keys on `status` plus the file (`file`, or the translator mount's `path`), so one of those two is required; `seconds` and `reason` are informational, and `tvdb_id` is the series anchor the trace correlates on (`null` when the translator could not resolve it from the path). The producer's `eventType` alias is legal because unknown fields are allowed.",
   "type": "object",
   "required": ["event", "status"],
   "properties": {
@@ -27,6 +27,10 @@
     },
     "seconds": {
       "type": ["number", "null"]
+    },
+    "tvdb_id": {
+      "type": ["integer", "null"],
+      "description": "TVDB id of the series the file belongs to — the id the trace correlates on. Null when the translator could not resolve it from the path (the event still anchors on nothing, so this is the field to look at when translation is missing from the trace)."
     }
   },
   "anyOf": [

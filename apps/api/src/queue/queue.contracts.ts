@@ -1,8 +1,7 @@
 /**
- * Constants and wire shapes of the queue module (T4.3, T25.1, T26.1, T43).
- *
- * Kept apart from the services so the queue, its subscribers and its specs share one import path
- * without importing a Nest class just to reach a payload type.
+ * Constants and wire shapes of the queue module (T4.3, T25.1, T26.1, T43) — kept apart from the
+ * services so the queue, its subscribers and its specs share one import path without importing a
+ * Nest class just to reach a payload type.
  */
 
 /** `last_error` written when the importer returns/produces a failure without a usable message. */
@@ -19,8 +18,8 @@ export const PLAYER_SIDE_DOWNLOAD = 'player_side_download';
 
 /**
  * Payload of `POST /api/v1/events/subtitle.status` — what the translator publishes to the hub
- * (T26.1). `file` and `path` are the same fact under two names (the translator grew the second
- * one), and `seconds` is informational: the queue screen does not show how long a translation took.
+ * (T26.1). `file` and `path` are one fact under two names, `seconds` is informational, and
+ * `tvdb_id` is the series anchor the trace correlates on (`null` when the path did not resolve).
  */
 export interface SubtitleStatusPayload {
   status: string;
@@ -28,6 +27,7 @@ export interface SubtitleStatusPayload {
   path?: string;
   reason?: string | null;
   seconds?: number | null;
+  tvdb_id?: number | null;
 }
 
 /**

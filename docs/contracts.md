@@ -519,7 +519,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | POST | `/api/v1/airing/scan` | – | 200 `AiringScanResultDTO` | one sweep: selection (`RELEASING`, next episode null or due, capped at 25), sequential AniList refresh, then the automatic download of `due` for monitored series with `auto_download` on (max 5 per run, through `GrabService`); 200 even when every candidate failed (`failed` carries the reasons); no query string, no body |
 | POST | `/api/v1/events/airing.scan` | hub payload `{"reason":"schedule"}` (ignored) | 200 `AiringScanResultDTO` | the hub activity `airing-scan` (every 30 min) delivers here; same HMAC contract as `download.completed`; 200 even when individual series failed, because the hub retries any non-2xx forever |
 | POST | `/api/v1/events/download.completed` | hub payload (verbatim) | 200 `{ok:true,imported:boolean}` | HMAC-verified when `HUB_SUBSCRIBER_SECRET` is set; 401 otherwise; idempotent |
-| POST | `/api/v1/events/subtitle.status` | hub payload `{status, file?, path?, reason?, seconds?}` | 200 `{ok:true,recorded:boolean}` | the translator's per-file subtitle result (T26.1); HMAC-verified like `download.completed`; `file ?? path` resolved to the `episode_files` row (exact, else basename), then to the newest queue row covering that episode, and upserted on `(download_id, file)`; 200 `recorded:false` for a file the tracker never imported or a delivery naming no file — the hub retries any non-2xx forever |
+| POST | `/api/v1/events/subtitle.status` | hub payload `{status, file?, path?, reason?, seconds?, tvdb_id?}` | 200 `{ok:true,recorded:boolean}` | the translator's per-file subtitle result (T26.1); HMAC-verified like `download.completed`; `tvdb_id` is the series anchor the trace correlates on (`null` when the translator could not resolve it from the path); `file ?? path` resolved to the `episode_files` row (exact, else basename), then to the newest queue row covering that episode, and upserted on `(download_id, file)`; 200 `recorded:false` for a file the tracker never imported or a delivery naming no file — the hub retries any non-2xx forever |
 | GET | `/` | – | 200 `index.html` | static web build (`WEB_DIST`), SPA fallback for non-`/api` paths; 404 if the build is absent. Cache policy follows the URL: the document answers `Cache-Control: no-cache` (plus the `ETag` it revalidates against) and every content-hashed file under `/assets/` answers `public, max-age=31536000, immutable` — conditional and `Range` requests are answered from the file, and an unknown `/assets/` path is a 404, never the document |
 
 The four hub subscriber routes share one delivery envelope. `X-Event-Hub-Event` must be a numeric
@@ -1347,10 +1347,11 @@ download id, and a key without it would make the hub drop all but the first even
 // subtitle.status (produced by the translator, one event per file it handled; consumed by the
 // webhook subscriber `api-subtitle-status` at http://api:8481/api/v1/events/subtitle.status).
 // `file` is the library path the translator worked on; `path` is the same fact under the name the
-// translator's mount uses, and the api accepts either. `seconds` is informational.
+// translator's mount uses, and the api accepts either. `seconds` is informational; `tvdb_id` is the
+// series anchor the trace correlates on (null when the translator could not resolve it).
 {"source":"translator","event":"translation","status":"ok|skipped|failure",
  "file":"/animes/Yagate Kimi ni Naru/Yagate Kimi ni Naru - S01E01 - Something.mkv",
- "reason":null,"seconds":12.3}
+ "reason":null,"seconds":12.3,"tvdb_id":123456}
 
 // download.progress (produced by the hub command `anime-download-progress`, one event per 15 s tick
 // while a torrent is in flight — the hub samples the client only while this topic has a consumer:
