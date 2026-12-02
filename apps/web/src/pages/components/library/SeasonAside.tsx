@@ -5,30 +5,59 @@ import { titleInitials, titleMetaCardLabel } from '../../../api/series';
 import type { AnimeMetadataDTO } from '../../../api/types';
 
 /**
- * The library's right column: **Lançando agora** (T42).
+ * **Lançando agora** (T42, reshaped by T-H6): the current cour's popular entries from
+ * `GET /api/v1/metadata/season`, as a full-width strip under the library instead of a narrow column
+ * beside it.
  *
- * The current cour's popular entries from `GET /api/v1/metadata/season`, one column wide, two
- * posters across. It is an aside, not a second library: every tile opens the preview (`/anilist/:id`)
- * because adding lives there — the same rule the search follows.
+ * Four row cards per line — the cover beside the title, the same `Item` the rest of the gallery
+ * uses — so the strip reads as one band and never competes with the grid for width. It is not a
+ * second library: every card opens the preview (`/anilist/:id`), because adding lives there, the
+ * same rule the search follows. Only the presentation changed; the read, its four states and the
+ * props stay with the page.
  */
 
-const SEASON_COLUMN_WIDTH = 288;
+/** Four per line: the strip's shape, not a library column count. */
+const STRIP_COLUMNS = 4;
 
-/** `2018 · TV` for a poster, the same meta line the rest of the gallery uses. */
+const STRIP_GAP = 12;
+
+/** Four skeletons: one line of the strip. */
+const STRIP_SKELETON_COUNT = 4;
+
+/**
+ * The season word the heading speaks. The read answers with the API's enum (`FALL`, `WINTER`…), and
+ * the strip is the only place that turns it into copy — `autumn` beside `Temporada` is not PT-BR.
+ */
+const SEASON_LABELS: Record<string, string> = {
+  WINTER: 'inverno',
+  SPRING: 'primavera',
+  SUMMER: 'verão',
+  FALL: 'outono',
+  AUTUMN: 'outono',
+};
+
+const seasonLabel = (season: string): string => SEASON_LABELS[season] ?? season.toLowerCase();
+
+/** `2018 · TV` for a row, the same meta line the rest of the gallery uses. */
 const seasonalCard = (anime: AnimeMetadataDTO): ReactElement => (
   <Item
-    variant="poster"
     size="sm"
+    mediaPosition="start"
     media={{
       src: anime.coverImage,
       initials: titleInitials(anime.titleRomaji),
       alt: '',
+      size: 'sm',
     }}
     title={anime.titleRomaji}
     {...(anime.titleEnglish === null || anime.titleEnglish === ''
       ? {}
       : { subtitle: anime.titleEnglish })}
-    meta={titleMetaCardLabel(anime)}
+    meta={
+      // The kit's row meta is 11px; the app's floor is 12px, so the strip's meta carries its own
+      // size instead of patching the shared `ui-` class.
+      <span style={{ fontSize: 12 }}>{titleMetaCardLabel(anime)}</span>
+    }
     href={`/anilist/${anime.anilistId}`}
     renderLink={({ href, className, children }) => (
       <Link to={href} className={className}>
@@ -48,7 +77,7 @@ export interface SeasonAsideProps {
   onRetry: () => void;
 }
 
-/** The column: a heading, then the cour's posters, in whichever of its four states applies. */
+/** The strip: a heading, then the cour's entries, in whichever of its four states applies. */
 export function SeasonAside({
   season,
   year,
@@ -78,11 +107,11 @@ export function SeasonAside({
           <ItemGrid
             items={[]}
             layout="grid"
-            columns={2}
-            gap={12}
+            columns={STRIP_COLUMNS}
+            gap={STRIP_GAP}
             renderItem={seasonalCard}
             loading
-            skeletonCount={4}
+            skeletonCount={STRIP_SKELETON_COUNT}
           />
         </div>
       );
@@ -98,8 +127,8 @@ export function SeasonAside({
       <ItemGrid
         items={items}
         layout="grid"
-        columns={2}
-        gap={12}
+        columns={STRIP_COLUMNS}
+        gap={STRIP_GAP}
         getKey={(anime) => anime.anilistId}
         renderItem={seasonalCard}
       />
@@ -110,17 +139,19 @@ export function SeasonAside({
     <aside
       aria-label="Lançando agora"
       style={{
-        flex: `0 1 ${SEASON_COLUMN_WIDTH}px`,
-        minWidth: 240,
+        width: '100%',
+        minWidth: 0,
         display: 'flex',
         flexDirection: 'column',
         gap: 10,
+        paddingTop: 16,
+        borderTop: '1px solid var(--ui-border)',
       }}
     >
       <div>
         <h2 style={{ margin: 0, fontSize: 16 }}>Lançando agora</h2>
         <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted)' }}>
-          {`Temporada ${season.toLowerCase()} de ${year}`}
+          {`Temporada ${seasonLabel(season)} de ${year}`}
         </p>
       </div>
 

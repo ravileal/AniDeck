@@ -885,8 +885,9 @@ describe('LibraryPage', () => {
     // The segments are icons: the words survive only as the accessible name and the tooltip.
     expect(screen.queryByText('Grade')).toBeNull();
     expect(screen.queryByText('Lista')).toBeNull();
-    expect(container.querySelector('.ui-item-grid--grid')).not.toBeNull();
-    // Grade is the gallery: the cover leads the cell in the poster variant.
+    // Grade is the gallery: the kit resolves its columns from the minimum width (T-H5), so the
+    // class is `adaptive`, and the cover leads the cell in the poster variant.
+    expect(container.querySelector('.ui-item-grid--adaptive')).not.toBeNull();
     expect(container.querySelector('.ui-item--poster')).not.toBeNull();
 
     // The card line keeps the three facts and spells the count short ("13 eps"), with the kit
