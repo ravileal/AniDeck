@@ -1,6 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ContinueWatching, continueEntryFor, playedPercent } from './ContinueWatching';
+import {
+  ContinueWatching,
+  continueEntryFor,
+  episodeTimes,
+  playedPercent,
+} from './ContinueWatching';
 import type { EpisodeDTO, SeriesDTO, SeriesDetailDTO } from '../../api/types';
 
 /**
@@ -136,6 +141,35 @@ describe('continueEntryFor', () => {
   });
 });
 
+describe('episodeTimes', () => {
+  it('prints the clock and the whole minutes left from the server seconds', () => {
+    // 12:52 of 24:29 is the plan's own example: 697 s left, rounded up to 12 min.
+    expect(episodeTimes({ positionSeconds: 772, durationSeconds: 1469 })).toEqual({
+      elapsed: '12:52',
+      total: '24:29',
+      remaining: '12 min restantes',
+    });
+    // Past the hour the clock grows a field instead of printing `63:05`.
+    expect(episodeTimes({ positionSeconds: 3785, durationSeconds: 5400 })).toEqual({
+      elapsed: '1:03:05',
+      total: '1:30:00',
+      remaining: '27 min restantes',
+    });
+    // A row stored past its own end clamps instead of printing a negative countdown.
+    expect(episodeTimes({ positionSeconds: 1500, durationSeconds: 1469 })).toEqual({
+      elapsed: '24:29',
+      total: '24:29',
+      remaining: 'no fim do episódio',
+    });
+  });
+
+  it('never invents a duration the player did not report', () => {
+    expect(episodeTimes({ positionSeconds: 0, durationSeconds: 0 })).toBeNull();
+    expect(episodeTimes({ positionSeconds: 120, durationSeconds: 0 })).toBeNull();
+    expect(episodeTimes({ positionSeconds: Number.NaN, durationSeconds: 1469 })).toBeNull();
+  });
+});
+
 describe('ContinueWatching', () => {
   it('reads each series, shows EP + progress and opens that episode in the player', async () => {
     const calls: string[] = [];
@@ -157,7 +191,8 @@ describe('ContinueWatching', () => {
 
     const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
     expect(within(section).getByText('T1 · EP03')).toBeTruthy();
-    expect(within(section).getByText('30% assistido')).toBeTruthy();
+    expect(within(section).getByText('5:00 de 16:40')).toBeTruthy();
+    expect(within(section).getByText('12 min restantes')).toBeTruthy();
 
     fireEvent.click(
       within(section).getByRole('button', {
@@ -167,6 +202,90 @@ describe('ContinueWatching', () => {
 
     expect(await screen.findByText('Yagate Kimi ni Naru - 03')).toBeTruthy();
     expect(calls).toContain('/api/v1/episodes/3/playback');
+  });
+
+  it('fills the primary action as Retomar on a started episode and plays it', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === '/api/v1/series/7') {
+          return Promise.resolve(
+            jsonResponse(detail([episode(3, { position: 772, duration: 1469 })])),
+          );
+        }
+        if (url === '/api/v1/episodes/3/playback') return Promise.resolve(jsonResponse(playback));
+        return Promise.reject(new Error(`unexpected request: ${url}`));
+      }),
+    );
+
+    render(<ContinueWatching series={[series]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    expect(within(section).getByText('12:52 de 24:29')).toBeTruthy();
+    expect(within(section).getByText('12 min restantes')).toBeTruthy();
+
+    const cta = within(section).getByRole('button', {
+      name: 'Retomar Yagate Kimi ni Naru T1 · EP03',
+    });
+    expect(cta.className).toContain('ui-button--primary');
+
+    fireEvent.click(cta);
+    expect(await screen.findByText('Yagate Kimi ni Naru - 03')).toBeTruthy();
+    expect(calls).toContain('/api/v1/episodes/3/playback');
+  });
+
+  it('offers Começar as the outline action when nothing has played yet', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/v1/series/7') {
+          return Promise.resolve(
+            jsonResponse(detail([episode(3, { position: 0, duration: 1422 })])),
+          );
+        }
+        return Promise.reject(new Error(`unexpected request: ${url}`));
+      }),
+    );
+
+    render(<ContinueWatching series={[series]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    expect(within(section).getByText('0:00 de 23:42')).toBeTruthy();
+    expect(within(section).getByText('24 min restantes')).toBeTruthy();
+
+    const cta = within(section).getByRole('button', {
+      name: 'Começar Yagate Kimi ni Naru T1 · EP03',
+    });
+    expect(cta.className).toContain('ui-button--secondary');
+    expect(within(section).queryByText(/NaN|Infinity|undefined/)).toBeNull();
+  });
+
+  it('keeps a card whose progress was never measured, without a clock to lie about', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/v1/series/7') {
+          return Promise.resolve(jsonResponse(detail([episode(3, { position: 0, duration: 0 })])));
+        }
+        return Promise.reject(new Error(`unexpected request: ${url}`));
+      }),
+    );
+
+    render(<ContinueWatching series={[series]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    expect(within(section).getByText('Yagate Kimi ni Naru')).toBeTruthy();
+    expect(
+      within(section).getByRole('button', { name: 'Começar Yagate Kimi ni Naru T1 · EP03' })
+        .className,
+    ).toContain('ui-button--secondary');
+    expect(within(section).queryByText(/ de /)).toBeNull();
+    expect(within(section).queryByText(/restante/)).toBeNull();
   });
 
   it('paints nothing when no series has a resumable episode', async () => {
