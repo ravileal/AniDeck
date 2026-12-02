@@ -1,11 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  ContinueWatching,
-  continueEntryFor,
-  episodeTimes,
-  playedPercent,
-} from './ContinueWatching';
+import { ContinueWatching } from './ContinueWatching';
+import { continueEntryFor, episodeTimes, playedPercent } from './continue-watching/progress';
 import type { EpisodeDTO, SeriesDTO, SeriesDetailDTO } from '../../api/types';
 
 /**
@@ -104,6 +100,24 @@ const playback = {
   subtitle: { state: 'ptbr', source: 'embedded' as const, translated: false, track: null },
 };
 
+/**
+ * Answers the section's reads by URL and reports what it fetched, so each test states the answer
+ * it cares about instead of restating the mock. Anything else is a test bug, not a silent 404.
+ */
+const stubFetch = (answers: Record<string, unknown>): string[] => {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (!(url in answers)) return Promise.reject(new Error(`unexpected request: ${url}`));
+      return Promise.resolve(jsonResponse(answers[url]));
+    }),
+  );
+  return calls;
+};
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -172,18 +186,11 @@ describe('episodeTimes', () => {
 
 describe('ContinueWatching', () => {
   it('reads each series, shows EP + progress and opens that episode in the player', async () => {
-    const calls: string[] = [];
-    const mock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      calls.push(url);
-      if (url === '/api/v1/series/7') return Promise.resolve(jsonResponse(detail([episode(3)])));
-      if (url === '/api/v1/series/9') {
-        return Promise.resolve(jsonResponse({ ...detail([episode(1, { position: 100 })]), id: 9 }));
-      }
-      if (url === '/api/v1/episodes/3/playback') return Promise.resolve(jsonResponse(playback));
-      return Promise.reject(new Error(`unexpected request: ${url}`));
+    const calls = stubFetch({
+      '/api/v1/series/7': detail([episode(3)]),
+      '/api/v1/series/9': { ...detail([episode(1, { position: 100 })]), id: 9 },
+      '/api/v1/episodes/3/playback': playback,
     });
-    vi.stubGlobal('fetch', mock);
 
     render(
       <ContinueWatching series={[series, { ...series, id: 9, titleRomaji: 'Outra Série' }]} />,
@@ -205,21 +212,10 @@ describe('ContinueWatching', () => {
   });
 
   it('fills the primary action as Retomar on a started episode and plays it', async () => {
-    const calls: string[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
-        const url = String(input);
-        calls.push(url);
-        if (url === '/api/v1/series/7') {
-          return Promise.resolve(
-            jsonResponse(detail([episode(3, { position: 772, duration: 1469 })])),
-          );
-        }
-        if (url === '/api/v1/episodes/3/playback') return Promise.resolve(jsonResponse(playback));
-        return Promise.reject(new Error(`unexpected request: ${url}`));
-      }),
-    );
+    const calls = stubFetch({
+      '/api/v1/series/7': detail([episode(3, { position: 772, duration: 1469 })]),
+      '/api/v1/episodes/3/playback': playback,
+    });
 
     render(<ContinueWatching series={[series]} />);
 
@@ -238,18 +234,9 @@ describe('ContinueWatching', () => {
   });
 
   it('offers Começar as the outline action when nothing has played yet', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === '/api/v1/series/7') {
-          return Promise.resolve(
-            jsonResponse(detail([episode(3, { position: 0, duration: 1422 })])),
-          );
-        }
-        return Promise.reject(new Error(`unexpected request: ${url}`));
-      }),
-    );
+    stubFetch({
+      '/api/v1/series/7': detail([episode(3, { position: 0, duration: 1422 })]),
+    });
 
     render(<ContinueWatching series={[series]} />);
 
@@ -265,16 +252,9 @@ describe('ContinueWatching', () => {
   });
 
   it('keeps a card whose progress was never measured, without a clock to lie about', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === '/api/v1/series/7') {
-          return Promise.resolve(jsonResponse(detail([episode(3, { position: 0, duration: 0 })])));
-        }
-        return Promise.reject(new Error(`unexpected request: ${url}`));
-      }),
-    );
+    stubFetch({
+      '/api/v1/series/7': detail([episode(3, { position: 0, duration: 0 })]),
+    });
 
     render(<ContinueWatching series={[series]} />);
 
@@ -289,16 +269,9 @@ describe('ContinueWatching', () => {
   });
 
   it('paints nothing when no series has a resumable episode', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === '/api/v1/series/7') {
-          return Promise.resolve(jsonResponse(detail([episode(1, { watched: true })])));
-        }
-        return Promise.reject(new Error(`unexpected request: ${url}`));
-      }),
-    );
+    stubFetch({
+      '/api/v1/series/7': detail([episode(1, { watched: true })]),
+    });
 
     render(<ContinueWatching series={[series]} />);
 
@@ -307,14 +280,10 @@ describe('ContinueWatching', () => {
   });
 
   it('keeps the other series when one of the episode reads fails', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === '/api/v1/series/7') return Promise.resolve(jsonResponse(detail([episode(3)])));
-        return Promise.reject(new Error('boom'));
-      }),
-    );
+    // Series 9 is absent from the answers: its read rejects, and only that card goes missing.
+    stubFetch({
+      '/api/v1/series/7': detail([episode(3)]),
+    });
 
     render(
       <ContinueWatching series={[series, { ...series, id: 9, titleRomaji: 'Outra Série' }]} />,

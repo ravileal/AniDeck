@@ -281,8 +281,10 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
-
-describe('LibraryPage', () => {
+/**
+ * The search, the preview route and the page's own chrome: T7.2, T20.2, T42, T48.
+ */
+describe('LibraryPage search and shell', () => {
   it('renders AniList search results from the mocked api without opening anything', async () => {
     const fetchMock = stubApi((url, init) => {
       if (url === '/api/v1/series' && methodOf(init) === 'GET') {
@@ -389,6 +391,120 @@ describe('LibraryPage', () => {
     expect(await screen.findByText('prévia do anime')).toBeTruthy();
   });
 
+  it('leaves the add flow to the preview: the search has no mode rows at all (T42)', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [] });
+      }
+      if (url.startsWith('/api/v1/metadata/search')) {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    searchFor('yagate');
+
+    await screen.findByText('Yagate Kimi ni Naru');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Baixar tudo/ })).toBeNull();
+    expect(screen.queryByText('Apenas adicionar')).toBeNull();
+  });
+
+  it('keeps exactly one loading status announced while the skeleton cells stay decorative', async () => {
+    let resolveList: (response: Response) => void = () => undefined;
+    const listResponse = new Promise<Response>((resolve) => {
+      resolveList = resolve;
+    });
+
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') return listResponse;
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+
+    const status = screen.getByRole('status', { name: 'Carregando biblioteca' });
+    expect(status.querySelectorAll('li[aria-hidden="true"]').length).toBeGreaterThan(0);
+    // The side column has its own load; the library announces exactly one status for its grid.
+    expect(screen.getAllByRole('status', { name: 'Carregando biblioteca' })).toHaveLength(1);
+
+    resolveList(jsonResponse({ body: [yagateSeries] }));
+
+    expect(await screen.findByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Carregando biblioteca' })).toBeNull();
+  });
+
+  it('clears the term and the results from the × button, back to the unfiltered library (T48)', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
+      if (url.startsWith('/api/v1/metadata/search')) {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+
+    await screen.findByRole('group', { name: 'Séries acompanhadas' });
+    searchFor('yagate');
+
+    expect(await screen.findByText('Busca no AniList')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }));
+
+    expect(searchInput().value).toBe('');
+    expect(screen.queryByText('Busca no AniList')).toBeNull();
+    // The library never left: clearing is the unfiltered state, not an empty screen.
+    expect(screen.getByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
+    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
+  });
+
+  it('keeps the query and previous results when the search api fails', async () => {
+    stubApi((url, init) => {
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [] });
+      }
+      if (url === '/api/v1/metadata/search?q=yagate') {
+        return jsonResponse({ body: [yagateMetadata] });
+      }
+      if (url === '/api/v1/metadata/search?q=yagate+kimi') {
+        return jsonResponse({
+          status: 503,
+          body: {
+            statusCode: 503,
+            error: 'Service Unavailable',
+            message: 'AniList indisponível',
+          },
+        });
+      }
+      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
+    });
+
+    renderPage();
+    searchFor('yagate');
+
+    expect(await screen.findByText('Yagate Kimi ni Naru')).toBeTruthy();
+    // Let the 400 ms panel search land before changing the term, so "previous results" is a real
+    // grid the failing search must preserve (the 250 ms suggestion alone would not prove it).
+    await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
+
+    searchFor('yagate kimi');
+
+    expect(await screen.findByText('AniList indisponível')).toBeTruthy();
+    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
+    expect(searchInput().value).toBe('yagate kimi');
+  });
+});
+
+/**
+ * What the shelf says about itself: the census in the header and the pills, the ?status= filter,
+ * the season strip below the grid and the grid's layout (T-H1, T-H2, T-H6).
+ */
+describe('LibraryPage shelf', () => {
   it('lists the current cour in a Lançando agora column that only opens previews', async () => {
     const fetchMock = stubApi(
       (url, init) => {
@@ -541,50 +657,78 @@ describe('LibraryPage', () => {
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(''));
   });
 
-  it('leaves the add flow to the preview: the search has no mode rows at all (T42)', async () => {
+  it('shows the next-episode countdown on an airing card, from the page clock', async () => {
+    // The countdown is genuinely relative, so the fixture and the page must share one clock: the
+    // page's is frozen two hours before the episode airs, whatever day this runs on.
+    const now = Date.parse('2026-11-30T12:00:00.000Z');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    const nextEpisodeAt = new Date(now + 2 * 60 * 60 * 1000 + 30_000).toISOString();
+
     stubApi((url, init) => {
       if (url === '/api/v1/series' && methodOf(init) === 'GET') {
-        return jsonResponse({ body: [] });
-      }
-      if (url.startsWith('/api/v1/metadata/search')) {
-        return jsonResponse({ body: [yagateMetadata] });
+        return jsonResponse({
+          body: [
+            {
+              ...yagateSeries,
+              airingStatus: 'RELEASING',
+              nextEpisodeNumber: 5,
+              nextEpisodeAt,
+            },
+          ],
+        });
       }
       throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
     });
 
-    renderPage();
-    searchFor('yagate');
+    const { container } = renderPage();
 
-    await screen.findByText('Yagate Kimi ni Naru');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Baixar tudo/ })).toBeNull();
-    expect(screen.queryByText('Apenas adicionar')).toBeNull();
+    await screen.findByRole('group', { name: 'Séries acompanhadas' });
+    const countdown = container.querySelector('.series-card-countdown');
+    expect(countdown).not.toBeNull();
+    expect(countdown?.textContent).toMatch(/^E05 em 2h( \d+min)?$/);
+    expect(countdown?.getAttribute('title')).toBe(nextEpisodeAt);
   });
 
-  it('keeps exactly one loading status announced while the skeleton cells stay decorative', async () => {
-    let resolveList: (response: Response) => void = () => undefined;
-    const listResponse = new Promise<Response>((resolve) => {
-      resolveList = resolve;
-    });
-
+  it('offers Grade and Lista and applies the chosen layout to the grid', async () => {
     stubApi((url, init) => {
-      if (url === '/api/v1/series' && methodOf(init) === 'GET') return listResponse;
+      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
+        return jsonResponse({ body: [yagateSeries] });
+      }
       throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
     });
 
-    renderPage();
+    const { container } = renderPage();
 
-    const status = screen.getByRole('status', { name: 'Carregando biblioteca' });
-    expect(status.querySelectorAll('li[aria-hidden="true"]').length).toBeGreaterThan(0);
-    // The side column has its own load; the library announces exactly one status for its grid.
-    expect(screen.getAllByRole('status', { name: 'Carregando biblioteca' })).toHaveLength(1);
+    const switcher = await screen.findByRole('radiogroup', { name: 'Formato da biblioteca' });
+    expect(within(switcher).getAllByRole('radio')).toHaveLength(2);
+    expect(within(switcher).getByRole('radio', { name: 'Grade' })).toBeTruthy();
+    expect(within(switcher).getByRole('radio', { name: 'Lista' })).toBeTruthy();
+    // The segments are icons: the words survive only as the accessible name and the tooltip.
+    expect(screen.queryByText('Grade')).toBeNull();
+    expect(screen.queryByText('Lista')).toBeNull();
+    // Grade is the gallery: the kit resolves its columns from the minimum width (T-H5), so the
+    // class is `adaptive`, and the cover leads the cell in the poster variant.
+    expect(container.querySelector('.ui-item-grid--adaptive')).not.toBeNull();
+    expect(container.querySelector('.ui-item--poster')).not.toBeNull();
 
-    resolveList(jsonResponse({ body: [yagateSeries] }));
+    // The card line keeps the three facts and spells the count short ("13 eps"), with the kit
+    // drawing a real dot between the parts instead of the middot glyph alone.
+    const meta = container.querySelector('.ui-item--poster .ui-item-meta');
+    expect(meta?.textContent).toBe('TV · 2018 · 13 eps');
+    expect(meta?.querySelectorAll('.ui-item-meta-sep')).toHaveLength(2);
 
-    expect(await screen.findByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
-    expect(screen.queryByRole('status', { name: 'Carregando biblioteca' })).toBeNull();
+    fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
+    expect(container.querySelector('.ui-item-grid--list')).not.toBeNull();
+    expect(container.querySelector('.ui-item--poster')).toBeNull();
   });
+});
 
+/**
+ * The verbs a card opens — the mode dialog, the episode grab and the removal — and the resume
+ * strip above the grid (T44, T49, T53).
+ */
+describe('LibraryPage card actions', () => {
   it('opens the mode dialog from the card marker in both shapes, without navigating', async () => {
     const detailCalls: string[] = [];
     stubApi((url, init) => {
@@ -833,136 +977,6 @@ describe('LibraryPage', () => {
 
     expect(within(dialog).queryByRole('button', { name: 'Remover da lista' })).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Apenas adicionar' })).toBeTruthy();
-  });
-
-  it('shows the next-episode countdown on an airing card, from the page clock', async () => {
-    // The countdown is genuinely relative, so the fixture and the page must share one clock: the
-    // page's is frozen two hours before the episode airs, whatever day this runs on.
-    const now = Date.parse('2026-11-30T12:00:00.000Z');
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(now);
-    const nextEpisodeAt = new Date(now + 2 * 60 * 60 * 1000 + 30_000).toISOString();
-
-    stubApi((url, init) => {
-      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
-        return jsonResponse({
-          body: [
-            {
-              ...yagateSeries,
-              airingStatus: 'RELEASING',
-              nextEpisodeNumber: 5,
-              nextEpisodeAt,
-            },
-          ],
-        });
-      }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
-    });
-
-    const { container } = renderPage();
-
-    await screen.findByRole('group', { name: 'Séries acompanhadas' });
-    const countdown = container.querySelector('.series-card-countdown');
-    expect(countdown).not.toBeNull();
-    expect(countdown?.textContent).toMatch(/^E05 em 2h( \d+min)?$/);
-    expect(countdown?.getAttribute('title')).toBe(nextEpisodeAt);
-  });
-
-  it('offers Grade and Lista and applies the chosen layout to the grid', async () => {
-    stubApi((url, init) => {
-      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
-        return jsonResponse({ body: [yagateSeries] });
-      }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
-    });
-
-    const { container } = renderPage();
-
-    const switcher = await screen.findByRole('radiogroup', { name: 'Formato da biblioteca' });
-    expect(within(switcher).getAllByRole('radio')).toHaveLength(2);
-    expect(within(switcher).getByRole('radio', { name: 'Grade' })).toBeTruthy();
-    expect(within(switcher).getByRole('radio', { name: 'Lista' })).toBeTruthy();
-    // The segments are icons: the words survive only as the accessible name and the tooltip.
-    expect(screen.queryByText('Grade')).toBeNull();
-    expect(screen.queryByText('Lista')).toBeNull();
-    // Grade is the gallery: the kit resolves its columns from the minimum width (T-H5), so the
-    // class is `adaptive`, and the cover leads the cell in the poster variant.
-    expect(container.querySelector('.ui-item-grid--adaptive')).not.toBeNull();
-    expect(container.querySelector('.ui-item--poster')).not.toBeNull();
-
-    // The card line keeps the three facts and spells the count short ("13 eps"), with the kit
-    // drawing a real dot between the parts instead of the middot glyph alone.
-    const meta = container.querySelector('.ui-item--poster .ui-item-meta');
-    expect(meta?.textContent).toBe('TV · 2018 · 13 eps');
-    expect(meta?.querySelectorAll('.ui-item-meta-sep')).toHaveLength(2);
-
-    fireEvent.click(within(switcher).getByRole('radio', { name: 'Lista' }));
-    expect(container.querySelector('.ui-item-grid--list')).not.toBeNull();
-    expect(container.querySelector('.ui-item--poster')).toBeNull();
-  });
-
-  it('clears the term and the results from the × button, back to the unfiltered library (T48)', async () => {
-    stubApi((url, init) => {
-      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
-        return jsonResponse({ body: [yagateSeries] });
-      }
-      if (url.startsWith('/api/v1/metadata/search')) {
-        return jsonResponse({ body: [yagateMetadata] });
-      }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
-    });
-
-    renderPage();
-
-    await screen.findByRole('group', { name: 'Séries acompanhadas' });
-    searchFor('yagate');
-
-    expect(await screen.findByText('Busca no AniList')).toBeTruthy();
-    await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
-
-    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }));
-
-    expect(searchInput().value).toBe('');
-    expect(screen.queryByText('Busca no AniList')).toBeNull();
-    // The library never left: clearing is the unfiltered state, not an empty screen.
-    expect(screen.getByRole('group', { name: 'Séries acompanhadas' })).toBeTruthy();
-    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
-  });
-
-  it('keeps the query and previous results when the search api fails', async () => {
-    stubApi((url, init) => {
-      if (url === '/api/v1/series' && methodOf(init) === 'GET') {
-        return jsonResponse({ body: [] });
-      }
-      if (url === '/api/v1/metadata/search?q=yagate') {
-        return jsonResponse({ body: [yagateMetadata] });
-      }
-      if (url === '/api/v1/metadata/search?q=yagate+kimi') {
-        return jsonResponse({
-          status: 503,
-          body: {
-            statusCode: 503,
-            error: 'Service Unavailable',
-            message: 'AniList indisponível',
-          },
-        });
-      }
-      throw new Error(`unexpected request: ${methodOf(init)} ${url}`);
-    });
-
-    renderPage();
-    searchFor('yagate');
-
-    expect(await screen.findByText('Yagate Kimi ni Naru')).toBeTruthy();
-    // Let the 400 ms panel search land before changing the term, so "previous results" is a real
-    // grid the failing search must preserve (the 250 ms suggestion alone would not prove it).
-    await waitFor(() => expect(document.querySelector('.ui-item--poster')).not.toBeNull());
-
-    searchFor('yagate kimi');
-
-    expect(await screen.findByText('AniList indisponível')).toBeTruthy();
-    expect(screen.getByText('Yagate Kimi ni Naru')).toBeTruthy();
-    expect(searchInput().value).toBe('yagate kimi');
   });
 
   it('downloads one episode from the library card with the narrowed grab (T49)', async () => {
