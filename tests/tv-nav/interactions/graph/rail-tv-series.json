@@ -3,7 +3,7 @@
   "route": "/tv/series/2",
   "viewport": "1920x1080",
   "initial": "4:5",
-  "painted": false,
+  "painted": true,
   "items": [
     {
       "id": "rail:library",
@@ -19,13 +19,13 @@
   "knownViolations": [
     {
       "id": "rail:library",
-      "kind": "absent",
-      "reason": "a rail não é pintada nesta rota: nenhuma seta pode chegar nela"
+      "kind": "unreachable",
+      "reason": "a rail é pintada mas nenhuma sequência de setas a partir do foco inicial chega neste item"
     },
     {
       "id": "rail:season",
-      "kind": "absent",
-      "reason": "a rail não é pintada nesta rota: nenhuma seta pode chegar nela"
+      "kind": "unreachable",
+      "reason": "a rail é pintada mas nenhuma sequência de setas a partir do foco inicial chega neste item"
     }
   ]
 }

@@ -58,11 +58,11 @@
         {
           "action": "Escape (volta da prévia)",
           "route": "/tv",
-          "focus": "recent:series:2",
-          "painted": ["recent:series:2"],
+          "focus": "search:113199",
+          "painted": ["search:113199"],
           "expectRoute": "/tv",
           "expectFocus": "search:113199",
-          "verdict": "violation",
+          "verdict": "ok",
           "note": null
         }
       ]

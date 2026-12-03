@@ -16,8 +16,20 @@
         "height": 47
       },
       "approach": [
-        "ArrowDown"
+        "ArrowUp"
       ]
+    },
+    {
+      "id": "pl-play",
+      "label": "Reproduzir",
+      "region": "controls",
+      "box": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "approach": []
     },
     {
       "id": "pl-back",
@@ -30,24 +42,7 @@
         "height": 56
       },
       "approach": [
-        "ArrowDown",
-        "ArrowDown"
-      ]
-    },
-    {
-      "id": "pl-play",
-      "label": "Reproduzir",
-      "region": "controls",
-      "box": {
-        "x": 112,
-        "y": 980,
-        "width": 56,
-        "height": 56
-      },
-      "approach": [
-        "ArrowDown",
-        "ArrowDown",
-        "ArrowRight"
+        "ArrowLeft"
       ]
     },
     {
@@ -61,9 +56,6 @@
         "height": 56
       },
       "approach": [
-        "ArrowDown",
-        "ArrowDown",
-        "ArrowRight",
         "ArrowRight"
       ]
     },
@@ -78,10 +70,8 @@
         "height": 56
       },
       "approach": [
-        "ArrowDown",
-        "ArrowDown",
-        "ArrowLeft",
-        "ArrowLeft"
+        "ArrowRight",
+        "ArrowRight"
       ]
     },
     {
@@ -95,9 +85,24 @@
         "height": 56
       },
       "approach": [
-        "ArrowDown",
-        "ArrowDown",
-        "ArrowLeft"
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "tv-play-exit",
+      "label": "Sair do player",
+      "region": "chrome",
+      "box": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "approach": [
+        "ArrowUp",
+        "ArrowUp"
       ]
     }
   ],
@@ -151,27 +156,9 @@
     {
       "from": "pl-seek",
       "key": "ArrowUp",
-      "to": null,
+      "to": "tv-play-exit",
       "inPlace": null,
-      "repeat": "pl-seek",
-      "fromBox": {
-        "x": 44,
-        "y": 911,
-        "width": 1832,
-        "height": 55
-      },
-      "toBox": null,
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "pl-seek",
-      "key": "ArrowDown",
-      "to": "pl-back",
-      "inPlace": null,
-      "repeat": "pl-back",
+      "repeat": "tv-play-exit",
       "fromBox": {
         "x": 44,
         "y": 911,
@@ -179,7 +166,35 @@
         "height": 55
       },
       "toBox": {
-        "x": 42,
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "expected": "tv-play-exit",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-seek",
+      "key": "ArrowDown",
+      "to": "pl-mute",
+      "inPlace": null,
+      "repeat": "pl-mute",
+      "fromBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "toBox": {
+        "x": 246,
         "y": 978,
         "width": 60,
         "height": 60
@@ -192,116 +207,14 @@
         "width": 56,
         "height": 56
       },
-      "remembered": null
-    },
-    {
-      "from": "pl-back",
-      "key": "ArrowLeft",
-      "to": "pl-cfg",
-      "inPlace": null,
-      "repeat": "pl-mute",
-      "fromBox": {
-        "x": 42,
-        "y": 978,
-        "width": 60,
-        "height": 60
-      },
-      "toBox": {
-        "x": 1818,
-        "y": 978,
-        "width": 60,
-        "height": 60
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "pl-back",
-      "key": "ArrowRight",
-      "to": "pl-play",
-      "inPlace": null,
-      "repeat": "pl-fwd",
-      "fromBox": {
-        "x": 42,
-        "y": 978,
-        "width": 60,
-        "height": 60
-      },
-      "toBox": {
-        "x": 110,
-        "y": 978,
-        "width": 60,
-        "height": 60
-      },
-      "expected": "pl-play",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 112,
-        "y": 980,
-        "width": 56,
-        "height": 56
-      },
-      "remembered": null
-    },
-    {
-      "from": "pl-back",
-      "key": "ArrowUp",
-      "to": "pl-seek",
-      "inPlace": null,
-      "repeat": null,
-      "fromBox": {
-        "x": 42,
-        "y": 978,
-        "width": 60,
-        "height": 60
-      },
-      "toBox": {
-        "x": 44,
-        "y": 911,
-        "width": 1832,
-        "height": 55
-      },
-      "expected": "pl-seek",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 44,
-        "y": 919,
-        "width": 1832,
-        "height": 47
-      },
-      "remembered": "pl-seek"
-    },
-    {
-      "from": "pl-back",
-      "key": "ArrowDown",
-      "to": null,
-      "inPlace": null,
-      "repeat": "pl-back",
-      "fromBox": {
-        "x": 42,
-        "y": 978,
-        "width": 60,
-        "height": 60
-      },
-      "toBox": {
-        "x": 42,
-        "y": 978,
-        "width": 60,
-        "height": 60
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
+      "remembered": "pl-play"
     },
     {
       "from": "pl-play",
       "key": "ArrowLeft",
       "to": "pl-back",
       "inPlace": null,
-      "repeat": "pl-cfg",
+      "repeat": "pl-back",
       "fromBox": {
         "x": 110,
         "y": 978,
@@ -357,7 +270,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": null,
+      "repeat": "tv-play-exit",
       "fromBox": {
         "x": 110,
         "y": 978,
@@ -378,7 +291,7 @@
         "width": 1832,
         "height": 47
       },
-      "remembered": "pl-seek"
+      "remembered": null
     },
     {
       "from": "pl-play",
@@ -394,6 +307,108 @@
       },
       "toBox": {
         "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowLeft",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-back",
+      "fromBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowRight",
+      "to": "pl-play",
+      "inPlace": null,
+      "repeat": "pl-fwd",
+      "fromBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-play",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 112,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowUp",
+      "to": "pl-seek",
+      "inPlace": null,
+      "repeat": "tv-play-exit",
+      "fromBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": "pl-seek",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 44,
+        "y": 919,
+        "width": 1832,
+        "height": 47
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-back",
+      "fromBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 42,
         "y": 978,
         "width": 60,
         "height": 60
@@ -464,7 +479,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": null,
+      "repeat": "tv-play-exit",
       "fromBox": {
         "x": 178,
         "y": 978,
@@ -485,7 +500,7 @@
         "width": 1832,
         "height": 47
       },
-      "remembered": "pl-seek"
+      "remembered": null
     },
     {
       "from": "pl-fwd",
@@ -543,7 +558,7 @@
       "key": "ArrowRight",
       "to": "pl-cfg",
       "inPlace": null,
-      "repeat": "pl-back",
+      "repeat": "pl-cfg",
       "fromBox": {
         "x": 246,
         "y": 978,
@@ -571,7 +586,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": null,
+      "repeat": "tv-play-exit",
       "fromBox": {
         "x": 246,
         "y": 978,
@@ -592,7 +607,7 @@
         "width": 1832,
         "height": 47
       },
-      "remembered": "pl-seek"
+      "remembered": null
     },
     {
       "from": "pl-mute",
@@ -648,9 +663,9 @@
     {
       "from": "pl-cfg",
       "key": "ArrowRight",
-      "to": "pl-back",
+      "to": null,
       "inPlace": null,
-      "repeat": "pl-play",
+      "repeat": "pl-cfg",
       "fromBox": {
         "x": 1818,
         "y": 978,
@@ -658,7 +673,7 @@
         "height": 60
       },
       "toBox": {
-        "x": 42,
+        "x": 1818,
         "y": 978,
         "width": 60,
         "height": 60
@@ -673,7 +688,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": null,
+      "repeat": "tv-play-exit",
       "fromBox": {
         "x": 1818,
         "y": 978,
@@ -694,7 +709,7 @@
         "width": 1832,
         "height": 47
       },
-      "remembered": "pl-seek"
+      "remembered": null
     },
     {
       "from": "pl-cfg",
@@ -718,6 +733,103 @@
       "expectedRegion": null,
       "expectedBox": null,
       "remembered": null
+    },
+    {
+      "from": "tv-play-exit",
+      "key": "ArrowLeft",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tv-play-exit",
+      "fromBox": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "toBox": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tv-play-exit",
+      "key": "ArrowRight",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tv-play-exit",
+      "fromBox": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "toBox": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tv-play-exit",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tv-play-exit",
+      "fromBox": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "toBox": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tv-play-exit",
+      "key": "ArrowDown",
+      "to": "pl-seek",
+      "inPlace": null,
+      "repeat": "pl-mute",
+      "fromBox": {
+        "x": 1793,
+        "y": 28,
+        "width": 95,
+        "height": 61
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": "pl-seek",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 44,
+        "y": 919,
+        "width": 1832,
+        "height": 47
+      },
+      "remembered": "pl-seek"
     }
   ],
   "terminals": [
@@ -732,19 +844,19 @@
       "reason": "no control direita of \"Progresso\" takes the ring"
     },
     {
-      "from": "pl-seek",
-      "key": "ArrowUp",
-      "reason": "no control cima of \"Progresso\" takes the ring"
+      "from": "pl-play",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Reproduzir\" takes the ring"
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Voltar 10 segundos\" takes the ring"
     },
     {
       "from": "pl-back",
       "key": "ArrowDown",
       "reason": "no control baixo of \"Voltar 10 segundos\" takes the ring"
-    },
-    {
-      "from": "pl-play",
-      "key": "ArrowDown",
-      "reason": "no control baixo of \"Reproduzir\" takes the ring"
     },
     {
       "from": "pl-fwd",
@@ -758,35 +870,30 @@
     },
     {
       "from": "pl-cfg",
-      "key": "ArrowDown",
-      "reason": "no control baixo of \"Configurações de legendas\" takes the ring"
-    }
-  ],
-  "knownViolations": [
-    {
-      "from": "pl-seek",
-      "key": "ArrowDown",
-      "expected": "pl-mute",
-      "actual": "pl-back",
-      "category": "wrong-region",
-      "reason": "the bar's ArrowDown lands on \"Voltar 10 s\" (the row's first stop) instead of the transport button nearest the playhead - the library only remembers the last control after one has been focused"
-    },
-    {
-      "from": "pl-back",
-      "key": "ArrowLeft",
-      "expected": null,
-      "actual": "pl-cfg",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Configurações de legendas\" takes the ring"
     },
     {
       "from": "pl-cfg",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Configurações de legendas\" takes the ring"
+    },
+    {
+      "from": "tv-play-exit",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Sair do player\" takes the ring"
+    },
+    {
+      "from": "tv-play-exit",
       "key": "ArrowRight",
-      "expected": null,
-      "actual": "pl-back",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+      "reason": "no control direita of \"Sair do player\" takes the ring"
+    },
+    {
+      "from": "tv-play-exit",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Sair do player\" takes the ring"
     }
   ],
+  "knownViolations": [],
   "knownProblems": []
 }

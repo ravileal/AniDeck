@@ -38,7 +38,7 @@
         {
           "action": "Escape (fecha a rail)",
           "route": "/tv",
-          "focus": "body",
+          "focus": "library:series:15",
           "painted": ["library:series:15"],
           "expectRoute": "/tv",
           "expectFocus": "library:series:3",

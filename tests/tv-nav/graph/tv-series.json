@@ -3,8 +3,45 @@
   "route": "/tv/series/2",
   "viewport": "1920x1080",
   "tolerance": 8,
-  "railFrom": [],
+  "railFrom": [
+    "back",
+    "chips",
+    "removal"
+  ],
   "nodes": [
+    {
+      "id": "rail:library",
+      "label": "Biblioteca",
+      "region": "rail",
+      "box": {
+        "x": 3,
+        "y": 83,
+        "width": 33,
+        "height": 44
+      },
+      "approach": [
+        "ArrowLeft",
+        "ArrowUp",
+        "ArrowLeft"
+      ]
+    },
+    {
+      "id": "rail:season",
+      "label": "Lançamentos",
+      "region": "rail",
+      "box": {
+        "x": 3,
+        "y": 135,
+        "width": 33,
+        "height": 44
+      },
+      "approach": [
+        "ArrowLeft",
+        "ArrowUp",
+        "ArrowLeft",
+        "ArrowDown"
+      ]
+    },
     {
       "id": "back",
       "label": "Ir para a biblioteca",
@@ -296,16 +333,39 @@
   ],
   "edges": [
     {
-      "from": "back",
+      "from": "rail:library",
       "key": "ArrowLeft",
       "to": null,
       "inPlace": null,
-      "repeat": "back",
+      "repeat": "rail:library",
       "fromBox": {
-        "x": 38,
-        "y": 32,
-        "width": 64,
-        "height": 64
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "rail:library",
+      "key": "ArrowRight",
+      "to": "back",
+      "inPlace": null,
+      "repeat": "4:1",
+      "fromBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
       },
       "toBox": {
         "x": 38,
@@ -314,7 +374,178 @@
         "height": 64
       },
       "expected": null,
+      "expectedRegion": "content",
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "rail:library",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
+      },
+      "expected": null,
       "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "rail:library",
+      "key": "ArrowDown",
+      "to": "rail:season",
+      "inPlace": null,
+      "repeat": "rail:season",
+      "fromBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
+      },
+      "toBox": {
+        "x": 18,
+        "y": 206,
+        "width": 227,
+        "height": 44
+      },
+      "expected": "rail:season",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 18,
+        "y": 206,
+        "width": 227,
+        "height": 44
+      },
+      "remembered": null
+    },
+    {
+      "from": "rail:season",
+      "key": "ArrowLeft",
+      "to": null,
+      "inPlace": null,
+      "repeat": "rail:season",
+      "fromBox": {
+        "x": 18,
+        "y": 206,
+        "width": 227,
+        "height": 44
+      },
+      "toBox": {
+        "x": 18,
+        "y": 206,
+        "width": 227,
+        "height": 44
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "rail:season",
+      "key": "ArrowRight",
+      "to": "back",
+      "inPlace": null,
+      "repeat": "4:1",
+      "fromBox": {
+        "x": 18,
+        "y": 206,
+        "width": 227,
+        "height": 44
+      },
+      "toBox": {
+        "x": 38,
+        "y": 32,
+        "width": 64,
+        "height": 64
+      },
+      "expected": null,
+      "expectedRegion": "content",
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "rail:season",
+      "key": "ArrowUp",
+      "to": "rail:library",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 18,
+        "y": 206,
+        "width": 227,
+        "height": 44
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
+      },
+      "expected": "rail:library",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
+      },
+      "remembered": null
+    },
+    {
+      "from": "rail:season",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "rail:season",
+      "fromBox": {
+        "x": 18,
+        "y": 206,
+        "width": 227,
+        "height": 44
+      },
+      "toBox": {
+        "x": 18,
+        "y": 206,
+        "width": 227,
+        "height": 44
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "back",
+      "key": "ArrowLeft",
+      "to": "rail:library",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 38,
+        "y": 32,
+        "width": 64,
+        "height": 64
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
+      },
+      "expected": null,
+      "expectedRegion": "rail",
       "expectedBox": null,
       "remembered": null
     },
@@ -400,9 +631,9 @@
     {
       "from": "situation:downloading",
       "key": "ArrowLeft",
-      "to": null,
+      "to": "rail:library",
       "inPlace": null,
-      "repeat": "situation:downloading",
+      "repeat": "rail:library",
       "fromBox": {
         "x": 60,
         "y": 649,
@@ -410,13 +641,13 @@
         "height": 60
       },
       "toBox": {
-        "x": 60,
-        "y": 649,
-        "width": 181,
-        "height": 60
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
       },
       "expected": null,
-      "expectedRegion": null,
+      "expectedRegion": "rail",
       "expectedBox": null,
       "remembered": null
     },
@@ -509,7 +740,7 @@
       "key": "ArrowLeft",
       "to": "situation:downloading",
       "inPlace": null,
-      "repeat": "situation:downloading",
+      "repeat": "rail:library",
       "fromBox": {
         "x": 244,
         "y": 649,
@@ -731,9 +962,9 @@
     {
       "from": "remove-series",
       "key": "ArrowLeft",
-      "to": null,
+      "to": "rail:library",
       "inPlace": null,
-      "repeat": "remove-series",
+      "repeat": "rail:library",
       "fromBox": {
         "x": 57,
         "y": 781,
@@ -741,13 +972,13 @@
         "height": 60
       },
       "toBox": {
-        "x": 57,
-        "y": 781,
-        "width": 298,
-        "height": 60
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 44
       },
       "expected": null,
-      "expectedRegion": null,
+      "expectedRegion": "rail",
       "expectedBox": null,
       "remembered": null
     },
@@ -2214,24 +2445,29 @@
   ],
   "terminals": [
     {
-      "from": "back",
+      "from": "rail:library",
       "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Ir para a biblioteca\" takes the ring"
+      "reason": "no control esquerda of \"Biblioteca\" takes the ring"
+    },
+    {
+      "from": "rail:library",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Biblioteca\" takes the ring"
+    },
+    {
+      "from": "rail:season",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Lançamentos\" takes the ring"
+    },
+    {
+      "from": "rail:season",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Lançamentos\" takes the ring"
     },
     {
       "from": "back",
       "key": "ArrowUp",
       "reason": "no control cima of \"Ir para a biblioteca\" takes the ring"
-    },
-    {
-      "from": "situation:downloading",
-      "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Automático\" takes the ring"
-    },
-    {
-      "from": "remove-series",
-      "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Remover da biblioteca\" takes the ring"
     },
     {
       "from": "remove-series",

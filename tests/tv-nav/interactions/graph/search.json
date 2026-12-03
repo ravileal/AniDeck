@@ -58,12 +58,12 @@
         {
           "action": "Escape (volta da prévia)",
           "route": "/tv",
-          "focus": "recent:series:2",
-          "painted": ["recent:series:2"],
+          "focus": "search:113199",
+          "painted": ["search:113199"],
           "expectRoute": "/tv",
           "expectFocus": null,
           "verdict": "ok",
-          "note": "campo fechado · parede=Lançando recentemente"
+          "note": "campo fechado · parede=Resultados para “tokyo”"
         }
       ]
     }

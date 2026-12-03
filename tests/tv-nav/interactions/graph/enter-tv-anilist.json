@@ -14,16 +14,16 @@
       "facts": ["request:POST /api/v1/series", "route-id:/tv/series/"],
       "note": null,
       "outcome": {
-        "route": "/tv/series/undefined",
+        "route": "/tv/series/15",
         "requests": ["POST /api/v1/series"],
-        "marks": ["situation:paused"],
+        "marks": ["situation:downloading"],
         "focus": "back",
         "armed": [],
         "owned": [],
         "scroll": null
       },
-      "verdict": "violation",
-      "missing": ["route-id:/tv/series/"]
+      "verdict": "ok",
+      "missing": []
     },
     {
       "id": "action:back",
@@ -56,28 +56,17 @@
       "facts": ["request:POST /api/v1/series", "route-id:/tv/series/"],
       "note": null,
       "outcome": {
-        "route": "/tv/series/undefined",
+        "route": "/tv/series/15",
         "requests": ["POST /api/v1/series"],
-        "marks": ["situation:paused"],
+        "marks": ["situation:downloading"],
         "focus": "back",
         "armed": [],
         "owned": [],
         "scroll": null
       },
-      "verdict": "violation",
-      "missing": ["route-id:/tv/series/"]
+      "verdict": "ok",
+      "missing": []
     }
   ],
-  "knownViolations": [
-    {
-      "id": "action:all",
-      "kind": "effect",
-      "reason": "\"Baixar tudo: Baixa também os episódios que já saíram\" prometeu request:POST /api/v1/series + route-id:/tv/series/ e não aconteceu — adiciona à biblioteca e abre a série que o POST criou (all)"
-    },
-    {
-      "id": "action:none",
-      "kind": "effect",
-      "reason": "\"Apenas adicionar: Entra na biblioteca sem baixar nada\" prometeu request:POST /api/v1/series + route-id:/tv/series/ e não aconteceu — adiciona à biblioteca e abre a série que o POST criou (none)"
-    }
-  ]
+  "knownViolations": []
 }
