@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { fetchSeriesDetail } from '../../api/series';
 import type { SeriesDTO, SeriesDetailDTO } from '../../api/types';
 import { ContinueWatchingCard } from './continue-watching/ContinueWatchingCard';
-import { continueEntryFor } from './continue-watching/progress';
+import { continueEntriesFor } from './continue-watching/progress';
 import type { ContinueWatchingEntry } from './continue-watching/progress';
 import { PlayerModal } from './PlayerModal';
 import type { PlaybackTarget } from './PlayerModal';
@@ -65,13 +65,7 @@ export function ContinueWatching({ series }: ContinueWatchingProps): ReactElemen
   }, [series]);
 
   const entries = useMemo<ContinueWatchingEntry[]>(
-    () =>
-      series.flatMap((item) => {
-        const detail = details[item.id];
-        if (detail === undefined) return [];
-        const entry = continueEntryFor(item, detail);
-        return entry === null ? [] : [entry];
-      }),
+    () => continueEntriesFor(series, details),
     [details, series],
   );
 
@@ -94,8 +88,13 @@ export function ContinueWatching({ series }: ContinueWatchingProps): ReactElemen
           gap: 14,
         }}
       >
-        {entries.map((entry) => (
-          <ContinueWatchingCard key={entry.series.id} entry={entry} onPlay={setTarget} />
+        {entries.map((entry, index) => (
+          <ContinueWatchingCard
+            key={entry.series.id}
+            entry={entry}
+            featured={index === 0}
+            onPlay={setTarget}
+          />
         ))}
       </ul>
 

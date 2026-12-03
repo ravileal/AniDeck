@@ -6,8 +6,8 @@ import type { EpisodeDTO, SeriesDTO, SeriesDetailDTO } from '../../api/types';
 
 /**
  * T49 acceptance for "Continuar assistindo": the entry is the server's persisted progress (never
- * `localStorage`), it names the episode as `T{season} · EP{number}`, an episode whose file is gone
- * never appears, and the click opens the player of **that** episode.
+ * `localStorage`), it names the episode as `Temporada {season} · Episódio {number}`, an episode
+ * whose file is gone never appears, and the click opens the player of **that** episode.
  */
 
 const series: SeriesDTO = {
@@ -197,13 +197,13 @@ describe('ContinueWatching', () => {
     );
 
     const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
-    expect(within(section).getByText('T1 · EP03')).toBeTruthy();
+    expect(within(section).getByText('Temporada 1 · Episódio 3')).toBeTruthy();
     expect(within(section).getByText('5:00 de 16:40')).toBeTruthy();
     expect(within(section).getByText('12 min restantes')).toBeTruthy();
 
     fireEvent.click(
       within(section).getByRole('button', {
-        name: 'Continuar assistindo Yagate Kimi ni Naru T1 · EP03',
+        name: 'Continuar assistindo Yagate Kimi ni Naru Temporada 1 · Episódio 3',
       }),
     );
 
@@ -224,7 +224,7 @@ describe('ContinueWatching', () => {
     expect(within(section).getByText('12 min restantes')).toBeTruthy();
 
     const cta = within(section).getByRole('button', {
-      name: 'Retomar Yagate Kimi ni Naru T1 · EP03',
+      name: 'Retomar Yagate Kimi ni Naru Temporada 1 · Episódio 3',
     });
     expect(cta.className).toContain('ui-button--primary');
 
@@ -245,7 +245,7 @@ describe('ContinueWatching', () => {
     expect(within(section).getByText('24 min restantes')).toBeTruthy();
 
     const cta = within(section).getByRole('button', {
-      name: 'Começar Yagate Kimi ni Naru T1 · EP03',
+      name: 'Começar Yagate Kimi ni Naru Temporada 1 · Episódio 3',
     });
     expect(cta.className).toContain('ui-button--secondary');
     expect(within(section).queryByText(/NaN|Infinity|undefined/)).toBeNull();
@@ -261,9 +261,11 @@ describe('ContinueWatching', () => {
     const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
     expect(within(section).getByText('Yagate Kimi ni Naru')).toBeTruthy();
     expect(
-      within(section).getByRole('button', { name: 'Começar Yagate Kimi ni Naru T1 · EP03' })
-        .className,
+      within(section).getByRole('button', {
+        name: 'Começar Yagate Kimi ni Naru Temporada 1 · Episódio 3',
+      }).className,
     ).toContain('ui-button--secondary');
+    expect(within(section).queryByTestId('continue-status-dot')).toBeNull();
     expect(within(section).queryByText(/ de /)).toBeNull();
     expect(within(section).queryByText(/restante/)).toBeNull();
   });
@@ -292,5 +294,99 @@ describe('ContinueWatching', () => {
     const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
     expect(within(section).getByText('Yagate Kimi ni Naru')).toBeTruthy();
     expect(within(section).queryByText('Outra Série')).toBeNull();
+  });
+});
+
+/**
+ * The card's chrome against the approved mockup (H7): the status dot, the season and episode
+ * spelled out, and the accent highlight that follows the first entry of the list.
+ */
+describe('ContinueWatching card chrome', () => {
+  it('names the episode in full on the resume card: Temporada 4 · Episódio 5', async () => {
+    stubFetch({
+      '/api/v1/series/7': detail([episode(5, { season: 4 })]),
+    });
+
+    render(<ContinueWatching series={[{ ...series, season: 4 }]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    expect(within(section).getByText('Temporada 4 · Episódio 5')).toBeTruthy();
+    expect(within(section).queryByText('T4 · EP05')).toBeNull();
+    expect(
+      within(section).getByRole('button', {
+        name: 'Retomar Yagate Kimi ni Naru Temporada 4 · Episódio 5',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('writes Temporada 1 · Episódio 1 without pluralising the numbering', async () => {
+    stubFetch({ '/api/v1/series/7': detail([episode(1)]) });
+
+    render(<ContinueWatching series={[series]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    expect(within(section).getByText('Temporada 1 · Episódio 1')).toBeTruthy();
+    expect(within(section).queryByText(/Temporadas|Episódios/)).toBeNull();
+  });
+
+  it('marks a series still on air with the accent dot and "em exibição"', async () => {
+    stubFetch({ '/api/v1/series/7': detail([episode(3)]) });
+
+    render(<ContinueWatching series={[{ ...series, airingStatus: 'RELEASING' }]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    expect(within(section).getByText('em exibição')).toBeTruthy();
+    expect(
+      within(section).getByTestId('continue-status-dot').getAttribute('style') ?? '',
+    ).toContain('var(--accent)');
+  });
+
+  it('marks a finished series with the muted dot and "finalizado"', async () => {
+    stubFetch({ '/api/v1/series/7': detail([episode(3)]) });
+
+    render(<ContinueWatching series={[{ ...series, airingStatus: 'FINISHED' }]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    expect(within(section).getByText('finalizado')).toBeTruthy();
+    expect(
+      within(section).getByTestId('continue-status-dot').getAttribute('style') ?? '',
+    ).toContain('var(--muted)');
+  });
+
+  it('outlines the first card of the list with the accent and a lighter surface', async () => {
+    stubFetch({
+      '/api/v1/series/7': detail([episode(3)]),
+      '/api/v1/series/9': { ...detail([episode(1)]), id: 9 },
+    });
+
+    render(
+      <ContinueWatching series={[series, { ...series, id: 9, titleRomaji: 'Outra Série' }]} />,
+    );
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    const styles = within(section)
+      .getAllByRole('article')
+      .map((card) => card.getAttribute('style') ?? '');
+    expect(styles[0]).toContain('var(--accent)');
+    expect(styles[0]).toContain('var(--ui-surface-2)');
+    expect(styles[1]).toContain('var(--ui-border)');
+    expect(styles[1]).not.toContain('var(--accent)');
+  });
+
+  it('moves the highlight with the list order, never with the airing status', async () => {
+    stubFetch({
+      '/api/v1/series/7': detail([episode(3)]),
+      '/api/v1/series/9': { ...detail([episode(1)]), id: 9 },
+    });
+
+    const newest = { ...series, id: 9, titleRomaji: 'Outra Série', airingStatus: 'FINISHED' };
+    render(<ContinueWatching series={[newest, series]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    const cards = within(section).getAllByRole('article');
+    const labels = cards.map((card) => card.getAttribute('aria-label'));
+    expect(labels[0]).toBe('Outra Série Temporada 1 · Episódio 1');
+    expect(cards[0]?.getAttribute('style') ?? '').toContain('var(--accent)');
+    expect(cards[1]?.getAttribute('style') ?? '').not.toContain('var(--accent)');
   });
 });

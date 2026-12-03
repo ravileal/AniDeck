@@ -54,6 +54,51 @@ export const continueEntryFor = (
 };
 
 /**
+ * The section's entries, in the order the library handed the series over (H7).
+ *
+ * Order is the list's only statement about recency, and the card that paints the highlight takes it
+ * from the position, not from a status: whatever is first is the newest thing to resume, even when
+ * that show already finished airing.
+ */
+export const continueEntriesFor = (
+  series: readonly SeriesDTO[],
+  details: Record<number, SeriesDetailDTO>,
+): ContinueWatchingEntry[] =>
+  series.flatMap((item) => {
+    const detail = details[item.id];
+    if (detail === undefined) return [];
+    const entry = continueEntryFor(item, detail);
+    return entry === null ? [] : [entry];
+  });
+
+/**
+ * `Temporada 4 · Episódio 5` — the resume card's label (H7).
+ *
+ * The rest of the app speaks the short `T4 · EP05`; the shelf's card spells it out because it is
+ * the line a desktop reader lands on. Both nouns stay singular because the number after them is a
+ * name, not a count: `Episódio 12`, never `Episódios 12`.
+ */
+export const episodeLongLabel = (episode: { season: number; number: number }): string =>
+  `Temporada ${episode.season} · Episódio ${episode.number}`;
+
+/** What the card's status dot says about the show, or `null` when the api did not say (H7). */
+export type AiringState = 'airing' | 'finished';
+
+/**
+ * The card's status (H7): `airing` while the api says `RELEASING`, `finished` once it says
+ * `FINISHED`.
+ *
+ * Anything else — a null status, a `NOT_YET_RELEASED` the shelf can hardly hold — is `null`: the
+ * card prints no badge rather than turning "the api never said" into a "finalizado" it did not
+ * claim.
+ */
+export const airingState = (series: Pick<SeriesDTO, 'airingStatus'>): AiringState | null => {
+  if (series.airingStatus === 'RELEASING') return 'airing';
+  if (series.airingStatus === 'FINISHED') return 'finished';
+  return null;
+};
+
+/**
  * Share of the episode already played, 0–100, rounded. A duration the player never reported (zero,
  * negative, non-finite) reads as `0`, not as `NaN%`: the bar is decoration over a fact the api
  * already judged (`watched`), never a second verdict.

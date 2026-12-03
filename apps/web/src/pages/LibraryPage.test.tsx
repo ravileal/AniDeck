@@ -1254,16 +1254,16 @@ describe('LibraryPage card actions', () => {
 
     const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
     expect(within(section).getByText('Yagate Kimi ni Naru')).toBeTruthy();
-    expect(within(section).getByText('T1 · EP03')).toBeTruthy();
+    expect(within(section).getByText('Temporada 1 · Episódio 3')).toBeTruthy();
     expect(within(section).getByText('7:00 de 16:40')).toBeTruthy();
     expect(within(section).getByText('10 min restantes')).toBeTruthy();
     // The watched episode and the series whose file is gone stay out of the list.
-    expect(within(section).queryByText('T1 · EP04')).toBeNull();
+    expect(within(section).queryByText('Temporada 1 · Episódio 4')).toBeNull();
     expect(within(section).queryByText('Outra Série')).toBeNull();
 
     fireEvent.click(
       within(section).getByRole('button', {
-        name: 'Continuar assistindo Yagate Kimi ni Naru T1 · EP03',
+        name: 'Continuar assistindo Yagate Kimi ni Naru Temporada 1 · Episódio 3',
       }),
     );
 

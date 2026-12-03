@@ -1,20 +1,32 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { Button, ProgressBar } from '@ravileal/ui';
-import { episodeLabel, titleInitials } from '../../../api/series';
+import { titleInitials } from '../../../api/series';
 import type { PlaybackTarget } from '../PlayerModal';
-import { episodeTimes, hasStarted, playedPercent } from './progress';
+import { airingState, episodeLongLabel, episodeTimes, hasStarted, playedPercent } from './progress';
 import type { ContinueWatchingEntry } from './progress';
 
 /**
- * One poster card of "Continuar assistindo" (H3).
+ * One poster card of "Continuar assistindo" (H3, reviewed against the mockup in H7).
  *
  * The card carries the weight of the shelf's first row: a poster big enough to recognise the show,
- * the episode as the app already names it (`T1 · EP03`), the clock the player itself would print
+ * the episode spelled out (`Temporada 1 · Episódio 3`), the clock the player itself would print
  * (`12:52 de 24:29`) and the minutes left. The action follows the progress instead of being one
  * generic button: `Retomar` filled on an episode the viewer already started, `Começar` as the
  * outline (secondary) action on one parked at zero. Both open the same target — the player of
  * *that* episode, never the series page and never the first episode.
+ *
+ * Two more facts the mockup adds: a status dot before `em exibição`/`finalizado`, and a highlight —
+ * accent border, one step lighter surface — that marks the list's first card, the entry to resume
+ * next. The highlight is a position, never a status: it moves with the order of the shelf.
  */
+
+export interface ContinueWatchingCardProps {
+  entry: ContinueWatchingEntry;
+  /** True for the list's first entry: the accent border and the lighter surface. */
+  featured?: boolean;
+  /** Opens the player of this card's episode. */
+  onPlay: (target: PlaybackTarget) => void;
+}
 
 const cardStyle: CSSProperties = {
   display: 'flex',
@@ -118,24 +130,43 @@ const remainingStyle: CSSProperties = {
   whiteSpace: 'nowrap',
 };
 
-export interface ContinueWatchingCardProps {
-  entry: ContinueWatchingEntry;
-  /** Opens the player of this card's episode. */
-  onPlay: (target: PlaybackTarget) => void;
-}
+/** The first card's chrome: one accent border and one step up from `--surface`. */
+const featuredCardStyle: CSSProperties = {
+  ...cardStyle,
+  background: 'var(--ui-surface-2)',
+  border: '1px solid var(--accent)',
+};
+
+/** The dot + word that answers "is this still coming out?". */
+const statusStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  color: 'var(--muted)',
+  fontSize: 12,
+};
+
+const dotStyle: CSSProperties = {
+  width: 6,
+  height: 6,
+  borderRadius: '50%',
+  flexShrink: 0,
+};
 
 export function ContinueWatchingCard({
   entry,
+  featured = false,
   onPlay,
 }: ContinueWatchingCardProps): ReactElement | null {
   const { series, episode, progress } = entry;
   const episodeId = episode.id;
   if (episodeId === null) return null;
 
-  const label = episodeLabel(episode);
+  const label = episodeLongLabel(episode);
   const percent = playedPercent(progress);
   const times = episodeTimes(progress);
   const started = hasStarted(entry);
+  const status = airingState(series);
   const ctaLabel = started ? 'Retomar' : 'Começar';
 
   const open = (): void =>
@@ -147,7 +178,10 @@ export function ContinueWatchingCard({
 
   return (
     <li style={{ display: 'flex', minWidth: 0 }}>
-      <article aria-label={`${series.titleRomaji} ${label}`} style={cardStyle}>
+      <article
+        aria-label={`${series.titleRomaji} ${label}`}
+        style={featured ? featuredCardStyle : cardStyle}
+      >
         <button
           type="button"
           style={triggerStyle}
@@ -164,6 +198,19 @@ export function ContinueWatchingCard({
           <span style={bodyStyle}>
             <span style={titleStyle}>{series.titleRomaji}</span>
             <span style={episodeStyle}>{label}</span>
+            {status === null ? null : (
+              <span style={statusStyle}>
+                <span
+                  aria-hidden="true"
+                  data-testid="continue-status-dot"
+                  style={{
+                    ...dotStyle,
+                    background: status === 'airing' ? 'var(--accent)' : 'var(--muted)',
+                  }}
+                />
+                {status === 'airing' ? 'em exibição' : 'finalizado'}
+              </span>
+            )}
           </span>
         </button>
 
