@@ -1,0 +1,792 @@
+{
+  "screen": "tv-play-player",
+  "route": "/tv/play",
+  "viewport": "1920x1080",
+  "tolerance": 8,
+  "railFrom": [],
+  "nodes": [
+    {
+      "id": "pl-seek",
+      "label": "Progresso",
+      "region": "seek",
+      "box": {
+        "x": 44,
+        "y": 919,
+        "width": 1832,
+        "height": 47
+      },
+      "approach": [
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "pl-back",
+      "label": "Voltar 10 segundos",
+      "region": "controls",
+      "box": {
+        "x": 44,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "approach": [
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "pl-play",
+      "label": "Reproduzir",
+      "region": "controls",
+      "box": {
+        "x": 112,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "approach": [
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "pl-fwd",
+      "label": "Avançar 10 segundos",
+      "region": "controls",
+      "box": {
+        "x": 180,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "approach": [
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowRight",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "pl-mute",
+      "label": "Silenciar",
+      "region": "controls",
+      "box": {
+        "x": 248,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "approach": [
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowLeft"
+      ]
+    },
+    {
+      "id": "pl-cfg",
+      "label": "Configurações de legendas",
+      "region": "controls",
+      "box": {
+        "x": 1820,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "approach": [
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowLeft"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "pl-seek",
+      "key": "ArrowLeft",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-seek",
+      "fromBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-seek",
+      "key": "ArrowRight",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-seek",
+      "fromBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-seek",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-seek",
+      "fromBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "toBox": null,
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-seek",
+      "key": "ArrowDown",
+      "to": "pl-back",
+      "inPlace": null,
+      "repeat": "pl-back",
+      "fromBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "toBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-mute",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 248,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowLeft",
+      "to": "pl-cfg",
+      "inPlace": null,
+      "repeat": "pl-mute",
+      "fromBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 1818,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowRight",
+      "to": "pl-play",
+      "inPlace": null,
+      "repeat": "pl-fwd",
+      "fromBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-play",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 112,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowUp",
+      "to": "pl-seek",
+      "inPlace": null,
+      "repeat": null,
+      "fromBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": "pl-seek",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 44,
+        "y": 919,
+        "width": 1832,
+        "height": 47
+      },
+      "remembered": "pl-seek"
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-back",
+      "fromBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-play",
+      "key": "ArrowLeft",
+      "to": "pl-back",
+      "inPlace": null,
+      "repeat": "pl-cfg",
+      "fromBox": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-back",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 44,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-play",
+      "key": "ArrowRight",
+      "to": "pl-fwd",
+      "inPlace": null,
+      "repeat": "pl-mute",
+      "fromBox": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 178,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-fwd",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 180,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-play",
+      "key": "ArrowUp",
+      "to": "pl-seek",
+      "inPlace": null,
+      "repeat": null,
+      "fromBox": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": "pl-seek",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 44,
+        "y": 919,
+        "width": 1832,
+        "height": 47
+      },
+      "remembered": "pl-seek"
+    },
+    {
+      "from": "pl-play",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-play",
+      "fromBox": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-fwd",
+      "key": "ArrowLeft",
+      "to": "pl-play",
+      "inPlace": null,
+      "repeat": "pl-back",
+      "fromBox": {
+        "x": 178,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 110,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-play",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 112,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-fwd",
+      "key": "ArrowRight",
+      "to": "pl-mute",
+      "inPlace": null,
+      "repeat": "pl-cfg",
+      "fromBox": {
+        "x": 178,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 246,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-mute",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 248,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-fwd",
+      "key": "ArrowUp",
+      "to": "pl-seek",
+      "inPlace": null,
+      "repeat": null,
+      "fromBox": {
+        "x": 178,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": "pl-seek",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 44,
+        "y": 919,
+        "width": 1832,
+        "height": 47
+      },
+      "remembered": "pl-seek"
+    },
+    {
+      "from": "pl-fwd",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-fwd",
+      "fromBox": {
+        "x": 178,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 178,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-mute",
+      "key": "ArrowLeft",
+      "to": "pl-fwd",
+      "inPlace": null,
+      "repeat": "pl-play",
+      "fromBox": {
+        "x": 246,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 178,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-fwd",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 180,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-mute",
+      "key": "ArrowRight",
+      "to": "pl-cfg",
+      "inPlace": null,
+      "repeat": "pl-back",
+      "fromBox": {
+        "x": 246,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 1818,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-cfg",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1820,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-mute",
+      "key": "ArrowUp",
+      "to": "pl-seek",
+      "inPlace": null,
+      "repeat": null,
+      "fromBox": {
+        "x": 246,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": "pl-seek",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 44,
+        "y": 919,
+        "width": 1832,
+        "height": 47
+      },
+      "remembered": "pl-seek"
+    },
+    {
+      "from": "pl-mute",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-mute",
+      "fromBox": {
+        "x": 246,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 246,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-cfg",
+      "key": "ArrowLeft",
+      "to": "pl-mute",
+      "inPlace": null,
+      "repeat": "pl-fwd",
+      "fromBox": {
+        "x": 1818,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 246,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": "pl-mute",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 248,
+        "y": 980,
+        "width": 56,
+        "height": 56
+      },
+      "remembered": null
+    },
+    {
+      "from": "pl-cfg",
+      "key": "ArrowRight",
+      "to": "pl-back",
+      "inPlace": null,
+      "repeat": "pl-play",
+      "fromBox": {
+        "x": 1818,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 42,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "pl-cfg",
+      "key": "ArrowUp",
+      "to": "pl-seek",
+      "inPlace": null,
+      "repeat": null,
+      "fromBox": {
+        "x": 1818,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
+      },
+      "expected": "pl-seek",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 44,
+        "y": 919,
+        "width": 1832,
+        "height": 47
+      },
+      "remembered": "pl-seek"
+    },
+    {
+      "from": "pl-cfg",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "pl-cfg",
+      "fromBox": {
+        "x": 1818,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "toBox": {
+        "x": 1818,
+        "y": 978,
+        "width": 60,
+        "height": 60
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    }
+  ],
+  "terminals": [
+    {
+      "from": "pl-seek",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Progresso\" takes the ring"
+    },
+    {
+      "from": "pl-seek",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Progresso\" takes the ring"
+    },
+    {
+      "from": "pl-seek",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Progresso\" takes the ring"
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Voltar 10 segundos\" takes the ring"
+    },
+    {
+      "from": "pl-play",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Reproduzir\" takes the ring"
+    },
+    {
+      "from": "pl-fwd",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Avançar 10 segundos\" takes the ring"
+    },
+    {
+      "from": "pl-mute",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Silenciar\" takes the ring"
+    },
+    {
+      "from": "pl-cfg",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Configurações de legendas\" takes the ring"
+    }
+  ],
+  "knownViolations": [
+    {
+      "from": "pl-seek",
+      "key": "ArrowDown",
+      "expected": "pl-mute",
+      "actual": "pl-back",
+      "category": "wrong-region",
+      "reason": "the bar's ArrowDown lands on \"Voltar 10 s\" (the row's first stop) instead of the transport button nearest the playhead - the library only remembers the last control after one has been focused"
+    },
+    {
+      "from": "pl-back",
+      "key": "ArrowLeft",
+      "expected": null,
+      "actual": "pl-cfg",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "pl-cfg",
+      "key": "ArrowRight",
+      "expected": null,
+      "actual": "pl-back",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    }
+  ],
+  "knownProblems": []
+}

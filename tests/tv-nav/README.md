@@ -15,7 +15,8 @@ VISUAL=1 pnpm run gate         # gate with visual + tv-nav in the same opt-in st
 
 ## What runs
 
-- Screens: `/tv`, `/tv/season`, `/tv/series/2`, `/tv/anilist/16498`.
+- Screens: `/tv`, `/tv/season`, `/tv/series/2`, `/tv/anilist/16498`, and `/tv/play` with the player
+  mounted (`play/`, its own graph: `graph/tv-play-player.json`).
 - Controls: `[data-tv-card]` plus the rail's `[data-section-id]` — the attributes the focus engine
   itself registers. `tabIndex={-1}` is on purpose on every stop, so `[tabindex]` would find none.
 - The rail is measured only where an arrow reaches it (`/tv` and `/tv/season`, the two screens that
@@ -61,6 +62,27 @@ See `interactions/README.md` for the oracle and for the seven defects the screen
 | `assert.ts` | the ratchet: new violation fails, recorded violation that heals also fails |
 | `screens.ts` | the four screens, their regions and rail hand-overs |
 | `graph/<screen>.json` | the contract: controls, boxes, approach paths, edges, terminals, known debt |
+| `play/tv-play-nav.spec.ts` | `/tv/play`: opening state, arrows, `Enter` on play/pause, `Voltar` |
+| `play/screen.ts` | the player's stops (library ids), the walk, reusing the oracle and the ratchet |
+| `play/stream.ts` | the local `/playback` answer and the HLS route interception |
+| `play/hls/` | the 6 s, 128×72 clip (47 KB) the player really decodes |
+
+## `/tv/play`: a stream of our own
+
+The player route mounts the bundled library on an HLS URL built from the answer's `playerBaseUrl`.
+The suite points that base at the dev server and serves the manifest and three mpegts segments from
+`play/hls/` through `page.route`, so the `<video>` decodes a real stream without touching the
+network or the player at `192.168.1.12:8498`. The route state is installed as the entry's
+`history.state` before the app boots — exactly what the series screen hands it — and the playback
+is paused after the first frame, because the player hides and blurs its ring after 5 s of playback.
+The stops are the library's own (`#pl-seek` and `.pl-controls button`); `#pl-big-play` is painted
+but no key is routed to it, so it is not a stop.
+
+Re-record that graph with:
+
+```
+TV_NAV_UPDATE=1 pnpm tv-nav --grep tv-play-player
+```
 
 A failure reads like the sentence the owner uses:
 
