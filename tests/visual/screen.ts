@@ -57,6 +57,19 @@ const FREEZE_MOTION = `*, *::before, *::after {
   animation-delay: 0s !important;
 }`;
 
+/**
+ * The gutter a desktop scrollbar takes, reserved explicitly.
+ *
+ * Headless Chromium paints overlay scrollbars, and an overlay bar occupies no width: at a 1440
+ * window the content measured 1328 px instead of the 1313 px a desktop Chrome gives, and those
+ * 15 px are the difference between seven columns and the six a reader actually sees. Reserving
+ * the gutter keeps the contract pinned to the product instead of to the harness. It is only
+ * reserved when the document really scrolls, which is when a browser would take it.
+ */
+const SCROLLBAR_GUTTER = 15;
+
+const RESERVE_SCROLLBAR_GUTTER = `html { margin-right: ${SCROLLBAR_GUTTER}px !important; }`;
+
 async function settle(page: Page): Promise<void> {
   const viewport = page.viewportSize();
   // The top-right corner is page padding in every screen: it hovers nothing, so no card lifts its
@@ -66,6 +79,10 @@ async function settle(page: Page): Promise<void> {
   // frame, not a layout, and measuring under it would read its colours instead of the screen's.
   await page.waitForFunction(() => document.querySelector('[data-tv-splash]') === null);
   await page.addStyleTag({ content: FREEZE_MOTION });
+  const scrolls = await page.evaluate(
+    () => document.documentElement.scrollHeight > window.innerHeight,
+  );
+  if (scrolls) await page.addStyleTag({ content: RESERVE_SCROLLBAR_GUTTER });
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
