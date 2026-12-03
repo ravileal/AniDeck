@@ -74,6 +74,13 @@ const stubFetch = (entry: AnimePreviewDTO, createdId = 7): { calls: Call[] } => 
   return { calls };
 };
 
+/** `/tv`'s own reading of what the preview handed back: the route and the term in the state. */
+function ReturnProbe(): ReactElement {
+  const { pathname, search, state } = useLocation();
+  const term = (state as { tvSearchTerm?: string } | null)?.tvSearchTerm ?? '';
+  return <div data-testid="return">{`${pathname}${search} ${term}`}</div>;
+}
+
 function LocationProbe(): ReactElement {
   const location = useLocation();
   return <div data-testid="location">{location.pathname}</div>;
@@ -161,5 +168,57 @@ describe('/tv/anilist/:anilistId (T46 §3)', () => {
     await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
     press('Escape');
     expect(await screen.findByText('estante')).toBeTruthy();
+  });
+
+  it('gives the search back when Voltar reopens the shelf it came from', async () => {
+    stubFetch(preview, 7);
+    render(
+      <MemoryRouter
+        initialEntries={[
+          { pathname: '/tv/anilist/101573', search: '?tv=1', state: { tvSearchTerm: 'tokyo' } },
+        ]}
+      >
+        <Routes>
+          <Route path="/tv" element={<ReturnProbe />} />
+          <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+
+    press('Escape');
+    // The route, the 10-foot flag and the term the shelf reopens the search with.
+    expect((await screen.findByTestId('return')).textContent).toBe('/tv?tv=1 tokyo');
+  });
+
+  it('refuses a malformed add answer instead of opening an undefined route', async () => {
+    const mock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      const method = (init.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && url === `/api/v1/metadata/anilist/${preview.anilistId}`) {
+        return Promise.resolve(jsonResponse(preview));
+      }
+      // The write answers a shape the api never sends: no id, so there is no series to open.
+      return Promise.resolve(jsonResponse({}, 201));
+    });
+    vi.stubGlobal('fetch', mock);
+
+    render(
+      <MemoryRouter initialEntries={[`/tv/anilist/${preview.anilistId}`]}>
+        <Routes>
+          <Route path="/tv" element={<div>estante</div>} />
+          <Route path="/tv/anilist/:anilistId" element={<TvPreviewPage />} />
+          <Route path="/tv/series/:id" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Yagate Kimi ni Naru' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Apenas adicionar/ }));
+
+    expect(await screen.findByText(/Não foi possível adicionar/)).toBeTruthy();
+    // The viewer stays on the preview: no `/tv/series/undefined`, no route at all.
+    expect(screen.queryByTestId('location')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Yagate Kimi ni Naru' })).toBeTruthy();
   });
 });

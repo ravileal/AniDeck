@@ -21,6 +21,7 @@ import { useShelfKeys } from './shelf-screen/useShelfKeys';
 import { useShelfMoves } from './shelf-screen/useShelfMoves';
 import { useShelfView } from './shelf-screen/useShelfView';
 import { useTvSearch } from './tvSearch';
+import { searchReturnOf } from './tvSearchReturn';
 import { useTvStage } from './tvStage';
 
 /**
@@ -92,9 +93,7 @@ const SHELF_SECTIONS: ReadonlyArray<{ id: ShelfId; title: string }> = [
 
 /**
  * The three sections, in the order the viewer asked for. A section with no card is **left out** —
- * an empty «Continuar assistindo» is the shape of a library nobody has opened yet, and an empty
- * heading is a promise the screen cannot keep. «Biblioteca» holds every series, A–Z, so it is the
- * one section that is only empty when the library is.
+ * an empty heading is a promise the screen cannot keep. «Biblioteca» holds every series, A–Z.
  */
 export function buildSections({ series, episodesById, now }: BuildSectionsInput): TvHomeSection[] {
   const rows: ShelfRows = shelfRows({ series, episodesById, now });
@@ -158,8 +157,8 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   const library = useApi((signal) => fetchSeries({ signal }));
 
   /**
-   * The shell's splash leaves on the first answer (T46 §4). A reload of the library (a return from
-   * the series screen) does not re-arm it: the ref remembers that this screen already opened once.
+   * The shell's splash leaves on the first answer (T46 §4). A reload of the library does not re-arm
+   * it: the ref remembers that this screen already opened once.
    */
   const readyReported = useRef(false);
   useEffect(() => {
@@ -175,7 +174,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
   const seriesKey = series.map((item) => item.id).join(',');
   const episodesById = useShelfEpisodes(series, seriesKey);
 
-  // ---- sections -----------------------------------------------------------
+  // ---- sections ---------------------------------------------------------
 
   // The clock is read once per render pass and never ticks: a section that reshuffles itself while
   // the viewer walks it would be worse than a badge that is one visit old.
@@ -201,21 +200,21 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   /**
    * OK on a card. A library card opens the TV series page; a search result (T66 §2) opens the TV
-   * preview at `/tv/anilist/:id`, which is where adding lives. Only the library writes the shelf's
-   * focus memory — a `search:…` stop is not a place the shelf can come back to.
+   * preview at `/tv/anilist/:id`. Both write the focus memory: a result's stop is a place the shelf
+   * can return to, because its query comes back with it.
    */
   const activateCard = useCallback(
     (card: { id: string; kind: 'series' | 'result'; href: string | null }): void => {
       steered.current = true;
       if (card.href === null) return;
-      // Written before leaving: the series screen hands the same card back on 461. The id is the
+      // Written before leaving: the screen hands the same card back on 461. The id is the
       // *section-qualified* one, so the way back lands on the exact card that was opened.
-      if (card.kind === 'series') tvFocusMemory.remember(TV_SHELF_FOCUS, card.id);
-      // The query travels with the route: `?tv=1` is how a laptop (no webOS user agent) keeps the
-      // 10-foot layout, and dropping it on the first OK would hand the series screen the mouse shell.
-      navigate({ pathname: card.href, search });
+      tvFocusMemory.remember(TV_SHELF_FOCUS, card.id);
+      // `?tv=1` travels with the route; a result's term travels in the state, so Voltar reopens it.
+      const returnState = searchReturnOf(card.kind, tvSearch.term);
+      navigate({ pathname: card.href, search }, { state: returnState });
     },
-    [navigate, search, steered],
+    [navigate, search, steered, tvSearch.term],
   );
 
   const activateAt = useCallback(
@@ -264,8 +263,7 @@ export function TvShelfPage({ gridColumns, onReady }: TvShelfPageProps = {}): Re
 
   return (
     <section className="tv-home" aria-label="Estante da TV" ref={scrollerRef}>
-      {/* The library's own status lines belong to the library: while a query owns the wall they
-          would sit above the results talking about a shelf that is not there (T66 §2). */}
+      {/* The library's status lines belong to the library: a query owns the wall (T66 §2). */}
       <ShelfStatus error={library.error} loading={loading} empty={empty} hidden={tvSearch.active} />
       <ShelfWall
         view={view}

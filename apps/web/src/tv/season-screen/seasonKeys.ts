@@ -1,19 +1,18 @@
+import { isInRail } from '../focus/dom';
 import { columnOf, lineOf } from '../useTvFocus';
 import type { TvFocus } from '../useTvFocus';
 
 /**
  * What one press means to `/tv/season`, as a value (T40 §4, T63 §1, T66 §1).
  *
- * The screen owns two verbs the ring itself does not: the add action *inside* a tile, and the
- * hand-over of the leftmost column to the rail. Both are capture-phase presses — taken before
- * `useTvFocus` sees them, so the ring never walks off an edge it was supposed to hand over — and
- * both are pure decisions about the press and the screen's shape, which is why they are stated here
- * instead of inside a listener.
+ * The screen owns two verbs the ring does not: the add action *inside* a tile, and the hand-over of
+ * the leftmost column to the rail. Both are capture-phase presses — taken before `useTvFocus` sees
+ * them — and a press inside the rail is neither: the rail owns its own items (T66 §1).
  */
 export type SeasonKeyAction =
   /** Enter inside the add action, on a tile that can still be added. */
   | { kind: 'add'; index: number }
-  /** The key is ours but changes nothing: consumed so the ring does not walk behind the action. */
+  /** The key is ours but changes nothing: the ring must not walk behind the open action. */
   | { kind: 'swallow' }
   /** `←` inside the add action: the ring goes back to the poster. */
   | { kind: 'leave-add' }
@@ -24,6 +23,8 @@ export type SeasonKeyAction =
 
 export interface SeasonKeyInput {
   key: string;
+  /** Where the press landed: a press inside the rail belongs to the rail's own items. */
+  target?: unknown;
   /** The tile whose action the ring stepped into, or `null` while it is on the poster. */
   addIndex: number | null;
   focused: TvFocus | null;
@@ -42,17 +43,17 @@ export interface SeasonKeyInput {
 /**
  * The press, decided. `null` means "not ours": the ring keeps the key, exactly as if this screen
  * had never listened — a stray letter must not move focus, and ↑/↓ inside the add action are the
- * ring's own (they leave the action through the screen's `setInAdd(null)` effect).
+ * ring's own.
  */
 export function seasonKeyAction(input: SeasonKeyInput): SeasonKeyAction | null {
+  if (isInRail(input.target ?? null)) return null;
   if (input.addIndex !== null) return addAction(input.key, input.addIndex, input.canAdd);
   return gridAction(input);
 }
 
 /**
- * The add action has the ring while it is open: Enter adds (or is swallowed on a tile that is
- * already owned), ← puts the ring back on the poster, → stays. Everything else falls through to the
- * ring, whose move closes the action.
+ * The add action has the ring while it is open: Enter adds (or is swallowed on an owned tile), ←
+ * puts the ring back on the poster, → stays. Everything else falls through to the ring.
  */
 function addAction(
   key: string,
@@ -71,10 +72,7 @@ function gridAction(input: SeasonKeyInput): SeasonKeyAction | null {
   const { canAdd, columnsOf, focused, gridRow, hasRail, key, tileCount } = input;
   if (focused === null) return null;
 
-  /*
-   * The left edge of the wall is the rail (T66 §1): `←` on the first column of a line hands the ring
-   * over and remembers the line, and the rail's `→` brings it back to that same line.
-   */
+  // The left edge of the wall is the rail (T66 §1): `←` hands the ring over on the line it left.
   if (key === 'ArrowLeft') {
     if (!hasRail || focused.row !== gridRow) return null;
     const width = columnsOf();

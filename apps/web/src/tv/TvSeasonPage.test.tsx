@@ -168,7 +168,9 @@ const stubApi = (stub: Stub = {}): StubHandle => {
       return Promise.resolve(jsonResponse(stub.library ?? []));
     }
     if (url === '/api/v1/series' && method === 'POST') {
-      return Promise.resolve(stub.add?.() ?? jsonResponse({}, 201));
+      // The write answers the row it created — the id is what the previews route to, so a bare
+      // `{}` was a shape the api never sends and the client now refuses.
+      return Promise.resolve(stub.add?.() ?? jsonResponse({ id: 42, anilistId: 101573 }, 201));
     }
     return Promise.reject(new Error(`unexpected request: ${method} ${url}`));
   });

@@ -367,6 +367,14 @@
   width: 264px;
 }
 
+/* The detail screens cannot reserve the slot: their rail is a fixed dock in the page's gutter, and
+   its rules live at the end of the sidebar's own section, after the boxes they narrow. */
+
+.tv-rail-dock .tv-sidebar[data-expanded='true'] {
+  width: 264px;
+  padding: 28px 18px;
+}
+
 /*
  * The rail: 88px of icons while collapsed, 264px when the viewer asks for it. `overflow-y: hidden`
  * is deliberate — neither `auto` nor `scroll` may appear here. More items than
@@ -651,6 +659,45 @@
   width: 40px;
   height: 40px;
   flex: none;
+}
+
+/*
+ * The rail's **dock**: the same rail, on the screens whose layout cannot move (T46 §3, T37 F5).
+ *
+ * `/tv/series/:id` and `/tv/anilist/:id` own the whole viewport and their geometry is pinned to the
+ * pixel by the visual contract, so they cannot host the slot above. The dock is `position: fixed`
+ * with no width of its own — it reserves nothing, and a fixed box adds nothing to the document's
+ * scroll width — and it paints the rail in the **page's own left gutter** (40px: inside the
+ * preview's 48 and the series screen's 64), never over the text the pages start with. The
+ * remote lands on an item, the rail expands to its 264px over the screen, and the page keeps every
+ * pixel it had.
+ */
+.tv-rail-dock {
+  position: fixed;
+  inset: 0 auto 0 0;
+  /* Above the full-bleed pages: the series screen is `fixed; inset: 0` and the preview fills it. */
+  z-index: 40;
+  width: 0;
+}
+
+/*
+ * 40px: the narrowest rail that still fits an icon, and narrow enough to sit entirely in either
+ * page's gutter (the preview's 48, the series' 64) — a `←` from the facts column therefore really
+ * has the rail to its left. The ring is drawn *inside* the item: there is no room outside it, and
+ * a clipped outline is a focus nobody can see.
+ */
+.tv-rail-dock .tv-sidebar {
+  width: 40px;
+  padding: 28px 3px;
+}
+
+.tv-rail-dock .tv-sidebar-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.tv-rail-dock .tv-sidebar-link {
+  outline-offset: -3px;
 }
 
 /* The drawn size is the stylesheet's, not the attribute's: `display: block` kills the inline baseline

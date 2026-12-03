@@ -8,9 +8,9 @@ import { useCallback, useState } from 'react';
  * stylesheet paints — the state is never mirrored into a local width: the slot that reserves the
  * room reads it through `onExpandedChange` and the two boxes animate one step (T69).
  *
- * The verbs are the only way to move it, so the three ways of leaving the rail (Escape, a walk to the
- * wall, a search handed over) always collapse the same three flags — the bug this hook exists to
- * prevent was one path forgetting one of them and leaving the rail half open.
+ * The verbs are the only way to move it, so every way of leaving the rail (Escape, a walk to the
+ * wall, a search handed over) collapses the same three flags — one path forgetting one of them is
+ * how the rail used to stay half open.
  */
 
 export interface RailState {
@@ -38,17 +38,17 @@ export function useRailState(): RailState {
     setPinned(false);
     setHovered(false);
     setFocused(false);
+    // The rail hands the ring back: the painted card takes the focus, never the document's body.
+    document.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]')?.focus();
   }, []);
-
   const openField = useCallback((): void => {
     setPinned(true);
     setFieldRequest(true);
   }, []);
 
   const toggle = useCallback((): void => {
-    // The toggle flips **pinned**, never the derived state: a click focuses this button first and
-    // that focus already made the rail transiently expanded, so reading `expanded` here would
-    // collapse on the same click that meant to pin it open.
+    // The toggle flips **pinned**, never the derived state: a click focuses this button first, and
+    // reading `expanded` here would collapse on the click that meant to pin it open.
     setPinned((current) => !current);
     setHovered(false);
     setFocused(false);

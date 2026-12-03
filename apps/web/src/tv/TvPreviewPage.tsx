@@ -7,6 +7,7 @@ import type { AnimePreviewDTO } from '../api/types';
 import { previewActions } from '../pages/components/anime-preview/actions';
 import { useApi } from '../state/useApi';
 import { useAddToLibrary } from '../pages/components/anime-preview/useAddToLibrary';
+import { usePreviewLeave } from './preview-screen/usePreviewLeave';
 import { useTvFocus } from './useTvFocus';
 import {
   PreviewActions,
@@ -51,14 +52,11 @@ export function TvPreviewPage(): ReactElement {
   );
   const entry = preview.data;
 
-  const leave = useCallback((): void => {
-    // A route, not `history.back()`: from a search, a deep link or the player the shelf is known.
-    navigate('/tv');
-  }, [navigate]);
+  const leave = usePreviewLeave();
 
   const { adding, addError, add } = useAddToLibrary(anilistId, (seriesId) => {
     // Stay inside `/tv/**`: the player and the season both start from the TV series screen.
-    navigate(`/tv/series/${seriesId}`);
+    navigate(`/tv/series/${String(seriesId)}`);
   });
   const startAdd = useCallback((mode: AddMode): void => add(mode), [add]);
 

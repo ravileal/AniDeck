@@ -22,7 +22,7 @@ export function isTypingTarget(target: EventTarget | null): boolean {
  * straight back out of the sidebar — the rail painted `data-expanded="true"` for one frame and the
  * card was selected again, which is the same dead end the viewer reported, one frame later.
  */
-export function isInRail(target: EventTarget | null): boolean {
+export function isInRail(target: unknown): boolean {
   if (target === null || typeof target !== 'object') return false;
   const element = target as { closest?: unknown };
   if (typeof element.closest !== 'function') return false;

@@ -10,10 +10,9 @@ import { TV_SEASON_STOP_ROWS } from './seasonStopMap';
  * The screen's capture-phase grammar: the add action inside a tile (T40 §4) and the rail hand-over
  * on the wall's left edge (T66 §1).
  *
- * The listener is installed with `capture: true`, so a key it owns never reaches `useTvFocus` — that
- * is what keeps `←` on the first column from clamping on the edge and `→` at the end of a line from
- * wrapping. The decision itself is `seasonKeyAction`, a pure function; this hook only carries it out
- * and keeps the two numbers that outlive a render:
+ * Installed with `capture: true`, so a key it owns never reaches `useTvFocus` — that keeps `←` on
+ * the first column from clamping and `→` at the end of a line from wrapping. The decision is
+ * `seasonKeyAction`, a pure function; this hook carries it out and keeps two numbers across renders:
  *
  * - `handedOver` — the line the wall gave to the rail, so the rail's `→` lands back on it;
  * - `answered` — the last `gridToken` this screen answered, so one hand-over is one landing.
@@ -41,12 +40,12 @@ export function useSeasonRail(input: {
   /** The line `←` handed to the rail; the rail's `→` lands back on it (T66 §1). */
   const handedOver = useRef(0);
   const answeredToken = useRef(0);
-
   const onKeyDown = useCallback(
     (event: KeyboardEvent): void => {
       const action = seasonKeyAction({
         key: event.key,
         addIndex,
+        target: event.target,
         focused,
         gridRow,
         tileCount: visible.length,
@@ -87,8 +86,8 @@ export function useSeasonRail(input: {
 
   /**
    * The ring comes back from the rail (T66 §1): `→` on a rail item lands on the leftmost poster of
-   * the line that handed over. The element is focused directly as well — landing on the tile the
-   * ring was already on is a no-op state update, and the browser's focus would stay in the rail.
+   * the line that handed over, and the element is focused too — the ring's own paint is a no-op
+   * when the stop did not change, and the browser's focus would stay in the rail.
    */
   useEffect(() => {
     if (stage.gridToken === answeredToken.current) return;

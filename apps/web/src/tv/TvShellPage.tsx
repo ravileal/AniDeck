@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -12,9 +11,8 @@ import type { ReactElement, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { TvShelfPage } from './TvShelfPage';
 import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './components/TvRail';
-import { TvStageContext } from './tvStage';
-import type { TvGridIntent, TvStage } from './tvStage';
 import { TvSearchProvider } from './tvSearch';
+import { TvStageProvider } from './tvStageProvider';
 
 /**
  * The television shell (T46 §4 and §5; the rail rebuilt by T51): a splash that opens the mode once,
@@ -156,54 +154,6 @@ const TvReadyContext = createContext<() => void>(() => {});
 /** The shell's "first listing answered" callback; a no-op outside a shell (a bare page test). */
 export function useTvReady(): () => void {
   return useContext(TvReadyContext);
-}
-
-/**
- * The stage the wall and the rail hand the ring over on (T66 §1).
- *
- * The shell is the only place that sees both subtrees, so it is the only place that can own the
- * hand-over: `enterRail` remembers the line the grid left from and bumps a counter the rail reacts
- * to, `leaveRail` (and the search field's `↓`) bumps the counter the grid reacts to. Both are
- * counters instead of direct calls because the two screens never hold each other's internals — see
- * `tvStage.ts`.
- */
-function TvStageProvider({ children }: { children: ReactNode }): ReactElement {
-  const [railToken, setRailToken] = useState(0);
-  const [gridToken, setGridToken] = useState(0);
-  const [gridIntent, setGridIntent] = useState<TvGridIntent>('rail');
-  const entryLine = useRef(0);
-
-  const enterRail = useCallback((line: number): void => {
-    entryLine.current = line;
-    setRailToken((current) => current + 1);
-  }, []);
-
-  const leaveRail = useCallback((): void => {
-    setGridIntent('rail');
-    setGridToken((current) => current + 1);
-  }, []);
-
-  const takeRing = useCallback((): void => {
-    setGridIntent('field');
-    setGridToken((current) => current + 1);
-  }, []);
-
-  /* `entryLine` is read when a counter moves, which is the render that carries it. */
-  const value = useMemo<TvStage>(
-    () => ({
-      hasRail: true,
-      enterRail,
-      leaveRail,
-      takeRing,
-      railToken,
-      gridToken,
-      gridIntent,
-      entryLine: entryLine.current,
-    }),
-    [enterRail, gridIntent, gridToken, leaveRail, railToken, takeRing],
-  );
-
-  return <TvStageContext.Provider value={value}>{children}</TvStageContext.Provider>;
 }
 
 /**

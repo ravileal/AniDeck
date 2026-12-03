@@ -1,3 +1,4 @@
+import { asCreatedSeries } from './created';
 import { withQuery } from './core';
 import type { RequestOptions } from './core';
 import { get, segment, send } from './verbs';
@@ -16,9 +17,7 @@ import type {
   UpdateSeriesInput,
 } from '../types';
 
-/**
- * The library's routes: the series resource, its episodes and its releases.
- */
+/** The library's routes: the series resource, its episodes and its releases. */
 
 export const libraryApi = {
   listSeries(query: ListSeriesQuery = {}, options: RequestOptions = {}): Promise<SeriesDTO[]> {
@@ -30,7 +29,7 @@ export const libraryApi = {
   },
 
   addSeries(input: AddSeriesInput, options: RequestOptions = {}): Promise<SeriesDTO> {
-    return send<SeriesDTO>('POST', '/api/v1/series', input, options);
+    return send<SeriesDTO>('POST', '/api/v1/series', input, options).then(asCreatedSeries);
   },
 
   updateSeries(

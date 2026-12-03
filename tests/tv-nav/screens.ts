@@ -7,10 +7,9 @@
  * discovered from `[tabindex]`: every ring stop is `tabIndex={-1}` on purpose (the remote is the
  * only way in), so the attribute would find none of them.
  *
- * The rail is in scope only where the remote can reach it — `/tv` and `/tv/season` hand `←` on the
- * leftmost column over to it (`useRailReturn`, `useSeasonRail`). On `/tv/series/:id` and the
- * preview the rail is painted but no arrow reaches it; it is listed as an observation in the lane
- * report, not measured as a stop of those screens.
+ * The rail is in scope wherever the remote can reach it: `/tv` and `/tv/season` hand `←` on the
+ * leftmost column over to it (`useRailReturn`, `useSeasonRail`), and the two detail screens do the
+ * same from their facts column (`TvRailEdge`) — the dock is a stop of all four.
  *
  * `regions` are the visual bands the spatial oracle reasons about. They are containers, not the
  * stop map: a section of the shelf, the rail, the tabs row, the wall, the chips, the episode list.
@@ -65,21 +64,23 @@ export const SCREENS: readonly ScreenSpec[] = [
     name: 'tv-series',
     route: '/tv/series/2',
     anchor: '[data-tv-series] .tv-series-item',
-    focusables: '[data-tv-card]',
+    focusables: '[data-tv-card], [data-section-id]',
     regions: [
+      RAIL,
       { name: 'back', selector: '.tv-series-back' },
       { name: 'chips', selector: '.tv-series-chips' },
       { name: 'removal', selector: '[data-tv-removal-surface]' },
       { name: 'episodes', selector: '[data-tv-shelf]' },
     ],
-    railFrom: [],
+    // The facts column is the screen's left edge: `←` on it hands the ring to the rail's dock.
+    railFrom: ['back', 'chips', 'removal'],
   },
   {
     name: 'tv-anilist',
     route: '/tv/anilist/16498',
     anchor: '[data-tv-preview-title]',
-    focusables: '[data-tv-card]',
-    regions: [{ name: 'actions', selector: '.tv-preview-actions' }],
-    railFrom: [],
+    focusables: '[data-tv-card], [data-section-id]',
+    regions: [RAIL, { name: 'actions', selector: '.tv-preview-actions' }],
+    railFrom: ['actions'],
   },
 ];

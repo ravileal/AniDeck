@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page, Route } from '@playwright/test';
+import type { Page, Request, Route } from '@playwright/test';
 
 /**
  * The api the visual contract runs against: recorded fixtures, served by URL, with no real request
@@ -46,6 +46,42 @@ const search = readFixture<Json[]>('metadata-search.json');
 const playback = readFixture<Record<string, Json>>('episode-playback.json');
 
 const seriesById = new Map(series.map((row) => [row.id, row]));
+
+/**
+ * The rows `POST /api/v1/series` created, by AniList id.
+ *
+ * The write answers the row it created — that `id` is what the previews route to, so a stub that
+ * answered the library list here measured a screen navigating to `/tv/series/undefined`. One row
+ * per entry, kept in `seriesById` so the screen the write opens can read it back.
+ */
+const createdByAnilist = new Map<number, Json>();
+
+function createdSeries(body: Json | null): Json {
+  const anilistId = Number(body?.['anilistId'] ?? 0);
+  const known = createdByAnilist.get(anilistId);
+  if (known !== undefined) return known;
+  const id = series.length + 1;
+  const row: Json = {
+    ...(series[0] ?? {}),
+    id,
+    anilistId,
+    titleRomaji: `AniList ${String(anilistId)}`,
+    episodes: [],
+    relations: [],
+  };
+  createdByAnilist.set(anilistId, row);
+  seriesById.set(id, row as unknown as SeriesRow);
+  return row;
+}
+
+/** The JSON body of a write, or `null` when there is none (a GET, a form). */
+function postedBody(request: Request): Json | null {
+  try {
+    return (request.postDataJSON() ?? null) as Json | null;
+  } catch {
+    return null;
+  }
+}
 
 /** The one AniList entry the fixtures carry, and the id every `/anilist/:id` screen opens. */
 const PREVIEW_ANILIST_ID = 16498;
@@ -108,8 +144,10 @@ interface Answer {
  * an empty episode list, which is the shape the contract allows and the one the card already knows
  * how to draw. Without it the library's per-series reads crash on `episodes` not being iterable.
  */
-function apiAnswer(pathname: string): Answer | undefined {
-  if (pathname === '/api/v1/series') return { body: series };
+function apiAnswer(pathname: string, method: string, body: Json | null): Answer | undefined {
+  if (pathname === '/api/v1/series') {
+    return { body: method === 'POST' ? createdSeries(body) : series };
+  }
   if (pathname === `/api/v1/series/${String(DETAIL_SERIES_ID)}`) return { body: detail };
   if (pathname === '/api/v1/scoring') return { body: scoring };
   if (pathname === `/api/v1/series/${String(DETAIL_SERIES_ID)}/scoring`) {
@@ -176,7 +214,7 @@ export async function stubApi(page: Page): Promise<void> {
         body: QUEUE_STREAM,
       });
     }
-    const answer = apiAnswer(pathname);
+    const answer = apiAnswer(pathname, route.request().method(), postedBody(route.request()));
     if (answer === undefined) return json(route, { items: [] });
     if (answer.status !== undefined) {
       return route.fulfill({

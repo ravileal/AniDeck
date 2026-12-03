@@ -157,7 +157,9 @@ const stubApi = (stub: ApiStub): { calls: RequestRecord[] } => {
       return Promise.resolve(jsonResponse(stub.series ?? []));
     }
     if (url === '/api/v1/series' && method === 'POST') {
-      return Promise.resolve(stub.add?.() ?? jsonResponse({}, 201));
+      // The write answers the row it created — the id is what the previews route to, so a bare
+      // `{}` was a shape the api never sends and the client now refuses.
+      return Promise.resolve(stub.add?.() ?? jsonResponse({ id: 42, anilistId: 101573 }, 201));
     }
     const episodes = /^\/api\/v1\/series\/(\d+)\/episodes$/.exec(url);
     if (episodes !== null) {
