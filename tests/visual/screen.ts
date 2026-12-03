@@ -1,0 +1,99 @@
+import { test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { stubApi } from './api-stub';
+import { measure } from './measure';
+import type { ScreenSpec } from './measure';
+import { assertBaseline } from './baseline';
+
+/**
+ * The one test every screen runs: stub the api, open the route, wait for the anchor the screen
+ * paints *after* its data lands, settle the page, measure, compare with the baseline.
+ *
+ * The anchor is the whole trick. `goto` resolving only means the document loaded; measuring then
+ * records a skeleton. Waiting for a card, a row, a tile — the element that exists because the read
+ * answered — is waiting for the layout the contract is about.
+ *
+ * Settling is about one real source of noise: the sidebar expands while the pointer hovers it, and
+ * Playwright's pointer starts at (0,0), on top of the rail. Left alone, the library would be
+ * measured with a 264 px rail (five columns) instead of the 64 px one a reader at this desk sees
+ * (six). The pointer therefore moves to the middle of the content and the test waits for the rail
+ * to finish its 180 ms width transition before anything is measured.
+ *
+ * Time is frozen at a fixed instant so countdown copy («amanhã», «em 3 h») does not change the
+ * numbers on a different day: the clock is pinned in the browser only, every timer still runs.
+ */
+
+export interface Screen {
+  /** Test title. */
+  name: string;
+  /** Route the spec opens, and the first half of the baseline key. */
+  route: string;
+  /** Selector that only exists once the screen's own data has painted. */
+  anchor: string;
+  /** The screen's primary grid, or `null` when it has none. */
+  grid: string | null;
+  /** Landmark boxes: name → selector. */
+  boxes: Record<string, string>;
+}
+
+/** 12:00 in São Paulo, the day the fixtures were captured. */
+const FIXED_NOW = new Date('2026-12-04T15:00:00.000Z');
+
+const RAIL_COLLAPSED_WIDTH = 64;
+
+/**
+ * Freezes every transition and animation at its endpoint.
+ *
+ * Measured mid-fade, a button's background is a *blend* of two tokens — `#111e30` between `#101c2e`
+ * and `#17273a` — which is neither the colour before nor the one after, and it failed the run on
+ * whichever frame the paint happened to land. The contract is about the state a reader sees, so the
+ * clock for motion is stopped before anything is read. Transitions only, never `display` or
+ * `opacity`: the layout is exactly the settled one.
+ */
+const FREEZE_MOTION = `*, *::before, *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+}`;
+
+async function settle(page: Page): Promise<void> {
+  const viewport = page.viewportSize();
+  // The top-right corner is page padding in every screen: it hovers nothing, so no card lifts its
+  // 2 px transform and no button paints its hover colour between the baseline and this run.
+  if (viewport !== null) await page.mouse.move(viewport.width - 2, 2);
+  // The TV splash sits above the wall for up to a second after the listing answers; it is a first
+  // frame, not a layout, and measuring under it would read its colours instead of the screen's.
+  await page.waitForFunction(() => document.querySelector('[data-tv-splash]') === null);
+  await page.addStyleTag({ content: FREEZE_MOTION });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  await page.waitForFunction((width) => {
+    const rail = document.querySelector('.app-sidebar');
+    return rail === null || Math.round(rail.getBoundingClientRect().width) === width;
+  }, RAIL_COLLAPSED_WIDTH);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => done()));
+      }),
+  );
+}
+
+/** Registers the visual contract of one screen as a test. */
+export function visualContract(screen: Screen): void {
+  const spec: ScreenSpec = { grid: screen.grid, boxes: screen.boxes };
+
+  test.describe(screen.name, () => {
+    test(`${screen.route} keeps the geometry of its baseline`, async ({ page }, testInfo) => {
+      await stubApi(page);
+      await page.clock.setFixedTime(FIXED_NOW);
+      await page.goto(screen.route);
+      await page.locator(screen.anchor).first().waitFor({ state: 'visible' });
+      await settle(page);
+      const measurement = await measure(page, spec);
+      assertBaseline(screen.route, testInfo.project.name, measurement);
+    });
+  });
+}

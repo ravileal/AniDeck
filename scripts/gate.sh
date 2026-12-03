@@ -25,8 +25,12 @@
  * last step is tolerant on purpose: the gate is also run with no infrastructure (clean clone, CI),
  * so "nobody answered" is a warning — `PLAYER_CONTRACT_STRICT=1` makes it a failure for the
  * environments that do have the sandbox up, and a player that ANSWERS with a version it cannot
- * honour always fails. Step logs go to stderr, so stdout carries exactly one line: `GATE: PASS` or
- * `GATE: FAIL <step>`. Exit code is 0 only on PASS. Clean-clone safe: no Nx cloud, no Nx daemon.
+ * honour always fails. The seventh step is the visual contract (`pnpm visual`, Playwright + a real
+ * Chromium): it is OPT-IN through `VISUAL=1`, because it needs a browser and a dev server that a
+ * clean clone does not have — without the variable it is announced as skipped, and it only runs
+ * when the variable is set AND the browser is installed. Step logs go to stderr, so stdout carries
+ * exactly one line: `GATE: PASS` or `GATE: FAIL <step>`. Exit code is 0 only on PASS. Clean-clone
+ * safe: no Nx cloud, no Nx daemon.
  */
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -177,8 +181,64 @@ if (fs.existsSync(contractScript)) {
   process.stderr.write('gate: skipping player-contract (no such script)\n');
 }
 
-const total = steps.length + 1;
-const note = contractStep === 'passed' ? '' : `; player-contract ${contractStep}`;
+// Visual contract — the seventh step, and the only opt-in one.
+//
+// It is the one check that needs a real layout engine: jsdom reports computed styles without ever
+// laying anything out, which is how three purely visual regressions passed 1,350 unit tests. The
+// price is a Chromium binary and a dev server, neither of which exists in a clean clone or the
+// generic CI image, so VISUAL=1 is how an environment that has them says "measure here". Without
+// the variable the step is announced as skipped — never silently dropped, and never a red gate on
+// a machine that simply has no browser.
+const VISUAL_REQUESTED = process.env.VISUAL === '1';
+
+/** Is a Chromium that Playwright can launch actually on disk? */
+function chromiumInstalled() {
+  try {
+    const { chromium } = require('@playwright/test');
+    return fs.existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+}
+
+let visualStep = 'skipped (VISUAL is not 1)';
+if (VISUAL_REQUESTED) {
+  if (!scripts.visual) {
+    visualStep = 'skipped (no such script)';
+  } else if (!chromiumInstalled()) {
+    process.stderr.write(
+      'gate: visual skipped — VISUAL=1 but chromium is not installed ' +
+        '(npx playwright install chromium)\n',
+    );
+    visualStep = 'skipped (no chromium)';
+  } else {
+    process.stderr.write('gate: running visual\n');
+    const result = spawnSync('pnpm', ['-s', 'visual'], {
+      cwd: repoRoot,
+      stdio: ['ignore', 2, 2],
+    });
+    if (result.error) {
+      process.stderr.write(`gate: could not start pnpm for visual: ${result.error.message}\n`);
+      process.stdout.write('GATE: FAIL visual\n');
+      process.exit(1);
+    }
+    if (result.status !== 0) {
+      process.stdout.write('GATE: FAIL visual\n');
+      process.exit(typeof result.status === 'number' ? result.status : 1);
+    }
+    visualStep = 'passed';
+    ran.push('visual');
+  }
+} else {
+  process.stderr.write('gate: visual skipped (set VISUAL=1 to run the browser contract)\n');
+}
+
+const total = steps.length + 2;
+const skipped = [
+  contractStep === 'passed' ? null : `player-contract ${contractStep}`,
+  visualStep === 'passed' ? null : `visual ${visualStep}`,
+].filter((entry) => entry !== null);
+const note = skipped.length === 0 ? '' : `; ${skipped.join('; ')}`;
 process.stderr.write(`gate: ${ran.length}/${total} steps green (${ran.join(', ')})${note}\n`);
 
 process.stdout.write('GATE: PASS\n');

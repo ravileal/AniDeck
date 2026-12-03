@@ -1,0 +1,155 @@
+[
+  {
+    "id": "92be5e2b-db33-491f-b894-d6c0ed994835",
+    "seriesId": 2,
+    "releaseId": 2184,
+    "season": 4,
+    "episodes": [8],
+    "state": "failed",
+    "phase": "failed",
+    "prepareError": null,
+    "attempts": 0,
+    "lastError": "no_healthy_peers",
+    "removedEpisodes": [],
+    "downloadRemovedAt": null,
+    "pausedAt": null,
+    "chainId": "92be5e2b-db33-491f-b894-d6c0ed994835",
+    "swap": {
+      "count": 1,
+      "reason": "no_candidate",
+      "at": "2026-11-27T17:03:58.253Z"
+    },
+    "createdAt": "2026-11-27T16:59:35.645Z",
+    "updatedAt": "2026-11-27T17:03:58.740Z",
+    "series": {
+      "id": 2,
+      "title": "Tokyo Revengers: Santen Sensou-hen"
+    },
+    "source": {
+      "indexer": "nyaa",
+      "title": "[DKB] Tokyo Revengers: Santen Sensou-hen - S04E08 [1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs][weekly]",
+      "pageUrl": "https://nyaa.si/view/2188378",
+      "infoHash": "3cffee3862053a9ee95159131fd2396a912da2b8",
+      "size": 496081306,
+      "category": "Anime - English-translated"
+    },
+    "timeline": [
+      {
+        "state": "queued",
+        "at": "2026-11-27T16:59:35.645Z"
+      },
+      {
+        "state": "published",
+        "at": "2026-11-27T16:59:35.650Z"
+      },
+      {
+        "state": "failed",
+        "at": "2026-11-27T17:03:58.740Z"
+      }
+    ],
+    "files": [],
+    "translation": null
+  },
+  {
+    "id": "92d34668-ee29-4e19-885d-b82ba4d76868",
+    "seriesId": 2,
+    "releaseId": 1864,
+    "season": 4,
+    "episodes": [7],
+    "state": "failed",
+    "phase": "failed",
+    "prepareError": null,
+    "attempts": 0,
+    "lastError": "no_healthy_peers",
+    "removedEpisodes": [],
+    "downloadRemovedAt": null,
+    "pausedAt": null,
+    "chainId": "92d34668-ee29-4e19-885d-b82ba4d76868",
+    "swap": {
+      "count": 1,
+      "reason": "no_candidate",
+      "at": "2026-11-27T17:03:58.741Z"
+    },
+    "createdAt": "2026-11-27T16:59:35.640Z",
+    "updatedAt": "2026-11-27T17:03:58.859Z",
+    "series": {
+      "id": 2,
+      "title": "Tokyo Revengers: Santen Sensou-hen"
+    },
+    "source": {
+      "indexer": "nyaa",
+      "title": "[DKB] Tokyo Revengers: Santen Sensou-hen - S04E07 [1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs][weekly]",
+      "pageUrl": "https://nyaa.si/view/2185815",
+      "infoHash": "a5df9d3e229288b68e375c1137466327b2fef64a",
+      "size": 511075942,
+      "category": "Anime - English-translated"
+    },
+    "timeline": [
+      {
+        "state": "queued",
+        "at": "2026-11-27T16:59:35.640Z"
+      },
+      {
+        "state": "published",
+        "at": "2026-11-27T16:59:35.642Z"
+      },
+      {
+        "state": "failed",
+        "at": "2026-11-27T17:03:58.859Z"
+      }
+    ],
+    "files": [],
+    "translation": null
+  },
+  {
+    "id": "ecdde1e2-2119-43b0-beca-1c4a87661560",
+    "seriesId": 2,
+    "releaseId": 407,
+    "season": 4,
+    "episodes": [6],
+    "state": "failed",
+    "phase": "failed",
+    "prepareError": null,
+    "attempts": 0,
+    "lastError": "no_healthy_peers",
+    "removedEpisodes": [],
+    "downloadRemovedAt": null,
+    "pausedAt": null,
+    "chainId": "ecdde1e2-2119-43b0-beca-1c4a87661560",
+    "swap": {
+      "count": 1,
+      "reason": "no_candidate",
+      "at": "2026-11-27T17:03:58.860Z"
+    },
+    "createdAt": "2026-11-27T16:59:35.637Z",
+    "updatedAt": "2026-11-27T17:03:58.873Z",
+    "series": {
+      "id": 2,
+      "title": "Tokyo Revengers: Santen Sensou-hen"
+    },
+    "source": {
+      "indexer": "nyaa",
+      "title": "[DKB] Tokyo Revengers: Santen Sensou-hen - S04E06 [1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs][weekly]",
+      "pageUrl": "https://nyaa.si/view/2183161",
+      "infoHash": "4de9bfc5008087ad3069796ebe9dddff09ec167a",
+      "size": 471334912,
+      "category": "Anime - English-translated"
+    },
+    "timeline": [
+      {
+        "state": "queued",
+        "at": "2026-11-27T16:59:35.637Z"
+      },
+      {
+        "state": "published",
+        "at": "2026-11-27T16:59:35.638Z"
+      },
+      {
+        "state": "failed",
+        "at": "2026-11-27T17:03:58.873Z"
+      }
+    ],
+    "files": [],
+    "translation": null
+  }
+]

@@ -1,0 +1,49 @@
+import { defineConfig } from '@playwright/test';
+
+/**
+ * The visual contract: the screens' geometry, measured in a real browser.
+ *
+ * jsdom has no layout, so `getComputedStyle` there only echoes inline styles — the reason three
+ * purely visual regressions (a grid that lost a column, a resume card with the wrong height, a
+ * title block that lost its alignment) each passed 1,350 Vitest tests. This runner measures the
+ * same screens Chromium paints and compares the numbers with the committed baseline.
+ *
+ * Two viewports, one browser: the desktop layouts are pinned at 1280×800 and 1440×900, the two
+ * widths the mockup was approved on. `fullyParallel: false` with a single worker because this
+ * machine also builds and runs the sandbox: two Chromium instances competing for cores is how a
+ * 400 ms paint turns into a timeout that looks like a layout bug. The per-test budget is therefore
+ * generous (60 s) and every wait is anchored on an element, never on a guess.
+ *
+ * The dev server is Vite itself: no build step, so the spec measures the CSS the developer is
+ * editing, and `reuseExistingServer` means a manually started server is reused instead of fought
+ * over.
+ */
+export default defineConfig({
+  testDir: 'tests/visual',
+  fullyParallel: false,
+  workers: 1,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  forbidOnly: true,
+  reporter: [['list']],
+  use: {
+    baseURL: 'http://localhost:5300',
+    trace: 'off',
+    video: 'off',
+    screenshot: 'off',
+  },
+  projects: [
+    // Named after their viewport: the baseline key is `<route>@<project name>`.
+    { name: '1280x800', use: { viewport: { width: 1280, height: 800 } } },
+    { name: '1440x900', use: { viewport: { width: 1440, height: 900 } } },
+  ],
+  webServer: {
+    command: 'npx vite --port 5300 --strictPort',
+    cwd: 'apps/web',
+    url: 'http://localhost:5300',
+    reuseExistingServer: true,
+    timeout: 60_000,
+    stdout: 'ignore',
+    stderr: 'pipe',
+  },
+});

@@ -10,10 +10,13 @@ substituem o CI: o CI roda o gate completo (`scripts/gate.sh`), que agora inclui
 | manual | `pnpm quality` | métricas do ESLint + duplicação do jscpd + ciclos do dependency-cruiser, comparadas com as baselines |
 | manual | `node scripts/contract-drift.mjs --strict` | deriva de contrato (DTO, rotas, call sites) contra `contracts-drift-baseline.json` |
 | manual | `node --test scripts/*.test.mjs` | os próprios medidores (`check-player-contract`, `contract-drift`, `change-coupling`) |
-| gate local/CI | `node scripts/gate.sh` | `lint`, `typecheck`, `quality`, **`contracts`**, `test`, contrato do player |
+| manual | `pnpm visual` | contrato visual das telas (Playwright + Chromium), comparado com `tests/visual/baseline.json` |
+| manual | `VISUAL=1 pnpm run gate` | o gate completo **com** o passo visual, quando o browser está instalado |
+| gate local/CI | `node scripts/gate.sh` | `lint`, `typecheck`, `quality`, **`contracts`**, `test`, contrato do player, e `visual` **se** `VISUAL=1` |
 | hook | `.husky/pre-push` | `pnpm -s quality` (só o passo barato, antes de cada push) |
 
-Os passos ficam nesta ordem: `lint`, `typecheck`, `quality`, `contracts`, `test`, `player-contract`.
+Os passos ficam nesta ordem: `lint`, `typecheck`, `quality`, `contracts`, `test`, `player-contract`,
+`visual` (opt-in).
 O `contracts` roda **antes** do `test` de propósito: ele é mais barato (~5 s) e responde à pergunta
 que o `test` não responde — "o contrato que os dois lados declaram ainda é o mesmo?".
 
@@ -450,6 +453,66 @@ tolerados:
   importa `api/client.ts`, que importa `api/queueSwap.ts`, que importa `api/types.ts` — três ciclos
   com uma causa só. A reexportação saiu (todo consumidor já importava de `./playback`) e o grafo
   ficou limpo.
+
+## O contrato visual
+
+O passo `visual` existe porque 1.350 testes de Vitest/jsdom aprovaram três regressões puramente
+visuais na mesma semana: o jsdom não faz *layout*, então `getComputedStyle` devolve só o que veio
+inline e uma grade pode cair de seis para cinco colunas sem quebrar nenhum teste. O contrato mede as
+mesmas telas num Chromium de verdade e compara os números com uma baseline versionada.
+
+O que é medido, por tela e por viewport (`1280x800` e `1440x900`):
+
+- contagem de colunas e `gap` do grid principal;
+- a caixa (`x/y/w/h`, arredondada a 1 px) de um conjunto de seletores estáveis — hero, título, card,
+  linha da tabela, tile;
+- `minFont` e quantos nós de texto visíveis estão abaixo de 12 px, por tamanho;
+- `overflowX` (qualquer coisa acima de zero é barra horizontal);
+- as cores pintadas que **não** são tokens — a lista de tokens é lida de `apps/web/src/theme.css` no
+  momento da medição, nunca copiada à mão.
+
+Não há pixel diff: um diff de pixel diz "37 pixels mudaram no meio da tela", não diz "a grade passou
+de seis para cinco colunas", e quebra com hinting de fonte. Colunas, `gap`, `overflowX` e caixas são
+comparados com tolerância **zero** (caixas já arredondadas a 1 px).
+
+### Rodar
+
+```
+pnpm visual                      # 8 medições (4 telas × 2 viewports)
+pnpm visual --project 1280x800   # só um viewport
+VISUAL=1 pnpm run gate           # o gate completo, com o passo visual
+```
+
+O runner sobe o Vite (`apps/web`, porta 5300) sozinho e reaproveita um servidor já aberto. Toda
+requisição é respondida por `tests/visual/fixtures/` via `page.route`: `/api/v1/series`,
+`/api/v1/series/:id`, `/api/v1/metadata/season`, `/api/v1/queue`, `/api/v1/queue/swaps`,
+`/api/v1/queue/files` e o frame SSE de `/api/v1/queue/stream`; o resto de `/api/v1/**` responde
+`{items: []}` e qualquer origem que não seja o dev server é abortada — nenhuma requisição real escapa.
+Os números são de um Chromium headless (scrollbars de overlay), então o viewport é a largura útil:
+em 1440 a biblioteca resolve 7 colunas. O que importa é baseline e medição usarem o mesmo browser; em
+1280 as seis colunas valem com ou sem scrollbar clássica.
+
+### Atualizar a baseline
+
+```
+VISUAL_UPDATE=1 pnpm visual
+```
+
+Isso regrava **apenas** as chaves daquela execução e imprime o diff (`caminho: esperado vs medido`)
+de cada uma. Sem a variável, uma divergência falha com a mesma lista, sem despejar JSON. A baseline
+nunca é editada à mão: a mudança entra no commit junto com o motivo, e o revisor lê o diff de números
+como leria um diff de código. Uma chave que não existe é falha, não primeiro registro — uma baseline
+criada por conveniência fixa o estado quebrado do branch.
+
+### Por que opt-in
+
+É o único passo que precisa de um binário de browser (`npx playwright install chromium`) e de um dev
+server. O gate também roda em clone limpo e em imagem de CI sem Chromium; transformar isso em falha
+vermelha ensinaria a ignorar o gate. Com `VISUAL=1` e sem browser, o passo aparece como
+`skipped (no chromium)` na linha final, nunca como sucesso silencioso.
+
+Custo medido: ~5 s para as 8 medições — ~3,2 s de parede por viewport (4 telas, 0,4–0,85 s cada,
+mais a inicialização do runner), depois do primeiro carregamento do Vite.
 
 ## Custo
 

@@ -10,3 +10,6 @@ CHANGELOG.md
 # Real page captures, committed verbatim: prettier reflows the release-note text and the file would
 # stop being what the site answered (see packages/indexers/test/fixtures/pages/README.md).
 packages/indexers/test/fixtures/pages/
+# Written by the visual runner (`tests/visual/baseline.ts` re-records one key at a time), never by
+# hand: canonical 2-space JSON keeps a re-record diff to the numbers that actually moved.
+tests/visual/baseline.json

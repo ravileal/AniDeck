@@ -1,0 +1,492 @@
+{
+  "/@1280x800": {
+    "grid": {
+      "columns": 6,
+      "gap": 20,
+      "width": 1168,
+      "box": {
+        "x": 88,
+        "y": 361,
+        "w": 1168,
+        "h": 1404
+      }
+    },
+    "boxes": {
+      "page": {
+        "x": 88,
+        "y": 24,
+        "w": 1168,
+        "h": 2031
+      },
+      "header": {
+        "x": 88,
+        "y": 24,
+        "w": 1168,
+        "h": 56
+      },
+      "title": {
+        "x": 88,
+        "y": 24,
+        "w": 247,
+        "h": 36
+      },
+      "resume": {
+        "x": 88,
+        "y": 120,
+        "w": 1168,
+        "h": 181
+      },
+      "resumeCard": {
+        "x": 88,
+        "y": 157,
+        "w": 1168,
+        "h": 144
+      },
+      "grid": {
+        "x": 88,
+        "y": 361,
+        "w": 1168,
+        "h": 1404
+      },
+      "card": {
+        "x": 88,
+        "y": 361,
+        "w": 178,
+        "h": 385
+      },
+      "cardTitle": {
+        "x": 90,
+        "y": 648,
+        "w": 174,
+        "h": 36
+      },
+      "strip": {
+        "x": 88,
+        "y": 1781,
+        "w": 1168,
+        "h": 274
+      }
+    },
+    "minFont": 12,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "color #04231d ×2 (button)"
+    ]
+  },
+  "/queue@1280x800": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 88,
+        "y": 24,
+        "w": 1168,
+        "h": 474
+      },
+      "header": {
+        "x": 88,
+        "y": 25,
+        "w": 160,
+        "h": 27
+      },
+      "list": {
+        "x": 88,
+        "y": 68,
+        "w": 1168,
+        "h": 430
+      },
+      "row": {
+        "x": 88,
+        "y": 68,
+        "w": 1168,
+        "h": 137
+      },
+      "rowCard": {
+        "x": 88,
+        "y": 68,
+        "w": 1168,
+        "h": 137
+      }
+    },
+    "minFont": 11,
+    "below12": {
+      "count": 12,
+      "sizes": {
+        "11px": 12
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #f59e0b ×3 (span)",
+      "color #f59e0b ×3 (span)"
+    ]
+  },
+  "/series/2@1280x800": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 88,
+        "y": 24,
+        "w": 1168,
+        "h": 1111
+      },
+      "hero": {
+        "x": 88,
+        "y": 24,
+        "w": 1168,
+        "h": 230
+      },
+      "heroCard": {
+        "x": 88,
+        "y": 24,
+        "w": 1168,
+        "h": 230
+      },
+      "title": {
+        "x": 217,
+        "y": 71,
+        "w": 444,
+        "h": 36
+      },
+      "table": {
+        "x": 110,
+        "y": 364,
+        "w": 1124,
+        "h": 749
+      },
+      "firstRow": {
+        "x": 110,
+        "y": 401,
+        "w": 1124,
+        "h": 51
+      }
+    },
+    "minFont": 11,
+    "below12": {
+      "count": 18,
+      "sizes": {
+        "11px": 18
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #22c55e ×6 (span)",
+      "backgroundColor #f59e0b ×1 (span)",
+      "backgroundColor #ffffff ×2 (span)",
+      "color #22c55e ×6 (span)",
+      "color #f59e0b ×1 (span)",
+      "color #ffffff ×4 (button)"
+    ]
+  },
+  "/tv@1280x800": {
+    "grid": {
+      "columns": 4,
+      "gap": 24,
+      "width": 1192,
+      "box": {
+        "x": 88,
+        "y": 639,
+        "w": 1192,
+        "h": 1803
+      }
+    },
+    "boxes": {
+      "shell": {
+        "x": 0,
+        "y": 0,
+        "w": 1280,
+        "h": 800
+      },
+      "home": {
+        "x": 88,
+        "y": 0,
+        "w": 1192,
+        "h": 800
+      },
+      "rail": {
+        "x": 0,
+        "y": 0,
+        "w": 88,
+        "h": 800
+      },
+      "recent": {
+        "x": 88,
+        "y": 24,
+        "w": 1192,
+        "h": 538
+      },
+      "shelf": {
+        "x": 88,
+        "y": 594,
+        "w": 1192,
+        "h": 1849
+      },
+      "shelfTile": {
+        "x": 136,
+        "y": 639,
+        "w": 256,
+        "h": 433
+      }
+    },
+    "minFont": 17,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #000000 ×2 (span)",
+      "backgroundColor #060e18 ×1 (aside)",
+      "backgroundColor #08111c ×1 (div)",
+      "backgroundColor #ffffff ×15 (span)"
+    ]
+  },
+  "/@1440x900": {
+    "grid": {
+      "columns": 7,
+      "gap": 20,
+      "width": 1328,
+      "box": {
+        "x": 88,
+        "y": 361,
+        "w": 1328,
+        "h": 900
+      }
+    },
+    "boxes": {
+      "page": {
+        "x": 88,
+        "y": 24,
+        "w": 1328,
+        "h": 1527
+      },
+      "header": {
+        "x": 88,
+        "y": 24,
+        "w": 1328,
+        "h": 56
+      },
+      "title": {
+        "x": 88,
+        "y": 24,
+        "w": 247,
+        "h": 36
+      },
+      "resume": {
+        "x": 88,
+        "y": 120,
+        "w": 1328,
+        "h": 181
+      },
+      "resumeCard": {
+        "x": 88,
+        "y": 157,
+        "w": 1328,
+        "h": 144
+      },
+      "grid": {
+        "x": 88,
+        "y": 361,
+        "w": 1328,
+        "h": 900
+      },
+      "card": {
+        "x": 88,
+        "y": 361,
+        "w": 173,
+        "h": 377
+      },
+      "cardTitle": {
+        "x": 90,
+        "y": 640,
+        "w": 169,
+        "h": 36
+      },
+      "strip": {
+        "x": 88,
+        "y": 1277,
+        "w": 1328,
+        "h": 274
+      }
+    },
+    "minFont": 12,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "color #04231d ×2 (button)"
+    ]
+  },
+  "/series/2@1440x900": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 88,
+        "y": 24,
+        "w": 1328,
+        "h": 1111
+      },
+      "hero": {
+        "x": 88,
+        "y": 24,
+        "w": 1328,
+        "h": 230
+      },
+      "heroCard": {
+        "x": 88,
+        "y": 24,
+        "w": 1328,
+        "h": 230
+      },
+      "title": {
+        "x": 217,
+        "y": 71,
+        "w": 444,
+        "h": 36
+      },
+      "table": {
+        "x": 110,
+        "y": 364,
+        "w": 1284,
+        "h": 749
+      },
+      "firstRow": {
+        "x": 110,
+        "y": 401,
+        "w": 1284,
+        "h": 51
+      }
+    },
+    "minFont": 11,
+    "below12": {
+      "count": 18,
+      "sizes": {
+        "11px": 18
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #22c55e ×6 (span)",
+      "backgroundColor #f59e0b ×1 (span)",
+      "backgroundColor #ffffff ×2 (span)",
+      "color #22c55e ×6 (span)",
+      "color #f59e0b ×1 (span)",
+      "color #ffffff ×4 (button)"
+    ]
+  },
+  "/tv@1440x900": {
+    "grid": {
+      "columns": 6,
+      "gap": 24,
+      "width": 1352,
+      "box": {
+        "x": 88,
+        "y": 539,
+        "w": 1352,
+        "h": 1046
+      }
+    },
+    "boxes": {
+      "shell": {
+        "x": 0,
+        "y": 0,
+        "w": 1440,
+        "h": 900
+      },
+      "home": {
+        "x": 88,
+        "y": 0,
+        "w": 1352,
+        "h": 900
+      },
+      "rail": {
+        "x": 0,
+        "y": 0,
+        "w": 88,
+        "h": 900
+      },
+      "recent": {
+        "x": 88,
+        "y": 24,
+        "w": 1352,
+        "h": 438
+      },
+      "shelf": {
+        "x": 88,
+        "y": 494,
+        "w": 1352,
+        "h": 1092
+      },
+      "shelfTile": {
+        "x": 136,
+        "y": 539,
+        "w": 189,
+        "h": 333
+      }
+    },
+    "minFont": 17,
+    "below12": {
+      "count": 0,
+      "sizes": {}
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #000000 ×2 (span)",
+      "backgroundColor #060e18 ×1 (aside)",
+      "backgroundColor #08111c ×1 (div)",
+      "backgroundColor #ffffff ×15 (span)"
+    ]
+  },
+  "/queue@1440x900": {
+    "grid": null,
+    "boxes": {
+      "page": {
+        "x": 88,
+        "y": 24,
+        "w": 1328,
+        "h": 474
+      },
+      "header": {
+        "x": 88,
+        "y": 25,
+        "w": 160,
+        "h": 27
+      },
+      "list": {
+        "x": 88,
+        "y": 68,
+        "w": 1328,
+        "h": 430
+      },
+      "row": {
+        "x": 88,
+        "y": 68,
+        "w": 1328,
+        "h": 137
+      },
+      "rowCard": {
+        "x": 88,
+        "y": 68,
+        "w": 1328,
+        "h": 137
+      }
+    },
+    "minFont": 11,
+    "below12": {
+      "count": 12,
+      "sizes": {
+        "11px": 12
+      }
+    },
+    "overflowX": 0,
+    "offToken": [
+      "backgroundColor #f59e0b ×3 (span)",
+      "color #f59e0b ×3 (span)"
+    ]
+  }
+}

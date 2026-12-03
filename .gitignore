@@ -12,6 +12,9 @@ build/
 .cache/
 coverage/
 .vitest/
+# Playwright: traces, error contexts and the report are per-run artifacts, never inputs.
+test-results/
+playwright-report/
 
 # Environment
 .env
