@@ -57,6 +57,18 @@ describe('SeriesCardTitle', () => {
     expect(block?.style.getPropertyValue('-webkit-line-clamp')).toBe('2');
     expect(block?.style.getPropertyValue('line-clamp')).toBe('2');
   });
+
+  it('sets the title at the wall size — 13.5–14px at weight 700, tighter than the kit default', () => {
+    const { container } = render(<SeriesCardTitle title="Bleach" />);
+
+    const block = container.querySelector<HTMLElement>('.series-card-title');
+    // The kit's `.ui-item-title` stops at weight 600; six narrower columns ask for the bolder cut
+    // so the cover, not the label, stays the card's loudest element at 175px wide.
+    expect(block?.style.fontWeight).toBe('700');
+    const size = Number.parseFloat(block?.style.fontSize ?? '');
+    expect(size).toBeGreaterThanOrEqual(13.5);
+    expect(size).toBeLessThanOrEqual(14);
+  });
 });
 
 describe('cardMeta', () => {

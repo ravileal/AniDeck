@@ -10,8 +10,8 @@ import { LibraryResults } from './LibraryResults';
  *
  * The column count is the kit's, never the page's: `ItemGrid` in the `adaptive` layout measures its
  * own container and derives the count from `--ui-item-grid-min`. These specs therefore hand the kit
- * a measured width (1440 and 1280 minus the collapsed rail and the page padding) and assert the
- * count it reaches and the minimum it writes, instead of reading a browser's pixels.
+ * the width its container actually reports (1153 at 1280 and 1313 at 1440) and assert the count it
+ * reaches and the minimum it writes, instead of reading a browser's pixels.
  */
 
 const series = (id: number, title: string): SeriesDTO => ({
@@ -97,8 +97,12 @@ const stubMeasuredWidth = (width: number): void => {
   });
 };
 
-/** The content width a viewport leaves: the page's own measure minus the rail and the padding. */
-const contentWidthAt = (viewport: number): number => viewport - 64 - 2 * 24;
+/**
+ * The width the grid's container reports: the viewport minus the 64px rail, the page's 48px
+ * padding and the 15px the browser keeps for the scrollbar. That is 1168 − 15 = 1153 at 1280 and
+ * 1328 − 15 = 1313 at 1440 — the two numbers the column math below is pinned against.
+ */
+const measuredGridWidth = (viewport: number): number => viewport - 64 - 2 * 24 - 15;
 
 const gridOf = (container: HTMLElement): HTMLElement => {
   const grid = container.querySelector<HTMLElement>('.ui-item-grid');
@@ -114,36 +118,39 @@ afterEach(() => {
 
 describe('LibraryResults grid', () => {
   it('lets the kit resolve the columns from its minimum width instead of a fixed count', () => {
-    stubMeasuredWidth(contentWidthAt(1440));
+    stubMeasuredWidth(measuredGridWidth(1280));
     const { container } = renderResults();
 
     const grid = gridOf(container);
     expect(grid.classList.contains('ui-item-grid--adaptive')).toBe(true);
-    // The minimum the strip's math needs; `ItemGrid` publishes it as the CSS variable the
+    // The minimum the six-column band needs; `ItemGrid` publishes it as the CSS variable the
     // stylesheet's `minmax(...)` reads.
-    expect(grid.style.getPropertyValue('--ui-item-grid-min')).toBe('200px');
+    expect(grid.style.getPropertyValue('--ui-item-grid-min')).toBe('172px');
     // No fixed count: the page never passes `columns`, so the kit is the only writer of the count.
     expect(grid.getAttribute('data-cols')).toBe('6');
   });
 
-  it('fits six columns at 1440 and five at 1280 without a horizontal scroll', async () => {
-    for (const [viewport, expected] of [
-      [1440, 6],
-      [1280, 5],
-    ] as const) {
-      stubMeasuredWidth(contentWidthAt(viewport));
+  it('fits six columns at both 1280 and 1440 without a horizontal scroll', async () => {
+    for (const viewport of [1280, 1440] as const) {
+      stubMeasuredWidth(measuredGridWidth(viewport));
       const { container, unmount } = renderResults();
 
-      await waitFor(() =>
-        expect(gridOf(container).getAttribute('data-cols')).toBe(String(expected)),
-      );
-      expect(gridOf(container).style.getPropertyValue('--ui-item-grid-cols')).toBe(
-        String(expected),
-      );
+      await waitFor(() => expect(gridOf(container).getAttribute('data-cols')).toBe('6'));
+      expect(gridOf(container).style.getPropertyValue('--ui-item-grid-cols')).toBe('6');
       unmount();
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('breathes more between rows than between columns', () => {
+    stubMeasuredWidth(measuredGridWidth(1280));
+    const { container } = renderResults();
+
+    const grid = gridOf(container);
+    // Vertical air is the mockup's: 24 between rows while the kit keeps 20 between columns.
+    expect(grid.style.rowGap).toBe('24px');
+    expect(grid.style.getPropertyValue('--ui-item-grid-gap')).toBe('20px');
   });
 
   it('keeps the list layout: one row per series, no adaptive column count', () => {

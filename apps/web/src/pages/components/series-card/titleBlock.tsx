@@ -25,11 +25,17 @@ import { airingCountdown } from './status';
  *
  * The list row passes no block: a horizontal row has no neighbour to align to, and reserving a
  * second line there would only add air to every row.
+ *
+ * Size and weight are pinned here rather than left to `.ui-item-title`: at six covers per row the
+ * column is ~175px wide, so the label reads at 14px/700 — the kit stops at 600, which thins out at
+ * this width — while the 1.3 line-height keeps `2.6em` exactly two lines at that size.
  */
 const TITLE_BLOCK: CSSProperties = {
   display: '-webkit-box',
   overflow: 'hidden',
   minHeight: '2.6em',
+  fontSize: 14,
+  fontWeight: 700,
   lineHeight: 1.3,
   WebkitBoxOrient: 'vertical',
   WebkitLineClamp: 2,
