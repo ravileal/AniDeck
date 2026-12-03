@@ -27,7 +27,7 @@ export interface SeasonStripHeadingProps {
 export function SeasonStripHeading({ season, year }: SeasonStripHeadingProps): ReactElement {
   return (
     <div>
-      <h2 style={{ margin: 0, fontSize: 16 }}>Lançando agora</h2>
+      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Lançando agora</h2>
       <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted)' }}>
         {`Temporada ${seasonLabel(season)} de ${year}`}
       </p>
