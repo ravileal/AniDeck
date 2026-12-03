@@ -1,0 +1,260 @@
+{
+  "14": {
+    "enabled": true,
+    "mode": "file",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": "http://192.168.1.12:8498/hls/local/L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1Rva3lvLlJldmVuZ2Vycy5TMDRFMDEuQnJlYWsuVXAuUkVQQUNLLjEwODBwLkhVTFUuV0VCLURMLkRVQUwuQUFDMi4wLkguMjY0Lk1TdWJzLVRvb25zSHViLm1rdg/master.m3u8?token=000000000000000000000000000000000000000000000000",
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000&local=L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1Rva3lvLlJldmVuZ2Vycy5TMDRFMDEuQnJlYWsuVXAuUkVQQUNLLjEwODBwLkhVTFUuV0VCLURMLkRVQUwuQUFDMi4wLkguMjY0Lk1TdWJzLVRvb25zSHViLm1rdg&autoplay=1",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "library_file"
+  },
+  "15": {
+    "enabled": true,
+    "mode": "file",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": "http://192.168.1.12:8498/hls/local/L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1tFcmFpLXJhd3NdIFRva3lvIFJldmVuZ2VycyAtIFNhbnRlbiBTZW5zb3UgSGVuIC0gMDIgWzEwODBwIERTTlAgV0VCUmlwIEhFVkMgQUFDXVtNdWx0aVN1Yl1bQkUwNEQ2MjddLm1rdg/master.m3u8?token=000000000000000000000000000000000000000000000000",
+    "subtitle": {
+      "state": "ptbr",
+      "source": "embedded",
+      "translated": false,
+      "track": {
+        "ordinal": 2,
+        "index": 4,
+        "lang": "por",
+        "title": "DSNP_Portuguese(Brazil)",
+        "source": "embedded"
+      }
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000&local=L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1tFcmFpLXJhd3NdIFRva3lvIFJldmVuZ2VycyAtIFNhbnRlbiBTZW5zb3UgSGVuIC0gMDIgWzEwODBwIERTTlAgV0VCUmlwIEhFVkMgQUFDXVtNdWx0aVN1Yl1bQkUwNEQ2MjddLm1rdg&autoplay=1",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "library_file"
+  },
+  "16": {
+    "enabled": true,
+    "mode": "file",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": "http://192.168.1.12:8498/hls/local/L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1tFcmFpLXJhd3NdIFRva3lvIFJldmVuZ2VycyAtIFNhbnRlbiBTZW5zb3UgSGVuIC0gMDMgWzEwODBwIERTTlAgV0VCUmlwIEhFVkMgQUFDXVtNdWx0aVN1Yl1bNTNDRDg5MTRdLm1rdg/master.m3u8?token=000000000000000000000000000000000000000000000000",
+    "subtitle": {
+      "state": "ptbr",
+      "source": "embedded",
+      "translated": false,
+      "track": {
+        "ordinal": 2,
+        "index": 4,
+        "lang": "por",
+        "title": "DSNP_Portuguese(Brazil)",
+        "source": "embedded"
+      }
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000&local=L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1tFcmFpLXJhd3NdIFRva3lvIFJldmVuZ2VycyAtIFNhbnRlbiBTZW5zb3UgSGVuIC0gMDMgWzEwODBwIERTTlAgV0VCUmlwIEhFVkMgQUFDXVtNdWx0aVN1Yl1bNTNDRDg5MTRdLm1rdg&autoplay=1",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "library_file"
+  },
+  "17": {
+    "enabled": true,
+    "mode": "file",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": "http://192.168.1.12:8498/hls/local/L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1tFcmFpLXJhd3NdIFRva3lvIFJldmVuZ2VycyAtIFNhbnRlbiBTZW5zb3UgSGVuIC0gMDQgWzEwODBwIERTTlAgV0VCUmlwIEhFVkMgQUFDXVtNdWx0aVN1Yl1bNTUwREI4RjldLm1rdg/master.m3u8?token=000000000000000000000000000000000000000000000000",
+    "subtitle": {
+      "state": "ptbr",
+      "source": "embedded",
+      "translated": false,
+      "track": {
+        "ordinal": 2,
+        "index": 4,
+        "lang": "por",
+        "title": "DSNP_Portuguese(Brazil)",
+        "source": "embedded"
+      }
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000&local=L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1tFcmFpLXJhd3NdIFRva3lvIFJldmVuZ2VycyAtIFNhbnRlbiBTZW5zb3UgSGVuIC0gMDQgWzEwODBwIERTTlAgV0VCUmlwIEhFVkMgQUFDXVtNdWx0aVN1Yl1bNTUwREI4RjldLm1rdg&autoplay=1",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "library_file"
+  },
+  "18": {
+    "enabled": true,
+    "mode": "file",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": "http://192.168.1.12:8498/hls/local/L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1tFcmFpLXJhd3NdIFRva3lvIFJldmVuZ2VycyAtIFNhbnRlbiBTZW5zb3UgSGVuIC0gMDUgWzEwODBwIERTTlAgV0VCUmlwIEhFVkMgQUFDXVtNdWx0aVN1Yl1bREMxN0ZDMDhdLm1rdg/master.m3u8?token=000000000000000000000000000000000000000000000000",
+    "subtitle": {
+      "state": "ptbr",
+      "source": "embedded",
+      "translated": false,
+      "track": {
+        "ordinal": 2,
+        "index": 4,
+        "lang": "por",
+        "title": "DSNP_Portuguese(Brazil)",
+        "source": "embedded"
+      }
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000&local=L2FuaW1lcy9Ub2t5byBSZXZlbmdlcnMtIFNhbnRlbiBTZW5zb3UtaGVuL1tFcmFpLXJhd3NdIFRva3lvIFJldmVuZ2VycyAtIFNhbnRlbiBTZW5zb3UgSGVuIC0gMDUgWzEwODBwIERTTlAgV0VCUmlwIEhFVkMgQUFDXVtNdWx0aVN1Yl1bREMxN0ZDMDhdLm1rdg&autoplay=1",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "library_file"
+  },
+  "19": {
+    "enabled": false,
+    "mode": "none",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": null,
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "no_file"
+  },
+  "20": {
+    "enabled": false,
+    "mode": "none",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": null,
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "no_file"
+  },
+  "21": {
+    "enabled": false,
+    "mode": "none",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": null,
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "no_file"
+  },
+  "22": {
+    "enabled": false,
+    "mode": "none",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": null,
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "no_download"
+  },
+  "23": {
+    "enabled": false,
+    "mode": "none",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": null,
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "no_download"
+  },
+  "24": {
+    "enabled": false,
+    "mode": "none",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": null,
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "no_download"
+  },
+  "25": {
+    "enabled": false,
+    "mode": "none",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": null,
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "no_download"
+  },
+  "26": {
+    "enabled": false,
+    "mode": "none",
+    "hash": null,
+    "file_index": null,
+    "title": "",
+    "hls_url": null,
+    "subtitle": {
+      "state": "none",
+      "source": "none",
+      "translated": false,
+      "track": null
+    },
+    "playerUrl": "http://192.168.1.12:8498?token=000000000000000000000000000000000000000000000000",
+    "playerBaseUrl": "http://192.168.1.12:8498",
+    "playerToken": "000000000000000000000000000000000000000000000000",
+    "reason": "no_download"
+  }
+}

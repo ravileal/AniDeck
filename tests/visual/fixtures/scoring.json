@@ -1,0 +1,852 @@
+{
+  "seriesId": null,
+  "source": "defaults",
+  "profile": {
+    "required": [],
+    "preferred": [],
+    "rejected": ["camrip", "hdcam", "telesync", "dvdscr", "watermark"],
+    "aliases": [],
+    "preferPtbr": true,
+    "preferredGroups": [],
+    "values": {
+      "sets": [
+        {
+          "id": "subs",
+          "label": "Legendas",
+          "keyPrefix": "subs",
+          "values": [
+            {
+              "id": "ptbr",
+              "label": "PT-BR",
+              "patterns": ["/\\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\\b/i"],
+              "weight": 30
+            },
+            {
+              "id": "multi",
+              "label": "Multi",
+              "patterns": [
+                "/\\berai-raws\\b/i",
+                "/\\b(?:multi[- ]?subs?|multisubs?|multi[- ]?subtitle[sd]?|multi[- ]?legendas?)\\b/i"
+              ],
+              "weight": 26
+            },
+            {
+              "id": "raw",
+              "label": "Raw",
+              "patterns": ["/\\[raw\\]|\\braw\\b/i"],
+              "weight": -100
+            },
+            {
+              "id": "eng",
+              "label": "Inglês",
+              "patterns": [
+                "/\\beng(?:lish)?\\s*(?:sub(?:s|bed|title[sd]?)?)\\b|\\bsubbed\\b/i",
+                "/\\b(?:cr|crunchyroll)\\b/i"
+              ],
+              "weight": 6
+            },
+            {
+              "id": "unknown",
+              "label": "Sem sinal",
+              "patterns": [],
+              "weight": 0
+            }
+          ]
+        },
+        {
+          "id": "resolution",
+          "label": "Resolução",
+          "keyPrefix": "res",
+          "values": [
+            {
+              "id": "2160p",
+              "label": "2160p",
+              "patterns": ["/(?<!\\d)2160[pi]\\b|\\b4k\\b|\\buhd\\b/i"],
+              "weight": 12
+            },
+            {
+              "id": "1080p",
+              "label": "1080p",
+              "patterns": ["/(?<!\\d)1080[pi]\\b|(?<!\\d)1920\\s*[x×]\\s*1080\\b|\\bfhd\\b/i"],
+              "weight": 10
+            },
+            {
+              "id": "720p",
+              "label": "720p",
+              "patterns": ["/(?<!\\d)720[pi]\\b|(?<!\\d)1280\\s*[x×]\\s*720\\b/i"],
+              "weight": 5
+            },
+            {
+              "id": "480p",
+              "label": "480p",
+              "patterns": ["/(?<!\\d)480[pi]\\b|(?<!\\d)(?:854|640|720|852)\\s*[x×]\\s*480\\b/i"],
+              "weight": -5
+            }
+          ]
+        },
+        {
+          "id": "codec",
+          "label": "Codec",
+          "keyPrefix": "codec",
+          "values": [
+            {
+              "id": "av1",
+              "label": "AV1",
+              "patterns": ["/\\bav1\\b/i"],
+              "weight": 6
+            },
+            {
+              "id": "h265",
+              "label": "H.265",
+              "patterns": ["/\\b(?:h\\.?\\s?265|hevc\\d*|x265)\\b/i"],
+              "weight": 6
+            },
+            {
+              "id": "h264",
+              "label": "H.264",
+              "patterns": ["/\\b(?:h\\.?\\s?264|avc|x264)\\b/i"],
+              "weight": 3
+            }
+          ]
+        },
+        {
+          "id": "source",
+          "label": "Fonte",
+          "keyPrefix": "source",
+          "values": [
+            {
+              "id": "BD",
+              "label": "Blu-ray",
+              "patterns": ["/\\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)(?![a-z])/i"],
+              "weight": 8
+            },
+            {
+              "id": "WEB",
+              "label": "WEB",
+              "patterns": ["/\\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)(?![a-z])/i"],
+              "weight": 5
+            },
+            {
+              "id": "DVD",
+              "label": "DVD",
+              "patterns": ["/\\b(?:dvd|dvdrip|dvd5|dvd9)(?![a-z])/i"],
+              "weight": 0
+            },
+            {
+              "id": "TV",
+              "label": "TV",
+              "patterns": ["/\\b(?:tv|tvrip|hdtv)(?![a-z])/i"],
+              "weight": 2
+            }
+          ]
+        }
+      ],
+      "seederTiers": [
+        {
+          "minSeeders": 50,
+          "weight": 22
+        },
+        {
+          "minSeeders": 10,
+          "maxSeeders": 49,
+          "weight": 12
+        },
+        {
+          "minSeeders": 1,
+          "maxSeeders": 9,
+          "weight": 4
+        }
+      ],
+      "subtitles": [
+        {
+          "id": "ptbr",
+          "label": "PT-BR",
+          "patterns": ["/\\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\\b/i"],
+          "weight": 30
+        },
+        {
+          "id": "multi",
+          "label": "Multi",
+          "patterns": [
+            "/\\berai-raws\\b/i",
+            "/\\b(?:multi[- ]?subs?|multisubs?|multi[- ]?subtitle[sd]?|multi[- ]?legendas?)\\b/i"
+          ],
+          "weight": 26
+        },
+        {
+          "id": "raw",
+          "label": "Raw",
+          "patterns": ["/\\[raw\\]|\\braw\\b/i"],
+          "weight": -100
+        },
+        {
+          "id": "eng",
+          "label": "Inglês",
+          "patterns": [
+            "/\\beng(?:lish)?\\s*(?:sub(?:s|bed|title[sd]?)?)\\b|\\bsubbed\\b/i",
+            "/\\b(?:cr|crunchyroll)\\b/i"
+          ],
+          "weight": 6
+        },
+        {
+          "id": "unknown",
+          "label": "Sem sinal",
+          "patterns": [],
+          "weight": 0
+        }
+      ],
+      "resolutions": [
+        {
+          "id": "2160p",
+          "label": "2160p",
+          "patterns": ["/(?<!\\d)2160[pi]\\b|\\b4k\\b|\\buhd\\b/i"],
+          "weight": 12
+        },
+        {
+          "id": "1080p",
+          "label": "1080p",
+          "patterns": ["/(?<!\\d)1080[pi]\\b|(?<!\\d)1920\\s*[x×]\\s*1080\\b|\\bfhd\\b/i"],
+          "weight": 10
+        },
+        {
+          "id": "720p",
+          "label": "720p",
+          "patterns": ["/(?<!\\d)720[pi]\\b|(?<!\\d)1280\\s*[x×]\\s*720\\b/i"],
+          "weight": 5
+        },
+        {
+          "id": "480p",
+          "label": "480p",
+          "patterns": ["/(?<!\\d)480[pi]\\b|(?<!\\d)(?:854|640|720|852)\\s*[x×]\\s*480\\b/i"],
+          "weight": -5
+        }
+      ],
+      "codecs": [
+        {
+          "id": "av1",
+          "label": "AV1",
+          "patterns": ["/\\bav1\\b/i"],
+          "weight": 6
+        },
+        {
+          "id": "h265",
+          "label": "H.265",
+          "patterns": ["/\\b(?:h\\.?\\s?265|hevc\\d*|x265)\\b/i"],
+          "weight": 6
+        },
+        {
+          "id": "h264",
+          "label": "H.264",
+          "patterns": ["/\\b(?:h\\.?\\s?264|avc|x264)\\b/i"],
+          "weight": 3
+        }
+      ],
+      "sources": [
+        {
+          "id": "BD",
+          "label": "Blu-ray",
+          "patterns": ["/\\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)(?![a-z])/i"],
+          "weight": 8
+        },
+        {
+          "id": "WEB",
+          "label": "WEB",
+          "patterns": ["/\\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)(?![a-z])/i"],
+          "weight": 5
+        },
+        {
+          "id": "DVD",
+          "label": "DVD",
+          "patterns": ["/\\b(?:dvd|dvdrip|dvd5|dvd9)(?![a-z])/i"],
+          "weight": 0
+        },
+        {
+          "id": "TV",
+          "label": "TV",
+          "patterns": ["/\\b(?:tv|tvrip|hdtv)(?![a-z])/i"],
+          "weight": 2
+        }
+      ]
+    },
+    "categories": ["1_3", "1_2"],
+    "weights": {
+      "subsPtbr": 30,
+      "subsMulti": 26,
+      "subsRaw": -100,
+      "subsEng": 6,
+      "subsUnknown": 0,
+      "res2160p": 12,
+      "res1080p": 10,
+      "res720p": 5,
+      "res480p": -5,
+      "codecAv1": 6,
+      "codecH265": 6,
+      "codecH264": 3,
+      "sourceBd": 8,
+      "sourceWeb": 5,
+      "sourceDvd": 0,
+      "sourceTv": 2,
+      "seeders50": 22,
+      "seeders10": 12,
+      "seeders1": 4,
+      "trusted": 5,
+      "categoryEnglish": 2,
+      "categoryNonEnglish": 3,
+      "preferredGroup": 20,
+      "preferredTerm": 8,
+      "sizeWithinLimit": 5,
+      "sizeOverLimit": -20,
+      "titleMatch": 10,
+      "episodeMatch": 8,
+      "seasonMatch": 3,
+      "seasonMismatch": -10
+    }
+  },
+  "defaults": {
+    "required": [],
+    "preferred": [],
+    "rejected": ["camrip", "hdcam", "telesync", "dvdscr", "watermark"],
+    "aliases": [],
+    "preferPtbr": true,
+    "preferredGroups": [],
+    "values": {
+      "sets": [
+        {
+          "id": "subs",
+          "label": "Legendas",
+          "keyPrefix": "subs",
+          "values": [
+            {
+              "id": "ptbr",
+              "label": "PT-BR",
+              "patterns": ["/\\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\\b/i"],
+              "weight": 30
+            },
+            {
+              "id": "multi",
+              "label": "Multi",
+              "patterns": [
+                "/\\berai-raws\\b/i",
+                "/\\b(?:multi[- ]?subs?|multisubs?|multi[- ]?subtitle[sd]?|multi[- ]?legendas?)\\b/i"
+              ],
+              "weight": 26
+            },
+            {
+              "id": "raw",
+              "label": "Raw",
+              "patterns": ["/\\[raw\\]|\\braw\\b/i"],
+              "weight": -100
+            },
+            {
+              "id": "eng",
+              "label": "Inglês",
+              "patterns": [
+                "/\\beng(?:lish)?\\s*(?:sub(?:s|bed|title[sd]?)?)\\b|\\bsubbed\\b/i",
+                "/\\b(?:cr|crunchyroll)\\b/i"
+              ],
+              "weight": 6
+            },
+            {
+              "id": "unknown",
+              "label": "Sem sinal",
+              "patterns": [],
+              "weight": 0
+            }
+          ]
+        },
+        {
+          "id": "resolution",
+          "label": "Resolução",
+          "keyPrefix": "res",
+          "values": [
+            {
+              "id": "2160p",
+              "label": "2160p",
+              "patterns": ["/(?<!\\d)2160[pi]\\b|\\b4k\\b|\\buhd\\b/i"],
+              "weight": 12
+            },
+            {
+              "id": "1080p",
+              "label": "1080p",
+              "patterns": ["/(?<!\\d)1080[pi]\\b|(?<!\\d)1920\\s*[x×]\\s*1080\\b|\\bfhd\\b/i"],
+              "weight": 10
+            },
+            {
+              "id": "720p",
+              "label": "720p",
+              "patterns": ["/(?<!\\d)720[pi]\\b|(?<!\\d)1280\\s*[x×]\\s*720\\b/i"],
+              "weight": 5
+            },
+            {
+              "id": "480p",
+              "label": "480p",
+              "patterns": ["/(?<!\\d)480[pi]\\b|(?<!\\d)(?:854|640|720|852)\\s*[x×]\\s*480\\b/i"],
+              "weight": -5
+            }
+          ]
+        },
+        {
+          "id": "codec",
+          "label": "Codec",
+          "keyPrefix": "codec",
+          "values": [
+            {
+              "id": "av1",
+              "label": "AV1",
+              "patterns": ["/\\bav1\\b/i"],
+              "weight": 6
+            },
+            {
+              "id": "h265",
+              "label": "H.265",
+              "patterns": ["/\\b(?:h\\.?\\s?265|hevc\\d*|x265)\\b/i"],
+              "weight": 6
+            },
+            {
+              "id": "h264",
+              "label": "H.264",
+              "patterns": ["/\\b(?:h\\.?\\s?264|avc|x264)\\b/i"],
+              "weight": 3
+            }
+          ]
+        },
+        {
+          "id": "source",
+          "label": "Fonte",
+          "keyPrefix": "source",
+          "values": [
+            {
+              "id": "BD",
+              "label": "Blu-ray",
+              "patterns": ["/\\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)(?![a-z])/i"],
+              "weight": 8
+            },
+            {
+              "id": "WEB",
+              "label": "WEB",
+              "patterns": ["/\\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)(?![a-z])/i"],
+              "weight": 5
+            },
+            {
+              "id": "DVD",
+              "label": "DVD",
+              "patterns": ["/\\b(?:dvd|dvdrip|dvd5|dvd9)(?![a-z])/i"],
+              "weight": 0
+            },
+            {
+              "id": "TV",
+              "label": "TV",
+              "patterns": ["/\\b(?:tv|tvrip|hdtv)(?![a-z])/i"],
+              "weight": 2
+            }
+          ]
+        }
+      ],
+      "seederTiers": [
+        {
+          "minSeeders": 50,
+          "weight": 22
+        },
+        {
+          "minSeeders": 10,
+          "maxSeeders": 49,
+          "weight": 12
+        },
+        {
+          "minSeeders": 1,
+          "maxSeeders": 9,
+          "weight": 4
+        }
+      ],
+      "subtitles": [
+        {
+          "id": "ptbr",
+          "label": "PT-BR",
+          "patterns": ["/\\b(?:pt[- ]?br|ptbr|portugu[eê]s|portuguese|brazilian)\\b/i"],
+          "weight": 30
+        },
+        {
+          "id": "multi",
+          "label": "Multi",
+          "patterns": [
+            "/\\berai-raws\\b/i",
+            "/\\b(?:multi[- ]?subs?|multisubs?|multi[- ]?subtitle[sd]?|multi[- ]?legendas?)\\b/i"
+          ],
+          "weight": 26
+        },
+        {
+          "id": "raw",
+          "label": "Raw",
+          "patterns": ["/\\[raw\\]|\\braw\\b/i"],
+          "weight": -100
+        },
+        {
+          "id": "eng",
+          "label": "Inglês",
+          "patterns": [
+            "/\\beng(?:lish)?\\s*(?:sub(?:s|bed|title[sd]?)?)\\b|\\bsubbed\\b/i",
+            "/\\b(?:cr|crunchyroll)\\b/i"
+          ],
+          "weight": 6
+        },
+        {
+          "id": "unknown",
+          "label": "Sem sinal",
+          "patterns": [],
+          "weight": 0
+        }
+      ],
+      "resolutions": [
+        {
+          "id": "2160p",
+          "label": "2160p",
+          "patterns": ["/(?<!\\d)2160[pi]\\b|\\b4k\\b|\\buhd\\b/i"],
+          "weight": 12
+        },
+        {
+          "id": "1080p",
+          "label": "1080p",
+          "patterns": ["/(?<!\\d)1080[pi]\\b|(?<!\\d)1920\\s*[x×]\\s*1080\\b|\\bfhd\\b/i"],
+          "weight": 10
+        },
+        {
+          "id": "720p",
+          "label": "720p",
+          "patterns": ["/(?<!\\d)720[pi]\\b|(?<!\\d)1280\\s*[x×]\\s*720\\b/i"],
+          "weight": 5
+        },
+        {
+          "id": "480p",
+          "label": "480p",
+          "patterns": ["/(?<!\\d)480[pi]\\b|(?<!\\d)(?:854|640|720|852)\\s*[x×]\\s*480\\b/i"],
+          "weight": -5
+        }
+      ],
+      "codecs": [
+        {
+          "id": "av1",
+          "label": "AV1",
+          "patterns": ["/\\bav1\\b/i"],
+          "weight": 6
+        },
+        {
+          "id": "h265",
+          "label": "H.265",
+          "patterns": ["/\\b(?:h\\.?\\s?265|hevc\\d*|x265)\\b/i"],
+          "weight": 6
+        },
+        {
+          "id": "h264",
+          "label": "H.264",
+          "patterns": ["/\\b(?:h\\.?\\s?264|avc|x264)\\b/i"],
+          "weight": 3
+        }
+      ],
+      "sources": [
+        {
+          "id": "BD",
+          "label": "Blu-ray",
+          "patterns": ["/\\b(?:bd|bdrip|bdremux|blu-?ray|bdmv)(?![a-z])/i"],
+          "weight": 8
+        },
+        {
+          "id": "WEB",
+          "label": "WEB",
+          "patterns": ["/\\b(?:web|webrip|web-?dl|webdl|cr|crunchyroll)(?![a-z])/i"],
+          "weight": 5
+        },
+        {
+          "id": "DVD",
+          "label": "DVD",
+          "patterns": ["/\\b(?:dvd|dvdrip|dvd5|dvd9)(?![a-z])/i"],
+          "weight": 0
+        },
+        {
+          "id": "TV",
+          "label": "TV",
+          "patterns": ["/\\b(?:tv|tvrip|hdtv)(?![a-z])/i"],
+          "weight": 2
+        }
+      ]
+    },
+    "categories": ["1_3", "1_2"],
+    "weights": {
+      "subsPtbr": 30,
+      "subsMulti": 26,
+      "subsRaw": -100,
+      "subsEng": 6,
+      "subsUnknown": 0,
+      "res2160p": 12,
+      "res1080p": 10,
+      "res720p": 5,
+      "res480p": -5,
+      "codecAv1": 6,
+      "codecH265": 6,
+      "codecH264": 3,
+      "sourceBd": 8,
+      "sourceWeb": 5,
+      "sourceDvd": 0,
+      "sourceTv": 2,
+      "seeders50": 22,
+      "seeders10": 12,
+      "seeders1": 4,
+      "trusted": 5,
+      "categoryEnglish": 2,
+      "categoryNonEnglish": 3,
+      "preferredGroup": 20,
+      "preferredTerm": 8,
+      "sizeWithinLimit": 5,
+      "sizeOverLimit": -20,
+      "titleMatch": 10,
+      "episodeMatch": 8,
+      "seasonMatch": 3,
+      "seasonMismatch": -10
+    }
+  },
+  "stored": false,
+  "attributes": [
+    {
+      "key": "subs",
+      "label": "Legendas",
+      "values": [
+        {
+          "value": "ptbr",
+          "label": "PT-BR",
+          "count": 0,
+          "weight": 30,
+          "key": "subsPtbr"
+        },
+        {
+          "value": "multi",
+          "label": "Multi",
+          "count": 0,
+          "weight": 26,
+          "key": "subsMulti"
+        },
+        {
+          "value": "raw",
+          "label": "Raw",
+          "count": 0,
+          "weight": -100,
+          "key": "subsRaw"
+        },
+        {
+          "value": "eng",
+          "label": "Inglês",
+          "count": 0,
+          "weight": 6,
+          "key": "subsEng"
+        },
+        {
+          "value": "unknown",
+          "label": "Sem sinal",
+          "count": 0,
+          "weight": 0,
+          "key": "subsUnknown"
+        }
+      ]
+    },
+    {
+      "key": "resolution",
+      "label": "Resolução",
+      "values": [
+        {
+          "value": "2160p",
+          "label": "2160p",
+          "count": 0,
+          "weight": 12,
+          "key": "res2160p"
+        },
+        {
+          "value": "1080p",
+          "label": "1080p",
+          "count": 0,
+          "weight": 10,
+          "key": "res1080p"
+        },
+        {
+          "value": "720p",
+          "label": "720p",
+          "count": 0,
+          "weight": 5,
+          "key": "res720p"
+        },
+        {
+          "value": "480p",
+          "label": "480p",
+          "count": 0,
+          "weight": -5,
+          "key": "res480p"
+        }
+      ]
+    },
+    {
+      "key": "codec",
+      "label": "Codec",
+      "values": [
+        {
+          "value": "av1",
+          "label": "AV1",
+          "count": 0,
+          "weight": 6,
+          "key": "codecAv1"
+        },
+        {
+          "value": "h265",
+          "label": "H.265",
+          "count": 0,
+          "weight": 6,
+          "key": "codecH265"
+        },
+        {
+          "value": "h264",
+          "label": "H.264",
+          "count": 0,
+          "weight": 3,
+          "key": "codecH264"
+        }
+      ]
+    },
+    {
+      "key": "source",
+      "label": "Fonte",
+      "values": [
+        {
+          "value": "BD",
+          "label": "Blu-ray",
+          "count": 0,
+          "weight": 8,
+          "key": "sourceBd"
+        },
+        {
+          "value": "WEB",
+          "label": "WEB",
+          "count": 0,
+          "weight": 5,
+          "key": "sourceWeb"
+        },
+        {
+          "value": "DVD",
+          "label": "DVD",
+          "count": 0,
+          "weight": 0,
+          "key": "sourceDvd"
+        },
+        {
+          "value": "TV",
+          "label": "TV",
+          "count": 0,
+          "weight": 2,
+          "key": "sourceTv"
+        }
+      ]
+    },
+    {
+      "key": "seeders",
+      "label": "Seeders",
+      "values": [
+        {
+          "value": "50",
+          "label": "50+",
+          "count": 0,
+          "weight": 22,
+          "key": "seeders50"
+        },
+        {
+          "value": "10",
+          "label": "10–49",
+          "count": 0,
+          "weight": 12,
+          "key": "seeders10"
+        },
+        {
+          "value": "1",
+          "label": "1–9",
+          "count": 0,
+          "weight": 4,
+          "key": "seeders1"
+        },
+        {
+          "value": "0",
+          "label": "0",
+          "count": 0,
+          "weight": 0,
+          "key": null
+        }
+      ]
+    },
+    {
+      "key": "trusted",
+      "label": "Confiança do indexer",
+      "values": [
+        {
+          "value": "true",
+          "label": "Indexer confiável",
+          "count": 0,
+          "weight": 5,
+          "key": "trusted"
+        },
+        {
+          "value": "false",
+          "label": "Sem selo de confiança",
+          "count": 0,
+          "weight": 0,
+          "key": null
+        }
+      ]
+    },
+    {
+      "key": "category",
+      "label": "Categoria",
+      "values": [
+        {
+          "value": "non_english",
+          "label": "Legendado (não-inglês)",
+          "count": 0,
+          "weight": 3,
+          "key": "categoryNonEnglish"
+        },
+        {
+          "value": "english",
+          "label": "Inglês",
+          "count": 0,
+          "weight": 2,
+          "key": "categoryEnglish"
+        },
+        {
+          "value": "none",
+          "label": "Sem categoria",
+          "count": 0,
+          "weight": 0,
+          "key": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Tamanho",
+      "values": [
+        {
+          "value": "within",
+          "label": "Dentro do limite",
+          "count": 0,
+          "weight": 5,
+          "key": "sizeWithinLimit"
+        },
+        {
+          "value": "over",
+          "label": "Acima do limite",
+          "count": 0,
+          "weight": -20,
+          "key": "sizeOverLimit"
+        }
+      ]
+    },
+    {
+      "key": "group",
+      "label": "Grupo de lançamento",
+      "values": []
+    }
+  ],
+  "releaseCount": 0
+}

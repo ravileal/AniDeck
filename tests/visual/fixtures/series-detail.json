@@ -67,7 +67,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": "http://192.168.1.12:8498/thumb/e980dbf1a2f46bdf7bb7b3ac138d13418d6e0948/0?token=000000000000000000000000000000000000000000000000&t=30",
-      "playback": { "state": "ready", "reason": null }
+      "playback": {
+        "state": "ready",
+        "reason": null
+      }
     },
     {
       "id": 15,
@@ -101,7 +104,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": "http://192.168.1.12:8498/thumb/83a72cf259b2007dda4e0fe77748b500eb7bc636/0?token=000000000000000000000000000000000000000000000000&t=30",
-      "playback": { "state": "ready", "reason": null }
+      "playback": {
+        "state": "ready",
+        "reason": null
+      }
     },
     {
       "id": 16,
@@ -133,9 +139,16 @@
       },
       "pack": null,
       "synthetic": false,
-      "progress": { "positionSeconds": 15.278642, "durationSeconds": 1469.098, "watched": false },
+      "progress": {
+        "positionSeconds": 15.278642,
+        "durationSeconds": 1469.098,
+        "watched": false
+      },
       "thumbUrl": "http://192.168.1.12:8498/thumb/b082773570c4b1373680f8189660b9d3ce67ba61/0?token=000000000000000000000000000000000000000000000000&t=146.91",
-      "playback": { "state": "ready", "reason": null }
+      "playback": {
+        "state": "ready",
+        "reason": null
+      }
     },
     {
       "id": 17,
@@ -167,9 +180,16 @@
       },
       "pack": null,
       "synthetic": false,
-      "progress": { "positionSeconds": 9.133175, "durationSeconds": 1469.051, "watched": false },
+      "progress": {
+        "positionSeconds": 9.133175,
+        "durationSeconds": 1469.051,
+        "watched": false
+      },
       "thumbUrl": "http://192.168.1.12:8498/thumb/6efe3d1c6fd6e1d2c6407aa04fe64524e886952a/0?token=000000000000000000000000000000000000000000000000&t=146.905",
-      "playback": { "state": "ready", "reason": null }
+      "playback": {
+        "state": "ready",
+        "reason": null
+      }
     },
     {
       "id": 18,
@@ -201,9 +221,16 @@
       },
       "pack": null,
       "synthetic": false,
-      "progress": { "positionSeconds": 772.039963, "durationSeconds": 1469.013, "watched": false },
+      "progress": {
+        "positionSeconds": 772.039963,
+        "durationSeconds": 1469.013,
+        "watched": false
+      },
       "thumbUrl": "http://192.168.1.12:8498/thumb/58f13c688af1ec587f6d139338d0c1d0575af941/0?token=000000000000000000000000000000000000000000000000&t=146.901",
-      "playback": { "state": "ready", "reason": null }
+      "playback": {
+        "state": "ready",
+        "reason": null
+      }
     },
     {
       "id": 19,
@@ -229,7 +256,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": null,
-      "playback": { "state": "no_file", "reason": null }
+      "playback": {
+        "state": "no_file",
+        "reason": null
+      }
     },
     {
       "id": 20,
@@ -255,7 +285,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": null,
-      "playback": { "state": "no_file", "reason": null }
+      "playback": {
+        "state": "no_file",
+        "reason": null
+      }
     },
     {
       "id": 21,
@@ -281,7 +314,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": null,
-      "playback": { "state": "no_file", "reason": null }
+      "playback": {
+        "state": "no_file",
+        "reason": null
+      }
     },
     {
       "id": 22,
@@ -301,7 +337,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": null,
-      "playback": { "state": "no_file", "reason": null }
+      "playback": {
+        "state": "no_file",
+        "reason": null
+      }
     },
     {
       "id": 23,
@@ -321,7 +360,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": null,
-      "playback": { "state": "no_file", "reason": null }
+      "playback": {
+        "state": "no_file",
+        "reason": null
+      }
     },
     {
       "id": 24,
@@ -341,7 +383,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": null,
-      "playback": { "state": "no_file", "reason": null }
+      "playback": {
+        "state": "no_file",
+        "reason": null
+      }
     },
     {
       "id": 25,
@@ -361,7 +406,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": null,
-      "playback": { "state": "no_file", "reason": null }
+      "playback": {
+        "state": "no_file",
+        "reason": null
+      }
     },
     {
       "id": 26,
@@ -381,7 +429,10 @@
       "synthetic": false,
       "progress": null,
       "thumbUrl": null,
-      "playback": { "state": "no_file", "reason": null }
+      "playback": {
+        "state": "no_file",
+        "reason": null
+      }
     }
   ],
   "relations": [

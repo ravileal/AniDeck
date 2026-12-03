@@ -8,8 +8,14 @@ import { defineConfig } from '@playwright/test';
  * title block that lost its alignment) each passed 1,350 Vitest tests. This runner measures the
  * same screens Chromium paints and compares the numbers with the committed baseline.
  *
- * Two viewports, one browser: the desktop layouts are pinned at 1280×800 and 1440×900, the two
- * widths the mockup was approved on. `fullyParallel: false` with a single worker because this
+ * Three viewports, one browser: the desktop layouts are pinned at 1280×800 and 1440×900, the two
+ * widths the mockup was approved on, and 1920×1080 is the television's own ruler (the 10-foot
+ * screens are watched at that size, so that is where their geometry is contractual). Every route
+ * runs in all three: the TV screens are also reachable from a desktop browser window, and pinning
+ * "this route only at that size" would be a rule the product does not have. `deviceScaleFactor: 1`
+ * everywhere so a measurement in CSS pixels means the same thing in every project.
+ *
+ * `fullyParallel: false` with a single worker because this
  * machine also builds and runs the sandbox: two Chromium instances competing for cores is how a
  * 400 ms paint turns into a timeout that looks like a layout bug. The per-test budget is therefore
  * generous (60 s) and every wait is anchored on an element, never on a guess.
@@ -34,8 +40,10 @@ export default defineConfig({
   },
   projects: [
     // Named after their viewport: the baseline key is `<route>@<project name>`.
-    { name: '1280x800', use: { viewport: { width: 1280, height: 800 } } },
-    { name: '1440x900', use: { viewport: { width: 1440, height: 900 } } },
+    { name: '1280x800', use: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 } },
+    { name: '1440x900', use: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } },
+    // The TV's ruler: 1080p, the size the 10-foot layout is designed and watched at.
+    { name: '1920x1080', use: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
   ],
   webServer: {
     command: 'npx vite --port 5300 --strictPort',

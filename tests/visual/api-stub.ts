@@ -6,15 +6,22 @@ import type { Page, Route } from '@playwright/test';
  * The api the visual contract runs against: recorded fixtures, served by URL, with no real request
  * ever leaving the browser.
  *
- * The fixture files are real captures (`tests/visual/fixtures/`), so the screens draw the same
- * number of cards — and therefore the same grid — as the sandbox did on the day they were taken.
- * Which fixture answers which URL is a fixed table: a fixture that is missing never falls back to
- * the network, it answers the empty shape the screen can already draw, because a test that reaches
- * the real api is a test that fails when the sandbox is down and passes when it is not.
+ * The fixture files are real captures (`tests/visual/fixtures/`, taken from the sandbox at
+ * `127.0.0.1:8481`), so the screens draw the same number of cards — and therefore the same grid —
+ * as the sandbox did on the day they were taken. Which fixture answers which URL is a fixed table:
+ * a fixture that is missing never falls back to the network, it answers the empty shape the screen
+ * can already draw, because a test that reaches the real api is a test that fails when the sandbox
+ * is down and passes when it is not.
  *
  * The queue is the one screen whose rows arrive on SSE, not on a read: `/api/v1/queue/stream` is
  * served as one `queue` frame with the recorded rows, followed by `retry: 60000` so the browser
  * does not reopen the stream mid-measurement.
+ *
+ * `/api/v1/metadata/season` is the one answer that carries transport metadata the screen reads: the
+ * lazy «Lançamentos» wall walks pages while `x-season-has-next` says the cour continues, and the
+ * sandbox's cour holds 5 000 entries (AniList's own count), so the stub answers the recorded page
+ * and *stops* — `x-season-has-next: false`. The payload is the capture verbatim; only the paging
+ * verdict is pinned, because an endless cour is a wall that never stops painting.
  */
 
 const FIXTURES = path.join(__dirname, 'fixtures');
@@ -32,8 +39,19 @@ const series = readFixture<SeriesRow[]>('series.json');
 const detail = readFixture<Json>('series-detail.json');
 const season = readFixture<Json[]>('season.json');
 const queue = readFixture<Json[]>('queue.json');
+const scoring = readFixture<Json>('scoring.json');
+const seriesScoring = readFixture<Json>('series-scoring.json');
+const preview = readFixture<Json>('anilist-16498.json');
+const search = readFixture<Json[]>('metadata-search.json');
+const playback = readFixture<Record<string, Json>>('episode-playback.json');
 
 const seriesById = new Map(series.map((row) => [row.id, row]));
+
+/** The one AniList entry the fixtures carry, and the id every `/anilist/:id` screen opens. */
+const PREVIEW_ANILIST_ID = 16498;
+
+/** The one series whose detail, scoring and playback were recorded. */
+const DETAIL_SERIES_ID = 2;
 
 /** The shell's `GET /config`; the chips in the rail's footer read these three facts. */
 const CONFIG: Json = {
@@ -66,36 +84,70 @@ const QUEUE_STREAM =
     items: queue,
   });
 
-const json = (route: Route, body: unknown): Promise<void> =>
+const json = (route: Route, body: unknown, headers: Record<string, string> = {}): Promise<void> =>
   route.fulfill({
     status: 200,
     contentType: 'application/json',
+    headers,
     body: JSON.stringify(body),
   });
 
+/** One row of the table: the body plus the two things a route can also carry. */
+interface Answer {
+  body: unknown;
+  /** Response headers the client reads — only the season's paging verdict does. */
+  headers?: Record<string, string>;
+  /** Non-200, for the paths whose honest answer is "not found". */
+  status?: number;
+}
+
 /**
- * The body for one api path, or `undefined` when the path is not in the table.
+ * The answer for one api path, or `undefined` when the path is not in the table.
  *
  * `detail` is the only recorded series with episodes; every other id answers its library row with
  * an empty episode list, which is the shape the contract allows and the one the card already knows
  * how to draw. Without it the library's per-series reads crash on `episodes` not being iterable.
  */
-function apiBody(pathname: string): unknown {
-  if (pathname === '/api/v1/series') return series;
-  if (pathname === '/api/v1/series/2') return detail;
-  if (pathname === '/api/v1/metadata/season') return season;
-  if (pathname === '/api/v1/queue') return queue;
-  if (pathname === '/api/v1/queue/swaps') return [];
-  if (pathname === '/api/v1/queue/files') return [];
+function apiAnswer(pathname: string): Answer | undefined {
+  if (pathname === '/api/v1/series') return { body: series };
+  if (pathname === `/api/v1/series/${String(DETAIL_SERIES_ID)}`) return { body: detail };
+  if (pathname === '/api/v1/scoring') return { body: scoring };
+  if (pathname === `/api/v1/series/${String(DETAIL_SERIES_ID)}/scoring`) {
+    return { body: seriesScoring };
+  }
+  if (pathname === '/api/v1/metadata/season') {
+    return { body: season, headers: { 'x-season-page': '1', 'x-season-has-next': 'false' } };
+  }
+  if (pathname === '/api/v1/metadata/search') return { body: search };
+  if (pathname === '/api/v1/queue') return { body: queue };
+  if (pathname === '/api/v1/queue/swaps') return { body: [] };
+  if (pathname === '/api/v1/queue/files') return { body: [] };
+
+  const previewMatch = /^\/api\/v1\/metadata\/anilist\/(\d+)$/.exec(pathname);
+  if (previewMatch !== null) {
+    // AniList does not know an id outside the capture: the screen's own 404 branch is the honest
+    // answer, never an empty object it would half-paint.
+    return Number(previewMatch[1]) === PREVIEW_ANILIST_ID
+      ? { body: preview }
+      : { body: { error: 'not_found' }, status: 404 };
+  }
+
+  const playbackMatch = /^\/api\/v1\/episodes\/(\d+)\/playback$/.exec(pathname);
+  if (playbackMatch !== null) {
+    const answer = playback[playbackMatch[1] ?? ''];
+    return answer === undefined ? { body: { error: 'not_found' }, status: 404 } : { body: answer };
+  }
 
   const detailMatch = /^\/api\/v1\/series\/(\d+)$/.exec(pathname);
   if (detailMatch !== null) {
     const row = seriesById.get(Number(detailMatch[1]));
-    return row === undefined ? { items: [] } : { ...row, episodes: [], relations: [] };
+    return row === undefined
+      ? { body: { items: [] } }
+      : { body: { ...row, episodes: [], relations: [] } };
   }
 
   // An episode list is an array on the wire; a `{items: []}` here would crash the TV's `for…of`.
-  if (/^\/api\/v1\/series\/\d+\/episodes$/.test(pathname)) return [];
+  if (/^\/api\/v1\/series\/\d+\/episodes$/.test(pathname)) return { body: [] };
 
   return undefined;
 }
@@ -124,7 +176,17 @@ export async function stubApi(page: Page): Promise<void> {
         body: QUEUE_STREAM,
       });
     }
-    return json(route, apiBody(pathname) ?? { items: [] });
+    const answer = apiAnswer(pathname);
+    if (answer === undefined) return json(route, { items: [] });
+    if (answer.status !== undefined) {
+      return route.fulfill({
+        status: answer.status,
+        contentType: 'application/json',
+        headers: answer.headers ?? {},
+        body: JSON.stringify(answer.body),
+      });
+    }
+    return json(route, answer.body, answer.headers ?? {});
   });
 
   await page.route('**/config', (route) => json(route, CONFIG));
