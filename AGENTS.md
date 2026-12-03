@@ -1,8 +1,52 @@
 # AGENTS.md — anime-tracker
 
-Copy-paste commands for agents working on this repository. Run them from the repository root.
+Orientation for agents working on this repository. Run everything from the repository root.
 The sandbox stack is isolated (`anime-sandbox` project, loopback ports 8481/8491/8495); prod
 ports and `/opt/stacks/plex` are never touched. Every script is idempotent.
+
+## Read in this order before changing anything
+
+1. `README.md` — what the app is, the three invariants, the HTTP surface and the event contracts.
+2. `docs/architecture.md` — components, the five-step data flow, the queue state machine, failure modes.
+3. The contract doc of the area you are about to touch (table below).
+4. This file — the commands, and the rules of the road.
+
+## What lives where
+
+| Path | Responsibility | Rules for it |
+| --- | --- | --- |
+| `apps/api` | NestJS 11: config, SQLite, metadata, queue, importer, hub subscriber, serves the web bundle | `docs/contracts.md`, `docs/contract-drift.md` |
+| `apps/web` | React 18 + Vite: library, series detail, queue, TV shell and its screens | `docs/quality-gates.md` (tokens, 12 px font floor), visual contract below |
+| `packages/domain` | Pure entities and the queue state machine, no I/O | `docs/contracts.md` |
+| `packages/indexers` | Nyaa/TokyoTosho adapters, title parser, release scorer | `docs/quality-gates.md` (dead-code, duplication) |
+| `packages/event-hub` | Thin Nest module over `@ravileal/event-hub`: publish + HMAC subscriber | `docs/contracts.md` (event section) |
+| `infra/sandbox` | Compose stack, event topology, Transmission hook, state under `./data` | `docs/runbook.md` |
+| `scripts` | Gate steps, sandbox scripts, probes, E2E, coupling/quality/drift checks | this file |
+| `tests/visual` | Browser geometry contract: every route × three viewports against a versioned baseline | `docs/quality-gates.md` |
+| `fixtures` | Recorded AniList/RSS/importer corpus used by tests | — |
+
+## Two layers of tests, and what each can prove
+
+`vitest` runs in jsdom, which **has no layout engine**: `getComputedStyle` returns only inline
+styles, `grid-template-columns` is not resolved and `scrollWidth` is always zero. A green suite of
+1,300 component tests therefore proves behaviour, copy and structure — never that the screen still
+looks right. Three layout regressions (a grid losing a column, a card changing height, a title block
+drifting) passed straight through it.
+
+That is what `tests/visual` exists for: it drives Chromium, stubs the whole API from recorded
+fixtures, and compares measured geometry (grid columns and gap, landmark boxes to 1 px, minimum font
+size, horizontal overflow, colours outside the palette read from `theme.css`) against
+`tests/visual/baseline.json`, keyed `<route>@<viewport>`.
+
+```bash
+pnpm visual                          # 13 routes × 1280x800, 1440x900, 1920x1080 (~21 s)
+VISUAL_UPDATE=1 pnpm visual          # re-record the baseline — read the printed diff first
+VISUAL=1 pnpm run gate               # the 7th gate step, opt-in
+```
+
+Rules for it: never widen a tolerance to make a diff pass; when a layout change is intended,
+re-record and include the diff in the commit body; `/tv/play` is skipped on purpose (the player's
+chrome comes from a live HLS stream in another origin) and must not be reported as covered.
 
 ```bash
 # --- install + static checks ---------------------------------------------------------
