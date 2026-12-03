@@ -20,15 +20,17 @@ import { useSeasonalRead } from './components/library/useSeasonalRead';
 import { useStatusFilter } from './components/library/useStatusFilter';
 
 /**
- * `/` — the tracked-series library (T7.2 through T49, one full-width column since T-H6).
+ * `/` — the tracked-series library (T7.2 through T49, one full-width column since T-H6, the
+ * search in the header since T-H7).
  *
  * `useApi` owns the load/error/retry cycle; a local copy owns the optimistic changes, since `useApi`
  * has no setter and a removal has to disappear from the list before the next read answers. Every
  * time a reload resolves, the local copy is replaced by the api's answer.
  *
- * The page owns no search state: `AppSidebar` writes the term to `?q=` and the URL is the one
- * term, so an empty query is an unfiltered library. `useStatusFilter` reads and writes `?status=`
- * the same way, and it also hands the page the counts and the list the grid may draw.
+ * The page owns no search state: the rail's combobox and the header's field (inside
+ * `LibraryHeader`) both write the term to `?q=`, and the URL is the one term, so an empty query is
+ * an unfiltered library. `useStatusFilter` reads and writes `?status=` the same way, and it also
+ * hands the page the counts and the list the grid may draw.
  *
  * What is left here is composition: the header (`LibraryHeader`), the resume strip
  * (`ContinueWatching`), the shelf (`LibraryShelf`, which decides between the grid and the

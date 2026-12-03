@@ -138,6 +138,17 @@ body {
 }
 
 /*
+ * T-H7 — the header field paints its own clear affordance.
+ *
+ * `type="search"` makes WebKit draw a native ✕ inside the field, right where the `/` badge sits, so
+ * the two would overlap. The field is cleared with Escape (and by deleting the text), which is the
+ * shortcut the badge advertises; the browser's own button would be a third, unlabelled control.
+ */
+.library-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/*
  * One control height below 640px.
  *
  * The kit's mobile block raises every `.ui-input-wrap` to `min-height: 44px` (iOS font zoom and the
