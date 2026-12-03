@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { assertScreenGraph } from '../assert';
-import { measurePlay, readPlayGraph, settle, snapshot } from './screen';
+import { measurePlay, osdVisible, settle, snapshot } from './screen';
 import { openPlay, preparePlay } from './stream';
 
 /**
@@ -14,7 +14,7 @@ import { openPlay, preparePlay } from './stream';
  *
  * The four measurements are the ones the screen promises:
  *
- * 1. the opening state (and that it is the same on a second document);
+ * 1. the opening state (the ring on play/pause, the OSD up, and the same on a second document);
  * 2. every arrow from every stop, judged by `../graph.ts`'s spatial oracle and ratcheted by
  *    `../assert.ts` against `../graph/tv-play-player.json`;
  * 3. `Enter` on the play/pause control really toggles the `<video>` (playing, time advances,
@@ -27,7 +27,7 @@ test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 /** The fixture clip is 6 s long; the <video> duration is the proof it was decoded. */
 const CLIP_SECONDS = 6;
 
-test('/tv/play abre sempre no mesmo estado, e a primeira seta entrega o anel à barra', async ({
+test('/tv/play abre no play/pause, com o OSD à vista, e a primeira seta sobe para a barra', async ({
   page,
 }) => {
   await preparePlay(page);
@@ -37,22 +37,31 @@ test('/tv/play abre sempre no mesmo estado, e a primeira seta entrega o anel à 
   await openPlay(page);
   const second = await snapshot(page);
 
-  // The player paints its chrome but takes no focus: the route mounts it and nothing calls
-  // `focus()`. Pinned as it is — the day the screen focuses a stop, this is the line that moves.
-  expect(first.id).toBe(second.id);
-  expect(first.id).toBeNull();
+  // The route gives the ring a stop itself: the viewer never lands on a screen with no focus, and
+  // the OSD is up at that instant, so the ring cannot fall on chrome the player already hid. The
+  // second document proves the opening is deterministic, not a leftover of the first mount.
+  expect(first.id).toBe('pl-play');
+  expect(second.id).toBe(first.id);
+  expect(first.box).not.toBeNull();
+  expect(await osdVisible(page)).toBe(true);
 
-  // The first ↓ is what hands the ring over, and it always lands on the progress bar.
-  await page.keyboard.press('ArrowDown');
+  // The first ↑ is the one the old screen used to spend revealing the ring: it now walks up to
+  // the progress bar.
+  await page.keyboard.press('ArrowUp');
   await settle(page);
   expect((await snapshot(page)).id).toBe('pl-seek');
+
+  // And the bar's ↓ lands on the transport nearest its band, not on the row's first button.
+  await page.keyboard.press('ArrowDown');
+  await settle(page);
+  expect((await snapshot(page)).id).toBe('pl-mute');
 });
 
 test('/tv/play leva cada seta ao vizinho espacial dos controles do player', async ({ page }) => {
   test.setTimeout(900_000);
   await preparePlay(page);
 
-  const { graph, problems } = await measurePlay(page, readPlayGraph());
+  const { graph, problems } = await measurePlay(page);
   assertScreenGraph(graph, problems);
 
   process.stdout.write(
@@ -64,11 +73,7 @@ test('/tv/play alterna a reprodução com Enter no controle do meio', async ({ p
   await preparePlay(page);
   await openPlay(page);
 
-  // body → ↓ (progress bar) → ↓ ("voltar 10 s", the row's first stop) → → (play/pause).
-  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowRight'] as const) {
-    await page.keyboard.press(key);
-    await settle(page);
-  }
+  // The route opens on the play/pause control, so Enter works without a walk.
   expect((await snapshot(page)).id).toBe('pl-play');
 
   const video = page.locator('video');
@@ -96,6 +101,13 @@ test('/tv/play alterna a reprodução com Enter no controle do meio', async ({ p
     start,
     { timeout: 10_000 },
   );
+
+  // The library hides its OSD and blurs the ring 5 s into playback. The route keeps resetting that
+  // deadline while the ring is on a stop, so past it the button is still focused and still painted.
+  await page.waitForTimeout(5_200);
+  expect(await osdVisible(page)).toBe(true);
+  expect((await snapshot(page)).id).toBe('pl-play');
+  expect((await state()).paused).toBe(false);
 
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('video')?.paused === true);

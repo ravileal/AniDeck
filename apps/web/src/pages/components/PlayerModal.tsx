@@ -191,7 +191,7 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
     // below is what says "a different file".
   }, [baseUrl, targetKey, token, handleReport]);
 
-  usePlayerKeys(handleRef);
+  usePlayerKeys({ handleRef });
 
   return (
     <Modal

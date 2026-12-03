@@ -1,9 +1,10 @@
 /**
- * `/tv/play` — the one screen where the app is nothing but the video (T38).
+ * `/tv/play` — the video and the route's single piece of chrome, the way out (T38).
  *
  * The player library paints its own overlay (`position: fixed; inset: 0`), so this route only has
  * to be black behind it and give the mount a box that fills the viewport. Everything inside the
- * player is the library's stylesheet (`.lp-root`); nothing here reaches into it.
+ * player is the library's stylesheet (`.lp-root`); nothing here reaches into it. The one exception
+ * is `.tv-play-exit`, the `↑` stop above the OSD (`useTvRing`), which lives over the overlay.
  */
 .tv-play {
   position: fixed;
@@ -16,6 +17,32 @@
 .tv-play-host {
   position: absolute;
   inset: 0;
+}
+
+/**
+ * The route's way out, painted above the library's overlay. It is the `↑` destination of the
+ * progress bar (`useTvRing`), so it has to be a real, visible stop — a control that only appears
+ * once focused would still be an invisible focus the moment the press lands.
+ */
+.tv-play-exit {
+  position: absolute;
+  top: 28px;
+  right: 32px;
+  z-index: 1;
+  padding: 12px 26px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgba(12, 12, 14, 0.72);
+  color: #f4f4f5;
+  font: inherit;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+/* A remote focus is a script focus: Chromium reports it as focus-visible, like every TV stop. */
+.tv-play-exit:focus-visible {
+  outline: 3px solid var(--accent, #4ea1ff);
+  outline-offset: 3px;
 }
 
 /* Only painted when there is nothing to mount (a reload, a hand-written URL, no player file). */

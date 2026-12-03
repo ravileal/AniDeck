@@ -317,6 +317,21 @@ describe('/tv/play — the way out', () => {
 
     expect(await screen.findByTestId('shelf-route')).toBeTruthy();
   });
+
+  it('paints the route’s own way out and keeps its Enter out of the player', async () => {
+    renderPlay();
+    const mount = await mounted();
+    const exit = screen.getByRole('button', { name: 'Sair do player' });
+
+    exit.focus();
+    // A press on the way out is the button's own click: the player's play-pause must not see it.
+    const event = press('Enter');
+    expect(mount.keys).toEqual([]);
+    expect(event.defaultPrevented).toBe(false);
+
+    exit.click();
+    expect((await screen.findByTestId('series-route')).textContent).toBe('/tv/series/2');
+  });
 });
 
 describe('/tv/play — progress', () => {

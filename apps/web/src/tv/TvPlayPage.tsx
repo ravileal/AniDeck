@@ -6,7 +6,9 @@ import { mountPlayer } from '../player/playerMount';
 import type { PlayerHandle, PlayerReport } from '../player/playerMount';
 import { reportProgress } from '../player/progressReport';
 import { usePlayerKeys } from '../player/usePlayerKeys';
+import { tvRingSession, useTvRing } from '../player/useTvRing';
 import { useNextEpisode } from './episode/nextEpisode';
+import { TvPlayExit, TvPlayNotice } from './TvPlayChrome';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import './tvPlay.css';
 
@@ -48,6 +50,7 @@ export function TvPlayPage(): ReactElement {
   const state = useMemo(() => readTvPlayState(routeState), [routeState]);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<PlayerHandle | null>(null);
+  const exitRef = useRef<HTMLButtonElement | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const seriesId = state?.seriesId ?? null;
@@ -76,8 +79,7 @@ export function TvPlayPage(): ReactElement {
    * screen only decides what to do with the answer (the pill's `onNext`).
    */
   const plan = useNextEpisode(seriesId, state?.episodeId ?? null);
-  const ready = plan.ready;
-  const nextEpisode = plan.next;
+  const { ready, next: nextEpisode } = plan;
 
   /**
    * The pill's action: the same route, with the next answer as its state (T40 §2).
@@ -151,23 +153,18 @@ export function TvPlayPage(): ReactElement {
   }, [goNext, leave, nextEpisode, ready, report, state]);
 
   /**
-   * The remote, routed. Capture phase on `window`, and only the presses the player consumed are
-   * swallowed: the library's `handleKey` is the single authority on what a key means while it is up.
+   * The remote, routed: `usePlayerKeys` gives the library every press the route's ring does not own
+   * (`useTvRing`), and the ring restarts from its opening stop whenever the mount identity changes.
    */
-  usePlayerKeys(handleRef);
+  const ringKey = useTvRing(hostRef, exitRef, tvRingSession(state, error));
+  usePlayerKeys({ handleRef, beforeKey: ringKey });
 
   return (
     <section className="tv-play" aria-label="Player" data-tv-play>
       <div className="tv-play-host" ref={hostRef} data-tv-play-host />
 
-      {error === null ? null : (
-        <div className="tv-play-notice" role="alert">
-          <p className="tv-play-notice-text">{error}</p>
-          <button type="button" className="tv-play-back" onClick={leave}>
-            Voltar para a série
-          </button>
-        </div>
-      )}
+      <TvPlayExit visible={state !== null && error === null} exitRef={exitRef} onLeave={leave} />
+      <TvPlayNotice message={error} onLeave={leave} />
     </section>
   );
 }

@@ -69,14 +69,17 @@ See `interactions/README.md` for the oracle and for the seven defects the screen
 
 ## `/tv/play`: a stream of our own
 
-The player route mounts the bundled library on an HLS URL built from the answer's `playerBaseUrl`.
+The route mounts the bundled library on an HLS URL built from the answer's `playerBaseUrl`.
 The suite points that base at the dev server and serves the manifest and three mpegts segments from
 `play/hls/` through `page.route`, so the `<video>` decodes a real stream without touching the
 network or the player at `192.168.1.12:8498`. The route state is installed as the entry's
 `history.state` before the app boots — exactly what the series screen hands it — and the playback
 is paused after the first frame, because the player hides and blurs its ring after 5 s of playback.
-The stops are the library's own (`#pl-seek` and `.pl-controls button`); `#pl-big-play` is painted
-but no key is routed to it, so it is not a stop.
+The stops are the library's own (`#pl-seek` and `.pl-controls button`) plus the route's way out
+(`#tv-play-exit`); `#pl-big-play` is painted but no key is routed to it, so it is not a stop. The
+route opens with the ring on `#pl-play` (`useTvRing`), holds the OSD while a stop is focused, and
+owns the seek row's `↑`/`↓` and the row's clamped ends — the spec measures the opening, every
+arrow, and that the ring survives past the library's five-second idle.
 
 Re-record that graph with:
 

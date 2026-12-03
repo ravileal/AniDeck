@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { ArrowKey, Box, NavEdge, NavNode, Problem, ScreenGraph, Terminal } from '../graph';
-import { ARROW_KEYS, KEY_LABEL, expectedNext, readGraph } from '../graph';
+import { ARROW_KEYS, KEY_LABEL, expectedNext } from '../graph';
 import { TOLERANCE } from '../harness';
 import { openPlay } from './stream';
 
@@ -13,29 +13,32 @@ import { openPlay } from './stream';
  * that matters — the spatial oracle and the ratchet in `../graph.ts`/`../assert.ts`; only the two
  * mechanical halves (what a stop is, how the ring is read) are local, because the attributes are.
  *
- * The stops are the ones the library's own D-pad walks: `state.lastControl` and `tvControls()` name
+ * The stops are the ones the library's own D-pad walks — `state.lastControl` and `tvControls()` name
  * `#pl-back`, `#pl-play`, `#pl-fwd`, `#pl-mute`, the subtitle toggle (absent with no track) and
- * `#pl-cfg`; `tvUp`/`tvDown` add the progress bar `#pl-seek` as a second row. `#pl-big-play` is
- * painted but no key is routed to it (it is the pointer's target), so it is not a stop and not
- * measured — a node nothing can reach would only be an `unreachable` problem about chrome the
- * remote never owns.
+ * `#pl-cfg`; `tvUp`/`tvDown` add the progress bar `#pl-seek` as a second row — plus the route's own
+ * way out (`#tv-play-exit`), which is the destination the host's ring gives `↑` on the bar. The
+ * route opens with the ring on `#pl-play` (`useTvRing`), so that is the walk's root, not `#pl-seek`.
+ * `#pl-big-play` is painted but no key is routed to it (it is the pointer's target), so it is not a
+ * stop and not measured — a node nothing can reach would only be an `unreachable` problem about
+ * chrome the remote never owns.
  */
 
 export const SCREEN = 'tv-play-player';
 export const ROUTE = '/tv/play';
 
 /** The stops the player's D-pad owns, as painted. */
-const FOCUSABLES = '#pl-seek, .pl-controls button';
+const FOCUSABLES = '#pl-seek, .pl-controls button, #tv-play-exit';
 
-/** The two rows: the progress bar and the transport controls under it. */
+/** The rows and the lone stop above them: the progress bar, the transport controls, the way out. */
 const REGIONS = [
   { name: 'seek', selector: '.pl-seek' },
   { name: 'controls', selector: '.pl-controls' },
+  { name: 'chrome', selector: '#tv-play-exit' },
 ];
 
-/** The node the screen is measured from, and the press that puts the ring there. */
-const START = 'pl-seek';
-const START_APPROACH: ArrowKey[] = ['ArrowDown'];
+/** The node the screen is measured from — the route's opening focus, with no press needed. */
+const START = 'pl-play';
+const START_APPROACH: ArrowKey[] = [];
 
 export interface PlaySnapshot {
   /** `id` of the focused stop, or `null` when no stop holds the focus. */
@@ -111,6 +114,14 @@ export async function snapshot(page: Page): Promise<PlaySnapshot> {
   });
 }
 
+/** `true` while the library's OSD is painted: its stage has not taken `.is-idle`. */
+export async function osdVisible(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const stage = document.querySelector('.pl-stage');
+    return stage !== null && !stage.classList.contains('is-idle');
+  });
+}
+
 /** The player moves the ring synchronously; two frames are enough for the paint to catch up. */
 export async function settle(page: Page): Promise<void> {
   await page.evaluate(
@@ -174,35 +185,36 @@ export interface PlayMeasurement {
 /**
  * Walks every stop with all four arrows, one fresh document per (stop, key).
  *
- * The protocol is `harness.measureScreen`'s, for the same reason: the player remembers the last
- * control used (`state.lastControl`), so a measurement taken after an arbitrary walk would pin the
- * history instead of the screen. Each measurement reloads, replays the stop's canonical approach
- * path — discovered once by BFS and stored in the graph — verifies the ring is really on it, and
- * only then presses. The second press of the same key is captured too: it is what proves the
- * player does not oscillate and does not freeze on a control that has a neighbour.
+ * The protocol is `harness.measureScreen`'s, for the same reason: the player keeps state between
+ * presses, so a measurement taken after an arbitrary walk would pin a history instead of the
+ * screen. Each measurement reloads, replays the stop's witness path — the deterministic BFS
+ * discovery from the opening focus — verifies the ring is really on it, and only then presses. The
+ * second press of the same key is captured too: it is what proves the player does not oscillate and
+ * does not freeze on a control that has a neighbour.
+ *
+ * The player has no remembered depth (one row and one bar), so the witness is re-derived on every
+ * run instead of read back from the graph: the opening focus is the root, and a healed arrow that
+ * reroutes the walk must still be measured against the same oracle. The graph's `approach` fields
+ * record the witnesses this run found, and `diffGraph` fails on any change to them.
  */
-export async function measurePlay(page: Page, known: ScreenGraph | null): Promise<PlayMeasurement> {
-  const updating = process.env.TV_NAV_UPDATE === '1';
-  const stored = new Map<string, ArrowKey[]>(
-    updating ? [] : (known?.nodes ?? []).map((node) => [node.id, node.approach]),
-  );
+export async function measurePlay(page: Page): Promise<PlayMeasurement> {
   const problems: Problem[] = [];
 
   await openPlay(page);
   const nodes = await discover(page);
-  for (const step of stored.get(START) ?? START_APPROACH) {
+  for (const step of START_APPROACH) {
     await page.keyboard.press(step);
     await settle(page);
   }
   const initial = await snapshot(page);
   if (initial.id !== START) {
     throw new Error(
-      `${SCREEN}: the canonical opening (↓) left the ring on "${initial.id ?? 'nothing'}"`,
+      `${SCREEN}: the opening focus left the ring on "${initial.id ?? 'nothing'}" instead of "${START}"`,
     );
   }
   const byId = new Map(nodes.map((node) => [node.id, node]));
 
-  const paths = new Map<string, ArrowKey[]>([[START, stored.get(START) ?? START_APPROACH]]);
+  const paths = new Map<string, ArrowKey[]>([[START, START_APPROACH]]);
   const order: string[] = [START];
   const edges: NavEdge[] = [];
 
@@ -338,6 +350,3 @@ function checkMovement(
     });
   }
 }
-
-/** The committed graph of this screen, if it was recorded. */
-export const readPlayGraph = (): ScreenGraph | null => readGraph(SCREEN);
