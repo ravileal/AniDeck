@@ -6,14 +6,18 @@ import { airingState, episodeLongLabel, episodeTimes, hasStarted, playedPercent 
 import type { ContinueWatchingEntry } from './progress';
 
 /**
- * One poster card of "Continuar assistindo" (H3, reviewed against the mockup in H7).
+ * One card of "Continuar assistindo", sized like the approved mockup (H8).
  *
- * The card carries the weight of the shelf's first row: a poster big enough to recognise the show,
- * the episode spelled out (`Temporada 1 · Episódio 3`), the clock the player itself would print
- * (`12:52 de 24:29`) and the minutes left. The action follows the progress instead of being one
- * generic button: `Retomar` filled on an episode the viewer already started, `Começar` as the
- * outline (secondary) action on one parked at zero. Both open the same target — the player of
- * *that* episode, never the series page and never the first episode.
+ * The card is a 144-tall band whose cover bleeds from its own left edge: 96 wide, the full height,
+ * and clipped by the card's rounded corner instead of floating inside a padded box. Everything the
+ * reader needs is stacked in the text column in the mockup's order — status (dot + word), title,
+ * `Temporada 4 · Episódio 5`, the thin progress bar, and one closing row where the clock sits on the
+ * left, the minutes left on the right and the action is the last thing on that same line.
+ *
+ * The action follows the progress instead of being one generic button: `Retomar` filled on an
+ * episode the viewer already started, `Começar` as the outline (secondary) action on one parked at
+ * zero. Both open the same target — the player of *that* episode, never the series page and never
+ * the first episode. The title block is a button too, so the words open it as well.
  *
  * Two more facts the mockup adds: a status dot before `em exibição`/`finalizado`, and a highlight —
  * accent border, one step lighter surface — that marks the list's first card, the entry to resume
@@ -24,44 +28,37 @@ export interface ContinueWatchingCardProps {
   entry: ContinueWatchingEntry;
   /** True for the list's first entry: the accent border and the lighter surface. */
   featured?: boolean;
+  /** This card's share of the row. The shelf hands 59 to its first card and 41 to the rest. */
+  weight?: number;
   /** Opens the player of this card's episode. */
   onPlay: (target: PlaybackTarget) => void;
 }
 
 const cardStyle: CSSProperties = {
   display: 'flex',
-  flexDirection: 'column',
-  gap: 10,
-  flex: '1 1 340px',
-  minWidth: 300,
-  maxWidth: 520,
-  padding: 14,
+  flex: 1,
+  height: 144,
+  minWidth: 0,
+  overflow: 'hidden',
   background: 'var(--surface)',
   border: '1px solid var(--ui-border)',
   borderRadius: 12,
 };
 
-/** Poster + words: the whole left half stays the plain "open the player" target it always was. */
-const triggerStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'flex-start',
-  gap: 14,
-  width: '100%',
-  padding: 0,
-  border: 'none',
-  background: 'none',
-  color: 'inherit',
-  font: 'inherit',
-  textAlign: 'left',
-  cursor: 'pointer',
+/** The first card's chrome: one accent border and one step up from `--surface`. */
+const featuredCardStyle: CSSProperties = {
+  ...cardStyle,
+  background: 'var(--ui-surface-2)',
+  border: '1px solid var(--accent)',
 };
 
+/** Full-bleed by construction: the card clips it, so no radius or margin of its own. */
 const coverStyle: CSSProperties = {
-  width: 88,
-  height: 132,
-  borderRadius: 8,
-  objectFit: 'cover',
+  display: 'block',
+  width: 96,
+  height: '100%',
   flexShrink: 0,
+  objectFit: 'cover',
   background: 'var(--ui-surface-2)',
 };
 
@@ -75,66 +72,31 @@ const coverFallbackStyle: CSSProperties = {
   fontWeight: 700,
 };
 
+/** The text column: the card's own padding lives here, never around the cover. */
 const bodyStyle: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 4,
-  minWidth: 0,
-};
-
-const titleStyle: CSSProperties = {
-  display: '-webkit-box',
-  overflow: 'hidden',
-  color: 'var(--text)',
-  fontSize: 16,
-  fontWeight: 600,
-  lineHeight: 1.25,
-  WebkitBoxOrient: 'vertical',
-  WebkitLineClamp: 2,
-};
-
-const episodeStyle: CSSProperties = {
-  color: 'var(--muted)',
-  fontSize: 12,
-};
-
-const footStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'flex-end',
-  justifyContent: 'space-between',
-  gap: 14,
-  minWidth: 0,
-};
-
-const progressStyle: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 6,
   flex: 1,
   minWidth: 0,
+  padding: '10px 14px 12px',
 };
 
-const timesStyle: CSSProperties = {
+/** Title and status, clickable: the words open the player, as the cover's own row would. */
+const triggerStyle: CSSProperties = {
   display: 'flex',
-  alignItems: 'baseline',
-  justifyContent: 'space-between',
-  gap: 10,
-  color: 'var(--muted)',
-  fontSize: 12,
-  fontVariantNumeric: 'tabular-nums',
-};
-
-const remainingStyle: CSSProperties = {
-  color: 'var(--text)',
-  fontWeight: 600,
-  whiteSpace: 'nowrap',
-};
-
-/** The first card's chrome: one accent border and one step up from `--surface`. */
-const featuredCardStyle: CSSProperties = {
-  ...cardStyle,
-  background: 'var(--ui-surface-2)',
-  border: '1px solid var(--accent)',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  gap: 2,
+  width: '100%',
+  minWidth: 0,
+  padding: 0,
+  border: 'none',
+  background: 'none',
+  color: 'inherit',
+  font: 'inherit',
+  textAlign: 'left',
+  cursor: 'pointer',
 };
 
 /** The dot + word that answers "is this still coming out?". */
@@ -153,9 +115,59 @@ const dotStyle: CSSProperties = {
   flexShrink: 0,
 };
 
+const titleStyle: CSSProperties = {
+  display: '-webkit-box',
+  overflow: 'hidden',
+  color: 'var(--text)',
+  fontSize: 14,
+  fontWeight: 700,
+  lineHeight: 1.2,
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 2,
+};
+
+const episodeStyle: CSSProperties = {
+  color: 'var(--muted)',
+  fontSize: 12,
+};
+
+/** The progress block sits at the foot of the column, whatever the title above it did. */
+const meterStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6,
+  marginTop: 'auto',
+  minWidth: 0,
+};
+
+const footStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 10,
+  minWidth: 0,
+};
+
+const elapsedStyle: CSSProperties = {
+  overflow: 'hidden',
+  color: 'var(--muted)',
+  fontSize: 12,
+  fontVariantNumeric: 'tabular-nums',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+};
+
+const remainingStyle: CSSProperties = {
+  color: 'var(--text)',
+  fontSize: 12,
+  fontWeight: 600,
+  whiteSpace: 'nowrap',
+  marginLeft: 'auto',
+};
+
 export function ContinueWatchingCard({
   entry,
   featured = false,
+  weight = 41,
   onPlay,
 }: ContinueWatchingCardProps): ReactElement | null {
   const { series, episode, progress } = entry;
@@ -168,6 +180,7 @@ export function ContinueWatchingCard({
   const started = hasStarted(entry);
   const status = airingState(series);
   const ctaLabel = started ? 'Retomar' : 'Começar';
+  const statusWord = status === 'airing' ? 'em exibição' : 'finalizado';
 
   const open = (): void =>
     onPlay({
@@ -177,27 +190,26 @@ export function ContinueWatchingCard({
     });
 
   return (
-    <li style={{ display: 'flex', minWidth: 0 }}>
+    <li style={{ display: 'flex', flex: `${weight} 1 0`, minWidth: 0 }}>
       <article
         aria-label={`${series.titleRomaji} ${label}`}
         style={featured ? featuredCardStyle : cardStyle}
       >
-        <button
-          type="button"
-          style={triggerStyle}
-          aria-label={`Continuar assistindo ${series.titleRomaji} ${label}`}
-          onClick={open}
-        >
-          {series.coverImage === null ? (
-            <span aria-hidden="true" style={coverFallbackStyle}>
-              {titleInitials(series.titleRomaji)}
-            </span>
-          ) : (
-            <img src={series.coverImage} alt="" style={coverStyle} />
-          )}
-          <span style={bodyStyle}>
-            <span style={titleStyle}>{series.titleRomaji}</span>
-            <span style={episodeStyle}>{label}</span>
+        {series.coverImage === null ? (
+          <span aria-hidden="true" data-testid="continue-cover" style={coverFallbackStyle}>
+            {titleInitials(series.titleRomaji)}
+          </span>
+        ) : (
+          <img src={series.coverImage} alt="" data-testid="continue-cover" style={coverStyle} />
+        )}
+
+        <div style={bodyStyle}>
+          <button
+            type="button"
+            style={triggerStyle}
+            aria-label={`Continuar assistindo ${series.titleRomaji} ${label}`}
+            onClick={open}
+          >
             {status === null ? null : (
               <span style={statusStyle}>
                 <span
@@ -208,14 +220,14 @@ export function ContinueWatchingCard({
                     background: status === 'airing' ? 'var(--accent)' : 'var(--muted)',
                   }}
                 />
-                {status === 'airing' ? 'em exibição' : 'finalizado'}
+                {statusWord}
               </span>
             )}
-          </span>
-        </button>
+            <span style={titleStyle}>{series.titleRomaji}</span>
+            <span style={episodeStyle}>{label}</span>
+          </button>
 
-        <div style={footStyle}>
-          <div style={progressStyle}>
+          <div style={meterStyle}>
             <ProgressBar
               value={percent}
               max={100}
@@ -223,22 +235,21 @@ export function ContinueWatchingCard({
               label={`Progresso de ${series.titleRomaji} ${label}`}
               valueText={`${percent}%`}
             />
-            {times === null ? null : (
-              <span style={timesStyle}>
-                <span>{`${times.elapsed} de ${times.total}`}</span>
-                <span style={remainingStyle}>{times.remaining}</span>
-              </span>
-            )}
+            <div style={footStyle}>
+              {times === null ? null : (
+                <span style={elapsedStyle}>{`${times.elapsed} de ${times.total}`}</span>
+              )}
+              {times === null ? null : <span style={remainingStyle}>{times.remaining}</span>}
+              <Button
+                size="sm"
+                variant={started ? 'primary' : 'secondary'}
+                aria-label={`${ctaLabel} ${series.titleRomaji} ${label}`}
+                onClick={open}
+              >
+                {ctaLabel}
+              </Button>
+            </div>
           </div>
-
-          <Button
-            size="sm"
-            variant={started ? 'primary' : 'secondary'}
-            aria-label={`${ctaLabel} ${series.titleRomaji} ${label}`}
-            onClick={open}
-          >
-            {ctaLabel}
-          </Button>
         </div>
       </article>
     </li>

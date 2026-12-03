@@ -85,7 +85,7 @@ export function ContinueWatching({ series }: ContinueWatchingProps): ReactElemen
           padding: 0,
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 14,
+          gap: 16,
         }}
       >
         {entries.map((entry, index) => (
@@ -93,6 +93,7 @@ export function ContinueWatching({ series }: ContinueWatchingProps): ReactElemen
             key={entry.series.id}
             entry={entry}
             featured={index === 0}
+            weight={index === 0 ? 59 : 41}
             onPlay={setTarget}
           />
         ))}

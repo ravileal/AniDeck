@@ -17,7 +17,15 @@ Portar para `apps/web` a home desktop do mockup vencedor — biblioteca em foco,
 
 ## Tarefas
 
-### T-H1 — Cabeçalho da biblioteca
+> **Estado verificado em `main` (02/12, commit 0535692):** praticamente todo o plano **já está implementado**
+> — `LibraryFilters.tsx` + `statusSummary.ts` (T-H2), `series-card/titleBlock.tsx` com `line-clamp: 2` (T-H4),
+> `library/results-grid.tsx` com `adaptive` + `--ui-item-grid-min` (T-H5), `continue-watching/ContinueWatchingCard.tsx`
+> (T-H3) e `library/season-strip/SeasonStripBody.tsx` (T-H6). Os commits `aba55db` ("put the search in the library
+> header and title the shelf") e `0535692` ("match the resume card to the approved mockup") fecharam o alvo visual.
+> Este documento vale como **registro de aceite** (o que a tela precisa ter), **não como backlog**: só reabrir uma
+> tarefa se a medição na página servida divergir do aceite.
+
+### T-H1 — Cabeçalho da biblioteca *(já implementado — validar, não refazer)*
 `apps/web/src/pages/LibraryPage.tsx`
 
 - Trocar o header para `PageHeader` do kit com título **"Biblioteca"**, subtítulo com as contagens (`1 em exibição · 11 finalizadas · 2 anunciadas`) e `ViewSwitcher` (grade/lista) à direita.

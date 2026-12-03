@@ -390,3 +390,90 @@ describe('ContinueWatching card chrome', () => {
     expect(cards[1]?.getAttribute('style') ?? '').not.toContain('var(--accent)');
   });
 });
+
+/**
+ * The shelf's geometry against the approved 1280×800 mockup (H8): the two cards fill the row as
+ * 59/41, both stand 144 tall, and the cover bleeds from the card's own left edge instead of
+ * floating inside a padded box. Asserted on the declared style and on the DOM shape — the shape a
+ * browser would lay out — never on a measured pixel.
+ */
+describe('ContinueWatching card geometry', () => {
+  const shelf = async (): Promise<HTMLElement[]> => {
+    stubFetch({
+      '/api/v1/series/7': detail([episode(3)]),
+      '/api/v1/series/9': { ...detail([episode(1)]), id: 9 },
+    });
+
+    render(
+      <ContinueWatching series={[series, { ...series, id: 9, titleRomaji: 'Outra Série' }]} />,
+    );
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    return within(section).getAllByRole('article');
+  };
+
+  it('fills the row as 59/41 with the first card wider', async () => {
+    const [lead, rest] = await shelf();
+    const leadSlot = lead!.parentElement as HTMLElement;
+    const restSlot = rest!.parentElement as HTMLElement;
+
+    expect(leadSlot.getAttribute('style') ?? '').toContain('flex: 59 1 0px');
+    expect(restSlot.getAttribute('style') ?? '').toContain('flex: 41 1 0px');
+    expect(leadSlot.getAttribute('style') ?? '').toContain('min-width: 0');
+  });
+
+  it('stands 144 tall, no more and no less', async () => {
+    const [lead, rest] = await shelf();
+
+    expect(lead!.getAttribute('style') ?? '').toContain('height: 144px');
+    expect(rest!.getAttribute('style') ?? '').toContain('height: 144px');
+    // The card stretches to its slot, so the pair really touches both ends of the row.
+    expect(lead!.getAttribute('style') ?? '').toContain('flex: 1');
+    // The card clips its own rounded corner instead of padding the cover away from it.
+    expect(lead!.getAttribute('style') ?? '').toContain('overflow: hidden');
+  });
+
+  it('bleeds the cover: 96 wide, the card height, first child of the card', async () => {
+    const [lead] = await shelf();
+    const cover = lead!.querySelector('[data-testid="continue-cover"]');
+
+    expect(lead!.firstElementChild).toBe(cover);
+    expect(cover?.getAttribute('style') ?? '').toContain('width: 96px');
+    expect(cover?.getAttribute('style') ?? '').toContain('height: 100%');
+  });
+
+  it('opens the column with the status, then the title, then the episode', async () => {
+    stubFetch({ '/api/v1/series/7': detail([episode(4, { position: 772, duration: 1469 })]) });
+
+    render(<ContinueWatching series={[{ ...series, airingStatus: 'RELEASING' }]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    const card = within(section).getAllByRole('article')[0]!;
+    const status = within(card).getByText('em exibição');
+    const title = within(card).getByText('Yagate Kimi ni Naru');
+    const episodeLine = within(card).getByText('Temporada 1 · Episódio 4');
+
+    expect(status.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      title.compareDocumentPosition(episodeLine) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('keeps the clock, the minutes left and the CTA on one closing row', async () => {
+    stubFetch({ '/api/v1/series/7': detail([episode(4, { position: 772, duration: 1469 })]) });
+
+    render(<ContinueWatching series={[series]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    const card = within(section).getAllByRole('article')[0]!;
+    const cta = within(card).getByRole('button', {
+      name: 'Retomar Yagate Kimi ni Naru Temporada 1 · Episódio 4',
+    });
+    const foot = cta.parentElement as HTMLElement;
+
+    expect(foot.getAttribute('style') ?? '').toContain('display: flex');
+    expect(foot.contains(within(card).getByText('12:52 de 24:29'))).toBe(true);
+    expect(foot.contains(within(card).getByText('12 min restantes'))).toBe(true);
+    expect(foot.lastElementChild).toBe(cta);
+  });
+});
