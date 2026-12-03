@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 /**
@@ -14,9 +14,16 @@ import { useSearchParams } from 'react-router-dom';
  * on the page, and deliberately stands down while any editable element already has the keyboard —
  * a user typing a slash into another input means a slash, not a focus jump. Escape clears the term
  * and leaves the cursor where it was, so the user can keep typing a new one.
+ *
+ * The field is the mockup's 256×32: the magnifier names the control on the left, the badge
+ * advertises the shortcut on the right, and the 8px radius matches the switcher beside it. The
+ * width travels as a custom property so the phone block in `theme.css` can still give the field
+ * the whole row without a second, larger measure.
  */
 
-/** Where a keystroke already belongs: an input, a textarea, a select or a contenteditable. */
+/**
+ * Where a keystroke already belongs: an input, a textarea, a select or a contenteditable.
+ */
 const ownsTheKeyboard = (target: EventTarget | null): boolean => {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -24,6 +31,78 @@ const ownsTheKeyboard = (target: EventTarget | null): boolean => {
     tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true
   );
 };
+
+/** The field's width, read by `.library-search` in `theme.css`. */
+const SHELL_STYLE: CSSProperties = {
+  position: 'relative',
+  '--library-search-width': '256px',
+} as CSSProperties;
+
+const FIELD_STYLE: CSSProperties = {
+  width: '100%',
+  height: 32,
+  padding: '0 34px 0 30px',
+  border: '1px solid var(--ui-border)',
+  borderRadius: 8,
+  background: 'var(--ui-surface-2)',
+  color: 'var(--ui-text)',
+  fontFamily: 'inherit',
+  fontSize: 13,
+  lineHeight: 1.4,
+  outline: 'none',
+};
+
+const BADGE_STYLE: CSSProperties = {
+  position: 'absolute',
+  right: 8,
+  top: '50%',
+  transform: 'translateY(-50%)',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  minWidth: 18,
+  height: 18,
+  padding: '0 4px',
+  border: '1px solid var(--ui-border)',
+  borderRadius: 5,
+  background: 'var(--ui-surface)',
+  color: 'var(--ui-text-3)',
+  fontFamily: 'inherit',
+  fontSize: 12,
+  lineHeight: 1,
+  pointerEvents: 'none',
+};
+
+const GLYPH_STYLE: CSSProperties = {
+  position: 'absolute',
+  left: 9,
+  top: '50%',
+  transform: 'translateY(-50%)',
+  display: 'inline-flex',
+  color: 'var(--ui-text-3)',
+  pointerEvents: 'none',
+};
+
+/** The magnifier: the field's own label, drawn in the header so the box needs no placeholder icon. */
+function MagnifierGlyph(): ReactElement {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m15.4 15.4 4.1 4.1" />
+    </svg>
+  );
+}
 
 export function LibrarySearch(): ReactElement {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -55,7 +134,10 @@ export function LibrarySearch(): ReactElement {
   }, []);
 
   return (
-    <div className="library-search" style={{ position: 'relative' }}>
+    <div className="library-search" style={SHELL_STYLE}>
+      <span className="library-search-icon" aria-hidden="true" style={GLYPH_STYLE}>
+        <MagnifierGlyph />
+      </span>
       <input
         ref={inputRef}
         type="search"
@@ -70,44 +152,9 @@ export function LibrarySearch(): ReactElement {
           event.preventDefault();
           writeTerm('');
         }}
-        style={{
-          width: '100%',
-          height: 36,
-          padding: '0 34px 0 14px',
-          border: '1px solid var(--ui-border)',
-          borderRadius: 999,
-          background: 'var(--ui-surface-2)',
-          color: 'var(--ui-text)',
-          fontFamily: 'inherit',
-          fontSize: 13,
-          lineHeight: 1.4,
-          outline: 'none',
-        }}
+        style={FIELD_STYLE}
       />
-      <kbd
-        aria-hidden="true"
-        className="library-search-key"
-        style={{
-          position: 'absolute',
-          right: 8,
-          top: '50%',
-          transform: 'translateY(-50%)',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          minWidth: 20,
-          height: 20,
-          padding: '0 5px',
-          border: '1px solid var(--ui-border)',
-          borderRadius: 6,
-          background: 'var(--ui-surface)',
-          color: 'var(--ui-text-3)',
-          fontFamily: 'inherit',
-          fontSize: 12,
-          lineHeight: 1,
-          pointerEvents: 'none',
-        }}
-      >
+      <kbd aria-hidden="true" className="library-search-key" style={BADGE_STYLE}>
         /
       </kbd>
     </div>

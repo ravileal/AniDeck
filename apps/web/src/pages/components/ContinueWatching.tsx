@@ -76,7 +76,9 @@ export function ContinueWatching({ series }: ContinueWatchingProps): ReactElemen
       aria-label="Continuar assistindo"
       style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
     >
-      <h2 style={{ margin: 0, fontSize: 16 }}>Continuar assistindo</h2>
+      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.3px' }}>
+        Continuar assistindo
+      </h2>
 
       <ul
         style={{

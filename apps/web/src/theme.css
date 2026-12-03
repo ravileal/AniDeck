@@ -122,9 +122,10 @@ body {
 /*
  * T26.4 — the library toolbar (search + layout switcher).
  *
- * The row is the page header's only action group; the search keeps its 300px measure on a desktop
- * and takes the whole row on a phone, with the switcher flowing under it instead of being squeezed
- * beside a shrinking input.
+ * The row is the page header's only action group; the search keeps the mockup's 256px measure on a
+ * desktop and takes the whole row on a phone, with the switcher flowing under it instead of being
+ * squeezed beside a shrinking input. The measure itself is stated by `LibrarySearch` and reaches
+ * this rule as `--library-search-width`, so the phone block below can still overrule it.
  */
 .library-toolbar {
   display: flex;
@@ -134,7 +135,20 @@ body {
 }
 
 .library-search {
-  width: 300px;
+  width: var(--library-search-width, 256px);
+}
+
+/*
+ * The library header centres its controls on the two-line title block.
+ *
+ * The kit's row is `align-items: flex-start`, which left the 32px field riding the H1's top line
+ * while the 12px census hung below it; centring the two blocks puts the field and the switcher on
+ * the block's optical middle. Phones keep the kit's own stacked, full-width behaviour.
+ */
+@media (min-width: 641px) {
+  .library-header {
+    align-items: center;
+  }
 }
 
 /*
@@ -151,15 +165,13 @@ body {
 /*
  * One control height below 640px.
  *
- * The kit's mobile block raises every `.ui-input-wrap` to `min-height: 44px` (iOS font zoom and the
- * 44px touch target) but only raises `.ui-button` with it — `.ui-segmented` keeps the `md` height of
- * 36px. Measured in the app: the search field painted 44px tall next to a 36px switcher, so the two
- * boxes did not share a baseline and the row jumped when it wrapped.
+ * The kit's mobile block raises `.ui-button` to the 44px touch target but leaves `.ui-segmented`
+ * at its `md` height, so the layout switch stayed a 36px box next to a 44px button. Pinning the
+ * segmented control to the same 44px the kit already enforces on touch controls keeps one height
+ * on the row; no `ui-` rule is overridden, the class is only re-measured from the app side.
  *
- * Both are pinned to the 44px the kit already enforces on the input instead of dropping the field
- * back to 36px: 44 is the package's own touch-target floor, and shrinking the field would trade a
- * visual nit for a worse tap target. One custom property states the height once; no `ui-` rule is
- * overridden, the class is only re-measured from the app side.
+ * The search is a raw field, not a kit `.ui-input-wrap`, so nothing here stretches it: it keeps
+ * its mockup 32px and only trades its desktop measure for the whole row.
  */
 @media (max-width: 640px) {
   .library-page {
@@ -172,12 +184,8 @@ body {
     min-width: 0;
   }
 
-  .library-page .library-search .ui-input-wrap,
   .library-page .ui-segmented--md {
     min-height: var(--library-control-height);
-  }
-
-  .library-page .ui-segmented--md {
     height: var(--library-control-height);
   }
 }

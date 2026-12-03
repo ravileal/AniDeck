@@ -75,6 +75,15 @@ describe('LibraryShelf — the titled section (T-H7)', () => {
     expect(within(headingBlock as HTMLElement).getByText('14 séries')).toBeTruthy();
   });
 
+  it('states the section type scale and the 28px pill', () => {
+    renderShelf(filterOf(14));
+
+    const heading = screen.getByRole('heading', { name: 'Sua estante', level: 2 });
+    expect(heading.style.fontSize).toBe('18px');
+    expect(heading.style.fontWeight).toBe('700');
+    expect(screen.getByRole('button', { name: /Todas/ }).style.height).toBe('28px');
+  });
+
   it('agrees with a one-series shelf: 1 série', () => {
     renderShelf(filterOf(1));
 

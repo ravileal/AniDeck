@@ -43,6 +43,18 @@ describe('LibrarySearch — the library term in the header (T-H7)', () => {
     expect(container.querySelector('.library-search-key')?.textContent).toBe('/');
   });
 
+  it('draws the mockup field: 256 wide, 32 tall, 8 radius, magnifier and the slash badge', () => {
+    const { container } = renderSearch();
+
+    const wrap = container.querySelector<HTMLElement>('.library-search');
+    // The width is handed to the stylesheet so the phone block can still take the whole row.
+    expect(wrap?.style.getPropertyValue('--library-search-width')).toBe('256px');
+    expect(field().style.height).toBe('32px');
+    expect(field().style.borderRadius).toBe('8px');
+    expect(container.querySelector('.library-search-icon')).not.toBeNull();
+    expect(container.querySelector('.library-search-key')?.textContent).toBe('/');
+  });
+
   it('writes each keystroke to ?q= without losing the status pill', async () => {
     renderSearch('/?status=finished');
 

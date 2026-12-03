@@ -88,7 +88,7 @@ export function LibraryFilters({ value, counts, onChange }: LibraryFiltersProps)
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              height: 30,
+              height: 28,
               padding: '0 11px',
               border: `1px solid ${active ? 'var(--accent)' : 'var(--ui-border)'}`,
               borderRadius: 999,

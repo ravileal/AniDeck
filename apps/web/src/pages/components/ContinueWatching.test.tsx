@@ -185,6 +185,16 @@ describe('episodeTimes', () => {
 });
 
 describe('ContinueWatching', () => {
+  it('titles the strip at the section scale: 18px, 700', async () => {
+    stubFetch({ '/api/v1/series/7': detail([episode(3)]) });
+
+    render(<ContinueWatching series={[series]} />);
+
+    const heading = await screen.findByRole('heading', { name: 'Continuar assistindo', level: 2 });
+    expect(heading.style.fontSize).toBe('18px');
+    expect(heading.style.fontWeight).toBe('700');
+  });
+
   it('reads each series, shows EP + progress and opens that episode in the player', async () => {
     const calls = stubFetch({
       '/api/v1/series/7': detail([episode(3)]),

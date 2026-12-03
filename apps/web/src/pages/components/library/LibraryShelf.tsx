@@ -69,15 +69,15 @@ export function LibraryShelf({
             <h2
               style={{
                 margin: 0,
-                fontSize: 16,
+                fontSize: 18,
                 fontWeight: 700,
-                letterSpacing: '-0.2px',
+                letterSpacing: '-0.3px',
                 color: 'var(--ui-text)',
               }}
             >
               Sua estante
             </h2>
-            <span style={{ fontSize: 13, color: 'var(--ui-text-2)' }}>
+            <span style={{ fontSize: 12, color: 'var(--ui-text-2)' }}>
               {counted(filter.counts.all, 'série', 'séries')}
             </span>
           </div>

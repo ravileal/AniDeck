@@ -31,6 +31,18 @@ describe('LibraryHeader — the title block and the search (T-H7)', () => {
     expect(screen.getByRole('radiogroup', { name: 'Formato da biblioteca' })).toBeTruthy();
   });
 
+  it('states the mockup type scale: a 24px title over a 12px census', () => {
+    renderHeader();
+
+    const title = screen.getByRole('heading', { name: 'Biblioteca', level: 1 });
+    const census = screen.getByText('1 em exibição · 11 finalizadas · 2 anunciadas');
+
+    expect(title.style.fontSize).toBe('24px');
+    expect(title.style.fontWeight).toBe('700');
+    // 12px is the app's floor: the census is smaller than the title, never smaller than the floor.
+    expect(census.style.fontSize).toBe('12px');
+  });
+
   it('puts the library search and the layout switch in the header actions row', () => {
     const { container } = renderHeader();
     const actions = container.querySelector<HTMLElement>('.ui-page-header-actions');
