@@ -42,7 +42,15 @@ export type {
 } from './focus/types';
 export { FALLBACK_COLUMNS, TV_BACK_KEY_CODE, TV_SHELF_SELECTOR } from './focus/constants';
 export { tvActionFor, axisForKey } from './focus/keys';
-export { columnOf, lineOf, moveVertically, nextInRing, ringIndex } from './focus/geometry';
+export {
+  columnOf,
+  lineOf,
+  moveVertically,
+  nearestInBand,
+  nextInRing,
+  ringIndex,
+} from './focus/geometry';
+export type { BandCandidate, StopBox } from './focus/geometry';
 export { moveInColumns } from './focus/columns';
 export { moveOnStopMap } from './focus/stopMap';
 export { gridColumnsOf, measureColumns } from './focus/measure';

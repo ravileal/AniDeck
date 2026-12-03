@@ -11,12 +11,13 @@ import {
   moveInColumns,
   moveOnStopMap,
   moveVertically,
+  nearestInBand,
   nextInRing,
   ringIndex,
   tvActionFor,
   useTvFocus,
 } from './useTvFocus';
-import type { TvFocus, TvStopMap } from './useTvFocus';
+import type { BandCandidate, StopBox, TvFocus, TvStopMap } from './useTvFocus';
 
 /**
  * T37/F2 acceptance for the focus engine.
@@ -791,11 +792,15 @@ describe('moveOnStopMap — a grid row (T51 §3)', () => {
     expect(moveOnStopMap(focus(1, 0), 'ArrowLeft', wall, new Map(), columns)).toBeNull();
   });
 
-  it('changes line by the measured column count and clamps the short last line', () => {
+  it('changes line by the measured column count and clamps on a short last line', () => {
     expect(moveOnStopMap(focus(1, 0), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(1, 6));
     expect(moveOnStopMap(focus(1, 7), 'ArrowUp', wall, new Map(), columns)).toEqual(focus(1, 1));
-    // ↓ from the full first line: the last line holds five posters, so the depth is clamped.
-    expect(moveOnStopMap(focus(1, 5), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(1, 10));
+    /*
+     * ↓ from the full first line: the last line holds five posters, so the sixth column has nothing
+     * under it. The press is a no-op — sliding onto the last poster (`count - 1`) would be the
+     * teleport the television measured, two columns to the left of the one the viewer pointed at.
+     */
+    expect(moveOnStopMap(focus(1, 5), 'ArrowDown', wall, new Map(), columns)).toBeNull();
     // A one-column wall (the phone) is a list: every ↓ is one poster down.
     expect(moveOnStopMap(focus(1, 2), 'ArrowDown', wall, new Map(), 1)).toEqual(focus(1, 3));
   });
@@ -819,5 +824,52 @@ describe('moveOnStopMap — a grid row (T51 §3)', () => {
     );
     // A wall that got *wider* (a smaller panel) still answers about the stop it really holds.
     expect(moveOnStopMap(focus(1, 9), 'ArrowRight', wall, new Map(), 3)).toEqual(focus(1, 10));
+  });
+});
+
+describe('nearestInBand', () => {
+  /** A box from its top-left corner and its size, in the coordinates the browser reports. */
+  const box = (x: number, y: number, width = 269, height = 481): StopBox => ({
+    x,
+    y,
+    width,
+    height,
+  });
+
+  /**
+   * The geometry `/tv/season` really paints at 1920: six posters of 269 px over three tabs of 190,
+   * 216 and 235 px that start 690 px right of the wall's first column. The tabs are not aligned with
+   * the posters, which is why the index never answered the question.
+   */
+  const tabs = (): BandCandidate[] => [
+    { index: 0, box: box(826, 38, 190, 53) },
+    { index: 1, box: box(1026, 38, 216, 53) },
+    { index: 2, box: box(1252, 38, 235, 53) },
+  ];
+
+  it('lands ↑ on the tab painted over the poster, not on the tab with the same number', () => {
+    // Third poster (x 1016) is the fourth column: the tab over it is «Próxima temporada».
+    expect(nearestInBand(box(1016, 115), tabs(), 'ArrowUp')).toBe(1);
+    // Fifth and sixth poster are under «Temporadas passadas».
+    expect(nearestInBand(box(1309, 115), tabs(), 'ArrowUp')).toBe(2);
+    expect(nearestInBand(box(1603, 115), tabs(), 'ArrowUp')).toBe(2);
+    // The first three columns have no tab over them but the first one.
+    expect(nearestInBand(box(136, 115), tabs(), 'ArrowUp')).toBe(0);
+    expect(nearestInBand(box(723, 115), tabs(), 'ArrowUp')).toBe(0);
+  });
+
+  it('enters a row that shares one band from the edge the ring crosses from', () => {
+    // The chips of `/tv/series` are all on one line: the band cannot choose, the crossing edge can.
+    const chips: BandCandidate[] = [
+      { index: 0, box: box(64, 651, 173, 58) },
+      { index: 1, box: box(249, 651, 187, 58) },
+      { index: 2, box: box(448, 651, 138, 58) },
+    ];
+    expect(nearestInBand(box(1076, -32, 772, 125), chips, 'ArrowLeft')).toBe(2);
+    expect(nearestInBand(box(1076, 1353, 772, 125), chips, 'ArrowLeft')).toBe(2);
+  });
+
+  it('answers nothing when the row has no box to read', () => {
+    expect(nearestInBand(box(0, 0), [], 'ArrowDown')).toBeNull();
   });
 });

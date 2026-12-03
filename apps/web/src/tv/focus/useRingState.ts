@@ -4,6 +4,7 @@ import type { TvAction, TvFocus, TvLayout, TvRowAxis, TvStopMap } from './types'
 import { moveInColumns } from './columns';
 import { moveVertically, ringIndex } from './geometry';
 import { moveOnStopMap } from './stopMap';
+import type { BoxReader } from './stopMap';
 
 /**
  * The ring's state: which stop it is on, and what a press does to it.
@@ -24,6 +25,14 @@ export interface RingStateOptions {
   map: TvStopMap | undefined;
   enabled: boolean;
   initial: TvFocus | null;
+  /**
+   * The painted box of a stop, when the screen has one (`useCardRegistry`).
+   *
+   * A crossing between two rows is a place on the panel, not an index (`stopMap`), so the walks read
+   * the boxes the browser laid out. A document without layout answers `0×0` and the walk falls back
+   * to its arithmetic.
+   */
+  boxAt?: BoxReader;
 }
 
 export interface RingState {
@@ -46,7 +55,7 @@ export interface RingState {
 }
 
 export function useRingState(options: RingStateOptions): RingState {
-  const { rows, columnsFor, layout, axes, map, enabled, initial } = options;
+  const { rows, columnsFor, layout, axes, map, enabled, initial, boxAt } = options;
   const [focused, setFocused] = useState<TvFocus | null>(null);
 
   // Callbacks and the current stop are read from refs: the keydown listener is attached once, and
@@ -61,6 +70,8 @@ export function useRingState(options: RingStateOptions): RingState {
   mapRef.current = map;
   const layoutRef = useRef<TvLayout>(layout);
   layoutRef.current = layout;
+  const boxAtRef = useRef<BoxReader | undefined>(boxAt);
+  boxAtRef.current = boxAt;
   /** The index each row was last on, so a hop between columns comes back to where it left. */
   const lastIndexRef = useRef<Map<number, number>>(new Map());
   /**
@@ -175,8 +186,16 @@ export function useRingState(options: RingStateOptions): RingState {
 
       if (mapRef.current !== undefined) {
         // The screen's own stop graph (T46 §1): no DOM order, no adjacency guess. The column count
-        // travels with it because a `grid` row is walked in lines (T51 §3).
-        return moveOnStopMap(state, action, mapRef.current, lastIndexRef.current, columnsFor);
+        // travels with it because a `grid` row is walked in lines (T51 §3), and the boxes because a
+        // crossing between rows lands on the stop the arrow points at, not on an index.
+        return moveOnStopMap(
+          state,
+          action,
+          mapRef.current,
+          lastIndexRef.current,
+          columnsFor,
+          boxAtRef.current,
+        );
       }
 
       if (layoutRef.current === 'columns') {

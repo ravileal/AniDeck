@@ -702,12 +702,14 @@ describe('<TvShelfPage /> — the vertical home', () => {
 
   /**
    * The fallback of a page mounted **without** a shell (this suite, and any host that has no rail):
-   * the left edge hops to the previous section because there is no rail to hand the ring to. Inside
-   * `/tv` the leftmost column opens the rail instead — `TvShellPage.test.tsx` measures that.
+   * the sections are stacked, so a `←`/`→` at the edge of a line has nowhere to go and clamps. The
+   * page used to hop sections on ←/→, which is how `→` on the only card of a one-line section fell
+   * into the library two rows below (measured on the television). Inside `/tv` the leftmost column
+   * opens the rail instead — `TvShellPage.test.tsx` measures that.
    */
-  it('jumps between sections with ←/→ keeping the row, clamped to what the section holds', async () => {
+  it('keeps the ring on its line with ←/→, and crosses sections with ↑/↓', async () => {
     stubApi(seed());
-    // One track per line: every ←/→ at a line's edge is a section move, whatever the section holds.
+    // One track per line: every ←/→ is already at a line's edge.
     tvFocusMemory.remember(TV_SHELF_FOCUS, 'library:series:4');
     renderHome(1);
     // Both halves have to be there before a crossing means anything: the library arrives first, the
@@ -715,25 +717,34 @@ describe('<TvShelfPage /> — the vertical home', () => {
     await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
     await waitFor(() => expect(cardId()).toBe('library:series:4'));
 
-    // Library row 2 → continue row 2 does not exist (one card), so it clamps onto it.
-    key('ArrowLeft');
-    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
-    expect(focusedCard()?.querySelector('.tv-tile-episode')?.textContent).toBe('S01E03');
-
-    // Continue → recent (one card): clamps again.
-    key('ArrowLeft');
-    expect(section('Lançando recentemente').contains(focusedCard())).toBe(true);
-
-    // Nothing to the left of the first section: the ring stays where it was.
+    // One card per line: ← and → are the ends of the line, and nothing is beside them.
     const before = focusedCard();
     key('ArrowLeft');
     expect(focusedCard()).toBe(before);
+    key('ArrowRight');
+    expect(focusedCard()).toBe(before);
 
-    key('ArrowRight');
+    // The sections above are reached where they really are: ↑, card by card inside the library.
+    key('ArrowUp');
+    expect(cardId()).toBe('library:series:11');
+    key('ArrowUp');
+    expect(cardId()).toBe('library:series:9');
+    key('ArrowUp');
     expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
-    key('ArrowRight');
+    expect(focusedCard()?.querySelector('.tv-tile-episode')?.textContent).toBe('S01E03');
+    key('ArrowUp');
+    expect(section('Lançando recentemente').contains(focusedCard())).toBe(true);
+
+    // Nothing above the first section: the ring stays where it was.
+    const top = focusedCard();
+    key('ArrowUp');
+    expect(focusedCard()).toBe(top);
+
+    key('ArrowDown');
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
+    key('ArrowDown');
     expect(section('Biblioteca').contains(focusedCard())).toBe(true);
-    key('ArrowRight');
+    key('ArrowDown');
     expect(section('Biblioteca').contains(focusedCard())).toBe(true);
   });
 
@@ -869,7 +880,12 @@ describe('<TvShelfPage /> — as três seções em grade', () => {
     // ↓ keeps the column: 3rd of the line → 3rd of the next line.
     key('ArrowDown');
     expect(cardId()).toBe('library:series:6');
-    // The last line holds two: the same column clamps onto the last tile instead of leaving.
+    // The last line holds two: the third column has no cover under it, so the press keeps the card
+    // it is on — clamping onto the last tile would slide the ring one column left.
+    key('ArrowDown');
+    expect(cardId()).toBe('library:series:6');
+    key('ArrowLeft');
+    expect(cardId()).toBe('library:series:5');
     key('ArrowDown');
     expect(cardId()).toBe('library:series:8');
     key('ArrowUp');
@@ -878,8 +894,10 @@ describe('<TvShelfPage /> — as três seções em grade', () => {
     expect(cardId()).toBe('library:series:6');
     key('ArrowLeft');
     expect(cardId()).toBe('library:series:5');
-    // ← on the first column of a line is a *section* move, not a wrap inside the line — and the
-    // library is the first section here, so there is nowhere to go.
+    key('ArrowLeft');
+    expect(cardId()).toBe('library:series:4');
+    // ← on the first column of a line is the edge of the line: the library is the first section
+    // here, and without a rail there is nothing to its left.
     key('ArrowLeft');
     expect(cardId()).toBe('library:series:4');
     key('ArrowDown');
@@ -888,7 +906,7 @@ describe('<TvShelfPage /> — as três seções em grade', () => {
     expect(cardId()).toBe('library:series:4');
   });
 
-  it('nas bordas da linha e da grade, ←/→ e ↑/↓ trocam de seção', async () => {
+  it('nas bordas da linha a grade clampa, e ↑/↓ trocam de seção', async () => {
     stubApi(threeSections());
     renderHome(3);
     await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
@@ -905,15 +923,19 @@ describe('<TvShelfPage /> — as três seções em grade', () => {
     key('ArrowDown');
     expect(cardId()).toBe('library:series:13');
 
-    // …and ← on the first column leaves for the section on the left, keeping the position clamped.
+    // ← on the first column is the edge of the line: the section to the left is not beside it, it
+    // is above it, so the press keeps the card (it used to hop into «Continuar assistindo»).
     key('ArrowLeft');
-    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
-
-    // → comes back into the grid at the top-left, the first card of the one-card section's line.
+    expect(cardId()).toBe('library:series:13');
+    // → walks the line it is on, and clamps at the last column.
     key('ArrowRight');
-    expect(cardId()).toBe('library:series:9');
+    expect(cardId()).toBe('library:series:14');
+    key('ArrowLeft');
+    expect(cardId()).toBe('library:series:13');
 
     // ↑ on the first line of the grid is the previous section, exactly like ↑ from a shallow grid.
+    key('ArrowUp');
+    expect(cardId()).toBe('library:series:9');
     key('ArrowUp');
     expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
     key('ArrowUp');

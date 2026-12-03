@@ -154,6 +154,13 @@ export function TvPreviewPage(): ReactElement {
   const ring = useTvFocus({
     rows: [stops.length],
     columns: 1,
+    /*
+     * One row, declared as the column it is. Without the map the generic shelf walk treated ←/→ as
+     * a ring — `→` on «Apenas adicionar» wrapped to «Voltar» — which is a horizontal walk in a
+     * screen that has no horizontal neighbour: the ring floated through a vertical list. The map
+     * says so in one line: ↑/↓ walk the buttons, ←/→ have nowhere to go and clamp.
+     */
+    map: [{ axis: 'vertical', count: stops.length }],
     onActivate: (focus) => {
       stops[focus.index]?.run?.();
     },

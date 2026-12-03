@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import type { TvAction, TvFocus } from './types';
-import { isTypingTarget } from './dom';
+import { isInRail, isTypingTarget } from './dom';
 import { tvActionFor } from './keys';
 
 /**
@@ -90,6 +90,15 @@ export function useRingKeys(options: RingKeyOptions): void {
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (isTypingTarget(event.target)) return;
+      /*
+       * The rail is its own ring (T66 §1). Its items are real buttons with their own listener, and a
+       * press made while the browser's focus sits inside the sidebar is the rail's to answer:
+       * without this guard the press was answered twice — the rail walked its items *and* the ring
+       * walked the wall behind it, and the paint then moved the focus out of the sidebar onto a
+       * poster (measured: ↓ on «Biblioteca» landed two lines down the wall, ↑ on it climbed into the
+       * tabs). A `→` there is the rail's way back, delivered by the shell's hand-over counters.
+       */
+      if (isInRail(event.target)) return;
       const action = tvActionFor(event);
       // Not our key: no preventDefault, no state change, the browser keeps it.
       if (action === null) return;

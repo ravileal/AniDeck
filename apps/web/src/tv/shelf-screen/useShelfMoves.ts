@@ -98,11 +98,12 @@ export function useShelfMoves(options: ShelfMovesOptions): ShelfMoves {
   );
 
   /**
-   * ←/→. Inside a grid they walk the line and stay there; at either end of a line they leave for the
-   * previous/next section, keeping the position (clamped), which is what makes the whole page
-   * reachable with two keys. The one exception is the left edge, and it is T66 §1: a `←` on the
-   * leftmost column belongs to the rail that sits there, and only a screen mounted inside a shell
-   * has a rail to hand it to.
+   * ←/→. Inside a grid they walk the line and stay there. At either end of a line the press clamps:
+   * the sections are stacked, so the one below is not the neighbour of a line's last card — `→` on
+   * the only card of «Lançando recentemente» used to drop the ring into the library, two rows down.
+   * The one exception is the left edge, and it is T66 §1: a `←` on the leftmost column belongs to
+   * the rail that sits there, and only a screen mounted inside a shell has a rail to hand it to.
+   * The sections themselves are reached with ↑/↓, which is where they really are.
    */
   const horizontal = useCallback(
     (direction: -1 | 1): void => {
@@ -119,14 +120,9 @@ export function useShelfMoves(options: ShelfMovesOptions): ShelfMoves {
       }
 
       const inside = inlineIndex(section.cards.length, columns, here.index, direction);
-      if (inside !== null) {
-        focusIn(here.section, inside);
-        return;
-      }
-
-      crossInto(here, columns, direction);
+      if (inside !== null) focusIn(here.section, inside);
     },
-    [columnsForSection, crossInto, flat, focusIn, focusedId, handOver, stage.hasRail, view],
+    [columnsForSection, focusIn, focusedId, handOver, stage.hasRail, view],
   );
 
   const activate = useCallback((): void => {

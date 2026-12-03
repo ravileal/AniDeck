@@ -96,9 +96,11 @@ describe('lineIndex', () => {
     expect(lineIndex(8, 3, 7, 1)).toBeNull();
   });
 
-  it('clamps onto the last tile of a shorter final line', () => {
+  it('keeps the card it is on when the line below has no card under it', () => {
     expect(lineIndex(8, 3, 2, 1)).toBe(5);
-    expect(lineIndex(8, 3, 5, 1)).toBe(7);
+    // Three tracks, eight cards: the last line holds two, so the third column has nothing under
+    // it. The press keeps the card — clamping onto `count - 1` slid the ring one column left.
+    expect(lineIndex(8, 3, 5, 1)).toBe(5);
   });
 
   it('answers nothing when there is nothing to walk', () => {

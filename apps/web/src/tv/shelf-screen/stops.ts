@@ -61,8 +61,10 @@ export function defaultStopOf(flat: readonly FlatStop[], remembered: string | nu
 
 /**
  * ↓/↑ *inside* one section: the index the move lands on, or `null` when the press is at the section's
- * top/bottom line and therefore belongs to the neighbour. The column is kept and clamped onto the
- * last tile of a shorter line — a walk never teleports to a different column.
+ * top/bottom line and therefore belongs to the neighbour. The column is kept — and when the line it
+ * would land on is shorter than that column (the wall wraps into a short last line), there is no card
+ * under the ring: the press keeps the stop it is on instead of sliding left onto the last tile of the
+ * line, which is the teleport the television measured.
  */
 export function lineIndex(
   count: number,
@@ -74,7 +76,8 @@ export function lineIndex(
   const line = lineOf(index, columns);
   const next = line + direction;
   if (next < 0 || next > lineOf(count - 1, columns)) return null;
-  return Math.min(next * columnCount(columns) + columnOf(index, columns), count - 1);
+  const target = next * columnCount(columns) + columnOf(index, columns);
+  return target >= count ? index : target;
 }
 
 /** ←/→ *inside* one line: the neighbour index, or `null` at either end of the line. */

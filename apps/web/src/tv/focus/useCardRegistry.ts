@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import type { UseTvFocusOptions } from './types';
 import { normaliseColumns } from './geometry';
+import type { StopBox } from './geometry';
 import { measureColumns } from './measure';
 
 /**
@@ -19,6 +20,8 @@ export interface FocusableCard {
   closest: (selector: string) => Element | null;
   offsetLeft: number;
   offsetWidth: number;
+  /** The painted box, which is what a crossing between two rows is judged by (0×0 without layout). */
+  getBoundingClientRect: () => { left: number; top: number; width: number; height: number };
 }
 
 export interface CardRegistry {
@@ -31,6 +34,12 @@ export interface CardRegistry {
   columnsFor: (row: number) => number;
   /** The painted element at a stop, when it exists. */
   cardAt: (row: number, index: number) => FocusableCard | undefined;
+  /**
+   * The box the browser painted for a stop, in viewport coordinates; `null` when the stop is not
+   * registered. This is what a crossing between two rows is judged by (`stopMap`): which tab sits
+   * over this poster, which episode sits beside this button.
+   */
+  boxAt: (row: number, index: number) => StopBox | null;
 }
 
 export function useCardRegistry(
@@ -74,5 +83,12 @@ export function useCardRegistry(
     [],
   );
 
-  return { registerCard, columnsFor, cardAt };
+  const boxAt = useCallback((row: number, index: number): StopBox | null => {
+    const card = cards.current.get(`${row}:${index}`);
+    if (card === undefined) return null;
+    const rect = card.getBoundingClientRect();
+    return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+  }, []);
+
+  return { registerCard, columnsFor, cardAt, boxAt };
 }

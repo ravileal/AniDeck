@@ -26,8 +26,8 @@ export function useTvFocus({
   onActivate,
   onBack,
 }: UseTvFocusOptions): TvFocusApi {
-  const { registerCard, columnsFor, cardAt } = useCardRegistry(rows, columns);
-  const ring = useRingState({ rows, columnsFor, layout, axes, map, enabled, initial });
+  const { registerCard, columnsFor, cardAt, boxAt } = useCardRegistry(rows, columns);
+  const ring = useRingState({ rows, columnsFor, layout, axes, map, enabled, initial, boxAt });
 
   /** Shape of the shelves, as a value the focus effect can depend on (a new array is not one). */
   const rowsKey = rows.join(',');
