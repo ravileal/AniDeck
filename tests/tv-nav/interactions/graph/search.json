@@ -1,0 +1,71 @@
+{
+  "viewport": "1920x1080",
+  "journeys": [
+    {
+      "name": "s → digita → ↓ → Enter → Escape → Escape",
+      "intent": "the rail search: the field, the answers on the wall, where the focus enters the list and where Voltar puts it back",
+      "steps": [
+        {
+          "action": "abre /tv e estaciona na biblioteca",
+          "route": "/tv",
+          "focus": "library:series:3",
+          "painted": ["library:series:3"],
+          "expectRoute": "/tv",
+          "expectFocus": "library:series:3",
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "s (abre a rail e o campo)",
+          "route": "/tv",
+          "focus": "field",
+          "painted": ["library:series:3"],
+          "expectRoute": "/tv",
+          "expectFocus": "field",
+          "verdict": "ok",
+          "note": "campo=\"\" · parede=Lançando recentemente"
+        },
+        {
+          "action": "digita \"tokyo\"",
+          "route": "/tv",
+          "focus": "field",
+          "painted": ["search:113199"],
+          "expectRoute": "/tv",
+          "expectFocus": "field",
+          "verdict": "ok",
+          "note": "Resultados para “tokyo”: 8 resultados"
+        },
+        {
+          "action": "↓ (entra na lista de resultados)",
+          "route": "/tv",
+          "focus": "search:113199",
+          "painted": ["search:113199"],
+          "expectRoute": "/tv",
+          "expectFocus": "search:*",
+          "verdict": "ok",
+          "note": "Resultados para “tokyo”: 8 resultados"
+        },
+        {
+          "action": "Enter (abre a prévia do primeiro resultado)",
+          "route": "/tv/anilist/113199",
+          "focus": "action:back",
+          "painted": ["action:back"],
+          "expectRoute": "/tv/anilist/113199",
+          "expectFocus": null,
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "Escape (volta da prévia)",
+          "route": "/tv",
+          "focus": "recent:series:2",
+          "painted": ["recent:series:2"],
+          "expectRoute": "/tv",
+          "expectFocus": null,
+          "verdict": "ok",
+          "note": "campo fechado · parede=Lançando recentemente"
+        }
+      ]
+    }
+  ]
+}

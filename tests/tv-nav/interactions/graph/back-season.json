@@ -1,0 +1,31 @@
+{
+  "viewport": "1920x1080",
+  "journeys": [
+    {
+      "name": "lançamentos → estante",
+      "intent": "the season screen is a rail destination; Voltar returns to the shelf",
+      "steps": [
+        {
+          "action": "abre /tv/season",
+          "route": "/tv/season",
+          "focus": "season:195539",
+          "painted": ["season:195539"],
+          "expectRoute": "/tv/season",
+          "expectFocus": "season:195539",
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "Escape (volta à estante)",
+          "route": "/tv",
+          "focus": "recent:series:2",
+          "painted": ["recent:series:2"],
+          "expectRoute": "/tv",
+          "expectFocus": null,
+          "verdict": "ok",
+          "note": null
+        }
+      ]
+    }
+  ]
+}

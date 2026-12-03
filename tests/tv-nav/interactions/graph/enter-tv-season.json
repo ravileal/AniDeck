@@ -1,0 +1,666 @@
+{
+  "screen": "tv-season",
+  "route": "/tv/season",
+  "viewport": "1920x1080",
+  "initial": "season:195539",
+  "activations": [
+    {
+      "id": "add:191656",
+      "kind": "inPlace",
+      "label": "Adicionar de \"Seitokai ni mo Ana wa Aru!, TV · 2026 · 12 eps\"",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"],
+      "enter": "ArrowRight",
+      "expected": "pede para adicionar o AniList 191656 à biblioteca",
+      "facts": ["request:POST /api/v1/series", "owned:season:191656"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/season",
+        "requests": ["POST /api/v1/series"],
+        "marks": ["rail:season", "tab:current"],
+        "focus": "season:191656",
+        "armed": [],
+        "owned": ["season:178083", "season:191656", "season:195539"],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "add:199340",
+      "kind": "inPlace",
+      "label": "Adicionar de \"Seishun Buta Yarou wa Dear Friend no Yume wo Minai, MOVIE · 2026 · 1 ep\"",
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown"
+      ],
+      "enter": "ArrowRight",
+      "expected": "pede para adicionar o AniList 199340 à biblioteca",
+      "facts": ["request:POST /api/v1/series", "owned:season:199340"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/season",
+        "requests": ["POST /api/v1/series"],
+        "marks": ["rail:season", "tab:current"],
+        "focus": "season:199340",
+        "armed": [],
+        "owned": ["season:178083", "season:195539", "season:199340"],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "add:200929",
+      "kind": "inPlace",
+      "label": "Adicionar de \"Kusuriya no Hitorigoto: Bouhi no Hihou, MOVIE · 2026 · 1 ep\"",
+      "approach": ["ArrowRight", "ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": "ArrowRight",
+      "expected": "pede para adicionar o AniList 200929 à biblioteca",
+      "facts": ["request:POST /api/v1/series", "owned:season:200929"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/season",
+        "requests": ["POST /api/v1/series"],
+        "marks": ["rail:season", "tab:current"],
+        "focus": "season:200929",
+        "armed": [],
+        "owned": ["season:178083", "season:195539", "season:200929"],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "add:213457",
+      "kind": "inPlace",
+      "label": "Adicionar de \"Fool Night, ONA · 2026 · 12 eps\"",
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ],
+      "enter": "ArrowRight",
+      "expected": "pede para adicionar o AniList 213457 à biblioteca",
+      "facts": ["request:POST /api/v1/series", "owned:season:213457"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/season",
+        "requests": ["POST /api/v1/series"],
+        "marks": ["rail:season", "tab:current"],
+        "focus": "season:213457",
+        "armed": [],
+        "owned": ["season:178083", "season:195539", "season:213457"],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "rail:library",
+      "kind": "node",
+      "label": "Biblioteca",
+      "approach": ["ArrowLeft"],
+      "enter": null,
+      "expected": "a âncora da biblioteca não existe nesta tela: volta para a estante",
+      "facts": ["route:/tv"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/195539",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "violation",
+      "missing": ["route:/tv"]
+    },
+    {
+      "id": "rail:season",
+      "kind": "node",
+      "label": "Lançamentos",
+      "approach": [],
+      "enter": null,
+      "expected": "o controle é alcançado por alguma sequência de setas",
+      "facts": [],
+      "note": "nenhuma seta chega neste controle: não há como pressionar OK nele",
+      "outcome": null,
+      "verdict": "unreachable",
+      "missing": []
+    },
+    {
+      "id": "season:143103",
+      "kind": "node",
+      "label": "Mahoutsukai no Yoru, MOVIE · 2026 · 1 ep",
+      "approach": ["ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 143103",
+      "facts": ["route:/tv/anilist/143103"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/143103",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:159042",
+      "kind": "node",
+      "label": "Tensei Shitara Ken Deshita 2nd Season, ONA · 2026 · 12 eps",
+      "approach": ["ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 159042",
+      "facts": ["route:/tv/anilist/159042"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/159042",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:160275",
+      "kind": "node",
+      "label": "Made in Abyss: Mezameru Shinpi, MOVIE · 2026 · 1 ep",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 160275",
+      "facts": ["route:/tv/anilist/160275"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/160275",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:172192",
+      "kind": "node",
+      "label": "Kikansha no Mahou wa Tokubetsu desu 2nd Season, TV · 2026 · episódios desconhecidos",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 172192",
+      "facts": ["route:/tv/anilist/172192"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/172192",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:178083",
+      "kind": "node",
+      "label": "Tokyo Revengers: Santen Sensou-hen, TV · 2026 · 13 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 178083",
+      "facts": ["route:/tv/anilist/178083"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/178083",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:189123",
+      "kind": "node",
+      "label": "Ao no Hako Season 2, TV · 2026 · 12 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 189123",
+      "facts": ["route:/tv/anilist/189123"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/189123",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:191656",
+      "kind": "node",
+      "label": "Seitokai ni mo Ana wa Aru!, TV · 2026 · 12 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 191656",
+      "facts": ["route:/tv/anilist/191656"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/191656",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:195516",
+      "kind": "node",
+      "label": "Kusuriya no Hitorigoto 3rd Season, TV · 2026 · 12 eps",
+      "approach": ["ArrowRight"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 195516",
+      "facts": ["route:/tv/anilist/195516"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/195516",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:195539",
+      "kind": "node",
+      "label": "Cyberpunk: Edgerunners 2, ONA · 2026 · 10 eps",
+      "approach": [],
+      "enter": null,
+      "expected": "abre a prévia do AniList 195539",
+      "facts": ["route:/tv/anilist/195539"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/195539",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:195604",
+      "kind": "node",
+      "label": "Black Clover 2nd Season, TV · 2026 · episódios desconhecidos",
+      "approach": ["ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 195604",
+      "facts": ["route:/tv/anilist/195604"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/195604",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:199340",
+      "kind": "node",
+      "label": "Seishun Buta Yarou wa Dear Friend no Yume wo Minai, MOVIE · 2026 · 1 ep",
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown"
+      ],
+      "enter": null,
+      "expected": "abre a prévia do AniList 199340",
+      "facts": ["route:/tv/anilist/199340"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/199340",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:200929",
+      "kind": "node",
+      "label": "Kusuriya no Hitorigoto: Bouhi no Hihou, MOVIE · 2026 · 1 ep",
+      "approach": ["ArrowRight", "ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 200929",
+      "facts": ["route:/tv/anilist/200929"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/200929",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:205909",
+      "kind": "node",
+      "label": "Hotaru no Yomeiri, TV · 2026 · 12 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 205909",
+      "facts": ["route:/tv/anilist/205909"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/205909",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:206949",
+      "kind": "node",
+      "label": "Kyouran Reijou Nia Liston, TV · 2026 · 25 eps",
+      "approach": ["ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 206949",
+      "facts": ["route:/tv/anilist/206949"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/206949",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:207191",
+      "kind": "node",
+      "label": "Doumo, Suki na Hito ni Horegusuri wo Irai Sareta Majo desu., TV · 2026 · 12 eps",
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown"
+      ],
+      "enter": null,
+      "expected": "abre a prévia do AniList 207191",
+      "facts": ["route:/tv/anilist/207191"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/207191",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:207329",
+      "kind": "node",
+      "label": "Tsuihou Sareta Cheat Fuyo Majutsushi wa Kimama na Second Life wo Ouka Suru.: Ore wa Buki d",
+      "approach": ["ArrowRight", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 207329",
+      "facts": ["route:/tv/anilist/207329"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/207329",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:210482",
+      "kind": "node",
+      "label": "JoJo no Kimyou na Bouken: Steel Ball Run - 2nd & 3rd STAGE, ONA · 2026 · 11 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 210482",
+      "facts": ["route:/tv/anilist/210482"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/210482",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:212888",
+      "kind": "node",
+      "label": "Tempal: Item no Chikara, ONA · 2026 · 12 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 212888",
+      "facts": ["route:/tv/anilist/212888"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/212888",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:213457",
+      "kind": "node",
+      "label": "Fool Night, ONA · 2026 · 12 eps",
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ],
+      "enter": null,
+      "expected": "abre a prévia do AniList 213457",
+      "facts": ["route:/tv/anilist/213457"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/213457",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "season:213805",
+      "kind": "node",
+      "label": "Koori no Jouheki 2nd Season, TV · 2026 · 13 eps",
+      "approach": ["ArrowRight", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a prévia do AniList 213805",
+      "facts": ["route:/tv/anilist/213805"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/anilist/213805",
+        "requests": [],
+        "marks": [],
+        "focus": "action:back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "tab:current",
+      "kind": "node",
+      "label": "Temporada atual",
+      "approach": ["ArrowUp"],
+      "enter": null,
+      "expected": "a aba tab:current já estava ativa: a parede não é re-lida",
+      "facts": ["mark:tab:current"],
+      "note": "pressing the tab that is already selected re-selects it; the screen issues no request",
+      "outcome": {
+        "route": "/tv/season",
+        "requests": [],
+        "marks": ["rail:season", "tab:current"],
+        "focus": "tab:current",
+        "armed": [],
+        "owned": ["season:178083", "season:195539"],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "tab:next",
+      "kind": "node",
+      "label": "Próxima temporada",
+      "approach": ["ArrowUp", "ArrowRight"],
+      "enter": null,
+      "expected": "a parede re-lê o cour WINTER:2027 e a aba tab:next passa a ativa",
+      "facts": [
+        "request:GET /api/v1/metadata/season?limit=50&page=1&season=WINTER&year=2027",
+        "mark:tab:next",
+        "subtitle:WINTER:2027"
+      ],
+      "note": null,
+      "outcome": {
+        "route": "/tv/season",
+        "requests": ["GET /api/v1/metadata/season?limit=50&page=1&season=WINTER&year=2027"],
+        "marks": ["rail:season", "tab:next"],
+        "focus": "tab:next",
+        "armed": [],
+        "owned": ["season:178083", "season:195539"],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "tab:past",
+      "kind": "node",
+      "label": "Temporadas passadas",
+      "approach": ["ArrowUp", "ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "a parede re-lê o cour SUMMER:2026 e a aba tab:past passa a ativa",
+      "facts": [
+        "request:GET /api/v1/metadata/season?limit=50&page=1&season=SUMMER&year=2026",
+        "mark:tab:past",
+        "subtitle:SUMMER:2026"
+      ],
+      "note": null,
+      "outcome": {
+        "route": "/tv/season",
+        "requests": ["GET /api/v1/metadata/season?limit=50&page=1&season=SUMMER&year=2026"],
+        "marks": ["past:SUMMER:2026", "rail:season", "tab:past"],
+        "focus": "tab:past",
+        "armed": [],
+        "owned": ["season:178083", "season:195539"],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    }
+  ],
+  "knownViolations": [
+    {
+      "id": "rail:library",
+      "kind": "effect",
+      "reason": "\"Biblioteca\" prometeu route:/tv e não aconteceu — a âncora da biblioteca não existe nesta tela: volta para a estante"
+    },
+    {
+      "id": "rail:season",
+      "kind": "unreachable",
+      "reason": "\"Lançamentos\" é pintado mas nenhuma sequência de setas chega nele"
+    }
+  ]
+}

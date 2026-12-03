@@ -1,0 +1,20 @@
+{
+  "screen": "tv",
+  "route": "/tv",
+  "viewport": "1920x1080",
+  "initial": "recent:series:2",
+  "painted": true,
+  "items": [
+    {
+      "id": "rail:library",
+      "reachable": true,
+      "path": ["ArrowLeft"]
+    },
+    {
+      "id": "rail:season",
+      "reachable": true,
+      "path": ["ArrowLeft", "ArrowDown"]
+    }
+  ],
+  "knownViolations": []
+}

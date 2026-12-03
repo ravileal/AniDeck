@@ -43,6 +43,14 @@ member closest to the band the ring left. Two allowances, both declared:
 An in-place affordance (`Adicionar` inside a season tile, the `Baixar`/`Excluir` corner of an
 episode) does not move the ring and is stored as `inPlace`, not judged as a direction.
 
+## The rest of the remote
+
+The four arrows are half of the contract. `interactions/` covers the other half — OK on every
+control, Voltar (both the webOS `461` and `Escape`, with the focus memory restored at every depth),
+the rail's search, and a reachability assertion for the rail itself. It runs in this same suite,
+against the same fixtures, and has its own versioned graphs under `interactions/graph/`.
+See `interactions/README.md` for the oracle and for the seven defects the screens carry today.
+
 ## The files
 
 | file | role |

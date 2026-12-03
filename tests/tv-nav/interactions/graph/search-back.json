@@ -1,0 +1,51 @@
+{
+  "viewport": "1920x1080",
+  "journeys": [
+    {
+      "name": "s → digita → ↓ → Escape → Escape",
+      "intent": "the two Voltars of a search: clear the query (the caret returns to the field), then close the rail (the ring must come back to the wall)",
+      "steps": [
+        {
+          "action": "abre /tv e estaciona na biblioteca",
+          "route": "/tv",
+          "focus": "library:series:3",
+          "painted": ["library:series:3"],
+          "expectRoute": "/tv",
+          "expectFocus": "library:series:3",
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "s → digita \"tokyo\" → ↓",
+          "route": "/tv",
+          "focus": "search:113199",
+          "painted": ["search:113199"],
+          "expectRoute": "/tv",
+          "expectFocus": "search:*",
+          "verdict": "ok",
+          "note": "Resultados para “tokyo”: 8 resultados"
+        },
+        {
+          "action": "Escape (limpa a busca)",
+          "route": "/tv",
+          "focus": "field",
+          "painted": ["library:series:3"],
+          "expectRoute": "/tv",
+          "expectFocus": "field",
+          "verdict": "ok",
+          "note": "campo=\"\" · parede=Lançando recentemente"
+        },
+        {
+          "action": "Escape (fecha a rail)",
+          "route": "/tv",
+          "focus": "body",
+          "painted": ["library:series:3"],
+          "expectRoute": "/tv",
+          "expectFocus": "library:series:3",
+          "verdict": "violation",
+          "note": "campo fechado · parede=Lançando recentemente"
+        }
+      ]
+    }
+  ]
+}

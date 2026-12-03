@@ -1,0 +1,81 @@
+{
+  "viewport": "1920x1080",
+  "journeys": [
+    {
+      "name": "estante → série → player → série → estante",
+      "intent": "a shelf card opened, the episode played, and each Voltar gave back the item it left",
+      "steps": [
+        {
+          "action": "abre /tv",
+          "route": "/tv",
+          "focus": "recent:series:2",
+          "painted": ["recent:series:2"],
+          "expectRoute": "/tv",
+          "expectFocus": "recent:series:2",
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "→ ↓ ↓ (desce ao cartão da biblioteca)",
+          "route": "/tv",
+          "focus": "library:series:2",
+          "painted": ["library:series:2"],
+          "expectRoute": "/tv",
+          "expectFocus": "library:series:2",
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "Enter (abre a série)",
+          "route": "/tv/series/2",
+          "focus": "4:5",
+          "painted": ["4:5"],
+          "expectRoute": "/tv/series/2",
+          "expectFocus": null,
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "↑ ↑ (sobe ao episódio)",
+          "route": "/tv/series/2",
+          "focus": "4:3",
+          "painted": ["4:3"],
+          "expectRoute": "/tv/series/2",
+          "expectFocus": "4:3",
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "Enter (abre o player)",
+          "route": "/tv/play",
+          "focus": "body",
+          "painted": [],
+          "expectRoute": "/tv/play",
+          "expectFocus": null,
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "Escape (volta do player)",
+          "route": "/tv/series/2",
+          "focus": "4:3",
+          "painted": ["4:3"],
+          "expectRoute": "/tv/series/2",
+          "expectFocus": "4:3",
+          "verdict": "ok",
+          "note": null
+        },
+        {
+          "action": "461 (volta da série, tecla do controle)",
+          "route": "/tv",
+          "focus": "library:series:2",
+          "painted": ["library:series:2"],
+          "expectRoute": "/tv",
+          "expectFocus": "library:series:2",
+          "verdict": "ok",
+          "note": null
+        }
+      ]
+    }
+  ]
+}

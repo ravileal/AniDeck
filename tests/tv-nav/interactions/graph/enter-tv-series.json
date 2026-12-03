@@ -1,0 +1,593 @@
+{
+  "screen": "tv-series",
+  "route": "/tv/series/2",
+  "viewport": "1920x1080",
+  "initial": "4:5",
+  "activations": [
+    {
+      "id": "4:1",
+      "kind": "node",
+      "label": "S04E01, Episódio 1, não iniciado",
+      "approach": ["ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp"],
+      "enter": null,
+      "expected": "abre o player no episódio 4:1",
+      "facts": ["route:/tv/play"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/play",
+        "requests": [],
+        "marks": [],
+        "focus": null,
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:10",
+      "kind": "node",
+      "label": "S04E10, Episódio 10, Em breve · 04/12",
+      "approach": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "o episódio 4:10 ainda não foi ao ar: não há o que tocar nem baixar",
+      "facts": ["none"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:10",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:11",
+      "kind": "node",
+      "label": "S04E11, Episódio 11, Em breve · 11/12",
+      "approach": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "o episódio 4:11 ainda não foi ao ar: não há o que tocar nem baixar",
+      "facts": ["none"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:11",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:12",
+      "kind": "node",
+      "label": "S04E12, Episódio 12, Em breve · 18/12",
+      "approach": [
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown"
+      ],
+      "enter": null,
+      "expected": "o episódio 4:12 ainda não foi ao ar: não há o que tocar nem baixar",
+      "facts": ["none"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:12",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:13",
+      "kind": "node",
+      "label": "S04E13, Episódio 13, Em breve · 25/12",
+      "approach": [
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown"
+      ],
+      "enter": null,
+      "expected": "o episódio 4:13 ainda não foi ao ar: não há o que tocar nem baixar",
+      "facts": ["none"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:13",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:2",
+      "kind": "node",
+      "label": "S04E02, Episódio 2, não iniciado",
+      "approach": ["ArrowUp", "ArrowUp", "ArrowUp"],
+      "enter": null,
+      "expected": "abre o player no episódio 4:2",
+      "facts": ["route:/tv/play"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/play",
+        "requests": [],
+        "marks": [],
+        "focus": null,
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:3",
+      "kind": "node",
+      "label": "S04E03, Episódio 3, <1 de 24 min assistidos",
+      "approach": ["ArrowUp", "ArrowUp"],
+      "enter": null,
+      "expected": "abre o player no episódio 4:3",
+      "facts": ["route:/tv/play"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/play",
+        "requests": [],
+        "marks": [],
+        "focus": null,
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:4",
+      "kind": "node",
+      "label": "S04E04, Episódio 4, <1 de 24 min assistidos",
+      "approach": ["ArrowUp"],
+      "enter": null,
+      "expected": "abre o player no episódio 4:4",
+      "facts": ["route:/tv/play"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/play",
+        "requests": [],
+        "marks": [],
+        "focus": null,
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:5",
+      "kind": "node",
+      "label": "S04E05, Episódio 5, 12 de 24 min assistidos",
+      "approach": [],
+      "enter": null,
+      "expected": "abre o player no episódio 4:5",
+      "facts": ["route:/tv/play"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/play",
+        "requests": [],
+        "marks": [],
+        "focus": null,
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:6",
+      "kind": "node",
+      "label": "S04E06, Episódio 6, não iniciado, O download deste episódio falhou.",
+      "approach": ["ArrowDown"],
+      "enter": null,
+      "expected": "pede o episódio 4:6 para assistir enquanto baixa",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/6/watch"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["POST /api/v1/series/2/episodes/4/6/watch"],
+        "marks": ["situation:downloading"],
+        "focus": "4:6",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:7",
+      "kind": "node",
+      "label": "S04E07, Episódio 7, não iniciado, O download deste episódio falhou.",
+      "approach": ["ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "pede o episódio 4:7 para assistir enquanto baixa",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/7/watch"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["POST /api/v1/series/2/episodes/4/7/watch"],
+        "marks": ["situation:downloading"],
+        "focus": "4:7",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:8",
+      "kind": "node",
+      "label": "S04E08, Episódio 8, não iniciado, O download deste episódio falhou.",
+      "approach": ["ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "pede o episódio 4:8 para assistir enquanto baixa",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/8/watch"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["POST /api/v1/series/2/episodes/4/8/watch"],
+        "marks": ["situation:downloading"],
+        "focus": "4:8",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "4:9",
+      "kind": "node",
+      "label": "S04E09, Episódio 9, não iniciado, Assistir enquanto baixa",
+      "approach": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "pede o episódio 4:9 para assistir enquanto baixa",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/9/watch"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["POST /api/v1/series/2/episodes/4/9/watch"],
+        "marks": ["situation:downloading"],
+        "focus": "4:9",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "back",
+      "kind": "node",
+      "label": "Ir para a biblioteca",
+      "approach": ["ArrowLeft", "ArrowUp"],
+      "enter": null,
+      "expected": "volta para a estante",
+      "facts": ["route:/tv"],
+      "note": null,
+      "outcome": {
+        "route": "/tv",
+        "requests": [],
+        "marks": [],
+        "focus": "recent:series:2",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:delete:4:1",
+      "kind": "inPlace",
+      "label": "Excluir de \"S04E01, Episódio 1, não iniciado\"",
+      "approach": ["ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp"],
+      "enter": "ArrowRight",
+      "expected": "arma a confirmação de exclusão do episódio 4:1",
+      "facts": ["armed:4:1"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:1",
+        "armed": ["4:1"],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:delete:4:2",
+      "kind": "inPlace",
+      "label": "Excluir de \"S04E02, Episódio 2, não iniciado\"",
+      "approach": ["ArrowUp", "ArrowUp", "ArrowUp"],
+      "enter": "ArrowRight",
+      "expected": "arma a confirmação de exclusão do episódio 4:2",
+      "facts": ["armed:4:2"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:2",
+        "armed": ["4:2"],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:delete:4:3",
+      "kind": "inPlace",
+      "label": "Excluir de \"S04E03, Episódio 3, <1 de 24 min assistidos\"",
+      "approach": ["ArrowUp", "ArrowUp"],
+      "enter": "ArrowRight",
+      "expected": "arma a confirmação de exclusão do episódio 4:3",
+      "facts": ["armed:4:3"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:3",
+        "armed": ["4:3"],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:delete:4:4",
+      "kind": "inPlace",
+      "label": "Excluir de \"S04E04, Episódio 4, <1 de 24 min assistidos\"",
+      "approach": ["ArrowUp"],
+      "enter": "ArrowRight",
+      "expected": "arma a confirmação de exclusão do episódio 4:4",
+      "facts": ["armed:4:4"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:4",
+        "armed": ["4:4"],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:delete:4:5",
+      "kind": "inPlace",
+      "label": "Excluir de \"S04E05, Episódio 5, 12 de 24 min assistidos\"",
+      "approach": [],
+      "enter": "ArrowRight",
+      "expected": "arma a confirmação de exclusão do episódio 4:5",
+      "facts": ["armed:4:5"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:5",
+        "armed": ["4:5"],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:download:4:6",
+      "kind": "inPlace",
+      "label": "Baixar de \"S04E06, Episódio 6, não iniciado, O download deste episódio falhou.\"",
+      "approach": ["ArrowDown"],
+      "enter": "ArrowRight",
+      "expected": "pede o download do episódio 4:6",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/6/watch"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["POST /api/v1/series/2/episodes/4/6/watch"],
+        "marks": ["situation:downloading"],
+        "focus": "4:6",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:download:4:7",
+      "kind": "inPlace",
+      "label": "Baixar de \"S04E07, Episódio 7, não iniciado, O download deste episódio falhou.\"",
+      "approach": ["ArrowDown", "ArrowDown"],
+      "enter": "ArrowRight",
+      "expected": "pede o download do episódio 4:7",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/7/watch"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["POST /api/v1/series/2/episodes/4/7/watch"],
+        "marks": ["situation:downloading"],
+        "focus": "4:7",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:download:4:8",
+      "kind": "inPlace",
+      "label": "Baixar de \"S04E08, Episódio 8, não iniciado, O download deste episódio falhou.\"",
+      "approach": ["ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": "ArrowRight",
+      "expected": "pede o download do episódio 4:8",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/8/watch"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["POST /api/v1/series/2/episodes/4/8/watch"],
+        "marks": ["situation:downloading"],
+        "focus": "4:8",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:download:4:9",
+      "kind": "inPlace",
+      "label": "Baixar de \"S04E09, Episódio 9, não iniciado, Assistir enquanto baixa\"",
+      "approach": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": "ArrowRight",
+      "expected": "pede o download do episódio 4:9",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/9/watch"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["POST /api/v1/series/2/episodes/4/9/watch"],
+        "marks": ["situation:downloading"],
+        "focus": "4:9",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "remove-series",
+      "kind": "node",
+      "label": "Remover da biblioteca",
+      "approach": ["ArrowLeft", "ArrowDown"],
+      "enter": null,
+      "expected": "remove a série da biblioteca e volta para a estante",
+      "facts": ["request:DELETE /api/v1/series/2?deleteFiles=false", "route:/tv"],
+      "note": null,
+      "outcome": {
+        "route": "/tv",
+        "requests": ["DELETE /api/v1/series/2?deleteFiles=false"],
+        "marks": [],
+        "focus": "recent:series:2",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "situation:downloading",
+      "kind": "node",
+      "label": "Automático",
+      "approach": ["ArrowLeft", "ArrowLeft", "ArrowLeft"],
+      "enter": null,
+      "expected": "a situação downloading já estava ativa",
+      "facts": ["mark:situation:downloading"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "situation:downloading",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "situation:monitoring",
+      "kind": "node",
+      "label": "Monitorando",
+      "approach": ["ArrowLeft", "ArrowLeft"],
+      "enter": null,
+      "expected": "aplica a situação monitoring na série",
+      "facts": ["request:PATCH /api/v1/series/2"],
+      "note": "the chip paints from the PATCH answer, and the recorded fixtures carry none; the mark is measured but not judged",
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["PATCH /api/v1/series/2"],
+        "marks": ["situation:downloading"],
+        "focus": "situation:monitoring",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "situation:paused",
+      "kind": "node",
+      "label": "Pausada",
+      "approach": ["ArrowLeft"],
+      "enter": null,
+      "expected": "aplica a situação paused na série",
+      "facts": ["request:PATCH /api/v1/series/2"],
+      "note": "the chip paints from the PATCH answer, and the recorded fixtures carry none; the mark is measured but not judged",
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": ["PATCH /api/v1/series/2"],
+        "marks": ["situation:downloading"],
+        "focus": "situation:paused",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    }
+  ],
+  "knownViolations": []
+}

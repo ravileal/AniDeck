@@ -1,0 +1,83 @@
+{
+  "screen": "tv-anilist",
+  "route": "/tv/anilist/16498",
+  "viewport": "1920x1080",
+  "initial": "action:back",
+  "activations": [
+    {
+      "id": "action:all",
+      "kind": "node",
+      "label": "Baixar tudo: Baixa também os episódios que já saíram",
+      "approach": ["ArrowRight"],
+      "enter": null,
+      "expected": "adiciona à biblioteca e abre a série que o POST criou (all)",
+      "facts": ["request:POST /api/v1/series", "route-id:/tv/series/"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/undefined",
+        "requests": ["POST /api/v1/series"],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "violation",
+      "missing": ["route-id:/tv/series/"]
+    },
+    {
+      "id": "action:back",
+      "kind": "node",
+      "label": "Voltar para a estante: sai desta prévia sem adicionar nada",
+      "approach": [],
+      "enter": null,
+      "expected": "sai da prévia para a estante",
+      "facts": ["route:/tv"],
+      "note": null,
+      "outcome": {
+        "route": "/tv",
+        "requests": [],
+        "marks": [],
+        "focus": "recent:series:2",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "action:none",
+      "kind": "node",
+      "label": "Apenas adicionar: Entra na biblioteca sem baixar nada",
+      "approach": ["ArrowLeft"],
+      "enter": null,
+      "expected": "adiciona à biblioteca e abre a série que o POST criou (none)",
+      "facts": ["request:POST /api/v1/series", "route-id:/tv/series/"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/undefined",
+        "requests": ["POST /api/v1/series"],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "violation",
+      "missing": ["route-id:/tv/series/"]
+    }
+  ],
+  "knownViolations": [
+    {
+      "id": "action:all",
+      "kind": "effect",
+      "reason": "\"Baixar tudo: Baixa também os episódios que já saíram\" prometeu request:POST /api/v1/series + route-id:/tv/series/ e não aconteceu — adiciona à biblioteca e abre a série que o POST criou (all)"
+    },
+    {
+      "id": "action:none",
+      "kind": "effect",
+      "reason": "\"Apenas adicionar: Entra na biblioteca sem baixar nada\" prometeu request:POST /api/v1/series + route-id:/tv/series/ e não aconteceu — adiciona à biblioteca e abre a série que o POST criou (none)"
+    }
+  ]
+}

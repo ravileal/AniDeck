@@ -1,0 +1,392 @@
+{
+  "screen": "tv",
+  "route": "/tv",
+  "viewport": "1920x1080",
+  "initial": "recent:series:2",
+  "activations": [
+    {
+      "id": "library:series:10",
+      "kind": "node",
+      "label": "Super no Ura de Yani Suu Futari, TV · 2026 · 12 eps",
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ],
+      "enter": null,
+      "expected": "abre a série 10",
+      "facts": ["route:/tv/series/10"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/10",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:11",
+      "kind": "node",
+      "label": "DEATH NOTE, TV · 2006 · 37 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "abre a série 11",
+      "facts": ["route:/tv/series/11"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/11",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:14",
+      "kind": "node",
+      "label": "NARUTO×NINKU, TV · ano desconhecido · 4 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a série 14",
+      "facts": ["route:/tv/series/14"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/14",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:15",
+      "kind": "node",
+      "label": "Ane Naru Mono, OVA · ano desconhecido · episódios desconhecidos",
+      "approach": ["ArrowRight"],
+      "enter": null,
+      "expected": "abre a série 15",
+      "facts": ["route:/tv/series/15"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/15",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:16",
+      "kind": "node",
+      "label": "Cyberpunk: Edgerunners, ONA · 2022 · 10 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "abre a série 16",
+      "facts": ["route:/tv/series/16"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/16",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:17",
+      "kind": "node",
+      "label": "Cyberpunk: Edgerunners 2, ONA · 2026 · 10 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "abre a série 17",
+      "facts": ["route:/tv/series/17"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/17",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:2",
+      "kind": "node",
+      "label": "Tokyo Revengers: Santen Sensou-hen, TV · 2026 · 13 eps, em exibição",
+      "approach": ["ArrowRight", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a série 2",
+      "facts": ["route:/tv/series/2"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:5",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:3",
+      "kind": "node",
+      "label": "Inuyasha, TV · 2000 · 167 eps",
+      "approach": ["ArrowRight", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a série 3",
+      "facts": ["route:/tv/series/3"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/3",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:4",
+      "kind": "node",
+      "label": "Yagate Kimi ni Naru, TV · 2018 · 13 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowDown", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a série 4",
+      "facts": ["route:/tv/series/4"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/4",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:5",
+      "kind": "node",
+      "label": "BLEACH, TV · 2004 · 366 eps",
+      "approach": ["ArrowRight", "ArrowRight"],
+      "enter": null,
+      "expected": "abre a série 5",
+      "facts": ["route:/tv/series/5"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/5",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:6",
+      "kind": "node",
+      "label": "Hagane no Renkinjutsushi: FULLMETAL ALCHEMIST, TV · 2009 · 64 eps",
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight"
+      ],
+      "enter": null,
+      "expected": "abre a série 6",
+      "facts": ["route:/tv/series/6"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/6",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:7",
+      "kind": "node",
+      "label": "NANA, TV · 2006 · 47 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a série 7",
+      "facts": ["route:/tv/series/7"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/7",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:8",
+      "kind": "node",
+      "label": "Sakurasou no Pet na Kanojo, TV · 2012 · 24 eps",
+      "approach": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a série 8",
+      "facts": ["route:/tv/series/8"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/8",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "library:series:9",
+      "kind": "node",
+      "label": "Sword Art Online, TV · 2012 · 25 eps",
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ],
+      "enter": null,
+      "expected": "abre a série 9",
+      "facts": ["route:/tv/series/9"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/9",
+        "requests": [],
+        "marks": ["situation:paused"],
+        "focus": "back",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "rail:library",
+      "kind": "node",
+      "label": "Biblioteca",
+      "approach": ["ArrowLeft"],
+      "enter": null,
+      "expected": "rola a estante até a âncora da biblioteca, no recuo que o próprio scroller declara",
+      "facts": ["scroll:#tv-section-library"],
+      "note": null,
+      "outcome": {
+        "route": "/tv",
+        "requests": [],
+        "marks": [],
+        "focus": "rail:library",
+        "armed": [],
+        "owned": [],
+        "scroll": {
+          "top": 112,
+          "padding": 112,
+          "atPadding": true
+        }
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "rail:season",
+      "kind": "node",
+      "label": "Lançamentos",
+      "approach": ["ArrowLeft", "ArrowDown"],
+      "enter": null,
+      "expected": "abre a tela de lançamentos",
+      "facts": ["route:/tv/season"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/season",
+        "requests": ["GET /api/v1/metadata/season?limit=50&page=1&season=FALL&year=2026"],
+        "marks": ["rail:season", "tab:current"],
+        "focus": "season:195539",
+        "armed": [],
+        "owned": ["season:178083", "season:195539"],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "recent:series:2",
+      "kind": "node",
+      "label": "Tokyo Revengers: Santen Sensou-hen, S04E10, TV · 2026 · 13 eps, hoje",
+      "approach": [],
+      "enter": null,
+      "expected": "abre a série 2",
+      "facts": ["route:/tv/series/2"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": "4:5",
+        "armed": [],
+        "owned": [],
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    }
+  ],
+  "knownViolations": []
+}
