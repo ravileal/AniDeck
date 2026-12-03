@@ -595,7 +595,7 @@ describe('moveOnStopMap — the explicit stop order of the series screen (T46 §
 
     // The row the viewer left is remembered, so ↑ comes back to the chip they were on.
     const remembered = new Map<number, number>([[1, 2]]);
-    expect(moveOnStopMap(focus(2, 0), 'ArrowUp', map, remembered)).toEqual(focus(1, 2));
+    expect(moveOnStopMap(focus(2, 0), 'ArrowUp', map, { remembered })).toEqual(focus(1, 2));
     // Never an episode's `Excluir` stop: the answer is row 1, not the season at row 3.
     expect(moveOnStopMap(focus(2, 0), 'ArrowUp', map)?.row).toBe(1);
   });
@@ -786,55 +786,57 @@ describe('moveOnStopMap — a grid row (T51 §3)', () => {
   const columns = (): number => 6;
 
   it('walks a line and clamps at its end instead of wrapping onto the next one', () => {
-    expect(moveOnStopMap(focus(1, 4), 'ArrowRight', wall, new Map(), columns)).toEqual(focus(1, 5));
+    expect(moveOnStopMap(focus(1, 4), 'ArrowRight', wall, { columns })).toEqual(focus(1, 5));
     // The sixth poster is the end of the line: → does not become the first of the line below.
-    expect(moveOnStopMap(focus(1, 5), 'ArrowRight', wall, new Map(), columns)).toBeNull();
-    expect(moveOnStopMap(focus(1, 0), 'ArrowLeft', wall, new Map(), columns)).toBeNull();
+    expect(moveOnStopMap(focus(1, 5), 'ArrowRight', wall, { columns })).toBeNull();
+    expect(moveOnStopMap(focus(1, 0), 'ArrowLeft', wall, { columns })).toBeNull();
   });
 
   it('changes line by the measured column count and clamps on a short last line', () => {
-    expect(moveOnStopMap(focus(1, 0), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(1, 6));
-    expect(moveOnStopMap(focus(1, 7), 'ArrowUp', wall, new Map(), columns)).toEqual(focus(1, 1));
+    expect(moveOnStopMap(focus(1, 0), 'ArrowDown', wall, { columns })).toEqual(focus(1, 6));
+    expect(moveOnStopMap(focus(1, 7), 'ArrowUp', wall, { columns })).toEqual(focus(1, 1));
     /*
      * ↓ from the full first line: the last line holds five posters, so the sixth column has nothing
      * under it. The press is a no-op — sliding onto the last poster (`count - 1`) would be the
      * teleport the television measured, two columns to the left of the one the viewer pointed at.
      */
-    expect(moveOnStopMap(focus(1, 5), 'ArrowDown', wall, new Map(), columns)).toBeNull();
+    expect(moveOnStopMap(focus(1, 5), 'ArrowDown', wall, { columns })).toBeNull();
     // A one-column wall (the phone) is a list: every ↓ is one poster down.
-    expect(moveOnStopMap(focus(1, 2), 'ArrowDown', wall, new Map(), 1)).toEqual(focus(1, 3));
+    expect(moveOnStopMap(focus(1, 2), 'ArrowDown', wall, { columns: 1 })).toEqual(focus(1, 3));
   });
 
   it('leaves the wall for its declared neighbours, keeping the column it was on', () => {
-    expect(moveOnStopMap(focus(1, 0), 'ArrowUp', wall, new Map(), columns)).toEqual(focus(0, 0));
+    expect(moveOnStopMap(focus(1, 0), 'ArrowUp', wall, { columns })).toEqual(focus(0, 0));
     // Fifth poster of the first line → the header, clamped to its last stop.
-    expect(moveOnStopMap(focus(1, 4), 'ArrowUp', wall, new Map(), columns)).toEqual(focus(0, 1));
+    expect(moveOnStopMap(focus(1, 4), 'ArrowUp', wall, { columns })).toEqual(focus(0, 1));
     // ↓ on the last line is the pager; its two stops clamp the column the poster was on.
-    expect(moveOnStopMap(focus(1, 6), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(2, 0));
-    expect(moveOnStopMap(focus(1, 10), 'ArrowDown', wall, new Map(), columns)).toEqual(focus(2, 1));
+    expect(moveOnStopMap(focus(1, 6), 'ArrowDown', wall, { columns })).toEqual(focus(2, 0));
+    expect(moveOnStopMap(focus(1, 10), 'ArrowDown', wall, { columns })).toEqual(focus(2, 1));
     // The pager is the end of the page in both directions.
-    expect(moveOnStopMap(focus(2, 0), 'ArrowDown', wall, new Map(), columns)).toBeNull();
-    expect(moveOnStopMap(focus(0, 1), 'ArrowUp', wall, new Map(), columns)).toBeNull();
+    expect(moveOnStopMap(focus(2, 0), 'ArrowDown', wall, { columns })).toBeNull();
+    expect(moveOnStopMap(focus(0, 1), 'ArrowUp', wall, { columns })).toBeNull();
   });
 
   it('re-enters a wall whose page changed under the ring', () => {
     // The ring was on poster 12 of a page that is gone: the answer is the top-left, never a crash.
-    expect(moveOnStopMap(focus(1, 12), 'ArrowRight', wall, new Map(), columns)).toEqual(
-      focus(1, 0),
-    );
+    expect(moveOnStopMap(focus(1, 12), 'ArrowRight', wall, { columns })).toEqual(focus(1, 0));
     // A wall that got *wider* (a smaller panel) still answers about the stop it really holds.
-    expect(moveOnStopMap(focus(1, 9), 'ArrowRight', wall, new Map(), 3)).toEqual(focus(1, 10));
+    expect(moveOnStopMap(focus(1, 9), 'ArrowRight', wall, { columns: 3 })).toEqual(focus(1, 10));
   });
 });
 
 describe('nearestInBand', () => {
-  /** A box from its top-left corner and its size, in the coordinates the browser reports. */
-  const box = (x: number, y: number, width = 269, height = 481): StopBox => ({
-    x,
-    y,
-    width,
-    height,
-  });
+  /** A poster-sized box from its top-left corner, in the coordinates the browser reports. */
+  const box = (x: number, y: number): StopBox => ({ x, y, width: 269, height: 481 });
+
+  /** One tab of the header row: `y` and the height are the row's, the width is each tab's. */
+  const tab = (x: number, width: number): StopBox => ({ x, y: 38, width, height: 53 });
+
+  /** One chip of the series screen's first line, same split between the row's `y` and the chip's. */
+  const chip = (x: number, width: number): StopBox => ({ x, y: 651, width, height: 58 });
+
+  /** The season's own column, the box the ring crosses *from*: same `x` and width, one per depth. */
+  const banner = (y: number): StopBox => ({ x: 1076, y, width: 772, height: 125 });
 
   /**
    * The geometry `/tv/season` really paints at 1920: six posters of 269 px over three tabs of 190,
@@ -842,9 +844,9 @@ describe('nearestInBand', () => {
    * the posters, which is why the index never answered the question.
    */
   const tabs = (): BandCandidate[] => [
-    { index: 0, box: box(826, 38, 190, 53) },
-    { index: 1, box: box(1026, 38, 216, 53) },
-    { index: 2, box: box(1252, 38, 235, 53) },
+    { index: 0, box: tab(826, 190) },
+    { index: 1, box: tab(1026, 216) },
+    { index: 2, box: tab(1252, 235) },
   ];
 
   it('lands ↑ on the tab painted over the poster, not on the tab with the same number', () => {
@@ -861,12 +863,12 @@ describe('nearestInBand', () => {
   it('enters a row that shares one band from the edge the ring crosses from', () => {
     // The chips of `/tv/series` are all on one line: the band cannot choose, the crossing edge can.
     const chips: BandCandidate[] = [
-      { index: 0, box: box(64, 651, 173, 58) },
-      { index: 1, box: box(249, 651, 187, 58) },
-      { index: 2, box: box(448, 651, 138, 58) },
+      { index: 0, box: chip(64, 173) },
+      { index: 1, box: chip(249, 187) },
+      { index: 2, box: chip(448, 138) },
     ];
-    expect(nearestInBand(box(1076, -32, 772, 125), chips, 'ArrowLeft')).toBe(2);
-    expect(nearestInBand(box(1076, 1353, 772, 125), chips, 'ArrowLeft')).toBe(2);
+    expect(nearestInBand(banner(-32), chips, 'ArrowLeft')).toBe(2);
+    expect(nearestInBand(banner(1353), chips, 'ArrowLeft')).toBe(2);
   });
 
   it('answers nothing when the row has no box to read', () => {

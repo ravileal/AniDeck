@@ -337,41 +337,43 @@ describe('the season model', () => {
     const withoutPasts = tvSeasonStopMap({ tiles: 12, pastCount: 0 });
 
     expect(withPasts.map((row) => row.count)).toEqual([3, 4, 12]);
-    expect(moveOnStopMap({ row: tabs, index: 0 }, 'ArrowDown', withPasts, new Map(), 6)).toEqual({
+    expect(moveOnStopMap({ row: tabs, index: 0 }, 'ArrowDown', withPasts, { columns: 6 })).toEqual({
       row: past,
       index: 0,
     });
-    expect(moveOnStopMap({ row: past, index: 3 }, 'ArrowDown', withPasts, new Map(), 6)).toEqual({
+    expect(moveOnStopMap({ row: past, index: 3 }, 'ArrowDown', withPasts, { columns: 6 })).toEqual({
       row: grid,
       index: 3,
     });
     // ↑ on the *first* line of the wall is the past chips, at the depth the viewer was on.
-    expect(moveOnStopMap({ row: grid, index: 2 }, 'ArrowUp', withPasts, new Map(), 6)).toEqual({
+    expect(moveOnStopMap({ row: grid, index: 2 }, 'ArrowUp', withPasts, { columns: 6 })).toEqual({
       row: past,
       index: 2,
     });
     // A line above the first one is still the wall: ↑ walks lines before it leaves the row.
-    expect(moveOnStopMap({ row: grid, index: 9 }, 'ArrowUp', withPasts, new Map(), 6)).toEqual({
+    expect(moveOnStopMap({ row: grid, index: 9 }, 'ArrowUp', withPasts, { columns: 6 })).toEqual({
       row: grid,
       index: 3,
     });
     // ↓ on the last line of the wall is the end of the list: nothing below, nothing to turn.
     expect(
-      moveOnStopMap({ row: grid, index: 10 }, 'ArrowDown', withPasts, new Map(), 6),
+      moveOnStopMap({ row: grid, index: 10 }, 'ArrowDown', withPasts, { columns: 6 }),
     ).toBeNull();
 
     // Without the past row ↓ from the tabs goes straight to the wall, and ↑ comes back to the tabs.
     expect(withoutPasts.map((row) => row.count)).toEqual([3, 0, 12]);
-    expect(moveOnStopMap({ row: tabs, index: 1 }, 'ArrowDown', withoutPasts, new Map(), 6)).toEqual(
+    expect(
+      moveOnStopMap({ row: tabs, index: 1 }, 'ArrowDown', withoutPasts, { columns: 6 }),
+    ).toEqual({
+      row: grid,
+      index: 1,
+    });
+    expect(moveOnStopMap({ row: grid, index: 0 }, 'ArrowUp', withoutPasts, { columns: 6 })).toEqual(
       {
-        row: grid,
-        index: 1,
+        row: tabs,
+        index: 0,
       },
     );
-    expect(moveOnStopMap({ row: grid, index: 0 }, 'ArrowUp', withoutPasts, new Map(), 6)).toEqual({
-      row: tabs,
-      index: 0,
-    });
   });
 });
 

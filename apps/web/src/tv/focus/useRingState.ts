@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { TvAction, TvFocus, TvLayout, TvRowAxis, TvStopMap } from './types';
-import { moveInColumns } from './columns';
-import { moveVertically, ringIndex } from './geometry';
-import { moveOnStopMap } from './stopMap';
+import { liveInitialOf, nearestLiveStop } from './liveStops';
+import { useRingCommands } from './useRingCommands';
+import { walkFocus } from './walk';
 import type { BoxReader } from './stopMap';
 
 /**
@@ -85,30 +85,18 @@ export function useRingState(options: RingStateOptions): RingState {
   /** Whether a remote has already steered this screen: from then on the ring only moves on a press. */
   const steered = useRef(false);
 
-  /** `initial` as a stop that exists right now, or `null` when it points nowhere (a shelf shrank). */
-  const liveInitial = useCallback((): TvFocus | null => {
-    if (initial === null) return null;
-    const count = rows[initial.row] ?? 0;
-    const inside =
-      Number.isInteger(initial.index) &&
-      initial.row >= 0 &&
-      initial.index >= 0 &&
-      initial.index < count;
-    return inside ? initial : null;
-  }, [initial, rows]);
-
   // A remote has no pointer: a screen with no focus is a screen with no controls. The first card of
   // the first shelf takes it as soon as there is one — unless the caller brought a remembered stop
   // back from the player, which wins as long as it still exists (it may not: the queue is live).
   useEffect(() => {
     if (!enabled || focused !== null) return;
-    const start = liveInitial();
+    const start = liveInitialOf(rows, initial);
     if (start !== null) {
       setFocused(start);
       return;
     }
     if ((rows[0] ?? 0) > 0) setFocused({ row: 0, index: 0 });
-  }, [enabled, focused, liveInitial, rows]);
+  }, [enabled, focused, initial, rows]);
 
   /**
    * The caller's stop is not final: a screen's lists arrive separately (the queue stream is live,
@@ -122,11 +110,11 @@ export function useRingState(options: RingStateOptions): RingState {
    */
   useEffect(() => {
     if (!enabled || steered.current || focused === null) return;
-    const target = liveInitial();
+    const target = liveInitialOf(rows, initial);
     if (target === null) return;
     if (target.row === focused.row && target.index === focused.index) return;
     setFocused(target);
-  }, [enabled, focused, liveInitial]);
+  }, [enabled, focused, initial, rows]);
 
   /**
    * The shelves are live — the queue row appears when a download starts and vanishes when it ends —
@@ -136,42 +124,11 @@ export function useRingState(options: RingStateOptions): RingState {
    */
   useEffect(() => {
     if (!enabled || focused === null) return;
-    const count = rows[focused.row] ?? 0;
-    if (count > 0 && focused.index < count) return;
-
-    const start = Math.min(focused.row, rows.length - 1);
-    for (let row = start; row >= 0; row -= 1) {
-      const rowCount = rows[row] ?? 0;
-      if (rowCount > 0) {
-        setFocused({ row, index: Math.min(focused.index, rowCount - 1) });
-        return;
-      }
-    }
+    const next = nearestLiveStop(rows, focused);
+    if (next !== null && next !== focused) setFocused(next);
   }, [enabled, focused, rows]);
 
-  const moveTo = useCallback((next: TvFocus | null): void => {
-    if (next === null) return;
-    setFocused((current) =>
-      current !== null && current.row === next.row && current.index === next.index ? current : next,
-    );
-  }, []);
-
-  /**
-   * The pointer's way in (T40 §1): the screen picks the stop under the cursor and the ring follows.
-   *
-   * `steered` is set as if a key had been pressed: once the viewer has pointed at something, the
-   * "follow the caller's `initial`" effect must not pull the ring back to the on-deck card.
-   */
-  const claim = useCallback((): void => {
-    steered.current = true;
-  }, []);
-
-  const focusOn = useCallback((row: number, index: number): void => {
-    steered.current = true;
-    setFocused((current) =>
-      current !== null && current.row === row && current.index === index ? current : { row, index },
-    );
-  }, []);
+  const { moveTo, claim, focusOn } = useRingCommands(setFocused, steered);
 
   /**
    * One press applied to a stop, without touching React: the keydown handler and the replay of
@@ -179,39 +136,16 @@ export function useRingState(options: RingStateOptions): RingState {
    * `null` is "nothing to do" (a clamp at the end of a column, a clamp at the top of a shelf).
    */
   const walk = useCallback(
-    (state: TvFocus, action: TvAction): TvFocus | null => {
-      const count = rowsRef.current[state.row] ?? 0;
-      if (count <= 0) return null;
-      if (action === 'activate' || action === 'back') return null;
-
-      if (mapRef.current !== undefined) {
-        // The screen's own stop graph (T46 §1): no DOM order, no adjacency guess. The column count
-        // travels with it because a `grid` row is walked in lines (T51 §3), and the boxes because a
-        // crossing between rows lands on the stop the arrow points at, not on an index.
-        return moveOnStopMap(
-          state,
-          action,
-          mapRef.current,
-          lastIndexRef.current,
-          columnsFor,
-          boxAtRef.current,
-        );
-      }
-
-      if (layoutRef.current === 'columns') {
-        // Two columns, each with its own axis: a press walks its column or changes column.
-        return moveInColumns(state, action, rowsRef.current, axesRef.current, lastIndexRef.current);
-      }
-
-      if (action === 'ArrowLeft' || action === 'ArrowRight') {
-        const index = ringIndex(count, state.index, action);
-        return index === null ? null : { row: state.row, index };
-      }
-      if (action === 'ArrowUp' || action === 'ArrowDown') {
-        return moveVertically(state, action, rowsRef.current, columnsFor(state.row));
-      }
-      return null;
-    },
+    (state: TvFocus, action: TvAction): TvFocus | null =>
+      walkFocus(state, action, {
+        rows: rowsRef.current,
+        map: mapRef.current,
+        layout: layoutRef.current,
+        axes: axesRef.current,
+        remembered: lastIndexRef.current,
+        columnsFor,
+        boxAt: boxAtRef.current,
+      }),
     [columnsFor],
   );
 

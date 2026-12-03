@@ -8,6 +8,18 @@ import { previewActions } from '../pages/components/anime-preview/actions';
 import { useApi } from '../state/useApi';
 import { useAddToLibrary } from '../pages/components/anime-preview/useAddToLibrary';
 import { useTvFocus } from './useTvFocus';
+import {
+  PreviewActions,
+  PreviewBackdrop,
+  PreviewNotices,
+  PreviewPoster,
+  previewMeta,
+  previewStopMap,
+  previewTitle,
+} from './preview-screen/previewParts';
+import type { PreviewStop } from './preview-screen/previewParts';
+
+export { previewMeta, previewTitle } from './preview-screen/previewParts';
 
 /**
  * `/tv/anilist/:anilistId` — the AniList preview, as a television screen (T46 §3).
@@ -24,100 +36,9 @@ import { useTvFocus } from './useTvFocus';
  * - the focus ring is the usual one: OK activates the stop, Escape/461 climbs to the shelf.
  *
  * The stops themselves are `previewActions` (the desktop preview's own vocabulary); this screen only
- * paints them as a row of large buttons the ring can walk.
+ * composes them. Everything it paints — the backdrop, the poster, the notices, the buttons and the
+ * words they carry — lives in `preview-screen/previewParts`.
  */
-
-/** What one stop of the preview does. `null` run means the action is painted disabled. */
-interface PreviewStop {
-  key: string;
-  label: string;
-  description: string;
-  run: (() => void) | null;
-  tone: 'neutral' | 'accent' | 'info' | 'danger';
-}
-
-/** `2018 · TV · 13 episódios`, with every unknown part left out. */
-export function previewMeta(entry: {
-  year: number | null;
-  format: string | null;
-  episodesTotal: number | null;
-}): string {
-  const episodes =
-    entry.episodesTotal === null
-      ? null
-      : `${entry.episodesTotal} ${entry.episodesTotal === 1 ? 'episódio' : 'episódios'}`;
-  return [entry.year === null ? null : String(entry.year), entry.format, episodes]
-    .filter((part): part is string => part !== null && part.trim() !== '')
-    .join(' · ');
-}
-
-/** The title the screen leads with: romaji, then English, then native. */
-export function previewTitle(entry: AnimePreviewDTO | null): string {
-  if (entry === null) return 'Anime';
-  for (const title of [entry.titleRomaji, entry.titleEnglish, entry.titleNative]) {
-    if (typeof title === 'string' && title.trim() !== '') return title.trim();
-  }
-  return 'Anime';
-}
-
-/** The stop's spoken name: its label, and its sentence when it has one. */
-const stopLabel = (stop: PreviewStop): string =>
-  stop.description === '' ? stop.label : `${stop.label}: ${stop.description}`;
-
-/** The blurred cover behind the screen; nothing at all when AniList has no image. */
-function PreviewBackdrop({ cover }: { cover: string | null }): ReactElement | null {
-  if (cover === null) return null;
-  return (
-    <div className="tv-preview-backdrop" aria-hidden="true">
-      <img className="tv-preview-backdrop-image" src={cover} alt="" />
-      <div className="tv-preview-scrim" />
-    </div>
-  );
-}
-
-/** The poster, or the two letters of the title when there is no cover to paint. */
-function PreviewPoster({ cover, title }: { cover: string | null; title: string }): ReactElement {
-  if (cover === null) {
-    return (
-      <div className="tv-preview-poster tv-preview-poster-fallback" aria-hidden="true">
-        {title.slice(0, 2).toUpperCase()}
-      </div>
-    );
-  }
-  return <img className="tv-preview-poster" src={cover} alt="" data-tv-preview-cover />;
-}
-
-/** The three sentences the screen can owe the viewer while the read or the add is in flight. */
-function PreviewNotices({
-  loading,
-  error,
-  addError,
-}: {
-  loading: boolean;
-  error: string | null;
-  addError: string | null;
-}): ReactElement {
-  return (
-    <>
-      {loading ? (
-        <p className="tv-preview-status" role="status">
-          Carregando…
-        </p>
-      ) : null}
-      {error === null ? null : (
-        <p className="tv-preview-status" role="alert">
-          Não foi possível carregar a prévia: {error}
-        </p>
-      )}
-      {addError === null ? null : (
-        <p className="tv-preview-status" role="alert">
-          Não foi possível adicionar: {addError}
-        </p>
-      )}
-    </>
-  );
-}
-
 export function TvPreviewPage(): ReactElement {
   const { anilistId: rawId } = useParams<{ anilistId: string }>();
   const anilistId = Number(rawId ?? '');
@@ -154,13 +75,7 @@ export function TvPreviewPage(): ReactElement {
   const ring = useTvFocus({
     rows: [stops.length],
     columns: 1,
-    /*
-     * One row, declared as the column it is. Without the map the generic shelf walk treated ←/→ as
-     * a ring — `→` on «Apenas adicionar» wrapped to «Voltar» — which is a horizontal walk in a
-     * screen that has no horizontal neighbour: the ring floated through a vertical list. The map
-     * says so in one line: ↑/↓ walk the buttons, ←/→ have nowhere to go and clamp.
-     */
-    map: [{ axis: 'vertical', count: stops.length }],
+    map: previewStopMap(stops.length),
     onActivate: (focus) => {
       stops[focus.index]?.run?.();
     },
@@ -195,32 +110,7 @@ export function TvPreviewPage(): ReactElement {
             addError={addError === null ? null : addError.message}
           />
 
-          <div className="tv-preview-actions" role="group" aria-label="Ações da prévia">
-            {stops.map((stop, index) => (
-              <button
-                type="button"
-                key={stop.key}
-                className="tv-preview-action"
-                data-tv-card
-                data-action-id={stop.key}
-                data-tone={stop.tone}
-                data-focused={ring.isFocused(0, index) ? 'true' : 'false'}
-                tabIndex={-1}
-                ref={ring.registerCard(0, index)}
-                onClick={() => {
-                  ring.focusOn(0, index);
-                  stop.run?.();
-                }}
-                aria-label={stopLabel(stop)}
-                aria-disabled={stop.run === null ? 'true' : undefined}
-              >
-                <span className="tv-preview-action-label">
-                  {adding && stop.key !== 'back' ? 'Adicionando…' : stop.label}
-                </span>
-                <span className="tv-preview-action-description">{stop.description}</span>
-              </button>
-            ))}
-          </div>
+          <PreviewActions stops={stops} adding={adding} ring={ring} />
         </div>
       </div>
     </section>

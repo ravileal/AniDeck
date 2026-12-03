@@ -212,6 +212,12 @@ const key = (name: string): void => {
   fireEvent.keyDown(window, { key: name });
 };
 
+/** Presses `name` and asserts the ring landed on the card whose `data-card-id` is `id`. */
+const press = (name: string, id: string): void => {
+  key(name);
+  expect(cardId()).toBe(id);
+};
+
 /** A viewport rect, for the scroll pass, which reads the paint instead of `offsetTop`. */
 const rect = (top: number, height: number, width = 284): DOMRect =>
   ({
@@ -873,37 +879,24 @@ describe('<TvShelfPage /> — as três seções em grade', () => {
     await waitFor(() => expect(focusedCard()).not.toBeNull());
 
     expect(cardId()).toBe('library:series:1');
-    key('ArrowRight');
-    expect(cardId()).toBe('library:series:2');
-    key('ArrowRight');
-    expect(cardId()).toBe('library:series:3');
+    press('ArrowRight', 'library:series:2');
+    press('ArrowRight', 'library:series:3');
     // ↓ keeps the column: 3rd of the line → 3rd of the next line.
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:6');
+    press('ArrowDown', 'library:series:6');
     // The last line holds two: the third column has no cover under it, so the press keeps the card
     // it is on — clamping onto the last tile would slide the ring one column left.
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:6');
-    key('ArrowLeft');
-    expect(cardId()).toBe('library:series:5');
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:8');
-    key('ArrowUp');
-    expect(cardId()).toBe('library:series:5');
-    key('ArrowRight');
-    expect(cardId()).toBe('library:series:6');
-    key('ArrowLeft');
-    expect(cardId()).toBe('library:series:5');
-    key('ArrowLeft');
-    expect(cardId()).toBe('library:series:4');
+    press('ArrowDown', 'library:series:6');
+    press('ArrowLeft', 'library:series:5');
+    press('ArrowDown', 'library:series:8');
+    press('ArrowUp', 'library:series:5');
+    press('ArrowRight', 'library:series:6');
+    press('ArrowLeft', 'library:series:5');
+    press('ArrowLeft', 'library:series:4');
     // ← on the first column of a line is the edge of the line: the library is the first section
     // here, and without a rail there is nothing to its left.
-    key('ArrowLeft');
-    expect(cardId()).toBe('library:series:4');
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:7');
-    key('ArrowUp');
-    expect(cardId()).toBe('library:series:4');
+    press('ArrowLeft', 'library:series:4');
+    press('ArrowDown', 'library:series:7');
+    press('ArrowUp', 'library:series:4');
   });
 
   it('nas bordas da linha a grade clampa, e ↑/↓ trocam de seção', async () => {
@@ -914,44 +907,31 @@ describe('<TvShelfPage /> — as três seções em grade', () => {
 
     // Down the two lists into the wall.
     expect(cardId()).toBe('recent:series:4');
-    key('ArrowDown');
-    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:9');
+    press('ArrowDown', 'continue:series:4');
+    press('ArrowDown', 'library:series:9');
 
     // ↓ changes line inside the grid: same column, next line (9, 11, 12 → 13, 14, 15).
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:13');
+    press('ArrowDown', 'library:series:13');
 
     // ← on the first column is the edge of the line: the section to the left is not beside it, it
     // is above it, so the press keeps the card (it used to hop into «Continuar assistindo»).
-    key('ArrowLeft');
-    expect(cardId()).toBe('library:series:13');
+    press('ArrowLeft', 'library:series:13');
     // → walks the line it is on, and clamps at the last column.
-    key('ArrowRight');
-    expect(cardId()).toBe('library:series:14');
-    key('ArrowLeft');
-    expect(cardId()).toBe('library:series:13');
+    press('ArrowRight', 'library:series:14');
+    press('ArrowLeft', 'library:series:13');
 
     // ↑ on the first line of the grid is the previous section, exactly like ↑ from a shallow grid.
-    key('ArrowUp');
-    expect(cardId()).toBe('library:series:9');
-    key('ArrowUp');
-    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
-    key('ArrowUp');
-    expect(cardId()).toBe('recent:series:4');
+    press('ArrowUp', 'library:series:9');
+    press('ArrowUp', 'continue:series:4');
+    press('ArrowUp', 'recent:series:4');
     // ↑ on the first card of the page is the top of the page: no field to climb to any more.
-    key('ArrowUp');
-    expect(cardId()).toBe('recent:series:4');
+    press('ArrowUp', 'recent:series:4');
 
     // ↓ walks back in and settles on the first tile.
-    key('ArrowDown');
-    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
-    key('ArrowUp');
-    expect(cardId()).toBe('recent:series:4');
-    key('ArrowDown');
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:9');
+    press('ArrowDown', 'continue:series:4');
+    press('ArrowUp', 'recent:series:4');
+    press('ArrowDown', 'continue:series:4');
+    press('ArrowDown', 'library:series:9');
   });
 });
 
