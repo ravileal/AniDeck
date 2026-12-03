@@ -7,25 +7,14 @@
   "items": [
     {
       "id": "rail:library",
-      "reachable": false,
-      "path": []
+      "reachable": true,
+      "path": ["ArrowLeft", "ArrowUp", "ArrowLeft"]
     },
     {
       "id": "rail:season",
-      "reachable": false,
-      "path": []
+      "reachable": true,
+      "path": ["ArrowLeft", "ArrowUp", "ArrowLeft", "ArrowDown"]
     }
   ],
-  "knownViolations": [
-    {
-      "id": "rail:library",
-      "kind": "unreachable",
-      "reason": "a rail é pintada mas nenhuma sequência de setas a partir do foco inicial chega neste item"
-    },
-    {
-      "id": "rail:season",
-      "kind": "unreachable",
-      "reason": "a rail é pintada mas nenhuma sequência de setas a partir do foco inicial chega neste item"
-    }
-  ]
+  "knownViolations": []
 }
