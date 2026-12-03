@@ -61,7 +61,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight"
+        "ArrowDown"
       ]
     },
     {
@@ -75,7 +75,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight"
       ]
     },
@@ -90,7 +90,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowRight"
       ]
@@ -106,7 +106,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight"
@@ -123,7 +123,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight",
@@ -141,7 +141,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight",
@@ -160,7 +160,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowDown"
       ]
     },
@@ -175,7 +175,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowDown"
       ]
@@ -191,7 +191,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowRight",
         "ArrowDown"
@@ -208,7 +208,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight",
@@ -226,7 +226,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight",
@@ -245,7 +245,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowRight",
         "ArrowRight",
@@ -265,7 +265,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowDown",
         "ArrowDown"
       ]
@@ -281,7 +281,7 @@
         "height": 453
       },
       "approach": [
-        "ArrowRight",
+        "ArrowDown",
         "ArrowRight",
         "ArrowDown",
         "ArrowDown"
@@ -317,7 +317,7 @@
       "key": "ArrowRight",
       "to": "recent:series:2",
       "inPlace": null,
-      "repeat": "library:series:15",
+      "repeat": "recent:series:2",
       "fromBox": {
         "x": 18,
         "y": 154,
@@ -414,7 +414,7 @@
       "key": "ArrowRight",
       "to": "recent:series:2",
       "inPlace": null,
-      "repeat": "library:series:15",
+      "repeat": "recent:series:2",
       "fromBox": {
         "x": 18,
         "y": 214,
@@ -509,9 +509,9 @@
     {
       "from": "recent:series:2",
       "key": "ArrowRight",
-      "to": "library:series:15",
+      "to": null,
       "inPlace": null,
-      "repeat": "library:series:5",
+      "repeat": "recent:series:2",
       "fromBox": {
         "x": 136,
         "y": 70,
@@ -520,9 +520,9 @@
       },
       "toBox": {
         "x": 136,
-        "y": 555,
+        "y": 70,
         "width": 269,
-        "height": 453
+        "height": 512
       },
       "expected": null,
       "expectedRegion": null,
@@ -888,7 +888,7 @@
       "key": "ArrowDown",
       "to": "library:series:14",
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:14",
       "fromBox": {
         "x": 723,
         "y": 555,
@@ -1000,7 +1000,7 @@
       "key": "ArrowDown",
       "to": "library:series:8",
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:8",
       "fromBox": {
         "x": 1016,
         "y": 555,
@@ -1112,7 +1112,7 @@
       "key": "ArrowDown",
       "to": "library:series:10",
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:10",
       "fromBox": {
         "x": 1309,
         "y": 555,
@@ -1219,7 +1219,7 @@
       "key": "ArrowDown",
       "to": "library:series:9",
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:9",
       "fromBox": {
         "x": 1603,
         "y": 555,
@@ -1548,9 +1548,9 @@
     {
       "from": "library:series:14",
       "key": "ArrowDown",
-      "to": "library:series:4",
+      "to": null,
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:14",
       "fromBox": {
         "x": 723,
         "y": 555,
@@ -1558,8 +1558,8 @@
         "height": 453
       },
       "toBox": {
-        "x": 429,
-        "y": 563,
+        "x": 723,
+        "y": 555,
         "width": 269,
         "height": 453
       },
@@ -1655,9 +1655,9 @@
     {
       "from": "library:series:8",
       "key": "ArrowDown",
-      "to": "library:series:4",
+      "to": null,
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:8",
       "fromBox": {
         "x": 1016,
         "y": 555,
@@ -1665,8 +1665,8 @@
         "height": 453
       },
       "toBox": {
-        "x": 429,
-        "y": 563,
+        "x": 1016,
+        "y": 555,
         "width": 269,
         "height": 453
       },
@@ -1762,9 +1762,9 @@
     {
       "from": "library:series:10",
       "key": "ArrowDown",
-      "to": "library:series:4",
+      "to": null,
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:10",
       "fromBox": {
         "x": 1309,
         "y": 555,
@@ -1772,8 +1772,8 @@
         "height": 453
       },
       "toBox": {
-        "x": 429,
-        "y": 563,
+        "x": 1309,
+        "y": 555,
         "width": 269,
         "height": 453
       },
@@ -1864,9 +1864,9 @@
     {
       "from": "library:series:9",
       "key": "ArrowDown",
-      "to": "library:series:4",
+      "to": null,
       "inPlace": null,
-      "repeat": "library:series:4",
+      "repeat": "library:series:9",
       "fromBox": {
         "x": 1603,
         "y": 555,
@@ -1874,8 +1874,8 @@
         "height": 453
       },
       "toBox": {
-        "x": 429,
-        "y": 563,
+        "x": 1603,
+        "y": 555,
         "width": 269,
         "height": 453
       },
@@ -2112,6 +2112,11 @@
     },
     {
       "from": "recent:series:2",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Tokyo Revengers: Santen Sensou-hen, S04E10, TV · 2026 · 13 eps, hoje\" takes the ring"
+    },
+    {
+      "from": "recent:series:2",
       "key": "ArrowUp",
       "reason": "no control cima of \"Tokyo Revengers: Santen Sensou-hen, S04E10, TV · 2026 · 13 eps, hoje\" takes the ring"
     },
@@ -2121,9 +2126,29 @@
       "reason": "no control direita of \"Hagane no Renkinjutsushi: FULLMETAL ALCHEMIST, TV · 2009 · 64 eps\" takes the ring"
     },
     {
+      "from": "library:series:14",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"NARUTO×NINKU, TV · ano desconhecido · 4 eps\" takes the ring"
+    },
+    {
+      "from": "library:series:8",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Sakurasou no Pet na Kanojo, TV · 2012 · 24 eps\" takes the ring"
+    },
+    {
+      "from": "library:series:10",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Super no Ura de Yani Suu Futari, TV · 2026 · 12 eps\" takes the ring"
+    },
+    {
       "from": "library:series:9",
       "key": "ArrowRight",
       "reason": "no control direita of \"Sword Art Online, TV · 2012 · 25 eps\" takes the ring"
+    },
+    {
+      "from": "library:series:9",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Sword Art Online, TV · 2012 · 25 eps\" takes the ring"
     },
     {
       "from": "library:series:2",
@@ -2141,47 +2166,6 @@
       "reason": "no control baixo of \"Yagate Kimi ni Naru, TV · 2018 · 13 eps\" takes the ring"
     }
   ],
-  "knownViolations": [
-    {
-      "from": "recent:series:2",
-      "key": "ArrowRight",
-      "expected": null,
-      "actual": "library:series:15",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "library:series:14",
-      "key": "ArrowDown",
-      "expected": null,
-      "actual": "library:series:4",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "library:series:8",
-      "key": "ArrowDown",
-      "expected": null,
-      "actual": "library:series:4",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "library:series:10",
-      "key": "ArrowDown",
-      "expected": null,
-      "actual": "library:series:4",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "library:series:9",
-      "key": "ArrowDown",
-      "expected": null,
-      "actual": "library:series:4",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    }
-  ],
+  "knownViolations": [],
   "knownProblems": []
 }

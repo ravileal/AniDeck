@@ -17,32 +17,32 @@
         },
         {
           "action": "→ ↓ ↓ Enter (abre a série)",
-          "route": "/tv/series/2",
-          "focus": "4:5",
-          "painted": ["4:5"],
+          "route": "/tv/series/3",
+          "focus": "back",
+          "painted": ["back"],
           "expectRoute": "/tv/series/2",
           "expectFocus": null,
-          "verdict": "ok",
+          "verdict": "violation",
           "note": null
         },
         {
           "action": "Backspace (não é a tecla de voltar da TV)",
-          "route": "/tv/series/2",
-          "focus": "4:5",
-          "painted": ["4:5"],
+          "route": "/tv/series/3",
+          "focus": "back",
+          "painted": ["back"],
           "expectRoute": "/tv/series/2",
           "expectFocus": "4:5",
-          "verdict": "ok",
+          "verdict": "violation",
           "note": null
         },
         {
           "action": "Escape (volta à estante)",
           "route": "/tv",
-          "focus": "library:series:2",
-          "painted": ["library:series:2"],
+          "focus": "library:series:3",
+          "painted": ["library:series:3"],
           "expectRoute": "/tv",
           "expectFocus": "library:series:2",
-          "verdict": "ok",
+          "verdict": "violation",
           "note": null
         }
       ]

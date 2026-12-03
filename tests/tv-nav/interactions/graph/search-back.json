@@ -8,11 +8,11 @@
         {
           "action": "abre /tv e estaciona na biblioteca",
           "route": "/tv",
-          "focus": "library:series:3",
-          "painted": ["library:series:3"],
+          "focus": "library:series:15",
+          "painted": ["library:series:15"],
           "expectRoute": "/tv",
           "expectFocus": "library:series:3",
-          "verdict": "ok",
+          "verdict": "violation",
           "note": null
         },
         {
@@ -29,7 +29,7 @@
           "action": "Escape (limpa a busca)",
           "route": "/tv",
           "focus": "field",
-          "painted": ["library:series:3"],
+          "painted": ["library:series:15"],
           "expectRoute": "/tv",
           "expectFocus": "field",
           "verdict": "ok",
@@ -39,7 +39,7 @@
           "action": "Escape (fecha a rail)",
           "route": "/tv",
           "focus": "body",
-          "painted": ["library:series:3"],
+          "painted": ["library:series:15"],
           "expectRoute": "/tv",
           "expectFocus": "library:series:3",
           "verdict": "violation",

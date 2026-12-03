@@ -8,18 +8,18 @@
         {
           "action": "abre /tv e estaciona na biblioteca",
           "route": "/tv",
-          "focus": "library:series:3",
-          "painted": ["library:series:3"],
+          "focus": "library:series:15",
+          "painted": ["library:series:15"],
           "expectRoute": "/tv",
           "expectFocus": "library:series:3",
-          "verdict": "ok",
+          "verdict": "violation",
           "note": null
         },
         {
           "action": "s (abre a rail e o campo)",
           "route": "/tv",
           "focus": "field",
-          "painted": ["library:series:3"],
+          "painted": ["library:series:15"],
           "expectRoute": "/tv",
           "expectFocus": "field",
           "verdict": "ok",

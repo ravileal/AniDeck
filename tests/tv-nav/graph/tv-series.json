@@ -91,10 +91,9 @@
         "height": 125
       },
       "approach": [
+        "ArrowLeft",
         "ArrowUp",
-        "ArrowUp",
-        "ArrowUp",
-        "ArrowUp"
+        "ArrowRight"
       ]
     },
     {
@@ -322,9 +321,9 @@
     {
       "from": "back",
       "key": "ArrowRight",
-      "to": null,
+      "to": "4:1",
       "inPlace": null,
-      "repeat": "back",
+      "repeat": "4:1",
       "fromBox": {
         "x": 38,
         "y": 32,
@@ -332,10 +331,10 @@
         "height": 64
       },
       "toBox": {
-        "x": 38,
-        "y": 32,
-        "width": 64,
-        "height": 64
+        "x": 1071,
+        "y": 133,
+        "width": 782,
+        "height": 127
       },
       "expected": "4:1",
       "expectedRegion": null,
@@ -373,7 +372,7 @@
     {
       "from": "back",
       "key": "ArrowDown",
-      "to": "situation:paused",
+      "to": "situation:downloading",
       "inPlace": null,
       "repeat": "remove-series",
       "fromBox": {
@@ -383,9 +382,9 @@
         "height": 64
       },
       "toBox": {
-        "x": 444,
+        "x": 60,
         "y": 649,
-        "width": 145,
+        "width": 181,
         "height": 60
       },
       "expected": "situation:downloading",
@@ -482,7 +481,7 @@
       "key": "ArrowDown",
       "to": "remove-series",
       "inPlace": null,
-      "repeat": "4:5",
+      "repeat": "remove-series",
       "fromBox": {
         "x": 60,
         "y": 649,
@@ -538,7 +537,7 @@
       "key": "ArrowRight",
       "to": "situation:paused",
       "inPlace": null,
-      "repeat": "4:5",
+      "repeat": "4:6",
       "fromBox": {
         "x": 244,
         "y": 649,
@@ -594,7 +593,7 @@
       "key": "ArrowDown",
       "to": "remove-series",
       "inPlace": null,
-      "repeat": "4:5",
+      "repeat": "remove-series",
       "fromBox": {
         "x": 244,
         "y": 649,
@@ -648,9 +647,9 @@
     {
       "from": "situation:paused",
       "key": "ArrowRight",
-      "to": "4:5",
+      "to": "4:6",
       "inPlace": null,
-      "repeat": "4:5",
+      "repeat": "4:6",
       "fromBox": {
         "x": 444,
         "y": 649,
@@ -706,7 +705,7 @@
       "key": "ArrowDown",
       "to": "remove-series",
       "inPlace": null,
-      "repeat": "4:5",
+      "repeat": "remove-series",
       "fromBox": {
         "x": 444,
         "y": 649,
@@ -755,9 +754,9 @@
     {
       "from": "remove-series",
       "key": "ArrowRight",
-      "to": null,
+      "to": "4:7",
       "inPlace": null,
-      "repeat": "remove-series",
+      "repeat": "4:7",
       "fromBox": {
         "x": 57,
         "y": 781,
@@ -765,10 +764,10 @@
         "height": 60
       },
       "toBox": {
-        "x": 57,
-        "y": 781,
-        "width": 298,
-        "height": 60
+        "x": 1071,
+        "y": 507,
+        "width": 782,
+        "height": 127
       },
       "expected": "4:7",
       "expectedRegion": null,
@@ -783,7 +782,7 @@
     {
       "from": "remove-series",
       "key": "ArrowUp",
-      "to": "situation:paused",
+      "to": "situation:downloading",
       "inPlace": null,
       "repeat": "back",
       "fromBox": {
@@ -793,9 +792,9 @@
         "height": 60
       },
       "toBox": {
-        "x": 444,
+        "x": 60,
         "y": 649,
-        "width": 145,
+        "width": 181,
         "height": 60
       },
       "expected": "situation:downloading",
@@ -811,9 +810,9 @@
     {
       "from": "remove-series",
       "key": "ArrowDown",
-      "to": "4:5",
+      "to": null,
       "inPlace": null,
-      "repeat": "4:6",
+      "repeat": "remove-series",
       "fromBox": {
         "x": 57,
         "y": 781,
@@ -821,10 +820,10 @@
         "height": 60
       },
       "toBox": {
-        "x": 1071,
-        "y": 507,
-        "width": 782,
-        "height": 127
+        "x": 57,
+        "y": 781,
+        "width": 298,
+        "height": 60
       },
       "expected": null,
       "expectedRegion": null,
@@ -834,9 +833,9 @@
     {
       "from": "4:1",
       "key": "ArrowLeft",
-      "to": "situation:downloading",
+      "to": "situation:paused",
       "inPlace": null,
-      "repeat": "situation:downloading",
+      "repeat": "situation:monitoring",
       "fromBox": {
         "x": 1071,
         "y": 133,
@@ -844,9 +843,9 @@
         "height": 127
       },
       "toBox": {
-        "x": 60,
+        "x": 444,
         "y": 649,
-        "width": 181,
+        "width": 145,
         "height": 60
       },
       "expected": "situation:paused",
@@ -857,7 +856,7 @@
         "width": 138,
         "height": 58
       },
-      "remembered": null
+      "remembered": "situation:paused"
     },
     {
       "from": "4:1",
@@ -936,9 +935,9 @@
     {
       "from": "4:2",
       "key": "ArrowLeft",
-      "to": "situation:monitoring",
+      "to": "situation:paused",
       "inPlace": null,
-      "repeat": "situation:downloading",
+      "repeat": "situation:monitoring",
       "fromBox": {
         "x": 1071,
         "y": 268,
@@ -946,9 +945,9 @@
         "height": 127
       },
       "toBox": {
-        "x": 244,
+        "x": 444,
         "y": 649,
-        "width": 196,
+        "width": 145,
         "height": 60
       },
       "expected": "situation:paused",
@@ -2221,11 +2220,6 @@
     },
     {
       "from": "back",
-      "key": "ArrowRight",
-      "reason": "no control direita of \"Ir para a biblioteca\" takes the ring"
-    },
-    {
-      "from": "back",
       "key": "ArrowUp",
       "reason": "no control cima of \"Ir para a biblioteca\" takes the ring"
     },
@@ -2241,8 +2235,8 @@
     },
     {
       "from": "remove-series",
-      "key": "ArrowRight",
-      "reason": "no control direita of \"Remover da biblioteca\" takes the ring"
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Remover da biblioteca\" takes the ring"
     },
     {
       "from": "4:1",
@@ -2275,47 +2269,6 @@
       "reason": "no control baixo of \"S04E13, Episódio 13, Em breve · 25/12\" takes the ring"
     }
   ],
-  "knownViolations": [
-    {
-      "from": "back",
-      "key": "ArrowRight",
-      "expected": "4:1",
-      "actual": null,
-      "category": "dead-end",
-      "reason": "no control took the focus although one lies in that direction (the press died on the way)"
-    },
-    {
-      "from": "remove-series",
-      "key": "ArrowRight",
-      "expected": "4:7",
-      "actual": null,
-      "category": "dead-end",
-      "reason": "no control took the focus although one lies in that direction (the press died on the way)"
-    },
-    {
-      "from": "remove-series",
-      "key": "ArrowDown",
-      "expected": null,
-      "actual": "4:5",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "4:1",
-      "key": "ArrowLeft",
-      "expected": "situation:paused",
-      "actual": "situation:downloading",
-      "category": "wrong-region",
-      "reason": "the key crossed into a region that is not the nearest one in that direction"
-    },
-    {
-      "from": "4:2",
-      "key": "ArrowLeft",
-      "expected": "situation:paused",
-      "actual": "situation:monitoring",
-      "category": "wrong-region",
-      "reason": "the key crossed into a region that is not the nearest one in that direction"
-    }
-  ],
+  "knownViolations": [],
   "knownProblems": []
 }

@@ -113,16 +113,20 @@
       "facts": ["route:/tv"],
       "note": null,
       "outcome": {
-        "route": "/tv/anilist/195539",
+        "route": "/tv",
         "requests": [],
         "marks": [],
-        "focus": "action:back",
+        "focus": "recent:series:2",
         "armed": [],
         "owned": [],
-        "scroll": null
+        "scroll": {
+          "top": 614,
+          "padding": 112,
+          "atPadding": false
+        }
       },
-      "verdict": "violation",
-      "missing": ["route:/tv"]
+      "verdict": "ok",
+      "missing": []
     },
     {
       "id": "rail:season",
@@ -652,11 +656,6 @@
     }
   ],
   "knownViolations": [
-    {
-      "id": "rail:library",
-      "kind": "effect",
-      "reason": "\"Biblioteca\" prometeu route:/tv e não aconteceu — a âncora da biblioteca não existe nesta tela: volta para a estante"
-    },
     {
       "id": "rail:season",
       "kind": "unreachable",

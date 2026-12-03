@@ -28,7 +28,7 @@
         "height": 100
       },
       "approach": [
-        "ArrowRight"
+        "ArrowDown"
       ]
     },
     {
@@ -42,7 +42,8 @@
         "height": 100
       },
       "approach": [
-        "ArrowLeft"
+        "ArrowDown",
+        "ArrowDown"
       ]
     }
   ],
@@ -50,9 +51,9 @@
     {
       "from": "action:back",
       "key": "ArrowLeft",
-      "to": "action:none",
+      "to": null,
       "inPlace": null,
-      "repeat": "action:all",
+      "repeat": "action:back",
       "fromBox": {
         "x": 368,
         "y": 366,
@@ -61,7 +62,7 @@
       },
       "toBox": {
         "x": 368,
-        "y": 590,
+        "y": 366,
         "width": 714,
         "height": 100
       },
@@ -73,9 +74,9 @@
     {
       "from": "action:back",
       "key": "ArrowRight",
-      "to": "action:all",
+      "to": null,
       "inPlace": null,
-      "repeat": "action:none",
+      "repeat": "action:back",
       "fromBox": {
         "x": 368,
         "y": 366,
@@ -84,7 +85,7 @@
       },
       "toBox": {
         "x": 368,
-        "y": 478,
+        "y": 366,
         "width": 714,
         "height": 100
       },
@@ -147,9 +148,9 @@
     {
       "from": "action:all",
       "key": "ArrowLeft",
-      "to": "action:back",
+      "to": null,
       "inPlace": null,
-      "repeat": "action:none",
+      "repeat": "action:all",
       "fromBox": {
         "x": 368,
         "y": 478,
@@ -158,7 +159,7 @@
       },
       "toBox": {
         "x": 368,
-        "y": 366,
+        "y": 478,
         "width": 714,
         "height": 100
       },
@@ -170,9 +171,9 @@
     {
       "from": "action:all",
       "key": "ArrowRight",
-      "to": "action:none",
+      "to": null,
       "inPlace": null,
-      "repeat": "action:back",
+      "repeat": "action:all",
       "fromBox": {
         "x": 368,
         "y": 478,
@@ -181,7 +182,7 @@
       },
       "toBox": {
         "x": 368,
-        "y": 590,
+        "y": 478,
         "width": 714,
         "height": 100
       },
@@ -249,9 +250,9 @@
     {
       "from": "action:none",
       "key": "ArrowLeft",
-      "to": "action:all",
+      "to": null,
       "inPlace": null,
-      "repeat": "action:back",
+      "repeat": "action:none",
       "fromBox": {
         "x": 368,
         "y": 590,
@@ -260,7 +261,7 @@
       },
       "toBox": {
         "x": 368,
-        "y": 478,
+        "y": 590,
         "width": 714,
         "height": 100
       },
@@ -272,9 +273,9 @@
     {
       "from": "action:none",
       "key": "ArrowRight",
-      "to": "action:back",
+      "to": null,
       "inPlace": null,
-      "repeat": "action:all",
+      "repeat": "action:none",
       "fromBox": {
         "x": 368,
         "y": 590,
@@ -283,7 +284,7 @@
       },
       "toBox": {
         "x": 368,
-        "y": 366,
+        "y": 590,
         "width": 714,
         "height": 100
       },
@@ -347,8 +348,38 @@
   "terminals": [
     {
       "from": "action:back",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Voltar para a estante: sai desta prévia sem adicionar nada\" takes the ring"
+    },
+    {
+      "from": "action:back",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Voltar para a estante: sai desta prévia sem adicionar nada\" takes the ring"
+    },
+    {
+      "from": "action:back",
       "key": "ArrowUp",
       "reason": "no control cima of \"Voltar para a estante: sai desta prévia sem adicionar nada\" takes the ring"
+    },
+    {
+      "from": "action:all",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Baixar tudo: Baixa também os episódios que já saíram\" takes the ring"
+    },
+    {
+      "from": "action:all",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Baixar tudo: Baixa também os episódios que já saíram\" takes the ring"
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Apenas adicionar: Entra na biblioteca sem baixar nada\" takes the ring"
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Apenas adicionar: Entra na biblioteca sem baixar nada\" takes the ring"
     },
     {
       "from": "action:none",
@@ -356,55 +387,6 @@
       "reason": "no control baixo of \"Apenas adicionar: Entra na biblioteca sem baixar nada\" takes the ring"
     }
   ],
-  "knownViolations": [
-    {
-      "from": "action:back",
-      "key": "ArrowLeft",
-      "expected": null,
-      "actual": "action:none",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "action:back",
-      "key": "ArrowRight",
-      "expected": null,
-      "actual": "action:all",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "action:all",
-      "key": "ArrowLeft",
-      "expected": null,
-      "actual": "action:back",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "action:all",
-      "key": "ArrowRight",
-      "expected": null,
-      "actual": "action:none",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "action:none",
-      "key": "ArrowLeft",
-      "expected": null,
-      "actual": "action:all",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    },
-    {
-      "from": "action:none",
-      "key": "ArrowRight",
-      "expected": null,
-      "actual": "action:back",
-      "category": "escape",
-      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
-    }
-  ],
+  "knownViolations": [],
   "knownProblems": []
 }
