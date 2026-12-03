@@ -189,7 +189,27 @@ if (fs.existsSync(contractScript)) {
 // generic CI image, so VISUAL=1 is how an environment that has them says "measure here". Without
 // the variable the step is announced as skipped — never silently dropped, and never a red gate on
 // a machine that simply has no browser.
+//
+// The TV navigation contract rides in this same step instead of adding a second flag: it is the
+// same browser, the same dev server and the same fixtures, and a clean clone has neither. It runs
+// after `pnpm visual`; a failure in either one is `GATE: FAIL visual`.
 const VISUAL_REQUESTED = process.env.VISUAL === '1';
+
+/** Runs one package script of the browser step; `null` on success, the reason otherwise. */
+function runBrowserScript(name) {
+  if (!scripts[name]) {
+    process.stderr.write(`gate: skipping ${name} (no such script)\n`);
+    return null;
+  }
+  process.stderr.write(`gate: running ${name}\n`);
+  const result = spawnSync('pnpm', ['-s', name], {
+    cwd: repoRoot,
+    stdio: ['ignore', 2, 2],
+  });
+  if (result.error) return `could not start pnpm for ${name}: ${result.error.message}`;
+  if (result.status !== 0) return `${name} failed`;
+  return null;
+}
 
 /** Is a Chromium that Playwright can launch actually on disk? */
 function chromiumInstalled() {
@@ -212,25 +232,19 @@ if (VISUAL_REQUESTED) {
     );
     visualStep = 'skipped (no chromium)';
   } else {
-    process.stderr.write('gate: running visual\n');
-    const result = spawnSync('pnpm', ['-s', 'visual'], {
-      cwd: repoRoot,
-      stdio: ['ignore', 2, 2],
-    });
-    if (result.error) {
-      process.stderr.write(`gate: could not start pnpm for visual: ${result.error.message}\n`);
+    // `visual` first (it is the cheaper one and warms the dev server both suites reuse), then the
+    // arrow-key contract of the TV screens.
+    const failure = runBrowserScript('visual') ?? runBrowserScript('tv-nav');
+    if (failure !== null) {
+      process.stderr.write(`gate: ${failure}\n`);
       process.stdout.write('GATE: FAIL visual\n');
       process.exit(1);
-    }
-    if (result.status !== 0) {
-      process.stdout.write('GATE: FAIL visual\n');
-      process.exit(typeof result.status === 'number' ? result.status : 1);
     }
     visualStep = 'passed';
     ran.push('visual');
   }
 } else {
-  process.stderr.write('gate: visual skipped (set VISUAL=1 to run the browser contract)\n');
+  process.stderr.write('gate: visual and tv-nav skipped (set VISUAL=1 to run the browser contracts)\n');
 }
 
 const total = steps.length + 2;

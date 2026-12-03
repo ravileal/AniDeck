@@ -1,0 +1,3119 @@
+{
+  "screen": "tv-season",
+  "route": "/tv/season",
+  "viewport": "1920x1080",
+  "tolerance": 8,
+  "railFrom": [
+    "wall"
+  ],
+  "nodes": [
+    {
+      "id": "rail:library",
+      "label": "Biblioteca",
+      "region": "rail",
+      "box": {
+        "x": 10,
+        "y": 83,
+        "width": 67,
+        "height": 52
+      },
+      "approach": [
+        "ArrowLeft"
+      ]
+    },
+    {
+      "id": "rail:season",
+      "label": "Lançamentos",
+      "region": "rail",
+      "box": {
+        "x": 10,
+        "y": 143,
+        "width": 67,
+        "height": 52
+      },
+      "approach": []
+    },
+    {
+      "id": "tab:current",
+      "label": "Temporada atual",
+      "region": "tabs",
+      "box": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "approach": [
+        "ArrowUp"
+      ]
+    },
+    {
+      "id": "tab:next",
+      "label": "Próxima temporada",
+      "region": "tabs",
+      "box": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "approach": [
+        "ArrowUp",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "tab:past",
+      "label": "Temporadas passadas",
+      "region": "tabs",
+      "box": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "approach": [
+        "ArrowUp",
+        "ArrowRight",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "season:195539",
+      "label": "Cyberpunk: Edgerunners 2, ONA · 2026 · 10 eps",
+      "region": "wall",
+      "box": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "approach": []
+    },
+    {
+      "id": "season:195516",
+      "label": "Kusuriya no Hitorigoto 3rd Season, TV · 2026 · 12 eps",
+      "region": "wall",
+      "box": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "season:195604",
+      "label": "Black Clover 2nd Season, TV · 2026 · episódios desconhecidos",
+      "region": "wall",
+      "box": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "season:212888",
+      "label": "Tempal: Item no Chikara, ONA · 2026 · 12 eps",
+      "region": "wall",
+      "box": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "season:205909",
+      "label": "Hotaru no Yomeiri, TV · 2026 · 12 eps",
+      "region": "wall",
+      "box": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "season:191656",
+      "label": "Seitokai ni mo Ana wa Aru!, TV · 2026 · 12 eps",
+      "region": "wall",
+      "box": {
+        "x": 1603,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "season:159042",
+      "label": "Tensei Shitara Ken Deshita 2nd Season, ONA · 2026 · 12 eps",
+      "region": "wall",
+      "box": {
+        "x": 136,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:207329",
+      "label": "Tsuihou Sareta Cheat Fuyo Majutsushi wa Kimama na Second Life wo Ouka Suru.: Ore wa Buki d",
+      "region": "wall",
+      "box": {
+        "x": 429,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:189123",
+      "label": "Ao no Hako Season 2, TV · 2026 · 12 eps",
+      "region": "wall",
+      "box": {
+        "x": 723,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:210482",
+      "label": "JoJo no Kimyou na Bouken: Steel Ball Run - 2nd & 3rd STAGE, ONA · 2026 · 11 eps",
+      "region": "wall",
+      "box": {
+        "x": 1016,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:160275",
+      "label": "Made in Abyss: Mezameru Shinpi, MOVIE · 2026 · 1 ep",
+      "region": "wall",
+      "box": {
+        "x": 1309,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:213457",
+      "label": "Fool Night, ONA · 2026 · 12 eps",
+      "region": "wall",
+      "box": {
+        "x": 1603,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:143103",
+      "label": "Mahoutsukai no Yoru, MOVIE · 2026 · 1 ep",
+      "region": "wall",
+      "box": {
+        "x": 136,
+        "y": 1248,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:213805",
+      "label": "Koori no Jouheki 2nd Season, TV · 2026 · 13 eps",
+      "region": "wall",
+      "box": {
+        "x": 429,
+        "y": 1248,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:178083",
+      "label": "Tokyo Revengers: Santen Sensou-hen, TV · 2026 · 13 eps",
+      "region": "wall",
+      "box": {
+        "x": 723,
+        "y": 1248,
+        "width": 269,
+        "height": 543
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:172192",
+      "label": "Kikansha no Mahou wa Tokubetsu desu 2nd Season, TV · 2026 · episódios desconhecidos",
+      "region": "wall",
+      "box": {
+        "x": 1016,
+        "y": 1248,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:207191",
+      "label": "Doumo, Suki na Hito ni Horegusuri wo Irai Sareta Majo desu., TV · 2026 · 12 eps",
+      "region": "wall",
+      "box": {
+        "x": 1309,
+        "y": 1248,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:199340",
+      "label": "Seishun Buta Yarou wa Dear Friend no Yume wo Minai, MOVIE · 2026 · 1 ep",
+      "region": "wall",
+      "box": {
+        "x": 1603,
+        "y": 1248,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:206949",
+      "label": "Kyouran Reijou Nia Liston, TV · 2026 · 25 eps",
+      "region": "wall",
+      "box": {
+        "x": 136,
+        "y": 1815,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    },
+    {
+      "id": "season:200929",
+      "label": "Kusuriya no Hitorigoto: Bouhi no Hihou, MOVIE · 2026 · 1 ep",
+      "region": "wall",
+      "box": {
+        "x": 429,
+        "y": 1815,
+        "width": 269,
+        "height": 481
+      },
+      "approach": [
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowDown",
+        "ArrowDown"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "rail:library",
+      "key": "ArrowLeft",
+      "to": null,
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "rail:library",
+      "key": "ArrowRight",
+      "to": "season:195539",
+      "inPlace": null,
+      "repeat": "season:195516",
+      "fromBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "toBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "expected": null,
+      "expectedRegion": "content",
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "rail:library",
+      "key": "ArrowUp",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "rail:library",
+      "key": "ArrowDown",
+      "to": "season:159042",
+      "inPlace": null,
+      "repeat": "season:143103",
+      "fromBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "toBox": {
+        "x": 136,
+        "y": 623,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "rail:season",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 18,
+        "y": 214,
+        "width": 227,
+        "height": 52
+      },
+      "remembered": null
+    },
+    {
+      "from": "tab:current",
+      "key": "ArrowLeft",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tab:current",
+      "key": "ArrowRight",
+      "to": "tab:next",
+      "inPlace": null,
+      "repeat": "tab:past",
+      "fromBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "toBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "expected": "tab:next",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "tab:current",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tab:current",
+      "key": "ArrowDown",
+      "to": "season:195539",
+      "inPlace": null,
+      "repeat": "season:159042",
+      "fromBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "toBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "expected": "season:195604",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": "season:195539"
+    },
+    {
+      "from": "tab:next",
+      "key": "ArrowLeft",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": "tab:current",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "tab:next",
+      "key": "ArrowRight",
+      "to": "tab:past",
+      "inPlace": null,
+      "repeat": "tab:past",
+      "fromBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "toBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "expected": "tab:past",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "tab:next",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tab:next",
+      "fromBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "toBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tab:next",
+      "key": "ArrowDown",
+      "to": "season:195539",
+      "inPlace": null,
+      "repeat": "season:159042",
+      "fromBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "toBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "expected": "season:212888",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": "season:195539"
+    },
+    {
+      "from": "tab:past",
+      "key": "ArrowLeft",
+      "to": "tab:next",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "toBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "expected": "tab:next",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "tab:past",
+      "key": "ArrowRight",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tab:past",
+      "fromBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "toBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tab:past",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "tab:past",
+      "fromBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "toBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "tab:past",
+      "key": "ArrowDown",
+      "to": "season:195539",
+      "inPlace": null,
+      "repeat": "season:159042",
+      "fromBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "toBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "expected": "season:205909",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": "season:195539"
+    },
+    {
+      "from": "season:195539",
+      "key": "ArrowLeft",
+      "to": "rail:library",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "expected": null,
+      "expectedRegion": "rail",
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:195539",
+      "key": "ArrowRight",
+      "to": "season:195516",
+      "inPlace": null,
+      "repeat": "season:195604",
+      "fromBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "toBox": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:195516",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195539",
+      "key": "ArrowUp",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": "tab:current",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195539",
+      "key": "ArrowDown",
+      "to": "season:159042",
+      "inPlace": null,
+      "repeat": "season:143103",
+      "fromBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "toBox": {
+        "x": 136,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:159042",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195516",
+      "key": "ArrowLeft",
+      "to": "season:195539",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "expected": "season:195539",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": 115,
+        "width": 269,
+        "height": 543
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195516",
+      "key": "ArrowRight",
+      "to": "season:195604",
+      "inPlace": null,
+      "repeat": "season:212888",
+      "fromBox": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:195604",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195516",
+      "key": "ArrowUp",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": "tab:current",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195516",
+      "key": "ArrowDown",
+      "to": "season:207329",
+      "inPlace": null,
+      "repeat": "season:213805",
+      "fromBox": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:207329",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195604",
+      "key": "ArrowLeft",
+      "to": "season:195516",
+      "inPlace": null,
+      "repeat": "season:195539",
+      "fromBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:195516",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195604",
+      "key": "ArrowRight",
+      "to": "season:212888",
+      "inPlace": null,
+      "repeat": "season:205909",
+      "fromBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:212888",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195604",
+      "key": "ArrowUp",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": "tab:current",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:195604",
+      "key": "ArrowDown",
+      "to": "season:189123",
+      "inPlace": null,
+      "repeat": "season:178083",
+      "fromBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:189123",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:212888",
+      "key": "ArrowLeft",
+      "to": "season:195604",
+      "inPlace": null,
+      "repeat": "season:195516",
+      "fromBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:195604",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:212888",
+      "key": "ArrowRight",
+      "to": "season:205909",
+      "inPlace": null,
+      "repeat": "season:191656",
+      "fromBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:205909",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:212888",
+      "key": "ArrowUp",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": "tab:next",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1026,
+        "y": 38,
+        "width": 216,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:212888",
+      "key": "ArrowDown",
+      "to": "season:210482",
+      "inPlace": null,
+      "repeat": "season:172192",
+      "fromBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:210482",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:205909",
+      "key": "ArrowLeft",
+      "to": "season:212888",
+      "inPlace": null,
+      "repeat": "season:195604",
+      "fromBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:212888",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:205909",
+      "key": "ArrowRight",
+      "to": "season:191656",
+      "inPlace": null,
+      "repeat": "season:191656",
+      "fromBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:191656",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1603,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:205909",
+      "key": "ArrowUp",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": "tab:past",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:205909",
+      "key": "ArrowDown",
+      "to": "season:160275",
+      "inPlace": null,
+      "repeat": "season:207191",
+      "fromBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:160275",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:191656",
+      "key": "ArrowLeft",
+      "to": "season:205909",
+      "inPlace": null,
+      "repeat": "season:212888",
+      "fromBox": {
+        "x": 1603,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:205909",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:191656",
+      "key": "ArrowRight",
+      "to": null,
+      "inPlace": "add:191656",
+      "repeat": "season:191656",
+      "fromBox": {
+        "x": 1603,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:191656",
+      "key": "ArrowUp",
+      "to": "tab:current",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 1603,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 826,
+        "y": 38,
+        "width": 190,
+        "height": 53
+      },
+      "expected": "tab:past",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1252,
+        "y": 38,
+        "width": 235,
+        "height": 53
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:191656",
+      "key": "ArrowDown",
+      "to": "season:213457",
+      "inPlace": null,
+      "repeat": "season:199340",
+      "fromBox": {
+        "x": 1603,
+        "y": 115,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:213457",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1603,
+        "y": 681,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:159042",
+      "key": "ArrowLeft",
+      "to": "rail:library",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 136,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "expected": null,
+      "expectedRegion": "rail",
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:159042",
+      "key": "ArrowRight",
+      "to": "season:207329",
+      "inPlace": null,
+      "repeat": "season:189123",
+      "fromBox": {
+        "x": 136,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:207329",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:159042",
+      "key": "ArrowUp",
+      "to": "season:195539",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 136,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 112,
+        "width": 269,
+        "height": 543
+      },
+      "expected": "season:195539",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": -32,
+        "width": 269,
+        "height": 543
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:159042",
+      "key": "ArrowDown",
+      "to": "season:143103",
+      "inPlace": null,
+      "repeat": "season:206949",
+      "fromBox": {
+        "x": 136,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:143103",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": 1101,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:207329",
+      "key": "ArrowLeft",
+      "to": "season:159042",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:159042",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:207329",
+      "key": "ArrowRight",
+      "to": "season:189123",
+      "inPlace": null,
+      "repeat": "season:210482",
+      "fromBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:189123",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:207329",
+      "key": "ArrowUp",
+      "to": "season:195516",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:195516",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:207329",
+      "key": "ArrowDown",
+      "to": "season:213805",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:213805",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 1101,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:189123",
+      "key": "ArrowLeft",
+      "to": "season:207329",
+      "inPlace": null,
+      "repeat": "season:159042",
+      "fromBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:207329",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:189123",
+      "key": "ArrowRight",
+      "to": "season:210482",
+      "inPlace": null,
+      "repeat": "season:160275",
+      "fromBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:210482",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:189123",
+      "key": "ArrowUp",
+      "to": "season:195604",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:195604",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:189123",
+      "key": "ArrowDown",
+      "to": "season:178083",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 473,
+        "width": 269,
+        "height": 543
+      },
+      "expected": "season:178083",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 1101,
+        "width": 269,
+        "height": 543
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:210482",
+      "key": "ArrowLeft",
+      "to": "season:189123",
+      "inPlace": null,
+      "repeat": "season:207329",
+      "fromBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:189123",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:210482",
+      "key": "ArrowRight",
+      "to": "season:160275",
+      "inPlace": null,
+      "repeat": "season:213457",
+      "fromBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:160275",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:210482",
+      "key": "ArrowUp",
+      "to": "season:212888",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:212888",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:210482",
+      "key": "ArrowDown",
+      "to": "season:172192",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:172192",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 1101,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:160275",
+      "key": "ArrowLeft",
+      "to": "season:210482",
+      "inPlace": null,
+      "repeat": "season:189123",
+      "fromBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:210482",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:160275",
+      "key": "ArrowRight",
+      "to": "season:213457",
+      "inPlace": null,
+      "repeat": "season:213457",
+      "fromBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:213457",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1603,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:160275",
+      "key": "ArrowUp",
+      "to": "season:205909",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:205909",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:160275",
+      "key": "ArrowDown",
+      "to": "season:207191",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:207191",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 1101,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:213457",
+      "key": "ArrowLeft",
+      "to": "season:160275",
+      "inPlace": null,
+      "repeat": "season:210482",
+      "fromBox": {
+        "x": 1603,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:160275",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:213457",
+      "key": "ArrowRight",
+      "to": null,
+      "inPlace": "add:213457",
+      "repeat": "season:213457",
+      "fromBox": {
+        "x": 1603,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:213457",
+      "key": "ArrowUp",
+      "to": "season:191656",
+      "inPlace": null,
+      "repeat": "tab:current",
+      "fromBox": {
+        "x": 1603,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:191656",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1603,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:213457",
+      "key": "ArrowDown",
+      "to": "season:199340",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 1603,
+        "y": 534,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:199340",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1603,
+        "y": 1101,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:143103",
+      "key": "ArrowLeft",
+      "to": "rail:library",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "expected": null,
+      "expectedRegion": "rail",
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:143103",
+      "key": "ArrowRight",
+      "to": "season:213805",
+      "inPlace": null,
+      "repeat": "season:178083",
+      "fromBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:213805",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:143103",
+      "key": "ArrowUp",
+      "to": "season:159042",
+      "inPlace": null,
+      "repeat": "season:195539",
+      "fromBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:159042",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:143103",
+      "key": "ArrowDown",
+      "to": "season:206949",
+      "inPlace": null,
+      "repeat": "season:206949",
+      "fromBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:206949",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": 1102,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:213805",
+      "key": "ArrowLeft",
+      "to": "season:143103",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:143103",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:213805",
+      "key": "ArrowRight",
+      "to": "season:178083",
+      "inPlace": null,
+      "repeat": "season:172192",
+      "fromBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 473,
+        "width": 269,
+        "height": 543
+      },
+      "expected": "season:178083",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 535,
+        "width": 269,
+        "height": 543
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:213805",
+      "key": "ArrowUp",
+      "to": "season:207329",
+      "inPlace": null,
+      "repeat": "season:195516",
+      "fromBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:207329",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:213805",
+      "key": "ArrowDown",
+      "to": "season:200929",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:200929",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 1102,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:178083",
+      "key": "ArrowLeft",
+      "to": "season:213805",
+      "inPlace": null,
+      "repeat": "season:143103",
+      "fromBox": {
+        "x": 723,
+        "y": 473,
+        "width": 269,
+        "height": 543
+      },
+      "toBox": {
+        "x": 429,
+        "y": 473,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:213805",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 473,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:178083",
+      "key": "ArrowRight",
+      "to": "season:172192",
+      "inPlace": null,
+      "repeat": "season:207191",
+      "fromBox": {
+        "x": 723,
+        "y": 473,
+        "width": 269,
+        "height": 543
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 473,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:172192",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 473,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:178083",
+      "key": "ArrowUp",
+      "to": "season:189123",
+      "inPlace": null,
+      "repeat": "season:195604",
+      "fromBox": {
+        "x": 723,
+        "y": 473,
+        "width": 269,
+        "height": 543
+      },
+      "toBox": {
+        "x": 723,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:189123",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": -94,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:178083",
+      "key": "ArrowDown",
+      "to": "season:200929",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 723,
+        "y": 473,
+        "width": 269,
+        "height": 543
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:172192",
+      "key": "ArrowLeft",
+      "to": "season:178083",
+      "inPlace": null,
+      "repeat": "season:213805",
+      "fromBox": {
+        "x": 1016,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 723,
+        "y": 473,
+        "width": 269,
+        "height": 543
+      },
+      "expected": "season:178083",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 723,
+        "y": 535,
+        "width": 269,
+        "height": 543
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:172192",
+      "key": "ArrowRight",
+      "to": "season:207191",
+      "inPlace": null,
+      "repeat": "season:199340",
+      "fromBox": {
+        "x": 1016,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:207191",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:172192",
+      "key": "ArrowUp",
+      "to": "season:210482",
+      "inPlace": null,
+      "repeat": "season:212888",
+      "fromBox": {
+        "x": 1016,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:210482",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:172192",
+      "key": "ArrowDown",
+      "to": "season:200929",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 1016,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:207191",
+      "key": "ArrowLeft",
+      "to": "season:172192",
+      "inPlace": null,
+      "repeat": "season:178083",
+      "fromBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1016,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:172192",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1016,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:207191",
+      "key": "ArrowRight",
+      "to": "season:199340",
+      "inPlace": null,
+      "repeat": "season:199340",
+      "fromBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:199340",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1603,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:207191",
+      "key": "ArrowUp",
+      "to": "season:160275",
+      "inPlace": null,
+      "repeat": "season:205909",
+      "fromBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:160275",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:207191",
+      "key": "ArrowDown",
+      "to": "season:200929",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:199340",
+      "key": "ArrowLeft",
+      "to": "season:207191",
+      "inPlace": null,
+      "repeat": "season:172192",
+      "fromBox": {
+        "x": 1603,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:207191",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1309,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:199340",
+      "key": "ArrowRight",
+      "to": null,
+      "inPlace": "add:199340",
+      "repeat": "season:199340",
+      "fromBox": {
+        "x": 1603,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:199340",
+      "key": "ArrowUp",
+      "to": "season:213457",
+      "inPlace": null,
+      "repeat": "season:191656",
+      "fromBox": {
+        "x": 1603,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 1603,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:213457",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 1603,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:199340",
+      "key": "ArrowDown",
+      "to": "season:200929",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 1603,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:206949",
+      "key": "ArrowLeft",
+      "to": "rail:library",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 18,
+        "y": 154,
+        "width": 227,
+        "height": 52
+      },
+      "expected": null,
+      "expectedRegion": "rail",
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:206949",
+      "key": "ArrowRight",
+      "to": "season:200929",
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:200929",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:206949",
+      "key": "ArrowUp",
+      "to": "season:143103",
+      "inPlace": null,
+      "repeat": "season:159042",
+      "fromBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:143103",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:206949",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "season:206949",
+      "fromBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:200929",
+      "key": "ArrowLeft",
+      "to": "season:206949",
+      "inPlace": null,
+      "repeat": "rail:library",
+      "fromBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:206949",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 136,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:200929",
+      "key": "ArrowRight",
+      "to": null,
+      "inPlace": "add:200929",
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "season:200929",
+      "key": "ArrowUp",
+      "to": "season:213805",
+      "inPlace": null,
+      "repeat": "season:207329",
+      "fromBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 112,
+        "width": 269,
+        "height": 481
+      },
+      "expected": "season:213805",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 429,
+        "y": -32,
+        "width": 269,
+        "height": 481
+      },
+      "remembered": null
+    },
+    {
+      "from": "season:200929",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "season:200929",
+      "fromBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "toBox": {
+        "x": 429,
+        "y": 535,
+        "width": 269,
+        "height": 481
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    }
+  ],
+  "terminals": [
+    {
+      "from": "rail:library",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Biblioteca\" takes the ring"
+    },
+    {
+      "from": "tab:current",
+      "key": "ArrowLeft",
+      "reason": "no control esquerda of \"Temporada atual\" takes the ring"
+    },
+    {
+      "from": "tab:current",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Temporada atual\" takes the ring"
+    },
+    {
+      "from": "tab:next",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Próxima temporada\" takes the ring"
+    },
+    {
+      "from": "tab:past",
+      "key": "ArrowRight",
+      "reason": "no control direita of \"Temporadas passadas\" takes the ring"
+    },
+    {
+      "from": "tab:past",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Temporadas passadas\" takes the ring"
+    },
+    {
+      "from": "season:206949",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Kyouran Reijou Nia Liston, TV · 2026 · 25 eps\" takes the ring"
+    },
+    {
+      "from": "season:200929",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Kusuriya no Hitorigoto: Bouhi no Hihou, MOVIE · 2026 · 1 ep\" takes the ring"
+    }
+  ],
+  "knownViolations": [
+    {
+      "from": "rail:library",
+      "key": "ArrowUp",
+      "expected": null,
+      "actual": "tab:current",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "rail:library",
+      "key": "ArrowDown",
+      "expected": "rail:season",
+      "actual": "season:159042",
+      "category": "wrong-member",
+      "reason": "the destination region is right, but the landing is not the member nearest the band the ring left"
+    },
+    {
+      "from": "season:212888",
+      "key": "ArrowUp",
+      "expected": "tab:next",
+      "actual": "tab:current",
+      "category": "wrong-region",
+      "reason": "the key crossed into a region that is not the nearest one in that direction"
+    },
+    {
+      "from": "season:205909",
+      "key": "ArrowUp",
+      "expected": "tab:past",
+      "actual": "tab:current",
+      "category": "wrong-region",
+      "reason": "the key crossed into a region that is not the nearest one in that direction"
+    },
+    {
+      "from": "season:191656",
+      "key": "ArrowUp",
+      "expected": "tab:past",
+      "actual": "tab:current",
+      "category": "wrong-region",
+      "reason": "the key crossed into a region that is not the nearest one in that direction"
+    },
+    {
+      "from": "season:178083",
+      "key": "ArrowDown",
+      "expected": null,
+      "actual": "season:200929",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "season:172192",
+      "key": "ArrowDown",
+      "expected": null,
+      "actual": "season:200929",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "season:207191",
+      "key": "ArrowDown",
+      "expected": null,
+      "actual": "season:200929",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "season:199340",
+      "key": "ArrowDown",
+      "expected": null,
+      "actual": "season:200929",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    }
+  ],
+  "knownProblems": [
+    {
+      "kind": "viewport",
+      "key": "rail:library|ArrowDown",
+      "reason": "tv-season: \"Biblioteca\" → baixo left the focused control outside the viewport [136, 623, 269, 481]"
+    },
+    {
+      "kind": "unreachable",
+      "key": "rail:season",
+      "reason": "tv-season: \"Lançamentos\" (rail:season) is painted but no arrow reaches it"
+    }
+  ]
+}

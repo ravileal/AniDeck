@@ -1,0 +1,410 @@
+{
+  "screen": "tv-anilist",
+  "route": "/tv/anilist/16498",
+  "viewport": "1920x1080",
+  "tolerance": 8,
+  "railFrom": [],
+  "nodes": [
+    {
+      "id": "action:back",
+      "label": "Voltar para a estante: sai desta prévia sem adicionar nada",
+      "region": "actions",
+      "box": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "approach": []
+    },
+    {
+      "id": "action:all",
+      "label": "Baixar tudo: Baixa também os episódios que já saíram",
+      "region": "actions",
+      "box": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "approach": [
+        "ArrowRight"
+      ]
+    },
+    {
+      "id": "action:none",
+      "label": "Apenas adicionar: Entra na biblioteca sem baixar nada",
+      "region": "actions",
+      "box": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "approach": [
+        "ArrowLeft"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "action:back",
+      "key": "ArrowLeft",
+      "to": "action:none",
+      "inPlace": null,
+      "repeat": "action:all",
+      "fromBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "action:back",
+      "key": "ArrowRight",
+      "to": "action:all",
+      "inPlace": null,
+      "repeat": "action:none",
+      "fromBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "action:back",
+      "key": "ArrowUp",
+      "to": null,
+      "inPlace": null,
+      "repeat": "action:back",
+      "fromBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "action:back",
+      "key": "ArrowDown",
+      "to": "action:all",
+      "inPlace": null,
+      "repeat": "action:none",
+      "fromBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "expected": "action:all",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "remembered": null
+    },
+    {
+      "from": "action:all",
+      "key": "ArrowLeft",
+      "to": "action:back",
+      "inPlace": null,
+      "repeat": "action:none",
+      "fromBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "action:all",
+      "key": "ArrowRight",
+      "to": "action:none",
+      "inPlace": null,
+      "repeat": "action:back",
+      "fromBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "action:all",
+      "key": "ArrowUp",
+      "to": "action:back",
+      "inPlace": null,
+      "repeat": "action:back",
+      "fromBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "expected": "action:back",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "remembered": null
+    },
+    {
+      "from": "action:all",
+      "key": "ArrowDown",
+      "to": "action:none",
+      "inPlace": null,
+      "repeat": "action:none",
+      "fromBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "expected": "action:none",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "remembered": null
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowLeft",
+      "to": "action:all",
+      "inPlace": null,
+      "repeat": "action:back",
+      "fromBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowRight",
+      "to": "action:back",
+      "inPlace": null,
+      "repeat": "action:all",
+      "fromBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 366,
+        "width": 714,
+        "height": 100
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowUp",
+      "to": "action:all",
+      "inPlace": null,
+      "repeat": "action:back",
+      "fromBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "expected": "action:all",
+      "expectedRegion": null,
+      "expectedBox": {
+        "x": 368,
+        "y": 478,
+        "width": 714,
+        "height": 100
+      },
+      "remembered": null
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowDown",
+      "to": null,
+      "inPlace": null,
+      "repeat": "action:none",
+      "fromBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "toBox": {
+        "x": 368,
+        "y": 590,
+        "width": 714,
+        "height": 100
+      },
+      "expected": null,
+      "expectedRegion": null,
+      "expectedBox": null,
+      "remembered": null
+    }
+  ],
+  "terminals": [
+    {
+      "from": "action:back",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Voltar para a estante: sai desta prévia sem adicionar nada\" takes the ring"
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowDown",
+      "reason": "no control baixo of \"Apenas adicionar: Entra na biblioteca sem baixar nada\" takes the ring"
+    }
+  ],
+  "knownViolations": [
+    {
+      "from": "action:back",
+      "key": "ArrowLeft",
+      "expected": null,
+      "actual": "action:none",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "action:back",
+      "key": "ArrowRight",
+      "expected": null,
+      "actual": "action:all",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "action:all",
+      "key": "ArrowLeft",
+      "expected": null,
+      "actual": "action:back",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "action:all",
+      "key": "ArrowRight",
+      "expected": null,
+      "actual": "action:none",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowLeft",
+      "expected": null,
+      "actual": "action:all",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    },
+    {
+      "from": "action:none",
+      "key": "ArrowRight",
+      "expected": null,
+      "actual": "action:back",
+      "category": "escape",
+      "reason": "the key left the control although no focusable lies in that direction (the press should clamp)"
+    }
+  ],
+  "knownProblems": []
+}

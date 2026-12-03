@@ -13,3 +13,6 @@ packages/indexers/test/fixtures/pages/
 # Written by the visual runner (`tests/visual/baseline.ts` re-records one key at a time), never by
 # hand: canonical 2-space JSON keeps a re-record diff to the numbers that actually moved.
 tests/visual/baseline.json
+# Written by the TV navigation runner (`tests/tv-nav/graph.ts`), one file per screen. Same reason:
+# a re-record must diff as movements and boxes, never as a reformatted file.
+tests/tv-nav/graph/

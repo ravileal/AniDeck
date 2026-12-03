@@ -11,7 +11,8 @@ substituem o CI: o CI roda o gate completo (`scripts/gate.sh`), que agora inclui
 | manual | `node scripts/contract-drift.mjs --strict` | deriva de contrato (DTO, rotas, call sites) contra `contracts-drift-baseline.json` |
 | manual | `node --test scripts/*.test.mjs` | os próprios medidores (`check-player-contract`, `contract-drift`, `change-coupling`) |
 | manual | `pnpm visual` | contrato visual das telas (Playwright + Chromium), comparado com `tests/visual/baseline.json` |
-| manual | `VISUAL=1 pnpm run gate` | o gate completo **com** o passo visual, quando o browser está instalado |
+| manual | `pnpm tv-nav` | navegação por setas do modo TV num Chromium real, comparada com `tests/tv-nav/graph/<tela>.json` |
+| manual | `VISUAL=1 pnpm run gate` | o gate completo **com** os dois contratos de browser, quando o Chromium está instalado |
 | gate local/CI | `node scripts/gate.sh` | `lint`, `typecheck`, `quality`, **`contracts`**, `test`, contrato do player, e `visual` **se** `VISUAL=1` |
 | hook | `.husky/pre-push` | `pnpm -s quality` (só o passo barato, antes de cada push) |
 
@@ -513,6 +514,72 @@ vermelha ensinaria a ignorar o gate. Com `VISUAL=1` e sem browser, o passo apare
 
 Custo medido: ~5 s para as 8 medições — ~3,2 s de parede por viewport (4 telas, 0,4–0,85 s cada,
 mais a inicialização do runner), depois do primeiro carregamento do Vite.
+
+## O contrato de navegação da TV
+
+O modo TV é operado só por controle: ←, ↑, →, ↓, Enter e Voltar. Os testes de tela existentes rodam
+em **jsdom** e provam o *handler* — apertam `ArrowRight` e conferem qual ação disparou. Como o jsdom
+não tem layout (`getBoundingClientRect` devolve zeros), eles não conseguem responder a pergunta que o
+dono faz na sala: "estou no item X, apertei direita, fui parar em Z". Este contrato mede a mesma coisa
+num Chromium a 1920×1080, com a API stubada pelas fixtures de `tests/visual/fixtures/` (o mesmo stub,
+nunca um segundo).
+
+Ele cobre as quatro telas de TV — `/tv`, `/tv/season`, `/tv/series/2` e `/tv/anilist/16498` —, os
+controles que o motor de foco registra (`[data-tv-card]` e os itens do rail `[data-section-id]`) e,
+para cada um deles, as quatro setas: 63 controles, 248 movimentos. Um controle `tabIndex={-1}` não é
+descoberto por `[tabindex]` de propósito: o remote é o único caminho até ele.
+
+### O que é medido
+
+- **Um documento novo por (controle, tecla).** O motor não é sem estado (a coluna lembra a
+  profundidade, o rail lembra o item, a lista abre no episódio retomado), então medir depois de um
+  passeio qualquer fixaria o *histórico*. Cada medição recarrega, refaz o caminho canônico até o
+  controle (`approach`, descoberto por BFS e guardado no grafo), confere que o foco está mesmo lá e
+  só então aperta.
+- **As caixas no momento do toque.** Antes de cada tecla a cena inteira é capturada: a lista de
+  episódios centraliza o item focado e o `.tv-home` rola, então a caixa de quando a tela abriu é
+  outro lugar. O veredito usa a cena viva; `fromBox`/`toBox`/`expectedBox` ficam no grafo.
+- **A regra espacial.** Dentro de uma região (uma linha de cards, uma coluna de episódios) vale a
+  regra estrita: o destino começa depois do fim do atual na direção da tecla (tolerância de 8 px,
+  que absorve o `scale(1.04)` do anel), tem sobreposição no eixo perpendicular e é o mais próximo
+  nesse eixo. Entre regiões, a região de destino tem de estar no semiplano da tecla e o pouso tem de
+  ser o membro mais próximo da faixa que o ring deixou. Duas exceções declaradas: o **rail** é uma
+  sidebar de destino (o membro é o último usado, então só se exige cair dentro dele, e só a partir
+  das regiões que fazem o hand-over), e uma **ação in-place** (`Adicionar` dentro do tile, os cantos
+  `Baixar`/`Excluir` do episódio) não move o ring — é registrada como `inPlace`, não como movimento.
+- **Invariantes.** Todo controle tem destino para as quatro setas, exceto os terminais listados em
+  `terminals` (fim de lista, borda da tela, ação in-place); depois de cada movimento o controle focado
+  está inteiro no viewport e a página não ganhou barra horizontal; a mesma tecla duas vezes não volta
+  ao ponto de partida nem trava enquanto existe vizinho; o foco inicial é o mesmo em duas aberturas.
+
+### Baseline e catraca
+
+`tests/tv-nav/graph/<tela>.json` é o contrato: controles, caixas, caminho de aproximação, cada
+movimento (`de → tecla → para`, mais as caixas), os terminais e as violações conhecidas. Uma
+divergência falha mostrando `antigo → novo` por linha — nunca o JSON inteiro.
+
+- Movimento que não cai no vizinho espacial: falha com `tela · de "X" → direita esperava "Y" e foi
+  para "Z"` e as três caixas. Se a dívida é real e o dono ainda não decidiu, ela é registrada em
+  `knownViolations` com categoria e motivo; uma violação **nova** falha, e uma registrada que passa a
+  acertar também falha (a catraca só gira na direção revisada).
+- Terminal novo (beco sem saída) falha; terminal que deixou de ser terminal também. O mesmo para os
+  problemas de invariante em `knownProblems`.
+- `TV_NAV_UPDATE=1` regrava e imprime o diff. Nunca relaxa a tolerância nem remove um caso: a
+  tolerância é uma constante do grafo e um controle removido aparece como nó removido no diff.
+
+### Rodar
+
+```
+pnpm tv-nav                          # 4 telas, 2 workers (~2,5 min)
+pnpm tv-nav --grep tv-series         # uma tela
+TV_NAV_UPDATE=1 pnpm tv-nav          # regrava e imprime o diff
+VISUAL=1 pnpm run gate               # gate completo: visual + tv-nav no mesmo passo opt-in
+```
+
+O runner sobe o Vite na 5300 e reaproveita o servidor que `pnpm visual` deixou. Custo medido em duas
+execuções seguidas: 2 min 25 s e 2 min 40 s de parede com dois workers (a tela da temporada, com 25
+controles e 96 movimentos, é a mais cara: ~2 min sozinha). É o preço de recarregar um documento por
+medição em vez de medir histórico.
 
 ## Custo
 

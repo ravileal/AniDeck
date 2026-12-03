@@ -1,0 +1,73 @@
+# The TV arrow-key contract
+
+The mode is driven by a remote: ←, ↑, →, ↓, Enter, Voltar. The Vitest suites press
+`ArrowRight` in jsdom and prove which handler ran; jsdom has no layout, so they cannot prove
+*where the focus landed*. This suite does: it opens each TV screen in Chromium at 1920×1080,
+against the recorded API fixtures in `tests/visual/fixtures/`, and presses every arrow from every
+control the ring registers.
+
+```
+pnpm tv-nav                    # all four screens
+pnpm tv-nav --grep tv-series   # one screen
+TV_NAV_UPDATE=1 pnpm tv-nav    # re-record the graphs and print the diff
+VISUAL=1 pnpm run gate         # gate with visual + tv-nav in the same opt-in step
+```
+
+## What runs
+
+- Screens: `/tv`, `/tv/season`, `/tv/series/2`, `/tv/anilist/16498`.
+- Controls: `[data-tv-card]` plus the rail's `[data-section-id]` — the attributes the focus engine
+  itself registers. `tabIndex={-1}` is on purpose on every stop, so `[tabindex]` would find none.
+- The rail is measured only where an arrow reaches it (`/tv` and `/tv/season`, the two screens that
+  hand `←` at the left edge over to it). On the series and preview screens the rail is painted but
+  has no arrow path; that is reported, not silently skipped.
+- One fresh document per (control, key). The engine remembers depth and last item, so a walk would
+  pin history; each measurement reloads, replays the control's canonical approach path, verifies
+  the ring is on it, presses, and captures the boxes of the moment.
+
+## The spatial rule
+
+Inside a region (a line of cards, a column of episodes) the rule is strict: the destination starts
+beyond the current box in the key's direction (8 px of tolerance for the focus scale), overlaps it
+on the perpendicular axis, and is the closest along the walked axis.
+
+Between regions the target region must lie in the key's half-plane and the landing must be the
+member closest to the band the ring left. Two allowances, both declared:
+
+- the **rail** is a destination sidebar: a crossing only has to land inside it, and only from the
+  regions that hand over to it;
+- **remembered depth** (`useRingState.lastIndex`): when the viewer crosses back into a region they
+  were already in during the approach, landing on the stop they left is accepted as well as the
+  spatial winner.
+
+An in-place affordance (`Adicionar` inside a season tile, the `Baixar`/`Excluir` corner of an
+episode) does not move the ring and is stored as `inPlace`, not judged as a direction.
+
+## The files
+
+| file | role |
+|---|---|
+| `tv-nav.spec.ts` | the four screen tests |
+| `harness.ts` | browser side: open, discover, walk, capture scenes |
+| `graph.ts` | boxes, regions, the oracle, the versioned-graph diff |
+| `assert.ts` | the ratchet: new violation fails, recorded violation that heals also fails |
+| `screens.ts` | the four screens, their regions and rail hand-overs |
+| `graph/<screen>.json` | the contract: controls, boxes, approach paths, edges, terminals, known debt |
+
+A failure reads like the sentence the owner uses:
+
+```
+/tv/season · de "Biblioteca" → baixo esperava "Lançamentos" e foi para "Tensei Shitara Ken Deshita…"
+  atual [18, 154, 227, 52]
+  esperado [10, 143, 67, 52]
+  destino [136, 623, 269, 481]
+```
+
+## Today's debt
+
+`knownViolations` and `knownProblems` in each graph file are the measured state of this commit:
+the owner decides what to fix, and the baseline fails if any of it changes without a re-record.
+The categories are `escape` (the key left a control that had no neighbour), `dead-end` (a press
+died on the way), `wrong-member` / `wrong-region` (landed on the wrong control of the right/another
+region), `rail-member` (the rail crossing did not land in the rail), plus `viewport`, `unreachable`
+and `loop` for the invariants.
