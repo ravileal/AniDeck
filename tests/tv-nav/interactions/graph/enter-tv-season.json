@@ -132,13 +132,21 @@
       "id": "rail:season",
       "kind": "node",
       "label": "Lançamentos",
-      "approach": [],
+      "approach": ["ArrowLeft", "ArrowDown"],
       "enter": null,
-      "expected": "o controle é alcançado por alguma sequência de setas",
-      "facts": [],
-      "note": "nenhuma seta chega neste controle: não há como pressionar OK nele",
-      "outcome": null,
-      "verdict": "unreachable",
+      "expected": "abre a tela de lançamentos",
+      "facts": ["route:/tv/season"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/season",
+        "requests": [],
+        "marks": ["rail:season", "tab:current"],
+        "focus": "rail:season",
+        "armed": [],
+        "owned": ["season:178083", "season:195539"],
+        "scroll": null
+      },
+      "verdict": "ok",
       "missing": []
     },
     {
@@ -655,11 +663,5 @@
       "missing": []
     }
   ],
-  "knownViolations": [
-    {
-      "id": "rail:season",
-      "kind": "unreachable",
-      "reason": "\"Lançamentos\" é pintado mas nenhuma sequência de setas chega nele"
-    }
-  ]
+  "knownViolations": []
 }
