@@ -12,12 +12,16 @@ import type { LibraryScanRequest, LibraryScanResult } from './library-scan.servi
  *     -H 'content-type: application/json' -d '{"dryRun":true}'
  *
  * The body is optional and read by hand (not as a DTO): `whitelist`/`forbidNonWhitelisted` only
- * apply to decorated classes, and the contract here is two optional scalars. Everything the request
- * can get wrong is a 400 with a stable `{error}` code — never a 500:
+ * apply to decorated classes, and the contract here is three optional scalars. Everything the
+ * request can get wrong is a 400 with a stable `{error}` code — never a 500:
  *
- * - a non-boolean `dryRun` or a non-string `path` → `invalid_body`;
+ * - a non-boolean `dryRun`/`adopt` or a non-string `path` → `invalid_body`;
  * - a root that cannot be read → `library_path_missing` (the api cannot scan what it cannot see,
  *   and answering 200 with zeros would look like a clean library).
+ *
+ * `adopt: true` is the one addition to the original contract and it is opt-in: a plain scan keeps
+ * refusing `title_unknown`, while an adopting one creates the series a folder names and registers
+ * its files (see `LibraryScanService.adoptFolder`).
  */
 @Controller('api/v1/library')
 export class LibraryScanController {
@@ -46,11 +50,11 @@ function readRequest(body: unknown): LibraryScanRequest {
 
   const record = body as Record<string, unknown>;
   assertKnownKeys(record);
-  return { ...readDryRun(record), ...readPath(record) };
+  return { ...readDryRun(record), ...readPath(record), ...readAdopt(record) };
 }
 /** Mirror the api-wide policy (`whitelist` + `forbidNonWhitelisted`): an unknown key is an error. */
 function assertKnownKeys(record: Record<string, unknown>): void {
-  const known = new Set(['dryRun', 'path']);
+  const known = new Set(['dryRun', 'path', 'adopt']);
   for (const key of Object.keys(record)) {
     if (!known.has(key)) throw new BadRequestException({ error: 'invalid_body' });
   }
@@ -70,4 +74,12 @@ function readPath(record: Record<string, unknown>): { path?: string } {
     throw new BadRequestException({ error: 'invalid_body' });
   }
   return { path: value.trim() };
+}
+
+/** `adopt` is a boolean switch only: anything else is the caller's mistake, never a silent `false`. */
+function readAdopt(record: Record<string, unknown>): { adopt?: boolean } {
+  const value = record['adopt'];
+  if (value === undefined) return {};
+  if (typeof value !== 'boolean') throw new BadRequestException({ error: 'invalid_body' });
+  return { adopt: value };
 }

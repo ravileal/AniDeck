@@ -729,7 +729,7 @@
       "statements": 2
     },
     "apps/api/src/db/repositories/series/series.reads.ts": {
-      "lines": 130,
+      "lines": 135,
       "functionLines": 29,
       "complexity": 4,
       "cognitive": 3,
@@ -1165,7 +1165,7 @@
       "statements": 2
     },
     "apps/api/src/importer/library-scan.controller.ts": {
-      "lines": 73,
+      "lines": 85,
       "functionLines": 12,
       "complexity": 5,
       "cognitive": 3,
@@ -1190,7 +1190,7 @@
       "statements": 6
     },
     "apps/api/src/importer/library-scan.rules.ts": {
-      "lines": 224,
+      "lines": 238,
       "functionLines": 21,
       "complexity": 9,
       "cognitive": 8,
@@ -1206,7 +1206,7 @@
       "statements": 15
     },
     "apps/api/src/importer/library-scan.service.ts": {
-      "lines": 281,
+      "lines": 375,
       "functionLines": 64,
       "complexity": 7,
       "cognitive": 8,
@@ -3003,13 +3003,13 @@
       "statements": 3
     },
     "apps/api/src/series/series.read.ts": {
-      "lines": 135,
+      "lines": 139,
       "functionLines": 30,
       "complexity": 7,
       "cognitive": 6,
       "depth": 2,
       "params": 3,
-      "statements": 8
+      "statements": 9
     },
     "apps/api/src/series/series.refresh.dto.ts": {
       "lines": 64,
@@ -3028,7 +3028,7 @@
       "statements": 17
     },
     "apps/api/src/series/series.refresh.ts": {
-      "lines": 270,
+      "lines": 277,
       "functionLines": 50,
       "complexity": 9,
       "cognitive": 10,

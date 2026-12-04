@@ -92,6 +92,9 @@ export class SeriesReads {
   async listNeedingMetadata(limit: number): Promise<Series[]> {
     const rows = await this.db<SeriesRow>(TABLE)
       .select('*')
+      // An adopted row whose metadata is still pending has a synthetic negative id: AniList cannot
+      // answer for it, so it is not a refresh candidate (it would fail on every run, forever).
+      .where('anilist_id', '>', 0)
       .where((query) => {
         query
           .whereNull('banner_image')
@@ -111,6 +114,8 @@ export class SeriesReads {
   async countNeedingMetadata(): Promise<number> {
     const result: unknown = await this.db(TABLE)
       .count({ total: '*' })
+      // Same rule as `listNeedingMetadata`: a pending (negative-id) row is never a candidate.
+      .where('anilist_id', '>', 0)
       .where((query) => {
         query
           .whereNull('banner_image')

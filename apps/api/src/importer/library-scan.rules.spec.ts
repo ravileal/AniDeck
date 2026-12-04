@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Series } from '../db/types.js';
+import type { AnimeMetadata } from '../metadata/index.js';
+import { pendingAnilistId } from '../series/series.identity.js';
+import { pickMetadataCandidate, seriesTitleFromFolder } from './library-scan.adopt.rules.js';
 import { episodeOfFile, matchSeriesFolder, seasonOfFile } from './library-scan.rules.js';
 
 /**
@@ -100,5 +103,79 @@ describe('episodeOfFile', () => {
 
   it('answers null for a special with no number', () => {
     expect(episodeOfFile('/library/x/Tokyo Revengers - OVA.mkv')).toBeNull();
+  });
+});
+
+describe('seriesTitleFromFolder', () => {
+  it.each([
+    ['Flying Witch', 'Flying Witch'],
+    ['Cyberpunk- Edgerunners 2', 'Cyberpunk Edgerunners 2'],
+    ['Class de 2-banme ni Kawaii Onnanoko', 'Class de 2-banme ni Kawaii Onnanoko'],
+    ['Yagate_Kimi_ni_Naru', 'Yagate Kimi ni Naru'],
+    ['Tokyo Revengers (2021) [BD]', 'Tokyo Revengers'],
+    ['  Bleach  ', 'Bleach'],
+  ])('reads %s as %s', (folder, expected) => {
+    expect(seriesTitleFromFolder(folder)).toBe(expected);
+  });
+
+  it('answers an empty title for a folder that carries no name at all', () => {
+    expect(seriesTitleFromFolder('[BD]')).toBe('');
+  });
+});
+
+describe('pickMetadataCandidate', () => {
+  const media = (overrides: Partial<AnimeMetadata> & Pick<AnimeMetadata, 'anilistId'>) =>
+    ({
+      malId: null,
+      titleRomaji: `AniList ${overrides.anilistId}`,
+      titleEnglish: null,
+      titleNative: null,
+      synonyms: [],
+      format: 'TV',
+      year: null,
+      episodesTotal: null,
+      status: null,
+      coverImage: null,
+      bannerImage: null,
+      airDates: {},
+      relations: [],
+      ...overrides,
+    }) as AnimeMetadata;
+
+  it('accepts an entry whose romaji title is the folder name', () => {
+    const bleach = media({ anilistId: 269, titleRomaji: 'Bleach' });
+
+    expect(pickMetadataCandidate('Bleach', [bleach])?.anilistId).toBe(269);
+  });
+
+  it('accepts an english title and a synonym, never a partial name', () => {
+    const bloom = media({
+      anilistId: 101573,
+      titleRomaji: 'Yagate Kimi ni Naru',
+      titleEnglish: 'Bloom Into You',
+    });
+    const azumanga = media({ anilistId: 107, titleRomaji: 'Azumanga Daioh' });
+
+    expect(pickMetadataCandidate('Bloom Into You', [bloom])?.anilistId).toBe(101573);
+    // `Azumanga` is a folder name, not the entry's title: adoption keeps the folder name instead.
+    expect(pickMetadataCandidate('Azumanga', [azumanga])).toBeNull();
+  });
+
+  it('prefers the serial entry when a movie carries the same name', () => {
+    const movie = media({ anilistId: 1, titleRomaji: 'Bleach', format: 'MOVIE' });
+    const tv = media({ anilistId: 269, titleRomaji: 'Bleach', format: 'TV' });
+
+    expect(pickMetadataCandidate('Bleach', [movie, tv])?.anilistId).toBe(269);
+  });
+});
+
+describe('pendingAnilistId', () => {
+  it('is negative, deterministic and different per title', () => {
+    const first = pendingAnilistId('Flying Witch');
+
+    expect(first).toBeLessThan(0);
+    expect(pendingAnilistId('Flying Witch')).toBe(first);
+    expect(pendingAnilistId('Flying Witch (2016)')).toBe(first);
+    expect(pendingAnilistId('Bleach')).not.toBe(first);
   });
 });

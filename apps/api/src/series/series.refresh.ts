@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   Logger,
@@ -16,6 +17,7 @@ import {
 } from '../metadata/index.js';
 import type { AnimeMetadata } from '../metadata/index.js';
 import { toSeriesDto } from './series.mapper.js';
+import { isPendingAnilistId } from './series.identity.js';
 import { applyAdditiveMetadata } from './series.metadata.js';
 import { ANILIST_CLIENT } from './series.providers.js';
 import type { AniListPort } from './series.providers.js';
@@ -92,6 +94,11 @@ export class SeriesRefreshService {
   async refresh(id: number): Promise<SeriesRefreshDto> {
     const series = await this.seriesRepo.findById(id);
     if (series === null) throw new NotFoundException({ error: 'not_found' });
+    // An adopted row has a synthetic negative id and no AniList entry behind it: asking AniList for
+    // it would spend a request on a number that cannot exist and answer a misleading 502.
+    if (isPendingAnilistId(series.anilistId)) {
+      throw new ConflictException({ error: 'metadata_pending' });
+    }
 
     const media = await this.ask(series.anilistId);
     if (media === null) throw new NotFoundException({ error: 'anilist_not_found' });

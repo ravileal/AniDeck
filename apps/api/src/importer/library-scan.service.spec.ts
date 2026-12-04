@@ -283,7 +283,14 @@ describe('LibraryScanService — idempotency and dry run', () => {
 
     const result = await service.scan({ dryRun: true });
 
-    expect(result).toEqual({ scanned: 1, registered: 1, skipped: 0, ambiguous: [], dryRun: true });
+    expect(result).toEqual({
+      scanned: 1,
+      registered: 1,
+      skipped: 0,
+      ambiguous: [],
+      adopted: [],
+      dryRun: true,
+    });
     expect(await context.knex('episode_files').count({ total: '*' })).toEqual([{ total: 0 }]);
     // Not even the episode row is materialised: a dry run writes nothing at all.
     expect(await context.knex('episodes').count({ total: '*' })).toEqual([{ total: 0 }]);
@@ -343,6 +350,7 @@ describe('POST /api/v1/library/scan (T36)', () => {
       registered: 1,
       skipped: 0,
       ambiguous: [],
+      adopted: [],
       dryRun: false,
     });
   });

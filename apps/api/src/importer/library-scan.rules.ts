@@ -13,6 +13,7 @@
 import { normalizeTitle, parseRelease, titleMatchScore } from '@ravileal/anime-tracker-indexers';
 import path from 'node:path';
 import type { Series } from '../db/types.js';
+import type { LibraryScanAdoption } from './library-scan.adopt.rules.js';
 import { VIDEO_EXTENSIONS } from './map.samples.js';
 
 /**
@@ -66,7 +67,18 @@ export interface LibraryScanRequest {
   readonly dryRun?: boolean;
   /** Root override; defaults to `LIBRARY_PATH`. */
   readonly path?: string;
+  /**
+   * Adopt the folders no series answers for: create the series from the folder name and register
+   * its files. Off by default, so a plain scan keeps refusing `title_unknown`.
+   */
+  readonly adopt?: boolean;
 }
+
+/**
+ * One series this run created (or, on a dry run, would create) out of a folder name — the shape
+ * lives with the adoption rules; re-exported here so the scan's answer is one type.
+ */
+export type { LibraryScanAdoption } from './library-scan.adopt.rules.js';
 
 export interface LibraryScanResult {
   /** Video files considered, after the `.part`/sample/size filters. */
@@ -77,6 +89,8 @@ export interface LibraryScanResult {
   readonly skipped: number;
   /** Files (and folders) the scan refused to decide on. */
   readonly ambiguous: LibraryScanAmbiguity[];
+  /** Series adopted from a folder name on this run, empty unless `adopt` was asked for. */
+  readonly adopted: LibraryScanAdoption[];
   readonly dryRun: boolean;
 }
 

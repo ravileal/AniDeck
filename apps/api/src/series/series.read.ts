@@ -4,6 +4,7 @@ import type { AnimeMetadata } from '../metadata/index.js';
 import type { PlayerFileVerdict, PlayerFileVerdictPort } from '../player/player.port.js';
 import type { SeriesDeps } from './series.deps.js';
 import { describe } from './series.errors.js';
+import { isPendingAnilistId } from './series.identity.js';
 import type { EpisodeDto, SeriesRelationDto } from './series.dto.js';
 import { buildEpisodeList } from './series.episodes.js';
 import { toSeriesRelationDto } from './series.mapper.js';
@@ -78,6 +79,8 @@ export const resolveRelations = async (
   deps: SeriesReadDeps,
   series: Series,
 ): Promise<SeriesRelationDto[]> => {
+  // A row adopted without AniList has no entry to relate to (and no request worth spending).
+  if (isPendingAnilistId(series.anilistId)) return [];
   let media: AnimeMetadata | null;
   try {
     media = await deps.aniList.getById(series.anilistId);
@@ -125,6 +128,7 @@ const loadAirDates = async (
   logger: Logger,
   series: Series,
 ): Promise<Record<number, string>> => {
+  if (isPendingAnilistId(series.anilistId)) return {};
   try {
     const media = await aniList.getById(series.anilistId);
     return media?.airDates ?? {};
