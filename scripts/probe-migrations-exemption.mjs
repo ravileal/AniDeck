@@ -49,8 +49,7 @@ const MIGRATION_PAIR = [
 ];
 
 /** Ignore list as it was before the exemption — used as the control, never by the gate itself. */
-const IGNORE_WITHOUT_MIGRATIONS =
-  '**/*.spec.ts,**/*.test.ts,**/*.test.tsx,**/*.d.ts';
+const IGNORE_WITHOUT_MIGRATIONS = '**/*.spec.ts,**/*.test.ts,**/*.test.tsx,**/*.d.ts';
 
 /** Packages the fixture needs to run the gate; the rest resolves from each package's real path. */
 const LINKED_PACKAGES = [
@@ -336,7 +335,10 @@ probe(
       ['apps/api/src/probe/alpha.ts', MIGRATION_PAIR[0]],
       ['apps/api/src/probe/beta.ts', MIGRATION_PAIR[1]],
     ];
-    const dir = buildFixture('plain', copies.map(([relPath, source]) => plainCopy(relPath, source)));
+    const dir = buildFixture(
+      'plain',
+      copies.map(([relPath, source]) => plainCopy(relPath, source)),
+    );
     for (const [relPath, source] of copies) {
       check(
         fs.readFileSync(path.join(dir, relPath), 'utf8') ===
@@ -405,7 +407,10 @@ probe('PROBE C', '--update over probe B tree -> REFUSES to record the new clone'
   fs.cpSync(source, dir, { recursive: true, verbatimSymlinks: true });
   const run = runFixture(dir, ['--update']);
   const baseline = readBaseline(dir);
-  check(run.status === 1, `--update exited ${run.status}; refusing is a failure, not a silent write`);
+  check(
+    run.status === 1,
+    `--update exited ${run.status}; refusing is a failure, not a silent write`,
+  );
   check(run.output.includes('was NOT recorded'), '--update did not say it refused the new clone');
   check(
     baseline.duplication.blocks.length === 0,

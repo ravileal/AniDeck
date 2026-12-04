@@ -79,7 +79,10 @@ test('a row whose file was renamed fails by name instead of passing the count', 
 
   const result = run(script, ['--library', library, '--db', dbPath, '--skip-counts']);
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(result.stdout, /VIOLATION: database file row for "Show": Show - S01E01 - Episode 1\.mkv is not in Show\//);
+  assert.match(
+    result.stdout,
+    /VIOLATION: database file row for "Show": Show - S01E01 - Episode 1\.mkv is not in Show\//,
+  );
   assert.match(result.stdout, /SMOKE: FAIL 1 violation\(s\)/);
 });
 
