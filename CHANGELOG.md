@@ -1,3 +1,9 @@
+## [1.1.0](https://github.com/ravileal/anime-tracker/compare/v1.0.3...v1.1.0) (2026-12-04)
+
+### Features
+
+* **player:** vendor liveplay 0.6.3 and meter the caption while the file downloads ([666fe98](https://github.com/ravileal/anime-tracker/commit/666fe985a3ddf484236ccf0c6ba661593d1c9da8))
+
 ## [1.0.3](https://github.com/ravileal/anime-tracker/compare/v1.0.2...v1.0.3) (2026-12-04)
 
 ### Bug Fixes
