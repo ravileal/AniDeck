@@ -16,6 +16,7 @@ import type { PlayerHandle, PlayerReport } from '../../player/playerMount';
 import { reportProgress } from '../../player/progressReport';
 import { usePlayerKeys } from '../../player/usePlayerKeys';
 import { PlayerSurface } from './player-modal/PlayerSurface';
+import { useModalPlayerLoad } from './player-modal/useModalPlayerLoad';
 import './playerModal.css';
 
 /**
@@ -133,6 +134,19 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
   const baseUrl = error === null ? playerBase(playback) : null;
   const targetKey = error === null ? targetKeyOf(playback) : null;
   const token = playerCredential(playback);
+  /**
+   * The player's own load state (`playerLoad.ts`): an unreachable origin or a file that never
+   * starts is a sentence with a retry, not a spinner the viewer has to kill the tab to escape.
+   */
+  const load = useModalPlayerLoad({
+    hostRef,
+    playback,
+    baseUrl,
+    targetKey,
+    active: target !== null && error === null && targetKey !== null,
+    mountError,
+    clearMountError: () => setMountError(null),
+  });
   const title = playback?.title ?? target?.title ?? 'Player';
   /** The episode this modal reports progress for; a queue row has no episode id of its own. */
   const episodeId =
@@ -156,6 +170,7 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
   useEffect(() => {
     const host = hostRef.current;
     if (host === null || baseUrl === null || targetKey === null) return;
+    if (load.phase !== 'ready') return;
     const answer = playback;
     if (answer === null) return;
 
@@ -189,10 +204,11 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
     };
     // `playback` is captured on purpose: it is the answer this mount was built from, and the key
     // below is what says "a different file".
-  }, [baseUrl, targetKey, token, handleReport]);
+  }, [baseUrl, handleReport, load.phase, targetKey, token]);
 
   usePlayerKeys({ handleRef });
 
+  /** A failed load is retried from the surface's own button; the playback read is not repeated. */
   return (
     <Modal
       open={target !== null}
@@ -212,15 +228,20 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
         </div>
 
         <PlayerSurface
-          loading={loading}
+          loading={loading || load.probing}
           error={error}
-          mountError={mountError}
-          ready={baseUrl !== null && targetKey !== null}
+          mountError={load.surfaceError}
+          ready={baseUrl !== null && targetKey !== null && load.phase !== 'failed'}
           title={title}
           hostRef={hostRef}
         />
 
         <div style={footerStyle}>
+          {load.surfaceError === null ? null : (
+            <Button variant="secondary" size="sm" onClick={load.retry}>
+              Tentar de novo
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={onClose}>
             Fechar
           </Button>

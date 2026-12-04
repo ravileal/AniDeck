@@ -1,8 +1,9 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import type { PlaybackDTO } from '../api/types';
+import { PLAYER_UNREACHABLE_MESSAGE } from '../player/playerLoad';
 import { reportProgress } from '../player/progressReport';
 import { TvPlayPage } from './TvPlayPage';
 import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
@@ -112,12 +113,25 @@ const jsonResponse = (body: unknown, status = 200): Response =>
  * episode) and that episode's playback. Everything else fails loudly, so a stray request is never
  * silent.
  */
-const stubApi = (options: { next?: PlaybackDTO | null; series?: TvSeriesDetail } = {}): void => {
+const stubApi = (
+  options: {
+    next?: PlaybackDTO | null;
+    series?: TvSeriesDetail;
+    /** `false` simulates a player origin the browser cannot reach (the TV's `player.localhost`). */
+    playerReachable?: boolean;
+  } = {},
+): void => {
   const next =
     options.next === undefined ? playback({ hash: NEXT_HASH, file_index: 0 }) : options.next;
+  const reachable = options.playerReachable !== false;
   const body = options.series ?? series();
   const mock = vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.endsWith('/api/health')) {
+      return reachable
+        ? Promise.resolve(jsonResponse({ ok: true }))
+        : Promise.reject(new TypeError('Failed to fetch'));
+    }
     if (url === '/api/v1/series/2') return Promise.resolve(jsonResponse(body));
     if (url === '/api/v1/episodes/20/playback') {
       return Promise.resolve(next === null ? jsonResponse({ mode: 'none' }) : jsonResponse(next));
@@ -343,6 +357,7 @@ describe('/tv/play — progress', () => {
       // The route's own reads (the next-episode lookup) answer too; only the report is asserted.
       if (url === '/api/v1/series/2') return Promise.resolve(jsonResponse(series()));
       if (url === '/api/v1/episodes/20/playback') return Promise.resolve(jsonResponse(playback()));
+      if (url.endsWith('/api/health')) return Promise.resolve(jsonResponse({ ok: true }));
       if (url.includes('/api/v1/episodes/19/progress')) {
         return Promise.resolve({ ok: true, status: 204 } as unknown as Response);
       }
@@ -369,14 +384,19 @@ describe('/tv/play — progress', () => {
   });
 
   it('sends nothing when the episode or the token is missing', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve({ ok: true } as unknown as Response));
+    const fetchMock = vi.fn((_input?: RequestInfo | URL) =>
+      Promise.resolve({ ok: true } as unknown as Response),
+    );
     vi.stubGlobal('fetch', fetchMock);
 
     renderPlay(playState({ episodeId: null }));
     const mount = await mounted();
     mount.options.onReport?.({ position: 10, duration: 100 });
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    // The reachability probe is the only request this route may make here; a progress write is not.
+    expect(
+      fetchMock.mock.calls.filter((call) => String(call[0]).includes('/progress')),
+    ).toHaveLength(0);
     // And the pure writer agrees, without a token there is nobody to authenticate.
     expect(
       await reportProgress({ episodeId: null, token: 'sekret' }, { position: 1, duration: 2 }),
@@ -472,5 +492,48 @@ describe('/tv/play — TV mode and the next episode (T40 §2)', () => {
     load.mockRestore();
     play.mockRestore();
     pause.mockRestore();
+  });
+});
+
+/* ========================================================================== */
+/* Regressão: o player que não carrega não pode virar spinner eterno          */
+/* ========================================================================== */
+
+describe('/tv/play — a player the route cannot load', () => {
+  /**
+   * Measured on the live TV: the answer carried `http://player.localhost`, which resolves to the
+   * TV's own loopback, so the library mounted and `readyState` stayed `0` with nothing on screen
+   * saying why. The route must ask the origin itself and paint a sentence with a way out.
+   */
+  it('paints the sentence, not an endless spinner, when the player origin is unreachable', async () => {
+    stubApi({ playerReachable: false });
+
+    renderPlay();
+
+    expect(await screen.findByText(PLAYER_UNREACHABLE_MESSAGE)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeTruthy();
+    // Nothing was mounted: a library retrying a dead socket is not a state the viewer can leave.
+    expect(lastPlayerMount()).toBeNull();
+  });
+
+  it('fails the same way for an episode still downloading (mode live)', async () => {
+    stubApi({ playerReachable: false });
+
+    renderPlay(playState({ playback: playback({ mode: 'live', file_index: 0 }) }));
+
+    expect(await screen.findByText(PLAYER_UNREACHABLE_MESSAGE)).toBeTruthy();
+    expect(lastPlayerMount()).toBeNull();
+  });
+
+  it('mounts after a retry, once the player answers', async () => {
+    stubApi({ playerReachable: false });
+    renderPlay();
+    await screen.findByText(PLAYER_UNREACHABLE_MESSAGE);
+
+    // The stack is back (or the viewer fixed the address): the same route must recover.
+    stubApi();
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+
+    expect((await mounted()).options.baseUrl).toBe('http://player.local:8498');
   });
 });

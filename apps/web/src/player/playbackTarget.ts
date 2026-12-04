@@ -19,12 +19,26 @@ import type { PlaybackDTO } from '../api/types';
 export function playerBase(playback: PlaybackDTO | null): string | null {
   if (playback === null) return null;
   const fromApi = (playback.playerBaseUrl ?? '').trim();
-  if (fromApi !== '') return stripQuery(fromApi);
+  if (fromApi !== '') return absoluteBase(stripQuery(fromApi));
   // Older api (no `playerBaseUrl`): the base is `playerUrl` minus its query — that one carries the
   // token the library must not receive twice — and, last, the bundle's `VITE_PLAYER_URL`, which is
   // the fallback the T36 spec already allowed for a deploy that keeps the origin only in its env.
   const legacy = legacyPlayerUrl(playback) ?? '';
-  return legacy.trim() === '' ? null : stripQuery(legacy.trim());
+  return legacy.trim() === '' ? null : absoluteBase(stripQuery(legacy.trim()));
+}
+
+/**
+ * A root-relative base (`/player`, the same-origin proxy of `player.proxy.ts`) becomes absolute.
+ *
+ * The library concatenates `baseUrl` with a path and also passes the *already joined* playlist URL
+ * through `api.url()` in its HLS `xhrSetup`; with a relative base that second pass prefixes it
+ * again and the manifest is requested at `/player/player/hls/...` (measured on the live library).
+ * With an absolute base the join recognises the URL and returns it untouched.
+ */
+function absoluteBase(base: string): string {
+  if (!base.startsWith('/')) return base;
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  return origin === '' ? base : `${origin}${base}`;
 }
 
 /** The player's session token; `''` when the answer carries none (the player has none). */

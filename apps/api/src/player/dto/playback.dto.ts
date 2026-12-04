@@ -70,9 +70,10 @@ export interface PlaybackDto {
   /** Torrent name the player reports, else the episode title; never `null` (empty when unknown). */
   title: string;
   /**
-   * Public HLS master playlist (absolute, token included when the player needs one), or `null`.
+   * HLS master playlist (token included when the player needs one), or `null`.
    * For a library file it is `{PLAYER_URL}/hls/local/{ref}/master.m3u8`, where `ref` is the absolute
-   * path in base64url — the same value the local deep link carries.
+   * path in base64url — the same value the local deep link carries. On a `*.localhost` base it is
+   * the same-origin path instead (`/player/hls/…`, see `player.proxy.ts`).
    */
   hls_url: string | null;
   subtitle: PlaybackSubtitleDto;
@@ -90,6 +91,10 @@ export interface PlaybackDto {
    * no `?token=` — the library sends the token itself, as `?token=` on its own requests and as
    * `X-Player-Token` on the ones that take a header. A deploy that only sets `PLAYER_URL` on the api
    * therefore needs nothing rebuilt in the bundle.
+   *
+   * A `*.localhost` base answers `/player`: every browser resolves that name to its own loopback, so
+   * the api serves the player under its own origin instead (see `player.proxy.ts`). The web turns the
+   * path into an absolute URL of the origin it was loaded from.
    */
   playerBaseUrl: string;
   /**

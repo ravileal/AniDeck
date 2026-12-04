@@ -24,6 +24,13 @@ export default defineConfig({
       '/api': process.env.API_URL ?? 'http://127.0.0.1:8481',
       '/health': process.env.API_URL ?? 'http://127.0.0.1:8481',
       '/config': process.env.API_URL ?? 'http://127.0.0.1:8481',
+      // The player's own origin path (`player.proxy.ts`): in production the api serves it, so the
+      // dev server forwards it to the player the same way. Without this, a `*.localhost` stack
+      // would play only on the machine that runs the stack — the bug this path exists to fix.
+      '/player': {
+        target: process.env.PLAYER_URL ?? 'http://127.0.0.1:8498',
+        rewrite: (path: string) => path.replace(/^\/player/, ''),
+      },
     },
   },
   preview: {

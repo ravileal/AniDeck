@@ -85,4 +85,34 @@ describe('PlayerUrls — the base handed to the web', () => {
       'http://tv.lan:8080/hls/abc123/0/master.m3u8?token=secret',
     );
   });
+
+  /**
+   * `*.localhost` is a loopback alias in every browser (RFC 6761): on the TV or on another machine
+   * it resolves to *that* machine, where no player runs. The api serves it under its own origin
+   * (`/player`) instead, so the address the viewer reaches the app on is the address of the player.
+   */
+  it('serves a *.localhost base through the api origin, for any client', () => {
+    const urls = new PlayerUrls(config({ PLAYER_URL: 'http://player.localhost' }));
+    expect(urls.publicBase()).toBe('/player');
+    expect(urls.publicBase('192.168.1.12:8481')).toBe('/player');
+    expect(urls.publicBase('plugin.plex.tv')).toBe('/player');
+    expect(urls.public()).toBe('/player?token=secret');
+  });
+
+  it('builds the HLS and deep-link URLs on that proxied base', () => {
+    const urls = new PlayerUrls(config({ PLAYER_URL: 'http://player.localhost' }));
+    expect(urls.hls('abc123', 0, '192.168.1.12:8481')).toBe(
+      '/player/hls/abc123/0/master.m3u8?token=secret',
+    );
+    expect(urls.localHls('ref')).toBe('/player/hls/local/ref/master.m3u8?token=secret');
+    expect(urls.localPlayer('ref')).toBe('/player?token=secret&local=ref&autoplay=1');
+  });
+
+  it('leaves a real public player domain verbatim', () => {
+    const urls = new PlayerUrls(config({ PLAYER_URL: 'https://player.example' }));
+    expect(urls.publicBase('192.168.1.12:8481')).toBe('https://player.example');
+    expect(urls.hls('abc123', 0, '192.168.1.12:8481')).toBe(
+      'https://player.example/hls/abc123/0/master.m3u8?token=secret',
+    );
+  });
 });

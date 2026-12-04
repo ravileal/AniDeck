@@ -679,6 +679,8 @@ describe('QueuePage — player (T36)', () => {
   ): ReturnType<typeof vi.fn> =>
     stubApi((url, init) => {
       if (url === '/api/v1/queue/swaps?sinceHours=24') return jsonResponse({ body: SWAPS });
+      // The player's reachability probe (`usePlayerLoad.ts`): these rows point at a live player.
+      if (url.endsWith('/api/health')) return jsonResponse({ body: { ok: true } });
       if (url === PLAYBACK_URL && methodOf(init) === 'GET') {
         const answer = answers(url);
         if (answer !== null) return answer;

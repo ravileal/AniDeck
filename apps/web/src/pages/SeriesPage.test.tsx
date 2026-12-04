@@ -269,6 +269,8 @@ const pageHandler =
     if (url === '/api/v1/series/7?deleteFiles=false' && method === 'DELETE') {
       return jsonResponse({ status: 204 });
     }
+    // The player's reachability probe (`usePlayerLoad.ts`): the row points at a live player.
+    if (url.endsWith('/api/health')) return jsonResponse({ body: { ok: true } });
     throw new Error(`unexpected request: ${method} ${url}`);
   };
 

@@ -42,18 +42,26 @@ export function TvPlayExit({
   );
 }
 
-/** A state that cannot be mounted (a reload, a bookmark, a hand-written URL), never a black screen. */
+/** A state that cannot be mounted (a reload, a bookmark, a hand-written URL, a dead player), never a black screen. */
 export function TvPlayNotice({
   message,
   onLeave,
+  onRetry,
 }: {
   message: string | null;
   onLeave: () => void;
+  /** Offered only when the failure is the player's: a route with no answer has nothing to retry. */
+  onRetry?: () => void;
 }): ReactElement | null {
   if (message === null) return null;
   return (
     <div className="tv-play-notice" role="alert">
       <p className="tv-play-notice-text">{message}</p>
+      {onRetry === undefined ? null : (
+        <button type="button" className="tv-play-back" onClick={onRetry} autoFocus>
+          Tentar de novo
+        </button>
+      )}
       <button type="button" className="tv-play-back" onClick={onLeave}>
         Voltar para a série
       </button>

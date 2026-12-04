@@ -16,6 +16,7 @@ import { DownloadCompletedController } from './queue/download-completed.controll
 import { GrabController } from './queue/grab.controller.js';
 import { grabProviders } from './queue/grab.providers.js';
 import { PlayerModule } from './player/player.module.js';
+import { PlayerProxyMiddleware } from './player/player.proxy.js';
 import { ProgressModule } from './progress/progress.module.js';
 import { QueueChangeNotifier } from './queue/queue.change.notifier.js';
 import { QueueController } from './queue/queue.controller.js';
@@ -118,7 +119,9 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply(StaticIngressMiddleware)
+      // The player proxy comes first: it owns `/player/*`, which the static ingress would
+      // otherwise answer with the SPA's `index.html` (see `player.proxy.ts`).
+      .apply(PlayerProxyMiddleware, StaticIngressMiddleware)
       .forRoutes({ path: '/{*splat}', method: RequestMethod.ALL });
   }
 }

@@ -77,3 +77,9 @@
   font-size: 24px;
   cursor: pointer;
 }
+
+/* A remote focus is a script focus here too: the retry lands on the ring when the notice paints. */
+.tv-play-back:focus-visible {
+  outline: 3px solid var(--accent, #4ea1ff);
+  outline-offset: 3px;
+}

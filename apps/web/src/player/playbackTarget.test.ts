@@ -98,6 +98,13 @@ describe('playerBase / playerCredential', () => {
     expect(playerCredential(answer)).toBe('bundle-token');
   });
 
+  it('turns the same-origin proxy base into an absolute one, which the library joins once', () => {
+    const answer = playback({ playerBaseUrl: '/player', playerUrl: '/player?token=sekret' });
+    // The library's HLS `xhrSetup` re-joins an already-joined URL: with `/player` it asked for
+    // `/player/player/hls/...` (measured). An absolute base is recognised and left alone.
+    expect(playerBase(answer)).toBe(`${window.location.origin}/player`);
+  });
+
   it('answers an empty token when the stack has none, never a made-up one', () => {
     vi.stubEnv('VITE_PLAYER_TOKEN', '');
     const answer = playback({ playerToken: '', playerUrl: 'http://player.local:8498' });

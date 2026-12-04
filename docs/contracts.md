@@ -727,7 +727,7 @@ interface PlaybackDTO {
   hash: string | null;                 // lower-case infohash the player keys the torrent by
   file_index: number | null;           // index of the video file inside the torrent (Transmission numbering)
   title: string;                       // player's torrent name, else the episode title ("" when neither)
-  hls_url: string | null;              // {PLAYER_URL}/hls/{hash}/{index}/master.m3u8 (?token=…), null when unplayable
+  hls_url: string | null;              // {PLAYER_URL}/hls/{hash}/{index}/master.m3u8 (?token=…), or /player/hls/… on a *.localhost base; null when unplayable
   subtitle: {
     state: "ptbr" | "live" | "none";
     source: "embedded" | "translated" | "none";
@@ -740,7 +740,7 @@ interface PlaybackDTO {
     } | null;
   };
   playerUrl: string | null;            // PLAYER_URL already carrying ?token=… (legacy iframe/deep-link consumers)
-  playerBaseUrl: string;               // PLAYER_URL with NO credential: the library's `baseUrl` ("" when unset)
+  playerBaseUrl: string;               // PLAYER_URL with NO credential: the library's `baseUrl` ("" when unset); "/player" on a *.localhost base
   playerToken: string;                 // PLAYER_TOKEN verbatim, "" when the player runs without one
   reason?: string;                     // comma-separated notes, never an error code
 }

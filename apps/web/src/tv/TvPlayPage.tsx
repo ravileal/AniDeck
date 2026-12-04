@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { playbackTarget, playerBase, playerCredential } from '../player/playbackTarget';
-import { mountPlayer } from '../player/playerMount';
+import { playerCredential } from '../player/playbackTarget';
 import type { PlayerHandle, PlayerReport } from '../player/playerMount';
 import { reportProgress } from '../player/progressReport';
 import { usePlayerKeys } from '../player/usePlayerKeys';
@@ -10,6 +9,7 @@ import { tvRingSession, useTvRing } from '../player/useTvRing';
 import { useNextEpisode } from './episode/nextEpisode';
 import { TvPlayExit, TvPlayNotice } from './TvPlayChrome';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
+import { tvPlayMountTarget, useTvPlayLoad, useTvPlayMount } from './useTvPlayMount';
 import './tvPlay.css';
 
 /**
@@ -39,13 +39,14 @@ import './tvPlay.css';
  * The playback itself is *the answer the series screen already had* (`location.state`), so this
  * route never re-reads `/playback`: a stale read would open a different torrent than the one the
  * viewer pressed OK on. A state that cannot be mounted (a reload, a hand-written URL) paints a
- * sentence and a way out instead of an empty black screen.
+ * sentence and a way out instead of an empty black screen — and so does a player that never answers
+ * (`usePlayerLoad.ts`), which is the failure the TV and the desktop both reported as a frozen screen.
  */
 export function TvPlayPage(): ReactElement {
   const location = useLocation();
   const navigate = useNavigate();
-  // `readTvPlayState` builds a fresh object, and the mount effect must not see a new one on every
-  // render (it would destroy and remount the player): the route's own `state` is the identity.
+  // `readTvPlayState` builds a fresh object, and the mount must not see a new one on every render
+  // (it would destroy and remount the player): the route's own `state` is the identity.
   const routeState = location.state;
   const state = useMemo(() => readTvPlayState(routeState), [routeState]);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -54,6 +55,24 @@ export function TvPlayPage(): ReactElement {
   const [error, setError] = useState<string | null>(null);
 
   const seriesId = state?.seriesId ?? null;
+  const target = useMemo(() => tvPlayMountTarget(state?.playback ?? null), [state]);
+  /**
+   * The player's own load state (unreachable origin, a file that never starts). The route mounts
+   * the library only once the origin answered, and a failure is a sentence with a retry — never the
+   * spinner the viewer used to be left on.
+   */
+  const {
+    failure,
+    phase: loadPhase,
+    retry,
+  } = useTvPlayLoad({
+    state,
+    hostRef,
+    target,
+    error,
+    onError: setError,
+  });
+
   const leave = useCallback((): void => {
     // `replace`: the player route must not be a stop in the history the back key walks — Esc twice
     // has to land on the shelf, not oscillate between the player and the series.
@@ -61,14 +80,19 @@ export function TvPlayPage(): ReactElement {
   }, [navigate, seriesId]);
 
   /** The player's report, written through the route the player itself used to call. */
-  const report = useCallback(
-    (target: { episodeId: number | null; token: string }, payload: PlayerReport): void => {
+  const onReport = useCallback(
+    (payload: PlayerReport): void => {
+      if (state === null) return;
       void reportProgress(
-        { episodeId: target.episodeId, token: target.token, origin: window.location.origin },
+        {
+          episodeId: state.episodeId,
+          token: playerCredential(state.playback),
+          origin: window.location.origin,
+        },
         payload,
       );
     },
-    [],
+    [state],
   );
 
   /* --- the next episode ------------------------------------------------------ */
@@ -78,8 +102,7 @@ export function TvPlayPage(): ReactElement {
    * season is being read. `useNextEpisode` owns the per-series cache and the ordering rule, so this
    * screen only decides what to do with the answer (the pill's `onNext`).
    */
-  const plan = useNextEpisode(seriesId, state?.episodeId ?? null);
-  const { ready, next: nextEpisode } = plan;
+  const { ready, next } = useNextEpisode(seriesId, state?.episodeId ?? null);
 
   /**
    * The pill's action: the same route, with the next answer as its state (T40 §2).
@@ -88,83 +111,48 @@ export function TvPlayPage(): ReactElement {
    * that file, so nothing about the previous episode's subtitle travels with the route.
    */
   const goNext = useCallback((): void => {
-    if (nextEpisode === null || state === null) return;
+    if (next === null || state === null) return;
     navigate('/tv/play', {
       replace: true,
       state: tvPlayState({
-        playback: nextEpisode.playback,
-        title: nextEpisode.title,
+        playback: next.playback,
+        title: next.title,
         seriesId,
-        episodeId: nextEpisode.episodeId,
+        episodeId: next.episodeId,
       }),
     });
-  }, [navigate, nextEpisode, seriesId, state]);
+  }, [navigate, next, seriesId, state]);
 
-  useEffect(() => {
-    const host = hostRef.current;
-    if (state === null) {
-      // A reload, a bookmark, a hand-written URL: there is no answer to mount, and an empty black
-      // screen would read as a crash. The sentence is the route's whole behaviour in that case.
-      setError('Nenhum episódio para tocar. Abra o player pela página da série.');
-      return;
-    }
-    if (host === null || !ready) return;
-
-    const baseUrl = playerBase(state.playback);
-    const target = playbackTarget(state.playback);
-    if (baseUrl === null || target === null) {
-      setError('O player não informou o arquivo deste episódio.');
-      return;
-    }
-
-    const token = playerCredential(state.playback);
-    let handle: PlayerHandle;
-    try {
-      handle = mountPlayer(host, {
-        baseUrl,
-        token,
-        target,
-        autoplay: true,
-        // No subtitle option: the library confirms the track from the file itself, and the route
-        // state only carries the api's verdict for the badge (`playback.subtitle`).
-        // The bar's label, episode first: the pair the 0.4.0 library paints as
-        // `.pl-title-ep` / `.pl-title-series` — the host owns the split, the library owns the look.
-        title: state.title,
-        // The TV asks for TV (T40 §2): the library then paints neither the fullscreen button nor the
-        // (x) — a remote has its own keys for both, and the screen just showed the viewer a row of
-        // buttons they cannot press. `onNext` is what makes the "Próximo episódio" pill exist at all.
-        tv: true,
-        ...(nextEpisode === null ? {} : { onNext: goNext }),
-        onClose: leave,
-        onReport: (payload) => report({ episodeId: state.episodeId, token }, payload),
-      });
-    } catch {
-      // The library throws on a target it cannot normalise (no hash, no ref); that is a sentence
-      // for the viewer, never an exception out of an effect.
-      setError('Não foi possível abrir o player deste episódio.');
-      return;
-    }
-
-    handleRef.current = handle;
-    return () => {
-      handleRef.current = null;
-      handle.destroy();
-    };
-  }, [goNext, leave, nextEpisode, ready, report, state]);
+  useTvPlayMount({
+    state,
+    hostRef,
+    handleRef,
+    ready,
+    loadPhase,
+    next,
+    onNext: goNext,
+    onClose: leave,
+    onReport,
+    onError: setError,
+  });
 
   /**
    * The remote, routed: `usePlayerKeys` gives the library every press the route's ring does not own
    * (`useTvRing`), and the ring restarts from its opening stop whenever the mount identity changes.
    */
-  const ringKey = useTvRing(hostRef, exitRef, tvRingSession(state, error));
+  const ringKey = useTvRing(hostRef, exitRef, tvRingSession(state, failure));
   usePlayerKeys({ handleRef, beforeKey: ringKey });
 
   return (
     <section className="tv-play" aria-label="Player" data-tv-play>
       <div className="tv-play-host" ref={hostRef} data-tv-play-host />
 
-      <TvPlayExit visible={state !== null && error === null} exitRef={exitRef} onLeave={leave} />
-      <TvPlayNotice message={error} onLeave={leave} />
+      <TvPlayExit visible={state !== null && failure === null} exitRef={exitRef} onLeave={leave} />
+      <TvPlayNotice
+        message={failure}
+        onLeave={leave}
+        {...(state === null || target.key === null ? {} : { onRetry: retry })}
+      />
     </section>
   );
 }

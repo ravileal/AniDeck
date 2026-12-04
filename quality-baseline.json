@@ -88,8 +88,8 @@
       "statements": 1
     },
     "apps/api/src/app.module.ts": {
-      "lines": 124,
-      "functionLines": 5,
+      "lines": 127,
+      "functionLines": 7,
       "complexity": 1,
       "cognitive": 0,
       "depth": 0,
@@ -1569,7 +1569,7 @@
       "statements": 0
     },
     "apps/api/src/player/dto/playback.dto.ts": {
-      "lines": 104,
+      "lines": 109,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -1587,13 +1587,13 @@
       "statements": 8
     },
     "apps/api/src/player/player-base.ts": {
-      "lines": 38,
+      "lines": 67,
       "functionLines": 17,
       "complexity": 10,
-      "cognitive": 4,
-      "depth": 2,
+      "cognitive": 5,
+      "depth": 1,
       "params": 2,
-      "statements": 11
+      "statements": 12
     },
     "apps/api/src/player/player.answers.spec.ts": {
       "complexity": 2,
@@ -1711,6 +1711,22 @@
       "params": 3,
       "statements": 13
     },
+    "apps/api/src/player/player.proxy.spec.ts": {
+      "complexity": 6,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 2,
+      "statements": 11
+    },
+    "apps/api/src/player/player.proxy.ts": {
+      "lines": 148,
+      "functionLines": 46,
+      "complexity": 6,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 3,
+      "statements": 19
+    },
     "apps/api/src/player/player.resolver.ts": {
       "lines": 287,
       "functionLines": 40,
@@ -1800,7 +1816,7 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 5
+      "statements": 7
     },
     "apps/api/src/player/player.urls.ts": {
       "lines": 81,
@@ -4047,7 +4063,7 @@
     },
     "apps/web/src/pages/QueuePage.test.tsx": {
       "complexity": 6,
-      "cognitive": 5,
+      "cognitive": 6,
       "depth": 2,
       "params": 3,
       "statements": 34
@@ -4110,11 +4126,11 @@
       "statements": 18
     },
     "apps/web/src/pages/SeriesPage.test.tsx": {
-      "complexity": 22,
-      "cognitive": 16,
+      "complexity": 23,
+      "cognitive": 17,
       "depth": 2,
       "params": 3,
-      "statements": 23
+      "statements": 24
     },
     "apps/web/src/pages/SeriesPage.tsx": {
       "lines": 176,
@@ -4234,19 +4250,19 @@
     },
     "apps/web/src/pages/components/PlayerModal.test.tsx": {
       "complexity": 4,
-      "cognitive": 1,
+      "cognitive": 4,
       "depth": 1,
       "params": 2,
       "statements": 12
     },
     "apps/web/src/pages/components/PlayerModal.tsx": {
-      "lines": 231,
-      "functionLines": 151,
-      "complexity": 12,
-      "cognitive": 5,
+      "lines": 252,
+      "functionLines": 171,
+      "complexity": 17,
+      "cognitive": 7,
       "depth": 1,
       "params": 1,
-      "statements": 20
+      "statements": 21
     },
     "apps/web/src/pages/components/QueueRow.test.tsx": {
       "complexity": 2,
@@ -4673,6 +4689,15 @@
       "depth": 1,
       "params": 1,
       "statements": 9
+    },
+    "apps/web/src/pages/components/player-modal/useModalPlayerLoad.ts": {
+      "lines": 62,
+      "functionLines": 36,
+      "complexity": 6,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 1,
+      "statements": 3
     },
     "apps/web/src/pages/components/series-card/cardMenu.tsx": {
       "lines": 126,
@@ -5603,10 +5628,10 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 5
+      "statements": 6
     },
     "apps/web/src/player/playbackTarget.ts": {
-      "lines": 94,
+      "lines": 108,
       "functionLines": 11,
       "complexity": 8,
       "cognitive": 4,
@@ -5631,6 +5656,22 @@
       "depth": 1,
       "params": 1,
       "statements": 4
+    },
+    "apps/web/src/player/playerLoad.test.ts": {
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 1,
+      "params": 2,
+      "statements": 7
+    },
+    "apps/web/src/player/playerLoad.ts": {
+      "lines": 81,
+      "functionLines": 20,
+      "complexity": 5,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 2,
+      "statements": 8
     },
     "apps/web/src/player/playerMount.ts": {
       "lines": 17,
@@ -5674,6 +5715,22 @@
       "depth": 0,
       "params": 1,
       "statements": 3
+    },
+    "apps/web/src/player/usePlayerLoad.test.tsx": {
+      "complexity": 4,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 2,
+      "statements": 10
+    },
+    "apps/web/src/player/usePlayerLoad.ts": {
+      "lines": 101,
+      "functionLines": 51,
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 1,
+      "statements": 9
     },
     "apps/web/src/player/useTvRing.ts": {
       "lines": 112,
@@ -5753,29 +5810,29 @@
       "statements": 5
     },
     "apps/web/src/tv/TvPlayChrome.tsx": {
-      "lines": 62,
-      "functionLines": 23,
-      "complexity": 2,
-      "cognitive": 1,
+      "lines": 70,
+      "functionLines": 25,
+      "complexity": 3,
+      "cognitive": 2,
       "depth": 1,
       "params": 1,
       "statements": 2
     },
     "apps/web/src/tv/TvPlayPage.test.tsx": {
-      "complexity": 5,
-      "cognitive": 5,
+      "complexity": 7,
+      "cognitive": 8,
       "depth": 1,
       "params": 2,
       "statements": 18
     },
     "apps/web/src/tv/TvPlayPage.tsx": {
-      "lines": 170,
-      "functionLines": 127,
+      "lines": 154,
+      "functionLines": 110,
       "complexity": 8,
-      "cognitive": 5,
+      "cognitive": 1,
       "depth": 1,
-      "params": 2,
-      "statements": 18
+      "params": 1,
+      "statements": 19
     },
     "apps/web/src/tv/TvPreviewPage.test.tsx": {
       "complexity": 7,
@@ -7337,6 +7394,15 @@
       "params": 0,
       "statements": 0
     },
+    "apps/web/src/tv/useTvPlayMount.ts": {
+      "lines": 154,
+      "functionLines": 62,
+      "complexity": 9,
+      "cognitive": 5,
+      "depth": 1,
+      "params": 1,
+      "statements": 17
+    },
     "apps/web/src/tv/watchReadiness.test.ts": {
       "complexity": 2,
       "cognitive": 0,
@@ -8125,8 +8191,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 75637,
-    "tokens": 390613,
+    "lines": 76253,
+    "tokens": 393339,
     "blocks": []
   }
 }

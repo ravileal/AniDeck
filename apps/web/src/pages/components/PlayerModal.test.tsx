@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackDTO } from '../../api/types';
+import { PLAYER_UNREACHABLE_MESSAGE } from '../../player/playerLoad';
 import { PlayerModal } from './PlayerModal';
 
 /**
@@ -42,10 +43,19 @@ const jsonResponse = (body: unknown, status = 200): Response =>
     json: async () => body,
   }) as unknown as Response;
 
-const stubPlayback = (answer: Response | Promise<Response>): ReturnType<typeof vi.fn> => {
+const stubPlayback = (
+  answer: Response | Promise<Response>,
+  options: { reachable?: boolean } = {},
+): ReturnType<typeof vi.fn> => {
   const mock = vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('/playback')) return Promise.resolve(answer);
+    // The route's reachability probe (`playerLoad.ts`): the real player answers its health route.
+    if (url.endsWith('/api/health')) {
+      return options.reachable === false
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(jsonResponse({ ok: true }));
+    }
     return Promise.reject(new Error(`unexpected request: ${url}`));
   });
   vi.stubGlobal('fetch', mock);
@@ -188,6 +198,33 @@ describe('PlayerModal — the answers that are not a player', () => {
     expect(await screen.findByText('Nada para reproduzir')).toBeTruthy();
     expect(lastPlayerMount()).toBeNull();
   });
+
+  /**
+   * The desktop half of the TV's "player travado": the answer pointed at an origin the browser
+   * cannot reach (`player.localhost` outside the stack's host). The modal used to mount the
+   * library and leave the spinner there forever; the sentence and the retry are the fix.
+   */
+  it('says the player is unreachable and offers a retry, instead of an endless spinner', async () => {
+    stubPlayback(jsonResponse(playback()), { reachable: false });
+
+    opened();
+
+    expect(await screen.findByText(PLAYER_UNREACHABLE_MESSAGE)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeTruthy();
+    expect(lastPlayerMount()).toBeNull();
+  });
+
+  it('mounts after a retry, once the player answers', async () => {
+    stubPlayback(jsonResponse(playback()), { reachable: false });
+    opened();
+    await screen.findByText(PLAYER_UNREACHABLE_MESSAGE);
+
+    // The origin is back (or the viewer moved the stack): the same modal must recover.
+    stubPlayback(jsonResponse(playback()));
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+
+    expect((await mounted()).options.baseUrl).toBe('https://player.lan/play');
+  });
 });
 
 describe('PlayerModal — progress', () => {
@@ -196,6 +233,7 @@ describe('PlayerModal — progress', () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = String(input);
       if (url.includes('/playback')) return Promise.resolve(jsonResponse(playback()));
+      if (url.endsWith('/api/health')) return Promise.resolve(jsonResponse({ ok: true }));
       calls.push({ url, init });
       return Promise.resolve(jsonResponse({}, 204));
     });
