@@ -31,7 +31,7 @@ export interface PlaybackSubtitleTrackDTO {
   source: PlaybackSubtitleSource;
 }
 
-/** The subtitle half of the playback answer — the modal's badge reads only `state`. */
+/** The subtitle half of the playback answer; the badge also reads `reason` for the pending note. */
 export interface PlaybackSubtitleDTO {
   state: PlaybackSubtitleState;
   source: PlaybackSubtitleSource;

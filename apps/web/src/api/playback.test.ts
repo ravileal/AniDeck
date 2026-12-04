@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { PlaybackDTO } from './types';
+import type { PlaybackDTO, PlaybackSubtitleDTO } from './types';
 import { playerSrc } from './playback';
+import { playbackSubtitleBadge } from './playbackSubtitle';
 
 /**
  * The iframe `src` for the two flavours of a playable answer.
@@ -60,5 +61,57 @@ describe('playerSrc — complete torrent keeps its own shape', () => {
     expect(src).toBe(
       'https://player.example/watch?token=t+k&hash=abcdef0123456789abcdef0123456789abcdef01&index=1&autoplay=1',
     );
+  });
+});
+
+/**
+ * The modal's subtitle badge (T36). The defect this pins: while the player was still reading the
+ * file's track list the api answered `subtitle:{state:"none"}` with the `subtitle_pending` note, and
+ * the badge — which only read `state` — told the viewer the episode had **no subtitle at all**. A
+ * second later the track appeared and the badge corrected itself; the first sentence is the one the
+ * viewer reads. Absence is a verdict about a probed file, never the default for "not known yet".
+ */
+describe('playbackSubtitleBadge — absence is a verdict, not a default', () => {
+  const NONE: PlaybackSubtitleDTO = {
+    state: 'none',
+    source: 'none',
+    translated: false,
+    track: null,
+  };
+
+  it('does not claim there is no subtitle while the api is still probing the file', () => {
+    const badge = playbackSubtitleBadge(answer({ subtitle: NONE, reason: 'subtitle_pending' }));
+
+    expect(badge.label).not.toBe('sem legenda');
+    expect(badge).toEqual({ label: 'procurando legenda', tone: 'neutral' });
+  });
+
+  it('reads the pending note inside a reason that carries more than one', () => {
+    const badge = playbackSubtitleBadge(
+      answer({ subtitle: NONE, reason: 'library_file,subtitle_pending' }),
+    );
+
+    expect(badge.label).toBe('procurando legenda');
+  });
+
+  it('does not claim absence before any answer arrived', () => {
+    expect(playbackSubtitleBadge(null)).toEqual({ label: 'procurando legenda', tone: 'neutral' });
+  });
+
+  it('says sem legenda when the api proved the file carries no track', () => {
+    expect(playbackSubtitleBadge(answer({ subtitle: NONE, reason: 'library_file' }))).toEqual({
+      label: 'sem legenda',
+      tone: 'neutral',
+    });
+    expect(playbackSubtitleBadge(answer({ subtitle: NONE })).label).toBe('sem legenda');
+  });
+
+  it('keeps the two verdicts that are a promise', () => {
+    expect(playbackSubtitleBadge(answer())).toEqual({ label: 'PT-BR', tone: 'success' });
+    expect(
+      playbackSubtitleBadge(
+        answer({ subtitle: { state: 'live', source: 'none', translated: false, track: null } }),
+      ),
+    ).toEqual({ label: 'tradução ao vivo', tone: 'warning' });
   });
 });

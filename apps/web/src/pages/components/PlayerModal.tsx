@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
-import { Badge, Button, Modal } from '@ravileal/ui';
+import { Button, Modal } from '@ravileal/ui';
 import { toApiError } from '../../api/client';
 import {
   PLAYER_DISABLED_MESSAGE,
   getPlayback,
   playbackErrorMessage,
   playbackModeLabel,
-  playbackSubtitleBadge,
 } from '../../api/playback';
+import { playbackSubtitleBadge } from '../../api/playbackSubtitle';
 import type { PlaybackDTO, PlaybackKind } from '../../api/types';
 import { playbackTarget, playerBase, playerCredential } from '../../player/playbackTarget';
 import { mountPlayer } from '../../player/playerMount';
 import type { PlayerHandle, PlayerReport } from '../../player/playerMount';
 import { reportProgress } from '../../player/progressReport';
 import { usePlayerKeys } from '../../player/usePlayerKeys';
+import { PlaybackHeader } from './player-modal/PlaybackHeader';
 import { PlayerSurface } from './player-modal/PlayerSurface';
 import { useModalPlayerLoad } from './player-modal/useModalPlayerLoad';
+import { useSubtitleReread } from './player-modal/useSubtitleReread';
 import './playerModal.css';
 
 /**
@@ -54,20 +56,13 @@ export interface PlayerModalProps {
   onClose: () => void;
 }
 
-const headerRowStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  flexWrap: 'wrap',
-  gap: 8,
-};
-
 const footerStyle: CSSProperties = {
   display: 'flex',
   justifyContent: 'flex-end',
   gap: 8,
 };
 
-/** Turns any rejection into the sentence the modal shows. */
+/** The sentence the modal shows when the read failed. */
 const messageFor = (reason: unknown): string => playbackErrorMessage(toApiError(reason));
 
 /** A stable key for the mounted target: a new object per render must not remount the player. */
@@ -129,7 +124,9 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
     };
   }, [target]);
 
-  const badge = playbackSubtitleBadge(playback);
+  /** The badge may not claim an absence the api has not confirmed: a pending answer asks again. */
+  useSubtitleReread(target, playback, setPlayback);
+
   const modeLabel = playbackModeLabel(playback);
   const baseUrl = error === null ? playerBase(playback) : null;
   const targetKey = error === null ? targetKeyOf(playback) : null;
@@ -218,14 +215,11 @@ export function PlayerModal({ target, onClose }: PlayerModalProps): ReactElement
       maxWidth={960}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={headerRowStyle}>
-          <Badge tone={badge.tone} variant="soft" dot>
-            {badge.label}
-          </Badge>
-          {modeLabel !== null ? (
-            <span style={{ color: 'var(--ui-text-3)', fontSize: 12 }}>{modeLabel}</span>
-          ) : null}
-        </div>
+        <PlaybackHeader
+          badge={playbackSubtitleBadge(playback)}
+          modeLabel={modeLabel}
+          failed={error !== null}
+        />
 
         <PlayerSurface
           loading={loading || load.probing}

@@ -1,11 +1,6 @@
 import { request } from './client';
 import type { RequestOptions } from './client';
-import type {
-  PlaybackDTO,
-  PlaybackKind,
-  PlaybackSubtitleBadge,
-  PlaybackSubtitleState,
-} from './types';
+import type { PlaybackDTO, PlaybackKind } from './types';
 
 /**
  * Playback data access and the player URL (task T36).
@@ -112,24 +107,6 @@ export const playerSrc = (playback: PlaybackDTO | null): string | null => {
 
   const search = params.toString();
   return `${path}${search === '' ? '' : `?${search}`}${fragment}`;
-};
-
-/**
- * The subtitle badge: `PT-BR` (green) when the track is already Portuguese, `tradução ao vivo`
- * (amber) when the player will translate as it plays, `sem legenda` (grey) when there is none.
- * An unknown/absent answer reads as "no subtitle" — the modal never promises a track it did not
- * receive (T36).
- */
-export const playbackSubtitleBadge = (playback: PlaybackDTO | null): PlaybackSubtitleBadge => {
-  const state: PlaybackSubtitleState | null = playback?.subtitle?.state ?? null;
-  switch (state) {
-    case 'ptbr':
-      return { label: 'PT-BR', tone: 'success' };
-    case 'live':
-      return { label: 'tradução ao vivo', tone: 'warning' };
-    default:
-      return { label: 'sem legenda', tone: 'neutral' };
-  }
 };
 
 /**
