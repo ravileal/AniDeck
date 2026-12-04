@@ -9,6 +9,7 @@ import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { DownloadsModule } from './downloads/downloads.module.js';
 import { HealthController } from './health.controller.js';
+import { LibraryBootScanService } from './importer/library-boot-scan.service.js';
 import { LibraryScanController } from './importer/library-scan.controller.js';
 import { LibraryScanService } from './importer/library-scan.service.js';
 import { IMPORTER_PROVIDERS } from './importer/importer.providers.js';
@@ -56,12 +57,8 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
  * the typed config (`APP_CONFIG`), the persistence layer (`DatabaseModule`, from T1.1) and the two
  * operational routes the sandbox healthcheck and the web UI read (`/health`, `/config`).
  *
- * Feature modules (metadata, indexers, queue, importer) are added by the P2/P3/P4 tasks; their
- * controllers declare their own `api/v1` path segment (the api runs without a global prefix, see
- * `main.ts`) and are mounted under `/api/v1`.
- *
- * The static ingress is applied through `MiddlewareConsumer` (before the router) rather than in
- * `main.ts`, because Nest's own not-found handler is the last thing on the Express stack.
+ * Feature modules declare their own `api/v1` segment (no global prefix, see `main.ts`), and the
+ * static ingress is a `MiddlewareConsumer` middleware so it runs before the not-found handler.
  */
 @Module({
   imports: [
@@ -91,7 +88,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     DownloadCompletedController,
     SubtitleStatusController,
     TorrentWatchdogSubscriber,
-    // T36: the library scan's only port (`POST /api/v1/library/scan`); see the controller doc.
+    // T36/T91: the scan's only port (`POST /api/v1/library/scan`); the boot runs the same use case.
     LibraryScanController,
   ],
   providers: [
@@ -111,9 +108,10 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     TorrentWatchdogService,
     // T6.2: the real importer and the modules it asks (T4.3 shipped `StubImporter` behind the port).
     ...IMPORTER_PROVIDERS,
-    // T36: registers the files that were already in the library, through the same `episode_files`
-    // write the importer uses.
+    // T36/T91: the files already in the library — the manual route's use case, plus the boot that
+    // runs it over the disk at every start.
     LibraryScanService,
+    LibraryBootScanService,
   ],
 })
 export class AppModule implements NestModule {

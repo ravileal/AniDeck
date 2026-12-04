@@ -123,6 +123,15 @@ This is the complete completion path — torrent → hook → hub → api → li
    the importer; an identical target file is skipped; a different target is a conflict, never
    an overwrite.
 
+### 4.1 A library that predates the tracker
+
+A stack can be pointed at a folder that already holds anime, and then there is no completion to
+deliver. The api walks the library once at boot (`LibraryBootScanService` → the same
+`LibraryScanService` the manual route runs, with `adopt: true`) and writes the `episode_files` rows
+those files deserve. The boot hook only starts the run — `/health` keeps answering while the tree is
+walked — and a second boot finds every series and link already written, so a restart costs nothing.
+`LIBRARY_SCAN_ON_BOOT=0` restores the manual-only behaviour.
+
 ### 5. Read paths
 
 The web bundle is served by the api itself (single ingress). Static files are tried first,

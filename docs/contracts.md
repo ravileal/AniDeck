@@ -5,7 +5,7 @@ change this file in the same branch and say so in the commit body — never dive
 
 ## Runtime configuration
 
-The names below are what `apps/api` reads: `config.ts` turns 24 of them into `AppConfig`, and four are
+The names below are what `apps/api` reads: `config.ts` turns 25 of them into `AppConfig`, and four are
 read at their use site (`SEASON_CACHE_PATH`, `TRANSMISSION_USER`/`TRANSMISSION_PASS`,
 `WATCHED_REMAINING_RATIO`). A deployment is allowed to expose them under a different name — check
 [Deployment aliases](#deployment-aliases) before writing a runbook line, because the container key
@@ -28,6 +28,7 @@ is not always the knob an operator sets.
 | `CORS_ORIGINS` | *(empty = any origin echoed)* | comma-separated `scheme://host[:port]` allowlist for the single ingress; empty or `*` echoes the caller's origin (never a literal `*`), an entry with a path or a bad scheme fails the boot; no deployment sets it |
 | `IMPORT_MODE` | `copy` | `copy` \| `hardlink` \| `auto` (auto = hardlink only on the same device) |
 | `ANIME_INPLACE` | `1` | `1` downloads straight into `<LIBRARY_PATH>/<Series>/` and the import only records the file; `0` restores download-then-copy/hardlink from `DOWNLOADS_PATH`. Both deployments hand the api the **same expression** the downloader reads (sandbox `${ANIME_INPLACE:-1}` to the api and transmission, production `${ANIME_INPLACE:-0}` to `anime-tracker`, transmission and the hub executor), so the api's `dir` and the client's destination cannot disagree; the sandbox `.env.example` sets the knob and the production `setup.sh` writes it into the generated `.env` (`apps/api/test/config/deployment-env.spec.ts` compares the two sides) |
+| `LIBRARY_SCAN_ON_BOOT` | `1` | `0` disables the boot scan (T91): without it the api adopts nothing from disk until someone calls `POST /api/v1/library/scan` — a stack pointed at a folder full of anime would show no episodes and no series. On by default because that is the state the operator expects after pointing a stack at a library; neither deployment sets the key, so both boot the same way |
 | `MEDIA_LINKS_DIR` | *(empty = off)* | optional media view: after placing, each file is hardlinked (symlink across devices / `EPERM`, never overwritten) at `<MEDIA_LINKS_DIR>/<romaji>/<romaji> - S{ss}E{ee} - <title>.<ext>` so Plex/Jellyfin can parse an in-place library; the library file and the torrent are never renamed, copied or removed. The sandbox sets `/animes/media-links` inside the shared library volume (`scripts/sandbox-up.sh` creates it), so a Plex/Jellyfin library can be pointed at it; production ships the key **commented** in `docker-compose.anime.yml` because no media server there has a library at that path yet |
 | `LOG_LEVEL` | `info` | pino-style level strings |
 | `WATCHED_REMAINING_RATIO` | `0.15` | remaining fraction (`(1 - position/duration) <= ratio`) below which an episode counts as watched; read at call time in `db/config.ts`, so changing it re-judges the library without a backfill. An unparseable value or one outside `[0,1]` falls back to `0.15` instead of failing the boot; not set by either deployment |
@@ -1426,3 +1427,16 @@ writes nothing. It is strictly read-only on the filesystem, idempotent (the seco
 `skipped`), and it never replaces a file row the user already has for an episode. A folder that
 names two series, a name with no episode number and a root that cannot be read are reported, never
 guessed — an episode registered against the wrong series is worse than one left unregistered.
+
+**Boot scan (T91).** The api runs the same use case once at startup (`LibraryBootScanService`, on
+unless `LIBRARY_SCAN_ON_BOOT=0`), with `adopt: true`: a stack pointed at a folder that already holds
+anime comes up with its series and episodes, instead of answering "nothing to play" until an
+operator curls the route. It is the *same* `LibraryScanService`, so there is no second walk to
+drift; the trigger only decides when. Three properties it keeps: the hook starts the run and returns
+before it finishes, so `/health` answers while the tree is walked (the compose healthcheck's boot
+order depends on that); a run never overlaps another scan, boot or manual — `scan()` queues behind the
+run in flight; and the write is a conditional insert (`saveFileIfAbsent`), so a file the importer
+registered while the scan was walking is never overwritten. Idempotent across restarts (the second
+boot finds every series and link already written) and logged with the counts the operator needs:
+`library boot scan finished in <ms>: N file(s) scanned, N linked, N skipped, N ambiguous, N series
+adopted`.

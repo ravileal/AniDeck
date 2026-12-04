@@ -612,6 +612,7 @@ agree. Frontend-only iteration uses the Vite dev server instead:
 | Queue stuck `queued` with `hub_unavailable` | hub was down during grab | cancel (`queued → cancelled`) then grab the release again; the hub deduplicates the key, and a cancelled row cannot be retried |
 | `download_dir_missing` | torrent data not on disk yet | fix the path, then re-send `download.completed` (retry republishes a queued event, not the completion) |
 | `release_blocked` on grab | infohash is on the blocklist | inspect the stored reason; delete the `blocklist` row only after fixing the cause |
+| Stack pointed at a full library shows no series/episodes | the folder is there, the boot scan did not adopt it | `docker logs anime-sandbox-api \| grep 'library boot scan'` — the line carries scanned/linked/skipped/ambiguous/adopted; `did not run (library_path_missing)` means the container cannot see `LIBRARY_PATH`; `disabled by LIBRARY_SCAN_ON_BOOT=0` means the knob is off. Run `curl -s -X POST -H 'content-type: application/json' -d '{"adopt":true}' http://127.0.0.1:8481/api/v1/library/scan` to adopt without a restart |
 | Series page shows "Não foi possível buscar lançamentos" | `GET /series/:id/releases` is not implemented in v1 | expected; use the api/E2E path, not the series screen, for release work |
 
 ## 11. Prod cutover notes

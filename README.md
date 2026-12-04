@@ -139,6 +139,7 @@ applied by `apps/api/src/config/config.ts`; an empty value is treated as unset, 
 | `HUB_URL` | `http://127.0.0.1:8095` | hub client and `/health` probe (sandbox: `http://hub:8095`) |
 | `HUB_SUBSCRIBER_SECRET` | *(empty = verification disabled)* | HMAC check of `X-Event-Hub-Signature` |
 | `LIBRARY_PATH` | `./data/animes` | import target root (sandbox: `/animes`) |
+| `LIBRARY_SCAN_ON_BOOT` | `1` | `0` disables the boot scan that adopts the series and episodes already in `LIBRARY_PATH` |
 | `DOWNLOADS_PATH` | `./data/downloads` | torrent data root (sandbox: `/downloads`) |
 | `WEB_DIST` | `../web/dist` | static bundle served at `/` (sandbox: `/web`) |
 | `IMPORT_MODE` | `copy` | `copy`, `hardlink` or `auto` (hardlink only on the same device) |

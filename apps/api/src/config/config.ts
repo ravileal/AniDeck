@@ -2,6 +2,7 @@ import { DEFAULT_DB_PATH } from '../db/config.js';
 import { readApiVersion } from './version.js';
 import { assertHttpUrl, isHttpUrl, readCorsOrigins, readInteger, readText } from './env.js';
 import type { ConfigEnv } from './env.js';
+import { readSwitch } from './config.switch.js';
 
 /**
  * Typed runtime configuration (task T1.3): one source of truth for the env table in
@@ -33,6 +34,7 @@ export const CONFIG_DEFAULTS = Object.freeze({
   importMode: 'copy' as ImportMode,
   /** `ANIME_INPLACE=1` (the anime-stack default) downloads straight into the library folder. */
   inPlace: true,
+  libraryScanOnBoot: true,
   logLevel: 'info' as LogLevel,
   torrentWatchdog: true,
   torrentWatchdogMinAgeSeconds: 180,
@@ -72,10 +74,12 @@ export interface AppConfig {
   readonly webDist: string;
   readonly importMode: ImportMode;
   /**
-   * `ANIME_INPLACE` — on (default) the torrent lands in `<LIBRARY_PATH>/<Series>/` and the import
-   * only records the file where it is (no copy, no rename); `0` restores download-then-copy.
+   * `ANIME_INPLACE` — on (default) the import only records the file the torrent already placed in
+   * `<LIBRARY_PATH>/<Series>/`; `0` restores download-then-copy.
    */
   readonly inPlace: boolean;
+  /** `LIBRARY_SCAN_ON_BOOT=0` keeps `POST /api/v1/library/scan` as the only path (T91). */
+  readonly libraryScanOnBoot: boolean;
   /** `MEDIA_LINKS_DIR` — canonical `SxxExx` view; blank/absent disables it. */
   readonly mediaLinksDir?: string;
   readonly logLevel: LogLevel;
@@ -119,25 +123,16 @@ export class ConfigError extends Error {
   }
 }
 
-/** `API_PORT` — its own reader because the range check is the only nested branch of the section. */
-const readApiPort = (env: ConfigEnv, problems: string[]): number => {
-  const raw = readText(env, 'API_PORT', String(CONFIG_DEFAULTS.apiPort));
-  if (!/^\d+$/.test(raw)) {
-    problems.push(`API_PORT must be an integer between 1 and 65535 (got "${raw}")`);
-    return CONFIG_DEFAULTS.apiPort;
-  }
-  const parsed = Number(raw);
-  if (parsed < 1 || parsed > 65535) {
-    problems.push(`API_PORT must be an integer between 1 and 65535 (got "${raw}")`);
-    return CONFIG_DEFAULTS.apiPort;
-  }
-  return parsed;
-};
+const readApiPort = (env: ConfigEnv, problems: string[]): number =>
+  readInteger(env, problems, {
+    key: 'API_PORT',
+    fallback: CONFIG_DEFAULTS.apiPort,
+    min: 1,
+    max: 65_535,
+  });
 
-/** The first slice of the table: port, mode, log level, hub address and in-place. */
+/** The first slice of the table: port, host, mode, log level, hub address, in-place, boot scan. */
 const readCoreSection = (env: ConfigEnv, problems: string[]) => {
-  const apiPort = readApiPort(env, problems);
-
   const importModeRaw = readText(env, 'IMPORT_MODE', CONFIG_DEFAULTS.importMode);
   if (!IMPORT_MODES.includes(importModeRaw as ImportMode)) {
     problems.push(`IMPORT_MODE must be one of ${IMPORT_MODES.join(', ')} (got "${importModeRaw}")`);
@@ -152,12 +147,18 @@ const readCoreSection = (env: ConfigEnv, problems: string[]) => {
   assertHttpUrl(hubUrl, problems, 'HUB_URL');
 
   // In-place is the anime-stack behaviour, so an unset variable means "on"; only `0` opts out.
-  const inPlaceRaw = readText(env, 'ANIME_INPLACE', '1');
-  if (inPlaceRaw !== '0' && inPlaceRaw !== '1') {
-    problems.push(`ANIME_INPLACE must be 0 or 1 (got "${inPlaceRaw}")`);
-  }
+  const inPlaceRaw = readSwitch(env, problems, { key: 'ANIME_INPLACE' });
+  const libraryScanOnBootRaw = readSwitch(env, problems, { key: 'LIBRARY_SCAN_ON_BOOT' });
 
-  return { apiPort, importModeRaw, logLevelRaw, hubUrl, inPlaceRaw };
+  return {
+    apiPort: readApiPort(env, problems),
+    apiHost: readText(env, 'API_HOST', CONFIG_DEFAULTS.apiHost),
+    hubUrl,
+    importMode: importModeRaw as ImportMode,
+    logLevel: logLevelRaw as LogLevel,
+    inPlace: inPlaceRaw !== '0',
+    libraryScanOnBoot: libraryScanOnBootRaw !== '0',
+  };
 };
 
 /** The watchdog block: its switch and the four numeric budgets, in table order. */
@@ -202,10 +203,8 @@ const readWatchdogSection = (env: ConfigEnv, problems: string[]) => {
 };
 
 /**
- * The service-address block: the download client, the player (T36) and the translator (T41).
- *
- * The player is opt-in and only the api's own address is required to be an absolute URL. The
- * public one may be empty (the bundle then carries it), and the token may be empty in standalone.
+ * The service-address block: the download client, the player (T36) and the translator (T41). Only
+ * the api's own player address must be an absolute URL; the public origin and token may be empty.
  */
 const readServiceSection = (env: ConfigEnv, problems: string[]) => {
   const transmissionUrl = readText(env, 'TRANSMISSION_URL', CONFIG_DEFAULTS.transmissionUrl);
@@ -252,10 +251,8 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
   if (problems.length > 0) throw new ConfigError(problems);
 
   return Object.freeze({
-    apiPort: core.apiPort,
-    apiHost: readText(env, 'API_HOST', CONFIG_DEFAULTS.apiHost),
+    ...core,
     dbPath: readText(env, 'DB_PATH', CONFIG_DEFAULTS.dbPath),
-    hubUrl: core.hubUrl,
     transmissionUrl: services.transmissionUrl,
     hubSubscriberSecret: readText(
       env,
@@ -265,10 +262,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     libraryPath: readText(env, 'LIBRARY_PATH', CONFIG_DEFAULTS.libraryPath),
     downloadsPath: readText(env, 'DOWNLOADS_PATH', CONFIG_DEFAULTS.downloadsPath),
     webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
-    importMode: core.importModeRaw as ImportMode,
-    inPlace: core.inPlaceRaw !== '0',
     mediaLinksDir: readText(env, 'MEDIA_LINKS_DIR', '').trim() || undefined,
-    logLevel: core.logLevelRaw as LogLevel,
     torrentWatchdog: watchdog.torrentWatchdogRaw !== '0',
     torrentWatchdogMinAgeSeconds: watchdog.torrentWatchdogMinAgeSeconds,
     torrentWatchdogStrikes: watchdog.torrentWatchdogStrikes,

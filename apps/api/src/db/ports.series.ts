@@ -16,11 +16,8 @@ import type {
 } from './types.js';
 
 /**
- * The series, episode and playback-progress ports (task T1.1).
- *
- * Split out of `ports.ts` by subject: this file is the library side of the schema, `ports.queue.ts`
- * the download side, `ports.release.ts` the feed and `ports.cache.ts` the two stores. `ports.ts`
- * re-exports every one of them, so a consumer keeps importing from `./ports.js`.
+ * The series, episode and playback-progress ports (task T1.1) — the library side of the schema.
+ * `ports.ts` re-exports this file with the others, so a consumer keeps importing `./ports.js`.
  */
 
 export interface SeriesRepository {
@@ -109,6 +106,8 @@ export interface EpisodeRepository {
   setWatched(id: number, watched: boolean): Promise<Episode | null>;
   /** One file per episode; re-importing replaces the row (same `episode_id`). */
   saveFile(input: NewEpisodeFile): Promise<EpisodeFile>;
+  /** The scan's write: `true` when it created the row, `false` when the episode already had a file. */
+  saveFileIfAbsent(input: NewEpisodeFile): Promise<boolean>;
   findFile(episodeId: number): Promise<EpisodeFile | null>;
   /**
    * Removes the episode's file row, its `episode_progress` row **and** clears `has_file` in one

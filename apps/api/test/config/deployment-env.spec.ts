@@ -453,13 +453,24 @@ const MEDIA_LINKS_SAFE: SafeDefault = {
   value: undefined,
   why: 'optional Plex/Jellyfin view; unset disables it',
 };
+/**
+ * T91 — neither stack sets it, and both should behave the same way: a deployment whose library has
+ * files the database never imported must adopt them at boot instead of waiting for an operator.
+ */
+const BOOT_SCAN_SAFE: SafeDefault = {
+  field: 'libraryScanOnBoot',
+  value: true,
+  why: 'on by default: the folder the stack is pointed at is adopted at boot; `0` opts out',
+};
 
 const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> = {
   sandbox: {
     CORS_ORIGINS: CORS_SAFE,
+    LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
   },
   production: {
     CORS_ORIGINS: CORS_SAFE,
+    LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
     // Opt-in and documented, never enabled by the stack that ships: the media server has no library
     // pointed at it, so a value here would only create names nothing reads.
     MEDIA_LINKS_DIR: MEDIA_LINKS_SAFE,
@@ -809,8 +820,8 @@ if (PRODUCTION !== null) {
 
 describe('the census', () => {
   it('counts every variable the api reads, and where it reads it', () => {
-    // 24 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts)…
-    expect(CONFIG_KEYS).toHaveLength(24);
+    // 25 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts)…
+    expect(CONFIG_KEYS).toHaveLength(25);
     expect(CONFIG_KEYS).toEqual(
       expect.arrayContaining([
         'ANIME_INPLACE',

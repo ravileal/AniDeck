@@ -109,6 +109,37 @@ describe('KnexEpisodeRepository', () => {
     expect(await temp.context.episodes.findFile(episodeId)).toEqual(replaced);
   });
 
+  it('writes a file only when the episode has none, never replacing an import (T91)', async () => {
+    const [episode] = await temp.context.episodes.createMany(series.id, [{ season: 1, number: 1 }]);
+    const episodeId = episode?.id ?? 0;
+    const imported = await temp.context.episodes.saveFile({
+      episodeId,
+      path: '/animes/Yagate Kimi ni Naru/S01E01.mkv',
+      size: 10,
+      quality: '1080p',
+      queueItemId: 'queue-1',
+    });
+
+    // The scan's write loses to the row that already exists — that is the whole point.
+    const wrote = await temp.context.episodes.saveFileIfAbsent({
+      episodeId,
+      path: '/animes/Yagate Kimi ni Naru/elsewhere.mkv',
+      size: 2,
+    });
+    expect(wrote).toBe(false);
+    expect(await temp.context.episodes.findFile(episodeId)).toEqual(imported);
+
+    // On an episode with no file it writes the scan's row, once.
+    const [second] = await temp.context.episodes.createMany(series.id, [{ season: 1, number: 2 }]);
+    const secondId = second?.id ?? 0;
+    const options = { episodeId: secondId, path: '/b.mkv', size: 3, method: 'none' as const };
+    expect(await temp.context.episodes.saveFileIfAbsent(options)).toBe(true);
+    expect(await temp.context.episodes.saveFileIfAbsent({ ...options, path: '/b-again.mkv' })).toBe(
+      false,
+    );
+    expect((await temp.context.episodes.findFile(secondId))?.path).toBe('/b.mkv');
+  });
+
   it('flags has_file and clears the file', async () => {
     const [episode] = await temp.context.episodes.createMany(series.id, [{ season: 1, number: 1 }]);
     const episodeId = episode?.id ?? 0;

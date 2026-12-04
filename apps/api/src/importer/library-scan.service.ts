@@ -43,6 +43,7 @@ import type { AniListPort } from '../series/series.providers.js';
 import { LibraryAdoption } from './library-scan.adopt.js';
 import { listCandidates, listSeriesFolders } from './library-scan.files.js';
 import type { CandidateFile } from './library-scan.files.js';
+import { LibraryLinker } from './library-scan.link.js';
 import { episodeOfFile, matchSeriesFolder, seasonOfFile } from './library-scan.rules.js';
 import { seriesTitleFromFolder } from './library-scan.adopt.rules.js';
 import type {
@@ -102,6 +103,9 @@ export class LibraryScanService {
   private readonly logger = new Logger(LibraryScanService.name);
   private readonly libraryRoot: string;
   private readonly adoption: LibraryAdoption;
+  private readonly linker: LibraryLinker;
+  /** The run in flight (or the last one): `scan` chains on it so two runs never interleave. */
+  private tail: Promise<unknown> = Promise.resolve();
 
   constructor(
     @Inject(APP_CONFIG) config: AppConfig,
@@ -125,10 +129,28 @@ export class LibraryScanService {
   ) {
     this.libraryRoot = path.resolve(config.libraryPath);
     this.adoption = new LibraryAdoption(series, aniList, this.logger);
+    this.linker = new LibraryLinker(episodes, queue, this.logger);
   }
 
-  /** Walk the library root and register what the database does not know. */
+  /**
+   * Walk the library root and register what the database does not know.
+   *
+   * One run at a time, boot or manual: a second caller waits for the run in flight instead of
+   * walking the same tree twice. That is also what keeps the boot scan (T91) and a `POST
+   * /api/v1/library/scan` from racing on the same files — the importer is covered separately, by
+   * the conditional insert in `LibraryLinker`.
+   */
   async scan(request: LibraryScanRequest = {}): Promise<LibraryScanResult> {
+    const run = this.tail.then(() => this.runScan(request));
+    // The chain must survive a failed run, or one bad scan would reject every later call.
+    this.tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async runScan(request: LibraryScanRequest): Promise<LibraryScanResult> {
     const dryRun = request.dryRun === true;
     const root = path.resolve(request.path?.trim() || this.libraryRoot);
     const folders = await listSeriesFolders(root, this.logger);
@@ -260,27 +282,15 @@ export class LibraryScanService {
     }
 
     // An existing row — for this path or for another file of the same episode — is the user's
-    // choice or an earlier import. It is never replaced.
+    // choice or an earlier import. `LibraryLinker` never replaces it.
     state.claimed.add(key);
-    if (episode.file !== null) {
+    const outcome = await this.linker.link(
+      { series, season, episodeNumber, episode, file },
+      state.dryRun,
+    );
+    if (outcome === 'skipped') {
       result.skipped += 1;
       return;
-    }
-
-    if (!state.dryRun) {
-      await this.episodes.saveFile({
-        episodeId: episode.id,
-        // The file is already where it belongs: the same path on both sides, so `file.removed`
-        // and the translator both resolve to what is really on disk.
-        path: file.path,
-        sourcePath: file.path,
-        method: 'none',
-        size: file.size,
-      });
-      await this.episodes.setHasFile(episode.id, true);
-      // T52: a scan can be what brings an episode back after a delete, so the removal stamp the
-      // queue rows carry is cleared here too.
-      await this.clearRemovalStamp(series.id, season, episodeNumber);
     }
     result.registered += 1;
   }
@@ -302,33 +312,6 @@ export class LibraryScanService {
       // An empty root is not an error (a fresh install), but it is worth saying out loud: the usual
       // cause is `LIBRARY_PATH` pointing at a directory the api cannot see.
       this.logger.warn(`library scan found no series folder below ${root}`);
-    }
-  }
-
-  /**
-   * Clears the "file removed" stamp of an episode the scan just brought back (T52), best effort.
-   *
-   * The stamp refuses the player's finished torrent of an episode whose library file was deleted;
-   * with a file on disk again that is no longer true. A failure only costs a log line — the row is
-   * already written, and the next scan or import clears it.
-   */
-  private async clearRemovalStamp(
-    seriesId: number,
-    season: number,
-    episodeNumber: number,
-  ): Promise<void> {
-    if (this.queue === null) return;
-    try {
-      const cleared = await this.queue.clearEpisodeRemoved(seriesId, season, episodeNumber);
-      if (cleared > 0) {
-        this.logger.log(
-          `episode ${episodeNumber} is back on disk: cleared the removal stamp of ${cleared} queue row(s)`,
-        );
-      }
-    } catch (error) {
-      this.logger.warn(
-        `could not clear the removal stamp of episode ${episodeNumber}: ${describe(error)}`,
-      );
     }
   }
 
@@ -369,7 +352,3 @@ export class LibraryScanService {
     return created;
   }
 }
-
-/** Message of an unknown thrown value, for the stamp cleanup's log line. */
-const describe = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);

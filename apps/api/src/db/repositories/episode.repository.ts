@@ -1,8 +1,8 @@
 import type { Knex } from 'knex';
-import { nowIso, readCount, toBooleanFlag } from '../codec.js';
+import { readCount, toBooleanFlag } from '../codec.js';
 import type { EpisodeRepository } from '../ports.js';
 import { mapEpisode, mapEpisodeFile } from '../rows.js';
-import { withDefault } from '../rows/row-values.js';
+import { episodeFileRow } from '../rows/episode-file.row.js';
 import type { EpisodeFileRow, EpisodeRow } from '../rows.js';
 import type { Episode, EpisodeFile, EpisodeFilter, NewEpisode, NewEpisodeFile } from '../types.js';
 
@@ -101,22 +101,23 @@ export class KnexEpisodeRepository implements EpisodeRepository {
   }
 
   async saveFile(input: NewEpisodeFile): Promise<EpisodeFile> {
-    const row = {
-      episode_id: input.episodeId,
-      path: input.path,
-      source_path: input.sourcePath ?? null,
-      method: input.method ?? null,
-      queue_item_id: withDefault(input.queueItemId, null), // T65: the row that imported it.
-      size: input.size,
-      quality: input.quality ?? null,
-      release_group: input.releaseGroup ?? null,
-      imported_at: input.importedAt ?? nowIso(),
-    };
-    // A re-import rewrites the whole row: the episode keeps one file, so every column (the new
-    // `queue_item_id` included) belongs to whoever imported it last.
-    await this.db(FILES).insert(row).onConflict(['episode_id']).merge();
+    await this.db(FILES).insert(episodeFileRow(input)).onConflict(['episode_id']).merge();
+    return this.readBackFile(input.episodeId);
+  }
 
-    const saved = await this.findFile(input.episodeId);
+  /**
+   * The scan's write (T91): `true` when this call created the row, `false` when the episode already
+   * had a file. `onConflict(...).ignore()` is the guarantee: SQLite drops the insert, so a row the
+   * importer wrote while the scan walked is never overwritten.
+   */
+  async saveFileIfAbsent(input: NewEpisodeFile): Promise<boolean> {
+    if ((await this.findFile(input.episodeId)) !== null) return false;
+    await this.db(FILES).insert(episodeFileRow(input)).onConflict(['episode_id']).ignore();
+    return true;
+  }
+
+  private async readBackFile(episodeId: number): Promise<EpisodeFile> {
+    const saved = await this.findFile(episodeId);
     if (!saved) throw new Error('episode file save succeeded but the row cannot be read back');
     return saved;
   }
@@ -132,10 +133,9 @@ export class KnexEpisodeRepository implements EpisodeRepository {
    * `episode_files` row goes and `episodes.has_file` returns to 0 — three facts describing one
    * thing, so a failure in one must not leave the others committed. Two separate statements left a
    * window where the row claimed a file (or had no file row while `has_file` still said 1) after an
-   * error in the second one. T52 measured the cost of
-   * leaving the progress row out: the watched time survived the delete and came back on the next
-   * import. `episodes.watched` is deliberately **not** cleared — it is the user's marker, a fact
-   * about the episode, not about the file (T45).
+   * error in the second one. T52 measured the cost of leaving the progress row out: the watched
+   * time survived the delete and came back on the next import. `episodes.watched` is deliberately
+   * **not** cleared — it is the user's marker, a fact about the episode, not about the file (T45).
    *
    * `true` when a file row was deleted; the progress row is dropped either way.
    */

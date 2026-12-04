@@ -28,6 +28,11 @@ export interface TestAppOptions {
   env?: Record<string, string | undefined>;
   /** `:memory:` by default; a file path when the spec asserts the file is created. */
   dbPath?: string;
+  /**
+   * Provider overrides applied before `compile` — a spec that must substitute a real dependency
+   * (a slow scan, an AniList double) without rebuilding the module.
+   */
+  overrides?: ReadonlyArray<{ provide: unknown; useValue: unknown }>;
 }
 
 export interface TestApp {
@@ -39,12 +44,22 @@ export const createTestApp = async (options: TestAppOptions = {}): Promise<TestA
   const dbPath = options.dbPath ?? ':memory:';
   // The T1.1 database factory reads DB_PATH itself (it does not take APP_CONFIG), so keep both in sync.
   process.env.DB_PATH = dbPath;
-  const config = loadConfig({ TORRENT_WATCHDOG: '0', ...options.env, DB_PATH: dbPath });
+  const config = loadConfig({
+    TORRENT_WATCHDOG: '0',
+    // The boot scan walks `LIBRARY_PATH`: off by default so a spec's library is exactly what it
+    // wrote, and on only where the spec is about the boot (`LIBRARY_SCAN_ON_BOOT: '1'`).
+    LIBRARY_SCAN_ON_BOOT: '0',
+    ...options.env,
+    DB_PATH: dbPath,
+  });
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)
-    .useValue(config)
-    .compile();
+    .useValue(config);
+  for (const override of options.overrides ?? []) {
+    builder.overrideProvider(override.provide).useValue(override.useValue);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>(rawBodyOptions);
   app.useGlobalPipes(createValidationPipe());

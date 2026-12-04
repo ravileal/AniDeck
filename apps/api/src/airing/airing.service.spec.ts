@@ -218,6 +218,10 @@ class FakeEpisodeRepository implements EpisodeRepository {
     throw new Error('the scan never touches episode files');
   }
 
+  async saveFileIfAbsent(): Promise<never> {
+    throw new Error('the scan never touches episode files');
+  }
+
   async findFile(): Promise<null> {
     return null;
   }

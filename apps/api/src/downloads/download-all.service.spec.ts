@@ -426,6 +426,7 @@ const config = {
   webDist: '/web',
   importMode: 'copy',
   inPlace: true,
+  libraryScanOnBoot: true,
   logLevel: 'info',
   torrentWatchdog: true,
   torrentWatchdogMinAgeSeconds: 180,

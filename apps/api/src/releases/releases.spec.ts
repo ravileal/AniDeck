@@ -298,6 +298,10 @@ class FakeEpisodeRepository implements EpisodeRepository {
     throw new Error('FakeEpisodeRepository.saveFile is not used by the releases pipeline');
   }
 
+  async saveFileIfAbsent(): Promise<never> {
+    throw new Error('FakeEpisodeRepository.saveFileIfAbsent is not used by the releases pipeline');
+  }
+
   async findFile(): Promise<null> {
     return null;
   }
