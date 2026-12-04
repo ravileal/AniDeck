@@ -22,6 +22,5 @@ visualContract({
     grid: '.library-page .ui-item-grid',
     card: '.library-page .ui-item-grid-cell:first-child > *',
     cardTitle: '.library-page .ui-item-grid-cell:first-child .ui-item-title',
-    strip: '.library-season-strip',
   },
 });

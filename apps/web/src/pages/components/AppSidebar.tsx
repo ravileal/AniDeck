@@ -2,9 +2,9 @@ import { useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { BrandMark, ToggleIcon } from './app-sidebar/icons';
-import { SIDEBAR_SECTIONS, SectionLink, SidebarSearch, sectionOf } from './app-sidebar/nav';
+import { SIDEBAR_SECTIONS, SectionLink, sectionOf } from './app-sidebar/nav';
 
-export { libraryPathForTerm, sectionOf, SidebarSearch, SIDEBAR_SECTIONS } from './app-sidebar/nav';
+export { sectionOf, SIDEBAR_SECTIONS } from './app-sidebar/nav';
 export type { SidebarSection } from './app-sidebar/nav';
 
 /**
@@ -14,11 +14,12 @@ export type { SidebarSection } from './app-sidebar/nav';
  * became a shell. This file is the left half of that shell:
  *
  * - **Collapsed by default, icons only.** The rail costs 64px, so the library keeps its width; the
- *   labels and the search field appear when the pointer enters it, when it receives keyboard focus,
- *   or when the toggle pins it open.
- * - **The anime search lives here**, not in a page header. It writes the term to `?q=` on `/`, so
- *   the library reads one term from one place (the URL) and "limpar tudo" is simply an empty URL.
- *   A suggestion opens the preview (`/anilist/:id`) and never adds anything (the T42 rule).
+ *   labels and the section links appear when the pointer enters it, when it receives keyboard
+ *   focus, or when the toggle pins it open.
+ * - **The search is the screen's, never the rail's.** T48 briefly hosted the anime search here; the
+ *   library header took it over in T-H7, and a second field bound to the same `?q=` made the term a
+ *   reader typed in the library reappear inside the menu, dropdown included. The rail now carries
+ *   destinations only, so one screen has one search.
  * - **Biblioteca, Temporada, Fila and Regras are its items**, in that order. Biblioteca is `/`,
  *   which stays the app's home screen; the queue and the rules keep their old routes.
  *
@@ -27,8 +28,8 @@ export type { SidebarSection } from './app-sidebar/nav';
  * (visible when expanded). TV mode renders no sidebar at all — the 10-foot screens own their
  * chrome, and `/tv` keeps its own search bar (T37).
  *
- * The glyphs are `app-sidebar/icons.tsx`; the destinations, the `sectionOf` rule, the library URL and
- * the search field are `app-sidebar/nav.tsx`. What is left here is the rail's own two widths.
+ * The glyphs are `app-sidebar/icons.tsx`; the destinations and the `sectionOf` rule are
+ * `app-sidebar/nav.tsx`. What is left here is the rail's own two widths.
  */
 
 export interface AppSidebarProps {
@@ -139,8 +140,6 @@ export function AppSidebar({ footer }: AppSidebarProps): ReactElement {
           <ToggleIcon expanded={expanded} />
         </button>
       </div>
-
-      {expanded ? <SidebarSearch /> : null}
 
       <nav aria-label="Seções">
         <ul

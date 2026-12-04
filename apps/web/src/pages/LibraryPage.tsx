@@ -13,10 +13,8 @@ import { RemoveSeriesDialog, SeriesModeModal } from './components/SeriesModeModa
 import type { SeriesModeAction } from './components/SeriesModeModal';
 import { LibraryHeader } from './components/library/LibraryHeader';
 import { LibraryShelf } from './components/library/LibraryShelf';
-import { SeasonAside } from './components/library/SeasonAside';
 import { useCountdownClock } from './components/library/useCountdownClock';
 import { useLibraryRemoval } from './components/library/useLibraryRemoval';
-import { useSeasonalRead } from './components/library/useSeasonalRead';
 import { useStatusFilter } from './components/library/useStatusFilter';
 
 /**
@@ -27,16 +25,20 @@ import { useStatusFilter } from './components/library/useStatusFilter';
  * has no setter and a removal has to disappear from the list before the next read answers. Every
  * time a reload resolves, the local copy is replaced by the api's answer.
  *
- * The page owns no search state: the rail's combobox and the header's field (inside
- * `LibraryHeader`) both write the term to `?q=`, and the URL is the one term, so an empty query is
- * an unfiltered library. `useStatusFilter` reads and writes `?status=` the same way, and it also
- * hands the page the counts and the list the grid may draw.
+ * The page owns no search state: the header's field writes the term to `?q=`, and the URL is the
+ * one term, so an empty query is an unfiltered library. `useStatusFilter` reads and writes
+ * `?status=` the same way, and it also hands the page the counts and the list the grid may draw.
+ *
+ * The screen shows one of two things, never both: while a term is being searched the AniList
+ * results **take** the screen, and the library list is not painted at all; with no term the shelf
+ * is the screen. Nothing else is stacked under the shelf — the airing cour lives on `/season`, so
+ * the library stays its own list.
  *
  * What is left here is composition: the header (`LibraryHeader`), the resume strip
  * (`ContinueWatching`), the shelf (`LibraryShelf`, which decides between the grid and the
- * filtered-empty state), the season strip below the grid, and the two dialogs. The mode dialog's
- * open state stays page-level because `onDone` has to re-read the whole library, and so does the
- * confirmation behind the card's "remove this series" (T44) and its write and toast.
+ * filtered-empty state), and the two dialogs. The mode dialog's open state stays page-level because
+ * `onDone` has to re-read the whole library, and so does the confirmation behind the card's "remove
+ * this series" (T44) and its write and toast.
  */
 
 /** A `RELEASING` series with a known airing time is the only thing the countdown can render. */
@@ -55,8 +57,8 @@ export function LibraryPage(): ReactElement {
   const [modeSeries, setModeSeries] = useState<SeriesDTO | null>(null);
 
   const term = searchParams.get('q') ?? '';
+  const searching = term.trim().length >= SUGGESTION_MIN_CHARS;
 
-  const seasonal = useSeasonalRead(series);
   const now = useCountdownClock(series.some(countsDown));
 
   const removal = useLibraryRemoval({
@@ -121,30 +123,24 @@ export function LibraryPage(): ReactElement {
     <section className="library-page" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <LibraryHeader counts={filter.counts} layout={layout} onLayoutChange={handleLayoutChange} />
 
-      <ContinueWatching series={series} />
+      {searching ? (
+        // The search owns the screen while it has a term: the shelf below is not painted, so the
+        // results are the page instead of a block stacked over the library.
+        <AnimeSearchPanel term={term} />
+      ) : (
+        <>
+          <ContinueWatching series={series} />
 
-      {term.trim().length >= SUGGESTION_MIN_CHARS ? <AnimeSearchPanel term={term} /> : null}
-
-      <LibraryShelf
-        filter={filter}
-        layout={layout}
-        loading={loading}
-        error={error}
-        onRetry={reload}
-        renderSeries={renderSeries}
-      />
-
-      {/* T-H6: the season strip is a full-width sibling of the library, below the grid. */}
-      <div className="library-season-strip" style={{ width: '100%' }}>
-        <SeasonAside
-          season={seasonal.window.season}
-          year={seasonal.window.year}
-          data={seasonal.data}
-          loading={seasonal.loading}
-          error={seasonal.error === null ? null : seasonal.error.message}
-          onRetry={seasonal.reload}
-        />
-      </div>
+          <LibraryShelf
+            filter={filter}
+            layout={layout}
+            loading={loading}
+            error={error}
+            onRetry={reload}
+            renderSeries={renderSeries}
+          />
+        </>
+      )}
 
       <SeriesModeModal series={modeSeries} onClose={handleCloseMode} onDone={handleModeDone} />
 

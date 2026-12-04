@@ -1,53 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AppSidebar, SidebarSearch, libraryPathForTerm, sectionOf } from './AppSidebar';
-import type { AnimeMetadataDTO } from '../../api/types';
+import { AppSidebar, sectionOf } from './AppSidebar';
 
 /**
  * T48 — the shell's left half.
  *
  * The rail is collapsed by default, opens on pointer or keyboard, keeps exactly one item current,
- * and hosts the anime search. The search writes `?q=` (the library's only term) and a suggestion
- * opens the preview. Everything here is the real component over a `MemoryRouter`; only `fetch` is
- * stubbed.
+ * and carries no search of its own: the library header owns the term (T-H7), and a second field
+ * bound to the same `?q=` was the leak the owner saw in the menu. Everything here is the real
+ * component over a `MemoryRouter`.
  */
-
-const bleach: AnimeMetadataDTO = {
-  anilistId: 269,
-  malId: 269,
-  titleRomaji: 'Bleach',
-  titleEnglish: 'Bleach',
-  titleNative: 'BLEACH',
-  synonyms: [],
-  format: 'TV',
-  year: 2004,
-  episodesTotal: 366,
-  status: 'FINISHED',
-  coverImage: null,
-  bannerImage: null,
-  airDates: {},
-  relations: [],
-};
-
-const jsonResponse = (body: unknown): Response =>
-  ({
-    ok: true,
-    status: 200,
-    headers: new Headers({ 'content-type': 'application/json' }),
-    text: async () => JSON.stringify(body),
-  }) as unknown as Response;
-
-const stubSearch = (): ReturnType<typeof vi.fn> => {
-  const mock = vi.fn((input: RequestInfo | URL) => {
-    const url = typeof input === 'string' ? input : input.toString();
-    if (url.startsWith('/api/v1/metadata/search')) return Promise.resolve(jsonResponse([bleach]));
-    return Promise.reject(new Error(`unexpected request: ${url}`));
-  });
-  vi.stubGlobal('fetch', mock);
-  return mock;
-};
 
 /** Shows where the router thinks it is, so a link click can be measured without a page. */
 function LocationProbe(): ReactElement {
@@ -56,6 +20,12 @@ function LocationProbe(): ReactElement {
 }
 
 const location = (): string => screen.getByTestId('location').textContent ?? '';
+
+/** The rail is navigation only: opening it never mounts a search field of any kind. */
+const expectNoRailSearch = (): void => {
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  expect(screen.queryByRole('combobox')).toBeNull();
+};
 
 const renderSidebar = (path = '/', footer?: ReactElement): ReturnType<typeof render> =>
   render(
@@ -72,12 +42,12 @@ afterEach(() => {
 });
 
 describe('AppSidebar — collapse, expand and the current item (T48)', () => {
-  it('starts collapsed with icons only and the search out of the layout', () => {
+  it('starts collapsed with icons only and no search field of its own', () => {
     const { container } = renderSidebar();
 
     const rail = screen.getByRole('complementary', { name: 'Navegação principal' });
     expect(rail.getAttribute('data-expanded')).toBe('false');
-    expect(screen.queryByRole('combobox', { name: 'Buscar anime no AniList' })).toBeNull();
+    expectNoRailSearch();
     // The four items are still reachable, named by their aria-label while the label is hidden.
     expect(screen.getByRole('navigation', { name: 'Seções' })).toBeTruthy();
     for (const label of ['Biblioteca', 'Temporada', 'Fila', 'Regras']) {
@@ -88,7 +58,7 @@ describe('AppSidebar — collapse, expand and the current item (T48)', () => {
     expect((rail as HTMLElement).style.width).toBe('64px');
   });
 
-  it('expands and collapses from the toggle, showing the search while open', () => {
+  it('expands and collapses from the toggle, showing the labels while open', () => {
     renderSidebar();
 
     const toggle = screen.getByRole('button', { name: 'Expandir menu lateral' });
@@ -101,13 +71,14 @@ describe('AppSidebar — collapse, expand and the current item (T48)', () => {
 
     const rail = screen.getByRole('complementary', { name: 'Navegação principal' });
     expect(rail.getAttribute('data-expanded')).toBe('true');
-    expect(screen.getByRole('combobox', { name: 'Buscar anime no AniList' })).toBeTruthy();
     expect(screen.getByText('Biblioteca')).toBeTruthy();
+    // Opening the rail adds destinations, never a second search field.
+    expectNoRailSearch();
 
     fireEvent.click(screen.getByRole('button', { name: 'Recolher menu lateral' }));
 
     expect(rail.getAttribute('data-expanded')).toBe('false');
-    expect(screen.queryByRole('combobox', { name: 'Buscar anime no AniList' })).toBeNull();
+    expect(screen.queryByText('Biblioteca')).toBeNull();
   });
 
   it('expands on pointer enter and closes again when the pointer leaves', () => {
@@ -116,7 +87,7 @@ describe('AppSidebar — collapse, expand and the current item (T48)', () => {
     const rail = screen.getByRole('complementary', { name: 'Navegação principal' });
     fireEvent.mouseEnter(rail);
     expect(rail.getAttribute('data-expanded')).toBe('true');
-    expect(screen.getByRole('combobox', { name: 'Buscar anime no AniList' })).toBeTruthy();
+    expect(screen.getByText('Temporada')).toBeTruthy();
 
     fireEvent.mouseLeave(rail);
     expect(rail.getAttribute('data-expanded')).toBe('false');
@@ -129,7 +100,7 @@ describe('AppSidebar — collapse, expand and the current item (T48)', () => {
     fireEvent.focus(screen.getByRole('link', { name: 'Fila' }));
 
     expect(rail.getAttribute('data-expanded')).toBe('true');
-    expect(screen.getByRole('combobox', { name: 'Buscar anime no AniList' })).toBeTruthy();
+    expect(screen.getByText('Fila')).toBeTruthy();
   });
 
   it('keeps exactly one current item on every route', () => {
@@ -182,72 +153,7 @@ describe('AppSidebar — collapse, expand and the current item (T48)', () => {
   });
 });
 
-describe('SidebarSearch — the library term lives in the URL (T48)', () => {
-  const renderSearch = (path = '/'): ReturnType<typeof render> =>
-    render(
-      <MemoryRouter initialEntries={[path]}>
-        <SidebarSearch />
-        <LocationProbe />
-        <Routes>
-          <Route path="/anilist/:id" element={<div>prévia do anime</div>} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-  const input = (): HTMLInputElement =>
-    screen.getByRole('combobox', { name: 'Buscar anime no AniList' }) as HTMLInputElement;
-
-  it('writes the typed term to ?q= on the library route', async () => {
-    stubSearch();
-    renderSearch('/queue');
-
-    fireEvent.change(input(), { target: { value: 'ble' } });
-
-    // Typing from another screen lands on the library, where the results panel lives.
-    await waitFor(() => expect(location()).toBe('/?q=ble'));
-  });
-
-  it('shows partial matches and opens the first with Enter', async () => {
-    stubSearch();
-    renderSearch();
-
-    fireEvent.change(input(), { target: { value: 'ble' } });
-    const option = await screen.findByRole('option', { name: /Bleach/ });
-
-    fireEvent.keyDown(input(), { key: 'Enter' });
-
-    expect(await screen.findByText('prévia do anime')).toBeTruthy();
-    expect(option).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('clears the term from the × button and from Escape, back to a bare library URL', async () => {
-    stubSearch();
-    renderSearch('/?q=ble');
-
-    await waitFor(() => expect(input().value).toBe('ble'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }));
-    await waitFor(() => expect(location()).toBe('/'));
-    expect(input().value).toBe('');
-    expect(document.activeElement).toBe(input());
-
-    fireEvent.change(input(), { target: { value: 'ble' } });
-    await waitFor(() => expect(location()).toBe('/?q=ble'));
-
-    fireEvent.keyDown(input(), { key: 'Escape' });
-    await waitFor(() => expect(location()).toBe('/'));
-    expect(input().value).toBe('');
-  });
-});
-
-describe('libraryPathForTerm / sectionOf', () => {
-  it('encodes the term and keeps the bare root for an empty one', () => {
-    expect(libraryPathForTerm('')).toBe('/');
-    expect(libraryPathForTerm('bleach')).toBe('/?q=bleach');
-    expect(libraryPathForTerm('yagate kimi')).toBe('/?q=yagate+kimi');
-  });
-
+describe('sectionOf', () => {
   it('names the owning section', () => {
     expect(sectionOf('/')).toBe('/');
     expect(sectionOf('/season')).toBe('/season');

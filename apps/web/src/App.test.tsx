@@ -130,10 +130,10 @@ describe('<App /> shell', () => {
     expect(current('Biblioteca')).toBe('page');
     expect(current('Fila')).toBeNull();
 
-    // Collapsed by default: the search waits for the rail to open.
-    expect(screen.queryByRole('combobox', { name: 'Buscar anime no AniList' })).toBeNull();
+    // The rail carries destinations only: the search lives in the screen's own header.
+    expect(document.querySelector('.app-sidebar input')).toBeNull();
     expandSidebar();
-    expect(screen.getByRole('combobox', { name: 'Buscar anime no AniList' })).toBeTruthy();
+    expect(document.querySelector('.app-sidebar input')).toBeNull();
 
     // the config chips are part of the shell, not of a screen
     await waitFor(() => expect(document.body.textContent).toContain('/animes'));
@@ -300,7 +300,7 @@ describe('<App /> on the series page', () => {
       }),
     );
 
-  it('keeps the search bar out of the sticky layer and never locks the scroll', async () => {
+  it('keeps the scroll free and the rail as the only sticky layer', async () => {
     window.history.pushState({}, '', '/series/9');
     stubSeriesPage();
 
@@ -309,13 +309,8 @@ describe('<App /> on the series page', () => {
     expect(await screen.findByRole('heading', { name: 'Bloom Into You' })).toBeTruthy();
     expandSidebar();
 
-    const input = screen.getByRole('combobox', { name: 'Buscar anime no AniList' });
-    const searchPosition = getComputedStyle(input).position;
-    expect(searchPosition).not.toBe('sticky');
-    expect(searchPosition).not.toBe('fixed');
-    // The bar itself carries no sticky/fixed style; only the rail is pinned.
-    expect(input.style.position).toBe('');
-    expect(getComputedStyle(screen.getByTestId('sidebar-search')).position).toBe('static');
+    // The rail no longer hosts a search bar; nothing in the shell is pinned but the rail itself.
+    expect(document.querySelector('.app-sidebar input')).toBeNull();
 
     const rail = screen.getByRole('complementary', { name: 'Navegação principal' });
     expect(getComputedStyle(rail).position).toBe('sticky');
