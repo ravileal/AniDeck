@@ -123,6 +123,31 @@ Modos:
 O `3` existe pelo mesmo motivo do `2` do check de segredos: registry fora do ar não é
 "nenhuma vulnerabilidade".
 
+## Como o lockfile fecha os advisories
+
+A correção é sempre a mesma: subir a dependência **direta** que alcança o pacote vulnerável. Só
+quando o pai fixa a versão exata (é o caso do `nx`, que declara `axios`, `brace-expansion`,
+`follow-redirects` e `smol-toml` como versões cravadas, não como ranges) é que o `pnpm.overrides` do
+`package.json` entra — e cada entrada tem a razão escrita ao lado, no campo `pnpm.overridesReason`,
+porque `package.json` não aceita comentários.
+
+| pacote | de → para | caminho | por que override |
+|---|---|---|---|
+| `cross-spawn` | 7.0.6 → 7.1.2 | `eslint` | o range do eslint já aceita o patch; o lockfile é que estava preso |
+| `axios` | 1.18.1 → 1.22.0 | `nx` | o `nx` crava a versão exata |
+| `brace-expansion` | 5.0.8 → 5.1.2 | `nx` | o `nx` crava a versão exata |
+| `follow-redirects` | 1.16.0 → 1.16.3 | `nx` | o `nx` crava a versão exata |
+| `smol-toml` | 1.6.1 → 1.9.1 | `nx` | o `nx` crava a versão exata |
+| `multer` | 2.4.0 → 2.5.0 | `@nestjs/platform-express` | o range do Nest aceita o patch; nenhuma subida de major é necessária |
+| `ws` | 8.22.0 → 8.23.1 | `jsdom` | o range do jsdom aceita o patch |
+| `react-router` | 6.30.6 → 7.18.7 | `react-router-dom` | a linha 6 nunca recebeu correção (ReDoS em `matchPath`); a subida é de major e foi feita no `apps/web` |
+
+Os overrides são **escopados por range** (`axios@>=1.0.0 <1.20.0`, `ws@>=8.0.0 <8.23.0`): só a
+faixa vulnerável é reescrita, então um consumidor que legitimamente pede outro major continua com o
+dele. Depois de mexer em qualquer um deles, `node scripts/check-audit.mjs` é a prova; sobraram duas
+advisories `moderate` de `minimatch` (major-bump sem correção na linha 10), que a política do gate
+lista e não bloqueia.
+
 ## No CI
 
 O job `sec` em `.github/workflows/ci.yml` roda os dois, sem tocar nos jobs existentes:

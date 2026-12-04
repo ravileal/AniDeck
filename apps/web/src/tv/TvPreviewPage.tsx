@@ -61,7 +61,9 @@ export function TvPreviewPage(): ReactElement {
   const startAdd = useCallback((mode: AddMode): void => add(mode), [add]);
 
   const openSeries = useCallback(
-    (seriesId: number): void => navigate(`/tv/series/${seriesId}`),
+    (seriesId: number): void => {
+      void navigate(`/tv/series/${seriesId}`);
+    },
     [navigate],
   );
 

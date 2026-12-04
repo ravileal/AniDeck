@@ -29,7 +29,25 @@
       "better-sqlite3",
       "esbuild",
       "nx"
-    ]
+    ],
+    "overrides": {
+      "cross-spawn@>=7.0.4 <8": "^7.1.2",
+      "axios@>=1.0.0 <1.20.0": "^1.22.0",
+      "brace-expansion@>=4.0.0 <5.1.0": "^5.1.2",
+      "follow-redirects@>=1.16.0 <1.16.2": "^1.16.3",
+      "smol-toml@<=1.8.0": "^1.9.1",
+      "multer@>=2.0.0 <2.5.0": "^2.5.0",
+      "ws@>=8.0.0 <8.23.0": "^8.23.1"
+    },
+    "overridesReason": {
+      "cross-spawn": "eslint depends on cross-spawn ^7.0.6 and the lockfile pinned 7.0.6; 7.1.x is the patch for the Windows batch-file command/argument injection (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh).",
+      "axios": "nx pins axios 1.18.1 as an exact dependency, so no range bump can reach it; 1.22.0 carries the fixes for the ReDoS and prototype-pollution gadgets in nx's HTTP layer (GHSA-c29m-xwm3-cm6r and friends).",
+      "brace-expansion": "nx pins brace-expansion 5.0.8 exactly; 5.1.2 carries the three DoS fixes (GHSA-rgw5-rvv9-x895, GHSA-qhr7-859c-m2p7, GHSA-6j4f-fj2g-mc7p) and stays API-compatible with the minimatch that consumes it.",
+      "follow-redirects": "nx pins follow-redirects 1.16.0 exactly; 1.16.3 is the patch that stops credential headers from crossing a redirect (GHSA-q3jh-wrc6-jgq8, GHSA-8r9p-f939-6h3c, GHSA-mrwp-f3q8-3g9p).",
+      "smol-toml": "nx pins smol-toml 1.6.1 exactly; 1.9.1 closes the quadratic-parse DoS (GHSA-7w5x-hrqm-74c2, GHSA-r4xh-jqrq-34v2) and keeps the parse() contract nx uses.",
+      "multer": "@nestjs/platform-express 11 declares multer ^2.0.0 and the lockfile sat on 2.4.0; 2.5.0 is the patch for the pending-fileFilter DoS (GHSA-q7qp-rjg7-q26m), inside the same major.",
+      "ws": "jsdom depends on ws ^8.18.0 and the lockfile pinned 8.22.0; 8.23.1 is the patch for the unbounded-pong memory exhaustion (GHSA-37g9-w4hg-h9qr), inside the same major."
+    }
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",

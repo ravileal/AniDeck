@@ -333,6 +333,23 @@ const sectionCard = (title: string): HTMLElement => {
 const seriesOf = (body: Record<string, unknown>): Record<string, unknown> =>
   body['values'] as Record<string, unknown>;
 
+/**
+ * Opens the series picker and picks the one entry the stub answers.
+ *
+ * The library behind the picker is a second read (`GET /api/v1/series`) next to the rules document,
+ * and `Select` refuses to open with an empty option list: clicking the trigger before that read
+ * lands is a no-op and the listbox stays closed, so `getByRole('option')` throws. Waiting on the
+ * option instead of on the clock is what makes this spec independent of how fast the read answers.
+ */
+const pickPreviewSeries = async (name = 'Yagate Kimi ni Naru'): Promise<void> => {
+  const trigger = screen.getByRole('button', { name: 'Série para a prévia' });
+  const option = await waitFor(() => {
+    if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger);
+    return screen.getByRole('option', { name });
+  });
+  fireEvent.click(option);
+};
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -784,8 +801,7 @@ describe('<ScoringGlobalPage /> preview', () => {
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
     fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+    await pickPreviewSeries();
 
     await waitFor(() => {
       expect(callsTo(calls, 'POST', '/api/v1/scoring/preview')).toHaveLength(1);
@@ -817,8 +833,7 @@ describe('<ScoringGlobalPage /> preview', () => {
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
     fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+    await pickPreviewSeries();
 
     const link = await screen.findByRole('link', {
       name: '[SubsPlease] Yagate Kimi ni Naru - 01 [1080p][PT-BR]',
@@ -858,8 +873,7 @@ describe('<ScoringGlobalPage /> preview', () => {
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
     fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+    await pickPreviewSeries();
 
     expect(await screen.findByLabelText('Prévia da pontuação global')).toBeTruthy();
     expect(screen.queryByText(/scores mudam/)).toBeNull();
@@ -873,8 +887,7 @@ describe('<ScoringGlobalPage /> preview', () => {
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
     fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+    await pickPreviewSeries();
 
     await screen.findByLabelText('Prévia da pontuação global');
     // The first call names no episode: the api resolves the next one without a file.
@@ -900,8 +913,7 @@ describe('<ScoringGlobalPage /> preview', () => {
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
     fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+    await pickPreviewSeries();
 
     // A film has no episode: the ranking is still a list, without an episode to simulate.
     expect(await screen.findByLabelText('Prévia da pontuação global')).toBeTruthy();
@@ -951,8 +963,7 @@ describe('<ScoringGlobalPage /> preview', () => {
     render(<ScoringGlobalPage />);
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
     fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+    await pickPreviewSeries();
 
     expect(await screen.findByText('Sem lançamentos armazenados')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
@@ -966,8 +977,7 @@ describe('<ScoringGlobalPage /> preview', () => {
     await screen.findByRole('heading', { name: 'Regras de pontuação' });
 
     fireEvent.click(screen.getByRole('tab', { name: '4. Prévia' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Série para a prévia' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Yagate Kimi ni Naru' }));
+    await pickPreviewSeries();
 
     expect(await screen.findByText('Nenhum lançamento aprovado')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
