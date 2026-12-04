@@ -1,3 +1,9 @@
+## [1.2.4](https://github.com/ravileal/anime-tracker/compare/v1.2.3...v1.2.4) (2026-12-04)
+
+### Bug Fixes
+
+* **series:** delete both origins, and stop rescanning an emptied folder into a series ([0559582](https://github.com/ravileal/anime-tracker/commit/05595820c8765b2d5f6764d1af83486bba0e5863))
+
 ## [1.2.3](https://github.com/ravileal/anime-tracker/compare/v1.2.2...v1.2.3) (2026-12-04)
 
 ### Bug Fixes
