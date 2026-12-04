@@ -3,8 +3,8 @@ import type { DataTableColumn } from '@ravileal/ui';
 import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDTO } from '../../api/types';
 import { EpisodeActionsCell, EpisodeStatusCell } from '../components/EpisodeRow';
+import { airDateColumn, showsAirDates } from '../components/airDate';
 import { DownloadIcon } from '../components/icons';
-import { formatAirDate } from './labels';
 import { episodeCode, rowKey } from './rows';
 
 /**
@@ -53,6 +53,11 @@ export interface EpisodeActionHandlers {
   finished: boolean;
   /** Series title, so `▶ Assistir` names the episode the player will open (T36). */
   seriesTitle: string;
+  /**
+   * The season's rows, so the `Lançamento` column follows the data: built when a row has a date,
+   * absent when none does — an empty date column is 207 px of the episode list nobody uses.
+   */
+  episodes: readonly EpisodeDTO[];
 }
 
 /** The episode number: plain text since T26.3 — the picker moved to its own leading column. */
@@ -81,6 +86,7 @@ export const buildEpisodeColumns = ({
   movie,
   finished,
   seriesTitle,
+  episodes,
 }: EpisodeActionHandlers): DataTableColumn<EpisodeDTO>[] => [
   {
     key: 'options',
@@ -119,15 +125,7 @@ export const buildEpisodeColumns = ({
     // one row: `E01` would claim an episode number it does not have (T9.15).
     render: (episode) => <span style={episodeCodeStyle}>{episodeCode(episode, movie)}</span>,
   },
-  {
-    key: 'airDate',
-    // `Lançamento` covers both halves of the column: a premiere that already happened and one the
-    // tracker projected for an episode that has not aired yet (T23.2).
-    header: 'Lançamento',
-    width: 130,
-    align: 'center',
-    render: (episode) => formatAirDate(episode.airDate),
-  },
+  ...airDateColumn(showsAirDates(episodes)),
   {
     key: 'status',
     header: 'Status',

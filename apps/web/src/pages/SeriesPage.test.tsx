@@ -421,7 +421,8 @@ describe('SeriesPage — episodes', () => {
       .getByRole('button', { name: 'Opções de download de E01' })
       .closest('tr');
     expect(firstRow).not.toBeNull();
-    expect(within(firstRow as HTMLElement).getByText('05/10/2018')).toBeTruthy();
+    // 15:30 UTC on the 5th is 00:30 JST on the 6th, and the column reads Japan's calendar.
+    expect(within(firstRow as HTMLElement).getByText('06/10')).toBeTruthy();
     expect(within(firstRow as HTMLElement).getByText('Baixado')).toBeTruthy();
     // The number is plain text now: only the leading glyph is a button in that cell.
     expect(
@@ -437,6 +438,36 @@ describe('SeriesPage — episodes', () => {
     expect(within(secondRow as HTMLElement).getByText('Pronto para baixar')).toBeTruthy();
     // A row without a known date shows an empty cell, not a dash.
     expect(within(secondRow as HTMLElement).queryByText('—')).toBeNull();
+  });
+
+  it('draws no Lançamento column when no row of the season has a date', async () => {
+    // The measured series 20: nine rows imported from disk, no AniList schedule, no releases — no
+    // date on any of them. The column used to be drawn anyway, 207 px of empty cells, and the two
+    // undated rows ahead of the user read `Lançamento futuro` with no date anywhere.
+    const detail: SeriesDetailDTO = {
+      ...series,
+      airingStatus: null,
+      nextEpisodeNumber: null,
+      nextEpisodeAt: null,
+      episodes: Array.from({ length: 9 }, (_unused, index) =>
+        index < 2
+          ? realEpisode(index + 1, { status: 'untracked', monitored: false, aired: false })
+          : realEpisode(index + 1, { status: 'imported', hasFile: true, aired: false }),
+      ),
+    };
+    stubApi(pageHandler(detail));
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent);
+    expect(headers).toEqual(['', 'Episódio', 'Status', 'Ação']);
+    expect(within(table).queryByRole('columnheader', { name: 'Lançamento' })).toBeNull();
+    // No promise of a launch without a when: the two future rows say the date is unknown.
+    expect(within(table).queryByText('Lançamento futuro')).toBeNull();
+    expect(within(table).getAllByText('Lançamento sem data')).toHaveLength(2);
   });
 
   it('labels a pack download with the position inside it instead of Baixando', async () => {
@@ -877,8 +908,9 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
       [3, 'Falhou'],
       [4, 'Pronto para baixar'],
       // T26.3: neither row is released, so neither claims to wait for a release it cannot have.
+      // Row 5 carries a date and may promise the launch; row 6 has none, so it says so.
       [5, 'Lançamento futuro'],
-      [6, 'Lançamento futuro'],
+      [6, 'Lançamento sem data'],
     ] as const) {
       const row = within(table)
         .getByRole('button', { name: `Opções de download de E0${number}` })

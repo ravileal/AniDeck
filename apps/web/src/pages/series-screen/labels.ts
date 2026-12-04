@@ -76,22 +76,6 @@ export const nextEpisodeLabel = (series: SeriesDetailDTO): string | null => {
   return `Próximo: E${String(series.nextEpisodeNumber).padStart(2, '0')} em ${when}`;
 };
 
-/**
- * `dd/MM/yyyy` (pt-BR, no time) for the AniList/persisted date. `null` and unparseable values are
- * an empty cell: a placeholder symbol in a date column reads as a date that exists.
- */
-export const formatAirDate = (value: string | null): string => {
-  if (value === null || value.trim() === '') return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(date);
-};
-
 export const RELATION_LABELS: Record<string, string> = {
   SEQUEL: 'Sequência',
   PREQUEL: 'Predecessora',

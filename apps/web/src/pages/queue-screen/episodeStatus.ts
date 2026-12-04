@@ -1,6 +1,7 @@
 import type { EpisodeDTO, EpisodeStatus } from '../../api/types';
 import { isMoving, transferSentence } from '../../api/transfer';
 import type { TransferVerdict } from '../../api/transfer';
+import { hasAirDate, UNKNOWN_AIR_DATE_LABEL } from '../components/airDate';
 
 /**
  * The words the episode row uses for the tracker's own facts, moved out of the component so both
@@ -21,9 +22,7 @@ export const EPISODE_STATUS_LABELS: Record<EpisodeStatus, string> = {
   // `upcoming` is only the *not yet aired* half of the truth (T26.3): the label says what the row
   // is, and an aired row overrides it with a label the user can act on (T27).
   upcoming: 'Lançamento futuro',
-  // Kept as the record's honest name for the status; `episodeStatusLabel` reads it through the
-  // airing axis instead (`Lançado` on a closed series / `Lançamento futuro`), because a row no
-  // longer says "not monitored" about an episode that already aired (T26.3, T27).
+  // The record's own name: `episodeStatusLabel` reads it through the airing axis (T26.3, T27).
   untracked: 'Não monitorado',
 };
 
@@ -116,13 +115,14 @@ const packLabel = (episode: EpisodeDTO): string | null => {
 
 /**
  * The airing axis: an aired row — and every row of a closed series (T27) — is a download to make,
- * not a date to read (`Pronto para baixar`), while a row that has not aired keeps the calendar's
- * word whatever the tracker did with it (T26.3).
+ * not a date to read, while a row that has not aired keeps the calendar's word (T26.3) with a date
+ * or an explicit "no date": `Lançamento futuro` is a promise, so it never prints without one.
  */
 const airingLabel = (episode: EpisodeDTO, finished: boolean): string => {
   const aired = finished || episode.aired === true;
-  const override = aired ? AIRED_STATUS_LABELS : FUTURE_STATUS_LABELS;
-  return override[episode.status] ?? EPISODE_STATUS_LABELS[episode.status];
+  const label = (aired ? AIRED_STATUS_LABELS : FUTURE_STATUS_LABELS)[episode.status];
+  if (label === undefined) return EPISODE_STATUS_LABELS[episode.status];
+  return aired || hasAirDate(episode.airDate) ? label : UNKNOWN_AIR_DATE_LABEL;
 };
 
 /**

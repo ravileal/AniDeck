@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatAirDate, showsAirDates } from '../components/airDate';
 import type { DownloadAllResultDTO } from '../../api/types';
 import { relationFixture as relation, seriesFixture as series } from '../../../test/seriesFixtures';
 import {
@@ -9,7 +10,6 @@ import {
   downloadAllSummary,
   episodeCountLabel,
   episodesSubtitle,
-  formatAirDate,
   formatNextEpisodeAt,
   isFinishedAiring,
   nextEpisodeLabel,
@@ -77,11 +77,20 @@ describe('dates', () => {
     ).toBeNull();
   });
 
-  it('formats the air date as dd/MM/yyyy and leaves the cell empty otherwise', () => {
-    expect(formatAirDate('2018-10-05T15:30:00.000Z')).toBe('05/10/2018');
+  it('formats the air date as dd/MM in Japan and leaves the cell empty otherwise', () => {
+    // 15:30 UTC on the 5th is 00:30 JST on the 6th: the column reads the Japanese calendar.
+    expect(formatAirDate('2018-10-05T15:30:00.000Z')).toBe('06/10');
+    expect(formatAirDate('2018-10-05T05:30:00.000Z')).toBe('05/10');
     expect(formatAirDate(null)).toBe('');
     expect(formatAirDate('   ')).toBe('');
     expect(formatAirDate('2018-10-05T15:30:00.000Z')).not.toContain(',');
+    expect(formatAirDate('2018-10-05T15:30:00.000Z')).not.toMatch(/\/\d{4}$/);
+  });
+
+  it('shows the date column only when some row of the season has a date', () => {
+    expect(showsAirDates([])).toBe(false);
+    expect(showsAirDates([{ airDate: null }, { airDate: '  ' }, { airDate: 'nope' }])).toBe(false);
+    expect(showsAirDates([{ airDate: null }, { airDate: '2016-06-25T17:25:00.000Z' }])).toBe(true);
   });
 });
 

@@ -4166,7 +4166,7 @@
     },
     "apps/web/src/pages/SeriesPage.tsx": {
       "lines": 192,
-      "functionLines": 143,
+      "functionLines": 144,
       "complexity": 11,
       "cognitive": 5,
       "depth": 1,

@@ -24,7 +24,6 @@ export {
   AIRING_STATUS_LABELS,
   RELATION_LABELS,
   downloadAllSummary,
-  formatAirDate,
   formatNextEpisodeAt,
   nextEpisodeLabel,
   orderedRelations,
@@ -115,6 +114,7 @@ export function SeriesPage(): ReactElement {
         movie: isMovie,
         finished: isFinishedAiring(detail.series?.airingStatus ?? null),
         seriesTitle: detail.series?.titleRomaji ?? '',
+        episodes: seasonEpisodes,
       }),
     [
       rows.openDownload,
@@ -134,8 +134,8 @@ export function SeriesPage(): ReactElement {
       progressFor,
       transferFor,
       isMovie,
-      detail.series?.airingStatus,
-      detail.series?.titleRomaji,
+      detail.series,
+      seasonEpisodes,
     ],
   );
 

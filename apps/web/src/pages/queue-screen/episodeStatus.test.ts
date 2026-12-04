@@ -98,6 +98,33 @@ describe('episodeStatusLabel — the download state alone cannot say Baixando', 
   });
 });
 
+describe('future rows never promise a launch without a date', () => {
+  it('says Lançamento futuro only when the row carries a date', () => {
+    const dated = episode({
+      status: 'upcoming',
+      aired: false,
+      airDate: '2026-03-12T14:00:00.000Z',
+    });
+    expect(episodeStatusLabel(dated, false)).toBe('Lançamento futuro');
+  });
+
+  it('says the date is unknown when the future row has none', () => {
+    // Series 20's E01/E02: `untracked`, not aired, no date from any source.
+    const undated = episode({ status: 'untracked', aired: false, airDate: null });
+    expect(episodeStatusLabel(undated, false)).toBe('Lançamento sem data');
+    expect(episodeStatusLabel(undated, false)).not.toBe('Lançamento futuro');
+    // An unparseable value is not a date either.
+    expect(
+      episodeStatusLabel(episode({ status: 'upcoming', aired: false, airDate: ' ' }), false),
+    ).toBe('Lançamento sem data');
+  });
+
+  it('leaves an aired row of a closed series alone', () => {
+    const aired = episode({ status: 'untracked', aired: false, airDate: null });
+    expect(episodeStatusLabel(aired, true)).toBe('Pronto para baixar');
+  });
+});
+
 describe('episodeStatusTone', () => {
   it('warns on a transfer nobody confirms and stays informative while it moves', () => {
     expect(episodeStatusTone(episode(), false, { kind: 'moving', percent: 42 })).toBe('info');
