@@ -1,12 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { NestMiddleware } from '@nestjs/common';
 import { request as httpRequest } from 'node:http';
-import type { IncomingHttpHeaders, OutgoingHttpHeaders, RequestOptions } from 'node:http';
+import type { RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { NextFunction, Request, Response } from 'express';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { PLAYER_PROXY_PATH, isLocalhostAlias } from './player-base.js';
+import { requestHeaders, responseHeaders } from './player.upstream-headers.js';
 
 /**
  * `/player/*` — the player, on the api's own origin (T36, T38).
@@ -22,24 +23,13 @@ import { PLAYER_PROXY_PATH, isLocalhostAlias } from './player-base.js';
  * same origin as the app — and the HLS playlist, the segments, the thumbnails and the player's own
  * JSON API all travel through here.
  *
- * The proxy is a transparent pipe on purpose: method, query (the token lives there), the
- * `X-Player-Token` header, `Range` and the response's own status/headers go through untouched. It
- * is mounted before the static ingress, which would otherwise answer `/player/api/...` with
- * `index.html`.
+ * The proxy is a transparent pipe on purpose: method, query, `Range` and the response's own
+ * status/headers go through untouched. It is mounted before the static ingress, which would
+ * otherwise answer `/player/api/...` with `index.html`.
+ *
+ * The one addition is the configured `PLAYER_TOKEN`: the master playlist's `?token=` never reaches
+ * the relative child URIs hls.js asks for, and `player.upstream-headers.ts` carries the why.
  */
-
-/** Headers that describe one hop and must not be forwarded (RFC 7230 §6.1). */
-const HOP_BY_HOP: ReadonlySet<string> = new Set([
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-  'host',
-]);
 
 /** The upstream path of one request: the `/player` prefix removed, the query kept verbatim. */
 export const playerUpstreamPath = (url: string): string | null => {
@@ -58,25 +48,18 @@ export const playerUpstreamUrl = (internalUrl: string, path: string): string | n
   return `${base}${path}`;
 };
 
-const forwardable = (headers: IncomingHttpHeaders): OutgoingHttpHeaders => {
-  const out: OutgoingHttpHeaders = {};
-  for (const [name, value] of Object.entries(headers)) {
-    if (value === undefined || HOP_BY_HOP.has(name.toLowerCase())) continue;
-    out[name] = value;
-  }
-  return out;
-};
-
 @Injectable()
 export class PlayerProxyMiddleware implements NestMiddleware {
   private readonly logger = new Logger('PlayerProxy');
   /** `true` only for a `*.localhost` public base: the one shape the api has to serve itself. */
   private readonly enabled: boolean;
   private readonly internalUrl: string;
+  private readonly playerToken: string;
 
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
     this.internalUrl = config.playerInternalUrl;
     this.enabled = config.playerEnabled && isPlayerLocalhostAlias(config.playerUrl);
+    this.playerToken = config.playerToken;
   }
 
   use(req: Request, res: Response, next: NextFunction): void {
@@ -106,13 +89,13 @@ export class PlayerProxyMiddleware implements NestMiddleware {
       port: url.port,
       path: `${url.pathname}${url.search}`,
       method: req.method,
-      headers: { ...forwardable(req.headers), host: url.host },
+      headers: requestHeaders(req.headers, url, this.playerToken),
     };
     // No timeout: a segment of a file still being remuxed legitimately takes seconds, and the
     // client's own abort is what ends the request.
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const upstream = send(options, (up) => {
-      res.writeHead(up.statusCode ?? 502, forwardable(up.headers));
+      res.writeHead(up.statusCode ?? 502, responseHeaders(up.headers));
       up.pipe(res);
     });
 
