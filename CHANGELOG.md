@@ -1,3 +1,9 @@
+## [1.2.2](https://github.com/ravileal/anime-tracker/compare/v1.2.1...v1.2.2) (2026-12-04)
+
+### Bug Fixes
+
+* **series:** drop the empty release column and show the air date in Tokyo time ([f23962c](https://github.com/ravileal/anime-tracker/commit/f23962cf4fb2f4c90f997022a93e4bf0e56d9ff4))
+
 ## [1.2.1](https://github.com/ravileal/anime-tracker/compare/v1.2.0...v1.2.1) (2026-12-04)
 
 ### Bug Fixes
