@@ -1,3 +1,12 @@
+## [1.0.2](https://github.com/ravileal/anime-tracker/compare/v1.0.1...v1.0.2) (2026-12-04)
+
+### Bug Fixes
+
+* **player:** serve the stream from the app origin and fail loudly when it cannot load ([f9d20b6](https://github.com/ravileal/anime-tracker/commit/f9d20b6bdb63bc73304a30dd93667562d40ff8d3))
+* **season:** clamp the card text column and settle the gate the UI lanes left ([018bdcb](https://github.com/ravileal/anime-tracker/commit/018bdcbe850aef1210d1b87fb3848522e989c4ed))
+* **tv:** centre the episode band on the series screen ([996498a](https://github.com/ravileal/anime-tracker/commit/996498a9da68cd94867d41b5bd3b8f725073d697))
+* **web:** one library list, one search, and a search that owns the screen ([3a80c7b](https://github.com/ravileal/anime-tracker/commit/3a80c7bf3f1e7745988a3a574d9b806b84a66583))
+
 ## [1.0.1](https://github.com/ravileal/anime-tracker/compare/v1.0.0...v1.0.1) (2026-12-04)
 
 ### Bug Fixes
