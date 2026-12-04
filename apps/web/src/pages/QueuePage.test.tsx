@@ -178,7 +178,9 @@ describe('QueuePage', () => {
     act(() => {
       lastSource().emit('queue', queueFrame(2, [queueItem({ state: 'downloading' })]));
     });
-    expect(await screen.findByText('Baixando')).toBeTruthy();
+    // The state alone says "handed to the client": without the client's sample it cannot claim a
+    // transfer, so the badge says exactly that.
+    expect(await screen.findByText('Sem confirmação')).toBeTruthy();
     expect(screen.queryByText('Na fila')).toBeNull();
 
     expect(queueListRequests(fetchMock)).toHaveLength(0);

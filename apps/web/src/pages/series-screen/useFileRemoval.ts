@@ -85,7 +85,7 @@ export function useFileRemoval({
       if (!outcome.ok) throw new Error(outcome.error.message);
       removedRow.current = null;
       reload();
-      toast.showToast({ title: 'Baixando de novo', description: notice.label, tone: 'success' });
+      toast.showToast({ title: 'De novo na fila', description: notice.label, tone: 'success' });
     },
     onExpire: (notice): void => {
       if (removedRow.current !== null && rowKey(removedRow.current) === notice.key) {

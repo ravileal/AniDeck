@@ -1,4 +1,6 @@
 import { playerSrc } from '../../api/playback';
+import { isMoving } from '../../api/transfer';
+import type { TransferVerdict } from '../../api/transfer';
 import type { PlaybackDTO } from '../../api/types';
 import {
   episodeCode,
@@ -92,6 +94,11 @@ export interface EpisodeRowOptions {
   removal?: RowRemoval;
   /** The queue stream's last sample for this episode, 0–100. */
   downloadPercent?: number | null;
+  /**
+   * The download client's verdict for this episode's torrent. The card's sentence and its ring read
+   * it; without it the row says "sem confirmação" instead of claiming a download.
+   */
+  transfer?: TransferVerdict | null;
 }
 
 /**
@@ -222,7 +229,11 @@ const rowFactsOf = ({
     stateLabel: playable ? progressLabel(episode.progress) : null,
     cancelItemId: cancelable && download !== null ? download.queueItemId : null,
     percent: playable ? progressPercent(episode.progress) : null,
-    downloadPercent: options.downloadPercent ?? null,
+    // The ring is the download's only while bytes really move: a stalled row keeps its circle.
+    downloadPercent:
+      options.transfer !== null && options.transfer !== undefined && !isMoving(options.transfer)
+        ? null
+        : (options.downloadPercent ?? null),
   };
 };
 
@@ -244,6 +255,7 @@ export function episodeRow(
     playback: answerOf(episode, playback),
     removal: options.removal ?? null,
     downloadPercent: options.downloadPercent ?? null,
+    transfer: options.transfer ?? null,
     now,
   });
   const facts = rowFactsOf({ episode, state, playback, options, now });

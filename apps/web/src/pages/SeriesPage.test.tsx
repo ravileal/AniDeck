@@ -1468,7 +1468,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     // The one thing the toast promised: the same `Baixar` chain, narrowed to this episode.
     await waitFor(() => expect(grabs(fetchMock)).toHaveLength(1));
     expect(grabs(fetchMock)[0]).toMatchObject({ season: 1, episodes: [1] });
-    expect(await screen.findByText('Baixando de novo')).toBeTruthy();
+    expect(await screen.findByText('De novo na fila')).toBeTruthy();
     expect(document.querySelector('[data-undo-toast]')).toBeNull();
   });
 

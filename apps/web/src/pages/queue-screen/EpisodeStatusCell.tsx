@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react';
 import { Badge } from '@ravileal/ui';
 import { episodeProgressLabel } from '../../api/series';
+import { transferSentence } from '../../api/transfer';
+import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDTO } from '../../api/types';
 import { ClockIcon } from '../components/icons';
 import {
@@ -41,14 +43,20 @@ export interface EpisodeStatusCellProps {
   episode: EpisodeDTO;
   code: string;
   finished: boolean;
+  /** The download client's own evidence for the covering torrent (`transferOf`). */
+  transfer?: TransferVerdict | null;
   onDetails: (episode: EpisodeDTO) => void;
 }
 
-function statusBadge(episode: EpisodeDTO, finished: boolean): ReactElement {
+function statusBadge(
+  episode: EpisodeDTO,
+  finished: boolean,
+  transfer: TransferVerdict | null,
+): ReactElement {
   return (
-    <Badge variant="soft" tone={episodeStatusTone(episode, finished)}>
+    <Badge variant="soft" tone={episodeStatusTone(episode, finished, transfer)}>
       {isFutureEpisode(episode, finished) ? <ClockIcon /> : null}
-      {episodeStatusLabel(episode, finished)}
+      {episodeStatusLabel(episode, finished, transfer)}
     </Badge>
   );
 }
@@ -57,14 +65,17 @@ export function EpisodeStatusCell({
   episode,
   code,
   finished,
+  transfer = null,
   onDetails,
 }: EpisodeStatusCellProps): ReactElement {
-  const badge = statusBadge(episode, finished);
+  const badge = statusBadge(episode, finished, transfer);
   const progressLine = episodeProgressLabel(episode);
   const hasDetails =
     episode.hasFile || (episode.download !== null && episode.download !== undefined);
-  // T47: a preparation failure carries its reason, so the badge says why and not only what.
-  const hint = playerFailureReason(episode.playback?.reason);
+  // T47: a preparation failure carries its reason, so the badge says why and not only what. A
+  // transfer the client does not confirm gets the same treatment: the badge is short, the tooltip
+  // carries the facts (percent, torrent missing) the sentence could not fit.
+  const hint = playerFailureReason(episode.playback?.reason) ?? transferSentence(transfer);
 
   return (
     <>

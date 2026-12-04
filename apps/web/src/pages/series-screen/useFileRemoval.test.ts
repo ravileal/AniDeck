@@ -174,7 +174,7 @@ describe('useFileRemoval', () => {
     await waitFor(() => expect(downloadAgain).toHaveBeenCalledWith(7, 1, 1));
     await waitFor(() => expect(screen.reload).toHaveBeenCalledTimes(1));
     expect(screen.toast.showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Baixando de novo', tone: 'success' }),
+      expect.objectContaining({ title: 'De novo na fila', tone: 'success' }),
     );
   });
 

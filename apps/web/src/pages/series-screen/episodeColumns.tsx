@@ -1,5 +1,6 @@
 import { IconButton } from '@ravileal/ui';
 import type { DataTableColumn } from '@ravileal/ui';
+import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDTO } from '../../api/types';
 import { EpisodeActionsCell, EpisodeStatusCell } from '../components/EpisodeRow';
 import { DownloadIcon } from '../components/icons';
@@ -45,6 +46,8 @@ export interface EpisodeActionHandlers {
   armedKey: string | null;
   /** Download share per `season:number`, for the play button's filled border (T64). */
   progressFor: ReadonlyMap<string, number>;
+  /** The client's own verdict per `season:number`: only this may say the row is downloading. */
+  transferFor: ReadonlyMap<string, TransferVerdict>;
   movie: boolean;
   /** The series already ended: no row of it is ahead of the user (T27). */
   finished: boolean;
@@ -74,6 +77,7 @@ export const buildEpisodeColumns = ({
   removedKey,
   armedKey,
   progressFor,
+  transferFor,
   movie,
   finished,
   seriesTitle,
@@ -134,6 +138,7 @@ export const buildEpisodeColumns = ({
         episode={episode}
         code={episodeCode(episode, movie)}
         finished={finished}
+        transfer={transferFor.get(rowKey(episode)) ?? null}
         onDetails={onDetails}
       />
     ),

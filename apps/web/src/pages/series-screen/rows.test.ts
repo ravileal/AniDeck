@@ -7,6 +7,7 @@ import {
 } from '../../../test/seriesFixtures';
 import {
   buildProgressFor,
+  buildTransferFor,
   episodeCode,
   modalLabel,
   movieRow,
@@ -114,5 +115,45 @@ describe('download share per row', () => {
     expect(buildProgressFor(series(), [downloading], null, new Map()).size).toBe(0);
     expect(buildProgressFor(series(), [downloading], [queueRow()], new Map()).size).toBe(0);
     expect(buildProgressFor(null, [downloading], [queueRow()], new Map()).size).toBe(0);
+  });
+});
+
+describe('the client verdict per row', () => {
+  const downloading = episode({ number: 2, status: 'downloading' });
+
+  it('joins the sample of the torrent the covering row added', () => {
+    const verdicts = buildTransferFor(
+      series(),
+      [downloading],
+      [queueRow({ state: 'published', phase: 'downloading' })],
+      new Map([['abcdef0123456789', sample()]]),
+      true,
+    );
+    expect(verdicts.get('1:2')).toEqual({ kind: 'moving', percent: 42 });
+  });
+
+  it('says the torrent is absent only when the upstream is trusted', () => {
+    const rows = [queueRow({ state: 'published', phase: 'downloading' })];
+    expect(buildTransferFor(series(), [downloading], rows, new Map(), true).get('1:2')).toEqual({
+      kind: 'absent',
+      percent: null,
+    });
+    // A dead hub proves nothing: the row waits for an answer instead of claiming an absence.
+    expect(buildTransferFor(series(), [downloading], rows, new Map(), false).get('1:2')).toEqual({
+      kind: 'undetermined',
+      percent: null,
+    });
+  });
+
+  it('has nothing to say about a row the api does not call downloading', () => {
+    expect(
+      buildTransferFor(
+        series(),
+        [episode({ number: 2, status: 'ready' })],
+        [queueRow()],
+        new Map(),
+        true,
+      ).size,
+    ).toBe(0);
   });
 });

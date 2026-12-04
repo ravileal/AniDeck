@@ -12,6 +12,8 @@ import {
   torrentFileName,
 } from '../../api/queue';
 import { progressLabel } from '../../api/queueStream';
+import { transferOf } from '../../api/transfer';
+import type { TransferVerdict } from '../../api/transfer';
 import { queueSwapReasonLabel, queueSwapTitle } from '../../api/queueSwap';
 import { formatBytes } from '../../api/releases';
 import type {
@@ -116,6 +118,8 @@ export interface QueueRowState {
   kind: QueueRowKind;
   /** The row's subject, so the action components hand the same object the page handed them. */
   item: QueueItemDTO;
+  /** What the client's own sample proves about the transfer (`transferOf`). */
+  transfer: TransferVerdict;
   label: string;
   tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
   swapped: boolean;
@@ -246,11 +250,21 @@ export function deriveQueueRowState(input: QueueRowInput): QueueRowState {
   const attempts = item.attempts;
   const translation = item.translation;
 
+  // The badge's only proof of transfer. A stale sample (or a dead upstream) is not proof of absence
+  // either, which is why the trust flag travels with it instead of being folded into `progress`.
+  const transfer = transferOf({
+    state: item.state,
+    phase: item.phase ?? null,
+    sample: input.progress,
+    clientKnown: input.progressStale !== true,
+  });
+
   return {
     kind: kindOf(item),
     item,
-    label: rowLabel(item, queueRowStateLabel(item)),
-    tone: rowTone(item, queueRowStateTone(item)),
+    transfer,
+    label: rowLabel(item, queueRowStateLabel(item, transfer)),
+    tone: rowTone(item, queueRowStateTone(item, transfer)),
     swapped: swap !== null && swap.count > 0,
     swapChip: swap === null || swap.count === 0 ? null : swapChipOf(swap),
     infoHash: item.source?.infoHash ?? null,

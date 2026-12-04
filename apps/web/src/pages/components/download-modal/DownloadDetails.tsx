@@ -1,6 +1,8 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import { CopyValue, ListRow, Section } from '@ravileal/ui';
 import { queueStateLabel } from '../../../api/queue';
+import { transferBadge } from '../../../api/transfer';
+import type { TransferVerdict } from '../../../api/transfer';
 import { formatBytes } from '../../../api/releases';
 import type { EpisodeDownloadDTO } from '../../../api/types';
 
@@ -93,10 +95,18 @@ const torrentRows = (download: EpisodeDownloadDTO): ReactElement[] => {
   ];
 };
 
-/** The queue's own facts: when it was added, where it stands, and the file it became. */
-const queueRows = (download: EpisodeDownloadDTO): Array<ReactElement | null> => [
+/**
+ * The queue's own facts: when it was added, where it stands, and the file it became.
+ *
+ * `Estado` is the client's verdict when the screen has one (a `published` row whose torrent is not
+ * in the client is not "Baixando"), else the api's own word for the state.
+ */
+const queueRows = (
+  download: EpisodeDownloadDTO,
+  transfer: TransferVerdict | null,
+): Array<ReactElement | null> => [
   row('Adicionado em', formatDownloadTimestamp(download.createdAt), 'created'),
-  row('Estado', queueStateLabel(download.state), 'state'),
+  row('Estado', transferBadge(transfer) ?? queueStateLabel(download.state), 'state'),
   row('Pacote', packLabel(download), 'pack'),
   download.file === null ? null : row('Arquivo', download.file.path, 'file'),
   download.file === null
@@ -104,11 +114,18 @@ const queueRows = (download: EpisodeDownloadDTO): Array<ReactElement | null> => 
     : row('Tamanho do arquivo', formatBytes(download.file.size), 'file-size'),
 ];
 
-export function DownloadDetails({ download }: { download: EpisodeDownloadDTO }): ReactElement {
+export function DownloadDetails({
+  download,
+  transfer = null,
+}: {
+  download: EpisodeDownloadDTO;
+  /** The client's own evidence for this torrent, when the screen subscribed to it. */
+  transfer?: TransferVerdict | null;
+}): ReactElement {
   return (
     <Section title="Detalhes do download">
       {torrentRows(download)}
-      {queueRows(download)}
+      {queueRows(download, transfer)}
     </Section>
   );
 }

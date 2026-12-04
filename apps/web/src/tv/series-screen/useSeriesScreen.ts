@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
 import { canCancel } from '../../api/queue';
 import type { ApiError } from '../../api/client';
-import { useDownloadPercents } from '../episode/useDownloadPercents';
+import { useEpisodeTransfers } from '../episode/useEpisodeTransfers';
 import type { EpisodeData } from '../episode/useEpisodeData';
 import { episodeRow } from '../episode/row';
 import type { TvEpisodeRow } from '../episode/row';
@@ -87,7 +87,8 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
       ),
     [episodes],
   );
-  const percents = useDownloadPercents(seriesId, episodes, anyDownloading);
+  // The client's own verdict per row: the only evidence that may say a row is downloading.
+  const transfers = useEpisodeTransfers(seriesId, episodes, anyDownloading);
 
   const { removalKey, removingDelete, undoKey, disarmDelete, deleteRow } = removal;
 
@@ -105,10 +106,11 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
                 busy: removingDelete === episodeKey(episode),
               }
             : null,
-        downloadPercent: percents.get(episodeKey(episode)) ?? null,
+        downloadPercent: transfers.get(episodeKey(episode))?.percent ?? null,
+        transfer: transfers.get(episodeKey(episode)) ?? null,
       }),
     );
-  }, [episodes, percents, playbackOf, removalKey, removingDelete, undoKey]);
+  }, [episodes, transfers, playbackOf, removalKey, removingDelete, undoKey]);
 
   const chips = useMemo<TvChip[]>(
     () => seriesChips(situation.liveTracking),

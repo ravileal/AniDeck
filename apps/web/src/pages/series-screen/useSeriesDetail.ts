@@ -5,7 +5,9 @@ import type { ApiError } from '../../api/client';
 import type { EpisodeDTO, SeriesDetailDTO } from '../../api/types';
 import { useApi } from '../../state/useApi';
 import { useQueueStream } from '../useQueueStream';
-import { buildProgressFor, selectSeasonEpisodes } from './rows';
+import { isStale } from '../../api/queueStream';
+import type { TransferVerdict } from '../../api/transfer';
+import { buildProgressFor, buildTransferFor, selectSeasonEpisodes } from './rows';
 
 /**
  * The series detail read, its local copy and the rows derived from it.
@@ -28,6 +30,11 @@ export interface SeriesDetailState {
   seasonEpisodes: EpisodeDTO[];
   /** `season:number` → download share, for the rows the queue says are in flight. */
   progressFor: ReadonlyMap<string, number>;
+  /**
+   * `season:number` → what the download client really says about the row's torrent. The badge reads
+   * this instead of trusting `status === 'downloading'`, which only means "a queue row covers it".
+   */
+  transferFor: ReadonlyMap<string, TransferVerdict>;
 }
 
 export function useSeriesDetail(seriesId: number, validId: boolean): SeriesDetailState {
@@ -50,6 +57,14 @@ export function useSeriesDetail(seriesId: number, validId: boolean): SeriesDetai
     [seasonEpisodes, series, stream.items, stream.torrents],
   );
 
+  // A sample is proof only while the upstream is live and fresh: a dead hub answers nothing, and
+  // silence must not become "the torrent is gone" on the badge.
+  const clientKnown = stream.hub === 'live' && !isStale(stream.sampledAt);
+  const transferFor = useMemo<ReadonlyMap<string, TransferVerdict>>(
+    () => buildTransferFor(series, seasonEpisodes, stream.items, stream.torrents, clientKnown),
+    [seasonEpisodes, series, stream.items, stream.torrents, clientKnown],
+  );
+
   return {
     series,
     setSeries: setSeriesState,
@@ -60,5 +75,6 @@ export function useSeriesDetail(seriesId: number, validId: boolean): SeriesDetai
     isMovie: series?.format === 'MOVIE',
     seasonEpisodes,
     progressFor,
+    transferFor,
   };
 }

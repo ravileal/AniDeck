@@ -57,8 +57,9 @@ const displayOf = (
   overrides: Partial<TvEpisode> = {},
   playback: PlaybackDTO | null = playing(),
   context: Parameters<typeof episodeDisplay>[1] = {},
+  options: Parameters<typeof episodeRow>[3] = {},
 ): ReturnType<typeof episodeDisplay> =>
-  episodeDisplay(episodeRow(episode(overrides), playback, NOW), context);
+  episodeDisplay(episodeRow(episode(overrides), playback, NOW, options), context);
 
 describe('the aria sentence', () => {
   /**
@@ -88,7 +89,12 @@ describe('the aria sentence', () => {
 });
 
 describe('the sentence of each state', () => {
-  it('an in-flight row always says it is downloading (T83 §5)', () => {
+  /**
+   * T83 §5 is why the note is never suppressed while play is offered — but the sentence itself is
+   * the client's verdict now: `state: 'downloading'` alone proves nothing (measured: a `published`
+   * row whose torrent the client did not hold at all).
+   */
+  it('an in-flight row with a moving torrent says it is downloading (T83 §5)', () => {
     const downloading = displayOf(
       {
         hasFile: false,
@@ -106,11 +112,32 @@ describe('the sentence of each state', () => {
         subtitle: { state: 'live', source: 'none', translated: false, track: null },
       }),
       { pending: null },
+      { downloadPercent: 42, transfer: { kind: 'moving', percent: 42 } },
     );
-    expect(downloading.note).toBe('Baixando…');
+    expect(downloading.note).toBe('Baixando 42%');
     expect(downloading.noteTone).toBe('progress');
     // Play is not a reason to stop saying what is happening.
-    expect(downloading.label).toContain('Baixando…');
+    expect(downloading.label).toContain('Baixando 42%');
+  });
+
+  it('an in-flight row nobody confirmed says so instead of claiming a transfer', () => {
+    const downloading = displayOf(
+      {
+        hasFile: false,
+        download: {
+          queueItemId: 'q-1',
+          state: 'published',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+        },
+      },
+      playing({ mode: 'live' }),
+      { pending: null },
+      { downloadPercent: null, transfer: { kind: 'absent', percent: null } },
+    );
+    expect(downloading.note).toBe('Não está baixando · o torrent não está no cliente');
+    expect(downloading.noteTone).toBe('progress');
   });
 
   it('a file nobody answered for yet says nothing about failing (T83 §1)', () => {

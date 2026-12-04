@@ -532,11 +532,13 @@ describe('what a still says', () => {
       file_index: null,
       reason: 'no_download',
     });
+    // Nothing is in flight: the row says there is no file. "Assistir enquanto baixa" was the lie
+    // this suite used to pin — it promised a download nobody started.
     expect(waiting).toMatchObject({
       playable: false,
       canWatchNow: true,
       downloadable: true,
-      note: 'Assistir enquanto baixa',
+      note: 'Nada está baixando este episódio.',
       seal: null,
     });
 
@@ -555,7 +557,7 @@ describe('what a still says', () => {
    * cancel action; the `imported` row that outlived its deleted file is settled, so the row goes
    * back to offering the action instead of pretending a download is still coming.
    */
-  it('paints an in-flight download as Baixando… and a settled row as the action it offers', () => {
+  it('paints an in-flight download from the client verdict, and a settled row as its action', () => {
     const noPlayback = {
       ...playable(),
       mode: 'none' as const,
@@ -576,8 +578,11 @@ describe('what a still says', () => {
         },
       }),
       noPlayback,
+      undefined,
+      // The client's sample: `0 → 42 %` with a read rate. The state alone proves nothing.
+      { downloadPercent: 42, transfer: { kind: 'moving', percent: 42 } },
     );
-    expect(downloading.note).toBe('Baixando…');
+    expect(downloading.note).toBe('Baixando 42%');
     expect(downloading.cancelItemId).toBe('queue-1');
     expect(downloading.downloadable).toBe(true);
 
@@ -594,7 +599,8 @@ describe('what a still says', () => {
       }),
       noPlayback,
     );
-    expect(settled.note).toBe('Assistir enquanto baixa');
+    // Settled, fileless and no live stream: the api's own reason, in words — never `no_download`.
+    expect(settled.note).toBe('Nada está baixando este episódio.');
     expect(settled.cancelItemId).toBeNull();
     expect(settled.downloadable).toBe(true);
   });
@@ -1576,7 +1582,7 @@ describe('<TvSeriesPage /> — the screen', () => {
     );
 
     const region = await episodesRegion();
-    await waitFor(() => expect(within(region).getByText('Assistir enquanto baixa')).toBeTruthy());
+    await waitFor(() => expect(within(region).getByText('sem arquivo')).toBeTruthy());
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
 
     press('Enter');
@@ -1718,8 +1724,10 @@ describe('<TvSeriesPage /> — the screen', () => {
     // The season is read again: the row must say what the api says, not what it guessed.
     await waitFor(() => expect(reads).toBe(2));
     const row = await waitFor(() => nodeOf('[data-card-id="4:1"]'));
-    expect(await within(row).findByText('Baixando…')).toBeTruthy();
-    expect(row.getAttribute('aria-label')).toContain('Baixando…');
+    // The row it just queued has no sample yet: it says nobody confirmed the transfer, instead of
+    // claiming bytes that are not moving.
+    expect(await within(row).findByText('Sem confirmação do cliente de download')).toBeTruthy();
+    expect(row.getAttribute('aria-label')).toContain('Sem confirmação do cliente de download');
     // And the download it just queued is the one the viewer can cancel.
     expect(document.querySelector('[data-cancel-id="4:1"]')).toBeTruthy();
     expect(playState()).toBeNull();
@@ -2941,7 +2949,7 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     press('Enter');
     await waitFor(() => expect(view.watch).toEqual(['/api/v1/series/2/episodes/4/2/watch']));
     expect(playState()).toBeNull();
-    expect(screen.getByText('Baixando S04E02 de novo')).toBeTruthy();
+    expect(screen.getByText('S04E02 de novo na fila')).toBeTruthy();
   });
 
   it('ends the removal exactly when the window closes and Baixar turns on (T70)', async () => {
@@ -3890,7 +3898,7 @@ describe('episodeRow — a voz do card (Onda 0)', () => {
     expect(row.playable).toBe(false);
     expect(row.playerUrl).toBeNull();
     expect(row.controls).toEqual(['download']);
-    expect(row.note).toBe('Assistir enquanto baixa');
+    expect(row.note).toBe('sem arquivo');
   });
 
   it('offers play and delete for a file, play and cancel for a download in flight', () => {
@@ -4261,7 +4269,9 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
     const row = nodeOf('[data-card-id="4:1"]');
     // Play is additional: the row still says what is happening.
     expect(row.getAttribute('data-playable')).toBe('true');
-    expect(row.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando…');
-    expect(row.getAttribute('aria-label')).toContain('Baixando…');
+    expect(row.querySelector('.tv-series-item-state')?.textContent).toBe(
+      'Sem confirmação do cliente de download',
+    );
+    expect(row.getAttribute('aria-label')).toContain('Sem confirmação do cliente de download');
   });
 });

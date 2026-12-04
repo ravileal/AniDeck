@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Alert, Modal, Skeleton } from '@ravileal/ui';
 import { fetchEpisodeDownload } from '../../api/releases';
+import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDownloadDTO, EpisodeDTO } from '../../api/types';
 import { useApi } from '../../state/useApi';
 import { DownloadDetails } from './download-modal/DownloadDetails';
@@ -26,6 +27,8 @@ export interface EpisodeDownloadModalProps {
   episode: EpisodeDTO | null;
   /** `E03`, or `Filme` for a film row. Defaults to the episode number. */
   label?: string;
+  /** The client's verdict for this episode's torrent, when the page already joined one. */
+  transfer?: TransferVerdict | null;
   onClose: () => void;
 }
 
@@ -34,10 +37,12 @@ function DownloadBody({
   loading,
   error,
   data,
+  transfer,
 }: {
   loading: boolean;
   error: { status: number; message: string } | null;
   data: EpisodeDownloadDTO | null;
+  transfer: TransferVerdict | null;
 }): ReactElement | null {
   if (loading && data === null) {
     return (
@@ -59,7 +64,7 @@ function DownloadBody({
       </Alert>
     );
   }
-  return data === null ? null : <DownloadDetails download={data} />;
+  return data === null ? null : <DownloadDetails download={data} transfer={transfer} />;
 }
 
 export function EpisodeDownloadModal({
@@ -67,6 +72,7 @@ export function EpisodeDownloadModal({
   seriesId,
   episode,
   label,
+  transfer = null,
   onClose,
 }: EpisodeDownloadModalProps): ReactElement {
   const { data, error, loading } = useApi<EpisodeDownloadDTO | null>(
@@ -88,7 +94,7 @@ export function EpisodeDownloadModal({
       closeLabel="Fechar"
       maxWidth={640}
     >
-      <DownloadBody loading={loading} error={error} data={data} />
+      <DownloadBody loading={loading} error={error} data={data} transfer={transfer} />
     </Modal>
   );
 }

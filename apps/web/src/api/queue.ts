@@ -1,5 +1,7 @@
 import { api, request } from './client';
 import type { RequestOptions } from './client';
+import { transferBadge } from './transfer';
+import type { TransferVerdict } from './transfer';
 import type { QueueHistoryParsedDTO } from './swaps/verdict';
 import type {
   ImportMode,
@@ -153,25 +155,38 @@ export const canDeleteQueueFiles = (
  * vocabulary, but the screen says what the user did (T43). Everything else keeps the state label.
  *
  * T71: the *phase* wins where the state would lie. A row whose player is still accepting the
- * torrent is `published` (so the state alone reads "Baixando" while nothing is being fetched), and
- * a preparation that failed is `published` too — the row must say both things.
+ * torrent is `published` (so the state alone reads "Aguardando"), and a preparation that failed is
+ * `published` too — the row must say both things.
+ *
+ * `transfer` is the client's own evidence (`transferOf`). It is the only thing that may turn the
+ * badge into "Baixando": the state never proves transfer, and a `published` row whose torrent the
+ * client does not hold reads "Torrent ausente" instead of a transfer that is not happening.
  */
 export const queueRowStateLabel = (
   item: Pick<QueueItemDTO, 'state' | 'pausedAt' | 'phase'>,
+  transfer?: TransferVerdict | null,
 ): string => {
   if (isPausedQueueItem(item) && canCancel(item.state)) return 'Pausado';
   if (item.phase === 'preparing') return 'Preparando';
   if (item.phase === 'failed' && item.state !== 'failed') return 'Falhou';
-  return queueStateLabel(item.state);
+  return transferBadge(transfer) ?? queueStateLabel(item.state);
 };
 
 /** A paused row is a settled, non-error situation: the badge never paints danger/warning. */
 export const queueRowStateTone = (
   item: Pick<QueueItemDTO, 'state' | 'pausedAt' | 'phase'>,
+  transfer?: TransferVerdict | null,
 ): 'neutral' | 'info' | 'success' | 'warning' | 'danger' => {
   if (isPausedQueueItem(item) && canCancel(item.state)) return 'neutral';
   if (item.phase === 'preparing') return 'info';
   if (item.phase === 'failed' && item.state !== 'failed') return 'danger';
+  // A transfer the client does not confirm is a wait the viewer has to look at, not a healthy
+  // download: the badge wears the warning tone even though the state says `published`.
+  if (transfer !== null && transfer !== undefined) {
+    if (transfer.kind === 'absent' || transfer.kind === 'stalled') return 'warning';
+    if (transfer.kind === 'arrived') return 'warning';
+    if (transfer.kind === 'undetermined') return 'neutral';
+  }
   return queueStateTone(item.state);
 };
 
@@ -181,7 +196,10 @@ export const queueStateLabel = (state: QueueState): string => {
     case 'queued':
       return 'Na fila';
     case 'published':
-      return 'Baixando';
+      // `published` is "handed to the download client", not "bytes are moving": nothing writes the
+      // separate `downloading` state, and a published row can sit with no torrent in the client at
+      // all. Only the client's own sample may say "Baixando" (`queueRowStateLabel`).
+      return 'Aguardando';
     case 'downloading':
       return 'Baixando';
     case 'importing':

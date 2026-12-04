@@ -81,7 +81,7 @@ export function SeriesHeaderActionColumn({
       <Button
         variant="secondary"
         loading={actions.downloadingAll}
-        loadingLabel="Baixando"
+        loadingLabel="Enfileirando"
         onClick={actions.downloadAll}
       >
         Baixar todos os episódios

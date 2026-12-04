@@ -279,10 +279,15 @@ describe('queue swap helpers (T28.4)', () => {
     expect(queueRowStateTone(preparing)).toBe('info');
     expect(queueRowStateLabel(failed)).toBe('Falhou');
     expect(queueRowStateTone(failed)).toBe('danger');
-    expect(queueRowStateLabel(downloading)).toBe('Baixando');
-    // A row that never went through a submission keeps the state's own word.
+    // `published`/`downloading` are "handed to the client": only the client's sample says "Baixando".
+    expect(queueRowStateLabel(downloading)).toBe('Aguardando');
+    expect(queueRowStateLabel(downloading, { kind: 'moving', percent: 40 })).toBe('Baixando');
+    expect(queueRowStateLabel(downloading, { kind: 'absent', percent: null })).toBe(
+      'Torrent ausente',
+    );
+    // Without any evidence the row waits, whatever its state says.
     expect(queueRowStateLabel({ state: 'published', pausedAt: null, phase: 'downloading' })).toBe(
-      'Baixando',
+      'Aguardando',
     );
   });
 

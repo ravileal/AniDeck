@@ -200,7 +200,7 @@ function EpisodeRow({
         size="sm"
         variant="secondary"
         loading={busy === `${episode.number}:download`}
-        loadingLabel="Baixando"
+        loadingLabel="Enfileirando"
         disabled={busy !== null || episode.hasFile}
         aria-label={`Baixar ${label}`}
         onClick={() => void onRun(episode, 'download')}

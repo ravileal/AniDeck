@@ -55,8 +55,17 @@ export function SeriesPage(): ReactElement {
   const validId = Number.isInteger(seriesId) && seriesId > 0;
 
   const detail = useSeriesDetail(seriesId, validId);
-  const { setSeries, error, loading, reload, refresh, isMovie, seasonEpisodes, progressFor } =
-    detail;
+  const {
+    setSeries,
+    error,
+    loading,
+    reload,
+    refresh,
+    isMovie,
+    seasonEpisodes,
+    progressFor,
+    transferFor,
+  } = detail;
   const busy = useRowBusy();
   const arm = useArmedDelete({ keyOf: rowKey, disarmOnOutsidePress: true });
   const removal = useFileRemoval({
@@ -102,6 +111,7 @@ export function SeriesPage(): ReactElement {
         removedKey: removal.undo.notice?.key ?? null,
         armedKey: arm.armedKey,
         progressFor,
+        transferFor,
         movie: isMovie,
         finished: isFinishedAiring(detail.series?.airingStatus ?? null),
         seriesTitle: detail.series?.titleRomaji ?? '',
@@ -122,6 +132,7 @@ export function SeriesPage(): ReactElement {
       removal.undo.notice,
       arm.armedKey,
       progressFor,
+      transferFor,
       isMovie,
       detail.series?.airingStatus,
       detail.series?.titleRomaji,
@@ -151,6 +162,11 @@ export function SeriesPage(): ReactElement {
         seriesId={series.id}
         episode={rows.downloadEpisode}
         label={modalLabel(isMovie)}
+        transfer={
+          rows.downloadEpisode === null
+            ? null
+            : (transferFor.get(rowKey(rows.downloadEpisode)) ?? null)
+        }
         onClose={rows.closeDownload}
       />
 

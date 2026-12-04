@@ -133,8 +133,15 @@ describe('downloaded — only what the player proved', () => {
       episode: episode({ hasFile: false, download: queued() }),
       playback: playing(),
       downloadPercent: 12,
+      transfer: { kind: 'moving', percent: 12 },
     });
-    expect(state).toEqual({ kind: 'downloading', percent: 12, cancelable: true, playable: false });
+    expect(state).toEqual({
+      kind: 'downloading',
+      percent: 12,
+      cancelable: true,
+      playable: false,
+      transfer: { kind: 'moving', percent: 12 },
+    });
   });
 });
 
@@ -265,21 +272,43 @@ describe('preparing — queued and not yet accepted by the player', () => {
 
 describe('downloading — bytes moving, or the file being placed', () => {
   it('is downloading with the percent the queue stream sampled', () => {
-    const state = derive({ episode: episode({ download: queued() }), downloadPercent: 42 });
-    expect(state).toEqual({ kind: 'downloading', percent: 42, cancelable: true, playable: false });
+    const state = derive({
+      episode: episode({ download: queued() }),
+      downloadPercent: 42,
+      transfer: { kind: 'moving', percent: 42 },
+    });
+    expect(state).toEqual({
+      kind: 'downloading',
+      percent: 42,
+      cancelable: true,
+      playable: false,
+      transfer: { kind: 'moving', percent: 42 },
+    });
   });
 
   it('rounds the sample to whole percent', () => {
-    const state = derive({ episode: episode({ download: queued() }), downloadPercent: 42.6 });
-    expect(state).toEqual({ kind: 'downloading', percent: 43, cancelable: true, playable: false });
+    const state = derive({
+      episode: episode({ download: queued() }),
+      downloadPercent: 42.6,
+      transfer: { kind: 'moving', percent: 43 },
+    });
+    expect(state).toEqual({
+      kind: 'downloading',
+      percent: 43,
+      cancelable: true,
+      playable: false,
+      transfer: { kind: 'moving', percent: 43 },
+    });
   });
 
-  it('starts the bar at zero when there is no sample yet', () => {
+  it('starts the bar at zero and claims nothing when there is no sample yet', () => {
+    // A row the client has not answered for is `undetermined`: the card must say so, not "Baixando".
     expect(derive({ episode: episode({ download: queued() }) })).toEqual({
       kind: 'downloading',
       percent: 0,
       cancelable: true,
       playable: false,
+      transfer: { kind: 'undetermined', percent: null },
     });
   });
 
@@ -310,6 +339,7 @@ describe('downloading — bytes moving, or the file being placed', () => {
       percent: 100,
       cancelable: false,
       playable: false,
+      transfer: { kind: 'arrived', percent: 100 },
     });
   });
 

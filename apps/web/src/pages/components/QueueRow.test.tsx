@@ -75,8 +75,30 @@ const item = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   // The api derives the phase from the state; a case that overrides one must move the other too.
 });
 
-const renderRow = (overrides: Partial<QueueItemDTO> = {}): void => {
-  render(<QueueRow item={item(overrides)} onRetry={vi.fn()} onCancel={vi.fn()} />);
+/**
+ * A torrent the client is really fetching. The badge says "Baixando" only with a sample like this
+ * one; the state alone (`downloading` is never written by the api) proves nothing.
+ */
+const MOVING: TorrentProgressDTO = {
+  infoHash: '0123456789abcdef0123456789abcdef01234567',
+  name: 'Yagate Kimi ni Naru - 01.mkv',
+  percent: 42.7,
+  rateDownload: 1_250_000,
+  rateUpload: 0,
+  etaSeconds: 300,
+  status: 4,
+  leftBytes: 1,
+  totalBytes: 2,
+  downloadedBytes: 1,
+  downloadDir: '/downloads/anime',
+  error: 0,
+  errorString: '',
+};
+
+const renderRow = (overrides: Partial<QueueItemDTO> = {}, progress?: TorrentProgressDTO): void => {
+  render(
+    <QueueRow item={item(overrides)} progress={progress} onRetry={vi.fn()} onCancel={vi.fn()} />,
+  );
 };
 
 afterEach(() => {
@@ -130,7 +152,8 @@ describe('QueueRow context', () => {
 
     expect(entries).toHaveLength(3);
     expect(entries[0]).toMatch(/^Na fila \d{2}:\d{2}$/);
-    expect(entries[1]).toMatch(/^Baixando \d{2}:\d{2}$/);
+    // A timeline entry names the state the row walked: `published` is "handed to the client".
+    expect(entries[1]).toMatch(/^Aguardando \d{2}:\d{2}$/);
     expect(entries[2]).toMatch(/^Importando \d{2}:\d{2}$/);
     expect((timeline.children[0] as HTMLElement).title).toBe('2026-10-30T03:00:00.000Z');
     expect((timeline.children[1] as HTMLElement).title).toBe('2026-10-30T03:05:00.000Z');
@@ -393,11 +416,14 @@ describe('QueueRow swap (T28.4)', () => {
     });
 
   it('shows the reason chip with its explanation and the history button', async () => {
-    renderRow({
-      state: 'downloading',
-      chainId: 'chain-1',
-      swap: { count: 1, reason: 'no_peers', at: SWAP_AT },
-    });
+    renderRow(
+      {
+        state: 'downloading',
+        chainId: 'chain-1',
+        swap: { count: 1, reason: 'no_peers', at: SWAP_AT },
+      },
+      MOVING,
+    );
 
     const chip = screen.getByText('sem peers');
     expect(screen.getByRole('button', { name: 'Histórico de torrents' })).toBeTruthy();
@@ -560,10 +586,12 @@ describe('QueueRow live progress (T24.1)', () => {
     expect(screen.getByText('42,7% · 1,2 MB/s · faltam 5 min')).toBeTruthy();
   });
 
-  it('renders the bar for a published row, the state a real download actually holds', () => {
+  it('renders the bar for a published row the client is really fetching', () => {
     render(
+      // The sandbox's measured shape: `published` with the derived phase `downloading` (the player
+      // accepted the torrent). Only the sample makes the badge say "Baixando".
       <QueueRow
-        item={item({ state: 'published' })}
+        item={item({ state: 'published', phase: 'downloading' })}
         progress={progress()}
         onRetry={vi.fn()}
         onCancel={vi.fn()}

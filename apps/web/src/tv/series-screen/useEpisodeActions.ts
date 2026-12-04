@@ -120,7 +120,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       // T68: the row is on its way out — the undo window takes no new write from it.
       if (undoKeyRef.current === row.key) return;
       stopPolling();
-      setPending({ key: row.key, phase: 'queuing', message: 'Baixando…' });
+      setPending({ key: row.key, phase: 'queuing', message: 'Enfileirando…' });
       try {
         await watchEpisode(seriesId, row.season, row.number);
         if (!alive.current) return;

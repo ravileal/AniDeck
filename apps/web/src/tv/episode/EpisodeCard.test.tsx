@@ -28,6 +28,15 @@ afterEach(cleanup);
 
 const TITLE = 'S04E01 · O primeiro dia';
 
+/** Bytes really moving: the only shape that may say "Baixando" anywhere on the card. */
+const MOVING_CARD: EpisodeCardState = {
+  kind: 'downloading',
+  percent: 42,
+  cancelable: true,
+  playable: true,
+  transfer: { kind: 'moving', percent: 42 },
+};
+
 const handlers = (): EpisodeCardHandlers => ({
   play: vi.fn(),
   download: vi.fn(),
@@ -50,7 +59,7 @@ const state = (kind: EpisodeCardState['kind']): EpisodeCardState => {
     case 'preparing':
       return { kind: 'preparing', playable: false };
     case 'downloading':
-      return { kind: 'downloading', percent: 42, cancelable: true, playable: true };
+      return MOVING_CARD;
     case 'downloaded':
       return { kind: 'downloaded' };
     case 'removing':
@@ -132,15 +141,15 @@ describe('what each kind puts on the card', () => {
 
   it('preparing: says what it is doing even when the api sent no note', () => {
     const card = renderCard({ kind: 'preparing', playable: false });
-    expect(explanation(card)).toBe('Preparando o download…');
+    expect(explanation(card)).toBe('Aguardando o download começar…');
   });
 
   it('downloading: watch while it downloads, and cancel it', () => {
-    const card = renderCard({ kind: 'downloading', percent: 42, cancelable: true, playable: true });
+    const card = renderCard(MOVING_CARD);
     expect(actionsRendered(card)).toEqual(['play', 'cancel']);
     expect(button(`Assistir enquanto baixa ${TITLE} · 42%`).disabled).toBe(false);
     expect(button(`Cancelar o download de ${TITLE}`).disabled).toBe(false);
-    expect(explanation(card)).toBe('Baixando… 42%');
+    expect(explanation(card)).toBe('Baixando 42%');
   });
 
   it('downloading: only play while the file is being placed', () => {
@@ -149,9 +158,10 @@ describe('what each kind puts on the card', () => {
       percent: 100,
       cancelable: false,
       playable: true,
+      transfer: { kind: 'arrived', percent: 100 },
     });
     expect(actionsRendered(card)).toEqual(['play']);
-    expect(explanation(card)).toBe('Baixando… 100%');
+    expect(explanation(card)).toBe('Download concluído · aguardando importação');
   });
 
   it('downloaded: play and the two-stage delete', () => {
@@ -269,12 +279,7 @@ describe('the card is presentational', () => {
 
   it('paints the visual ring it is given, and nothing else', () => {
     const { container } = render(
-      <EpisodeCard
-        state={{ kind: 'downloading', percent: 42, cancelable: true, playable: true }}
-        title={TITLE}
-        handlers={handlers()}
-        ringPercent={42}
-      />,
+      <EpisodeCard state={MOVING_CARD} title={TITLE} handlers={handlers()} ringPercent={42} />,
     );
     expect(container.querySelector('[data-ring-percent]')?.getAttribute('data-ring-percent')).toBe(
       '42',
@@ -384,30 +389,29 @@ describe('the still skin', () => {
   });
 
   it('downloading: the cancel corner, and the play flag only when the player serves it', () => {
-    const watching = renderStill(
-      { kind: 'downloading', percent: 42, cancelable: true, playable: true },
-      { note: 'Baixando…', noteTone: 'progress', downloadingOrb: true, ringPercent: 42 },
-    );
+    const watching = renderStill(MOVING_CARD, {
+      note: 'Baixando 42%',
+      noteTone: 'progress',
+      downloadingOrb: true,
+      ringPercent: 42,
+    });
     expect(watching.getAttribute('data-playable')).toBe('true');
     expect(corner(watching, 'cancel')).not.toBeNull();
     // T83 §5: a row in flight says it is downloading whether or not play is offered.
-    expect(watching.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando…');
+    expect(watching.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando 42%');
 
     cleanup();
     const plain = renderStill(
-      { kind: 'downloading', percent: 42, cancelable: true, playable: false },
-      { note: 'Baixando…', noteTone: 'progress', ringPercent: 42 },
+      { ...MOVING_CARD, playable: false },
+      { note: 'Baixando 42%', noteTone: 'progress', ringPercent: 42 },
     );
     expect(plain.getAttribute('data-playable')).toBe('false');
     expect(corner(plain, 'cancel')).not.toBeNull();
-    expect(plain.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando…');
+    expect(plain.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando 42%');
   });
 
   it('downloading: the circle wears the download share, spoken and painted', () => {
-    const node = renderStill(
-      { kind: 'downloading', percent: 42, cancelable: true, playable: true },
-      { downloadingOrb: true, ringPercent: 42 },
-    );
+    const node = renderStill(MOVING_CARD, { downloadingOrb: true, ringPercent: 42 });
     const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
     expect(orb?.getAttribute('data-tv-orb')).toBe('download');
     expect(orb?.getAttribute('data-ring-percent')).toBe('42');
@@ -449,7 +453,7 @@ describe('the still skin', () => {
 
   it('the question of the cancellation wins over the row’s own sentence', () => {
     const node = renderStill(
-      { kind: 'downloading', percent: 42, cancelable: true, playable: true },
+      MOVING_CARD,
       { note: 'Cancelar o download? OK confirma', noteTone: 'danger' },
       { confirming: true },
     );

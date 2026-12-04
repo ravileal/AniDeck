@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactElement } from 'react';
+import { isMoving, transferSentence } from '../../../api/transfer';
 import { failureCopy } from '../copy';
 import type { EpisodeCardAction } from '../actions';
 import { actionsFor } from '../actions';
@@ -33,7 +34,8 @@ const accessibleName = (
 ): string => {
   switch (action) {
     case 'play':
-      return state.kind === 'downloading'
+      // "Enquanto baixa" is a claim about a transfer: only the client's own sample may make it.
+      return state.kind === 'downloading' && isMoving(state.transfer)
         ? `Assistir enquanto baixa ${title} · ${state.percent}%`
         : `Assistir ${title}`;
     case 'download':
@@ -81,9 +83,9 @@ const explanationOf = (state: EpisodeCardState): string => {
       // The file is there and nobody answered for it yet: no failure to report.
       return 'Pronto para assistir';
     case 'preparing':
-      return state.note ?? 'Preparando o download…';
+      return state.note ?? 'Aguardando o download começar…';
     case 'downloading':
-      return `Baixando… ${state.percent}%`;
+      return transferSentence(state.transfer) ?? `Baixando… ${state.percent}%`;
     case 'downloaded':
       return progressText(state.progress);
     case 'removing':

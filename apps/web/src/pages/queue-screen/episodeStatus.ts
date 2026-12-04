@@ -1,4 +1,6 @@
 import type { EpisodeDTO, EpisodeStatus } from '../../api/types';
+import { isMoving, transferSentence } from '../../api/transfer';
+import type { TransferVerdict } from '../../api/transfer';
 
 /**
  * The words the episode row uses for the tracker's own facts, moved out of the component so both
@@ -59,8 +61,16 @@ const FUTURE_STATUS_LABELS: Partial<Record<EpisodeStatus, string>> = {
 export const episodeStatusTone = (
   episode: EpisodeDTO,
   finished = false,
+  transfer?: TransferVerdict | null,
 ): 'success' | 'info' | 'warning' | 'neutral' | 'danger' => {
   const tone = EPISODE_STATUS_TONES[episode.status];
+  if (episode.status === 'downloading' && transfer !== null && transfer !== undefined) {
+    // A transfer nobody confirms is a wait to look at, not a healthy download.
+    if (transfer.kind === 'absent' || transfer.kind === 'stalled' || transfer.kind === 'arrived') {
+      return 'warning';
+    }
+    if (transfer.kind === 'undetermined') return 'neutral';
+  }
   // Only the two waiting statuses are neutral; an aired one is waiting for a download, not for the
   // calendar, so it takes the warning tone `ready` wears. A closed series (T27) has no future row,
   // so nothing of it waits for the calendar either.
@@ -115,9 +125,28 @@ const airingLabel = (episode: EpisodeDTO, finished: boolean): string => {
   return override[episode.status] ?? EPISODE_STATUS_LABELS[episode.status];
 };
 
-/** The label, in the order the row reads it: the player's verdict, the pack, then the calendar. */
-export const episodeStatusLabel = (episode: EpisodeDTO, finished = false): string =>
-  phaseLabel(episode) ?? packLabel(episode) ?? airingLabel(episode, finished);
+/**
+ * The label, in the order the row reads it: the player's verdict, the client's transfer evidence,
+ * the pack, then the calendar.
+ *
+ * `transfer` is what the download client itself says about the covering torrent (`transferOf`). It
+ * only speaks where `status` would claim a download — a `downloading` row whose torrent the client
+ * does not hold is not downloading, and the row says so instead of printing "Baixando" over an idle
+ * queue.
+ */
+export const episodeStatusLabel = (
+  episode: EpisodeDTO,
+  finished = false,
+  transfer?: TransferVerdict | null,
+): string => {
+  const phase = phaseLabel(episode);
+  if (phase !== null) return phase;
+  if (episode.status === 'downloading' && transfer !== null && transfer !== undefined) {
+    const sentence = transferSentence(transfer);
+    if (sentence !== null) return isMoving(transfer) ? (packLabel(episode) ?? sentence) : sentence;
+  }
+  return packLabel(episode) ?? airingLabel(episode, finished);
+};
 
 /** The one line that explains a preparation failure, per note the playback route reported (T47). */
 const FAILURE_NOTES: Readonly<Record<string, string>> = {

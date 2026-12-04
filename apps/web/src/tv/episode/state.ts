@@ -1,3 +1,4 @@
+import type { TransferVerdict } from '../../api/transfer';
 import type { QueuePhase, QueueState } from '../../api/types';
 import { upcomingNote } from './copy';
 
@@ -48,8 +49,21 @@ export type EpisodeCardState =
    * watchable when the player really serves it (`mode:"live"`, T64).
    */
   | { kind: 'preparing'; note?: string; playable: boolean }
-  /** Bytes moving, or the file being placed: `cancelable` is false once the queue is past that point. */
-  | { kind: 'downloading'; percent: number; cancelable: boolean; playable: boolean }
+  /**
+   * Bytes moving, or the file being placed: `cancelable` is false once the queue is past that point.
+   *
+   * `transfer` is what the download client's own sample says (`transferOf`). The state alone never
+   * proves a transfer — a `published` row can sit with no torrent in the client at all — so the
+   * card's sentence comes from this verdict, never from the kind. `undetermined` when no sample was
+   * available: "no evidence" must not print as "downloading".
+   */
+  | {
+      kind: 'downloading';
+      percent: number;
+      cancelable: boolean;
+      playable: boolean;
+      transfer: TransferVerdict;
+    }
   /** A file on disk the player proved it can open. `progress` is the api's row, verbatim. */
   | { kind: 'downloaded'; progress?: EpisodeProgress }
   /** The removal owns the card for its whole length (T70): write, proof, read and undo window. */
@@ -110,6 +124,11 @@ export interface EpisodeCardInput {
   removal?: EpisodeRemovalFlags | null;
   /** Last sample of the queue stream for this episode's download, 0–100. */
   downloadPercent?: number | null;
+  /**
+   * The client's verdict for this episode's torrent (`transferOf`). Absent means nobody could judge
+   * it, which the card reads as `undetermined` — never as proof of a download.
+   */
+  transfer?: TransferVerdict | null;
   /** A sentence the api sends with the current wait (T71's `Preparando o player…`). */
   note?: string | null;
   /** The device clock in ms — a parameter, so the calendar is testable. */
@@ -238,10 +257,20 @@ const queueStep = (input: EpisodeCardInput, playable: boolean): EpisodeCardState
       percent: percentOf(input.downloadPercent),
       cancelable: true,
       playable,
+      // No verdict available is `undetermined`: the state does not prove a transfer either.
+      transfer: input.transfer ?? { kind: 'undetermined', percent: null },
     };
   }
   if (phase === 'importing')
-    return { kind: 'downloading', percent: 100, cancelable: false, playable };
+    // Every byte is here and the importer owns the row: the honest verdict is `arrived`, so the
+    // sentence says "concluído · aguardando importação" instead of claiming a transfer.
+    return {
+      kind: 'downloading',
+      percent: 100,
+      cancelable: false,
+      playable,
+      transfer: { kind: 'arrived', percent: 100 },
+    };
   if (phase !== 'queued' && phase !== 'preparing') return null;
   const note = input.note?.trim();
   return note === undefined || note === ''

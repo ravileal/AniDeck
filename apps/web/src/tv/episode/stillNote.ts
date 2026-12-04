@@ -1,6 +1,7 @@
 import type { PlaybackDTO } from '../../api/types';
+import { transferSentence } from '../../api/transfer';
 import type { TvEpisode } from '../tvSeriesApi';
-import { failureCopy } from './copy';
+import { failureCopy, missingCopy } from './copy';
 import type { EpisodeCardState } from './state';
 
 /**
@@ -10,26 +11,33 @@ import type { EpisodeCardState } from './state';
  * a row the removal owns by its band, and a file nobody has answered for yet by nothing at all —
  * the reviewer's `Falhou: player_unavailable` came from this function inventing a verdict.
  *
- * Two rules the reviewed bundle broke:
+ * Three rules the reviewed bundle broke:
  *
  * - **A failure prints a sentence, never a code** (T83 §4): `Falhou: player_unavailable` became
  *   "O player não conseguiu abrir este episódio.", and the code itself only travels as `data-*`.
- * - **An in-flight row always says it is downloading** (T83 §5): the note used to be suppressed as
- *   soon as play was offered, so two rows of the same state read differently on the same screen.
+ * - **An in-flight row always says something about the download** (T83 §5): the note used to be
+ *   suppressed as soon as play was offered, so two rows of the same state read differently on the
+ *   same screen.
+ * - **`Baixando` needs the client's proof.** The queue's `published` state only means "handed to
+ *   the client"; a torrent the client does not hold, or one parked at 0 B/s, is not downloading and
+ *   the row says so (`transferSentence`) instead of claiming a transfer that is not happening.
  */
 
 /**
  * The sentence for a row with **no file of its own**: the api's own reason when it has one, and the
- * still's hint (`Assistir enquanto baixa`) on an episode the tracker holds.
+ * still's hint (`Assistir enquanto baixa`) only when the player really serves this episode as a live
+ * stream — a row with nothing in flight has nothing to watch while anything lands.
  */
 const idleNote = (
   state: EpisodeCardState,
   episode: Pick<TvEpisode, 'id'>,
   playback: PlaybackDTO | null,
 ): string => {
-  const reason = playback?.reason?.trim() || 'sem arquivo';
+  const reason = missingCopy(playback?.reason);
   if (state.kind === 'unavailable') return reason;
-  return episode.id === null ? reason : 'Assistir enquanto baixa';
+  if (episode.id === null) return reason;
+  const live = playback?.enabled === true && playback.mode === 'live';
+  return live ? 'Assistir enquanto baixa' : reason;
 };
 
 export function stillNote(
@@ -49,9 +57,13 @@ export function stillNote(
     case 'missing':
       return idleNote(state, episode, playback);
     case 'preparing':
+      // The player is still accepting the torrent: no byte has been fetched yet, so the row says
+      // what it is waiting for instead of "Baixando".
+      return state.note ?? 'Aguardando o download começar…';
     case 'downloading':
-      // Whether or not the row can be watched while it lands, it is still downloading.
-      return 'Baixando…';
+      // Whether or not the row can be watched while it lands, the sentence is the client's verdict:
+      // moving, stalled, complete-and-not-imported, absent or unconfirmed.
+      return transferSentence(state.transfer) ?? `Baixando… ${state.percent}%`;
     case 'failed':
       return failureCopy(state.reason);
   }

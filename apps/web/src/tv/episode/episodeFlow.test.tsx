@@ -231,7 +231,9 @@ describe('the whole journey of one episode (onda 4)', () => {
     expect(control('download')).not.toBeNull();
     expect(control('cancel')).toBeNull();
     expect(control('delete')).toBeNull();
-    expect(within(node).getByText('Assistir enquanto baixa')).toBeTruthy();
+    // Nothing is in flight: the row says there is no file, it does not promise to watch while it
+    // downloads something nobody started.
+    expect(within(node).getByText('sem arquivo')).toBeTruthy();
 
     // 2. Baixar queues it, and the row paints the queue row it just created.
     click(control('download'));
@@ -241,7 +243,7 @@ describe('the whole journey of one episode (onda 4)', () => {
     // The shared corner: the download took `Baixar`'s place, and the row says why.
     expect(control('download')).toBeNull();
     expect(control('cancel')).not.toBeNull();
-    expect(within(node).getByText('Baixando…')).toBeTruthy();
+    expect(within(node).getByText('Aguardando o download começar…')).toBeTruthy();
 
     // 3. The player accepted the torrent: bytes move, and the row is watchable while it lands
     // (T64). The queue row is part of the answer's identity, so this is a new question — the
@@ -395,7 +397,7 @@ describe('an episode whose file was deleted elsewhere', () => {
     expect(after.getAttribute('data-playable')).toBe('false');
     expect(control('download')).not.toBeNull();
     expect(control('delete')).toBeNull();
-    expect(within(after).getByText('Assistir enquanto baixa')).toBeTruthy();
+    expect(within(after).getByText('sem arquivo')).toBeTruthy();
   });
 });
 

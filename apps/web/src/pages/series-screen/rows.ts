@@ -1,4 +1,6 @@
 import { downloadPercentFor } from '../../api/series';
+import { transferForEpisode } from '../../api/transfer';
+import type { TransferVerdict } from '../../api/transfer';
 import type {
   EpisodeDTO,
   QueueItemDTO,
@@ -90,6 +92,38 @@ export const buildProgressFor = (
       number: episode.number,
     });
     if (percent !== null) map.set(rowKey(episode), percent);
+  }
+  return map;
+};
+
+/**
+ * What the download client says about each row's torrent, per `season:number`.
+ *
+ * `status === 'downloading'` is the api's word for "a queue row covers this episode and is in
+ * flight" — it does not mean the client holds the torrent, let alone that bytes move. The badge
+ * needs the client's own sample, so the page joins it here once and the cell reads a verdict
+ * instead of re-deriving it. `clientKnown` is the caller's fact that the stream is live and fresh:
+ * only then does a missing sample prove the torrent is absent.
+ */
+export const buildTransferFor = (
+  series: SeriesDetailDTO | null,
+  episodes: readonly EpisodeDTO[],
+  items: readonly QueueItemDTO[] | null,
+  torrents: ReadonlyMap<string, TorrentProgressDTO>,
+  clientKnown: boolean,
+): ReadonlyMap<string, TransferVerdict> => {
+  const map = new Map<string, TransferVerdict>();
+  if (series === null) return map;
+  const rows = items ?? [];
+  for (const episode of episodes) {
+    if (episode.status !== 'downloading') continue;
+    const transfer = transferForEpisode(
+      rows,
+      torrents,
+      { seriesId: series.id, season: series.season, number: episode.number },
+      clientKnown,
+    );
+    if (transfer !== null) map.set(rowKey(episode), transfer);
   }
   return map;
 };

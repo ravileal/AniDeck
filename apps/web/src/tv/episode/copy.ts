@@ -51,6 +51,27 @@ export function failureCopy(reason: string | null | undefined): string {
   return FAILURE_COPY[code] ?? FALLBACK_FAILURE_COPY;
 }
 
+/**
+ * The sentence for a row with **no file and nothing downloading**: the api's reason, in words.
+ *
+ * A code is a log fact (T83 §4). `no_download` is the common one here — the tracker holds the
+ * episode, the indexers know it, and nobody is fetching it — and it used to reach the sofa raw.
+ * An unmapped reason falls back to `sem arquivo`, which is true of every row that gets here.
+ */
+const MISSING_COPY: Readonly<Record<string, string>> = Object.freeze({
+  no_download: 'Nada está baixando este episódio.',
+  no_release: 'Nenhum lançamento encontrado para este episódio.',
+  file_missing: 'O arquivo deste episódio não está mais no disco.',
+  player_refused: 'O player recusou este arquivo.',
+  player_unavailable: 'O player não conseguiu abrir este episódio.',
+});
+
+export function missingCopy(reason: string | null | undefined): string {
+  const code = typeof reason === 'string' ? reason.trim() : '';
+  if (code === '') return 'sem arquivo';
+  return MISSING_COPY[code] ?? 'sem arquivo';
+}
+
 /** `dd/mm`, on the device's own calendar — the same day the viewer would read anywhere else. */
 const DAY_MONTH = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
 

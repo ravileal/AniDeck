@@ -126,7 +126,7 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
       // enabled over an episode that is already downloading (T70).
       await refreshDetail();
       if (!alive.current) return;
-      setFlash(`Baixando ${row.code} de novo`);
+      setFlash(`${row.code} de novo na fila`);
     },
     onExpire: (undoNotice: UndoNotice): void => {
       if (removed.current?.key === undoNotice.key) removed.current = null;
