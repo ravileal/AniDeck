@@ -1,3 +1,9 @@
+## [1.0.3](https://github.com/ravileal/anime-tracker/compare/v1.0.2...v1.0.3) (2026-12-04)
+
+### Bug Fixes
+
+* **player:** put the player token on every proxied hop ([ceb0bea](https://github.com/ravileal/anime-tracker/commit/ceb0bea8ade413822d35f26ce4e62af298fb877c))
+
 ## [1.0.2](https://github.com/ravileal/anime-tracker/compare/v1.0.1...v1.0.2) (2026-12-04)
 
 ### Bug Fixes
