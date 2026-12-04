@@ -1,3 +1,10 @@
+## [1.2.1](https://github.com/ravileal/anime-tracker/compare/v1.2.0...v1.2.1) (2026-12-04)
+
+### Bug Fixes
+
+* **library:** let the clock keep its digits on a narrow card ([91c686d](https://github.com/ravileal/anime-tracker/commit/91c686deb71d0931254628119eacae19e5cf602e))
+* **tv:** keep the way out above the player surface ([0af0444](https://github.com/ravileal/anime-tracker/commit/0af0444edabf78e83e8bf24ff33d18debb4d0349))
+
 ## [1.2.0](https://github.com/ravileal/anime-tracker/compare/v1.1.0...v1.2.0) (2026-12-04)
 
 ### Features
