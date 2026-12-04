@@ -2108,8 +2108,17 @@ describe('SeriesPage — player (T36)', () => {
     const emptyRow = rowOf(table, 'E03');
 
     // A file and a download in flight both offer the player; a `ready` row has nothing to play.
-    expect(within(fileRow).getByRole('button', { name: 'Assistir E01' })).toBeTruthy();
-    expect(within(downloadingRow).getByRole('button', { name: 'Assistir E02' })).toBeTruthy();
+    //
+    // `findByRole`, not `getByRole`: the button only exists once `GET /episodes/:id/playback` has
+    // answered `enabled` (`PlaybackButton` reads per row, on purpose), and the table is on screen
+    // before that read settles. Asserting synchronously here was a race: the case passed inside the
+    // file and failed 7 of 10 times on its own, where nothing else had warmed the microtask queue.
+    expect((await within(fileRow).findByRole('button', { name: 'Assistir E01' })).textContent).toBe(
+      '▶ Assistir',
+    );
+    expect(
+      (await within(downloadingRow).findByRole('button', { name: 'Assistir E02' })).textContent,
+    ).toBe('▶ Assistir');
     expect(within(emptyRow).queryByRole('button', { name: 'Assistir E03' })).toBeNull();
     expect(callsTo(fetchMock, '/api/v1/episodes/102/playback')).toBe(0);
 

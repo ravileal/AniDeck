@@ -3511,7 +3511,7 @@
       "cognitive": 3,
       "depth": 1,
       "params": 1,
-      "statements": 19
+      "statements": 14
     },
     "apps/web/src/App.tsx": {
       "lines": 110,
@@ -4053,8 +4053,8 @@
       "statements": 23
     },
     "apps/web/src/pages/LibraryPage.tsx": {
-      "lines": 160,
-      "functionLines": 113,
+      "lines": 156,
+      "functionLines": 107,
       "complexity": 4,
       "cognitive": 2,
       "depth": 1,
@@ -4117,7 +4117,7 @@
       "statements": 19
     },
     "apps/web/src/pages/SeasonPage.tsx": {
-      "lines": 295,
+      "lines": 296,
       "functionLines": 186,
       "complexity": 10,
       "cognitive": 11,
@@ -4159,16 +4159,16 @@
     },
     "apps/web/src/pages/components/AppSidebar.test.tsx": {
       "complexity": 3,
-      "cognitive": 2,
+      "cognitive": 1,
       "depth": 1,
       "params": 2,
       "statements": 12
     },
     "apps/web/src/pages/components/AppSidebar.tsx": {
-      "lines": 174,
-      "functionLines": 127,
-      "complexity": 12,
-      "cognitive": 9,
+      "lines": 173,
+      "functionLines": 125,
+      "complexity": 11,
+      "cognitive": 8,
       "depth": 1,
       "params": 1,
       "statements": 8
@@ -4435,13 +4435,22 @@
       "statements": 1
     },
     "apps/web/src/pages/components/app-sidebar/nav.tsx": {
-      "lines": 124,
+      "lines": 82,
       "functionLines": 39,
       "complexity": 6,
       "cognitive": 5,
       "depth": 1,
       "params": 1,
-      "statements": 6
+      "statements": 4
+    },
+    "apps/web/src/pages/components/clampedBox.ts": {
+      "lines": 28,
+      "functionLines": 10,
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 0
     },
     "apps/web/src/pages/components/continue-watching/ContinueWatchingCard.tsx": {
       "lines": 257,
@@ -4561,22 +4570,6 @@
       "params": 1,
       "statements": 2
     },
-    "apps/web/src/pages/components/library/SeasonAside.test.tsx": {
-      "complexity": 7,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 2,
-      "statements": 13
-    },
-    "apps/web/src/pages/components/library/SeasonAside.tsx": {
-      "lines": 51,
-      "functionLines": 26,
-      "complexity": 1,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 1,
-      "statements": 1
-    },
     "apps/web/src/pages/components/library/results-envelope.tsx": {
       "lines": 82,
       "functionLines": 23,
@@ -4594,33 +4587,6 @@
       "depth": 1,
       "params": 1,
       "statements": 3
-    },
-    "apps/web/src/pages/components/library/season-strip/SeasonStripBody.tsx": {
-      "lines": 84,
-      "functionLines": 56,
-      "complexity": 6,
-      "cognitive": 4,
-      "depth": 1,
-      "params": 1,
-      "statements": 8
-    },
-    "apps/web/src/pages/components/library/season-strip/SeasonStripCard.tsx": {
-      "lines": 42,
-      "functionLines": 29,
-      "complexity": 3,
-      "cognitive": 1,
-      "depth": 0,
-      "params": 1,
-      "statements": 1
-    },
-    "apps/web/src/pages/components/library/season-strip/SeasonStripHeading.tsx": {
-      "lines": 36,
-      "functionLines": 10,
-      "complexity": 2,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 1,
-      "statements": 1
     },
     "apps/web/src/pages/components/library/statusSummary.test.ts": {
       "complexity": 1,
@@ -4656,15 +4622,6 @@
       "params": 1,
       "statements": 8
     },
-    "apps/web/src/pages/components/library/useSeasonalRead.ts": {
-      "lines": 22,
-      "functionLines": 8,
-      "complexity": 1,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 1,
-      "statements": 3
-    },
     "apps/web/src/pages/components/library/useStatusFilter.test.tsx": {
       "complexity": 1,
       "cognitive": 0,
@@ -4691,13 +4648,29 @@
       "statements": 9
     },
     "apps/web/src/pages/components/player-modal/useModalPlayerLoad.ts": {
-      "lines": 62,
-      "functionLines": 36,
+      "lines": 66,
+      "functionLines": 40,
       "complexity": 6,
       "cognitive": 1,
       "depth": 0,
       "params": 1,
       "statements": 3
+    },
+    "apps/web/src/pages/components/season-card/textBlock.test.tsx": {
+      "complexity": 8,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 9
+    },
+    "apps/web/src/pages/components/season-card/textBlock.tsx": {
+      "lines": 41,
+      "functionLines": 7,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 1
     },
     "apps/web/src/pages/components/series-card/cardMenu.tsx": {
       "lines": 126,
@@ -4761,7 +4734,7 @@
       "statements": 9
     },
     "apps/web/src/pages/components/series-card/titleBlock.tsx": {
-      "lines": 88,
+      "lines": 77,
       "functionLines": 29,
       "complexity": 3,
       "cognitive": 1,
@@ -5724,8 +5697,8 @@
       "statements": 10
     },
     "apps/web/src/player/usePlayerLoad.ts": {
-      "lines": 101,
-      "functionLines": 51,
+      "lines": 106,
+      "functionLines": 56,
       "complexity": 4,
       "cognitive": 2,
       "depth": 1,
@@ -5826,8 +5799,8 @@
       "statements": 18
     },
     "apps/web/src/tv/TvPlayPage.tsx": {
-      "lines": 154,
-      "functionLines": 110,
+      "lines": 158,
+      "functionLines": 114,
       "complexity": 8,
       "cognitive": 1,
       "depth": 1,
@@ -7395,7 +7368,7 @@
       "statements": 0
     },
     "apps/web/src/tv/useTvPlayMount.ts": {
-      "lines": 154,
+      "lines": 159,
       "functionLines": 62,
       "complexity": 9,
       "cognitive": 5,
@@ -8191,8 +8164,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 76253,
-    "tokens": 393339,
+    "lines": 76071,
+    "tokens": 393490,
     "blocks": []
   }
 }

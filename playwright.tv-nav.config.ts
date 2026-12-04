@@ -1,6 +1,16 @@
 import { defineConfig } from '@playwright/test';
 
 /**
+ * The dev server both browser suites share, and the port it listens on.
+ *
+ * 5300 is the port every checkout uses; `VISUAL_PORT` lets a worktree whose neighbour already holds
+ * it run the same contract on a private port. Without it, `reuseExistingServer` attaches to the
+ * other checkout's Vite and measures screens that are not this tree's — silently.
+ */
+const PORT = Number(process.env.VISUAL_PORT ?? 5300);
+const BASE_URL = `http://localhost:${String(PORT)}`;
+
+/**
  * The TV navigation contract: what every arrow key really does, measured in Chromium.
  *
  * Separate from `playwright.config.ts` on purpose. The visual contract measures 13 routes at three
@@ -22,7 +32,7 @@ export default defineConfig({
   forbidOnly: true,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:5300',
+    baseURL: BASE_URL,
     trace: 'off',
     video: 'off',
     screenshot: 'off',
@@ -31,9 +41,9 @@ export default defineConfig({
     { name: 'tv', use: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
   ],
   webServer: {
-    command: 'npx vite --port 5300 --strictPort',
+    command: `npx vite --port ${String(PORT)} --strictPort`,
     cwd: 'apps/web',
-    url: 'http://localhost:5300',
+    url: BASE_URL,
     reuseExistingServer: true,
     timeout: 60_000,
     stdout: 'ignore',

@@ -27,6 +27,7 @@ import {
 import type { AnimeMetadataDTO, MediaSeason } from '../api/types';
 import { useApi } from '../state/useApi';
 import { PlusIcon } from './components/icons';
+import { SeasonCardSubtitle, SeasonCardTitle } from './components/season-card/textBlock';
 
 /**
  * `/season` — the Temporada tab (task T48 §2).
@@ -186,8 +187,8 @@ export function SeasonPage(): ReactElement {
           initials: titleInitials(anime.titleRomaji),
           alt: '',
         }}
-        title={anime.titleRomaji}
-        {...(subtitleOf(anime) === undefined ? {} : { subtitle: subtitleOf(anime) })}
+        title={<SeasonCardTitle title={anime.titleRomaji} />}
+        subtitle={<SeasonCardSubtitle title={subtitleOf(anime) ?? ''} />}
         meta={titleMetaCardLabel(anime)}
         badge={
           owned ? (

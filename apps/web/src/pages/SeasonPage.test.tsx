@@ -287,6 +287,32 @@ describe('SeasonPage — current cour and the next one (T48)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Lançando hoje' }));
     expect(await group('Lançando hoje')).toBeTruthy();
   });
+
+  it('gives every card the two reserved text boxes, even when the entry has no English title', async () => {
+    stubApi();
+    renderPage();
+
+    const current = await group('Lançando hoje');
+    const titles = [...current.querySelectorAll<HTMLElement>('.season-card-title')];
+    const subtitles = [...current.querySelectorAll<HTMLElement>('.season-card-subtitle')];
+    const cards = [...current.querySelectorAll('.ui-item')];
+
+    // One of each per card — the box is the card's, not one entry's special case.
+    expect(titles).toHaveLength(cards.length);
+    expect(subtitles).toHaveLength(cards.length);
+    for (const title of titles) {
+      expect(title.style.getPropertyValue('-webkit-line-clamp')).toBe('2');
+      expect(title.style.getPropertyValue('line-clamp')).toBe('2');
+      expect(title.style.minHeight).toBe('2.6em');
+    }
+    // The fixtures carry no English title: the line is still reserved (empty), so the meta line of
+    // this card sits where its neighbours' does instead of 15 px higher.
+    for (const subtitle of subtitles) {
+      expect(subtitle.textContent).toBe('');
+      expect(subtitle.style.getPropertyValue('-webkit-line-clamp')).toBe('1');
+      expect(subtitle.style.minHeight).toBe('1.3em');
+    }
+  });
 });
 
 describe('SeasonPage — the pure season helpers (T48)', () => {

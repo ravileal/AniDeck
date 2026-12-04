@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { titleMetaCardLabel } from '../../../api/series';
 import type { SeriesDTO } from '../../../api/types';
+import { clampedBox } from '../clampedBox';
 import { ClockIcon } from '../icons';
 import { airingCountdown } from './status';
 
@@ -17,11 +18,9 @@ import { airingCountdown } from './status';
  *
  * The desktop wall reads by column: the second card's title block has to end where the first one's
  * does, or the status tag and the meta line (`titleMetaCardLabel`) start at two different heights in
- * the same row. A one-line romaji therefore reserves two lines rather than shrinking its own box:
- * `2.6em` is two lines of the `1.3` line-height this block pins, and `line-clamp: 2` stops a third
- * line from doing to the next row what the short title did to its neighbour. Both the prefixed and
- * the standard property are set — the kit ships only the prefixed one, and an engine that reads the
- * standard name should not be left unclamped.
+ * the same row. A one-line romaji therefore reserves two lines rather than shrinking its own box —
+ * the box itself is `clampedBox`, the same one the season card's two text lines use, so a change to
+ * the clamp cannot land on one screen and miss the other.
  *
  * The list row passes no block: a horizontal row has no neighbour to align to, and reserving a
  * second line there would only add air to every row.
@@ -30,17 +29,7 @@ import { airingCountdown } from './status';
  * column is ~175px wide, so the label reads at 14px/700 — the kit stops at 600, which thins out at
  * this width — while the 1.3 line-height keeps `2.6em` exactly two lines at that size.
  */
-const TITLE_BLOCK: CSSProperties = {
-  display: '-webkit-box',
-  overflow: 'hidden',
-  minHeight: '2.6em',
-  fontSize: 14,
-  fontWeight: 700,
-  lineHeight: 1.3,
-  WebkitBoxOrient: 'vertical',
-  WebkitLineClamp: 2,
-  lineClamp: 2,
-};
+const TITLE_BLOCK: CSSProperties = clampedBox(2, { fontSize: 14, fontWeight: 700 });
 
 /** The romaji title inside the reserved block; the box, never the string, is what the wall aligns. */
 export function SeriesCardTitle({ title }: { title: string }): ReactElement {

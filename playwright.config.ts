@@ -1,6 +1,17 @@
 import { defineConfig } from '@playwright/test';
 
 /**
+ * The port the contract's dev server listens on.
+ *
+ * 5300 is the port every checkout shares. `VISUAL_PORT` is how a worktree whose neighbour already
+ * holds 5300 runs the same contract on a private port: `reuseExistingServer` would otherwise attach
+ * to the *other* checkout's Vite and measure its screens while reporting them as ours, which is the
+ * one failure mode a geometry baseline cannot detect by itself.
+ */
+const PORT = Number(process.env.VISUAL_PORT ?? 5300);
+const BASE_URL = `http://localhost:${String(PORT)}`;
+
+/**
  * The visual contract: the screens' geometry, measured in a real browser.
  *
  * jsdom has no layout, so `getComputedStyle` there only echoes inline styles — the reason three
@@ -33,7 +44,7 @@ export default defineConfig({
   forbidOnly: true,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:5300',
+    baseURL: BASE_URL,
     trace: 'off',
     video: 'off',
     screenshot: 'off',
@@ -46,9 +57,9 @@ export default defineConfig({
     { name: '1920x1080', use: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
   ],
   webServer: {
-    command: 'npx vite --port 5300 --strictPort',
+    command: `npx vite --port ${String(PORT)} --strictPort`,
     cwd: 'apps/web',
-    url: 'http://localhost:5300',
+    url: BASE_URL,
     reuseExistingServer: true,
     timeout: 60_000,
     stdout: 'ignore',
