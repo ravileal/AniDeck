@@ -160,7 +160,9 @@ const sample = () =>
 
 const samples = [];
 const hit = () =>
-  samples.find((entry) => entry.caption !== '' && (expect === '' || entry.caption.includes(expect)));
+  samples.find(
+    (entry) => entry.caption !== '' && (expect === '' || entry.caption.includes(expect)),
+  );
 
 let last = null;
 let pass = 'play';
@@ -225,7 +227,8 @@ if (keepOpen) {
   await browser.close();
 }
 const advanced = samples.length > 1 && last.currentTime - samples[0].currentTime > 1.5;
-const matched = expect === '' ? captions.length > 0 : captions.some((e) => e.caption.includes(expect));
+const matched =
+  expect === '' ? captions.length > 0 : captions.some((e) => e.caption.includes(expect));
 const verdict = {
   base,
   series,
@@ -246,10 +249,13 @@ const verdict = {
 console.log(JSON.stringify(verdict, null, 2));
 if (last === null) die('the player never mounted a <video>');
 if (last.readyState < 3) die(`video sat at readyState ${last.readyState} (needs >= 3)`);
-if (!advanced) die(`currentTime did not advance (${samples[0]?.currentTime} → ${last.currentTime})`);
+if (!advanced)
+  die(`currentTime did not advance (${samples[0]?.currentTime} → ${last.currentTime})`);
 if (downloading === null) die('could not read the torrent the player is opening');
 if (!(downloading.percentDone < 1)) {
-  die(`the file finished downloading (percentDone=${downloading.percentDone}); not the case this checks`);
+  die(
+    `the file finished downloading (percentDone=${downloading.percentDone}); not the case this checks`,
+  );
 }
 if (!matched) {
   die(

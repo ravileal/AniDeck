@@ -101,6 +101,10 @@ function runContracts() {
 /** Each step is a package script, except `contracts`, which has its own runner above. */
 const steps = [
   { name: 'lint', kind: 'script' },
+  // Formatting is a CI job of its own (`Format` → `prettier --check .`). Anything the gate does not
+  // cover ships as a red CI on a green gate, so the check lives here too: cheap, and it is the one
+  // rule a lane can break without touching a test.
+  { name: 'format:check', kind: 'script' },
   { name: 'typecheck', kind: 'script' },
   { name: 'quality', kind: 'script' },
   { name: 'contracts', kind: 'contracts' },

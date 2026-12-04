@@ -48,7 +48,10 @@ const hls = [];
 page.on('response', (response) => {
   if (response.url().includes('/player/hls/')) {
     const url = response.url();
-    hls.push({ path: url.slice(url.indexOf('/player/hls/')).split('?')[0], status: response.status() });
+    hls.push({
+      path: url.slice(url.indexOf('/player/hls/')).split('?')[0],
+      status: response.status(),
+    });
   }
 });
 
