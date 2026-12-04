@@ -1,3 +1,14 @@
+## [1.2.0](https://github.com/ravileal/anime-tracker/compare/v1.1.0...v1.2.0) (2026-12-04)
+
+### Features
+
+* **library:** adopt what the folder already has when the stack boots ([a1ed2ad](https://github.com/ravileal/anime-tracker/commit/a1ed2adf7a26a73d891df85bb8f6b77ed768ccb5))
+
+### Bug Fixes
+
+* **player:** stop calling a subtitle missing while it is still being looked up ([59c67d1](https://github.com/ravileal/anime-tracker/commit/59c67d1646fa7c39e692894da9fbbdefb0d7ddb9))
+* **queue:** only claim a download when bytes are actually moving ([bdb7b12](https://github.com/ravileal/anime-tracker/commit/bdb7b12b93e9db2de987f4a754e5c6afe05457fd))
+
 ## [1.1.0](https://github.com/ravileal/anime-tracker/compare/v1.0.3...v1.1.0) (2026-12-04)
 
 ### Features
