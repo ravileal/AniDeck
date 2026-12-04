@@ -1,3 +1,9 @@
+## [1.0.1](https://github.com/ravileal/anime-tracker/compare/v1.0.0...v1.0.1) (2026-12-04)
+
+### Bug Fixes
+
+* **library-scan:** read the episode after the separator, never the title's number ([9b5291c](https://github.com/ravileal/anime-tracker/commit/9b5291c5d288f4579964e04398bac7ee67abaa17))
+
 ## 1.0.0 (2026-12-04)
 
 ### Features
