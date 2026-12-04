@@ -20,9 +20,10 @@
  *   video position. Using the ring's centre means the first `↓` after entering the player and the
  *   first `↓` after a seek both land on the same control, instead of depending on what was focused
  *   before. It is also the band the navigation oracle measures, so the two agree.
- * - `↑` on the bar leaves the OSD for the route's own way out. The library's own `tvUp` calls
- *   `hideNow()` when there is no skip-intro pill: it paints the chrome away and blurs the ring,
- *   which is exactly how a viewer loses the focus on a screen that is still playing.
+ * - `↑` on the bar is a clamp. There is nothing above the bar: the route paints no control up
+ *   there (the remote's Voltar is the way out), so the press must not fall through to the
+ *   library's `tvUp`, which calls `hideNow()`, paints the chrome away and blurs the ring — exactly
+ *   how a viewer loses the focus on a screen that is still playing.
  */
 
 /** The stops the policy owns, by the ids the library paints. */
@@ -31,17 +32,19 @@ export const TV_RING_IDS = {
   seek: '#pl-seek',
   /** The transport row under the bar (the library's `.pl-controls`). */
   row: '.pl-controls button',
-  /** The route's own way out, painted by `TvPlayPage` above the library's subtree. */
-  exit: '#tv-play-exit',
   /** The control the route opens on: the play/pause button. */
   opening: '#pl-play',
 } as const;
 
+/**
+ * Every stop on the ring: the bar and the transport row. The TV route paints no control above the
+ * bar — leaving is the remote's Voltar (`Escape`, webOS' 461), translated by `playerKeyRouting`
+ * into the library's own `onClose` — so the ring ends at the bar, not at a button in the corner.
+ */
 export interface TvRingStops {
   seek: HTMLElement | null;
   /** The visible transport buttons, in painting order. */
   row: HTMLElement[];
-  exit: HTMLElement | null;
 }
 
 /**
@@ -49,26 +52,22 @@ export interface TvRingStops {
  *
  * - `focus`: the host moved the ring and owns the key;
  * - `stay`: the key is ours and the ring does not move (a clamp at an edge);
- * - `native`: the focused element handles the key itself (a button's own `Enter`), and the player
- *   must not see it;
- * - `pass`: not a stop this policy knows — the library is still the owner.
+ * - `pass`: not a stop this policy knows — the library is still the owner. There is no `native`
+ *   case any more: the only host control that handled its own `Enter` was the way-out button, and
+ *   the five stops left are the library's, which handles their presses itself when it gets them.
  */
-export type TvRingAction =
-  { kind: 'focus'; to: HTMLElement } | { kind: 'stay' } | { kind: 'native' } | { kind: 'pass' };
+export type TvRingAction = { kind: 'focus'; to: HTMLElement } | { kind: 'stay' } | { kind: 'pass' };
 
 /** Painted, not merely in the DOM: a zero box or `display: none` is not a stop. */
 const painted = (element: Element | null): element is HTMLElement =>
   element instanceof HTMLElement && element.getClientRects().length > 0;
 
 /** The stops as they are painted right now. */
-export function readTvRing(host: ParentNode, exit: HTMLElement | null): TvRingStops {
+export function readTvRing(host: ParentNode): TvRingStops {
   const seek = host.querySelector<HTMLElement>(TV_RING_IDS.seek);
   return {
     seek: painted(seek) ? seek : null,
     row: [...host.querySelectorAll<HTMLElement>(TV_RING_IDS.row)].filter(painted),
-    // The route paints the way out exactly when the player is mountable, and it has no collapsed
-    // state: unlike the library's chrome, there is no frame where it exists and cannot be seen.
-    exit,
   };
 }
 
@@ -103,34 +102,20 @@ export function tvRingAction(
   key: string,
 ): TvRingAction {
   if (active === null) return { kind: 'pass' };
-  if (active === stops.exit) return exitAction(stops, key);
   if (active === stops.seek) return seekAction(stops, key);
   return rowAction(stops, active, key);
 }
 
-/** The way out is a real button in the top-right corner. */
-function exitAction(stops: TvRingStops, key: string): TvRingAction {
-  // `Enter`/`Space` belong to the button itself, never to the player's play-pause.
-  if (key === 'Enter' || key === ' ') return { kind: 'native' };
-  if (key === 'ArrowDown') {
-    return stops.seek === null ? { kind: 'stay' } : { kind: 'focus', to: stops.seek };
-  }
-  // Nothing above it or beside it: the corner clamps. Everything else (back, play-pause, seek)
-  // still belongs to the library.
-  return key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight'
-    ? { kind: 'stay' }
-    : { kind: 'pass' };
-}
-
-/** The progress bar hands the ring to the row on `↓` and to the way out on `↑`. */
+/** The progress bar hands the ring to the row on `↓`, and clamps on `↑`. */
 function seekAction(stops: TvRingStops, key: string): TvRingAction {
   if (key === 'ArrowDown') {
     const to = nearestTransport(stops.seek as HTMLElement, stops.row);
     return to === null ? { kind: 'stay' } : { kind: 'focus', to };
   }
-  if (key === 'ArrowUp') {
-    return stops.exit === null ? { kind: 'stay' } : { kind: 'focus', to: stops.exit };
-  }
+  // Nothing is painted above the bar. `stay` keeps the key from the library, whose `tvUp` would
+  // hide the OSD and blur the ring; leaving is Voltar (Escape/461 → the library's `onClose`), which
+  // no ring movement can take away.
+  if (key === 'ArrowUp') return { kind: 'stay' };
   // `←`/`→` are the library's seek, not a ring move.
   return { kind: 'pass' };
 }

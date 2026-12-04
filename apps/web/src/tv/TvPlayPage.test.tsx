@@ -332,19 +332,14 @@ describe('/tv/play — the way out', () => {
     expect(await screen.findByTestId('shelf-route')).toBeTruthy();
   });
 
-  it('paints the route’s own way out and keeps its Enter out of the player', async () => {
+  it('paints no way-out button: Voltar is the exit, and it is not a ring stop', async () => {
     renderPlay();
-    const mount = await mounted();
-    const exit = screen.getByRole('button', { name: 'Sair do player' });
+    await mounted();
 
-    exit.focus();
-    // A press on the way out is the button's own click: the player's play-pause must not see it.
-    const event = press('Enter');
-    expect(mount.keys).toEqual([]);
-    expect(event.defaultPrevented).toBe(false);
-
-    exit.click();
-    expect((await screen.findByTestId('series-route')).textContent).toBe('/tv/series/2');
+    // The TV route owns no corner control at all. An invisible button that still takes focus would
+    // be worse than the one it replaces, so the assertion is about the DOM, not about paint.
+    expect(screen.queryByRole('button', { name: 'Sair do player' })).toBeNull();
+    expect(document.querySelector('#tv-play-exit')).toBeNull();
   });
 });
 
@@ -487,6 +482,46 @@ describe('/tv/play — TV mode and the next episode (T40 §2)', () => {
     expect(host.querySelector('#player-close')).toBeNull();
     // The pill is the one control the remote *does* reach.
     expect(host.querySelector('#seek-next-episode')).not.toBeNull();
+    handle.destroy();
+    host.remove();
+    load.mockRestore();
+    play.mockRestore();
+    pause.mockRestore();
+  });
+});
+
+/* ========================================================================== */
+/* A remoção é do modo TV: o player de desktop mantém o (x) da biblioteca     */
+/* ========================================================================== */
+
+describe('the desktop player', () => {
+  /**
+   * `#player-close` is the library's desktop chrome (`withClose` in its markup, which `tv: true`
+   * turns off). Removing the TV route's Sair must not touch it: the desktop mounts the same
+   * library without `tv`, and the close button is how a mouse user leaves.
+   */
+  it('keeps the library’s close button when TV mode is not requested', async () => {
+    const { mount } = await import('@ravileal/liveplay-player');
+    const host = document.createElement('div');
+    document.body.append(host);
+    const offline = ((): Promise<Response> =>
+      Promise.reject(new Error('offline'))) as unknown as typeof fetch;
+    const media = window.HTMLMediaElement.prototype;
+    const load = vi.spyOn(media, 'load').mockImplementation(() => undefined);
+    const play = vi.spyOn(media, 'play').mockImplementation(() => Promise.resolve());
+    const pause = vi.spyOn(media, 'pause').mockImplementation(() => undefined);
+
+    const handle = mount(host, {
+      baseUrl: 'http://127.0.0.1:8498',
+      token: 'sekret',
+      target: { kind: 'torrent', hash: HASH, index: 0 },
+      autoplay: true,
+      onClose: () => undefined,
+      fetch: offline,
+    });
+
+    expect(host.querySelector('#player')?.classList.contains('is-tv')).toBe(false);
+    expect(host.querySelector('#player-close')).not.toBeNull();
     handle.destroy();
     host.remove();
     load.mockRestore();

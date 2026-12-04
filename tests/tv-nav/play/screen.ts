@@ -15,9 +15,10 @@ import { openPlay } from './stream';
  *
  * The stops are the ones the library's own D-pad walks — `state.lastControl` and `tvControls()` name
  * `#pl-back`, `#pl-play`, `#pl-fwd`, `#pl-mute`, the subtitle toggle (absent with no track) and
- * `#pl-cfg`; `tvUp`/`tvDown` add the progress bar `#pl-seek` as a second row — plus the route's own
- * way out (`#tv-play-exit`), which is the destination the host's ring gives `↑` on the bar. The
- * route opens with the ring on `#pl-play` (`useTvRing`), so that is the walk's root, not `#pl-seek`.
+ * `#pl-cfg`; `tvUp`/`tvDown` add the progress bar `#pl-seek` as a second row. That is the whole
+ * ring: the route paints no corner control, because leaving is the remote's Voltar (Escape/461 →
+ * the library's `onClose`), so `↑` on the bar is the ring's top and clamps there. The route opens
+ * with the ring on `#pl-play` (`useTvRing`), so that is the walk's root, not `#pl-seek`.
  * `#pl-big-play` is painted but no key is routed to it (it is the pointer's target), so it is not a
  * stop and not measured — a node nothing can reach would only be an `unreachable` problem about
  * chrome the remote never owns.
@@ -27,13 +28,12 @@ export const SCREEN = 'tv-play-player';
 export const ROUTE = '/tv/play';
 
 /** The stops the player's D-pad owns, as painted. */
-const FOCUSABLES = '#pl-seek, .pl-controls button, #tv-play-exit';
+const FOCUSABLES = '#pl-seek, .pl-controls button';
 
-/** The rows and the lone stop above them: the progress bar, the transport controls, the way out. */
+/** The two rows of the ring: the progress bar and the transport controls. Nothing above the bar. */
 const REGIONS = [
   { name: 'seek', selector: '.pl-seek' },
   { name: 'controls', selector: '.pl-controls' },
-  { name: 'chrome', selector: '#tv-play-exit' },
 ];
 
 /** The node the screen is measured from — the route's opening focus, with no press needed. */

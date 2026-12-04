@@ -7,7 +7,7 @@ import { reportProgress } from '../player/progressReport';
 import { usePlayerKeys } from '../player/usePlayerKeys';
 import { tvRingSession, useTvRing } from '../player/useTvRing';
 import { useNextEpisode } from './episode/nextEpisode';
-import { TvPlayExit, TvPlayNotice } from './TvPlayChrome';
+import { TvPlayNotice } from './TvPlayChrome';
 import { readTvPlayState, tvPlayReturnPath, tvPlayState } from './tvPlayState';
 import { tvPlayMountTarget, useTvPlayLoad, useTvPlayMount } from './useTvPlayMount';
 import './tvPlay.css';
@@ -28,10 +28,11 @@ import './tvPlay.css';
  *    listener in the capture phase on `window` and swallows exactly the presses the player took, so
  *    one press is one action — and while the route is up the focus ring is not even mounted (the
  *    router swaps the screen), which is the strongest form of "the ring does not react".
- * 2. **`onClose` is a route, not a browser gesture.** Esc, webOS' 461 and the player's own close
- *    button all land in `onClose`, which navigates back to `/tv/series/:id` — a *route*, so it works
- *    from a deep link where `history.back()` has nowhere to go. The episode the viewer left is
- *    restored by `tvFocusMemory`, written by the series screen before it pushed this route.
+ * 2. **`onClose` is a route, not a browser gesture.** Esc and webOS' 461 — the whole way out on a
+ *    TV, where the library paints no close button — land in `onClose`, which navigates back to
+ *    `/tv/series/:id`: a *route*, so it works from a deep link where `history.back()` has nowhere to
+ *    go, and the only exit the screen offers. The episode the viewer left is restored by
+ *    `tvFocusMemory`, written by the series screen before it pushed this route.
  * 3. **`onReport` is the existing progress route.** The player reports `{position,duration}` and
  *    this screen POSTs it to `/api/v1/episodes/:id/progress` with `X-Player-Token` from the same
  *    `/playback` answer that carried the base — one writer, one `watched` verdict.
@@ -51,7 +52,6 @@ export function TvPlayPage(): ReactElement {
   const state = useMemo(() => readTvPlayState(routeState), [routeState]);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<PlayerHandle | null>(null);
-  const exitRef = useRef<HTMLButtonElement | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const seriesId = state?.seriesId ?? null;
@@ -140,14 +140,13 @@ export function TvPlayPage(): ReactElement {
    * The remote, routed: `usePlayerKeys` gives the library every press the route's ring does not own
    * (`useTvRing`), and the ring restarts from its opening stop whenever the mount identity changes.
    */
-  const ringKey = useTvRing(hostRef, exitRef, tvRingSession(state, failure));
+  const ringKey = useTvRing(hostRef, tvRingSession(state, failure));
   usePlayerKeys({ handleRef, beforeKey: ringKey });
 
   return (
     <section className="tv-play" aria-label="Player" data-tv-play>
       <div className="tv-play-host" ref={hostRef} data-tv-play-host />
 
-      <TvPlayExit visible={state !== null && failure === null} exitRef={exitRef} onLeave={leave} />
       <TvPlayNotice
         message={failure}
         onLeave={leave}

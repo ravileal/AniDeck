@@ -44,7 +44,6 @@ export function tvRingSession(
 /** What the host's ring says about a press (see `tvRingAction`). */
 export function useTvRing(
   hostRef: RefObject<HTMLDivElement>,
-  exitRef: RefObject<HTMLButtonElement>,
   session: string | null,
 ): (key: string) => PlayerKeyVerdict {
   useEffect(() => {
@@ -77,13 +76,13 @@ export function useTvRing(
 
     const onFocusIn = (event: FocusEvent): void => {
       const target = event.target;
-      if (target === exitRef.current || (target instanceof Node && host.contains(target))) wake();
+      if (target instanceof Node && host.contains(target)) wake();
     };
     document.addEventListener('focusin', onFocusIn);
 
     const keepAlive = window.setInterval(() => {
       const active = document.activeElement;
-      if (active === exitRef.current || (active !== null && host.contains(active))) wake();
+      if (active !== null && host.contains(active)) wake();
     }, KEEPALIVE_MS);
 
     return () => {
@@ -92,21 +91,20 @@ export function useTvRing(
       document.removeEventListener('focusin', onFocusIn);
       window.clearInterval(keepAlive);
     };
-  }, [exitRef, hostRef, session]);
+  }, [hostRef, session]);
 
   return useCallback(
     (key: string): PlayerKeyVerdict => {
       const host = hostRef.current;
       if (host === null) return 'pass';
-      const action = tvRingAction(readTvRing(host, exitRef.current), document.activeElement, key);
+      const action = tvRingAction(readTvRing(host), document.activeElement, key);
       if (action.kind === 'pass') return 'pass';
-      if (action.kind === 'native') return 'native';
       // Every press the ring owns is activity too: the OSD gets a fresh deadline, as it would
       // from the library's own consumed keys.
       host.querySelector('.pl-stage')?.dispatchEvent(new Event('pointermove'));
       if (action.kind === 'focus') action.to.focus({ preventScroll: true });
       return 'consumed';
     },
-    [exitRef, hostRef],
+    [hostRef],
   );
 }

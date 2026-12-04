@@ -1,46 +1,19 @@
-import type { ReactElement, RefObject } from 'react';
+import type { ReactElement } from 'react';
 
 /**
  * `/tv/play`'s own chrome, painted above the library's overlay.
  *
- * The player library owns everything inside its stage. These two pieces are the route's, and they
- * exist for two viewer moments the library cannot express: a stop above the OSD (`TvPlayExit`) and
- * a sentence when the route has no answer to mount (`TvPlayNotice`). Keeping them here leaves
- * `TvPlayPage` as the player's lifecycle and key routing, which is what the quality ratchet asks.
- */
-
-/**
- * The way out, painted whenever the player is mountable.
+ * The player library owns everything inside its stage. This piece is the route's, and it exists
+ * for one viewer moment the library cannot express: a sentence when the route has no answer to
+ * mount (`TvPlayNotice`). Keeping it here leaves `TvPlayPage` as the player's lifecycle and key
+ * routing, which is what the quality ratchet asks.
  *
- * The library's TV chrome paints no close button on purpose (the remote owns Esc/461), but a ring
- * that can only go down into the OSD has nowhere valid to go on `↑` — the library's own answer was
- * to hide the OSD and blur the ring. This is the stop `↑` from the progress bar reaches, and it is
- * always painted: a control that only appears once focused would still be an invisible focus the
- * moment the press lands.
+ * There is deliberately no close button here. The TV remote owns the way out: Voltar (Esc, webOS'
+ * 461) reaches the library's `onClose`, which this route turns into `/tv/series/:id`. A button in
+ * the corner would only be a ring stop the remote's own key makes redundant. The desktop player
+ * keeps its `#player-close` — that is the library's desktop chrome, mounted by `PlayerModal`
+ * without `tv`, not this route's.
  */
-export function TvPlayExit({
-  visible,
-  exitRef,
-  onLeave,
-}: {
-  visible: boolean;
-  exitRef: RefObject<HTMLButtonElement>;
-  onLeave: () => void;
-}): ReactElement | null {
-  if (!visible) return null;
-  return (
-    <button
-      ref={exitRef}
-      id="tv-play-exit"
-      className="tv-play-exit"
-      type="button"
-      aria-label="Sair do player"
-      onClick={onLeave}
-    >
-      Sair
-    </button>
-  );
-}
 
 /** A state that cannot be mounted (a reload, a bookmark, a hand-written URL, a dead player), never a black screen. */
 export function TvPlayNotice({

@@ -3,7 +3,8 @@ import { nearestTransport, tvRingAction } from './tvRing';
 
 /**
  * The rules the TV player's ring adds to the library's D-pad: the opening stop, the seek row's
- * deterministic `↓`, the clamped ends, and the way out on `↑`.
+ * deterministic `↓`, the clamped ends, and the top of the ring — the bar, with no way-out stop
+ * above it (the remote's Voltar is the exit, and it is not a ring movement).
  *
  * The boxes are the ones the 1920×1080 route paints (the versioned graph's own): the bar spans the
  * screen, the transport row starts at its left edge, and the settings gear sits on the far right.
@@ -34,9 +35,8 @@ const play = element('pl-play', { x: 112, y: 980, width: 56, height: 56 });
 const fwd = element('pl-fwd', { x: 180, y: 980, width: 56, height: 56 });
 const mute = element('pl-mute', { x: 248, y: 980, width: 56, height: 56 });
 const cfg = element('pl-cfg', { x: 1820, y: 980, width: 56, height: 56 });
-const exit = element('tv-play-exit', { x: 1780, y: 28, width: 108, height: 50 });
 const row = [back, play, fwd, mute, cfg];
-const stops = { seek, row, exit };
+const stops = { seek, row };
 
 describe('the seek row', () => {
   it('sends ↓ to the transport control nearest the bar, not the row’s first button', () => {
@@ -44,8 +44,8 @@ describe('the seek row', () => {
     expect(tvRingAction(stops, seek, 'ArrowDown')).toEqual({ kind: 'focus', to: mute });
   });
 
-  it('sends ↑ to the route’s way out instead of hiding the OSD', () => {
-    expect(tvRingAction(stops, seek, 'ArrowUp')).toEqual({ kind: 'focus', to: exit });
+  it('clamps ↑ on the bar instead of hiding the OSD: nothing is painted above it', () => {
+    expect(tvRingAction(stops, seek, 'ArrowUp')).toEqual({ kind: 'stay' });
   });
 
   it('leaves ← and → on the bar to the library (a seek, not a ring move)', () => {
@@ -70,24 +70,20 @@ describe('the ends of the transport row', () => {
   });
 });
 
-describe('the way out', () => {
-  it('comes back down to the bar', () => {
-    expect(tvRingAction(stops, exit, 'ArrowDown')).toEqual({ kind: 'focus', to: seek });
-  });
-
-  it('clamps every other arrow — it is a corner, not a carousel', () => {
-    for (const key of ['ArrowUp', 'ArrowLeft', 'ArrowRight']) {
-      expect(tvRingAction(stops, exit, key)).toEqual({ kind: 'stay' });
+describe('the top of the ring', () => {
+  it('has no way-out stop: the bar is the last stop upwards, on every row control too', () => {
+    // Every stop that is not the bar hands `↑` to the library, which walks the ring up the row and
+    // then to the bar — and the bar clamps (`seekAction`), so the walk terminates there.
+    for (const control of row) {
+      expect(tvRingAction(stops, control, 'ArrowUp')).toEqual({ kind: 'pass' });
     }
+    expect(tvRingAction(stops, seek, 'ArrowUp')).toEqual({ kind: 'stay' });
   });
 
-  it('still lets Voltar through to the library from the way out', () => {
-    expect(tvRingAction(stops, exit, 'Escape')).toEqual({ kind: 'pass' });
-  });
-
-  it('keeps Enter and Space for its own click, never for play-pause', () => {
-    expect(tvRingAction(stops, exit, 'Enter')).toEqual({ kind: 'native' });
-    expect(tvRingAction(stops, exit, ' ')).toEqual({ kind: 'native' });
+  it('still lets Voltar through to the library from every stop', () => {
+    for (const control of [seek, ...row]) {
+      expect(tvRingAction(stops, control, 'Escape')).toEqual({ kind: 'pass' });
+    }
   });
 
   it('does not answer for a focus that is not a stop', () => {

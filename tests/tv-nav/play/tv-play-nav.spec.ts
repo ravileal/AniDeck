@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { assertScreenGraph } from '../assert';
-import { paintOf, readExitLayer, ringClip, SHOT_DIR } from './layers';
-import { measurePlay, osdVisible, settle, snapshot } from './screen';
+import { CORNER, EXIT_ID, HUD_BAND, paintOf, readTopCorner, SHOT_DIR } from './layers';
+import { discover, measurePlay, osdVisible, settle, snapshot } from './screen';
 import { openPlay, preparePlay } from './stream';
 
 /**
@@ -23,10 +23,13 @@ import { openPlay, preparePlay } from './stream';
  *    pausing again);
  * 4. `Voltar` (Esc and webOS' 461) leaves the player for the series route it came from.
  *
- * The fifth is the one this screen learned the hard way: the way out is painted *over* a player
- * whose stage is `position: fixed; z-index: 40`, so "the node exists and takes focus" was true
- * while the button was invisible under the stage. `./layers.ts` measures the compositor's answer —
- * `elementFromPoint` at the button's centre and the accent pixels of the ring in a real screenshot.
+ * The fifth is the one this screen learned the hard way, and the reason the route has no way-out
+ * button at all. The old `#tv-play-exit` was painted *over* a player whose stage is `position:
+ * fixed; z-index: 40`, so "the node exists and takes focus" was true while the button was invisible
+ * under the stage. Hiding it would have left the worse bug — an invisible stop that still takes the
+ * ring. `./layers.ts` now proves the absence the same way it once proved the pixels: the id is
+ * nowhere in the DOM, no painted button sits in the HUD's band, the corner's pixel belongs to the
+ * player, and a real screenshot of that band is written under `test-results/`.
  */
 
 test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
@@ -154,114 +157,120 @@ test('/tv/play sai com Voltar para a rota de onde veio', async ({ page }) => {
 });
 
 /**
- * The way out has to be the pixel the viewer sees, not just a node with a box.
+ * O modo TV não tem botão de sair — nem visível, nem escondido.
  *
- * Measured the way the compositor decides it: `elementFromPoint` at the button's centre (who owns
- * that pixel) and the accent pixels of the ring in a real 1920×1080 screenshot. The pill is read
- * twice — unfocused and focused — so the count cannot pass on something else accent-coloured: with
- * the ring off, the same clip must contain none.
+ * The old Sair was the only control this route painted, and the only ring stop that was not the
+ * library's. Its removal is measured twice: structurally (no node carries the id, no painted
+ * button reaches into the HUD band) and by the compositor (`elementFromPoint` at the exact patch
+ * the pill owned, plus a screenshot of the HUD band kept as evidence). The assertion is `0`, not
+ * "hidden": a control that exists but is invisible would still be a stop the ring can land on.
  */
-test('/tv/play: o botão Sair fica por cima do player e o anel de foco acende', async ({ page }) => {
+test('/tv/play não pinta botão de sair: o canto do HUD é do player', async ({ page }) => {
   await preparePlay(page);
   await openPlay(page);
 
-  const before = await readExitLayer(page);
-  expect(before.painted, 'o botão Sair não foi pintado').toBe(true);
-  expect(before.box).not.toBeNull();
-  const box = before.box!;
-
-  // Who wins the centre of the button. Before the fix this was `.pl-title`: the player's stage
-  // paints at `z-index: 40`, the route's chrome at `1`, and the taller layer owns the pixel.
-  const hit = before.at ?? { id: '', tag: 'nothing', className: '—', isExit: false };
+  const corner = await readTopCorner(page);
+  expect(corner.exits, `o modo TV ainda tem um #${EXIT_ID} no DOM`).toBe(0);
   expect(
-    hit.isExit,
-    `o centro do botão Sair [${String(box.x + box.width / 2)}, ${String(
-      box.y + box.height / 2,
-    )}] pertence a "${hit.tag}${hit.id === '' ? '' : `#${hit.id}`}" (${hit.className}), não ao botão`,
-  ).toBe(true);
+    corner.buttons.map((button) => (button.id === '' ? button.label : `#${button.id}`)),
+    'a faixa do HUD ainda tem um controle pintado — o Sair voltou por outro nome',
+  ).toEqual([]);
 
-  // The unfocused control: the clip is the pill and the 12 px around it, and nothing there is
-  // accent-coloured. This is the control for the count below.
-  const ring = ringClip(box);
-  const unfocused = await paintOf(page, ring, {
-    file: path.join(SHOT_DIR, 'exit-unfocused.png'),
-  });
-  expect(unfocused.accent, 'a pílula sem foco não devia ter pixels de acento').toBe(0);
-
-  // The real remote path to the stop: ↑ from play/pause lands on the bar, the bar's ↑ on the exit.
-  await page.keyboard.press('ArrowUp');
-  await settle(page);
-  expect((await snapshot(page)).id).toBe('pl-seek');
-  await page.keyboard.press('ArrowUp');
-  await settle(page);
-  expect((await snapshot(page)).id).toBe('tv-play-exit');
-
-  const focused = await readExitLayer(page);
-  expect(focused.outline.style).toBe('solid');
-  expect(focused.outline.width).toBe('3px');
-
-  const ringed = await paintOf(page, ring, { file: path.join(SHOT_DIR, 'exit-focused.png') });
-  expect(ringed.size).toEqual({ width: ring.width, height: ring.height });
-  expect(ringed.accent, 'o anel de foco não tem um único pixel de acento à vista').toBeGreaterThan(
-    0,
+  // The pixel the old pill owned: the player's own chrome, and not a control.
+  const hit = corner.hit;
+  expect(hit, 'nada foi pintado no centro do canto antigo').not.toBeNull();
+  expect(hit?.isControl, `o canto ainda é um controle (${hit?.tag ?? '?'}#${hit?.id ?? ''})`).toBe(
+    false,
   );
+  expect(hit?.inPlayer, 'o canto não pertence ao player: algo da rota pinta ali').toBe(true);
 
-  /*
-   * The HUD is the player's, the pill is the route's: with the stage idle (the library's own class,
-   * the state `scheduleIdle` paints after five seconds) the OSD is gone and the way out is not.
-   */
-  await page.evaluate(() => {
-    document.querySelector('.pl-stage')?.classList.add('is-idle');
-  });
-  await settle(page);
-  const idle = await readExitLayer(page);
-  expect(await osdVisible(page)).toBe(false);
-  expect(idle.at?.isExit).toBe(true);
-  expect(idle.opacity).toBe('1');
-  expect(idle.visibility).toBe('visible');
-  const idlePaint = await paintOf(page, ring, { file: path.join(SHOT_DIR, 'exit-idle.png') });
-  expect(idlePaint.accent).toBeGreaterThan(0);
+  // The evidence: the HUD band at the top of the 1920×1080 page, and the old patch itself.
+  const band = await paintOf(page, HUD_BAND, { file: path.join(SHOT_DIR, 'hud-no-exit.png') });
+  expect(band.size).toEqual({ width: HUD_BAND.width, height: HUD_BAND.height });
+  const patch = await paintOf(page, CORNER, { file: path.join(SHOT_DIR, 'corner-no-exit.png') });
+  expect(patch.accent, 'a pílula antiga ainda deixa pixels de acento no canto').toBe(0);
 
   process.stdout.write(
-    `tv-nav: tv-play-exit — caixa [${String(box.x)}, ${String(box.y)}, ${String(
-      box.width,
-    )}, ${String(box.height)}], z-index ${before.zIndex} em ${before.context?.selector ?? '?'} (${
-      before.context?.reason ?? '?'
-    }); centro = ${before.at?.tag ?? '?'}#${before.at?.id ?? ''}; acento sem foco ${String(
-      unfocused.accent,
-    )} / com foco ${String(ringed.accent)} / OSD oculto ${String(idlePaint.accent)}; luma ${String(
-      unfocused.luma,
-    )} → ${String(ringed.luma)}\n`,
+    `tv-nav: /tv/play sem sair — ids "${EXIT_ID}" no DOM: ${String(corner.exits)}; controles na faixa do HUD: ${String(
+      corner.buttons.length,
+    )}; centro do canto = ${hit?.tag ?? '?'}#${hit?.id ?? ''} (${hit?.className ?? '—'}), dentro do player: ${String(
+      hit?.inPlayer,
+    )}; acento no canto ${String(patch.accent)}; luma da faixa ${String(band.luma)}; print ${path.join(
+      SHOT_DIR,
+      'hud-no-exit.png',
+    )}\n`,
   );
 });
 
-/** The stop the way out is reached by, and that `Enter` on it still leaves the player. */
-test('/tv/play: o caminho de teclado até o Sair continua saindo do player', async ({ page }) => {
+/**
+ * A complete ↑/↓ walk, with the row crossed by ←/→ — every `document.activeElement.id` in order.
+ *
+ * The stops are the library's six: the bar, play/pause, back-10, forward-10, mute and the subtitle
+ * gear. The walk starts on the route's opening stop and presses up past the bar (which must clamp,
+ * not fall through to the library's `tvUp`, which hides the OSD), down into the transport row, and
+ * across it. The set of ids the walk visits must be *exactly* the set of painted stops: a stop that
+ * is visited but not painted is the invisible-focus bug, and a stop painted but never visited is a
+ * ring that cannot reach its own chrome.
+ *
+ * It ends with `Escape` from the bar: Voltar is the exit, and it has to be a route even after the
+ * player has been walked (the OSD is up, so the library closes the route instead of a fullscreen
+ * the TV does not have).
+ */
+test('/tv/play: a caminhada de teclado termina na barra, sem stop fantasma', async ({ page }) => {
   await preparePlay(page);
 
   await page.goto('/tv/series/2');
   await page.locator('[data-tv-series]').waitFor({ state: 'visible' });
 
   await openPlay(page);
-  expect((await snapshot(page)).id).toBe('pl-play');
+  const painted = await discover(page);
+  const paintedIds = painted.map((node) => node.id).sort();
+  expect(paintedIds).not.toContain(EXIT_ID);
 
-  for (const [key, expected] of [
-    ['ArrowUp', 'pl-seek'],
-    ['ArrowUp', 'tv-play-exit'],
-    ['ArrowDown', 'pl-seek'],
-    ['ArrowDown', 'pl-mute'],
-    ['ArrowUp', 'pl-seek'],
-    ['ArrowUp', 'tv-play-exit'],
-  ] as const) {
+  const WALK = [
+    'ArrowUp',
+    'ArrowUp',
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowLeft',
+    'ArrowLeft',
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowRight',
+    'ArrowRight',
+    'ArrowRight',
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowDown',
+  ] as const;
+
+  const visited: string[] = [];
+  for (const key of WALK) {
     await page.keyboard.press(key);
     await settle(page);
-    expect((await snapshot(page)).id).toBe(expected);
-    // Every stop of the walk is a pixel the viewer can see: the ring's control owns its centre.
-    const layer = await readExitLayer(page);
-    if (expected === 'tv-play-exit') expect(layer.at?.isExit).toBe(true);
+    const active = await snapshot(page);
+    const id = active?.id ?? null;
+    expect(id, `a caminhada perdeu o foco depois de ${key}`).not.toBeNull();
+    expect(paintedIds, `"${id ?? 'nada'}" recebeu o foco e não é um stop pintado`).toContain(
+      id ?? '',
+    );
+    visited.push(id as string);
   }
 
-  await page.keyboard.press('Enter');
+  // Every painted stop was reached, and nothing else was.
+  expect([...new Set(visited)].sort()).toEqual(paintedIds);
+
+  // Voltar, from the top of the ring, is a route back to the series.
+  await page.keyboard.press('ArrowUp');
+  await settle(page);
+  expect((await snapshot(page)).id).toBe('pl-seek');
+  await page.keyboard.press('Escape');
   await page.waitForURL('**/tv/series/2');
   await expect(page.locator('[data-tv-play]')).toHaveCount(0);
+
+  process.stdout.write(
+    `tv-nav: /tv/play caminhada — ${visited.join(' → ')}; stops pintados ${paintedIds.join(', ')}; Escape → /tv/series/2\n`,
+  );
 });

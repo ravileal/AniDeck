@@ -89,21 +89,6 @@
         "ArrowRight",
         "ArrowRight"
       ]
-    },
-    {
-      "id": "tv-play-exit",
-      "label": "Sair do player",
-      "region": "chrome",
-      "box": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
-      "approach": [
-        "ArrowUp",
-        "ArrowUp"
-      ]
     }
   ],
   "edges": [
@@ -156,9 +141,9 @@
     {
       "from": "pl-seek",
       "key": "ArrowUp",
-      "to": "tv-play-exit",
+      "to": null,
       "inPlace": null,
-      "repeat": "tv-play-exit",
+      "repeat": "pl-seek",
       "fromBox": {
         "x": 44,
         "y": 911,
@@ -166,19 +151,14 @@
         "height": 55
       },
       "toBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
+        "x": 44,
+        "y": 911,
+        "width": 1832,
+        "height": 55
       },
-      "expected": "tv-play-exit",
+      "expected": null,
       "expectedRegion": null,
-      "expectedBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
+      "expectedBox": null,
       "remembered": null
     },
     {
@@ -270,7 +250,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": "tv-play-exit",
+      "repeat": "pl-seek",
       "fromBox": {
         "x": 110,
         "y": 978,
@@ -372,7 +352,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": "tv-play-exit",
+      "repeat": "pl-seek",
       "fromBox": {
         "x": 42,
         "y": 978,
@@ -479,7 +459,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": "tv-play-exit",
+      "repeat": "pl-seek",
       "fromBox": {
         "x": 178,
         "y": 978,
@@ -586,7 +566,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": "tv-play-exit",
+      "repeat": "pl-seek",
       "fromBox": {
         "x": 246,
         "y": 978,
@@ -688,7 +668,7 @@
       "key": "ArrowUp",
       "to": "pl-seek",
       "inPlace": null,
-      "repeat": "tv-play-exit",
+      "repeat": "pl-seek",
       "fromBox": {
         "x": 1818,
         "y": 978,
@@ -733,103 +713,6 @@
       "expectedRegion": null,
       "expectedBox": null,
       "remembered": null
-    },
-    {
-      "from": "tv-play-exit",
-      "key": "ArrowLeft",
-      "to": null,
-      "inPlace": null,
-      "repeat": "tv-play-exit",
-      "fromBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
-      "toBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "tv-play-exit",
-      "key": "ArrowRight",
-      "to": null,
-      "inPlace": null,
-      "repeat": "tv-play-exit",
-      "fromBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
-      "toBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "tv-play-exit",
-      "key": "ArrowUp",
-      "to": null,
-      "inPlace": null,
-      "repeat": "tv-play-exit",
-      "fromBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
-      "toBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
-      "expected": null,
-      "expectedRegion": null,
-      "expectedBox": null,
-      "remembered": null
-    },
-    {
-      "from": "tv-play-exit",
-      "key": "ArrowDown",
-      "to": "pl-seek",
-      "inPlace": null,
-      "repeat": "pl-mute",
-      "fromBox": {
-        "x": 1793,
-        "y": 28,
-        "width": 95,
-        "height": 61
-      },
-      "toBox": {
-        "x": 44,
-        "y": 911,
-        "width": 1832,
-        "height": 55
-      },
-      "expected": "pl-seek",
-      "expectedRegion": null,
-      "expectedBox": {
-        "x": 44,
-        "y": 919,
-        "width": 1832,
-        "height": 47
-      },
-      "remembered": "pl-seek"
     }
   ],
   "terminals": [
@@ -842,6 +725,11 @@
       "from": "pl-seek",
       "key": "ArrowRight",
       "reason": "no control direita of \"Progresso\" takes the ring"
+    },
+    {
+      "from": "pl-seek",
+      "key": "ArrowUp",
+      "reason": "no control cima of \"Progresso\" takes the ring"
     },
     {
       "from": "pl-play",
@@ -877,21 +765,6 @@
       "from": "pl-cfg",
       "key": "ArrowDown",
       "reason": "no control baixo of \"Configurações de legendas\" takes the ring"
-    },
-    {
-      "from": "tv-play-exit",
-      "key": "ArrowLeft",
-      "reason": "no control esquerda of \"Sair do player\" takes the ring"
-    },
-    {
-      "from": "tv-play-exit",
-      "key": "ArrowRight",
-      "reason": "no control direita of \"Sair do player\" takes the ring"
-    },
-    {
-      "from": "tv-play-exit",
-      "key": "ArrowUp",
-      "reason": "no control cima of \"Sair do player\" takes the ring"
     }
   ],
   "knownViolations": [],
