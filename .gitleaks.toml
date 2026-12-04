@@ -30,19 +30,3 @@ else. Deliberately no `paths`: gitleaks ORs the conditions inside one entry, so 
 path here would silence every finding in the script instead of this one line."""
 regexTarget = "secret"
 regexes = ['''^SKIP_COUNTS=0$''']
-
-[[allowlists]]
-description = """The retired PLAYER_TOKEN of the sandbox player (192.168.1.12:8498), captured
-verbatim in the visual fixtures when they were recorded from the sandbox and still
-present in e0cdcf9 and the two commits before it. The working tree no longer carries
-it: both fixtures now hold a 48-zero placeholder (see tests/visual/fixtures/README.md).
-History is not rewritten for a LAN-scoped token, so the scan has to step over the old
-copies — narrowed to that one dead value, by exact text: only its first 8 hex chars
-are spelled out (the remaining 40 are wildcarded so this file does not republish the
-secret). No `paths` on purpose: conditions inside one entry are ORed, so a path would
-blanket both fixtures and let the next real token through; value-only pinning means a
-different token in those same files still fails the gate. Rotating the live token
-(regenerate PLAYER_TOKEN in infra/sandbox/.env and restart the player) is the owner's
-call and does not depend on this entry."""
-regexTarget = "secret"
-regexes = ['''^8397d75b[0-9a-f]{40}$''']
