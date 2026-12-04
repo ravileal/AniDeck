@@ -107,6 +107,24 @@ import → `media.imported` → web, and removes its fixture at the end. `--keep
 fixture for inspection; `--reset` wipes the sandbox first. See
 [`docs/runbook.md`](docs/runbook.md) §6.
 
+## CI and the published image
+
+Three workflows: `.github/workflows/ci.yml` runs the gate on pull requests and pushes to `main`,
+`release.yml` cuts the release commit, and `image.yml` builds `apps/api/Dockerfile` and pushes it
+to the GitHub Container Registry on every push to `main` (and on manual dispatch). The tags are
+`ghcr.io/ravileal/anime-tracker-api:latest` and the same name with the seven-character commit sha;
+`latest` therefore tracks `main` within one push. The build uses the repository root as context,
+the workflow's own `GITHUB_TOKEN` (`packages: write`) and the Actions build cache (`type=gha`),
+and it is self-contained: the Dockerfile installs the workspace, compiles the three packages, the
+api and the web bundle, then prunes to production dependencies, so a clean clone needs no `dist/`
+built beforehand.
+
+The media-stack's `e2e-anime` job pulls this image instead of building from source, which is why
+the package must be **public** (GitHub → the package → *Change visibility*): a private package
+needs a credential that runner does not have. If it ever has to be private, the stack repository
+needs a `GHCR_TOKEN` secret holding a token with `read:packages`, and its job must log in with
+`docker login ghcr.io -u <owner> --password-stdin` before pulling.
+
 ## Runtime configuration
 
 The contract is [`docs/contracts.md`](docs/contracts.md) §Runtime configuration. Defaults are

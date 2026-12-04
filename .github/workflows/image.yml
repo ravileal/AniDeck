@@ -1,0 +1,67 @@
+name: Image
+
+# The media-stack's e2e-anime lane runs against this image instead of building the api from
+# source: the stack repo is a different checkout and has no access to this one. Publishing on
+# every push to main keeps `latest` one commit behind at most, and the sha tag pins the exact
+# image a stack run used.
+#
+# Everything the image needs is inside the context: apps/api/Dockerfile installs the pnpm
+# workspace, compiles the packages, the api and the web bundle, then prunes prod dependencies.
+# No local dist/ is required, and .dockerignore keeps one from being copied in.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # GHCR rejects uppercase path segments and repository_owner keeps the account's casing; the
+  # owner here is lowercase already, so the tag is used verbatim as documented in the README.
+  IMAGE: ghcr.io/${{ github.repository_owner }}/anime-tracker-api
+
+jobs:
+  publish:
+    name: Build and push the api image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Only the working tree is needed; the sha tag comes from the event.
+          fetch-depth: 1
+
+      # buildx with the docker-container driver is what exports the gha cache; the default
+      # docker driver cannot.
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Derive the short sha tag
+        id: tag
+        run: echo "sha=${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ steps.tag.outputs.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
