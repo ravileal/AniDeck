@@ -57,6 +57,7 @@ See `interactions/README.md` for the oracle and for the seven defects the screen
 | file | role |
 |---|---|
 | `tv-nav.spec.ts` | the four screen tests |
+| `tv-series-layout.spec.ts` | the series screen's season band: full height, rows centred, nothing cut |
 | `harness.ts` | browser side: open, discover, walk, capture scenes |
 | `graph.ts` | boxes, regions, the oracle, the versioned-graph diff |
 | `assert.ts` | the ratchet: new violation fails, recorded violation that heals also fails |

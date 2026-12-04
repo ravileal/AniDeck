@@ -25,7 +25,12 @@
    */
   grid-template-rows: minmax(0, 1fr);
   column-gap: 4%;
-  padding: 56px 64px 48px;
+  /*
+   * One 48px inset on all four sides — the safe margin `tv.css` documents — and the same value top
+   * and bottom. The vertical pair was 56/48, which put the whole two-column band 4px below the
+   * panel's centre before the season's heading had even been measured.
+   */
+  padding: 48px 64px;
   overflow: hidden;
   background: var(--bg, #0b0d12);
   color: var(--text, #f5f7fa);
@@ -324,6 +329,17 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
+  /*
+   * The heading and the season are one block, and the block sits in the middle of the panel. This
+   * is what the list did not do: a season shorter than the column hung from the top edge with the
+   * rest of the panel empty below it (measured before: 24px above the first row against 233px of
+   * void at 2160p, and 502px at 1080p with three episodes).
+   *
+   * Centring here is safe because the thing that overflows is the list itself — it is the scroller
+   * (`.tv-series-list`, `flex: 0 1 auto`), so a long season shrinks into the column and stays
+   * scrollable instead of being pushed out of the top of a centred box.
+   */
+  justify-content: center;
   min-width: 0;
   /* `min-height: 0` is what lets the list scroll instead of pushing the column past the panel. */
   min-height: 0;
@@ -370,8 +386,15 @@
  */
 .tv-series-list {
   display: flex;
-  flex: 1 1 auto;
+  /*
+   * `0 1 auto`, not `1 1 auto`: a season shorter than the column keeps its own height, which is
+   * what lets the heading and the season travel together as one centred block (see
+   * `.tv-series-episodes` above). A season taller than the column still shrinks into it — the list
+   * is the scroller, so the overflow costs it a scrollbar, never a clipped row.
+   */
+  flex: 0 1 auto;
   flex-direction: column;
+  max-height: 100%;
   gap: 10px;
   min-height: 0;
   margin: 0;
