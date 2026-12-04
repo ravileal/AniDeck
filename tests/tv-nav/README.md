@@ -63,8 +63,9 @@ See `interactions/README.md` for the oracle and for the seven defects the screen
 | `assert.ts` | the ratchet: new violation fails, recorded violation that heals also fails |
 | `screens.ts` | the four screens, their regions and rail hand-overs |
 | `graph/<screen>.json` | the contract: controls, boxes, approach paths, edges, terminals, known debt |
-| `play/tv-play-nav.spec.ts` | `/tv/play`: opening state, arrows, `Enter` on play/pause, `Voltar` |
+| `play/tv-play-nav.spec.ts` | `/tv/play`: opening state, arrows, `Enter` on play/pause, `Voltar`, the way out's layer |
 | `play/screen.ts` | the player's stops (library ids), the walk, reusing the oracle and the ratchet |
+| `play/layers.ts` | what a stop is worth as *paint*: `elementFromPoint` at its centre, accent pixels of the ring |
 | `play/stream.ts` | the local `/playback` answer and the HLS route interception |
 | `play/hls/` | the 6 s, 128×72 clip (47 KB) the player really decodes |
 
@@ -87,6 +88,23 @@ Re-record that graph with:
 ```
 TV_NAV_UPDATE=1 pnpm tv-nav --grep tv-play-player
 ```
+
+### A stop is a pixel, not a node
+
+The graph proves where the ring goes. It cannot prove the stop can be *seen*, and on this screen
+that was the whole bug: `#tv-play-exit` had a box, took the focus and answered `Enter` while the
+player's stage (`position: fixed; z-index: 40`) painted over it, so its ring was computed as
+`3px solid rgb(0, 201, 167)` and not one of those pixels reached the screen. The fix is a layer
+boundary, not a bigger number: `.tv-play-host` is `isolation: isolate`, so the library's `z-index`
+resolves inside the host and the route's chrome (`.tv-play-exit`, `z-index: 1`) is painted above
+it whatever the library picks next.
+
+`play/layers.ts` is the ruler for that: `elementFromPoint` at the button's centre must return the
+button (or a descendant), and a real screenshot of the clip around it must contain accent pixels
+when — and only when — the ring is up. The count is judged by the browser's own PNG decode, so the
+suite needs no image dependency; the screenshots land in `test-results/tv-exit/` for a human to
+open. Keep the unfocused read as the control: it has to be zero, or the count could be passing on
+something else accent-coloured.
 
 A failure reads like the sentence the owner uses:
 

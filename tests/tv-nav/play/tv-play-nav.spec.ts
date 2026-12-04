@@ -1,5 +1,7 @@
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { assertScreenGraph } from '../assert';
+import { paintOf, readExitLayer, ringClip, SHOT_DIR } from './layers';
 import { measurePlay, osdVisible, settle, snapshot } from './screen';
 import { openPlay, preparePlay } from './stream';
 
@@ -20,6 +22,11 @@ import { openPlay, preparePlay } from './stream';
  * 3. `Enter` on the play/pause control really toggles the `<video>` (playing, time advances,
  *    pausing again);
  * 4. `Voltar` (Esc and webOS' 461) leaves the player for the series route it came from.
+ *
+ * The fifth is the one this screen learned the hard way: the way out is painted *over* a player
+ * whose stage is `position: fixed; z-index: 40`, so "the node exists and takes focus" was true
+ * while the button was invisible under the stage. `./layers.ts` measures the compositor's answer —
+ * `elementFromPoint` at the button's centre and the accent pixels of the ring in a real screenshot.
  */
 
 test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
@@ -142,6 +149,119 @@ test('/tv/play sai com Voltar para a rota de onde veio', async ({ page }) => {
     Object.defineProperty(event, 'keyCode', { get: () => 461 });
     window.dispatchEvent(event);
   });
+  await page.waitForURL('**/tv/series/2');
+  await expect(page.locator('[data-tv-play]')).toHaveCount(0);
+});
+
+/**
+ * The way out has to be the pixel the viewer sees, not just a node with a box.
+ *
+ * Measured the way the compositor decides it: `elementFromPoint` at the button's centre (who owns
+ * that pixel) and the accent pixels of the ring in a real 1920×1080 screenshot. The pill is read
+ * twice — unfocused and focused — so the count cannot pass on something else accent-coloured: with
+ * the ring off, the same clip must contain none.
+ */
+test('/tv/play: o botão Sair fica por cima do player e o anel de foco acende', async ({ page }) => {
+  await preparePlay(page);
+  await openPlay(page);
+
+  const before = await readExitLayer(page);
+  expect(before.painted, 'o botão Sair não foi pintado').toBe(true);
+  expect(before.box).not.toBeNull();
+  const box = before.box!;
+
+  // Who wins the centre of the button. Before the fix this was `.pl-title`: the player's stage
+  // paints at `z-index: 40`, the route's chrome at `1`, and the taller layer owns the pixel.
+  const hit = before.at ?? { id: '', tag: 'nothing', className: '—', isExit: false };
+  expect(
+    hit.isExit,
+    `o centro do botão Sair [${String(box.x + box.width / 2)}, ${String(
+      box.y + box.height / 2,
+    )}] pertence a "${hit.tag}${hit.id === '' ? '' : `#${hit.id}`}" (${hit.className}), não ao botão`,
+  ).toBe(true);
+
+  // The unfocused control: the clip is the pill and the 12 px around it, and nothing there is
+  // accent-coloured. This is the control for the count below.
+  const ring = ringClip(box);
+  const unfocused = await paintOf(page, ring, {
+    file: path.join(SHOT_DIR, 'exit-unfocused.png'),
+  });
+  expect(unfocused.accent, 'a pílula sem foco não devia ter pixels de acento').toBe(0);
+
+  // The real remote path to the stop: ↑ from play/pause lands on the bar, the bar's ↑ on the exit.
+  await page.keyboard.press('ArrowUp');
+  await settle(page);
+  expect((await snapshot(page)).id).toBe('pl-seek');
+  await page.keyboard.press('ArrowUp');
+  await settle(page);
+  expect((await snapshot(page)).id).toBe('tv-play-exit');
+
+  const focused = await readExitLayer(page);
+  expect(focused.outline.style).toBe('solid');
+  expect(focused.outline.width).toBe('3px');
+
+  const ringed = await paintOf(page, ring, { file: path.join(SHOT_DIR, 'exit-focused.png') });
+  expect(ringed.size).toEqual({ width: ring.width, height: ring.height });
+  expect(ringed.accent, 'o anel de foco não tem um único pixel de acento à vista').toBeGreaterThan(
+    0,
+  );
+
+  /*
+   * The HUD is the player's, the pill is the route's: with the stage idle (the library's own class,
+   * the state `scheduleIdle` paints after five seconds) the OSD is gone and the way out is not.
+   */
+  await page.evaluate(() => {
+    document.querySelector('.pl-stage')?.classList.add('is-idle');
+  });
+  await settle(page);
+  const idle = await readExitLayer(page);
+  expect(await osdVisible(page)).toBe(false);
+  expect(idle.at?.isExit).toBe(true);
+  expect(idle.opacity).toBe('1');
+  expect(idle.visibility).toBe('visible');
+  const idlePaint = await paintOf(page, ring, { file: path.join(SHOT_DIR, 'exit-idle.png') });
+  expect(idlePaint.accent).toBeGreaterThan(0);
+
+  process.stdout.write(
+    `tv-nav: tv-play-exit — caixa [${String(box.x)}, ${String(box.y)}, ${String(
+      box.width,
+    )}, ${String(box.height)}], z-index ${before.zIndex} em ${before.context?.selector ?? '?'} (${
+      before.context?.reason ?? '?'
+    }); centro = ${before.at?.tag ?? '?'}#${before.at?.id ?? ''}; acento sem foco ${String(
+      unfocused.accent,
+    )} / com foco ${String(ringed.accent)} / OSD oculto ${String(idlePaint.accent)}; luma ${String(
+      unfocused.luma,
+    )} → ${String(ringed.luma)}\n`,
+  );
+});
+
+/** The stop the way out is reached by, and that `Enter` on it still leaves the player. */
+test('/tv/play: o caminho de teclado até o Sair continua saindo do player', async ({ page }) => {
+  await preparePlay(page);
+
+  await page.goto('/tv/series/2');
+  await page.locator('[data-tv-series]').waitFor({ state: 'visible' });
+
+  await openPlay(page);
+  expect((await snapshot(page)).id).toBe('pl-play');
+
+  for (const [key, expected] of [
+    ['ArrowUp', 'pl-seek'],
+    ['ArrowUp', 'tv-play-exit'],
+    ['ArrowDown', 'pl-seek'],
+    ['ArrowDown', 'pl-mute'],
+    ['ArrowUp', 'pl-seek'],
+    ['ArrowUp', 'tv-play-exit'],
+  ] as const) {
+    await page.keyboard.press(key);
+    await settle(page);
+    expect((await snapshot(page)).id).toBe(expected);
+    // Every stop of the walk is a pixel the viewer can see: the ring's control owns its centre.
+    const layer = await readExitLayer(page);
+    if (expected === 'tv-play-exit') expect(layer.at?.isExit).toBe(true);
+  }
+
+  await page.keyboard.press('Enter');
   await page.waitForURL('**/tv/series/2');
   await expect(page.locator('[data-tv-play]')).toHaveCount(0);
 });

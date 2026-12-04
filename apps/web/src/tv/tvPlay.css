@@ -4,7 +4,9 @@
  * The player library paints its own overlay (`position: fixed; inset: 0`), so this route only has
  * to be black behind it and give the mount a box that fills the viewport. Everything inside the
  * player is the library's stylesheet (`.lp-root`); nothing here reaches into it. The one exception
- * is `.tv-play-exit`, the `↑` stop above the OSD (`useTvRing`), which lives over the overlay.
+ * is `.tv-play-exit`, the `↑` stop above the OSD (`useTvRing`), which lives over the overlay —
+ * because the host seals the player's stacking context, not because the button outbids its
+ * `z-index`.
  */
 .tv-play {
   position: fixed;
@@ -17,12 +19,34 @@
 .tv-play-host {
   position: absolute;
   inset: 0;
+  /*
+   * The player's layer, sealed.
+   *
+   * The library's stage paints itself `position: fixed` at `z-index: 40` (`.lp-root .pl`), and a
+   * `position: fixed` child whose ancestors establish nothing resolves that number against the
+   * nearest stacking context — this route's `.tv-play` (`position: fixed; z-index: 40`). The
+   * route's chrome was left at `z-index: 1`, which is the same context, so the stage painted over
+   * the way out: the button had a box, took focus and answered `Enter` while owning none of its
+   * pixels (`elementFromPoint` at its centre returned `.pl-title`).
+   *
+   * `isolation: isolate` makes this host a stacking context of its own, so the library's number
+   * stops here — whatever it picks, now or in a future version, cannot outrank the route's chrome —
+   * and the player stays exactly where it was, below it. It is not `transform`/`filter`: either
+   * would also make the host a containing block for the stage's `fixed` positioning and shrink the
+   * player to the host's box instead of the viewport.
+   */
+  isolation: isolate;
 }
 
 /**
  * The route's way out, painted above the library's overlay. It is the `↑` destination of the
  * progress bar (`useTvRing`), so it has to be a real, visible stop — a control that only appears
  * once focused would still be an invisible focus the moment the press lands.
+ *
+ * `z-index: 1` is above the host's sealed layer (see `.tv-play-host`), not above the library's 40:
+ * the two numbers live in different stacking contexts, and that is the whole point. Nothing here
+ * may reach into the player's subtree, so the layer is won by containing the player, not by
+ * outbidding it.
  */
 .tv-play-exit {
   position: absolute;
