@@ -104,6 +104,70 @@ describe('episodeOfFile', () => {
   it('answers null for a special with no number', () => {
     expect(episodeOfFile('/library/x/Tokyo Revengers - OVA.mkv')).toBeNull();
   });
+
+  /**
+   * The title-number defect, measured on the shape that produced it: a series whose own name ends
+   * in a number, files named `<title> - <episode>`. A whole-name read takes the title's `2` and the
+   * three files collapse onto one episode; the number has to come from after the separator.
+   */
+  it.each<[string, number]>([
+    ['Serie 2 - 01.mkv', 1],
+    ['Serie 2 - 02.mkv', 2],
+    ['Serie 2 - 12.mkv', 12],
+    ['Serie 2 - S01E07.mkv', 7],
+  ])('reads the episode after the separator of %s', (name, expected) => {
+    expect(episodeOfFile(`/library/x/${name}`)).toBe(expected);
+  });
+
+  it('refuses a file of a numbered title whose name carries no episode', () => {
+    expect(episodeOfFile('/library/x/Serie 2 - Opening.mkv')).toBeNull();
+    expect(episodeOfFile('/library/x/Serie 2 - NCED.mkv')).toBeNull();
+  });
+
+  it('never reads the number inside a hyphenated title as an episode', () => {
+    // `2-banme` belongs to the title: the episode is the segment after ` - `.
+    const erai =
+      '[Erai-raws] Class de 2-banme ni Kawaii Onnanoko to Tomodachi ni Natta - 09 (1080p CR WEB-DL AVC AAC)[MultiSub][A6DB78AF].mkv';
+
+    expect(episodeOfFile(`/library/x/${erai}`)).toBe(9);
+    expect(episodeOfFile('/library/x/Class de 2-banme ni Kawaii Onnanoko - 03.mkv')).toBe(3);
+    expect(
+      episodeOfFile('/library/x/Class de 2-banme ni Kawaii Onnanoko - Opening.mkv'),
+    ).toBeNull();
+  });
+
+  it('reads the numbered prefix of a scene name that opens with the episode', () => {
+    const scene = '03_S1_-_1080p.BluRay.x264_-_22.Apr.2002_-_Yukari and Nyamo_Azumanga Daioh.mkv';
+
+    expect(episodeOfFile(`/library/x/${scene}`)).toBe(3);
+  });
+
+  it('does not read a size, a date or a resolution as an episode', () => {
+    expect(episodeOfFile('/library/x/[Unknown]_Show_1440x1080_[092C336A].mkv')).toBeNull();
+    expect(episodeOfFile('/library/x/[Group] Show - 1080p - HEVC.mkv')).toBeNull();
+  });
+
+  it('answers null for a credit a library marks with a letter', () => {
+    const credit =
+      '[Lolicons_Anônimos]_Flying_Witch_-_C01_(1440x1080_V_MPEG4_ISO_AVC)_[21CAF0DE].mkv';
+
+    expect(episodeOfFile(`/library/x/${credit}`)).toBeNull();
+  });
+
+  it('never reads a scene CRC as an E-prefixed episode', () => {
+    // `[E6ACF594]` is a checksum; `E6` would file a credit as episode 6 and `E40DAE92` as 40.
+    expect(
+      episodeOfFile(
+        '/library/x/[Lolicons_Anônimos]_Flying_Witch_-_C02_(1440x1080_V_MPEG4_ISO_AVC)_[E6ACF594].mkv',
+      ),
+    ).toBeNull();
+    expect(
+      episodeOfFile(
+        '/library/x/[Lolicons_Anônimos]_Flying_Witch_-_S10_(1440x1080_V_MPEG4_ISO_AVC)_[E40DAE92].mkv',
+      ),
+    ).toBeNull();
+    expect(episodeOfFile('/library/x/[Erai-raws] Show - 04 [1080p][E40DAE92].mkv')).toBe(4);
+  });
 });
 
 describe('seriesTitleFromFolder', () => {

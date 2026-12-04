@@ -228,11 +228,81 @@ export const seasonOfFile = (filePath: string, seriesFolder: string, seriesSeaso
   return seriesSeason > 0 ? seriesSeason : 1;
 };
 
-/** First positive episode number `parseRelease` reads from the file name, or `null`. */
-export const episodeOfFile = (filePath: string): number | null => {
-  const parsed = parseRelease(path.basename(filePath));
-  for (const episode of parsed.episodes) {
+/**
+ * `S01E05`, `Episode 5`, `E05`, `05v2` — a marker that names an episode by itself, so it can be
+ * trusted wherever it sits in the name (a series title rarely carries one).
+ */
+const STRUCTURED_EPISODE_RE =
+  /\bS\d{1,2}\s*E(?:P)?\s*\d{1,4}|\b(?:episode|ep)\.?\s*\d{1,4}|\bE(?:P)?\s*\d{1,4}|\b\d{1,4}\s*v\s*\d{1,2}/i;
+
+/**
+ * The separators a library file name puts between its parts: the anime ` - `, the scene `_-_`, and
+ * the bare `_`. A dash glued to both words (`2-banme`, `Erai-raws`, `WEB-DL`) is part of the word,
+ * never a separator.
+ */
+const NAME_SEPARATOR_RE = /\s+-+\s+|_+/;
+
+/**
+ * A segment that *opens* with an episode number: `01`, `01v2`, `01-03`, `01 [1080p]`, `03 (…)`.
+ * The number has to end the segment or be followed by punctuation of that shape, which keeps
+ * `1080p`, `1440x1080`, `22.Apr.2002` and `5.1` out: they are sizes and dates, not episodes.
+ */
+const LEADING_EPISODE_RE = /^(\d{1,4})(?:v\d{1,2})?(?:\s*[-~]\s*\d{1,4})?(?=$|[\s[(_])/;
+
+/** The episode a segment opens with, or `null`; a four-digit year is a date, never an episode. */
+const leadingEpisode = (segment: string): number | null => {
+  const match = LEADING_EPISODE_RE.exec(segment.trim());
+  if (match === null) return null;
+  const episode = Number.parseInt(match[1]!, 10);
+  return Number.isInteger(episode) && episode > 0 && episode < 1900 ? episode : null;
+};
+
+/** The first positive episode `parseRelease` reads from a name, or `null`. */
+const parsedEpisode = (name: string): number | null => {
+  for (const episode of parseRelease(name).episodes) {
     if (Number.isInteger(episode) && episode > 0) return episode;
+  }
+  return null;
+};
+
+/**
+ * The scene CRC a name ends with (`… [D4505F66].mkv`). Eight hex characters are not an episode,
+ * but `[E6ACF594]` reads as `E6` the moment a parser looks for an `E`-prefixed number, so the tag is
+ * dropped before anything is read: it is a checksum, never a fact about the episode.
+ */
+const CRC_TAG_RE = /\s*\[[0-9a-f]{7,8}\](?=\.[^.]+$|$)/gi;
+
+/**
+ * The episode number a library file carries, or `null` (the scan's `no_episode`).
+ *
+ * The rule the whole library depends on: **the number comes from what follows a separator, or from
+ * an `SxxEyy`-shaped marker — never from a number that is part of the series title.** A folder
+ * called `Cyberpunk- Edgerunners 2` holds `Cyberpunk- Edgerunners 2 - 01`, `- 02`, `- Opening`, and
+ * a whole-name read takes the title's `2` for the episode: the three files collapse onto one
+ * episode (one registered, two duplicates). Reading the segment after the separator instead gives
+ * 1, 2 and a refusal.
+ *
+ * Order, and why:
+ *
+ *   1. a structured marker (`S01E05`, `Episode 5`, `E05`, `05v2`) wins anywhere in the name;
+ *   2. otherwise the *last* segment that opens with a number — the episode sits after the title,
+ *      and a series literally named `86` still answers 3 for `86 - Eighty Six - 03`;
+ *   3. a name with no separator at all (`Tokyo Revengers 06 [1080p]`) keeps the whole-name read, the
+ *      only reading available for it; with a separator, a title number is never an episode.
+ */
+export const episodeOfFile = (filePath: string): number | null => {
+  const base = path.basename(filePath).replace(CRC_TAG_RE, '');
+  if (STRUCTURED_EPISODE_RE.test(base)) return parsedEpisode(base);
+
+  const segments = base
+    .replace(/\.[^.]+$/, '')
+    .split(NAME_SEPARATOR_RE)
+    .filter((segment: string) => segment.trim() !== '');
+  if (segments.length <= 1) return parsedEpisode(base);
+
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const episode = leadingEpisode(segments[index]!);
+    if (episode !== null) return episode;
   }
   return null;
 };
