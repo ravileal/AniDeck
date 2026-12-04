@@ -1,3 +1,9 @@
+## [1.2.3](https://github.com/ravileal/anime-tracker/compare/v1.2.2...v1.2.3) (2026-12-04)
+
+### Bug Fixes
+
+* **tv:** drop the exit button and leave Voltar as the way out ([f992e67](https://github.com/ravileal/anime-tracker/commit/f992e67f0a060303dd70a2f0abb649b825da8d48))
+
 ## [1.2.2](https://github.com/ravileal/anime-tracker/compare/v1.2.1...v1.2.2) (2026-12-04)
 
 ### Bug Fixes
