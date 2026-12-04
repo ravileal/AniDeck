@@ -134,7 +134,12 @@ const SCROLLBAR_GUTTER = 15;
 
 const RESERVE_SCROLLBAR_GUTTER = `html { margin-right: ${SCROLLBAR_GUTTER}px !important; }`;
 
-async function settle(page: Page): Promise<void> {
+/**
+ * Waits for the screen a reader sees: rail collapsed, fonts loaded, motion frozen, scroll still.
+ * Exported for the specs that measure geometry of their own (`continue-watching-time`) instead of
+ * comparing a baseline, so both read the same settled frame.
+ */
+export async function settle(page: Page): Promise<void> {
   const viewport = page.viewportSize();
   // The top-right corner is page padding in every screen: it hovers nothing, so no card lifts its
   // 2 px transform and no button paints its hover colour between the baseline and this run.

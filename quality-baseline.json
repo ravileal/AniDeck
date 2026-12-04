@@ -4485,8 +4485,8 @@
       "statements": 0
     },
     "apps/web/src/pages/components/continue-watching/ContinueWatchingCard.tsx": {
-      "lines": 257,
-      "functionLines": 91,
+      "lines": 288,
+      "functionLines": 100,
       "complexity": 13,
       "cognitive": 11,
       "depth": 1,
@@ -4494,7 +4494,7 @@
       "statements": 12
     },
     "apps/web/src/pages/components/continue-watching/progress.ts": {
-      "lines": 180,
+      "lines": 190,
       "functionLines": 26,
       "complexity": 13,
       "cognitive": 11,

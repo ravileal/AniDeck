@@ -2,7 +2,15 @@ import type { CSSProperties, ReactElement } from 'react';
 import { Button, ProgressBar } from '@ravileal/ui';
 import { titleInitials } from '../../../api/series';
 import type { PlaybackTarget } from '../PlayerModal';
-import { airingState, episodeLongLabel, episodeTimes, hasStarted, playedPercent } from './progress';
+import './ContinueWatchingCard.css';
+import {
+  airingState,
+  compactRemaining,
+  episodeLongLabel,
+  episodeTimes,
+  hasStarted,
+  playedPercent,
+} from './progress';
 import type { ContinueWatchingEntry } from './progress';
 
 /**
@@ -147,19 +155,33 @@ const footStyle: CSSProperties = {
   minWidth: 0,
 };
 
+/**
+ * The clock is data, so it never shrinks (T49 follow-up): it used to be the line's only flexible
+ * item, and absorbed the whole deficit — 75.8 px of `0:07 de 24:29` cut to 10 px, painted `0.` No
+ * ellipsis can rescue a clock, because a truncated number is a *wrong* number.
+ */
 const elapsedStyle: CSSProperties = {
-  overflow: 'hidden',
+  flexShrink: 0,
   color: 'var(--muted)',
   fontSize: 12,
   fontVariantNumeric: 'tabular-nums',
-  textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 };
 
+/**
+ * The minutes left: the one item on the line that may cede, because it is the only *derived* text
+ * there (`0:07 de 24:29` already implies the 25 minutes). `minWidth: 0` is what lets a flex item go
+ * under its own text width; the ellipsis keeps whatever survives readable. The measured steps that
+ * decide which wording is painted live in `ContinueWatchingCard.css`.
+ */
 const remainingStyle: CSSProperties = {
+  flex: '0 1 auto',
+  minWidth: 0,
+  overflow: 'hidden',
   color: 'var(--text)',
   fontSize: 12,
   fontWeight: 600,
+  textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
   marginLeft: 'auto',
 };
@@ -193,6 +215,7 @@ export function ContinueWatchingCard({
     <li style={{ display: 'flex', flex: `${weight} 1 0`, minWidth: 0 }}>
       <article
         aria-label={`${series.titleRomaji} ${label}`}
+        className="cw-card"
         style={featured ? featuredCardStyle : cardStyle}
       >
         {series.coverImage === null ? (
@@ -235,11 +258,19 @@ export function ContinueWatchingCard({
               label={`Progresso de ${series.titleRomaji} ${label}`}
               valueText={`${percent}%`}
             />
-            <div style={footStyle}>
+            <div style={footStyle} data-testid="continue-foot">
               {times === null ? null : (
-                <span style={elapsedStyle}>{`${times.elapsed} de ${times.total}`}</span>
+                <span style={elapsedStyle} data-testid="continue-elapsed">
+                  <span className="cw-clock-full">{`${times.elapsed} de ${times.total}`}</span>
+                  <span className="cw-clock-compact">{times.elapsed}</span>
+                </span>
               )}
-              {times === null ? null : <span style={remainingStyle}>{times.remaining}</span>}
+              {times === null ? null : (
+                <span style={remainingStyle} className="cw-remaining">
+                  <span className="cw-remaining-full">{times.remaining}</span>
+                  <span className="cw-remaining-compact">{compactRemaining(times.remaining)}</span>
+                </span>
+              )}
               <Button
                 size="sm"
                 variant={started ? 'primary' : 'secondary'}

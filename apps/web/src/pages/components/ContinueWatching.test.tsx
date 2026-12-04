@@ -1,7 +1,14 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContinueWatching } from './ContinueWatching';
-import { continueEntryFor, episodeTimes, playedPercent } from './continue-watching/progress';
+import {
+  continueEntryFor,
+  compactRemaining,
+  episodeTimes,
+  playedPercent,
+} from './continue-watching/progress';
 import type { EpisodeDTO, SeriesDTO, SeriesDetailDTO } from '../../api/types';
 
 /**
@@ -181,6 +188,17 @@ describe('episodeTimes', () => {
     expect(episodeTimes({ positionSeconds: 0, durationSeconds: 0 })).toBeNull();
     expect(episodeTimes({ positionSeconds: 120, durationSeconds: 0 })).toBeNull();
     expect(episodeTimes({ positionSeconds: Number.NaN, durationSeconds: 1469 })).toBeNull();
+  });
+});
+
+describe('compactRemaining', () => {
+  it('drops the sentence tail and nothing else', () => {
+    // What the card prints when 100 px of sentence does not fit: the same fact, minus the explaining.
+    expect(compactRemaining('25 min restantes')).toBe('25 min');
+    expect(compactRemaining('1 min restante')).toBe('1 min');
+    expect(compactRemaining('menos de 1 min restante')).toBe('menos de 1 min');
+    // A label that is already short keeps every word: there is no tail to give up.
+    expect(compactRemaining('no fim do episódio')).toBe('no fim do episódio');
   });
 });
 
@@ -485,5 +503,99 @@ describe('ContinueWatching card geometry', () => {
     expect(foot.contains(within(card).getByText('12:52 de 24:29'))).toBe(true);
     expect(foot.contains(within(card).getByText('12 min restantes'))).toBe(true);
     expect(foot.lastElementChild).toBe(cta);
+  });
+});
+
+/**
+ * The meta line's priority order, as far as jsdom can see it (T49 follow-up).
+ *
+ * The bug — the clock painted as `0.` at 1280 — is a layout fact and lives in
+ * `tests/visual/continue-watching-time.spec.ts`, where Chromium measures `scrollWidth` against
+ * `clientWidth`. What jsdom *can* pin is the declaration that makes the fix: the clock refuses to
+ * shrink, the minutes are the item that gives way, and the card's own width — not the viewport's —
+ * selects which wording is painted.
+ */
+describe('ContinueWatching meta line priorities', () => {
+  const cardOf = async (): Promise<{
+    card: HTMLElement;
+    clock: HTMLElement;
+    left: HTMLElement;
+  }> => {
+    stubFetch({ '/api/v1/series/7': detail([episode(4, { position: 772, duration: 1469 })]) });
+
+    render(<ContinueWatching series={[series]} />);
+
+    const section = await screen.findByRole('region', { name: 'Continuar assistindo' });
+    const card = within(section).getAllByRole('article')[0] as HTMLElement;
+    const clock = within(card).getByText('12:52 de 24:29').parentElement as HTMLElement;
+    const left = within(card).getByText('12 min restantes').parentElement as HTMLElement;
+    return { card, clock, left };
+  };
+
+  it('never lets the clock shrink: it is the number, not the wording', async () => {
+    const { clock } = await cardOf();
+
+    expect(clock.getAttribute('style') ?? '').toContain('flex-shrink: 0');
+    // A cut clock is a wrong clock, so there is no ellipsis on it either.
+    expect(clock.getAttribute('style') ?? '').not.toContain('text-overflow');
+  });
+
+  it('lets the minutes left cede: the only derived text on the line', async () => {
+    const { left } = await cardOf();
+    const style = left.getAttribute('style') ?? '';
+
+    expect(style).toContain('min-width: 0');
+    expect(style).toContain('text-overflow: ellipsis');
+  });
+
+  it('carries both wordings of the clock and of the minutes, for the paint to choose', async () => {
+    const { card } = await cardOf();
+
+    // The full forms and the compact ones, one of each per line: the choice is the stylesheet's.
+    expect(within(card).getByText('12:52 de 24:29', { selector: '.cw-clock-full' })).toBeTruthy();
+    expect(within(card).getByText('12:52', { selector: '.cw-clock-compact' })).toBeTruthy();
+    expect(
+      within(card).getByText('12 min restantes', { selector: '.cw-remaining-full' }),
+    ).toBeTruthy();
+    expect(within(card).getByText('12 min', { selector: '.cw-remaining-compact' })).toBeTruthy();
+  });
+});
+
+/**
+ * The cascade itself, read from the shipped stylesheet.
+ *
+ * The thresholds are measurements (75.8 px of clock + 100 px of sentence + 74 px of button + 20 px of
+ * gaps against the card's own column), so the numbers are the contract: a card 400 px wide holds the
+ * sentence, 340 px holds it without its tail, and below that the clock stays alone with the action.
+ * The widths are asserted here because a stray edit that moves one of them would silently re-open the
+ * bug at a viewport nobody prints.
+ */
+describe('ContinueWatching meta line stylesheet', () => {
+  const CSS_PATH = [
+    'src/pages/components/continue-watching/ContinueWatchingCard.css',
+    'apps/web/src/pages/components/continue-watching/ContinueWatchingCard.css',
+  ]
+    .map((relative) => resolve(process.cwd(), relative))
+    .find((candidate) => existsSync(candidate));
+
+  const css = (): string => (CSS_PATH === undefined ? '' : readFileSync(CSS_PATH, 'utf8'));
+
+  it('measures the card, not the window: the container is the card itself', () => {
+    expect(css()).toContain('container-type: inline-size');
+  });
+
+  it('hides both compact wordings by default and swaps the minutes from 400 px down', () => {
+    // Default: the wide card paints the server's own sentences, never both at once.
+    expect(css()).toMatch(/\.cw-remaining-compact,\s*\.cw-clock-compact \{\s*display: none;/);
+    expect(css()).toContain(
+      '@container cw-card (max-width: 399px) {\n  .cw-remaining-full {\n    display: none;',
+    );
+  });
+
+  it('drops the clock total before the minutes, and the minutes last', () => {
+    expect(css()).toContain(
+      '@container cw-card (max-width: 339px) {\n  .cw-clock-full {\n    display: none;',
+    );
+    expect(css()).toMatch(/@container cw-card \(max-width: 300px\) \{[\s\S]*?\.cw-remaining \{/);
   });
 });

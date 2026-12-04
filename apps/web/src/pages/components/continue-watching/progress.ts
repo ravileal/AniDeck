@@ -173,6 +173,16 @@ export const episodeTimes = (progress: {
   return { elapsed, total, remaining };
 };
 
+/**
+ * The remaining label without its explanatory tail: `25 min restantes` → `25 min`.
+ *
+ * The card prints this when the full sentence does not fit beside the clock; a label that is already
+ * short (`no fim do episódio`) comes back unchanged. The clock cannot do the same — a clock without a
+ * digit is a different time — so it is the sentence's tail that gives way, never a number.
+ */
+export const compactRemaining = (remaining: string): string =>
+  remaining.replace(/ restantes?$/, '');
+
 /** A card with a measurable clock and a position past zero is a resume; anything else is a start. */
 export const hasStarted = (entry: ContinueWatchingEntry): boolean => {
   const times = episodeTimes(entry.progress);
