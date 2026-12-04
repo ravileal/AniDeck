@@ -208,10 +208,18 @@ describe('setSeriesTracking', () => {
 });
 
 describe('removeSeries', () => {
+  /** What an api that answers nothing at all reads as (its old `204`, and any malformed body). */
+  const NOTHING_DELETED = {
+    deletedFiles: 0,
+    deletedPayloads: 0,
+    torrentsRemoved: [],
+    torrentsFailed: [],
+  };
+
   it('DELETEs with deleteFiles=false so the tracked row goes and the files stay', async () => {
     const fetchMock = stubApi(() => jsonResponse({ deletedFiles: 0 }));
 
-    await expect(removeSeries(7)).resolves.toEqual({ deletedFiles: 0 });
+    await expect(removeSeries(7)).resolves.toEqual(NOTHING_DELETED);
 
     const [input, init] = fetchMock.mock.calls[0] ?? [];
     expect(String(input)).toBe('/api/v1/series/7?deleteFiles=false');
@@ -219,15 +227,37 @@ describe('removeSeries', () => {
   });
 
   it('answers how many files the deleteFiles=true removal unlinked (T49)', async () => {
-    const fetchMock = stubApi(() => jsonResponse({ deletedFiles: 3 }));
+    const fetchMock = stubApi(() => jsonResponse({ deletedFiles: 3, deletedPayloads: 3 }));
 
-    await expect(removeSeries(7, { deleteFiles: true })).resolves.toEqual({ deletedFiles: 3 });
+    await expect(removeSeries(7, { deleteFiles: true })).resolves.toEqual({
+      ...NOTHING_DELETED,
+      deletedFiles: 3,
+      deletedPayloads: 3,
+    });
 
     const [input] = fetchMock.mock.calls[0] ?? [];
     expect(String(input)).toBe('/api/v1/series/7?deleteFiles=true');
   });
 
-  it('reads an api that still answers the old empty 204 as "no file deleted"', async () => {
+  it('carries the torrents the client dropped and the ones it refused (T96)', async () => {
+    stubApi(() =>
+      jsonResponse({
+        deletedFiles: 2,
+        deletedPayloads: 2,
+        torrentsRemoved: ['0123456789abcdef0123456789abcdef01234567'],
+        torrentsFailed: [{ infoHash: 'fedcba9876543210fedcba9876543210fedcba98', error: 'boom' }],
+      }),
+    );
+
+    await expect(removeSeries(7, { deleteFiles: true })).resolves.toEqual({
+      deletedFiles: 2,
+      deletedPayloads: 2,
+      torrentsRemoved: ['0123456789abcdef0123456789abcdef01234567'],
+      torrentsFailed: [{ infoHash: 'fedcba9876543210fedcba9876543210fedcba98', error: 'boom' }],
+    });
+  });
+
+  it('reads an api that still answers the old empty 204 as "nothing deleted"', async () => {
     stubApi(
       () =>
         ({
@@ -238,7 +268,7 @@ describe('removeSeries', () => {
         }) as unknown as Response,
     );
 
-    await expect(removeSeries(7)).resolves.toEqual({ deletedFiles: 0 });
+    await expect(removeSeries(7)).resolves.toEqual(NOTHING_DELETED);
   });
 });
 

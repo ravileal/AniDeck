@@ -1,14 +1,13 @@
-import { unlink } from 'node:fs/promises';
 import { ConflictException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import type { Logger } from '@nestjs/common';
 import type { Episode, EpisodeFile, Series } from '../db/types.js';
-import { isMissingFileError } from './series.errors.js';
 import { publishFileRemoved } from './series.removal.publish.js';
-import type { RemovalDeps } from './series.removal.support.js';
+import type { RemovalDeps } from './series.removal.deps.js';
 import {
   afterFileRemoved,
   isInsideLibrary,
   releasePlayerSessions,
+  unlinkEpisodeCopies,
 } from './series.removal.support.js';
 import { packTorrentAction, stillHasFile, torrentForEpisode } from './series.torrent.js';
 
@@ -51,25 +50,20 @@ const requireFileEpisode = async (
   return { episode, file: episode.file };
 };
 
-/** Unlink with the ENOENT exception: a row can outlive its file, and that still means "removed". */
+/**
+ * Unlink the episode's library copy and, when the row names one, its torrent payload (T96).
+ *
+ * The library unlink keeps its contract — a non-ENOENT failure throws, so the row is never cleared
+ * for a file that stayed — while the payload copy is best effort: the episode was deleted, so
+ * keeping it seeding in the download tree is exactly the orphan the owner reported.
+ */
 const unlinkEpisodeFile = async (
-  logger: Logger,
+  deps: RemovalDeps,
   file: EpisodeFile,
   series: Series,
   episode: Episode,
-): Promise<void> => {
-  try {
-    await unlink(file.path);
-    logger.log(
-      `episode file delete: unlinked ${file.path} (series ${series.id} S${episode.season}E${episode.number})`,
-    );
-  } catch (error) {
-    if (!isMissingFileError(error)) throw error;
-    logger.log(
-      `episode file delete: ${file.path} was already gone (ENOENT), counted as removed (series ${series.id} S${episode.season}E${episode.number})`,
-    );
-  }
-};
+): Promise<void> =>
+  unlinkEpisodeCopies(deps, file, `series ${series.id} S${episode.season}E${episode.number}`);
 
 /**
  * T64: the golden rule of the episode controls, enforced where it can be. The screens ask "is it
@@ -107,7 +101,7 @@ export const deleteEpisodeFile = async (
   const downloads = await deps.queueRepo.listBySeriesWithContext(series.id);
   const torrent = torrentForEpisode(downloads, episode.season, episode.number);
 
-  await unlinkEpisodeFile(deps.logger, file, series, episode);
+  await unlinkEpisodeFile(deps, file, series, episode);
 
   // T47: one transaction — the file row, `has_file` and the progress row are one fact, and a
   // failure between them would leave the database claiming a file the user just deleted.

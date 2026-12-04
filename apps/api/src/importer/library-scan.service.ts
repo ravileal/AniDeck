@@ -41,6 +41,7 @@ import type { Episode, Series } from '../db/types.js';
 import { ANILIST_CLIENT } from '../series/series.providers.js';
 import type { AniListPort } from '../series/series.providers.js';
 import { LibraryAdoption } from './library-scan.adopt.js';
+import { isAdoptable } from './library-scan.adoptable.js';
 import { listCandidates, listSeriesFolders } from './library-scan.files.js';
 import type { CandidateFile } from './library-scan.files.js';
 import { LibraryLinker } from './library-scan.link.js';
@@ -179,13 +180,27 @@ export class LibraryScanService {
     return result;
   }
 
-  /** Resolve one folder to a series and decide every candidate file below it. */
+  /**
+   * Resolve one folder to a series and decide every candidate file below it.
+   *
+   * The candidates are read before the folder is adopted (T96): a folder a delete just emptied —
+   * or one that only ever held a stray text file — has nothing to register, and adopting it would
+   * recreate the series the user just deleted as an empty ghost. Adoption is a deed for a folder
+   * whose files the database does not know, so "no file" means "nothing to adopt".
+   */
   private async scanFolder(
     folder: { name: string; path: string },
     result: MutableScanResult,
     state: ScanState,
   ): Promise<void> {
+    const candidates = await listCandidates(folder.path, this.logger);
     const match = matchSeriesFolder(folder.name, state.series);
+    if (!isAdoptable(match.series !== null, candidates.length)) {
+      this.logger.log(
+        `library scan: ${folder.path} holds no episode file, nothing to adopt (${match.reason ?? 'title_unknown'})`,
+      );
+      return;
+    }
     const reason = match.reason ?? 'title_unknown';
     const series = match.series ?? (await this.adoptFolder(folder, reason, result, state));
     if (series === null) {
@@ -193,7 +208,7 @@ export class LibraryScanService {
       return;
     }
 
-    for (const file of await listCandidates(folder.path, this.logger)) {
+    for (const file of candidates) {
       result.scanned += 1;
       await this.scanFile(folder.path, file, series, result, state);
     }

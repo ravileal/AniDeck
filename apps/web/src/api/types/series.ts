@@ -130,9 +130,7 @@ export interface WatchEpisodeDTO {
 }
 
 /**
- * Answer of `DELETE /api/v1/series/:id` (T49): how many library files the removal actually
- * unlinked. Always `0` when `deleteFiles=false` — the default leaves every file on disk.
+ * Answer of `DELETE /api/v1/series/:id` — the type moved to `types/removal.ts` when T96 gave it the
+ * download-side counts; this re-export keeps the import site the library api already uses.
  */
-export interface RemoveSeriesResultDTO {
-  deletedFiles: number;
-}
+export type { RemoveSeriesResultDTO } from './removal.js';

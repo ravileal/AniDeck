@@ -59,7 +59,7 @@ export const removeQueueImportedFiles = async (
   deps: CancelRemovalDeps,
   item: QueueItem,
 ): Promise<number> => {
-  const removal: RemovalDeps = { ...deps, logger };
+  const removal: RemovalDeps = { ...deps, transmission: null, logger };
   try {
     const series = await deps.seriesRepo.findById(item.seriesId);
     if (series === null) return 0;

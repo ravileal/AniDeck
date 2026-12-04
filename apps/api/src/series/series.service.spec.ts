@@ -178,7 +178,7 @@ const buildService = (
     publisher: {
       publish: async () => ({ eventId: 1, status: 202 }),
     } as unknown as EventPublisherPort,
-    config: { libraryPath: '/library' } as unknown as AppConfig,
+    config: { libraryPath: '/library', downloadsPath: '/downloads' } as unknown as AppConfig,
     downloadAll: {
       run: async (id: number) => {
         runs.push(id);
@@ -187,6 +187,7 @@ const buildService = (
     } as unknown as DownloadAllService,
     playerVerdicts: null,
     playerSessions: null,
+    transmission: null,
   });
   return { service, series, runs };
 };
@@ -391,12 +392,13 @@ describe('SeriesService.get — the detail list reaches the airing schedule (T9.
       publisher: {
         publish: async () => ({ eventId: 1, status: 202 }),
       } as unknown as EventPublisherPort,
-      config: { libraryPath: '/library' } as unknown as AppConfig,
+      config: { libraryPath: '/library', downloadsPath: '/downloads' } as unknown as AppConfig,
       downloadAll: {
         run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
       } as unknown as DownloadAllService,
       playerVerdicts: null,
       playerSessions: null,
+      transmission: null,
     });
 
     const dto = await service.get(1);
@@ -448,12 +450,13 @@ describe('SeriesService.get — the detail list reaches the airing schedule (T9.
       publisher: {
         publish: async () => ({ eventId: 1, status: 202 }),
       } as unknown as EventPublisherPort,
-      config: { libraryPath: '/library' } as unknown as AppConfig,
+      config: { libraryPath: '/library', downloadsPath: '/downloads' } as unknown as AppConfig,
       downloadAll: {
         run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
       } as unknown as DownloadAllService,
       playerVerdicts: null,
       playerSessions: null,
+      transmission: null,
     });
 
     const dto = await service.get(1);
@@ -676,12 +679,13 @@ const buildEpisodeHarness = (
           return { eventId: published.length, status: 202 };
         },
       } as unknown as EventPublisherPort),
-    config: { libraryPath } as unknown as AppConfig,
+    config: { libraryPath, downloadsPath: '/downloads' } as unknown as AppConfig,
     downloadAll: {
       run: async () => ({ queued: 0, skipped: 0, episodes: [], failed: [] }),
     } as unknown as DownloadAllService,
     playerVerdicts: verdicts ?? null,
     playerSessions: sessionPort,
+    transmission: null,
   });
   return { service, episodes, queue: queueRepo, published, sessions: sessionPort };
 };
@@ -1242,7 +1246,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
 
       const result = await service.remove(1, false);
 
-      expect(result).toEqual({ deletedFiles: 0 });
+      expect(result).toMatchObject({ deletedFiles: 0, deletedPayloads: 0 });
       expect(published.map((entry) => entry.topic)).toEqual(['series.removed']);
       expect(await fileExists(first)).toBe(true);
     } finally {
@@ -1267,7 +1271,7 @@ describe('SeriesService — deleting a series removes its torrents (T25.2)', () 
         } as unknown as EventPublisherPort,
       );
 
-      await expect(service.remove(1, true)).resolves.toEqual({ deletedFiles: 1 });
+      await expect(service.remove(1, true)).resolves.toMatchObject({ deletedFiles: 1 });
       expect(await fileExists(first)).toBe(false);
     } finally {
       await rm(directory, { recursive: true, force: true });

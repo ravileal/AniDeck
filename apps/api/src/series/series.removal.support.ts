@@ -1,38 +1,22 @@
-import { isAbsolute, relative, resolve } from 'node:path';
-import type { SeriesDeps } from './series.deps.js';
 import { describe } from './series.errors.js';
+import type { RemovalDeps } from './series.removal.deps.js';
 
 /**
- * The pieces a series or episode delete shares (T25.1, T49, T52).
+ * The side effects a series or episode delete owes after the database write (T25.1, T49, T52).
  *
- * `isInsideLibrary` is the disk guard every unlink passes; the two async helpers are the side
- * effects both deletes owe after the database write: telling the player to drop its copy, and
- * recording on the queue rows that the episode's file is gone.
+ * The filesystem guards and the payload/prune helpers moved to `series.removal.paths.ts` (T96) and
+ * are re-exported here, so the callers keep one import site for "what a removal shares".
  */
-
-export type RemovalDeps = Pick<
-  SeriesDeps,
-  | 'seriesRepo'
-  | 'episodeRepo'
-  | 'queueRepo'
-  | 'publisher'
-  | 'config'
-  | 'logger'
-  | 'playerVerdicts'
-  | 'playerSessions'
->;
-
-/**
- * True when `target` is inside `libraryRoot` (lexical check, the path does not have to exist).
- * `DELETE ?deleteFiles=true` only ever unlinks paths that pass this test.
- */
-export const isInsideLibrary = (libraryRoot: string, target: string): boolean => {
-  if (target.trim() === '') return false;
-  const root = resolve(libraryRoot);
-  const absolute = resolve(target);
-  const path = relative(root, absolute);
-  return path !== '' && !path.startsWith('..') && !isAbsolute(path);
-};
+export type { RemovalDeps } from './series.removal.deps.js';
+export {
+  isInsideDownloads,
+  isInsideLibrary,
+  isInsideRoot,
+  payloadPathOf,
+  pruneEmptyDirectories,
+  unlinkEpisodeCopies,
+  unlinkIfPresent,
+} from './series.removal.paths.js';
 
 /**
  * Tells the player to drop its copy of files a delete just removed (T52).

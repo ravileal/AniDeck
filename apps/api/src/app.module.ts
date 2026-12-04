@@ -33,8 +33,7 @@ import { TorrentSwapService } from './queue/torrent-swap.service.js';
 import { TorrentWatchdogService } from './queue/torrent-watchdog.service.js';
 import { TorrentWatchdogSubscriber } from './queue/torrent-watchdog.subscriber.js';
 import { WatchdogClockModule } from './queue/watchdog-clock.module.js';
-import { TRANSMISSION_PORT } from './queue/transmission.port.js';
-import { TransmissionClient } from './queue/transmission.client.js';
+import { TransmissionModule } from './queue/transmission.module.js';
 import { ReleasesModule } from './releases/releases.module.js';
 import { ScoringModule } from './scoring/scoring.module.js';
 import { SeriesModule } from './series/series.module.js';
@@ -71,6 +70,9 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     AiringModule,
     ScoringModule,
     WatchdogClockModule,
+    // T96: the download client as an exported module, so the series delete injects the same
+    // instance the queue does instead of resolving `null` through an optional token.
+    TransmissionModule,
     // T36: playback. Always mounted — with `PLAYER_ENABLED=0` both routes answer 503 instead of 404,
     // so the web can tell "the feature is off on this stack" from "this episode does not exist".
     PlayerModule,
@@ -98,7 +100,6 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
     // T29.1: the "queue changed" bus, self-wired to the repository's mutation hook.
     QueueChangeNotifier,
     QueueStreamService,
-    { provide: TRANSMISSION_PORT, useClass: TransmissionClient },
     // T28.3: the synchronous hub command, its torrent-health adapter, the swap writer and the
     // pass that decides when to use them. T28.5 moved the cadence into the hub: the pass is driven
     // by `torrent.watchdog.tick` and `TorrentWatchdogClock` is the only writer of that activity.

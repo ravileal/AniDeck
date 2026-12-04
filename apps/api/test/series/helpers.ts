@@ -32,6 +32,8 @@ import type {
 } from '../../src/releases/releases.providers.js';
 import { ANILIST_CLIENT } from '../../src/series/series.providers.js';
 import type { AniListPort } from '../../src/series/series.providers.js';
+import { TRANSMISSION_PORT } from '../../src/queue/transmission.port.js';
+import type { TransmissionPort } from '../../src/queue/transmission.port.js';
 import { fixtureJson } from '../metadata/helpers.js';
 import { missingWebDist } from '../helpers.js';
 
@@ -96,6 +98,41 @@ export interface PublishedEvent {
   options: PublishOptions;
 }
 
+/**
+ * T96: the download client behind `TRANSMISSION_PORT`, recorded instead of called.
+ *
+ * The real adapter talks HTTP to `config.transmissionUrl`, which in a spec would mean a request to
+ * whatever listens on 9091 of the machine running the tests — a production Transmission on a dev
+ * box. `failures` makes `removeTorrent` throw for the hashes named, so the "client said no" branch
+ * is covered without a socket.
+ */
+export class TransmissionStub implements TransmissionPort {
+  readonly removed: { infoHash: string; deleteLocalData: boolean }[] = [];
+  /** Hashes whose `removeTorrent` throws (the failure the delete must report, never 500). */
+  readonly failures = new Set<string>();
+
+  async listFiles(): Promise<never[]> {
+    return [];
+  }
+
+  async selectFiles(): Promise<void> {
+    return;
+  }
+
+  async removeTorrent(infoHash: string, deleteLocalData: boolean): Promise<void> {
+    this.removed.push({ infoHash, deleteLocalData });
+    if (this.failures.has(infoHash)) throw new Error(`client refused ${infoHash}`);
+  }
+
+  async stopTorrent(): Promise<void> {
+    return;
+  }
+
+  async startTorrent(): Promise<void> {
+    return;
+  }
+}
+
 export class RecordingPublisher implements EventPublisherPort {
   readonly events: PublishedEvent[] = [];
 
@@ -133,7 +170,9 @@ export interface SeriesTestApp {
   anilist: AniListStub;
   publisher: RecordingPublisher;
   releaseSearch: ReleaseSearchStub;
+  transmission: TransmissionStub;
   libraryPath: string;
+  downloadsPath: string;
   close(): Promise<void>;
 }
 
@@ -141,6 +180,11 @@ export interface SeriesTestOptions {
   anilist?: AniListStub;
   publisher?: RecordingPublisher;
   libraryPath?: string;
+  /**
+   * T96: the download tree the delete unlinks torrent payloads from. Absent means a fresh temp
+   * directory owned by the harness and removed on `close()`.
+   */
+  downloadsPath?: string;
   /**
    * The release search behind `ReleaseSearchPort` (T14.3). Absent means a stub that answers the
    * empty feed it was given, so no spec ever reaches an indexer.
@@ -168,6 +212,9 @@ export const createSeriesTestApp = async (
 ): Promise<SeriesTestApp> => {
   const libraryPath = options.libraryPath ?? mkdtempSync(join(tmpdir(), 'anime-tracker-series-'));
   const ownsLibrary = options.libraryPath === undefined;
+  const downloadsPath =
+    options.downloadsPath ?? mkdtempSync(join(tmpdir(), 'anime-tracker-downloads-'));
+  const ownsDownloads = options.downloadsPath === undefined;
   const dbPath = ':memory:';
   // The T1.1 database factory reads DB_PATH itself; keep it in sync with the overridden config.
   process.env.DB_PATH = dbPath;
@@ -175,10 +222,14 @@ export const createSeriesTestApp = async (
   const config = loadConfig({
     DB_PATH: dbPath,
     LIBRARY_PATH: libraryPath,
+    DOWNLOADS_PATH: downloadsPath,
     WEB_DIST: missingWebDist(),
     HUB_URL: 'http://127.0.0.1:8095',
     // The watchdog interval is harmless but pointless in a test app: keep it off.
     TORRENT_WATCHDOG: '0',
+    // No disk walk at boot: the spec decides when the scan runs, and a boot scan would race any
+    // spec that writes its library fixture after `createSeriesTestApp()` returned.
+    LIBRARY_SCAN_ON_BOOT: '0',
     PLAYER_ENABLED: options.playerEnabled === true ? '1' : '0',
     PLAYER_URL: options.playerUrl ?? '',
     PLAYER_TOKEN: options.playerToken ?? '',
@@ -187,6 +238,7 @@ export const createSeriesTestApp = async (
   const anilist = options.anilist ?? new AniListStub();
   const publisher = options.publisher ?? new RecordingPublisher();
   const releaseSearch = options.releaseSearch ?? new ReleaseSearchStub();
+  const transmission = new TransmissionStub();
   const pages = options.descriptions ?? {};
   const reader = async (url: string) => {
     const text = pages[url];
@@ -204,7 +256,11 @@ export const createSeriesTestApp = async (
     .overrideProvider(RELEASE_DESCRIPTION_FETCHER)
     .useValue(reader)
     .overrideProvider(RELEASES_SEARCH_PORT)
-    .useValue(releaseSearch);
+    .useValue(releaseSearch)
+    // T96: the delete asks the client to drop the torrent it just orphaned. Never the real HTTP
+    // adapter — a unit run must not reach (or depend on) an actual Transmission.
+    .overrideProvider(TRANSMISSION_PORT)
+    .useValue(transmission);
   if (options.player !== undefined) {
     builder.overrideProvider(PLAYER_PORT).useValue(options.player);
   }
@@ -221,10 +277,13 @@ export const createSeriesTestApp = async (
     anilist,
     publisher,
     releaseSearch,
+    transmission,
     libraryPath,
+    downloadsPath,
     async close(): Promise<void> {
       await app.close();
       if (ownsLibrary) rmSync(libraryPath, { recursive: true, force: true });
+      if (ownsDownloads) rmSync(downloadsPath, { recursive: true, force: true });
     },
   };
 };

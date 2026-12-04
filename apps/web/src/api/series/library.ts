@@ -8,6 +8,7 @@ import type {
   SeriesDTO,
   SeriesDetailDTO,
 } from '../types';
+import { readRemoveSeriesResult } from './removal-result';
 
 /**
  * The library's own routes: the list, the add dialog, the tracking flags and the removal (T7.2,
@@ -104,22 +105,14 @@ export const setSeriesTracking = (
 export type RemoveSeriesOptions = RequestOptions & { deleteFiles?: boolean };
 
 /**
- * The removal's file count, read defensively: an api deployed before T49 answers the old `204`
- * with no body at all, and that must read as "no file was deleted", never as a crash.
- */
-const deletedFilesOf = (body: unknown): number => {
-  if (typeof body !== 'object' || body === null) return 0;
-  const value = (body as { deletedFiles?: unknown }).deletedFiles;
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
-};
-
-/**
  * `DELETE /api/v1/series/:id?deleteFiles=` (T26.4, T44, T49) — removes the tracked row and its
- * queue bookkeeping, and answers how many library files the removal unlinked.
+ * queue bookkeeping, and answers what the removal did on disk (the library files, the torrent
+ * payloads and the torrents the client agreed to drop).
  *
  * `deleteFiles` is always spelled out at the call site instead of relying on the api default, so
  * neither the mode dialog nor the card's removal dialog can silently choose the disk for the user.
- * The count is what lets the screen say "3 arquivos apagados" instead of hiding the outcome (T49).
+ * The count is what lets the screen say "3 arquivos apagados" instead of hiding the outcome (T49);
+ * the body is read by `readRemoveSeriesResult`, which defaults every field an older api omits.
  */
 export const removeSeries = async (
   id: number,
@@ -129,5 +122,5 @@ export const removeSeries = async (
     withQuery(`/api/v1/series/${encodeURIComponent(String(id))}`, { deleteFiles }),
     { ...options, method: 'DELETE' },
   );
-  return { deletedFiles: deletedFilesOf(body) };
+  return readRemoveSeriesResult(body);
 };

@@ -507,6 +507,7 @@ const createSeriesService = (options: CreateFixtureOptions = {}) => {
     downloadAll,
     playerVerdicts: null,
     playerSessions: null,
+    transmission: null,
   });
 
   return { service, seriesRepo, episodeRepo, run, publisher };
