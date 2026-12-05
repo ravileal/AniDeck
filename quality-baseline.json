@@ -1878,7 +1878,7 @@
       "statements": 2
     },
     "apps/api/src/progress/episode-progress.service.ts": {
-      "lines": 101,
+      "lines": 106,
       "functionLines": 18,
       "complexity": 8,
       "cognitive": 3,
@@ -1896,7 +1896,7 @@
       "statements": 5
     },
     "apps/api/src/progress/progress.dto.ts": {
-      "lines": 64,
+      "lines": 78,
       "functionLines": 13,
       "complexity": 5,
       "cognitive": 2,
@@ -5695,13 +5695,13 @@
       "statements": 0
     },
     "apps/web/src/player/progressReport.ts": {
-      "lines": 63,
-      "functionLines": 28,
-      "complexity": 10,
-      "cognitive": 4,
+      "lines": 71,
+      "functionLines": 29,
+      "complexity": 11,
+      "cognitive": 5,
       "depth": 1,
       "params": 3,
-      "statements": 9
+      "statements": 10
     },
     "apps/web/src/player/tvRing.test.ts": {
       "complexity": 2,

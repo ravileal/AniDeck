@@ -378,6 +378,33 @@ describe('/tv/play — progress', () => {
     });
   });
 
+  it('A5: a below-floor report is not sent; the first one past the floor is', async () => {
+    const writes: string[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/health')) return Promise.resolve(jsonResponse({ ok: true }));
+      if (url === '/api/v1/series/2') return Promise.resolve(jsonResponse(series()));
+      if (url === '/api/v1/episodes/20/playback') return Promise.resolve(jsonResponse(playback()));
+      if (url.includes('/progress')) {
+        writes.push(url);
+        return Promise.resolve({ ok: true, status: 204 } as unknown as Response);
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderPlay();
+    const mount = await mounted();
+
+    // A three-second peek asks for a report; the host must not turn it into a progress write.
+    mount.options.onReport?.({ position: 5, duration: 1440 });
+    await Promise.resolve();
+    expect(writes).toHaveLength(0);
+
+    mount.options.onReport?.({ position: 11, duration: 1440 });
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toBe(`${window.location.origin}/api/v1/episodes/19/progress`);
+  });
+
   it('sends nothing when the episode or the token is missing', async () => {
     const fetchMock = vi.fn((_input?: RequestInfo | URL) =>
       Promise.resolve({ ok: true } as unknown as Response),

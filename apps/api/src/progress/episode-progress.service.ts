@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { resolveWatchedRemainingRatio } from '../db/config.js';
 import { EPISODE_PROGRESS_REPOSITORY, EPISODE_REPOSITORY } from '../db/nest.providers.js';
 import type { EpisodeProgressRepository, EpisodeRepository } from '../db/ports.js';
-import { isWatched } from './progress.dto.js';
+import { countsAsProgress, isWatched } from './progress.dto.js';
 import type { EpisodeProgressReportDto } from './progress.dto.js';
 
 /**
@@ -19,6 +19,10 @@ import type { EpisodeProgressReportDto } from './progress.dto.js';
  * judged, and storing it would make every later read answer "not watched" for a row that looks
  * complete. An unknown episode is a 404 `not_found`, the same answer the GET gives, which is also
  * what keeps the write from tripping the foreign key.
+ *
+ * A position at or below `PLAYER_PROGRESS_FLOOR_SECONDS` is accepted (204) but never stored: a
+ * viewer who pressed play and left after a few seconds did not advance the episode, and a short
+ * rewatch must not replace — or un-watch — what an earlier, real session recorded (A1, A4).
  */
 @Injectable()
 export class EpisodeProgressService {
@@ -32,6 +36,7 @@ export class EpisodeProgressService {
     const episodeId = requireEpisodeId(rawId);
     const input = parseReport(body);
     await this.requireEpisode(episodeId);
+    if (!countsAsProgress(input.positionSeconds)) return;
     await this.progress.upsert({ episodeId, ...input });
   }
 

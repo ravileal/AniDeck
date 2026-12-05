@@ -11,6 +11,20 @@ import type { EpisodeProgress } from '../db/types.js';
  */
 
 /**
+ * The position floor of a report (lane `player-progress`).
+ *
+ * A play-and-leave of a few seconds used to leave a row with a tiny position, which painted the
+ * episode as "almost watched" and could erase a legitimate earlier position. A report at or below
+ * this floor is not recorded at all — the row keeps whatever it had, or stays absent. The boundary
+ * is strict: 10 s exactly is still below the floor and 11 s is recorded (A2).
+ */
+export const PLAYER_PROGRESS_FLOOR_SECONDS = 10;
+
+/** `true` when a report is far enough into the file to advance the stored position. */
+export const countsAsProgress = (positionSeconds: number): boolean =>
+  Number.isFinite(positionSeconds) && positionSeconds > PLAYER_PROGRESS_FLOOR_SECONDS;
+
+/**
  * `watched = duration > 0 && (1 - position/duration) <= ratio`.
  *
  * A zero (or negative, or non-finite) duration is *not* watched: there is no ratio to judge, and
