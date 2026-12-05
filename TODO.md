@@ -115,7 +115,7 @@ watch-progress-budget → tv-status-tags → tv-card-actions. Cada lane atualiza
 | # | Frente | Lane / worktree | Status | Prova |
 | --- | --- | --- | --- | --- |
 | 1 | Delete limpa todos os dados do EP + PATCH monitored | `lane/api-episode-lifecycle` | pending | spec `lane-api-episode-lifecycle.md` A1–A6 |
-| 2 | Piso de 10 s antes de contar como assistido | `lane/player-progress` | pending | spec `lane-player-progress.md` A1–A6 |
+| 2 | Piso de 10 s antes de contar como assistido | `lane/player-progress` | done | spec `lane-player-progress.md` A1–A6 PASS; servidor `progress.dto.ts:21` + `episode-progress.service.ts:39`, cliente `progressReport.ts:51`; API `37 passed`, web `41 passed`, `GATE: PASS` |
 | 3 | Espera por progresso, não teto de 2 min | `lane/watch-progress-budget` | pending | spec `lane-watch-progress-budget.md` A1–A6 |
 | 4 | Badge de status + dado fresco após delete | `lane/tv-status-tags` | pending | spec `lane-tv-status-tags.md` A1–A8 |
 | 5 | Falha com 2 botões, cancelar com loading, monitorar EP futuro, flake | `lane/tv-card-actions` | pending | spec `lane-tv-card-actions.md` A1–A8 |

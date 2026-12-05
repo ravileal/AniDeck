@@ -30,8 +30,15 @@ export interface ReportTarget {
 export const progressPath = (episodeId: number): string => `/api/v1/episodes/${episodeId}/progress`;
 
 /**
+ * The api's position floor, mirrored here so a play-and-leave of a few seconds does not even
+ * reach the network. The server remains the source of truth (another client may post directly);
+ * this side just stops the early report at the door. Strict on 10 s, matching A2.
+ */
+export const PROGRESS_FLOOR_SECONDS = 10;
+
+/**
  * Writes one report. Resolves `true` when the api accepted it, `false` on every other outcome
- * (no episode, no token, network down, 4xx/5xx) — never rejects.
+ * (no episode, no token, below the position floor, network down, 4xx/5xx) — never rejects.
  */
 export async function reportProgress(
   target: ReportTarget,
@@ -41,6 +48,7 @@ export async function reportProgress(
   if (target.episodeId === null || !Number.isFinite(target.episodeId)) return false;
   if (target.token === '') return false;
   if (!Number.isFinite(report.position) || !Number.isFinite(report.duration)) return false;
+  if (report.position <= PROGRESS_FLOOR_SECONDS) return false;
 
   const origin = (target.origin ?? '').replace(/\/+$/, '');
   const doFetch = init.fetchImpl ?? fetch;

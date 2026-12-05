@@ -259,8 +259,9 @@ describe('GET /api/v1/series/:id/episodes — progress and thumbUrl', () => {
       size: 1,
     });
     await app.db.episodes.setHasFile(first.id, true);
-    // A known duration moves the frame from the 30 s fallback to 10% of the file.
-    await report(app, first.id, { positionSeconds: 10, durationSeconds: 1440 }).expect(204);
+    // A known duration moves the frame from the 30 s fallback to 10% of the file. The position is
+    // above the 10 s floor on purpose: this test is about the thumb, not about a short session.
+    await report(app, first.id, { positionSeconds: 11, durationSeconds: 1440 }).expect(204);
 
     const after = await request(app.app.getHttpServer())
       .get(`/api/v1/series/${seriesId}/episodes`)
@@ -381,5 +382,95 @@ describe('episode list order (the data the TV list opens on)', () => {
       .get(`/api/v1/series/${seriesId}/episodes`)
       .expect(200);
     expect(startEpisode(response.body)).toBe(1);
+  });
+});
+
+/**
+ * Lane `player-progress`: a play-and-leave of a few seconds must not look like an episode
+ * "almost watched". The floor lives on the server because the stored row is the single source of
+ * the progress bar and of the derived `watched` verdict; the report route keeps answering 204, it
+ * just does not record a position the viewer never really reached.
+ */
+describe('player progress floor (10 s of position)', () => {
+  const firstEpisodeId = async (app: SeriesTestApp, seriesId: number): Promise<number> => {
+    const response = await request(app.app.getHttpServer())
+      .get(`/api/v1/series/${seriesId}/episodes`)
+      .expect(200);
+    return response.body[0].id as number;
+  };
+
+  const episodeRow = async (
+    app: SeriesTestApp,
+    seriesId: number,
+  ): Promise<{ progress: unknown; watched: boolean }> => {
+    const response = await request(app.app.getHttpServer())
+      .get(`/api/v1/series/${seriesId}/episodes`)
+      .expect(200);
+    return response.body[0] as { progress: unknown; watched: boolean };
+  };
+
+  it('A1: a 5 s session leaves no progress and no watched verdict', async () => {
+    const app = await boot();
+    const seriesId = await addSeries(app);
+    const episodeId = await firstEpisodeId(app, seriesId);
+
+    await report(app, episodeId, { positionSeconds: 5, durationSeconds: 1440 }).expect(204);
+
+    // Nothing was recorded: no row to read, and the list says "not started".
+    expect((await readProgress(app, episodeId)).status).toBe(404);
+    const row = await episodeRow(app, seriesId);
+    expect(row.progress).toBeNull();
+    expect(row.watched).toBe(false);
+  });
+
+  it('A2: 10 s exactly is still below the floor; 11 s is recorded', async () => {
+    const app = await boot();
+    const seriesId = await addSeries(app);
+    const episodeId = await firstEpisodeId(app, seriesId);
+
+    await report(app, episodeId, { positionSeconds: 10, durationSeconds: 1440 }).expect(204);
+    expect((await readProgress(app, episodeId)).status).toBe(404);
+    expect((await episodeRow(app, seriesId)).progress).toBeNull();
+
+    await report(app, episodeId, { positionSeconds: 11, durationSeconds: 1440 }).expect(204);
+    const stored = await readProgress(app, episodeId).expect(200);
+    expect(stored.body).toMatchObject({ positionSeconds: 11, watched: false });
+  });
+
+  it('A3: a seek to 600 s counts even though wall-clock play was short', async () => {
+    const app = await boot();
+    const seriesId = await addSeries(app);
+    const episodeId = await firstEpisodeId(app, seriesId);
+
+    await report(app, episodeId, { positionSeconds: 600, durationSeconds: 1440 }).expect(204);
+
+    const stored = await readProgress(app, episodeId).expect(200);
+    expect(stored.body).toMatchObject({ positionSeconds: 600, watched: false });
+  });
+
+  it('A4: a short session does not zero legitimate earlier progress', async () => {
+    const app = await boot();
+    const seriesId = await addSeries(app);
+    const episodeId = await firstEpisodeId(app, seriesId);
+
+    await report(app, episodeId, { positionSeconds: 500, durationSeconds: 1440 }).expect(204);
+    await report(app, episodeId, { positionSeconds: 3, durationSeconds: 1440 }).expect(204);
+
+    const stored = await readProgress(app, episodeId).expect(200);
+    expect(stored.body).toMatchObject({ positionSeconds: 500, watched: false });
+  });
+
+  it('A4: a short rewatch does not un-watch an episode already watched', async () => {
+    const app = await boot();
+    const seriesId = await addSeries(app);
+    const episodeId = await firstEpisodeId(app, seriesId);
+
+    await report(app, episodeId, { positionSeconds: 1400, durationSeconds: 1440 }).expect(204);
+    expect((await readProgress(app, episodeId).expect(200)).body.watched).toBe(true);
+
+    await report(app, episodeId, { positionSeconds: 5, durationSeconds: 1440 }).expect(204);
+    const after = await readProgress(app, episodeId).expect(200);
+    expect(after.body).toMatchObject({ positionSeconds: 1400, watched: true });
+    expect((await episodeRow(app, seriesId)).watched).toBe(true);
   });
 });

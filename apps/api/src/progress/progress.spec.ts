@@ -14,7 +14,7 @@ import {
   thumbSeconds,
   torrentThumbUrl,
 } from '../player/thumb.js';
-import { isWatched, progressOf } from './progress.dto.js';
+import { countsAsProgress, isWatched, progressOf } from './progress.dto.js';
 
 /**
  * T37 F5 — the two rules the whole feature hangs on, pinned as pure functions: the 15% watched
@@ -81,6 +81,26 @@ describe('isWatched — WATCHED_REMAINING_RATIO', () => {
       watched: true,
     });
     expect(progressOf(null)).toBeNull();
+  });
+});
+
+describe('countsAsProgress — the 10 s floor', () => {
+  it('rejects a play-and-leave position at or below 10 s', () => {
+    expect(countsAsProgress(0)).toBe(false);
+    expect(countsAsProgress(5)).toBe(false);
+    // A2: 10 s exactly is still below the floor.
+    expect(countsAsProgress(10)).toBe(false);
+  });
+
+  it('records anything past 10 s, including a seek', () => {
+    expect(countsAsProgress(11)).toBe(true);
+    expect(countsAsProgress(600)).toBe(true);
+    expect(countsAsProgress(1440)).toBe(true);
+  });
+
+  it('never records a non-finite position', () => {
+    expect(countsAsProgress(Number.NaN)).toBe(false);
+    expect(countsAsProgress(Number.POSITIVE_INFINITY)).toBe(false);
   });
 });
 

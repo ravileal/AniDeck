@@ -248,6 +248,27 @@ describe('PlayerModal — progress', () => {
     expect((calls[0]?.init.headers as Record<string, string>)['x-player-token']).toBe('tok');
   });
 
+  it('A5: does not write a below-floor report from the desktop host', async () => {
+    const writes: string[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/playback')) return Promise.resolve(jsonResponse(playback()));
+      if (url.endsWith('/api/health')) return Promise.resolve(jsonResponse({ ok: true }));
+      writes.push(url);
+      return Promise.resolve(jsonResponse({}, 204));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    opened();
+    const mount = await mounted();
+    mount.options.onReport?.({ position: 4, duration: 1440 });
+    await Promise.resolve();
+    expect(writes.filter((url) => url.includes('/progress'))).toHaveLength(0);
+
+    mount.options.onReport?.({ position: 12, duration: 1440 });
+    await waitFor(() => expect(writes.filter((url) => url.includes('/progress'))).toHaveLength(1));
+  });
+
   it('reports nothing for a queue row, which has no episode of its own', async () => {
     const fetchMock = stubPlayback(jsonResponse(playback()));
     render(
