@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { ReactElement } from 'react';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EpisodeList } from './EpisodeList';
@@ -30,7 +32,9 @@ const failed = (): TvEpisodeRow =>
     synthetic: false,
   }) as unknown as TvEpisodeRow;
 
-const props = (onRetry: () => void): EpisodeListProps => ({
+const props = (
+  onRetry: () => void,
+): Omit<EpisodeListProps, 'failureKey' | 'onOpenFailure' | 'onCloseFailure'> => ({
   rows: [failed()],
   ring: { stopOf: () => 0, registerCard: () => () => undefined, isFocused: () => true },
   subfocus: {
@@ -74,13 +78,26 @@ const pressKey = (key: string): void => {
   fireEvent.keyDown(document.activeElement ?? document.body, { key });
 };
 
+/** The screen owns the dialog's open row (T87); this harness is that screen in miniature. */
+function Harness({ onRetry }: { onRetry: () => void }): ReactElement {
+  const [failureKey, setFailureKey] = useState<string | null>(null);
+  return (
+    <EpisodeList
+      {...props(onRetry)}
+      failureKey={failureKey}
+      onOpenFailure={setFailureKey}
+      onCloseFailure={() => setFailureKey(null)}
+    />
+  );
+}
+
 afterEach(() => {
   cleanup();
 });
 
 describe('the failure dialog, opened from the still (T85)', () => {
   it('gives the remote a way in, a way to the only control, and a way out', () => {
-    render(<EpisodeList {...props(vi.fn())} />);
+    render(<Harness onRetry={vi.fn()} />);
 
     // 1. The corner exists, and it is the row's press for the failure.
     const info = document.querySelector('[data-info-id="S01E03"]');
@@ -104,7 +121,7 @@ describe('the failure dialog, opened from the still (T85)', () => {
 
   it('closes with OK and never runs the row retry from inside the dialog', () => {
     const onRetry = vi.fn();
-    render(<EpisodeList {...props(onRetry)} />);
+    render(<Harness onRetry={onRetry} />);
 
     openDialog();
     pressKey('Enter');

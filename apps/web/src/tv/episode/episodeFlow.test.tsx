@@ -235,7 +235,7 @@ describe('the whole journey of one episode (onda 4)', () => {
     expect(control('delete')).toBeNull();
     // Nothing is in flight: the row says there is no file, it does not promise to watch while it
     // downloads something nobody started.
-    expect(within(node).getByText('sem arquivo')).toBeTruthy();
+    expect(node.getAttribute('aria-label')).toContain('sem arquivo');
 
     // 2. Baixar queues it, and the row paints the queue row it just created.
     click(control('download'));
@@ -245,7 +245,7 @@ describe('the whole journey of one episode (onda 4)', () => {
     // The shared corner: the download took `Baixar`'s place, and the row says why.
     expect(control('download')).toBeNull();
     expect(control('cancel')).not.toBeNull();
-    expect(within(node).getByText('Aguardando o download começar…')).toBeTruthy();
+    expect(node.getAttribute('aria-label')).toContain('Aguardando o download começar…');
 
     // 3. The player accepted the torrent: bytes move, and the row is watchable while it lands
     // (T64). The queue row is part of the answer's identity, so this is a new question — the
@@ -282,7 +282,7 @@ describe('the whole journey of one episode (onda 4)', () => {
     expect(control('delete')).not.toBeNull();
     expect(control('cancel')).toBeNull();
     expect(control('download')).toBeNull();
-    expect(within(node).getByText('pronto para assistir')).toBeTruthy();
+    expect(node.getAttribute('aria-label')).toContain('pronto para assistir');
 
     // 5. Excluir is a question first, on the control itself.
     click(control('delete'));
@@ -300,9 +300,9 @@ describe('the whole journey of one episode (onda 4)', () => {
     expect(control('download')).toBeNull();
     expect(control('cancel')).toBeNull();
 
-    // 7. The api confirmed: the `removido` band is on the card, which is still in its place, with
+    // 7. The api confirmed: the row stays in its place, the state spoken and never painted, with
     // the removal ring on the trash (the file is already gone from the read — T74).
-    await waitFor(() => expect(document.querySelector('[data-tv-removal-band]')).not.toBeNull());
+    await waitFor(() => expect(node.getAttribute('aria-label')).toContain('removido'));
     expect(node.closest('.tv-series-item-wrap')?.getAttribute('data-removal')).toBe('true');
     expect(node.closest('.tv-series-item-wrap')?.getAttribute('data-removing')).toBe('true');
     expect(control('delete')?.querySelector('.tv-series-delete-ring')).toBeTruthy();
@@ -342,10 +342,13 @@ describe('an episode whose file was deleted elsewhere', () => {
     const node = await card();
     await waitFor(() => expect(kindOf(node)).toBe('failed'));
     expect(node.getAttribute('data-playable')).toBe('false');
-    expect(within(node).getByText('O arquivo deste episódio não está mais no disco.')).toBeTruthy();
+    expect(node.getAttribute('aria-label')).toContain(
+      'O arquivo deste episódio não está mais no disco.',
+    );
     // No success badge anywhere on the card: the badge describes what the row offers, and this row
-    // offers nothing to watch.
+    // offers nothing to watch. T87: the badge never reaches the pixels at all.
     expect(within(node).queryByText('pronto para assistir')).toBeNull();
+    expect(node.textContent).not.toContain('pronto para assistir');
     expect(node.querySelector('.tv-series-seal')).toBeNull();
   });
 
@@ -367,7 +370,7 @@ describe('an episode whose file was deleted elsewhere', () => {
 
     const node = await card();
     await waitFor(() => expect(kindOf(node)).toBe('unanswered'));
-    expect(within(node).getByText('pronto para assistir')).toBeTruthy();
+    expect(node.getAttribute('aria-label')).toContain('pronto para assistir');
     expect(api.reads).toBeGreaterThanOrEqual(1);
 
     // The answer lands and the row keeps the same badge, now backed by the player itself.
@@ -376,7 +379,7 @@ describe('an episode whose file was deleted elsewhere', () => {
       await wait;
     });
     await waitFor(() => expect(kindOf(node)).toBe('downloaded'));
-    expect(within(node).getByText('pronto para assistir')).toBeTruthy();
+    expect(node.getAttribute('aria-label')).toContain('pronto para assistir');
   });
 
   it('stops offering play and gets Baixar back on the next read, with no reload of the document', async () => {
@@ -401,7 +404,7 @@ describe('an episode whose file was deleted elsewhere', () => {
     expect(after.getAttribute('data-playable')).toBe('false');
     expect(control('download')).not.toBeNull();
     expect(control('delete')).toBeNull();
-    expect(within(after).getByText('sem arquivo')).toBeTruthy();
+    expect(after.getAttribute('aria-label')).toContain('sem arquivo');
   });
 });
 
@@ -526,7 +529,9 @@ describe('the three control swaps follow the focus (T81)', () => {
 
     // The cancel asks first, then cancels; the answer is a read with no download behind it.
     click(control('cancel'));
-    await waitFor(() => expect(document.querySelector('[data-tv-confirm]')).not.toBeNull());
+    await waitFor(() =>
+      expect(control('cancel')?.getAttribute('data-cancel-confirm')).toBe('true'),
+    );
     click(control('cancel'));
 
     await waitFor(async () => expect(kindOf(await card())).toBe('missing'));

@@ -34,13 +34,13 @@ remoção das legendas. Spec: `docs/tasks/tv-episode-card-feedback.md` (branch `
 | # | Step | Status | Proof |
 | --- | --- | --- | --- |
 | 1 | Spec com contrato C1–C5, owner paths, ban-list e critérios A1–A13 | done | `docs/tasks/tv-episode-card-feedback.md` |
-| 2 | Testes vermelhos primeiro: OK no `failed` não pode chamar `POST /watch`; card sem legendas; atributos novos de play/download/cancel nulos hoje | in progress | comandos e mensagens de falha no Resultado da spec |
-| 3 | Separar a espera por ação (`watch`/`download`/`cancel`) no `pending` e no card | pending | testes de componente e transição |
-| 4 | `failed`: ativação abre o diálogo, círculo vira info, download vira retry com glifo próprio | pending | A1–A3 |
-| 5 | Play pendente: borda girando no círculo até navegar; sem anel no download | pending | A4 |
-| 6 | Download: anel indeterminado no início e aro de progresso no `Cancelar` | pending | A5–A7 |
-| 7 | Cancelar em voo: loading no botão e guarda contra segundo DELETE | pending | A8 |
-| 8 | Remover selo, frase de meta, detalhe e banda `removido` do card; manter tudo no `aria-label` | pending | A9–A10 |
-| 9 | Atualizar testes extintos, `tests/tv-anim`, baseline `/tv/series/2` e `docs/conformance.md` se aplicável | pending | diff do baseline, casos de animação |
+| 2 | Testes vermelhos primeiro: OK no `failed` não pode chamar `POST /watch`; card sem legendas; atributos novos de play/download/cancel nulos hoje | done | antes do código, `nx test web -- EpisodeCard`: `10 failed \| 48 passed (58)`; `nx test web -- TvSeriesPage -t T87`: `8 failed \| 136 skipped (144)` — diálogo ausente, watch chamado, `data-play-busy`/`data-cancel-busy`/`data-download-progress` nulos e CSS vazio |
+| 3 | Separar a espera por ação (`watch`/`download`/`cancel`) no `pending` e no card | done | `PendingState.action` em `pending.ts`, propagado por `EpisodeListItem` como `focus.pendingAction`; `nx test web -- EpisodeCard`: `58 passed (58)`; `nx test web -- TvSeriesPage`: `144 passed (144)` |
+| 4 | `failed`: ativação abre o diálogo, círculo vira info, download vira retry com glifo próprio | done | A1–A3 verdes: `TvSeriesPage.test.tsx` A1 (OK e clique sem `POST /watch`) e `EpisodeCard.test.tsx` A2/A3 (`data-tv-orb="info"`, `data-retry="true"`, retry 1×) |
+| 5 | Play pendente: borda girando no círculo até navegar; sem anel no download | done | A4 verde em `TvSeriesPage.test.tsx` (antes/durante/depois, `data-play-busy`, `.tv-series-orb-busy`) e componente |
+| 6 | Download: anel indeterminado no início e aro de progresso no `Cancelar` | done | A5–A7 verdes: `TvSeriesPage.test.tsx` A5 e `EpisodeCard.test.tsx` A6/A7 (`data-download-busy`, `data-download-progress="42"`, `--download-progress: 42`) |
+| 7 | Cancelar em voo: loading no botão e guarda contra segundo DELETE | done | A8 verde em `TvSeriesPage.test.tsx`: `data-cancel-busy`, `.tv-series-cancel-ring`, segundo clique com `deletes` em 1 |
+| 8 | Remover selo, frase de meta, detalhe e banda `removido` do card; manter tudo no `aria-label` | done | A9/A10 verdes em `EpisodeCard.test.tsx` (`it.each` de ausência) e nas jornadas (`aria-label` com `sem arquivo`, `Baixando`, `removido`, falha) |
+| 9 | Atualizar testes extintos, `tests/tv-anim`, baseline `/tv/series/2` e `docs/conformance.md` se aplicável | in progress | casos de animação/anel ainda por medir e baseline visual por re-gravar |
 | 10 | `nx test web`, `pnpm visual` e `node scripts/gate.sh` | pending | `GATE: PASS` no Resultado |
 | 11 | Reviewer read-only por critério de aceite | pending | veredito por item, com arquivo:linha |

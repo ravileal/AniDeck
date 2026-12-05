@@ -1,30 +1,16 @@
 import type { EpisodeOrb } from '../seriesNavigation';
 import type { TvEpisodeRow } from './row';
 import type { EpisodeCardState } from './state';
-
 /**
- * Everything the still paints, as one object (T83 §6).
- *
- * The reviewed bundle handed the card an eighteen-field bag (`episodeKey`, `code`, `label`,
- * `subfocus`, `armed`, `confirming`, `pending`, `pendingNote`, `note`, `noteTone`, `detail`, `seal`,
- * `media`, `orb`, …) and the screen decided half of it at the call site — including the sentence
- * (`note = row.upcoming ? 'Em breve' : row.note`) and the tone. That is a card that cannot be tested
- * without the screen, and two screens that will one day disagree.
- *
- * Here the display is a **value**: `episodeDisplay(row, context)` decides every word, tone and
- * marker, and the card only paints it. The screen keeps what is really the screen's — which row the
- * ring is on, whether the trash is armed, and what the last press is doing — and passes that as
- * `focus`/`pending`, never as copy.
+ * Everything the still paints, as one object (T83 §6): `episodeDisplay(row, context)` decides every
+ * word, tone and marker, and the card only paints it — the screen adds `focus`/`pending`, never copy.
  */
-
 /** How the stylesheet knows an in-row sentence: progress, a refusal, a date, an action. */
 export type EpisodeNoteTone = 'progress' | 'danger' | 'soon' | 'action';
-
 export interface EpisodeDisplaySeal {
   label: string;
   tone: 'success' | 'warning' | 'neutral';
 }
-
 /** A control the card paints, as far as painting is concerned. */
 export interface EpisodeDisplay {
   /** The row's identity: `data-card-id`, and the id prefix of its controls. */
@@ -55,20 +41,19 @@ export interface EpisodeDisplay {
   /** `true` when the episode has not aired: the still wears the calendar tone. */
   upcoming: boolean;
 }
-
 /** The last press, in the words the row is showing (`queuing`, `waiting`, `error`). */
 export interface EpisodePending {
   phase: 'queuing' | 'waiting' | 'error';
+  /** The verb that produced the wait, so the card lights only its own control (T87). */
+  action?: 'watch' | 'download' | 'cancel';
   message: string;
   detail?: string | null;
 }
-
 export interface EpisodeRemovalView {
   active: boolean;
   undoOpen: boolean;
   busy: boolean;
 }
-
 export interface EpisodeDisplayContext {
   /** What *this* screen is doing to the row right now (T53): it wins over the row's own copy. */
   pending?: EpisodePending | null;
@@ -77,7 +62,6 @@ export interface EpisodeDisplayContext {
   /** `true` while the cancellation is waiting for the viewer's second OK (T40 §5). */
   confirming?: boolean;
 }
-
 /** The question the cancellation asks on the row itself. */
 export const CANCEL_QUESTION = 'Cancelar o download? OK confirma';
 
@@ -123,21 +107,37 @@ const sentenceOf = (
   return { note: row.note, noteTone: toneOf(row.card), detail: null };
 };
 
+/** The words a non-removal row speaks: its failure question, or its circle, plus the state detail. */
+const spokenState = (
+  row: TvEpisodeRow,
+  sentence: { note: string | null; detail: string | null },
+): Array<string | null> => [
+  row.card.kind === 'failed'
+    ? `Por que ${row.code} falhou`
+    : row.card.kind === 'upcoming'
+      ? null
+      : row.orb.label,
+  row.seal?.label ?? null,
+  sentence.note,
+  sentence.detail,
+];
+
 /**
- * The whole accessible name, composed once.
- *
- * The reviewed bundle's duplication was here: the circle said `Em breve` and the screen appended
- * `Em breve` again. A row that has not aired is now described by its own sentence (which carries
- * the date), not by the badge plus the sentence.
+ * The whole accessible name, composed once — the pixel lost its captions (T87), so every word the
+ * row used to paint lives here: the seal, the sentence, the failure question and the detail.
  */
-const labelOf = (row: TvEpisodeRow, removal: EpisodeRemovalView, note: string | null): string => {
-  const parts: Array<string | null> = [row.code, row.title];
-  if (removal.active) {
-    parts.push(removal.undoOpen ? 'removido' : 'removendo o arquivo');
-  } else {
-    if (row.card.kind !== 'upcoming') parts.push(row.orb.label);
-    parts.push(note);
-  }
+const labelOf = (
+  row: TvEpisodeRow,
+  removal: EpisodeRemovalView,
+  sentence: { note: string | null; detail: string | null },
+): string => {
+  const parts = [
+    row.code,
+    row.title,
+    ...(removal.active
+      ? [removal.undoOpen ? 'removido' : 'removendo o arquivo']
+      : spokenState(row, sentence)),
+  ];
   return parts.filter((part): part is string => part !== null && part !== '').join(', ');
 };
 
@@ -157,7 +157,7 @@ export function episodeDisplay(
     key: row.key,
     code: row.code,
     title: row.title,
-    label: labelOf(row, removal, note),
+    label: labelOf(row, removal, { note, detail }),
     note,
     noteTone,
     detail,

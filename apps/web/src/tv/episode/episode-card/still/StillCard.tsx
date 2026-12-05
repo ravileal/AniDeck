@@ -4,48 +4,19 @@ import { actionsFor } from '../../actions';
 import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardState } from '../../state';
 import type { EpisodeCardFocus, EpisodeCardHandlers, EpisodeCardProps } from '../types';
-import { RemovalBand, RemovalCorner, StillButton } from './buttons';
+import { RemovalCorner, StillButton } from './buttons';
 import { EpisodeOrbView } from './orb';
 import { EpisodeThumb } from './thumb';
 
 /**
- * The still: the season list as a viewer on a sofa reads it — a still, a circle, a seal, a sentence
- * and the action corners.
+ * The still: the season list as a viewer on a sofa reads it — a still, a circle, the code, the title
+ * and the action corners. The state captions left the pixels in T87; the whole sentence lives in the
+ * card's `aria-label` (`display.label`), and the circle keeps only its functional number.
  *
  * Same union, same action table as the plain card; only the paint differs. Everything it says comes
  * from `display.ts` (the words, the tones, the seal, the ring's fill); the only things the screen adds
  * on top are the ring's own markers, and they arrive as `focus`, never as copy.
  */
-
-/** The sentence slot's content: the undo band, nothing, or the display's own note. */
-function MetaLine({
-  display,
-  focus,
-  removing,
-  undoOpen,
-}: {
-  display: EpisodeDisplay;
-  focus: EpisodeCardFocus;
-  removing: boolean;
-  undoOpen: boolean;
-}): ReactElement | null {
-  if (undoOpen) {
-    return <RemovalBand />;
-  }
-  if (removing || display.note === null) return null;
-  // The sentence is the display's (T83 §6): pending press, the cancellation's question, the row's
-  // own copy or a failure in plain Portuguese — the card decides none of them.
-  return (
-    <span
-      className="tv-series-item-state"
-      data-tone={display.noteTone}
-      data-tv-soon={display.noteTone === 'soon' ? 'true' : undefined}
-      data-tv-confirm={focus.confirming === true ? 'true' : undefined}
-    >
-      {display.note}
-    </span>
-  );
-}
 
 /** The corners of one row: the removal's own marker while it owns the row, the table's otherwise. */
 function Corners({
@@ -84,11 +55,9 @@ function Corners({
 /** A boolean as the attribute the stylesheet and the specs read: `'true'` or `'false'`. */
 const flag = (value: boolean): 'true' | 'false' => (value ? 'true' : 'false');
 
-/** What the last press is doing, as the row paints it: the spinner is the two in-flight phases. */
-const pendingOf = (focus: EpisodeCardFocus): { pending: string; spinning: boolean } => {
-  const pending = focus.pending ?? 'none';
-  return { pending, spinning: pending === 'queuing' || pending === 'waiting' };
-};
+/** The two in-flight phases; the action that produced them decides which control wears the wait. */
+const waiting = (focus: EpisodeCardFocus): boolean =>
+  focus.pending === 'queuing' || focus.pending === 'waiting';
 
 export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
   function StillCard(props, ref): ReactElement | null {
@@ -104,8 +73,7 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
     if (display === undefined) return null;
     const actions = actionsFor(state);
     const removing = state.kind === 'removing';
-    const undoOpen = state.kind === 'removing' && state.undoOpen;
-    const { pending, spinning } = pendingOf(focus);
+    const busy = waiting(focus);
 
     return (
       <div
@@ -117,10 +85,10 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         data-focused={flag(focus.focused === true)}
         data-subfocus={flag(focus.subfocus !== null && focus.subfocus !== undefined)}
         data-playable={flag(actions.includes('play'))}
-        data-pending={pending}
+        data-pending={focus.pending ?? 'none'}
         /* The failure's own code, for the log and for a test — never for the viewer (T83 §4). */
         data-reason={state.kind === 'failed' ? state.reason : undefined}
-        aria-busy={removing || spinning ? true : undefined}
+        aria-busy={removing || busy ? true : undefined}
         tabIndex={-1}
         ref={ref}
         onPointerDown={onPointerDown}
@@ -132,23 +100,13 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         <span className="tv-series-item-body">
           <span className="tv-series-item-code">{display.code}</span>
           <span className="tv-series-item-title">{display.title}</span>
-          <span className="tv-series-item-meta">
-            {display.seal === null ? null : (
-              <span className="tv-series-seal" data-tone={display.seal.tone}>
-                {display.seal.label}
-              </span>
-            )}
-            {spinning ? <span className="tv-series-spinner" aria-hidden="true" /> : null}
-            <MetaLine display={display} focus={focus} removing={removing} undoOpen={undoOpen} />
-          </span>
-          {display.detail === null ? null : (
-            <span className="tv-series-item-detail" data-tv-detail>
-              {display.detail}
-            </span>
-          )}
         </span>
 
-        <EpisodeOrbView display={display} />
+        <EpisodeOrbView
+          display={display}
+          playBusy={busy && focus.pendingAction === 'watch'}
+          info={state.kind === 'failed'}
+        />
 
         <Corners
           state={state}

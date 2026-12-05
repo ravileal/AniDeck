@@ -2,40 +2,45 @@ import type { ReactElement } from 'react';
 import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardFocus } from '../types';
 import { ConfirmGlyph, DeleteGlyph, DownloadGlyph, StopGlyph } from './glyphs';
-import { InfoCorner } from './info';
+import {
+  CancelRing,
+  cancelRingOf,
+  flag,
+  InfoCorner,
+  progressAttr,
+  progressStyle,
+  RetryGlyph,
+} from './info';
 import type { StillButtonOptions } from './types';
 
 export type { StillButtonOptions };
 
 /**
- * The still's corners — one button per verb the action table granted, painted in the words the TV
- * already shipped.
- *
- * This file is a **label table**, not a decision: which verbs exist was answered by `actionsFor`,
- * and which of them is entered was answered by `useRowSubfocus`; nothing here reads the state to
- * decide what to paint.
+ * The still's corners — one button per verb the action table granted. This file is a **label table**
+ * and a paint table, never a decision: the verbs come from `actionsFor`, the entered corner from
+ * `useRowSubfocus`, and every wait from `focus.pending`/`focus.pendingAction` (T87).
  */
 
 /** ` · Série` — the trash's own sentence names the series after the episode's code. */
 const seriesSuffix = (seriesTitle: string | undefined): string =>
   seriesTitle === undefined ? '' : ` · ${seriesTitle}`;
 
-/**
- * The removed row's own mark (T85): it says `removido` and offers no press. The old band carried a
- * `desfazer` inside it, which re-downloaded the episode — a new download sold as an undo.
- */
-export function RemovalBand(): ReactElement {
-  return (
-    <span className="tv-series-removal-band" data-tv-removal-band>
-      removido
-    </span>
-  );
-}
+/** The two phases whose wait belongs to the control that was just pressed. */
+const waiting = (focus: EpisodeCardFocus): boolean =>
+  focus.pending === 'queuing' || focus.pending === 'waiting';
+
+/** T87: each control reads only the action it started; a play wait never lights a corner. */
+const busyFor = ({
+  focus,
+  action,
+}: {
+  focus: EpisodeCardFocus;
+  action: 'download' | 'cancel';
+}): boolean => waiting(focus) && focus.pendingAction === action;
 
 /**
  * The removal's own marker (T74): the file is already gone halfway through the read, so the control
- * that carries the wait cannot come from the action table — it is non-interactive and wears the ring
- * in its border.
+ * that carries the wait cannot come from the action table — it is non-interactive and wears the ring.
  */
 export function RemovalCorner({
   display,
@@ -65,25 +70,20 @@ export function RemovalCorner({
   );
 }
 
-/** T86: the two phases whose wait belongs to the corner that was just pressed. */
-const waitingOnQueue = (focus: StillButtonOptions['focus']): boolean =>
-  focus.pending === 'queuing' || focus.pending === 'waiting';
-
-/** The download corner, shared by `Baixar` and `Tentar de novo` (the same slot, the same glyph). */
+/** The download corner, shared by `Baixar` and `Tentar de novo` — same slot, different glyph. */
 function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElement {
   const { display, focus, handlers } = options;
   const retry = options.action === 'retry';
-  // T86: the queue's wait lives in the corner that was just pressed, not 16 px away in the meta.
-  const busy = waitingOnQueue(focus);
+  const busy = busyFor({ focus, action: 'download' });
   return (
     <button
       type="button"
       className="tv-series-download"
       data-download-id={display.key}
-      data-retry={retry ? 'true' : undefined}
+      data-retry={flag(retry)}
       data-download-focused={focus.subfocus === 'download' ? 'true' : 'false'}
-      data-download-busy={busy || undefined}
-      aria-busy={busy || undefined}
+      data-download-busy={flag(busy)}
+      aria-busy={flag(busy)}
       tabIndex={-1}
       onClick={(event) => {
         event.stopPropagation();
@@ -91,15 +91,17 @@ function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElem
       }}
       aria-label={retry ? `Tentar de novo ${display.code}` : `Baixar ${display.code}`}
     >
-      <DownloadGlyph />
+      {retry ? <RetryGlyph /> : <DownloadGlyph />}
       {busy ? <span className="tv-series-download-ring" aria-hidden="true" /> : null}
     </button>
   );
 }
 
-/** The cancel corner: the first press asks, and the card prints its question. */
+/** The cancel corner: the first press asks; the wait (T87) rides the button that started it. */
 function CancelCorner({ options }: { options: StillButtonOptions }): ReactElement {
-  const { display, focus, handlers } = options;
+  const { state, display, focus, handlers } = options;
+  const busy = busyFor({ focus, action: 'cancel' });
+  const ring = cancelRingOf({ state, busy });
   return (
     <button
       type="button"
@@ -107,6 +109,11 @@ function CancelCorner({ options }: { options: StillButtonOptions }): ReactElemen
       data-cancel-id={display.key}
       data-cancel-confirm={focus.confirming === true ? 'true' : 'false'}
       data-cancel-focused={focus.subfocus === 'cancel' ? 'true' : 'false'}
+      data-cancel-busy={flag(busy)}
+      data-download-busy={flag(ring.indeterminate)}
+      data-download-progress={progressAttr(ring.progress)}
+      style={progressStyle(ring.progress)}
+      aria-busy={flag(ring.indeterminate)}
       tabIndex={-1}
       onClick={(event) => {
         event.stopPropagation();
@@ -116,6 +123,7 @@ function CancelCorner({ options }: { options: StillButtonOptions }): ReactElemen
       title={`Cancelar o download de ${display.code}`}
     >
       <StopGlyph />
+      <CancelRing ring={ring} />
     </button>
   );
 }
@@ -163,7 +171,7 @@ export function StillButton(options: StillButtonOptions): ReactElement | null {
     case 'info':
       return <InfoCorner options={options} />;
     case 'play':
-      // The still itself is the play control (T40 §1): a second button for it would be two targets.
+      // The still itself is the play control (T40 §1): a second button would be two targets.
       return null;
   }
 }

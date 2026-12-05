@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
 import { canCancel } from '../../api/queue';
 import type { ApiError } from '../../api/client';
@@ -20,14 +20,7 @@ import { useSeriesRing } from './useSeriesRing';
 import type { SeriesRing } from './useSeriesRing';
 import type { SeriesSituationState } from './useSeriesSituation';
 
-/**
- * The season as the ring paints it: the rows, the chips, the stop graph and the left column's words.
- *
- * Four values the screen derives and one hook that needs all of them: `rows` (one `episodeRow` per
- * episode, one clock for the list), `chips` (the three situations), the activation table and the
- * ring itself. None of it is a write, so it is assembled here instead of in the screen's body — the
- * screen keeps the data, the messages and the removal, and this keeps the paint.
- */
+/** The season as the ring paints it, plus the failure dialog's open row (T87) — all readings. */
 export interface SeriesScreenOptions {
   seriesId: number;
   series: TvSeriesDetail | null;
@@ -58,6 +51,8 @@ export interface SeriesScreenState {
   /** The api answered and the season has no episodes. */
   empty: boolean;
   screen: SeriesRing;
+  /** The failed row whose dialog is open, and the two ways it changes (T87). */
+  failure: { key: string | null; open: (key: string) => void; close: () => void };
 }
 
 export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState {
@@ -76,7 +71,6 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     pageRef,
     leaveToLibrary,
   } = options;
-
   const anyDownloading = useMemo(
     () =>
       episodes.some(
@@ -89,9 +83,11 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
   );
   // The client's own verdict per row: the only evidence that may say a row is downloading.
   const transfers = useEpisodeTransfers(seriesId, episodes, anyDownloading);
-
   const { removalKey, removingDelete, noticeKey, disarmDelete, deleteRow } = removal;
-
+  /** T87: the failure's dialog is screen state now, because the ring's OK and the corner share it. */
+  const [failureKey, setFailureKey] = useState<string | null>(null);
+  const openFailure = useCallback((key: string): void => setFailureKey(key), []);
+  const closeFailure = useCallback((): void => setFailureKey(null), []);
   const rows = useMemo<TvEpisodeRow[]>(() => {
     // One clock for the whole list: two rows must not disagree about "now" by a millisecond, and
     // `airDate > now` is what decides `Em breve` (S2, pedido 4).
@@ -111,12 +107,10 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
       }),
     );
   }, [episodes, transfers, playbackOf, removalKey, removingDelete, noticeKey]);
-
   const chips = useMemo<TvChip[]>(
     () => seriesChips(situation.liveTracking),
     [situation.liveTracking],
   );
-
   /** The OK of the screen, resolved against the stop the ring names. */
   const activate = useSeriesActivate({
     chips,
@@ -129,8 +123,8 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     downloadOnly: actions.downloadOnly,
     activateRow: actions.activateRow,
     startWatch: actions.startWatch,
+    openFailure,
   });
-
   /**
    * Escape and the webOS back key, with the row's own actions in front of them: a control the ring
    * stepped into is what "back" leaves, and only with nothing entered does the key mean the shelf.
@@ -146,7 +140,6 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     }
     leaveToLibrary();
   }, [disarmDelete, leaveToLibrary, subfocusRef]);
-
   const screen = useSeriesRing({
     seriesId,
     series,
@@ -164,9 +157,13 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     deleteRow,
   });
 
-  const paint = seriesPaint(series);
-  const hint = chipHint(screen.removeStopFocused, screen.focusedChip);
-  const empty = !loading && error === null && answered && rows.length === 0;
-
-  return { rows, chips, paint, hint, empty, screen };
+  return {
+    rows,
+    chips,
+    screen,
+    paint: seriesPaint(series),
+    hint: chipHint(screen.removeStopFocused, screen.focusedChip),
+    empty: !loading && error === null && answered && rows.length === 0,
+    failure: { key: failureKey, open: openFailure, close: closeFailure },
+  };
 }

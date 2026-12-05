@@ -10,12 +10,10 @@ import type { TvFocus } from '../useTvFocus';
 import { situationAt } from './screenData';
 
 /**
- * The OK of the screen, and the click (T40 §1, T70, T83 §1): one stop, one verb.
- *
- * The ring names the stop it stands on and this table says what that stop means — leave, remove the
- * series, change the situation, undo a removal, download from an entered corner, play, or ask the
- * api for an episode it has no answer for. It was a block of `if`s in the middle of the component's
- * body; it is a function of the stop now, so it can be asserted without painting the screen.
+ * The OK of the screen, and the click (T40 §1, T70, T83 §1, T87): one stop, one verb. The ring names
+ * the stop and this table says what it means — leave, remove, change the situation, undo, download
+ * from an entered corner, play, ask the API for an episode it has no answer for, or (a failure)
+ * open the dialog that explains the reason.
  */
 export interface SeriesActivateOptions {
   /** The situation chips, in ring order. */
@@ -32,6 +30,8 @@ export interface SeriesActivateOptions {
   downloadOnly: (row: TvEpisodeRow) => Promise<void>;
   activateRow: (row: TvEpisodeRow) => void;
   startWatch: (row: TvEpisodeRow) => Promise<void>;
+  /** T87: the failed row's OK opens the dialog that explains the reason, never `POST …/watch`. */
+  openFailure: (key: string) => void;
 }
 
 /**
@@ -55,6 +55,11 @@ function runRow(
   options: SeriesActivateOptions,
 ): void {
   if (verbs.removalAnswers(row)) return;
+  // A failed row has nothing to open: its OK is the explanation, and the API is not asked again.
+  if (row.card.kind === 'failed') {
+    options.openFailure(row.key);
+    return;
+  }
   if (source === 'key' && verbs.downloadEntered(row)) {
     void options.downloadOnly(row);
     return;

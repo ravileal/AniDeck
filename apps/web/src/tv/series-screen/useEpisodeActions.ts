@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { toApiError } from '../../api/client';
@@ -17,14 +17,9 @@ export type { PendingState } from './pending';
 
 /**
  * Everything the sofa can start for one episode: open the player, queue and wait, download without
- * leaving, cancel, retry (T38, T40 §5, T53, T67 T68, T81, T83 §1).
- *
- * These are five writes that look alike and differ in one thing each — whether the screen leaves,
- * whether it re-reads the season, and what it prints on the row that asked. They used to be inline
- * in the screen's render, next to the ring and the removal; here they are one hook with one
- * `pending` state, and the ring only says *which* row was pressed. The two heavy halves have their
- * own modules (`useOpenPlayer`, `useStartWatch`); what stays here is the wait's lifetime and the
- * three writes that never leave the screen.
+ * leaving, cancel, retry (T38, T40 §5, T53, T67 T68, T81, T83 §1, T87). They are five writes that
+ * differ in one thing each — whether the screen leaves, whether it re-reads the season, and what the
+ * row paints — so they live here behind one `pending` state.
  */
 
 /** What the actions need from the screen: the series, the season's data and the write guards. */
@@ -91,8 +86,11 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   const wait = useWatchWait({
     seriesId,
     alive,
-    onFailure: (key: string, message: string) => setPending({ key, phase: 'error', message }),
+    onFailure: (key: string, message: string) =>
+      setPending({ key, phase: 'error', action: 'watch', message }),
   });
+  /** T87: a cancellation already on the wire takes no second DELETE from the same row. */
+  const cancelInFlight = useRef<Set<string>>(new Set());
   const { stop: stopPolling, begin: beginWait } = wait;
 
   const openPlayer = useOpenPlayer({ seriesId, navigate, series, stopPolling, setPending });
@@ -107,11 +105,8 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   });
 
   /**
-   * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen**.
-   *
-   * Same `POST …/watch` the OK key uses, minus the trip. T53: the answer is a queue row, so the
-   * season is re-read before the spinner clears — the row then shows the download that really
-   * exists instead of looking like nothing happened.
+   * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen** — the same `POST …/watch`,
+   * minus the trip; the season is re-read before the wait clears (T53).
    */
   const downloadOnly = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
@@ -120,7 +115,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       // T68: the row is on its way out — the undo window takes no new write from it.
       if (noticeKeyRef.current === row.key) return;
       stopPolling();
-      setPending({ key: row.key, phase: 'queuing', message: 'Enfileirando…' });
+      setPending({ key: row.key, phase: 'queuing', action: 'download', message: 'Enfileirando…' });
       try {
         await watchEpisode(seriesId, row.season, row.number);
         if (!alive.current) return;
@@ -136,25 +131,27 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   );
 
   /**
-   * `Cancelar` (T40 §5): the queue screen's action, from the sofa. Same route and same predicate
-   * (`canCancel`) as the queue page, so the screen never offers a cancel the api would refuse — it
-   * is destructive, which is why the action asks the viewer to confirm before it runs.
+   * `Cancelar` (T40 §5): the queue screen's action, from the sofa, behind the same `canCancel`
+   * predicate the queue page uses — destructive, so it asks before it runs.
    */
+  const cancelBlocked = useCallback(
+    (row: TvEpisodeRow): boolean =>
+      removingRef.current === row.key ||
+      noticeKeyRef.current === row.key ||
+      cancelInFlight.current.has(row.key),
+    [noticeKeyRef, removingRef],
+  );
+
   const cancelRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
-      if (row.cancelItemId === null) return;
-      if (removingRef.current === row.key) return;
-      if (noticeKeyRef.current === row.key) return;
+      if (row.cancelItemId === null || cancelBlocked(row)) return;
+      cancelInFlight.current.add(row.key);
       stopPolling();
-      setPending({ key: row.key, phase: 'queuing', message: 'Cancelando…' });
+      setPending({ key: row.key, phase: 'queuing', action: 'cancel', message: 'Cancelando…' });
       try {
         await cancelDownload(row.cancelItemId);
         if (!alive.current) return;
         setPending(null);
-        // T81: the question is answered, so it is dropped — but the sub-focus is **not** cleared
-        // here. `Cancelar` is still painted until the read lands, and when `Baixar` takes its place
-        // the layout effect moves the focus into the new control; clearing it here is exactly what
-        // used to leave the returned `Baixar` unreachable from the remote.
         subfocusRef.current?.answerCancel();
         setFlash('Download cancelado');
         invalidate(row.episodeId);
@@ -164,12 +161,16 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
         setPending({
           key: row.key,
           phase: 'error',
+          action: 'cancel',
           message: `não foi possível cancelar: ${toApiError(reason).message}`,
         });
+      } finally {
+        cancelInFlight.current.delete(row.key);
       }
     },
     [
       alive,
+      cancelBlocked,
       invalidate,
       reload,
       removingRef,
@@ -181,10 +182,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     ],
   );
 
-  /**
-   * `Tentar de novo` on a file the player refused: the answer is the only thing that can change, so
-   * the row forgets it and reads it again (onda 3's per-entry invalidation, in its smallest use).
-   */
+  /** `Tentar de novo` on a file the player refused: forget the answer and read it again. */
   const retryRow = useCallback(
     (row: TvEpisodeRow): void => {
       if (removingRef.current === row.key) return;
@@ -194,11 +192,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     [invalidate, removingRef, setPending],
   );
 
-  /**
-   * The OK of a row (T83 §1): a file the player has not answered for **grants** `play` — the absence
-   * of an answer is not a refusal — and there is no URL to open yet. The press then asks the api for
-   * the episode (`POST …/watch`, the same request `Baixar` makes) instead of doing nothing at all.
-   */
+  /** The OK of a row (T83 §1, T87): play through the answer it has, else ask the api for it. */
   const activateRow = useCallback(
     (row: TvEpisodeRow): void => {
       if (allows(row.card, 'play') && row.answer !== null) {

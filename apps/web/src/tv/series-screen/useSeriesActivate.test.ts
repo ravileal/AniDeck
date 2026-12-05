@@ -43,6 +43,7 @@ const setup = (
     downloadOnly: vi.fn().mockResolvedValue(undefined),
     activateRow: vi.fn(),
     startWatch: vi.fn().mockResolvedValue(undefined),
+    openFailure: vi.fn(),
   };
   const rows = overrides.rows ?? [row()];
   const { result } = renderHook(() =>
@@ -113,6 +114,21 @@ describe('useSeriesActivate', () => {
     const screen = setup({ rows: [row({ canWatchNow: true })] });
     screen.activate({ row: EPISODE_ROW, index: 0 });
     expect(screen.startWatch).toHaveBeenCalledTimes(1);
+    expect(screen.activateRow).not.toHaveBeenCalled();
+  });
+
+  it('opens the failure dialog instead of writing a watch on a failed row (T87)', () => {
+    const screen = setup({
+      rows: [
+        row({
+          card: { kind: 'failed', reason: 'download_failed', retryable: true },
+          canWatchNow: true,
+        }),
+      ],
+    });
+    screen.activate({ row: EPISODE_ROW, index: 0 });
+    expect(screen.openFailure).toHaveBeenCalledWith('S04E01');
+    expect(screen.startWatch).not.toHaveBeenCalled();
     expect(screen.activateRow).not.toHaveBeenCalled();
   });
 

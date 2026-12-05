@@ -72,6 +72,7 @@ export function EpisodeListItem(props: EpisodeListItemProps): ReactElement {
           armed,
           confirming: subfocus.isConfirming(row.key),
           pending: here?.phase ?? 'none',
+          pendingAction: here?.action ?? null,
         }}
         handlers={{
           play: press(handlers.play),

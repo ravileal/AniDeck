@@ -1,7 +1,6 @@
 import type { EpisodeCardAction } from '../actions';
 import type { EpisodeDisplay } from '../display';
 import type { EpisodeCardState } from '../state';
-
 /**
  * The contract of the episode card, kept apart from the two skins that honour it.
  *
@@ -12,7 +11,6 @@ import type { EpisodeCardState } from '../state';
  */
 
 export type EpisodeCardHandlers = Partial<Record<EpisodeCardAction, () => void>>;
-
 /** The ring's markers: where the focus is, and what the last press is doing. */
 export interface EpisodeCardFocus {
   /** The ring is standing on this row. */
@@ -25,6 +23,8 @@ export interface EpisodeCardFocus {
   confirming?: boolean;
   /** What the screen is doing to this row right now (its own spinner and tone). */
   pending?: 'none' | 'queuing' | 'waiting' | 'error';
+  /** The verb that produced the wait, so each control paints only its own action (T87). */
+  pendingAction?: 'watch' | 'download' | 'cancel' | null;
 }
 
 export interface EpisodeCardProps {

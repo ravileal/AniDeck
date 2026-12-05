@@ -1152,11 +1152,13 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(thumbs[0]?.getAttribute('src')).toContain(`/thumb/${HASH}/0`);
 
     // T46 §2: every still has a file, so every still says the library state — even E03, whose
-    // subtitle verdict is `live`; a downloaded episode is not "ao vivo".
-    await waitFor(() =>
-      expect(within(region).getAllByText('pronto para assistir')).toHaveLength(4),
+    // subtitle verdict is `live`; a downloaded episode is not "ao vivo". T87: spoken, not painted.
+    const labels = [...region.querySelectorAll<HTMLElement>('[data-card-id]')].map((card) =>
+      card.getAttribute('aria-label'),
     );
-    expect(within(region).queryByText('ao vivo')).toBeNull();
+    expect(labels.filter((label) => label?.includes('pronto para assistir'))).toHaveLength(4);
+    expect(region.textContent ?? '').not.toContain('pronto para assistir');
+    expect(region.textContent ?? '').not.toContain('ao vivo');
   });
 
   it('uses a neutral box with the episode number when there is no still', async () => {
@@ -1237,11 +1239,11 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(text).not.toContain('assistido');
     expect(text).not.toContain('faltam');
     expect(text).not.toContain('não iniciado');
-    // The future episode says why, in a word — and once, with its date (T83 §2).
-    const soon = within(region).getByText(/^Em breve · \d{2}\/\d{2}$/);
-    expect(soon.textContent?.match(/Em breve/g)).toHaveLength(1);
-    const soonCard = soon.closest('[data-card-id]');
-    expect(soonCard?.getAttribute('aria-label')?.match(/Em breve/g)).toHaveLength(1);
+    // The future episode says why, in a word — and once, with its date (T83 §2, spoken since T87).
+    const soonCard = nodeOf('[data-card-id="4:4"]');
+    expect(soonCard.getAttribute('aria-label')).toMatch(/Em breve · \d{2}\/\d{2}/);
+    expect(soonCard.getAttribute('aria-label')?.match(/Em breve/g)).toHaveLength(1);
+    expect(region.textContent ?? '').not.toContain('Em breve');
   });
 
   it('prints the two actions as one legend, separated by a bullet', async () => {
@@ -1322,7 +1324,11 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     const region = await episodesRegion();
     await waitFor(() =>
-      expect(within(region).getAllByText('pronto para assistir')).toHaveLength(4),
+      expect(
+        [...region.querySelectorAll('[data-card-id]')].filter((card) =>
+          card.getAttribute('aria-label')?.includes('pronto para assistir'),
+        ),
+      ).toHaveLength(4),
     );
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
@@ -1359,7 +1365,11 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     const region = await episodesRegion();
     await waitFor(() =>
-      expect(within(region).getAllByText('pronto para assistir')).toHaveLength(4),
+      expect(
+        [...region.querySelectorAll('[data-card-id]')].filter((card) =>
+          card.getAttribute('aria-label')?.includes('pronto para assistir'),
+        ),
+      ).toHaveLength(4),
     );
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
 
@@ -1385,7 +1395,11 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     const region = await episodesRegion();
     await waitFor(() =>
-      expect(within(region).getAllByText('pronto para assistir')).toHaveLength(4),
+      expect(
+        [...region.querySelectorAll('[data-card-id]')].filter((card) =>
+          card.getAttribute('aria-label')?.includes('pronto para assistir'),
+        ),
+      ).toHaveLength(4),
     );
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
     press('ArrowDown');
@@ -1587,8 +1601,10 @@ describe('<TvSeriesPage /> — the screen', () => {
       </MemoryRouter>,
     );
 
-    const region = await episodesRegion();
-    await waitFor(() => expect(within(region).getByText('sem arquivo')).toBeTruthy());
+    await episodesRegion();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain('sem arquivo'),
+    );
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
 
     press('Enter');
@@ -1733,9 +1749,9 @@ describe('<TvSeriesPage /> — the screen', () => {
     await waitFor(() => expect(reads).toBe(2));
     const row = await waitFor(() => nodeOf('[data-card-id="4:1"]'));
     // The row it just queued has no sample yet: it says nobody confirmed the transfer, instead of
-    // claiming bytes that are not moving.
-    expect(await within(row).findByText('Sem confirmação do cliente de download')).toBeTruthy();
+    // claiming bytes that are not moving. T87: the sentence is spoken, not painted.
     expect(row.getAttribute('aria-label')).toContain('Sem confirmação do cliente de download');
+    expect(row.textContent).not.toContain('Sem confirmação do cliente de download');
     // And the download it just queued is the one the viewer can cancel.
     expect(document.querySelector('[data-cancel-id="4:1"]')).toBeTruthy();
     expect(playState()).toBeNull();
@@ -1863,7 +1879,11 @@ describe('<TvSeriesPage /> — the screen', () => {
 
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
     press('Enter');
-    expect(await screen.findByText('Nenhum lançamento aprovado')).toBeTruthy();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+        'Nenhum lançamento aprovado',
+      ),
+    );
   });
 
   it('restores the episode the viewer left when the screen comes back from the player', async () => {
@@ -2134,14 +2154,14 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
 
     // First OK is the question: the api's cancel is destructive (it drops the torrent and its data).
     press('Enter');
-    expect(document.querySelector('[data-tv-confirm]')).toBeTruthy();
+    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true');
     expect(cancels).toHaveLength(0);
 
     // The second OK is the answer.
     press('Enter');
     await waitFor(() => expect(cancels).toHaveLength(1));
     expect(await screen.findByText('Download cancelado')).toBeTruthy();
-    expect(document.querySelector('[data-tv-confirm]')).toBeNull();
+    expect(document.querySelector('[data-cancel-confirm="true"]')).toBeNull();
   });
 
   it('backs out of the confirmation with ← and leaves the download alone', async () => {
@@ -2154,13 +2174,13 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
       expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('true'),
     );
     press('Enter');
-    expect(document.querySelector('[data-tv-confirm]')).toBeTruthy();
+    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true');
 
     press('ArrowLeft');
     await waitFor(() =>
       expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('false'),
     );
-    expect(document.querySelector('[data-tv-confirm]')).toBeNull();
+    expect(document.querySelector('[data-cancel-confirm="true"]')).toBeNull();
     expect(cancels).toHaveLength(0);
     // The ring is back on the still, which is still the focused card.
     expect(focusedCardId()).toBe('4:1');
@@ -2173,7 +2193,9 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
 
     fireEvent.click(nodeOf('[data-cancel-id="4:1"]'));
-    await waitFor(() => expect(document.querySelector('[data-tv-confirm]')).toBeTruthy());
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
     expect(cancels).toHaveLength(0);
 
     fireEvent.click(nodeOf('[data-cancel-id="4:1"]'));
@@ -2391,9 +2413,11 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
         stream.emit('queue', queueFrame([queueRow({ state: terminal, lastError })]));
       });
 
-      expect(await screen.findByText(message)).toBeTruthy();
+      await waitFor(() =>
+        expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(message),
+      );
       // The blanket sentence is gone: a reason the api gave is never replaced by "tempo esgotado".
-      expect(screen.queryByText(WATCH_TIMEOUT_MESSAGE)).toBeNull();
+      expect(nodeOf('[data-card-id="4:1"]').textContent).not.toContain(WATCH_TIMEOUT_MESSAGE);
       expect(downloads).toHaveLength(1);
       expect(stream.closed).toBe(true);
     },
@@ -2475,13 +2499,17 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
       });
       await waitFor(() => expect(focusedCardId()).toBe('4:1'));
       press('Enter');
-      expect(await screen.findByText(entry.title)).toBeTruthy();
+      await waitFor(() =>
+        expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(entry.title),
+      );
       // The generic sentences do not exist on this screen any more.
       expect(screen.queryByText('não foi possível baixar')).toBeNull();
       expect(screen.queryByText('a fila já tem este download')).toBeNull();
-      // The blocklist reason is the whole point of that 409: it is printed under the title.
+      // The blocklist reason is the whole point of that 409: it is spoken with the title.
       if (entry.name === 'blocked') {
-        expect(screen.getByText('release_blocked: no_video_files')).toBeTruthy();
+        expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+          'release_blocked: no_video_files',
+        );
       }
     }
   });
@@ -2509,7 +2537,9 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
-    expect(screen.getByText('o player não liberou a tempo')).toBeTruthy();
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+      'o player não liberou a tempo',
+    );
     // One last read, not one per tick: the budget only ends the wait.
     expect(downloads).toHaveLength(1);
   });
@@ -2692,7 +2722,9 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
   /** T86 A6: the queue's ring is the trash ring's technique, and it stops on reduced motion. */
   it('define o anel de download girando em 900ms e o desliga em movimento reduzido', () => {
     // The frame is shared with the trash's ring (T74); only the gradient and the spin are its own.
-    const shared = cssRule('.tv-series-download-ring,\n.tv-series-delete-ring');
+    const shared = cssRule(
+      '.tv-series-download-ring,\n.tv-series-delete-ring,\n.tv-series-cancel-ring,\n.tv-series-cancel-progress',
+    );
     expect(shared).toMatch(/position:\s*absolute/);
     expect(shared).toMatch(/inset:\s*0/);
     expect(shared).toMatch(/mask-composite:\s*exclude/);
@@ -3007,11 +3039,12 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
    * and pressable, exactly when the loading is gone. Sampled from the live DOM, not from a flag the
    * screen keeps for itself.
    */
-  /** T85: the removed row's band only *says* what happened — it is a span, not a press. */
-  const expectRemovalBand = (band: Element | null): void => {
-    expect(band?.tagName).toBe('SPAN');
-    expect(band?.textContent).toBe('removido');
-    expect(band?.textContent?.toLowerCase()).not.toContain('desfazer');
+  /** T87: the removed row's state is spoken, never painted as a band. */
+  const expectRemovalSpoken = (key: string): void => {
+    expect(document.querySelector('[data-tv-removal-band]')).toBeNull();
+    const label = nodeOf(`[data-card-id="${key}"]`).getAttribute('aria-label') ?? '';
+    expect(label).toContain('removido');
+    expect(label.toLowerCase()).not.toContain('desfazer');
   };
 
   const expectRemovalGovernsDownload = (key: string): void => {
@@ -3075,8 +3108,8 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     expect(document.querySelector('[data-tv-removal-ring]')).toBeNull();
     expect(nodeOf('[data-delete-id="4:2"] .tv-series-delete-ring')).toBeTruthy();
 
-    // T85: the band says `removido` and nothing else — no `desfazer`, and it is not a control.
-    expectRemovalBand(document.querySelector('[data-tv-removal-band]'));
+    // T87: the removed state is spoken and nothing else — no `desfazer`, no band.
+    expectRemovalSpoken('4:2');
 
     // The `Baixar` icon of a removed row is not offered while the loading runs — the trash holds
     // that corner until the episode is downloadable again (T74).
@@ -3175,10 +3208,11 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
 
     view.releaseConfirm();
     await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removal')).toBe('true'));
-    // T85: the sofa prints **no toast** — the card's own band carries the whole fact, and there is
-    // no countdown because there is nothing to press.
+    // T85: the sofa prints **no toast** — the card's own spoken state carries the whole fact, and
+    // there is no countdown because there is nothing to press.
     expect(document.querySelector('[data-removal-toast]')).toBeNull();
-    expect(nodeOf('[data-tv-removal-band]').textContent?.trim()).toBe('removido');
+    expect(document.querySelector('[data-tv-removal-band]')).toBeNull();
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-label')).toContain('removido');
     expect(document.querySelector('.undo-toast-timer')).toBeNull();
     // T70: the card does not leave the ring — it is the row the viewer is still looking at.
     expect(focusedCardId()).toBe('4:2');
@@ -3482,7 +3516,11 @@ describe('<TvSeriesPage /> — o loading da remoção é no botão (T74)', () =>
     expect(trash.getAttribute('aria-busy')).toBe('true');
     expect(trash.hasAttribute('disabled')).toBe(true);
     expect(trash.querySelector('.tv-series-delete-ring')).not.toBeNull();
-    expect(cssRule('.tv-series-delete-ring')).toMatch(/position:\s*absolute/);
+    expect(
+      cssRule(
+        '.tv-series-download-ring,\n.tv-series-delete-ring,\n.tv-series-cancel-ring,\n.tv-series-cancel-progress',
+      ),
+    ).toMatch(/position:\s*absolute/);
     // One control on the right, one indicator: `Baixar` only takes the place over when the
     // episode is downloadable again.
     expect(document.querySelector('[data-download-id="4:2"]')).toBeNull();
@@ -3538,7 +3576,11 @@ describe('<TvSeriesPage /> — o loading da remoção é no botão (T74)', () =>
       samples.push({
         at: performance.now(),
         ring: ring(),
-        undo: document.querySelector('[data-card-id="4:2"] [data-tv-removal-band]') !== null,
+        undo:
+          document
+            .querySelector('[data-card-id="4:2"]')
+            ?.getAttribute('aria-label')
+            ?.includes('removido') === true,
       });
     };
     sample();
@@ -3836,7 +3878,11 @@ describe('<TvSeriesPage /> — the preparing phase holds the loading (T71)', () 
     });
 
     // The api's own sentence, not a timeout and not the transport's words.
-    expect(await screen.findByText('o player não aceitou o torrent')).toBeTruthy();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+        'o player não aceitou o torrent',
+      ),
+    );
     expect(document.querySelector('[data-pending="error"]')).toBeTruthy();
     expect(document.body.textContent ?? '').not.toContain('aborted');
   });
@@ -4024,8 +4070,9 @@ describe('<TvSeriesPage /> — o card segue o estado real do episódio (Onda 0)'
 
     const silent = Array.from(cards()).filter((card) => {
       const buttons = card.querySelectorAll('button').length;
-      const text = card.querySelector('.tv-series-item-state')?.textContent?.trim() ?? '';
-      return buttons === 0 && text === '';
+      // T87: the reason lives in the accessible name now, so that is the row's voice.
+      const voice = card.getAttribute('aria-label')?.trim() ?? '';
+      return buttons === 0 && voice === '';
     });
     expect(silent.map((card) => card.getAttribute('data-card-id'))).toEqual([]);
   });
@@ -4251,7 +4298,7 @@ describe('<TvSeriesPage /> — o sub-foco segue o controle (T81)', () => {
 
     // One OK is the new control's own press — the question, not a second download.
     press('Enter');
-    expect(document.querySelector('[data-tv-confirm]')).toBeTruthy();
+    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true');
     expect(watch).toHaveLength(1);
     press('Enter');
     await waitFor(() => expect(cancels).toHaveLength(1));
@@ -4385,8 +4432,9 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
       expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed'),
     );
     const row = nodeOf('[data-card-id="4:1"]');
-    // The viewer reads a sentence; the code is there for the log, in an attribute.
-    expect(row.textContent).toContain('O download deste episódio falhou.');
+    // The viewer hears a sentence; the code is there for the log, in an attribute.
+    expect(row.getAttribute('aria-label')).toContain('O download deste episódio falhou.');
+    expect(row.textContent).not.toContain('O download deste episódio falhou.');
     expect(row.textContent).not.toMatch(/download_failed|player_unavailable/);
     expect(row.getAttribute('data-reason')).toBe('download_failed');
     // And nothing else on the screen leaks the vocabulary.
@@ -4427,11 +4475,9 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
       expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
     );
     const row = nodeOf('[data-card-id="4:1"]');
-    // Play is additional: the row still says what is happening.
+    // Play is additional: the row still says what is happening, in the accessible name (T87).
     expect(row.getAttribute('data-playable')).toBe('true');
-    expect(row.querySelector('.tv-series-item-state')?.textContent).toBe(
-      'Sem confirmação do cliente de download',
-    );
+    expect(row.textContent).not.toContain('Sem confirmação do cliente de download');
     expect(row.getAttribute('aria-label')).toContain('Sem confirmação do cliente de download');
   });
 });
@@ -4602,9 +4648,8 @@ describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', ()
         'none',
       ),
     );
-    expect(
-      document.querySelector('[data-download-id="4:1"]')?.hasAttribute('data-download-busy'),
-    ).toBe(false);
+    await waitFor(() => expect(document.querySelector('[data-download-id="4:1"]')).toBeNull());
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeTruthy();
     expect(nodeOf('[data-tv-orb]').hasAttribute('data-play-busy')).toBe(false);
   });
 });
@@ -4631,7 +4676,7 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     const deletes: string[] = [];
     renderScreen({
       '/api/v1/series/2': () => jsonResponse({ body: series() }),
-      'DELETE /api/v1/queue/q-1/cancel': async () => {
+      'POST /api/v1/queue/q-1/cancel': async () => {
         deletes.push('cancel');
         await gate;
         cancelled = true;
@@ -4694,7 +4739,10 @@ describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
   });
 
   it('o aro determinado do progresso lê a custom property e não gira', () => {
-    const progress = cssRule('.tv-series-cancel-progress');
+    const blocks = [...seriesCss().matchAll(/\.tv-series-cancel-progress \{([^}]*)\}/g)].map(
+      (match) => match[1] ?? '',
+    );
+    const progress = blocks.find((block) => block.includes('--download-progress')) ?? '';
     expect(progress).toMatch(/conic-gradient\(/);
     expect(progress).toMatch(/var\(--download-progress\)/);
     expect(progress).not.toMatch(/animation:/);

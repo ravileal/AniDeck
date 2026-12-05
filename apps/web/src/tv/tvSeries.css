@@ -555,6 +555,47 @@
   color: var(--accent, #63a4ff);
 }
 
+/*
+ * T87 — the play wait lives on the circle's border, never on a line of text.
+ *
+ * Same frame technique as the corners: a conic-gradient masked into a thin band, turning while the
+ * last press is a `watch` on the wire. The face keeps its glyph, so the viewer still reads "this is
+ * the play control"; the border is the only thing that moved.
+ */
+.tv-series-orb-busy {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  padding: 3px;
+  background: conic-gradient(
+    from 0turn,
+    var(--accent, #63a4ff) 0turn 0.32turn,
+    rgb(255 255 255 / 14%) 0.32turn 1turn
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: tv-series-orb-busy-spin 900ms linear infinite;
+  pointer-events: none;
+}
+
+@keyframes tv-series-orb-busy-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-series-orb-busy {
+    animation: none;
+  }
+}
+
 .tv-series-item[data-focused='true'] .tv-series-orb {
   opacity: 1;
   transform: scale(1.06);
@@ -652,6 +693,12 @@
   height: 24px;
 }
 
+/* T87: the failed row's retry, a circular arrow in the same box as the download it replaces. */
+.tv-series-retry-glyph {
+  width: 24px;
+  height: 24px;
+}
+
 /* Its own visible focus, painted from the screen's state like every other ring here. */
 .tv-series-download[data-download-focused='true'] {
   border-color: var(--accent, #63a4ff);
@@ -682,11 +729,14 @@
 }
 
 /*
- * `inset: 0` plus the mask keeps the middle hollow, which is what makes it a ring. Shared with the
- * trash's ring (T74): same frame, only the gradient and the spin's name change.
+ * `inset: 0` plus the mask keeps the middle hollow, which is what makes it a ring. Shared by every
+ * ring on the still (the download corner, the trash and the two cancel states): same frame, only
+ * the gradient and the spin's name change.
  */
 .tv-series-download-ring,
-.tv-series-delete-ring {
+.tv-series-delete-ring,
+.tv-series-cancel-ring,
+.tv-series-cancel-progress {
   position: absolute;
   inset: 0;
   border-radius: 50%;
@@ -740,6 +790,58 @@
 .tv-series-cancel-glyph {
   width: 24px;
   height: 24px;
+}
+
+/*
+ * T87 — the cancel's wait and the download's share, both on the button that owns the download.
+ *
+ * Before the queue answers, or while the client still queues / has no usable sample, the ring is
+ * indeterminate and turns. Once the share is known the ring becomes a determinate arc at
+ * `--download-progress`, with no motion. The button stays enabled and keeps its glyph: the spatial
+ * navigation cannot lose the control while the DELETE is on the wire.
+ */
+.tv-series-cancel[data-cancel-busy='true'],
+.tv-series-cancel[data-download-busy='true'],
+.tv-series-cancel[data-download-progress] {
+  position: relative;
+  border-color: transparent;
+  background: rgb(255 255 255 / 8%);
+  opacity: 1;
+  cursor: progress;
+}
+
+.tv-series-cancel[data-cancel-busy='true'] .tv-series-cancel-glyph,
+.tv-series-cancel[data-download-busy='true'] .tv-series-cancel-glyph,
+.tv-series-cancel[data-download-progress] .tv-series-cancel-glyph {
+  opacity: 0.4;
+}
+
+.tv-series-cancel-ring {
+  background: conic-gradient(
+    from 0turn,
+    var(--accent, #63a4ff) 0turn 0.32turn,
+    rgb(255 255 255 / 14%) 0.32turn 1turn
+  );
+  animation: tv-series-cancel-spin 900ms linear infinite;
+}
+
+@keyframes tv-series-cancel-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.tv-series-cancel-progress {
+  background: conic-gradient(
+    var(--accent, #63a4ff) calc(var(--download-progress) * 1%),
+    rgb(255 255 255 / 14%) 0
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-series-cancel-ring {
+    animation: none;
+  }
 }
 
 /* The ring entered the action: accent, never a white frame (same rule as every control here). */

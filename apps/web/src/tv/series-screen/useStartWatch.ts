@@ -31,6 +31,9 @@ export interface StartWatchOptions {
   removingRef: RefObject<string | null>;
 }
 
+/** The one sentence both halves of the wait speak — and nothing on the pixel (T87). */
+const WAITING = 'Preparando o player…';
+
 export function useStartWatch(options: StartWatchOptions): (row: TvEpisodeRow) => Promise<void> {
   const { seriesId, alive, stopPolling, beginWait, setPending, openPlayer, removingRef } = options;
 
@@ -49,12 +52,9 @@ export function useStartWatch(options: StartWatchOptions): (row: TvEpisodeRow) =
   return useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.episodeId === null) return;
-      // T67: a removal owns the episode — an OK here is ignored, never a download of the file being
-      // unlinked.
       if (removingRef.current === row.key) return;
       stopPolling();
-      setPending({ key: row.key, phase: 'queuing', message: 'Preparando o player…' });
-
+      setPending({ key: row.key, phase: 'queuing', action: 'watch', message: WAITING });
       try {
         const answer = await watchEpisode(seriesId, row.season, row.number);
         if (!alive.current) return;
@@ -62,7 +62,7 @@ export function useStartWatch(options: StartWatchOptions): (row: TvEpisodeRow) =
           openPlayer({ ...row, answer: answer.playback });
           return;
         }
-        setPending({ key: row.key, phase: 'waiting', message: 'Preparando o player…' });
+        setPending({ key: row.key, phase: 'waiting', action: 'watch', message: WAITING });
         beginWatch(row);
       } catch (reason: unknown) {
         if (!alive.current) return;

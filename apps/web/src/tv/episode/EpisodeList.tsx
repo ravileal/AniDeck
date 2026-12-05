@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { EPISODE_ACTION_LEGEND } from '../seriesNavigation';
 import type { TvFocus } from '../useTvFocus';
@@ -64,6 +63,10 @@ export interface EpisodeListProps {
   /** Wraps a press so the screen can claim the ring before acting (T83 §3). */
   press: (action: () => void) => () => void;
   actions: EpisodeListActions;
+  /** The failed row whose dialog is open (T87) — screen state, because the ring's OK opens it too. */
+  failureKey: string | null;
+  onOpenFailure: (key: string) => void;
+  onCloseFailure: () => void;
 }
 
 export function EpisodeList({
@@ -76,10 +79,10 @@ export function EpisodeList({
   seriesTitle,
   press,
   actions,
+  failureKey,
+  onOpenFailure,
+  onCloseFailure,
 }: EpisodeListProps): ReactElement {
-  /** The failure's dialog: the row that asked, or `null` while it is closed (T85). */
-  const [failureKey, setFailureKey] = useState<string | null>(null);
-
   return (
     <section className="tv-series-episodes" aria-label="Episódios">
       <div className="tv-series-episodes-head">
@@ -123,7 +126,7 @@ export function EpisodeList({
                 cancel: () => actions.cancel(row),
                 delete: () => actions.delete(row),
                 retry: () => actions.retry(row),
-                info: () => setFailureKey(row.key),
+                info: () => onOpenFailure(row.key),
               }}
               onFocus={() => actions.focusAt({ row: EPISODE_ROW, index })}
               onActivate={() => actions.activateAt({ row: EPISODE_ROW, index })}
@@ -131,7 +134,7 @@ export function EpisodeList({
           );
         })}
       </ol>
-      <FailureDialogHost rows={rows} activeKey={failureKey} onClose={() => setFailureKey(null)} />
+      <FailureDialogHost rows={rows} activeKey={failureKey} onClose={onCloseFailure} />
     </section>
   );
 }

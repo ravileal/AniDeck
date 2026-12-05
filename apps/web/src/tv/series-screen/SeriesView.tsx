@@ -93,6 +93,9 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
         removal={{ key: removalKey, noticeKey, busyKey: removingDelete }}
         pending={pending}
         armedKey={armedDelete}
+        failureKey={state.failure.key}
+        onOpenFailure={state.failure.open}
+        onCloseFailure={state.failure.close}
         seriesTitle={series?.titleRomaji ?? undefined}
         press={press}
         actions={{

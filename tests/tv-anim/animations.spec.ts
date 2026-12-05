@@ -79,7 +79,7 @@ const STATES = {
   seasonLoading: '[data-tv-season-loading]',
   cardLeaving: "[data-tv-series][data-removing='true']",
   deleteRing: '.tv-series-delete-ring',
-  spinner: '.tv-series-spinner',
+  playRing: '.tv-series-orb-busy',
 } as const;
 
 /** The fixture series every detail screen opens; `DETAIL_SERIES_ID` in `api-stub.ts`. */
@@ -194,16 +194,21 @@ async function openDeleteRing(page: Page): Promise<Release> {
   return release;
 }
 
-/** Opens the series screen and presses `Baixar`, holding the `watch` submission open. */
-async function openSpinner(page: Page): Promise<Release> {
+/**
+ * Opens the series screen and presses a missing episode's still, holding the `watch` submission open.
+ *
+ * T87 replaced the 16 px meta spinner with the play wait on the circle's own border: the row is
+ * `missing` (no file, no download), so OK is the `POST …/watch` and the orb wears the ring until the
+ * answer opens the player. The card is picked by key because the fixture's first row is a failed
+ * still, whose OK opens the failure dialog instead.
+ */
+async function openPlayBusy(page: Page): Promise<Release> {
   await stubApi(page);
   const release = await hold(page, (url) => url.pathname.endsWith('/watch'));
   await page.goto(DETAIL_ROUTE);
   await page.locator('[data-tv-series] .tv-series-item').first().waitFor({ state: 'visible' });
-  // `:not([data-retry])`: the first corner of the fixture is `Tentar de novo` (a failed download),
-  // and its press re-reads instead of queueing — no wait, no spinner.
-  await pressControl(page, '[data-download-id]:not([data-retry])');
-  await page.locator(STATES.spinner).waitFor({ state: 'visible' });
+  await pressControl(page, '[data-card-id="4:9"]');
+  await page.locator(STATES.playRing).waitFor({ state: 'visible' });
   return release;
 }
 
@@ -499,18 +504,18 @@ test.describe('the TV animations, measured', () => {
     }
   });
 
-  test('download spinner: the still spins while the watch request is queued', async ({ page }) => {
-    const release = await openSpinner(page);
+  test('play wait: the circle border spins while the watch request is queued', async ({ page }) => {
+    const release = await openPlayBusy(page);
     try {
-      const running = await live(page, STATES.spinner);
-      const reading = await read(page, STATES.spinner, [0, 350]);
+      const running = await live(page, STATES.playRing);
+      const reading = await read(page, STATES.playRing, [0, 450]);
       console.log(
-        `tv-series-spin live: playState=${running.playState} currentTime=${String(running.beforeTime)}→${String(running.afterTime)} transform=${running.beforeTransform}→${running.afterTransform}`,
+        `tv-series-orb-busy-spin live: playState=${running.playState} currentTime=${String(running.beforeTime)}→${String(running.afterTime)} transform=${running.beforeTransform}→${running.afterTransform}`,
       );
-      report('tv-series-spin', reading);
+      report('tv-series-orb-busy-spin', reading);
 
-      expect(reading.name).toBe('tv-series-spin');
-      expect(reading.duration).toBe('0.7s');
+      expect(reading.name).toBe('tv-series-orb-busy-spin');
+      expect(reading.duration).toBe('0.9s');
       expect(reading.iteration).toBe('infinite');
       expect(running.playState).toBe('running');
       expect(running.afterTime).toBeGreaterThan(running.beforeTime);
@@ -564,10 +569,10 @@ test.describe('the same six states with prefers-reduced-motion: reduce', () => {
     }
   });
 
-  test('the download spinner stops animating but stays on screen', async ({ page }) => {
-    const release = await openSpinner(page);
+  test('the play wait stops animating but stays on screen', async ({ page }) => {
+    const release = await openPlayBusy(page);
     try {
-      expectStill(await readStatic(page, STATES.spinner), 'tv-series-spinner');
+      expectStill(await readStatic(page, STATES.playRing), 'tv-series-orb-busy');
     } finally {
       release();
     }

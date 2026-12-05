@@ -356,14 +356,19 @@ const corner = (node: HTMLElement, verb: string): HTMLElement | null =>
 
 describe('the still skin', () => {
   it('missing: one corner — the download — and no play button at all', () => {
-    const node = renderStill(state('missing'), { note: 'Assistir enquanto baixa' });
+    const node = renderStill(state('missing'), {
+      note: 'Assistir enquanto baixa',
+      label: 'S01E01, Episódio 1, não iniciado, Assistir enquanto baixa',
+    });
     expect(node.getAttribute('data-episode-state')).toBe('missing');
     expect(corner(node, 'download')).not.toBeNull();
     expect(corner(node, 'cancel')).toBeNull();
     expect(corner(node, 'delete')).toBeNull();
     // The still itself is the play control (T40 §1): a button for it would be a second target.
     expect(node.querySelector('button[data-action]')).toBeNull();
-    expect(node.textContent).toContain('Assistir enquanto baixa');
+    // The sentence is still spoken (T87), it is just no longer painted.
+    expect(node.getAttribute('aria-label')).toContain('Assistir enquanto baixa');
+    expect(node.textContent).not.toContain('Assistir enquanto baixa');
     expect(node.getAttribute('data-playable')).toBe('false');
   });
 
@@ -395,20 +400,27 @@ describe('the still skin', () => {
       noteTone: 'progress',
       downloadingOrb: true,
       ringPercent: 42,
+      label: 'S01E01, Episódio 1, Baixando 42%',
     });
     expect(watching.getAttribute('data-playable')).toBe('true');
     expect(corner(watching, 'cancel')).not.toBeNull();
-    // T83 §5: a row in flight says it is downloading whether or not play is offered.
-    expect(watching.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando 42%');
+    // T87: the row still says it is downloading, now in the accessible name only.
+    expect(watching.getAttribute('aria-label')).toContain('Baixando 42%');
+    expect(watching.textContent).not.toContain('Baixando 42%');
 
     cleanup();
     const plain = renderStill(
       { ...MOVING_CARD, playable: false },
-      { note: 'Baixando 42%', noteTone: 'progress', ringPercent: 42 },
+      {
+        note: 'Baixando 42%',
+        noteTone: 'progress',
+        ringPercent: 42,
+        label: 'S01E01, Episódio 1, Baixando 42%',
+      },
     );
     expect(plain.getAttribute('data-playable')).toBe('false');
     expect(corner(plain, 'cancel')).not.toBeNull();
-    expect(plain.querySelector('.tv-series-item-state')?.textContent).toBe('Baixando 42%');
+    expect(plain.getAttribute('aria-label')).toContain('Baixando 42%');
   });
 
   it('downloading: the circle wears the download share, spoken and painted', () => {
@@ -432,14 +444,15 @@ describe('the still skin', () => {
     expect(busy.getAttribute('aria-busy')).toBe('true');
   });
 
-  it('removing with the notice up: the band says `removido` and takes no press (T85)', () => {
-    const on = handlers();
-    const node = renderStill({ kind: 'removing', undoOpen: true, busy: false }, {}, {}, on);
-    const band = node.querySelector<HTMLElement>('[data-tv-removal-band]');
-    expect(band?.textContent?.trim()).toBe('removido');
-    expect(band?.textContent?.toLowerCase()).not.toContain('desfazer');
-    // It is not a control: no tag to press, and pressing it would call nothing.
-    expect(band?.tagName).toBe('SPAN');
+  it('removing with the notice up: no press, no band, and the state still spoken (T87)', () => {
+    const node = renderStill(
+      { kind: 'removing', undoOpen: true, busy: false },
+      { label: 'S01E01, Episódio 1, removido' },
+    );
+    // T85: the notice is information. There is no button to press on a row that already left.
+    expect(node.textContent).not.toContain('removido');
+    expect(node.querySelector('[data-tv-removal-band]')).toBeNull();
+    expect(node.getAttribute('aria-label')).toContain('removido');
     expect(node.querySelectorAll('button').length).toBe(1); // the removal's own busy corner
   });
 
@@ -454,30 +467,36 @@ describe('the still skin', () => {
     );
   });
 
-  it('the question of the cancellation wins over the row’s own sentence', () => {
+  it('the cancellation question is spoken, and the corner knows it is asking (T87)', () => {
     const node = renderStill(
       MOVING_CARD,
-      { note: 'Cancelar o download? OK confirma', noteTone: 'danger' },
+      {
+        note: 'Cancelar o download? OK confirma',
+        noteTone: 'danger',
+        label: 'S01E01, Episódio 1, Cancelar o download? OK confirma',
+      },
       { confirming: true },
     );
-    expect(node.querySelector('[data-tv-confirm]')).not.toBeNull();
-    expect(node.querySelector('.tv-series-item-state')?.textContent).toBe(
-      'Cancelar o download? OK confirma',
-    );
+    expect(node.textContent).not.toContain('Cancelar o download?');
+    expect(node.getAttribute('aria-label')).toContain('Cancelar o download? OK confirma');
     // And the corner itself knows it is asking.
     expect(corner(node, 'cancel')?.getAttribute('data-cancel-confirm')).toBe('true');
   });
 
-  it('what the screen is doing right now wins over both', () => {
+  it('what the screen is doing right now is spoken over both (T87)', () => {
     const node = renderStill(
       state('missing'),
-      { note: 'Nenhum lançamento aprovado', noteTone: 'danger', detail: 'nada aprovado' },
+      {
+        note: 'Nenhum lançamento aprovado',
+        noteTone: 'danger',
+        detail: 'nada aprovado',
+        label: 'S01E01, Episódio 1, Nenhum lançamento aprovado, nada aprovado',
+      },
       { pending: 'error' },
     );
-    expect(node.querySelector('.tv-series-item-state')?.textContent).toBe(
-      'Nenhum lançamento aprovado',
-    );
-    expect(node.querySelector('[data-tv-detail]')?.textContent).toBe('nada aprovado');
+    expect(node.textContent).not.toContain('Nenhum lançamento aprovado');
+    expect(node.textContent).not.toContain('nada aprovado');
+    expect(node.getAttribute('aria-label')).toContain('Nenhum lançamento aprovado, nada aprovado');
     expect(node.getAttribute('data-pending')).toBe('error');
   });
 
@@ -491,15 +510,18 @@ describe('the still skin', () => {
     expect(node.getAttribute('role')).toBe('button');
   });
 
-  it('paints the row’s own sentence with the tone the display decided', () => {
+  it('speaks the row’s own sentence, with the failure code only as data (T87)', () => {
     const node = renderStill(
       { kind: 'failed', reason: 'player_unavailable', retryable: false },
-      { note: failureCopy('player_unavailable'), noteTone: 'danger' },
+      {
+        note: failureCopy('player_unavailable'),
+        noteTone: 'danger',
+        label: `S01E01, Episódio 1, Por que S01E01 falhou, ${failureCopy('player_unavailable')}`,
+      },
       { subfocus: 'delete' },
     );
-    const line = node.querySelector('.tv-series-item-state');
-    expect(line?.textContent).toBe(failureCopy('player_unavailable'));
-    expect(line?.getAttribute('data-tone')).toBe('danger');
+    expect(node.textContent).not.toContain(failureCopy('player_unavailable'));
+    expect(node.getAttribute('aria-label')).toContain(failureCopy('player_unavailable'));
     expect(node.getAttribute('data-reason')).toBe('player_unavailable');
     expect(node.textContent).not.toContain('player_unavailable');
   });
@@ -513,7 +535,11 @@ describe('the still skin', () => {
  */
 describe('the still skin — o anel de espera do download (T86)', () => {
   it('queuing: the Baixar corner carries the wait ring', () => {
-    const node = renderStill(state('missing'), {}, { pending: 'queuing' });
+    const node = renderStill(
+      state('missing'),
+      {},
+      { pending: 'queuing', pendingAction: 'download' },
+    );
     const download = corner(node, 'download');
     expect(download?.getAttribute('data-download-busy')).toBe('true');
     expect(download?.getAttribute('aria-busy')).toBe('true');
@@ -526,7 +552,11 @@ describe('the still skin — o anel de espera do download (T86)', () => {
   });
 
   it('waiting: the Baixar corner carries the same wait ring', () => {
-    const node = renderStill(state('missing'), {}, { pending: 'waiting' });
+    const node = renderStill(
+      state('missing'),
+      {},
+      { pending: 'waiting', pendingAction: 'download' },
+    );
     const download = corner(node, 'download');
     expect(download?.getAttribute('data-download-busy')).toBe('true');
     expect(download?.getAttribute('aria-busy')).toBe('true');
@@ -552,7 +582,7 @@ describe('the still skin — o anel de espera do download (T86)', () => {
       reason: 'download_failed',
       retryable: true,
     };
-    const node = renderStill(failed, {}, { pending: 'queuing' });
+    const node = renderStill(failed, {}, { pending: 'queuing', pendingAction: 'download' });
     const retry = corner(node, 'download');
     expect(retry?.getAttribute('data-retry')).toBe('true');
     expect(retry?.getAttribute('data-download-busy')).toBe('true');
@@ -588,7 +618,9 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     node.querySelector<HTMLElement>('[data-tv-orb]') as HTMLElement;
 
   it('failed retryable: the central circle is the info glyph, and the card speaks the question', () => {
-    const node = renderStill(FAILED);
+    const node = renderStill(FAILED, {
+      label: 'S01E01, Episódio 1, Por que S01E01 falhou',
+    });
     const orb = busyOrb(node);
     expect(orb.getAttribute('data-tv-orb')).toBe('info');
     expect(orb.querySelector('.tv-series-info-glyph')).toBeTruthy();
@@ -705,26 +737,31 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     'sem legenda',
   ];
 
-  it('prints no state caption anywhere, while keeping the code and the title', () => {
-    const cases: Array<[EpisodeCardState, Partial<EpisodeDisplay>]> = [
-      [state('missing'), { note: 'Fila de download' }],
-      [
-        MOVING_CARD,
-        {
-          note: 'Baixando 42%',
-          seal: { label: 'PT-BR', tone: 'success' },
-          detail: 'Cancelar o download? OK confirma',
-        },
-      ],
-      [state('preparing'), { note: 'Preparando o player…' }],
-      [state('removing'), { note: 'removido' }],
-      [state('downloaded'), { seal: { label: 'pronto para assistir', tone: 'success' } }],
-      [state('unanswered'), { seal: { label: 'ao vivo', tone: 'warning' } }],
-      [state('missing'), { note: 'sem legenda' }],
-    ];
-    for (const [cardState, overrides] of cases) {
+  it.each<[string, EpisodeCardState, Partial<EpisodeDisplay>]>([
+    ['missing', state('missing'), { note: 'Fila de download' }],
+    [
+      'downloading',
+      MOVING_CARD,
+      {
+        note: 'Baixando 42%',
+        seal: { label: 'PT-BR', tone: 'success' },
+        detail: 'Cancelar o download? OK confirma',
+      },
+    ],
+    ['preparing', state('preparing'), { note: 'Preparando o player…' }],
+    ['removing', state('removing'), { note: 'removido' }],
+    [
+      'downloaded',
+      state('downloaded'),
+      { seal: { label: 'pronto para assistir', tone: 'success' } },
+    ],
+    ['unanswered', state('unanswered'), { seal: { label: 'ao vivo', tone: 'warning' } }],
+    ['missing with a detail', state('missing'), { note: 'sem legenda' }],
+  ])(
+    'prints no state caption on %s, while keeping the code and the title',
+    (_name, cardState, overrides) => {
       const node = renderStill(cardState, overrides);
-      for (const word of BANNED) expect(node.textContent).not.toContain(word);
+      expect(BANNED.filter((word) => node.textContent?.includes(word))).toEqual([]);
       expect(node.textContent).toContain('S01E01');
       expect(node.textContent).toContain('Episódio 1');
       expect(node.querySelector('[data-tv-removal-band]')).toBeNull();
@@ -732,27 +769,38 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
       expect(node.querySelector('.tv-series-item-detail')).toBeNull();
       expect(node.querySelector('.tv-series-seal')).toBeNull();
       expect(node.querySelector('.tv-series-spinner')).toBeNull();
-      cleanup();
-    }
-  });
+    },
+  );
 
-  it('keeps every state sentence in the accessible name', () => {
-    const cases: Array<[EpisodeCardState, Partial<EpisodeDisplay>, string]> = [
-      [{ kind: 'upcoming', airDate: null, note: 'Em breve' }, {}, 'Em breve'],
-      [
-        state('downloaded'),
-        { seal: { label: 'pronto para assistir', tone: 'success' } },
-        'pronto para assistir',
-      ],
-      [MOVING_CARD, { note: 'Baixando 42%' }, 'Baixando 42%'],
-      [state('missing'), { note: 'sem arquivo' }, 'sem arquivo'],
-      [FAILED, {}, 'Por que S01E01 falhou'],
-      [{ kind: 'removing', undoOpen: true, busy: false }, {}, 'removido'],
-    ];
-    for (const [cardState, overrides, expected] of cases) {
-      const node = renderStill(cardState, overrides);
-      expect(node.getAttribute('aria-label')).toContain(expected);
-      cleanup();
-    }
+  it.each<[string, EpisodeCardState, Partial<EpisodeDisplay>, string]>([
+    [
+      'upcoming',
+      { kind: 'upcoming', airDate: null, note: 'Em breve' },
+      { label: 'S01E01, Episódio 1, Em breve' },
+      'Em breve',
+    ],
+    [
+      'downloaded',
+      state('downloaded'),
+      { seal: { label: 'pronto para assistir', tone: 'success' }, label: 'pronto para assistir' },
+      'pronto para assistir',
+    ],
+    ['downloading', MOVING_CARD, { label: 'S01E01, Episódio 1, Baixando 42%' }, 'Baixando 42%'],
+    ['missing', state('missing'), { label: 'S01E01, Episódio 1, sem arquivo' }, 'sem arquivo'],
+    [
+      'failed',
+      FAILED,
+      { label: 'S01E01, Episódio 1, Por que S01E01 falhou' },
+      'Por que S01E01 falhou',
+    ],
+    [
+      'removing',
+      { kind: 'removing', undoOpen: true, busy: false },
+      { label: 'S01E01, Episódio 1, removido' },
+      'removido',
+    ],
+  ])('keeps the %s sentence in the accessible name', (_name, cardState, overrides, expected) => {
+    const node = renderStill(cardState, overrides);
+    expect(node.getAttribute('aria-label')).toContain(expected);
   });
 });
