@@ -76,3 +76,17 @@ diálogo, o diálogo como fato no grafo, a prova do `importing` e o texto do C1.
 | 5 | M4: provar o círculo de `importing` com `data-ring-percent="100"` e aro completo | done | `EpisodeCard.test.tsx` (M4): `data-tv-orb="download"`, `data-ring-percent="100"`, `--tv-ring: 100`, sem corner `Cancelar` |
 | 6 | Minor: corrigir o C1 sobre o info e a navegação espacial | done | `docs/tasks/tv-episode-card-feedback.md` C1: `download` antes de `info`; o modal abre pelo OK do card |
 | 7 | Suítes e browser desta rodada | done | `nx test web --skip-nx-cache`: `137 files`, `1703 passed`; `VISUAL_PORT=5343 pnpm visual`: `108 passed`, `3 skipped`; `pnpm tv-anim`: `10 passed`; `VISUAL_PORT=5342 pnpm tv-nav --grep tv-series`: `8 passed`; `GATE: PASS` |
+
+# TODO — tv-episode-card-feedback M4/final
+
+Rodada final: alinhar o C3 ao comportamento real do `importing`, guarda de foco no topo do efeito,
+spec de resize e nits de docs/oráculo.
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | M4: C3 diz que `importing` não tem `Cancelar` nem aro de download a 100 % (o aro é o de assistido) | done | C3 atualizado em `docs/tasks/tv-episode-card-feedback.md` |
+| 2 | M4: trocar a asserção sintética por `episodeRow(importing)` + `episodeDisplay` + `EpisodeCard` | done | `EpisodeCard.test.tsx:754`: estado `downloading`/transfer `arrived`, sem `Cancelar`/progress/busy, `data-tv-orb != download`; `EpisodeCard`: `75 passed` |
+| 3 | Minor foco: guarda no topo do efeito de `useFocusPaint` antes de `card.focus()` | done | `useFocusPaint.ts:79` e `:99`; browser `tv-series-dialog.spec.ts` faz resize 1600×900 e `Fechar` mantém o foco |
+| 4 | Minor oráculo: ramo `dialog:` também exige `route === before.route` | done | `tests/tv-nav/interactions/expect.ts` (`dialog:` + rota) |
+| 5 | Docs: contagens 75/1703/8 e linhas 4571/4592/4630 | done | Resultado e re-review atualizados (M1 real em `TvSeriesPage.test.tsx:4606`) |
+| 6 | Rodar suítes, browser e gate | done | `nx test web --skip-nx-cache`: `137 files`, `1703 passed`; `VISUAL_PORT=5349 pnpm visual`: `108 passed`, `3 skipped`; `pnpm tv-anim`: `10 passed`; `VISUAL_PORT=5350 pnpm tv-nav --grep tv-series`: `8 passed`, `0 known violation(s)`; `GATE: PASS` |

@@ -49,9 +49,11 @@ fila) carrega o anel:
   veredito de cliente `queued` → anel indeterminado girando no mesmo slot;
 - `state.kind === 'downloading'` com percentual 0–100 → aro determinado no percentual
   (`data-download-progress="42"`, `--download-progress: 42`), sem texto;
-- `importing` (100 %) → não existe corner `Cancelar`: o aro completo de 100 % é o do círculo central,
-  que continua funcionando; não inventar um corner que a tabela de ações não concede.
-- o anel do círculo central (progresso de download que já existe) continua funcionando.
+- `importing` → não existe corner `Cancelar`, e o círculo **não** pinta aro de download a 100 %:
+  `row.ts` zera `downloadPercent` para veredito não-`moving`, então o aro do círculo é o de
+  assistido; o estado é `downloading` com transfer `arrived`/100. Não inventar corner nem aro.
+- o anel do círculo central (progresso de download que já existe, quando `moving`/`stalled`)
+  continua funcionando.
 
 O `Baixar` que acabou de ser apertado e ainda não virou linha de fila usa o mesmo anel
 indeterminado do T86; a diferença é que agora ele só acende para ação de download.
@@ -189,8 +191,8 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 
 | # | Veredito | Prova |
 | --- | --- | --- |
-| A1 | PASS | `pnpm -s exec nx test web --skip-nx-cache -- TvSeriesPage`: `147 passed (147)`. OK e clique em `TvSeriesPage.test.tsx:4548` e `:4558` abrem `[data-tv-dialog]` com `watch` em 0 chamadas. |
-| A2 | PASS | `pnpm -s exec nx test web --skip-nx-cache -- EpisodeCard`: `74 passed (74)`. `EpisodeCard.test.tsx:620`: `data-tv-orb="info"`, `.tv-series-info-glyph` presente, play glyph ausente, `aria-label` com `Por que S01E01 falhou`. |
+| A1 | PASS | `pnpm -s exec nx test web --skip-nx-cache -- TvSeriesPage`: `147 passed (147)`. OK e clique em `TvSeriesPage.test.tsx:4548` e `:4571` abrem `[data-tv-dialog]` com `watch` em 0 chamadas. |
+| A2 | PASS | `pnpm -s exec nx test web --skip-nx-cache -- EpisodeCard`: `75 passed (75)`. `EpisodeCard.test.tsx:620`: `data-tv-orb="info"`, `.tv-series-info-glyph` presente, play glyph ausente, `aria-label` com `Por que S01E01 falhou`. |
 | A3 | PASS | `EpisodeCard.test.tsx:632`: `data-retry="true"`, `.tv-series-retry-glyph`, `aria-label="Tentar de novo S01E01"`, um clique chama `retry` 1×. O clique agora refaz o `POST …/watch` (B1). |
 | A4 | PASS | Componente em `EpisodeCard.test.tsx:647` (`queuing` e `waiting`) e `:664` (`none`/`error` sem espera); jornada em `TvSeriesPage.test.tsx:4668` (antes sem `data-play-busy`, durante `data-play-busy="true"` + `.tv-series-orb-busy` + `aria-busy`, download sem anel; depois o player abre e o marcador some). |
 | A5 | PASS | Componente em `EpisodeCard.test.tsx:674`; jornada em `TvSeriesPage.test.tsx:4710`: durante `data-download-busy="true"` + `.tv-series-download-ring`, círculo sem `data-play-busy`. |
@@ -198,9 +200,9 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 | A7 | PASS | `EpisodeCard.test.tsx:739`: `data-download-progress="42"`, `--download-progress: 42`, `.tv-series-cancel-progress`; `textContent` sem `Baixando`/`42%`. |
 | A8 | PASS | `TvSeriesPage.test.tsx:4770`: durante `data-cancel-busy="true"`, `aria-busy="true"`, `.tv-series-cancel-ring`, sem `disabled`; terceiro clique mantém `POST /cancel` em 1; depois o botão some. Guarda em `useEpisodeActions.ts:137`/`:147`/`:168`. |
 | A9 | PASS | `EpisodeCard.test.tsx:773`: varre os 7 estados e falha se `Fila de download`, `Baixando`, `Preparando`, `Cancelar o download?`, `removido`, `pronto para assistir`, `PT-BR`, `ao vivo` ou `sem legenda` aparecerem; código/título continuam. Jornadas confirmam em `episodeFlow.test.tsx` que o card não pinta o estado. |
-| A10 | PASS | `EpisodeCard.test.tsx:835` cobre `Em breve`, `pronto para assistir`, `Baixando 42%`, `sem arquivo`, `Por que S01E01 falhou` e `removido` no `aria-label`; composição real em `display.ts:110`–`:116` e prova unitária em `display.test.ts:280` (`Por que S04E01 falhou` + detail), mais o card real em `TvSeriesPage.test.tsx:4568`. |
+| A10 | PASS | `EpisodeCard.test.tsx:835` cobre `Em breve`, `pronto para assistir`, `Baixando 42%`, `sem arquivo`, `Por que S01E01 falhou` e `removido` no `aria-label`; composição real em `display.ts:110`–`:116` e prova unitária em `display.test.ts:280` (`Por que S04E01 falhou` + detail), mais o card real em `TvSeriesPage.test.tsx:4606`. |
 | A11 | PASS | `TvSeriesPage.test.tsx:4835`/`:4844`/`:4853` lê o CSS: `tvSeries.css:565` e `:819` giram, `:594`/`:842` desligam em `prefers-reduced-motion`, e `:834` é o aro determinado sem `animation`. |
-| A12 | PASS | `pnpm -s exec nx test web --skip-nx-cache`: `137 files`, `1702 passed (1702)`; `pnpm visual`: `108 passed`, `3 skipped`; `pnpm tv-anim`: `10 passed`; `VISUAL_PORT=5340 pnpm tv-nav --grep tv-series`: `7 passed`, `0 known violation(s)`; `node scripts/gate.sh` → `GATE: PASS`. |
+| A12 | PASS | `pnpm -s exec nx test web --skip-nx-cache`: `137 files`, `1703 passed (1703)`; `pnpm visual`: `108 passed`, `3 skipped`; `pnpm tv-anim`: `10 passed`; `VISUAL_PORT=5350 pnpm tv-nav --grep tv-series`: `8 passed`, `0 known violation(s)`; `node scripts/gate.sh` → `GATE: PASS`. |
 | A13 | PASS | `VISUAL_UPDATE=1 pnpm visual` mudou só `offToken` de `/tv/series/2@{1280x800,1440x900,1920x1080}` (`tests/visual/baseline.json`); nenhum outro route mudou. |
 
 ## Resultado da revisão
@@ -208,9 +210,9 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 | # | Veredito | Prova |
 | --- | --- | --- |
 | B1 | PASS | `useEpisodeActions.ts:187-190` (`retryable === true` → `void downloadOnly(row)`; não-retryable → `invalidate`); unidade em `useEpisodeActions.test.ts:207` (`watchEpisode` 1×, `startWatch` 0×, pending `action:'download'`); jornada `TvSeriesPage.test.tsx:4581` (1 `POST /watch`, 0 leitura extra, `data-pending="queuing"`, download busy/ring, sem `/tv/play`) e `:4630` (remoto idem). |
-| B2 | PASS | `subfocus.ts:38`/`:46` mapeia `retry`→`download`; `useRowSubfocus.ts:106` põe `download` antes de `info`; `useSeriesRing.ts:211` chama `retryRow` no `failed`. `useSeriesRing`: `4 passed`; `TvSeriesPage:4608` (`→` + Enter = 1 watch); clique em `:4568`. |
-| M1 | PASS | `display.test.ts:280` prova `Por que S04E01 falhou` + detail; o `aria-label` real é conferido em `TvSeriesPage.test.tsx:4568`. |
-| M2 | PASS | Contagens atualizadas: `EpisodeCard` 74, `TvSeriesPage` 147, web 1702, `visual` 108/3 skipped, `tv-anim` 10, `tv-nav` 7. |
+| B2 | PASS | `subfocus.ts:38`/`:46` mapeia `retry`→`download`; `useRowSubfocus.ts:106` põe `download` antes de `info`; `useSeriesRing.ts:211` chama `retryRow` no `failed`. `useSeriesRing`: `4 passed`; `TvSeriesPage:4630` (`→` + Enter = 1 watch); clique em `:4581`. |
+| M1 | PASS | `display.test.ts:280` prova `Por que S04E01 falhou` + detail; o `aria-label` real é conferido em `TvSeriesPage.test.tsx:4606`. |
+| M2 | PASS | Contagens atualizadas: `EpisodeCard` 75, `TvSeriesPage` 147, web 1703, `visual` 108/3 skipped, `tv-anim` 10, `tv-nav` 8. |
 | M3 | PASS | A4 com `waiting` (`EpisodeCard.test.tsx:647`) e `error` (`:661`); A6 com `not_started` (`:717`) e `absent` (`:727`). |
 | M4 | PASS | C3 diz que `importing` não tem corner `Cancelar`: o aro completo de 100 % é o do círculo central. |
 | N1 | PASS | C4/A8 falam `POST /api/v1/queue/:id/cancel`; nenhum `DELETE …/cancel` restou no spec. |
@@ -220,7 +222,7 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 | # | Veredito | Prova |
 | --- | --- | --- |
 | B1 | PASS | `retryRow` retryable chama `void downloadOnly(row)` (`useEpisodeActions.ts:187-190`), não `startWatch`; `watchEpisode` 1× e `startWatch` 0× em `useEpisodeActions.test.ts:207`; jornada `TvSeriesPage.test.tsx:4581` (rota da série, `playState()` nulo, `data-download-busy="true"` + `.tv-series-download-ring`, círculo sem `data-play-busy`, `data-pending="queuing"`) e `:4630` (remoto idem). |
-| Major foco | PASS | `useFocusPaint.ts:96`: `active?.closest('[data-tv-dialog]') != null` sai do hold. Componente: OK → `Fechar` focado, 260 ms depois ainda `Fechar`, Escape fecha e devolve `4:1`. Browser: `tests/tv-nav/tv-series-dialog.spec.ts` (2,3 s de hold, Escape, 0 watch). |
-| Major grafo | PASS | `observe.ts` lê `Outcome.dialog`, `graph.ts` grava `ActivationRecord.dialog`, `expect.ts` produz `dialog:S04E06` e exige `no-request`; `enter-tv-series.json` grava `dialog: "S04E06"`–`"S04E08"`. `VISUAL_PORT=5342 pnpm tv-nav --grep tv-series`: `8 passed`, `0 known violation(s)`. |
-| M4 | PASS | `EpisodeCard.test.tsx:751` (M4): `importing` mostra `data-ring-percent="100"`, `--tv-ring: 100`, `data-tv-orb="download"` e nenhum corner `Cancelar`. |
+| Major foco | PASS | `useFocusPaint.ts:79` (guarda no topo do efeito) e `:99` (hold) usam `focusInDialog()`/`focusElsewhere()`. Componente: OK → `Fechar` focado, 260 ms depois ainda `Fechar`, Escape devolve `4:1`. Browser: `tests/tv-nav/tv-series-dialog.spec.ts` (2,3 s de hold + resize 1600×900, Escape, 0 watch). |
+| Major grafo | PASS | `observe.ts` lê `Outcome.dialog`, `graph.ts` grava `ActivationRecord.dialog`, `expect.ts` produz `dialog:S04E06` e exige `no-request` + rota inalterada; `enter-tv-series.json` grava `dialog: "S04E06"`–`"S04E08"`. `VISUAL_PORT=5350 pnpm tv-nav --grep tv-series`: `8 passed`, `0 known violation(s)`. |
+| M4 | PASS | `EpisodeCard.test.tsx:754` (M4): `importing` nasce de `episodeRow`/`episodeDisplay`, tem estado `downloading` com transfer `arrived`/100, nenhum `Cancelar`, nenhum `data-download-progress`/`data-download-busy`, e o aro não é `download` (`data-tv-orb != download`). |
 | Minor C1 | PASS | C1 agora diz que `download` vem antes de `info` no `→`; o modal abre pelo OK do card. |
