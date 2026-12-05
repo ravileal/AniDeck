@@ -106,3 +106,17 @@ Fixar as dependências na versão exata instalada, sem `^`/`~`. Spec:
 | 6 | `pnpm install --frozen-lockfile` e árvore instalada idêntica | done | `frozen-lockfile`: "Lockfile is up to date, resolution step is skipped"; `pnpm list` canônico idêntico (A5/A6) |
 | 7 | `node scripts/gate.sh` | done | `GATE: PASS`, 8/10 passos (2 pulados por design) |
 | 8 | Reviewer read-only por critério | done | reviewer read-only aprovou A1–A8; instalação limpa em worktree destacado, 57/57 versões, lock byte-idêntico nas resoluções, `GATE: PASS` |
+
+# TODO — episode-refresh (lanes paralelas)
+
+Plano: `docs/tasks/episode-refresh.md`. Ordem de merge: api → player-progress →
+watch-progress-budget → tv-status-tags → tv-card-actions. Cada lane atualiza só a própria linha.
+
+| # | Frente | Lane / worktree | Status | Prova |
+| --- | --- | --- | --- | --- |
+| 1 | Delete limpa todos os dados do EP + PATCH monitored | `lane/api-episode-lifecycle` | pending | spec `lane-api-episode-lifecycle.md` A1–A6 |
+| 2 | Piso de 10 s antes de contar como assistido | `lane/player-progress` | pending | spec `lane-player-progress.md` A1–A6 |
+| 3 | Espera por progresso, não teto de 2 min | `lane/watch-progress-budget` | pending | spec `lane-watch-progress-budget.md` A1–A6 |
+| 4 | Badge de status + dado fresco após delete | `lane/tv-status-tags` | pending | spec `lane-tv-status-tags.md` A1–A8 |
+| 5 | Falha com 2 botões, cancelar com loading, monitorar EP futuro, flake | `lane/tv-card-actions` | pending | spec `lane-tv-card-actions.md` A1–A8 |
+| 6 | Integração das cinco lanes na base | `feat/episode-refresh` | pending | merges resolvidos + suíte/gate + reviewer |
