@@ -1,3 +1,9 @@
+## [1.5.1](https://github.com/ravileal/anime-tracker/compare/v1.5.0...v1.5.1) (2026-12-05)
+
+### Bug Fixes
+
+* **web:** read the episode row from the client phase, not the queue state ([2062bab](https://github.com/ravileal/anime-tracker/commit/2062bab85c9178dcf19933164f389351bfda8dd0))
+
 ## [1.5.0](https://github.com/ravileal/anime-tracker/compare/v1.4.0...v1.5.0) (2026-12-05)
 
 ### Features
