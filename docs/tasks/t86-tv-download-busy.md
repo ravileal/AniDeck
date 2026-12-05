@@ -37,6 +37,7 @@ anel aparece sem girar (`animation: none`).
 - `apps/web/src/tv/episode/EpisodeCard.test.tsx` — testes de componente.
 - `apps/web/src/tv/TvSeriesPage.test.tsx` — jornada antes/durante/depois.
 - `docs/tasks/t86-tv-download-busy.md` — este spec (só a seção Resultado, se pedida).
+- `TODO.md` — itens 2–5 e 7 da seção `tv-download-busy` (progresso e prova de cada passo).
 
 ## Ban-list
 
@@ -82,5 +83,7 @@ O par A1/A3 é a falha-antes/passa-depois: escrever primeiro o teste de A1 e vê
 | A8 | PASS | `pnpm -s exec nx test web` → `137 passed (137)`, `1661 passed (1661)` |
 | A9 | PASS | `node scripts/gate.sh` → `GATE: PASS` (8/10 steps green; player-contract e visual pulados sem player/`VISUAL=1`) |
 
-Falha-antes pinada: `nx test web -- EpisodeCard` antes da implementação → `1 failed | 41 passed (42)`,
-A1 vermelho com `data-download-busy` nulo (`EpisodeCard.test.tsx:491`).
+Falha-antes pinada: com `buttons.tsx` revertido ao commit anterior (suíte final, 47 testes),
+`nx test web -- EpisodeCard` → `3 failed | 44 passed (47)`: A1 (`EpisodeCard.test.tsx:518`), A2
+(`:531`) e A4 (`:558`), todos com `data-download-busy` nulo. A3 e A5 seguem verdes porque medem
+ausência e o handler, que não dependem do anel.

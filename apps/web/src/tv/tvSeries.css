@@ -671,15 +671,10 @@
  * a conic-gradient masked into the button's own frame. It is paint only — the button stays enabled
  * and keeps its glyph, so the spatial navigation can still reach it.
  */
-.tv-series-download[data-download-busy='true'],
-.tv-series-delete[data-delete-busy='true'] {
-  position: relative;
-  border-color: transparent;
-  background: rgb(255 255 255 / 8%);
-  color: rgb(232 238 246 / 82%);
-  opacity: 1;
-  cursor: progress;
-}
+/*
+ * The busy frame itself (shared with the trash) lives after the delete focus rule — see below — so
+ * the cascade that T74 shipped does not change: a focused+busy trash keeps the busy frame.
+ */
 
 /* The glyph stays, dimmed: the button still reads as "the download", the frame says "wait". */
 .tv-series-download[data-download-busy='true'] .tv-series-download-glyph {
@@ -802,7 +797,16 @@
  * exists for an unlink (the api answers one `204`), so this is indeterminate on purpose; the ring
  * runs from the press until the episode is downloadable again, and the card behind it never moves.
  */
-/* (The busy frame is shared with the download corner: see `.tv-series-download[data-download-busy]`.) */
+/* The busy frame, shared with the download corner, in the position the trash's T74 rule had. */
+.tv-series-download[data-download-busy='true'],
+.tv-series-delete[data-delete-busy='true'] {
+  position: relative;
+  border-color: transparent;
+  background: rgb(255 255 255 / 8%);
+  color: rgb(232 238 246 / 82%);
+  opacity: 1;
+  cursor: progress;
+}
 
 /* The glyph stays, dimmed: the button still reads as "the trash", the frame says "wait". */
 .tv-series-delete-glyph-icon {

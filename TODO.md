@@ -19,8 +19,9 @@ O `Baixar` da TV ganha o anel de espera enquanto a linha está em `queuing`/`wai
 | # | Step | Status | Proof |
 | --- | --- | --- | --- |
 | 1 | Spec com contrato, ban-list e critérios A1–A9 em `docs/tasks/t86-tv-download-busy.md` | done | arquivo no branch `tv-download-busy` |
-| 2 | Teste do anel em `EpisodeCard.test.tsx` falhando antes da implementação | done | `nx test web -- EpisodeCard`: `1 failed \| 41 passed (42)`, A1 vermelho em `data-download-busy` nulo (`EpisodeCard.test.tsx:491`) |
+| 2 | Teste do anel em `EpisodeCard.test.tsx` falhando antes da implementação | done | `buttons.tsx` revertido + `nx test web -- EpisodeCard`: `3 failed \| 44 passed (47)`; A1 em `EpisodeCard.test.tsx:518`, A2 `:531`, A4 `:558`, todos com `data-download-busy` nulo |
 | 3 | `data-download-busy`/`aria-busy`/anel no `DownloadCorner` + CSS com keyframes e reduced motion | done | `nx test web -- EpisodeCard`: `47 passed (47)` (A1–A5); `nx test web -- TvSeriesPage`: `136 passed (136)` (A6) |
 | 4 | Jornada antes/durante/depois em `TvSeriesPage.test.tsx` | done | A7 em `136 passed (136)`: `data-pending="none"` sem anel → `queuing` com anel → re-leitura sem anel e `Cancelar` no lugar |
 | 5 | `nx test web` e `node scripts/gate.sh` | done | `nx test web`: `137 passed (137)`, `1661 passed (1661)`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps green, visual e player-contract pulados sem `VISUAL=1`/player) |
 | 6 | Reviewer read-only por item de aceite | pending | veredito com arquivo:linha |
+| 7 | Guarda contra clique duplo no `Baixar` durante `queuing` | pending | motivo: o handler mora em `useEpisodeActions.ts`, que está na ban-list; sem guarda, um segundo OK durante `queuing` dispara outro `POST …/watch`. Precisa de spec/decisão antes de tocar o arquivo. |
