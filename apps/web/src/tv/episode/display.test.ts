@@ -301,7 +301,7 @@ describe('the removal owns the row', () => {
         },
       },
     );
-    expect(failed.label).toContain('Por que S04E01 falhou');
+    expect(failed.label).toContain('Tentar de novo S04E01');
     expect(failed.label).toContain('motivo do servidor');
   });
 });

@@ -44,6 +44,8 @@ export interface EpisodeListActions {
   cancel: (row: TvEpisodeRow) => void;
   delete: (row: TvEpisodeRow) => void;
   retry: (row: TvEpisodeRow) => void;
+  /** The future episode's monitoring toggle (PATCH). */
+  monitor: (row: TvEpisodeRow) => void;
   /** The pointer landed on a row: the ring follows it. */
   focusAt: (focus: TvFocus) => void;
   /** The pointer pressed a row: the ring follows it **and** the row is activated. */
@@ -127,6 +129,7 @@ export function EpisodeList({
                 delete: () => actions.delete(row),
                 retry: () => actions.retry(row),
                 info: () => onOpenFailure(row.key),
+                monitor: () => actions.monitor(row),
               }}
               onFocus={() => actions.focusAt({ row: EPISODE_ROW, index })}
               onActivate={() => actions.activateAt({ row: EPISODE_ROW, index })}

@@ -44,6 +44,8 @@ const renderRing = (initialRows: TvEpisodeRow[]) => {
         retryRow: vi.fn(),
         cancelRow: vi.fn().mockResolvedValue(undefined),
         deleteRow: vi.fn().mockResolvedValue(undefined),
+        monitorRow: vi.fn().mockResolvedValue(undefined),
+        openFailure: vi.fn(),
       }),
     { initialProps: { rows: initialRows } },
   );

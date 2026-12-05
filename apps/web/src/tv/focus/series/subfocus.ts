@@ -17,9 +17,10 @@
 
 /**
  * The controls a still can lend its sub-focus to. `play` is not one: it is the row itself, which is
- * where the sub-focus goes when no control owns it. `info` is the failure's corner (T85).
+ * where the sub-focus goes when no control owns it. `info` is the failure's corner (T85); `monitor`
+ * is the future episode's own toggle.
  */
-export type EpisodeVerb = 'download' | 'cancel' | 'delete' | 'info';
+export type EpisodeVerb = 'download' | 'cancel' | 'delete' | 'info' | 'monitor';
 
 /** The two corners of a still: the shared action box, and the trash behind it. */
 export type EpisodeSlot = 'action' | 'trash';
@@ -33,19 +34,18 @@ export const verbSlot = (verb: EpisodeVerb): EpisodeSlot =>
  * both corners for its whole length (T74) and a row that left the season paints nothing.
  */
 /** The verbs a row draws in its action corner, in the order the corner paints them. */
-const CORNER_VERBS: readonly EpisodeVerb[] = ['download', 'cancel', 'info'];
-/** B2: `retry` is painted in the shared download corner, so it lends that same verb. */
-const withRetry = (controls: readonly string[]): readonly string[] =>
-  controls.includes('retry') ? [...controls, 'download'] : controls;
+const CORNER_VERBS: readonly EpisodeVerb[] = ['download', 'cancel', 'info', 'monitor'];
+/** The trash is a corner only when the action table grants `delete` — never because a file exists. */
+const trashOf = (controls: readonly string[]): EpisodeVerb[] =>
+  controls.includes('delete') ? ['delete'] : [];
 export function subfocusVerbs(
   row: { controls: readonly string[]; hasFile: boolean } | null | undefined,
   removal: boolean,
 ): EpisodeVerb[] {
   if (row === null || row === undefined) return [];
   if (removal) return ['delete'];
-  const controls = withRetry(row.controls);
-  const painted = CORNER_VERBS.filter((verb) => controls.includes(verb));
-  return row.hasFile ? [...painted, 'delete'] : [...painted];
+  const painted = CORNER_VERBS.filter((verb) => row.controls.includes(verb));
+  return [...painted, ...trashOf(row.controls)];
 }
 
 /**

@@ -93,3 +93,45 @@ export const PlayGlyph = (): ReactElement => (
     <path d="M9 6.5 18 12 9 17.5Z" fill="currentColor" />
   </svg>
 );
+
+/** The future episode's "add to monitoring": an eye with a plus, not the download arrow. */
+export const MonitorOnGlyph = (): ReactElement => (
+  <svg className="tv-series-monitor-glyph" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d="M2.6 12s3.4-6 9.4-6 9.4 6 9.4 6-3.4 6-9.4 6-9.4-6-9.4-6Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    <path
+      d="M19.2 16.4v5M16.7 18.9h5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** The future episode's "stop monitoring": the same eye, struck through, with no plus. */
+export const MonitorOffGlyph = (): ReactElement => (
+  <svg className="tv-series-monitor-glyph" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d="M2.6 12s3.4-6 9.4-6 9.4 6 9.4 6-3.4 6-9.4 6-9.4-6-9.4-6Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    <path
+      d="M4.4 19.6 19.6 4.4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+    />
+  </svg>
+);

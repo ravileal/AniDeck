@@ -24,6 +24,7 @@ const ACTION_LABELS: Readonly<Record<EpisodeCardAction, string>> = Object.freeze
   delete: 'Excluir',
   info: 'Por que falhou',
   retry: 'Tentar de novo',
+  monitor: 'Monitorar',
 });
 
 /** What a reader hears when the ring stands on a control (same grammar as the live screen). */
@@ -48,6 +49,10 @@ const accessibleName = (
       return `Por que ${title} falhou`;
     case 'retry':
       return `Tentar de novo ${title}`;
+    case 'monitor':
+      return state.kind === 'upcoming' && state.monitored === true
+        ? `Parar de monitorar ${title}`
+        : `Monitorar ${title}`;
   }
 };
 

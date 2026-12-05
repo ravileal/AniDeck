@@ -45,7 +45,7 @@ export interface EpisodeDisplay {
 export interface EpisodePending {
   phase: 'queuing' | 'waiting' | 'error';
   /** The verb that produced the wait, so the card lights only its own control (T87). */
-  action?: 'watch' | 'download' | 'cancel';
+  action?: 'watch' | 'download' | 'cancel' | 'monitor';
   message: string;
   detail?: string | null;
 }
@@ -107,13 +107,13 @@ const sentenceOf = (
   return { note: row.note, noteTone: toneOf(row.card), detail: null };
 };
 
-/** The words a non-removal row speaks: its failure question, or its circle, plus the state detail. */
+/** The words a non-removal row speaks: its retry, or its circle, plus the state detail. */
 const spokenState = (
   row: TvEpisodeRow,
   sentence: { note: string | null; detail: string | null },
 ): Array<string | null> => [
   row.card.kind === 'failed'
-    ? `Por que ${row.code} falhou`
+    ? `Tentar de novo ${row.code}`
     : row.card.kind === 'upcoming'
       ? null
       : row.orb.label,

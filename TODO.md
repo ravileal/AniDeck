@@ -118,5 +118,5 @@ watch-progress-budget → tv-status-tags → tv-card-actions. Cada lane atualiza
 | 2 | Piso de 10 s antes de contar como assistido | `lane/player-progress` | pending | spec `lane-player-progress.md` A1–A6 |
 | 3 | Espera por progresso, não teto de 2 min | `lane/watch-progress-budget` | pending | spec `lane-watch-progress-budget.md` A1–A6 |
 | 4 | Badge de status + dado fresco após delete | `lane/tv-status-tags` | pending | spec `lane-tv-status-tags.md` A1–A8 |
-| 5 | Falha com 2 botões, cancelar com loading, monitorar EP futuro, flake | `lane/tv-card-actions` | pending | spec `lane-tv-card-actions.md` A1–A8 |
+| 5 | Falha com 2 botões, cancelar com loading, monitorar EP futuro, flake | `lane/tv-card-actions` | done | spec `lane-tv-card-actions.md` A1–A8 PASS; `nx test web` 1711 passed; A4 5/5 runs; `node scripts/gate.sh` → `GATE: PASS` |
 | 6 | Integração das cinco lanes na base | `feat/episode-refresh` | pending | merges resolvidos + suíte/gate + reviewer |

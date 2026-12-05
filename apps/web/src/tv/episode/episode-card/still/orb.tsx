@@ -4,27 +4,27 @@ import { orbKind, orbLabel, OrbSurface } from './info';
 
 /**
  * The circle on a still (S2, pedido 5): the view only. Its face, its spoken sentence and the ring
- * elements live in `info.tsx` (T87), which is also where the failure's `i` and the retry glyph are.
+ * elements live in `info.tsx` (T87), which is also where the failure's retry arrow is.
  */
 export function EpisodeOrbView({
   display,
   playBusy = false,
-  info = false,
+  retry = false,
 }: {
   display: EpisodeDisplay;
   playBusy?: boolean;
-  info?: boolean;
+  retry?: boolean;
 }): ReactElement {
-  const downloading = display.downloadingOrb && !info;
+  const downloading = display.downloadingOrb && !retry;
   return (
     <OrbSurface
       display={display}
-      info={info}
+      retry={retry}
       playBusy={playBusy}
       downloading={downloading}
       percent={display.ringPercent}
-      label={orbLabel({ display, info, playBusy, downloading })}
-      kind={orbKind({ display, info, downloading })}
+      label={orbLabel({ display, retry, playBusy, downloading })}
+      kind={orbKind({ display, retry, downloading })}
     />
   );
 }

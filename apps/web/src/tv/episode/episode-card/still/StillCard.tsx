@@ -105,7 +105,7 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         <EpisodeOrbView
           display={display}
           playBusy={busy && focus.pendingAction === 'watch'}
-          info={state.kind === 'failed'}
+          retry={state.kind === 'failed'}
         />
 
         <Corners

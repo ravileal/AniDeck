@@ -647,7 +647,8 @@
 .tv-series-cancel,
 .tv-series-delete,
 .tv-series-download,
-.tv-series-info-button {
+.tv-series-info-button,
+.tv-series-monitor {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -686,6 +687,68 @@
   opacity: 1;
   box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
   outline: none;
+}
+
+/*
+ * The future episode's monitoring toggle: the same round 46 px box as the other corners, with one
+ * face per flag (eye-plus adds, struck eye removes). The write is this control's own state — a
+ * turning ring while the PATCH is on the wire, the danger tone after the api refused it.
+ */
+.tv-series-monitor {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  opacity: 0.72;
+}
+
+.tv-series-monitor-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.tv-series-monitor[data-monitor-focused='true'] {
+  border-color: var(--accent, #63a4ff);
+  background: rgb(255 255 255 / 18%);
+  opacity: 1;
+  transform: scale(1.06);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
+  outline: none;
+}
+
+.tv-series-monitor[data-monitor-busy='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+
+.tv-series-monitor[data-monitor-busy='true'] .tv-series-monitor-glyph {
+  opacity: 0.4;
+}
+
+.tv-series-monitor[data-monitor-error='true'] {
+  border-color: var(--danger, #ff6b6b);
+  background: rgb(255 107 107 / 16%);
+  opacity: 1;
+}
+
+.tv-series-monitor-ring {
+  background: conic-gradient(
+    from 0turn,
+    var(--accent, #63a4ff) 0turn 0.32turn,
+    rgb(255 255 255 / 14%) 0.32turn 1turn
+  );
+  animation: tv-series-monitor-spin 900ms linear infinite;
+}
+
+@keyframes tv-series-monitor-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-series-monitor-ring {
+    animation: none;
+  }
 }
 
 .tv-series-download-glyph {
@@ -736,7 +799,8 @@
 .tv-series-download-ring,
 .tv-series-delete-ring,
 .tv-series-cancel-ring,
-.tv-series-cancel-progress {
+.tv-series-cancel-progress,
+.tv-series-monitor-ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;

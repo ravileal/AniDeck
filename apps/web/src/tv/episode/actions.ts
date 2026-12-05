@@ -15,6 +15,7 @@ export const EPISODE_CARD_ACTION_LIST = [
   'delete',
   'info',
   'retry',
+  'monitor',
 ] as const;
 
 export type EpisodeCardAction = (typeof EPISODE_CARD_ACTION_LIST)[number];
@@ -26,14 +27,11 @@ const NONE: EpisodeCardActionSet = Object.freeze([] as EpisodeCardAction[]);
 const PLAY: EpisodeCardActionSet = Object.freeze(['play'] as EpisodeCardAction[]);
 const DOWNLOAD: EpisodeCardActionSet = Object.freeze(['download'] as EpisodeCardAction[]);
 const CANCEL: EpisodeCardActionSet = Object.freeze(['cancel'] as EpisodeCardAction[]);
+const MONITOR: EpisodeCardActionSet = Object.freeze(['monitor'] as EpisodeCardAction[]);
 const PLAY_CANCEL: EpisodeCardActionSet = Object.freeze(['play', 'cancel'] as EpisodeCardAction[]);
 const PLAY_DELETE: EpisodeCardActionSet = Object.freeze(['play', 'delete'] as EpisodeCardAction[]);
-/** T85: a failure offers the **info** beside its retry — the whole failure grammar. */
+/** A failure offers **two** controls: the card's own OK is the retry, the corner is the info. */
 const INFO_RETRY: EpisodeCardActionSet = Object.freeze(['info', 'retry'] as EpisodeCardAction[]);
-const INFO_RETRY_DELETE: EpisodeCardActionSet = Object.freeze([
-  ...INFO_RETRY,
-  'delete',
-] as EpisodeCardAction[]);
 
 /**
  * One rule per kind. Most kinds grant a fixed set; the three whose fields change the answer
@@ -43,8 +41,8 @@ const INFO_RETRY_DELETE: EpisodeCardActionSet = Object.freeze([
 export const EPISODE_CARD_ACTIONS: Readonly<
   Record<EpisodeCardKind, (state: EpisodeCardState) => EpisodeCardActionSet>
 > = Object.freeze({
-  // Not aired: nothing to do, the card prints the date.
-  upcoming: () => NONE,
+  // Not aired: nothing to watch or grab, but the viewer may still opt in or out of the grab.
+  upcoming: () => MONITOR,
   // Aired with nothing to grab: download would fail with the same answer again.
   unavailable: () => NONE,
   // The one action that leaves this state.
@@ -77,12 +75,12 @@ export const EPISODE_CARD_ACTIONS: Readonly<
    * A queue row that gave up offers the download that fixes it — `retry` and `download` are the same
    * `POST …/watch`, and two controls in one corner is a row that cannot be drawn.
    *
-   * A file the player refuses is the other failure: there is nothing to download over it, so the
-   * row keeps its **trash** (the file is on disk, and the approved rule is "file → Excluir") and
-   * offers the retry that reads `/playback` again.
+   * The failure is exactly two controls: the card's own OK is the retry (retryable or not — a file
+   * the player refused is re-read), and the single small corner is the info that explains it. There
+   * is no play and no trash here: the file's fate is not the viewer's to decide while the row is
+   * telling them why it does not open.
    */
-  failed: (state) =>
-    state.kind === 'failed' && state.retryable === true ? INFO_RETRY : INFO_RETRY_DELETE,
+  failed: () => INFO_RETRY,
 });
 
 /** The granted actions of one state. */

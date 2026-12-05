@@ -104,6 +104,7 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
           cancel: subfocus.pressCancel,
           delete: (row: TvEpisodeRow) => void deleteRow(row),
           retry: actions.retryRow,
+          monitor: (row: TvEpisodeRow) => void actions.monitorRow(row),
           focusAt: screen.focusByPointer,
           activateAt: screen.activateByPointer,
         }}
