@@ -53,8 +53,8 @@ happened".
 | `rail:library` / `rail:season` | the library anchor scrolled to the scroller's own `scroll-padding-top` (or `/tv` where that section does not exist) / `/tv/season` |
 | `back`, `remove-series` | `/tv` / `DELETE …` then `/tv` |
 | `situation:<s>` | `PATCH /api/v1/series/<id>` |
-| `<season>:<n>` | `/tv/play` when the episode is playable, the watch request when it can be fetched, nothing while it has not aired |
-| `corner:delete:<row>` / `corner:download:<row>` | the row arms its confirmation / the watch request |
+| `<season>:<n>` | `/tv/play` when the episode is playable, the watch request when it can be fetched (a failed row retries the download), nothing while it has not aired |
+| `corner:delete:<row>` / `corner:download:<row>` / `corner:info:<row>` | the row arms its confirmation / the watch request / the failure dialog, with no write |
 | `action:back` / `action:none|all` | `/tv` / `POST /api/v1/series` then `/tv/series/<numeric id>` |
 
 Each measurement is **one fresh document per control**: the arrow graph's approach path is replayed,

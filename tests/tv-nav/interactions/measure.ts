@@ -43,6 +43,7 @@ const CORNER_LABEL: Record<string, string> = {
   'corner:delete': 'Excluir',
   'corner:download': 'Baixar',
   'corner:cancel': 'Cancelar',
+  'corner:info': 'Informação',
 };
 
 /** Every control a press of OK can land on, with the arrows that reach it. */

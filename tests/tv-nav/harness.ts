@@ -124,13 +124,13 @@ export async function snapshot(page: Page): Promise<Snapshot> {
 
     const add = document.querySelector('[data-tv-season-add][data-focused="true"]');
     const corner = document.querySelector(
-      '[data-download-focused="true"], [data-delete-focused="true"], [data-cancel-focused="true"]',
+      '[data-download-focused="true"], [data-delete-focused="true"], [data-cancel-focused="true"], [data-info-focused="true"]',
     );
     const inPlace =
       add !== null
         ? `add:${add.getAttribute('data-tv-season-add') ?? '?'}`
         : corner !== null
-          ? `corner:${corner.hasAttribute('data-download-focused') ? 'download' : corner.hasAttribute('data-delete-focused') ? 'delete' : 'cancel'}`
+          ? `corner:${corner.hasAttribute('data-download-focused') ? 'download' : corner.hasAttribute('data-delete-focused') ? 'delete' : corner.hasAttribute('data-info-focused') ? 'info' : 'cancel'}`
           : null;
 
     const overflows = document.documentElement.scrollWidth > window.innerWidth + 1;

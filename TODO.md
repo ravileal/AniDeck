@@ -120,3 +120,23 @@ watch-progress-budget → tv-status-tags → tv-card-actions. Cada lane atualiza
 | 4 | Badge de status + dado fresco após delete | `lane/tv-status-tags` | done | spec `lane-tv-status-tags.md` A1–A8 PASS: matriz em `display.test.ts:347`, DOM em `EpisodeCard.test.tsx:898`, jornada de delete em `TvSeriesPage.test.tsx:4946` (**A5 é pino da invalidação já existente na base**, não diff desta lane), redownload em 0 em `:4992`, CSS em `:5120`; reviewer LOW corrigido (undo aberto fala `removido`, nunca `removido, removendo`); `nx test web` 1732 passed, `pnpm visual` 108 passed, `pnpm tv-anim` 10 passed, `node scripts/gate.sh` → `GATE: PASS`; tv-nav fica com 1 falha só do rótulo novo do `aria-label` (re-gravar na integração) |
 | 5 | Falha com 2 botões, cancelar com loading, monitorar EP futuro, flake | `lane/tv-card-actions` | done | spec `lane-tv-card-actions.md` A1–A8 PASS; reviewer fixes (retry 1× + foco no cancelar); `nx test web` 1712 passed; A4 5/5 runs; `node scripts/gate.sh` → `GATE: PASS` |
 | 6 | Integração das cinco lanes na base | `feat/episode-refresh` | pending | merges resolvidos + suíte/gate + reviewer |
+
+# TODO — episode-refresh: oráculo e browser do diálogo de falha
+
+Alinhar tv-nav e o spec de browser ao fluxo pós-merge: OK no `failed` = retry (1 `POST …/watch`,
+sem diálogo); o diálogo abre pelo corner de info (`→` entra, Enter abre, Escape fecha).
+Owner: `tests/tv-nav/interactions/expect.ts`, `tests/tv-nav/tv-series-dialog.spec.ts`,
+`tests/tv-nav/harness.ts` (detecção do corner info), grafos versionados; `apps/web/src/tv/episode/statusTag.ts`
+já tem a correção de typecheck (`monitor` no union). Ban-list: main, lanes, stack, event-hub,
+push/merge de branches.
+
+| # | Passo | Status | Prova |
+| --- | --- | --- | --- |
+| 1 | Medir(base): `VISUAL_PORT=5361 pnpm tv-nav --grep tv-series` antes das mudanças | done | `3 failed / 5 passed`: enter.spec parou em `ArrowRight from "corner:download:4:6"`, oráculo com 19 divergências, spec antigo sem diálogo no Enter |
+| 2 | `expect.ts`: ramo `failed` espera `request:POST …/watch` com frase "tenta de novo o download do episódio …"; regra `corner:info` mantém `dialog:` + `no-request` | done | `expect.ts` revisado; `judge()` continua adicionando `no-request` a toda promessa `dialog:` |
+| 3 | `harness.ts`: detectar `data-info-focused` como `corner:info` para não perder aresta/ativação | done | `harness.ts:126-133` mapeia o corner info; `measure.ts` rotula `corner:info` como «Informação» |
+| 4 | Reescrever `tv-series-dialog.spec.ts`: (a) Enter em 4:6 → 1 watch, 0 diálogo, rota `/tv/series/2`; (b) `→` → info, Enter → `S04E06` com `Fechar` focado; hold 2,3 s, resize, Escape e 0 watch extra no diálogo | done | dois testes com ANTES/DURANTE/DEPOIS e asserções positivas e negativas |
+| 5 | Re-gravar os dois grafos (`TV_NAV_UPDATE=1 VISUAL_PORT=5361 pnpm tv-nav --grep tv-series`) e inspecionar o diff | done | `20 nodes / 80 edges / 12 terminals` intactos, 3 arestas `→` renomeadas `corner:download`→`corner:info`; `29` ativações, 3 renomeadas para `corner:info`, `0 violations`; primeira re-gravação precisou de uma segunda porque o grafo de setas ainda estava no disco antigo quando o de OK foi medido |
+| 6 | Rodar verde `VISUAL_PORT=5362 pnpm tv-nav --grep tv-series` | done | `9 passed (1.4m)`, `29 controls / 29 honoured OK / 0 violation(s)`, `80 movements / 12 terminals / 0 known violation(s)` |
+| 7 | `node scripts/gate.sh` até `GATE: PASS`; `pnpm visual`/`pnpm tv-anim` em portas privadas | done | `GATE: PASS` (8/10, 1750 testes) em duas rodadas; `VISUAL_PORT=5367 pnpm visual`: 108 passed/3 skipped; `TV_ANIM_PORT=5364 pnpm tv-anim`: 10 passed; `VISUAL_PORT=5368 pnpm tv-nav --grep tv-series`: 9 passed. Baseline `/tv/series/2@*` regravada: só `#ffffff ×45 → ×46 (li)` nos 3 viewports; o `library-layers` falhou uma vez por concorrência com o build do tv-anim em paralelo e passou 3/3 isolado |
+| 8 | Commit em `feat/episode-refresh` (convencional), incluindo `statusTag.ts` | done | `8a4f26c test(tv-nav): align the failure dialog with the retry flow`, 10 arquivos; `git status` limpo |

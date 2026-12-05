@@ -19,9 +19,10 @@ import type { Outcome } from './observe';
  * | `back` | `/tv` |
  * | `situation:<s>` | `PATCH /api/v1/series/<id>` (the paint follows the api's answer, see below) |
  * | `remove-series` | `DELETE /api/v1/series/<id>`, then `/tv` |
- * | `<season>:<n>` (episode row) | `/tv/play` when the row is playable, the watch request when it can be fetched, nothing while it has not aired |
+ * | `<season>:<n>` (episode row) | `/tv/play` when the row is playable, the watch request when it can be fetched (a failed row retries the download), nothing while it has not aired |
  * | `corner:delete:<row>` | the row arms its confirmation |
  * | `corner:download:<row>` | the episode's watch request (the «Baixar» corner) |
+ * | `corner:info:<row>` | the failure dialog, with no write (the «Por que … falhou» corner) |
  * | `action:back` / `action:none` / `action:all` / `action:open` | `/tv` / the add then the new series / the same / the tracked series |
  *
  * Two rules are less absolute than the table suggests, and both are declared instead of hidden:
@@ -103,7 +104,7 @@ const TAB = /^tab:(current|next|past)$/;
 const PAST_CHIP = /^past:([A-Z]+):(\d{4})$/;
 const EPISODE = /^(\d+):(\d+)$/;
 const ADD = /^add:(\d+)$/;
-const CORNER = /^corner:(delete|download):(\d+:\d+)$/;
+const CORNER = /^corner:(delete|download|info):(\d+:\d+)$/;
 const SITUATION = /^situation:(\w+)$/;
 const ACTION = /^action:(\w+)$/;
 
@@ -186,6 +187,12 @@ export function expectedFor(
         sentence: `arma a confirmação de exclusão do episódio ${row}`,
       };
     }
+    if (corner[1] === 'info') {
+      return {
+        facts: [`dialog:${codeOf(row)}`],
+        sentence: `explica por que o episódio ${row} falhou`,
+      };
+    }
     return {
       facts: [
         `request:POST /api/v1/series/${String(series)}/episodes/${row.replace(':', '/')}/watch`,
@@ -196,11 +203,14 @@ export function expectedFor(
 
   const episode = EPISODE.exec(id);
   if (episode !== null) {
-    // C1/T87: a failed row's OK explains the failure in the dialog; it never writes a watch.
+    // T87: a failed row's OK retries the download — one watch request, never a dialog. The reason is
+    // the info corner's own promise below, which keeps the `dialog:` + `no-request` judgement.
     if (before.card?.state === 'failed') {
       return {
-        facts: [`dialog:${codeOf(id)}`],
-        sentence: `explica por que o episódio ${id} falhou`,
+        facts: [
+          `request:POST /api/v1/series/${String(series)}/episodes/${id.replace(':', '/')}/watch`,
+        ],
+        sentence: `tenta de novo o download do episódio ${id}`,
       };
     }
     if (before.card?.soon === true) {

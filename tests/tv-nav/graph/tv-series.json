@@ -119,7 +119,7 @@
     },
     {
       "id": "4:1",
-      "label": "S04E01, Episódio 1, não iniciado, pronto para assistir",
+      "label": "S04E01, Episódio 1, não iniciado, pronto para assistir, baixado",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -135,7 +135,7 @@
     },
     {
       "id": "4:2",
-      "label": "S04E02, Episódio 2, não iniciado, pronto para assistir",
+      "label": "S04E02, Episódio 2, não iniciado, pronto para assistir, baixado",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -151,7 +151,7 @@
     },
     {
       "id": "4:3",
-      "label": "S04E03, Episódio 3, <1 de 24 min assistidos, pronto para assistir",
+      "label": "S04E03, Episódio 3, <1 de 24 min assistidos, pronto para assistir, baixado",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -166,7 +166,7 @@
     },
     {
       "id": "4:4",
-      "label": "S04E04, Episódio 4, <1 de 24 min assistidos, pronto para assistir",
+      "label": "S04E04, Episódio 4, <1 de 24 min assistidos, pronto para assistir, baixado",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -180,7 +180,7 @@
     },
     {
       "id": "4:5",
-      "label": "S04E05, Episódio 5, 12 de 24 min assistidos, pronto para assistir",
+      "label": "S04E05, Episódio 5, 12 de 24 min assistidos, pronto para assistir, baixado",
       "region": "episodes",
       "box": {
         "x": 1071,
@@ -192,7 +192,7 @@
     },
     {
       "id": "4:6",
-      "label": "S04E06, Episódio 6, Por que S04E06 falhou, O download deste episódio falhou.",
+      "label": "S04E06, Episódio 6, Tentar de novo S04E06, O download deste episódio falhou.",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -206,7 +206,7 @@
     },
     {
       "id": "4:7",
-      "label": "S04E07, Episódio 7, Por que S04E07 falhou, O download deste episódio falhou.",
+      "label": "S04E07, Episódio 7, Tentar de novo S04E07, O download deste episódio falhou.",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -221,7 +221,7 @@
     },
     {
       "id": "4:8",
-      "label": "S04E08, Episódio 8, Por que S04E08 falhou, O download deste episódio falhou.",
+      "label": "S04E08, Episódio 8, Tentar de novo S04E08, O download deste episódio falhou.",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -237,7 +237,7 @@
     },
     {
       "id": "4:9",
-      "label": "S04E09, Episódio 9, não iniciado, sem arquivo",
+      "label": "S04E09, Episódio 9, não iniciado, sem arquivo, pronto para baixar",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -254,7 +254,7 @@
     },
     {
       "id": "4:10",
-      "label": "S04E10, Episódio 10, Em breve · 04/12",
+      "label": "S04E10, Episódio 10, Em breve · 04/12, aguardando lançamento",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -272,7 +272,7 @@
     },
     {
       "id": "4:11",
-      "label": "S04E11, Episódio 11, Em breve · 11/12",
+      "label": "S04E11, Episódio 11, Em breve · 11/12, aguardando lançamento",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -291,7 +291,7 @@
     },
     {
       "id": "4:12",
-      "label": "S04E12, Episódio 12, Em breve · 18/12",
+      "label": "S04E12, Episódio 12, Em breve · 18/12, aguardando lançamento",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -311,7 +311,7 @@
     },
     {
       "id": "4:13",
-      "label": "S04E13, Episódio 13, Em breve · 25/12",
+      "label": "S04E13, Episódio 13, Em breve · 25/12, aguardando lançamento",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -1623,7 +1623,7 @@
       "from": "4:6",
       "key": "ArrowRight",
       "to": null,
-      "inPlace": "corner:download",
+      "inPlace": "corner:info",
       "repeat": "4:6",
       "fromBox": {
         "x": 1071,
@@ -1730,7 +1730,7 @@
       "from": "4:7",
       "key": "ArrowRight",
       "to": null,
-      "inPlace": "corner:download",
+      "inPlace": "corner:info",
       "repeat": "4:7",
       "fromBox": {
         "x": 1071,
@@ -1837,7 +1837,7 @@
       "from": "4:8",
       "key": "ArrowRight",
       "to": null,
-      "inPlace": "corner:download",
+      "inPlace": "corner:info",
       "repeat": "4:8",
       "fromBox": {
         "x": 1071,
@@ -2477,32 +2477,32 @@
     {
       "from": "4:1",
       "key": "ArrowUp",
-      "reason": "no control cima of \"S04E01, Episódio 1, não iniciado, pronto para assistir\" takes the ring"
+      "reason": "no control cima of \"S04E01, Episódio 1, não iniciado, pronto para assistir, baixado\" takes the ring"
     },
     {
       "from": "4:10",
       "key": "ArrowRight",
-      "reason": "no control direita of \"S04E10, Episódio 10, Em breve · 04/12\" takes the ring"
+      "reason": "no control direita of \"S04E10, Episódio 10, Em breve · 04/12, aguardando lançamento\" takes the ring"
     },
     {
       "from": "4:11",
       "key": "ArrowRight",
-      "reason": "no control direita of \"S04E11, Episódio 11, Em breve · 11/12\" takes the ring"
+      "reason": "no control direita of \"S04E11, Episódio 11, Em breve · 11/12, aguardando lançamento\" takes the ring"
     },
     {
       "from": "4:12",
       "key": "ArrowRight",
-      "reason": "no control direita of \"S04E12, Episódio 12, Em breve · 18/12\" takes the ring"
+      "reason": "no control direita of \"S04E12, Episódio 12, Em breve · 18/12, aguardando lançamento\" takes the ring"
     },
     {
       "from": "4:13",
       "key": "ArrowRight",
-      "reason": "no control direita of \"S04E13, Episódio 13, Em breve · 25/12\" takes the ring"
+      "reason": "no control direita of \"S04E13, Episódio 13, Em breve · 25/12, aguardando lançamento\" takes the ring"
     },
     {
       "from": "4:13",
       "key": "ArrowDown",
-      "reason": "no control baixo of \"S04E13, Episódio 13, Em breve · 25/12\" takes the ring"
+      "reason": "no control baixo of \"S04E13, Episódio 13, Em breve · 25/12, aguardando lançamento\" takes the ring"
     }
   ],
   "knownViolations": [],

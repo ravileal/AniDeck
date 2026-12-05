@@ -14,7 +14,7 @@ export interface StatusTagRemoval {
 }
 export interface StatusTagPending {
   phase: 'queuing' | 'waiting' | 'error';
-  action?: 'watch' | 'download' | 'cancel';
+  action?: 'watch' | 'download' | 'cancel' | 'monitor';
 }
 
 /**

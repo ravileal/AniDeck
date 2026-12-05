@@ -7,7 +7,7 @@
     {
       "id": "4:1",
       "kind": "node",
-      "label": "S04E01, Episódio 1, não iniciado, pronto para assistir",
+      "label": "S04E01, Episódio 1, não iniciado, pronto para assistir, baixado",
       "approach": ["ArrowLeft", "ArrowUp", "ArrowRight"],
       "enter": null,
       "expected": "abre o player no episódio 4:1",
@@ -29,7 +29,7 @@
     {
       "id": "4:10",
       "kind": "node",
-      "label": "S04E10, Episódio 10, Em breve · 04/12",
+      "label": "S04E10, Episódio 10, Em breve · 04/12, aguardando lançamento",
       "approach": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"],
       "enter": null,
       "expected": "o episódio 4:10 ainda não foi ao ar: não há o que tocar nem baixar",
@@ -51,7 +51,7 @@
     {
       "id": "4:11",
       "kind": "node",
-      "label": "S04E11, Episódio 11, Em breve · 11/12",
+      "label": "S04E11, Episódio 11, Em breve · 11/12, aguardando lançamento",
       "approach": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"],
       "enter": null,
       "expected": "o episódio 4:11 ainda não foi ao ar: não há o que tocar nem baixar",
@@ -73,7 +73,7 @@
     {
       "id": "4:12",
       "kind": "node",
-      "label": "S04E12, Episódio 12, Em breve · 18/12",
+      "label": "S04E12, Episódio 12, Em breve · 18/12, aguardando lançamento",
       "approach": [
         "ArrowDown",
         "ArrowDown",
@@ -103,7 +103,7 @@
     {
       "id": "4:13",
       "kind": "node",
-      "label": "S04E13, Episódio 13, Em breve · 25/12",
+      "label": "S04E13, Episódio 13, Em breve · 25/12, aguardando lançamento",
       "approach": [
         "ArrowDown",
         "ArrowDown",
@@ -134,7 +134,7 @@
     {
       "id": "4:2",
       "kind": "node",
-      "label": "S04E02, Episódio 2, não iniciado, pronto para assistir",
+      "label": "S04E02, Episódio 2, não iniciado, pronto para assistir, baixado",
       "approach": ["ArrowUp", "ArrowUp", "ArrowUp"],
       "enter": null,
       "expected": "abre o player no episódio 4:2",
@@ -156,7 +156,7 @@
     {
       "id": "4:3",
       "kind": "node",
-      "label": "S04E03, Episódio 3, <1 de 24 min assistidos, pronto para assistir",
+      "label": "S04E03, Episódio 3, <1 de 24 min assistidos, pronto para assistir, baixado",
       "approach": ["ArrowUp", "ArrowUp"],
       "enter": null,
       "expected": "abre o player no episódio 4:3",
@@ -178,7 +178,7 @@
     {
       "id": "4:4",
       "kind": "node",
-      "label": "S04E04, Episódio 4, <1 de 24 min assistidos, pronto para assistir",
+      "label": "S04E04, Episódio 4, <1 de 24 min assistidos, pronto para assistir, baixado",
       "approach": ["ArrowUp"],
       "enter": null,
       "expected": "abre o player no episódio 4:4",
@@ -200,7 +200,7 @@
     {
       "id": "4:5",
       "kind": "node",
-      "label": "S04E05, Episódio 5, 12 de 24 min assistidos, pronto para assistir",
+      "label": "S04E05, Episódio 5, 12 de 24 min assistidos, pronto para assistir, baixado",
       "approach": [],
       "enter": null,
       "expected": "abre o player no episódio 4:5",
@@ -222,20 +222,20 @@
     {
       "id": "4:6",
       "kind": "node",
-      "label": "S04E06, Episódio 6, Por que S04E06 falhou, O download deste episódio falhou.",
+      "label": "S04E06, Episódio 6, Tentar de novo S04E06, O download deste episódio falhou.",
       "approach": ["ArrowDown"],
       "enter": null,
-      "expected": "explica por que o episódio 4:6 falhou",
-      "facts": ["dialog:S04E06"],
+      "expected": "tenta de novo o download do episódio 4:6",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/6/watch"],
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": [],
+        "requests": ["POST /api/v1/series/2/episodes/4/6/watch"],
         "marks": ["situation:downloading"],
-        "focus": null,
+        "focus": "4:6",
         "armed": [],
         "owned": [],
-        "dialog": "S04E06",
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -244,20 +244,20 @@
     {
       "id": "4:7",
       "kind": "node",
-      "label": "S04E07, Episódio 7, Por que S04E07 falhou, O download deste episódio falhou.",
+      "label": "S04E07, Episódio 7, Tentar de novo S04E07, O download deste episódio falhou.",
       "approach": ["ArrowDown", "ArrowDown"],
       "enter": null,
-      "expected": "explica por que o episódio 4:7 falhou",
-      "facts": ["dialog:S04E07"],
+      "expected": "tenta de novo o download do episódio 4:7",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/7/watch"],
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": [],
+        "requests": ["POST /api/v1/series/2/episodes/4/7/watch"],
         "marks": ["situation:downloading"],
-        "focus": null,
+        "focus": "4:7",
         "armed": [],
         "owned": [],
-        "dialog": "S04E07",
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -266,20 +266,20 @@
     {
       "id": "4:8",
       "kind": "node",
-      "label": "S04E08, Episódio 8, Por que S04E08 falhou, O download deste episódio falhou.",
+      "label": "S04E08, Episódio 8, Tentar de novo S04E08, O download deste episódio falhou.",
       "approach": ["ArrowDown", "ArrowDown", "ArrowDown"],
       "enter": null,
-      "expected": "explica por que o episódio 4:8 falhou",
-      "facts": ["dialog:S04E08"],
+      "expected": "tenta de novo o download do episódio 4:8",
+      "facts": ["request:POST /api/v1/series/2/episodes/4/8/watch"],
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
-        "requests": [],
+        "requests": ["POST /api/v1/series/2/episodes/4/8/watch"],
         "marks": ["situation:downloading"],
-        "focus": null,
+        "focus": "4:8",
         "armed": [],
         "owned": [],
-        "dialog": "S04E08",
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -288,7 +288,7 @@
     {
       "id": "4:9",
       "kind": "node",
-      "label": "S04E09, Episódio 9, não iniciado, sem arquivo",
+      "label": "S04E09, Episódio 9, não iniciado, sem arquivo, pronto para baixar",
       "approach": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"],
       "enter": null,
       "expected": "pede o episódio 4:9 para assistir enquanto baixa",
@@ -332,7 +332,7 @@
     {
       "id": "corner:delete:4:1",
       "kind": "inPlace",
-      "label": "Excluir de \"S04E01, Episódio 1, não iniciado, pronto para assistir\"",
+      "label": "Excluir de \"S04E01, Episódio 1, não iniciado, pronto para assistir, baixado\"",
       "approach": ["ArrowLeft", "ArrowUp", "ArrowRight"],
       "enter": "ArrowRight",
       "expected": "arma a confirmação de exclusão do episódio 4:1",
@@ -354,7 +354,7 @@
     {
       "id": "corner:delete:4:2",
       "kind": "inPlace",
-      "label": "Excluir de \"S04E02, Episódio 2, não iniciado, pronto para assistir\"",
+      "label": "Excluir de \"S04E02, Episódio 2, não iniciado, pronto para assistir, baixado\"",
       "approach": ["ArrowUp", "ArrowUp", "ArrowUp"],
       "enter": "ArrowRight",
       "expected": "arma a confirmação de exclusão do episódio 4:2",
@@ -376,7 +376,7 @@
     {
       "id": "corner:delete:4:3",
       "kind": "inPlace",
-      "label": "Excluir de \"S04E03, Episódio 3, <1 de 24 min assistidos, pronto para assistir\"",
+      "label": "Excluir de \"S04E03, Episódio 3, <1 de 24 min assistidos, pronto para assistir, baixado\"",
       "approach": ["ArrowUp", "ArrowUp"],
       "enter": "ArrowRight",
       "expected": "arma a confirmação de exclusão do episódio 4:3",
@@ -398,7 +398,7 @@
     {
       "id": "corner:delete:4:4",
       "kind": "inPlace",
-      "label": "Excluir de \"S04E04, Episódio 4, <1 de 24 min assistidos, pronto para assistir\"",
+      "label": "Excluir de \"S04E04, Episódio 4, <1 de 24 min assistidos, pronto para assistir, baixado\"",
       "approach": ["ArrowUp"],
       "enter": "ArrowRight",
       "expected": "arma a confirmação de exclusão do episódio 4:4",
@@ -420,7 +420,7 @@
     {
       "id": "corner:delete:4:5",
       "kind": "inPlace",
-      "label": "Excluir de \"S04E05, Episódio 5, 12 de 24 min assistidos, pronto para assistir\"",
+      "label": "Excluir de \"S04E05, Episódio 5, 12 de 24 min assistidos, pronto para assistir, baixado\"",
       "approach": [],
       "enter": "ArrowRight",
       "expected": "arma a confirmação de exclusão do episódio 4:5",
@@ -440,75 +440,9 @@
       "missing": []
     },
     {
-      "id": "corner:download:4:6",
-      "kind": "inPlace",
-      "label": "Baixar de \"S04E06, Episódio 6, Por que S04E06 falhou, O download deste episódio falhou.\"",
-      "approach": ["ArrowDown"],
-      "enter": "ArrowRight",
-      "expected": "pede o download do episódio 4:6",
-      "facts": ["request:POST /api/v1/series/2/episodes/4/6/watch"],
-      "note": null,
-      "outcome": {
-        "route": "/tv/series/2",
-        "requests": ["POST /api/v1/series/2/episodes/4/6/watch"],
-        "marks": ["situation:downloading"],
-        "focus": "4:6",
-        "armed": [],
-        "owned": [],
-        "dialog": null,
-        "scroll": null
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "corner:download:4:7",
-      "kind": "inPlace",
-      "label": "Baixar de \"S04E07, Episódio 7, Por que S04E07 falhou, O download deste episódio falhou.\"",
-      "approach": ["ArrowDown", "ArrowDown"],
-      "enter": "ArrowRight",
-      "expected": "pede o download do episódio 4:7",
-      "facts": ["request:POST /api/v1/series/2/episodes/4/7/watch"],
-      "note": null,
-      "outcome": {
-        "route": "/tv/series/2",
-        "requests": ["POST /api/v1/series/2/episodes/4/7/watch"],
-        "marks": ["situation:downloading"],
-        "focus": "4:7",
-        "armed": [],
-        "owned": [],
-        "dialog": null,
-        "scroll": null
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
-      "id": "corner:download:4:8",
-      "kind": "inPlace",
-      "label": "Baixar de \"S04E08, Episódio 8, Por que S04E08 falhou, O download deste episódio falhou.\"",
-      "approach": ["ArrowDown", "ArrowDown", "ArrowDown"],
-      "enter": "ArrowRight",
-      "expected": "pede o download do episódio 4:8",
-      "facts": ["request:POST /api/v1/series/2/episodes/4/8/watch"],
-      "note": null,
-      "outcome": {
-        "route": "/tv/series/2",
-        "requests": ["POST /api/v1/series/2/episodes/4/8/watch"],
-        "marks": ["situation:downloading"],
-        "focus": "4:8",
-        "armed": [],
-        "owned": [],
-        "dialog": null,
-        "scroll": null
-      },
-      "verdict": "ok",
-      "missing": []
-    },
-    {
       "id": "corner:download:4:9",
       "kind": "inPlace",
-      "label": "Baixar de \"S04E09, Episódio 9, não iniciado, sem arquivo\"",
+      "label": "Baixar de \"S04E09, Episódio 9, não iniciado, sem arquivo, pronto para baixar\"",
       "approach": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"],
       "enter": "ArrowRight",
       "expected": "pede o download do episódio 4:9",
@@ -522,6 +456,72 @@
         "armed": [],
         "owned": [],
         "dialog": null,
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:info:4:6",
+      "kind": "inPlace",
+      "label": "Informação de \"S04E06, Episódio 6, Tentar de novo S04E06, O download deste episódio falhou.\"",
+      "approach": ["ArrowDown"],
+      "enter": "ArrowRight",
+      "expected": "explica por que o episódio 4:6 falhou",
+      "facts": ["dialog:S04E06"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": null,
+        "armed": [],
+        "owned": [],
+        "dialog": "S04E06",
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:info:4:7",
+      "kind": "inPlace",
+      "label": "Informação de \"S04E07, Episódio 7, Tentar de novo S04E07, O download deste episódio falhou.\"",
+      "approach": ["ArrowDown", "ArrowDown"],
+      "enter": "ArrowRight",
+      "expected": "explica por que o episódio 4:7 falhou",
+      "facts": ["dialog:S04E07"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": null,
+        "armed": [],
+        "owned": [],
+        "dialog": "S04E07",
+        "scroll": null
+      },
+      "verdict": "ok",
+      "missing": []
+    },
+    {
+      "id": "corner:info:4:8",
+      "kind": "inPlace",
+      "label": "Informação de \"S04E08, Episódio 8, Tentar de novo S04E08, O download deste episódio falhou.\"",
+      "approach": ["ArrowDown", "ArrowDown", "ArrowDown"],
+      "enter": "ArrowRight",
+      "expected": "explica por que o episódio 4:8 falhou",
+      "facts": ["dialog:S04E08"],
+      "note": null,
+      "outcome": {
+        "route": "/tv/series/2",
+        "requests": [],
+        "marks": ["situation:downloading"],
+        "focus": null,
+        "armed": [],
+        "owned": [],
+        "dialog": "S04E08",
         "scroll": null
       },
       "verdict": "ok",
