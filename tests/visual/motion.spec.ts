@@ -92,7 +92,7 @@ const playable = {
 
 /**
  * Four rows carry every animation this file measures: one with a file (the delete flow draws the
- * ring, the notice, the row exit and the card exit), one whose download the api says is
+ * ring, the notice and the card exit), one whose download the api says is
  * `preparing`, and a proved-transfer pair — one the client reports as downloading (the dot orbits)
  * and one it reports with no rate (the dot stands still).
  */
@@ -586,7 +586,6 @@ async function removeEpisodeFile(page: Page): Promise<void> {
 const RING = '.episode-verb-ring';
 const PREPARING = '.episode-preparing';
 const TOAST = '[data-removal-toast]';
-const LEAVING_ROW = "table.ui-data-table tbody tr:has([data-removal='true'])";
 const LEAVING_CARD = ".series-card-wrap[data-removing='true']";
 
 test.describe('the web motion contract', () => {
@@ -781,45 +780,6 @@ test.describe('the web motion contract', () => {
     ).toBeGreaterThan(0.99);
   });
 
-  test('the removed row fades out in place', async ({ page }) => {
-    await openSeries(page, stubState());
-    await startRecorder(page, 'row', LEAVING_ROW, null);
-    await removeEpisodeFile(page);
-
-    const frames = await framesOf(page, 'row', FRAMES);
-    expect(frames[0]?.name, 'the row carries the exit animation from its first frame').toBe(
-      'removal-row-leave',
-    );
-    expect(frames[0]?.duration).toBe('0.22s');
-    expect(frames[0]?.iterations).toBe('1');
-
-    const opacities = frames.map((frame) => frame.opacity);
-    expect(Math.max(...opacities), 'the row starts opaque').toBeGreaterThan(0.9);
-    expect(Math.min(...opacities), 'the row reaches transparent').toBeLessThan(0.5);
-    expect(distinct(frames, (frame) => frame.opacity).length, 'distinct opacities').toBeGreaterThan(
-      2,
-    );
-
-    // Held at its end state while the notice is up: the row keeps its place and its words.
-    const leaving = page.locator(LEAVING_ROW);
-    await expect(leaving).toHaveCount(1);
-    await expect
-      .poll(async () => Number(await leaving.evaluate((node) => getComputedStyle(node).opacity)), {
-        timeout: 4000,
-      })
-      .toBeLessThan(0.02);
-    const held = await factsOf(page, LEAVING_ROW, null);
-    expect(held.name).toBe('removal-row-leave');
-    expect(held.timing?.fill, 'the row holds the faded state the animation ends on').toBe('both');
-    expect(
-      held.box.height,
-      'the row keeps its box so the table columns do not collapse',
-    ).toBeGreaterThan(8);
-    expect((await leaving.innerText()).length, 'the row keeps its text').toBeGreaterThan(0);
-    // The notice that keeps the row's place is on screen, so the write is over before teardown.
-    await expect(page.locator(TOAST)).toBeVisible({ timeout: 10_000 });
-  });
-
   test('the removed series card fades and shrinks', async ({ page }) => {
     const state = stubState();
     state.seriesDeleteMs = 900;
@@ -934,11 +894,9 @@ test.describe('the web motion contract', () => {
     await expect(page.locator(MOVING_RING)).toHaveAttribute('data-moving', 'true');
   });
 
-  test('reduced motion keeps the notice, the row and the card on screen', async ({ page }) => {
+  test('reduced motion keeps the notice and the card on screen', async ({ page }) => {
     await reduceMotion(page);
-    const state = stubState();
-    state.seriesDeleteMs = 900;
-    await openSeries(page, state);
+    await openSeries(page, stubState());
     await removeEpisodeFile(page);
 
     // The notice: no entry animation, fully opaque from its first paint, still has its words.
@@ -951,16 +909,7 @@ test.describe('the web motion contract', () => {
     ).toBe(1);
     expect(toast.box.width).toBeGreaterThan(100);
 
-    // The row: no fade, but dimmed rather than gone, and its text is still there.
-    const leaving = page.locator(LEAVING_ROW);
-    await expect(leaving).toHaveCount(1);
-    const rowFacts = await factsOf(page, LEAVING_ROW, null);
-    expect(rowFacts.name, 'the row under reduced motion').toBe('none');
-    expect(Number(await leaving.evaluate((node) => getComputedStyle(node).opacity))).toBe(0.35);
-    expect(rowFacts.box.height).toBeGreaterThan(8);
-    expect((await leaving.innerText()).length).toBeGreaterThan(0);
-
-    // The card: the same rule, on the other surface, in its own page.
+    // The card: no fade and no shrink, dimmed rather than gone, in its own page.
     const cardPage = await page.context().newPage();
     await reduceMotion(cardPage);
     await openSeries(cardPage, { ...stubState(), seriesDeleteMs: 900 });

@@ -64,6 +64,15 @@ Ao introduzir estado, `phase` ou verbo novo:
 3. a linha correspondente em `docs/conformance.md` com o caminho do teste — o medidor
    (`scripts/check-conformance.mjs`) falha se o caminho sumir.
 
+## Regra do comportamento extinto
+
+Quando o dono remove um comportamento por decisão de produto, a spec que media esse comportamento
+**sai junto no mesmo commit** e o motivo fica escrito (aqui ou na entrada de changelog): "spec X
+removida porque Y deixou de existir por pedido do dono em Z". Spec vermelha medindo coisa extinta
+não fica no repo. Duas saídas erradas: manter o vermelho "como lembrete" e afrouxar a asserção até
+passar. Se o comportamento só existia como parte de um caso maior, o caso perde o trecho e mantém o
+que ainda mede — o título encolhe junto, para não prometer o que não afirma.
+
 ## Convenções
 
 - Nome do teste diz o comportamento, não o arquivo: `keeps the ring until the file lands`, não
