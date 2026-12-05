@@ -190,6 +190,10 @@ export function expectedFor(
 
   const episode = EPISODE.exec(id);
   if (episode !== null) {
+    // C1/T87: a failed row's OK explains the failure; it never writes a watch.
+    if (before.card?.state === 'failed') {
+      return { facts: ['none'], sentence: `explica por que o episódio ${id} falhou` };
+    }
     if (before.card?.soon === true) {
       return {
         facts: ['none'],

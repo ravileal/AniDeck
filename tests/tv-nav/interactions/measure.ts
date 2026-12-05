@@ -101,9 +101,8 @@ async function cardFacts(page: Page): Promise<CardFacts | null> {
     if (card === null || card === undefined) return null;
     return {
       playable: card.getAttribute('data-playable') === 'true',
-      soon:
-        card.getAttribute('data-tv-soon') === 'true' ||
-        card.querySelector('[data-tv-soon="true"]') !== null,
+      // C5/T87 took the `data-tv-soon` sentence off the pixel; the resolved state is the same fact.
+      soon: card.getAttribute('data-episode-state') === 'upcoming',
       state: card.getAttribute('data-episode-state'),
     };
   });

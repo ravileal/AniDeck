@@ -44,3 +44,20 @@ remoção das legendas. Spec: `docs/tasks/tv-episode-card-feedback.md` (branch `
 | 9 | Atualizar testes extintos, `tests/tv-anim`, baseline `/tv/series/2` e `docs/conformance.md` se aplicável | done | `tests/tv-anim`: `10 passed` (spinner de meta trocado pelo `tv-series-orb-busy-spin`, 900 ms, reduce `none`); `VISUAL_UPDATE=1 pnpm visual` mudou só `offToken` de `/tv/series/2@*` (3 viewports); `docs/conformance.md` não muda (o comportamento é do card da TV, item 11 continua o mesmo fluxo do modal) |
 | 10 | `nx test web`, `pnpm visual` e `node scripts/gate.sh` | done | `nx test web`: `137 files`, `1692 passed (1692)`; `pnpm visual`: `108 passed`, `3 skipped`; `node scripts/gate.sh` → `GATE: PASS` (8/10, visual/player pulados) |
 | 11 | Reviewer read-only por critério de aceite | pending | motivo: reviewer é sessão separada, não executada neste escritor; aguarda o gestor despachar |
+
+# TODO — tv-episode-card-feedback review fixes
+
+Rodada de correção do reviewer: retry real (B1), retry no controle remoto (B2), provas que faltavam
+(M1–M4, N1) e tv-nav da série. Ajuda: `docs/tasks/tv-episode-card-feedback.md`.
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Teste vermelho B1: `retryRow` retryable refaz `POST /watch`; não-retryable invalida | done | antes do fix, `nx test web -- useEpisodeActions`: `1 failed \| 8 passed`; `TvSeriesPage -t T87`: o clique no retry ficou em `watch` 0 |
+| 2 | Teste vermelho B2: `subfocusVerbs` oferece download+info no failed retryable; `→` entra no retry | done | antes do fix, `TvSeriesPage -t T87`: `→` deixou `data-download-focused="false"` (entrava no info) |
+| 3 | B1: `retryRow` retryable → `startWatch`; não-retryable → `invalidate` | done | `useEpisodeActions`: `9 passed`; jornada: 1 `POST /watch`, 0 playback adicional, `data-pending="queuing"`; recusado: 0 watch e relê playback |
+| 4 | B2: mapear `retry`→`download`, incluir `download` no `FIRST_CORNER`, `onDownload` chama `retryRow` no failed | done | `useSeriesRing`: `4 passed`; `TvSeriesPage`: `147 passed` (→ + Enter = 1 watch; clique = 1 watch) |
+| 5 | M1: provar `episodeDisplay(failed).label` em `display.test.ts` e o `aria-label` real | done | `display.test`: `18 passed`; jornada B1 confere `Por que S04E01 falhou` no card real |
+| 6 | M3: A4 com `waiting`/`error`; A6 com `not_started`/`absent` | done | `EpisodeCard`: `74 passed` (`it.each` queuing/waiting e none/error; matriz com not_started/absent) |
+| 7 | M2/M4/N1: contagens, texto do C3 e verbo do cancel no spec | done | C3 diz que `importing` usa o aro do círculo; C4/A8 falam `POST /api/v1/queue/:id/cancel`; owner paths ampliados |
+| 8 | tv-nav: `VISUAL_PORT=5340 pnpm tv-nav --grep tv-series`; re-gravar grafo só se sobrarem rótulos | done | antes: 2 failed (9 labels no grafo de setas, 3 failed rows no de OK); depois do oráculo ler `data-episode-state` e do B2: `TV_NAV_UPDATE=1` gravou 9 labels + 3 OK de `failed` (dialog, sem watch), `pnpm tv-nav` → `7 passed`, `0 known violation(s)`; nenhuma divergência de navegação restou |
+| 9 | Suítes, baseline visual, tv-anim, tv-nav e gate | done | `nx test web --skip-nx-cache`: `137 files`, `1702 passed`; `pnpm visual`: `108 passed`, `3 skipped`; `pnpm tv-anim`: `10 passed`; `VISUAL_PORT=5340 pnpm tv-nav --grep tv-series`: `7 passed`, `0 known violation(s)`; `node scripts/gate.sh` → `GATE: PASS` |

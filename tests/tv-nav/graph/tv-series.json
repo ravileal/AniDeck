@@ -119,7 +119,7 @@
     },
     {
       "id": "4:1",
-      "label": "S04E01, Episódio 1, não iniciado",
+      "label": "S04E01, Episódio 1, não iniciado, pronto para assistir",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -135,7 +135,7 @@
     },
     {
       "id": "4:2",
-      "label": "S04E02, Episódio 2, não iniciado",
+      "label": "S04E02, Episódio 2, não iniciado, pronto para assistir",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -151,7 +151,7 @@
     },
     {
       "id": "4:3",
-      "label": "S04E03, Episódio 3, <1 de 24 min assistidos",
+      "label": "S04E03, Episódio 3, <1 de 24 min assistidos, pronto para assistir",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -166,7 +166,7 @@
     },
     {
       "id": "4:4",
-      "label": "S04E04, Episódio 4, <1 de 24 min assistidos",
+      "label": "S04E04, Episódio 4, <1 de 24 min assistidos, pronto para assistir",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -180,7 +180,7 @@
     },
     {
       "id": "4:5",
-      "label": "S04E05, Episódio 5, 12 de 24 min assistidos",
+      "label": "S04E05, Episódio 5, 12 de 24 min assistidos, pronto para assistir",
       "region": "episodes",
       "box": {
         "x": 1071,
@@ -192,7 +192,7 @@
     },
     {
       "id": "4:6",
-      "label": "S04E06, Episódio 6, não iniciado, O download deste episódio falhou.",
+      "label": "S04E06, Episódio 6, Por que S04E06 falhou, O download deste episódio falhou.",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -206,7 +206,7 @@
     },
     {
       "id": "4:7",
-      "label": "S04E07, Episódio 7, não iniciado, O download deste episódio falhou.",
+      "label": "S04E07, Episódio 7, Por que S04E07 falhou, O download deste episódio falhou.",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -221,7 +221,7 @@
     },
     {
       "id": "4:8",
-      "label": "S04E08, Episódio 8, não iniciado, O download deste episódio falhou.",
+      "label": "S04E08, Episódio 8, Por que S04E08 falhou, O download deste episódio falhou.",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -237,7 +237,7 @@
     },
     {
       "id": "4:9",
-      "label": "S04E09, Episódio 9, não iniciado, Assistir enquanto baixa",
+      "label": "S04E09, Episódio 9, não iniciado, sem arquivo",
       "region": "episodes",
       "box": {
         "x": 1076,
@@ -2477,7 +2477,7 @@
     {
       "from": "4:1",
       "key": "ArrowUp",
-      "reason": "no control cima of \"S04E01, Episódio 1, não iniciado\" takes the ring"
+      "reason": "no control cima of \"S04E01, Episódio 1, não iniciado, pronto para assistir\" takes the ring"
     },
     {
       "from": "4:10",
