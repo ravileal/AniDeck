@@ -49,6 +49,7 @@ export interface SeriesRingOptions {
   /** The list element that scrolls: the focused episode is centred in it. */
   pageRef: RefObject<HTMLElement>;
   downloadOnly: (row: TvEpisodeRow) => Promise<void>;
+  retryRow: (row: TvEpisodeRow) => void;
   cancelRow: (row: TvEpisodeRow) => Promise<void>;
   deleteRow: (row: TvEpisodeRow) => Promise<void>;
 }
@@ -92,6 +93,7 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     subfocusRef,
     pageRef,
     downloadOnly,
+    retryRow,
     cancelRow,
     deleteRow,
   } = options;
@@ -205,7 +207,8 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     rowAt: (index: number) => rows[index],
     episodeRow: EPISODE_ROW,
     claim: ring.claim,
-    onDownload: (row: TvEpisodeRow) => void downloadOnly(row),
+    onDownload: (row: TvEpisodeRow) =>
+      row.card.kind === 'failed' ? retryRow(row) : void downloadOnly(row),
     onCancel: (row: TvEpisodeRow) => void cancelRow(row),
     onDelete: (row: TvEpisodeRow) => void deleteRow(row),
   });

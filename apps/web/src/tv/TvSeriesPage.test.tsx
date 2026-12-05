@@ -4222,6 +4222,20 @@ describe('followSubfocus — uma regra para toda troca de controle (T81)', () =>
     expect(subfocusVerbs({ controls: ['play', 'delete'], hasFile: true }, false)).toEqual([
       'delete',
     ]);
+    // B2: a failed download offers the retry in the shared corner, beside its info.
+    expect(subfocusVerbs({ controls: ['download', 'info'], hasFile: false }, false)).toEqual([
+      'download',
+      'info',
+    ]);
+    // The raw `retry` verb (before `controlsOf`) maps to the same `download` slot.
+    expect(subfocusVerbs({ controls: ['retry', 'info'], hasFile: false }, false)).toEqual([
+      'download',
+      'info',
+    ]);
+    // A failed file keeps the trash first: the retry never hides the delete that owns it.
+    expect(
+      subfocusVerbs({ controls: ['download', 'info', 'delete'], hasFile: true }, false),
+    ).toEqual(['download', 'info', 'delete']);
     // T74: while the removal runs, the busy trash is the only control the row draws.
     expect(subfocusVerbs({ controls: ['play', 'download'], hasFile: true }, true)).toEqual([
       'delete',
@@ -4549,6 +4563,104 @@ describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
     await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).not.toBeNull());
     expect(watch).toHaveLength(0);
     expect(playState()).toBeNull();
+  });
+
+  it('clicking the retry retries the download: one watch, no playback read, queuing (B1)', async () => {
+    const series = failedSeries();
+    const watch: string[] = [];
+    const playbacks: string[] = [];
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      '/api/v1/episodes/14/playback': () => {
+        playbacks.push('playback');
+        return jsonResponse({ body: playable() });
+      },
+      'POST /api/v1/series/2/episodes/4/1/watch': async () => {
+        watch.push('watch');
+        await gate;
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-2', playback: playable() } });
+      },
+    });
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    // M1: the real card speaks the failure question.
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+      'Por que S04E01 falhou',
+    );
+    // The read the screen already had: the retry must not add another one.
+    const before = playbacks.length;
+
+    fireEvent.click(nodeOf('[data-download-id="4:1"]'));
+
+    await waitFor(() => expect(watch).toHaveLength(1));
+    expect(playbacks).toHaveLength(before);
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-pending')).toBe('queuing');
+
+    release();
+    const state = await playedState();
+    expect(state.episodeId).toBe(14);
+  });
+
+  it('the remote reaches the retry with → and Enter, and it writes one watch (B2)', async () => {
+    const series = failedSeries();
+    const watch: string[] = [];
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watch.push('watch');
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-2', playback: playable() } });
+      },
+    });
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-focused')).toBe('true'),
+    );
+    press('Enter');
+
+    await waitFor(() => expect(watch).toHaveLength(1));
+  });
+
+  it('a refused file retries without a watch: it re-reads the answer instead (B1)', async () => {
+    const series = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: true, status: 'imported' })],
+    });
+    const watch: string[] = [];
+    const playbacks: string[] = [];
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      '/api/v1/episodes/14/playback': () => {
+        playbacks.push('playback');
+        return jsonResponse({
+          body: playable({
+            enabled: false,
+            mode: 'none',
+            hash: null,
+            file_index: null,
+            reason: 'player_refused',
+          }),
+        });
+      },
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watch.push('watch');
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-2', playback: playable() } });
+      },
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed'),
+    );
+    const before = playbacks.length;
+    fireEvent.click(nodeOf('[data-download-id="4:1"]'));
+
+    await waitFor(() => expect(playbacks.length).toBeGreaterThan(before));
+    expect(watch).toHaveLength(0);
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed');
   });
 });
 

@@ -41,6 +41,7 @@ const renderRing = (initialRows: TvEpisodeRow[]) => {
         subfocusRef: { current: null },
         pageRef: { current: null },
         downloadOnly: vi.fn().mockResolvedValue(undefined),
+        retryRow: vi.fn(),
         cancelRow: vi.fn().mockResolvedValue(undefined),
         deleteRow: vi.fn().mockResolvedValue(undefined),
       }),

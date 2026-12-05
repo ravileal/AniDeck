@@ -141,7 +141,6 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       cancelInFlight.current.has(row.key),
     [noticeKeyRef, removingRef],
   );
-
   const cancelRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.cancelItemId === null || cancelBlocked(row)) return;
@@ -181,17 +180,19 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       noticeKeyRef,
     ],
   );
-
-  /** `Tentar de novo` on a file the player refused: forget the answer and read it again. */
+  /** `Tentar de novo`: a failed download refaz o `POST …/watch`; um arquivo recusado só relê. */
   const retryRow = useCallback(
     (row: TvEpisodeRow): void => {
       if (removingRef.current === row.key) return;
+      if (row.card.kind === 'failed' && row.card.retryable === true) {
+        void startWatch(row);
+        return;
+      }
       setPending(null);
       invalidate(row.episodeId);
     },
-    [invalidate, removingRef, setPending],
+    [invalidate, removingRef, setPending, startWatch],
   );
-
   /** The OK of a row (T83 §1, T87): play through the answer it has, else ask the api for it. */
   const activateRow = useCallback(
     (row: TvEpisodeRow): void => {

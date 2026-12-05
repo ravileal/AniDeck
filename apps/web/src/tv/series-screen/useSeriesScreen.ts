@@ -153,6 +153,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     subfocusRef,
     pageRef,
     downloadOnly: actions.downloadOnly,
+    retryRow: actions.retryRow,
     cancelRow: actions.cancelRow,
     deleteRow,
   });

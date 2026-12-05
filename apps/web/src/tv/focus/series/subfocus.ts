@@ -29,22 +29,22 @@ export const verbSlot = (verb: EpisodeVerb): EpisodeSlot =>
   verb === 'delete' ? 'trash' : 'action';
 
 /**
- * The verbs a row is **really painting**, in the frame about to be shown (T81).
- *
- * This is not `row.controls`: the screen draws fewer controls than the row declares. A removal owns
- * the whole row and gives both corners to its busy trash (T74), so `Baixar` and `Cancelar` are not on
- * screen to hold a focus while it runs, and a row that left the season paints nothing at all.
+ * The verbs a row is **really painting** (T81): fewer than `row.controls`, because a removal owns
+ * both corners for its whole length (T74) and a row that left the season paints nothing.
  */
 /** The verbs a row draws in its action corner, in the order the corner paints them. */
 const CORNER_VERBS: readonly EpisodeVerb[] = ['download', 'cancel', 'info'];
-
+/** B2: `retry` is painted in the shared download corner, so it lends that same verb. */
+const withRetry = (controls: readonly string[]): readonly string[] =>
+  controls.includes('retry') ? [...controls, 'download'] : controls;
 export function subfocusVerbs(
   row: { controls: readonly string[]; hasFile: boolean } | null | undefined,
   removal: boolean,
 ): EpisodeVerb[] {
   if (row === null || row === undefined) return [];
   if (removal) return ['delete'];
-  const painted = CORNER_VERBS.filter((verb) => row.controls.includes(verb));
+  const controls = withRetry(row.controls);
+  const painted = CORNER_VERBS.filter((verb) => controls.includes(verb));
   return row.hasFile ? [...painted, 'delete'] : [...painted];
 }
 

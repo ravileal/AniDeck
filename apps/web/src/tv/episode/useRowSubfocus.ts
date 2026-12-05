@@ -103,7 +103,7 @@ const cornerKeys = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
   if (event.key === 'ArrowRight') swallow(event);
 };
 
-const FIRST_CORNER: readonly EpisodeVerb[] = ['delete', 'cancel', 'info'];
+const FIRST_CORNER: readonly EpisodeVerb[] = ['delete', 'cancel', 'download', 'info'];
 
 /**
  * `→` on the still: enter the row's corner, reading the verbs it is **really** painting from the same

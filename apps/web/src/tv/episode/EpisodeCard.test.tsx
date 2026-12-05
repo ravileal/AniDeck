@@ -643,19 +643,32 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(on.play).not.toHaveBeenCalled();
   });
 
-  it('play pending: the circle spins with no text and the download corner stays asleep', () => {
+  it.each(['queuing', 'waiting'] as const)(
+    'play pending (%s): the circle spins with no text and the download corner stays asleep',
+    (phase) => {
+      const node = renderStill(
+        state('missing'),
+        { note: 'Preparando o player…', noteTone: 'progress' },
+        { pending: phase, pendingAction: 'watch' },
+      );
+      const orb = busyOrb(node);
+      expect(orb.getAttribute('data-play-busy')).toBe('true');
+      expect(orb.getAttribute('aria-busy')).toBe('true');
+      expect(orb.querySelector('.tv-series-orb-busy')).toBeTruthy();
+      expect(corner(node, 'download')?.hasAttribute('data-download-busy')).toBe(false);
+      expect(corner(node, 'download')?.querySelector('.tv-series-download-ring')).toBeNull();
+      expect(node.textContent).not.toContain('Preparando');
+    },
+  );
+
+  it.each(['none', 'error'] as const)('%s: the play wait is gone', (phase) => {
     const node = renderStill(
       state('missing'),
       { note: 'Preparando o player…', noteTone: 'progress' },
-      { pending: 'queuing', pendingAction: 'watch' },
+      { pending: phase, pendingAction: 'watch' },
     );
-    const orb = busyOrb(node);
-    expect(orb.getAttribute('data-play-busy')).toBe('true');
-    expect(orb.getAttribute('aria-busy')).toBe('true');
-    expect(orb.querySelector('.tv-series-orb-busy')).toBeTruthy();
-    expect(corner(node, 'download')?.hasAttribute('data-download-busy')).toBe(false);
-    expect(corner(node, 'download')?.querySelector('.tv-series-download-ring')).toBeNull();
-    expect(node.textContent).not.toContain('Preparando');
+    expect(busyOrb(node).hasAttribute('data-play-busy')).toBe(false);
+    expect(busyOrb(node).querySelector('.tv-series-orb-busy')).toBeNull();
   });
 
   it('download pending: the Baixar corner spins and the circle does not', () => {
@@ -692,6 +705,26 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
         cancelable: true,
         playable: false,
         transfer: { kind: 'queued', percent: null },
+      } as EpisodeCardState,
+    ],
+    [
+      'downloading with no client sample',
+      {
+        kind: 'downloading',
+        percent: 0,
+        cancelable: true,
+        playable: false,
+        transfer: { kind: 'not_started', percent: null },
+      } as EpisodeCardState,
+    ],
+    [
+      'downloading with the torrent absent',
+      {
+        kind: 'downloading',
+        percent: 0,
+        cancelable: true,
+        playable: false,
+        transfer: { kind: 'absent', percent: null },
       } as EpisodeCardState,
     ],
   ])('%s: the Cancelar corner carries the indeterminate ring', (_label, cardState) => {

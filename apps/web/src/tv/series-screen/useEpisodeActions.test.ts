@@ -176,16 +176,45 @@ describe('useEpisodeActions', () => {
     expect(screen.reload).not.toHaveBeenCalled();
   });
 
-  it('forgets the answer on a retry, and does nothing while the row is leaving', () => {
+  it('forgets the answer on a retry of a refused file, and does nothing while the row is leaving', () => {
     const screen = setup();
 
-    act(() => screen.result.current.retryRow(row()));
+    act(() =>
+      screen.result.current.retryRow(
+        row({
+          hasFile: true,
+          card: { kind: 'failed', reason: 'player_refused', retryable: false },
+        }),
+      ),
+    );
     expect(screen.setPending).toHaveBeenCalledWith(null);
     expect(screen.invalidate).toHaveBeenCalledWith(14);
+    expect(spies.startWatch).not.toHaveBeenCalled();
 
     screen.invalidate.mockClear();
     screen.removingRef.current = 'S01E01';
-    act(() => screen.result.current.retryRow(row()));
+    act(() =>
+      screen.result.current.retryRow(
+        row({
+          hasFile: true,
+          card: { kind: 'failed', reason: 'player_refused', retryable: false },
+        }),
+      ),
+    );
+    expect(screen.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed download with the same watch the row uses (B1)', () => {
+    const screen = setup();
+    const failed = row({
+      card: { kind: 'failed', reason: 'download_failed', retryable: true },
+      canWatchNow: true,
+    });
+
+    act(() => screen.result.current.retryRow(failed));
+
+    expect(spies.startWatch).toHaveBeenCalledTimes(1);
+    expect(spies.startWatch).toHaveBeenCalledWith(failed);
     expect(screen.invalidate).not.toHaveBeenCalled();
   });
 

@@ -277,6 +277,33 @@ describe('the removal owns the row', () => {
     });
     expect(undo.label).toContain('removido');
   });
+  it('names the failure question and its detail on a failed row (M1)', () => {
+    const failed = displayOf(
+      {
+        hasFile: false,
+        download: {
+          queueItemId: 'q-failed',
+          state: 'failed',
+          infoHash: null,
+          phase: 'failed',
+          prepareError: null,
+          lastError: 'download_failed',
+          jumpedAt: null,
+        },
+      },
+      null,
+      {
+        pending: {
+          phase: 'error',
+          action: 'watch',
+          message: 'O download falhou de novo.',
+          detail: 'motivo do servidor',
+        },
+      },
+    );
+    expect(failed.label).toContain('Por que S04E01 falhou');
+    expect(failed.label).toContain('motivo do servidor');
+  });
 });
 
 describe('the artwork and the ring', () => {
