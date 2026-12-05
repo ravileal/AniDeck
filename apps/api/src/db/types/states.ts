@@ -45,19 +45,19 @@ export const isTerminalQueueState = (value: unknown): value is QueueState =>
   typeof value === 'string' && (TERMINAL_QUEUE_STATES as readonly string[]).includes(value);
 
 /**
- * Player preparation leg of a queue row (T71).
- *
- * The pipeline state above is about the download client; this is about the *player*: the moment a
- * submission grabbed a row, the player still has to accept the torrent and resolve a playback the
- * screen can open. That wait is what used to block `POST …/watch` past the client's budget.
- *
- * - `preparing` — the add is in flight (or the player is still waiting for metadata);
- * - `ready` — the player carries the torrent and a playback exists, so the bytes are on their way;
- * - `failed` — the add/playback did not work; `prepareError` carries the reason
- *   (`player_unavailable`, `magnet_unavailable`).
- *
- * `null` is "this row never went through a submission": a bulk grab is downloaded by the stack's
- * own client and never claims anything about the player.
+ * States a row may be dismissed from (`DELETE /api/v1/queue/:id`): the two that can never move
+ * again and have no verb of their own. `imported` is terminal too, but it is the record of a file
+ * that stayed (its exit is the episode delete); `swapped` belongs to a living chain.
+ */
+export const DISMISSABLE_QUEUE_STATES = ['failed', 'cancelled'] as const;
+
+export const isDismissableQueueState = (value: unknown): value is QueueState =>
+  typeof value === 'string' && (DISMISSABLE_QUEUE_STATES as readonly string[]).includes(value);
+
+/**
+ * Player preparation leg of a queue row (T71): `preparing` (the add is in flight), `ready` (the
+ * player carries it and a playback exists) and `failed` (`prepareError` carries the reason);
+ * `null` means a bulk grab, which the player never saw.
  */
 export const PREPARE_STATES = ['preparing', 'ready', 'failed'] as const;
 

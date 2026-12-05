@@ -13,20 +13,16 @@ import {
 } from '../components/icons';
 import { PlaybackButton } from '../components/PlaybackButton';
 import { actionsFor } from './queueRowActions';
+import { dismiss } from './QueueRowDismiss';
 import type { QueueRowAction, QueueRowState } from './queueRowState';
 import { actionGroupStyle } from './queueRowStyles';
 
-/**
- * The row's verbs, as a table keyed by the action the state union grants.
- *
- * The right-to-left reading order is the one the row always had — play, history, retry, files,
- * pause, resume, cancel, clean the payload — and it lives here as data (`ACTION_ORDER`), so a new
- * verb is one entry instead of another branch in the markup.
- */
+/** The row's verbs as a table keyed by the grant, with `ACTION_ORDER` as the one reading order. */
 
 export interface QueueRowHandlers {
   onRetry: (item: QueueItemDTO) => void;
   onCancel: (item: QueueItemDTO) => void;
+  onDismiss?: (item: QueueItemDTO) => void;
   onFiles?: (item: QueueItemDTO) => void;
   onPause?: (item: QueueItemDTO) => void;
   onResume?: (item: QueueItemDTO) => void;
@@ -47,6 +43,7 @@ const ACTION_ORDER: readonly QueueRowAction[] = [
   'play',
   'history',
   'retry',
+  'dismiss',
   'files',
   'pause',
   'resume',
@@ -188,6 +185,7 @@ const ACTION_BUTTONS: Readonly<Record<QueueRowAction, (context: ActionContext) =
     play,
     history,
     retry,
+    dismiss,
     files,
     pause,
     resume,

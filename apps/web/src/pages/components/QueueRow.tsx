@@ -8,7 +8,7 @@ import { QueueRowDetails } from '../queue-screen/QueueRowDetails';
 import { QueueRowIdentity } from '../queue-screen/QueueRowIdentity';
 import { deriveQueueRowState } from '../queue-screen/queueRowState';
 import { columnStyle, lineStyle } from '../queue-screen/queueRowStyles';
-import { TorrentHistoryModal } from './TorrentHistoryModal';
+import { QueueRowHistory } from './QueueRowHistory';
 
 /**
  * One queue row (task T7.3, context in T9.12, live numbers in T24.1, read as one download in T26.2).
@@ -23,10 +23,9 @@ import { TorrentHistoryModal } from './TorrentHistoryModal';
  * live sample of its torrent, joined by infohash; with no sample yet it shows an indeterminate bar
  * and `aguardando amostra`, so "no data" never looks like "0 %". Every other state renders no bar.
  *
- * Retry, Cancel, Pausar/Retomar and Apagar arquivos are rendered only while the state allows them:
- * a disabled button on a settled row is a button the user keeps pressing. Arquivos stays (disabled)
- * because the file list is information, not an action, and it disappears when the page does not
- * pass `onFiles`.
+ * Retry, Dispensar, Cancel and the rest are rendered only while the state allows them: a disabled
+ * button on a settled row is a button the user keeps pressing. Arquivos stays (disabled) because
+ * the file list is information, not an action.
  */
 
 export interface QueueRowProps {
@@ -38,6 +37,8 @@ export interface QueueRowProps {
   onJump?: (item: QueueItemDTO) => void;
   /** `POST :id/cancel` under the queue's own word: removes a waiting row from the queue. */
   onRemoveQueue?: (item: QueueItemDTO) => void;
+  /** `DELETE :id` (dismiss-row): forgets a `failed`/`cancelled` row; absent when not passed. */
+  onDismiss?: (item: QueueItemDTO) => void;
   /** Opens the pack-file modal; the button is absent when the page does not pass it (T9.20). */
   onFiles?: (item: QueueItemDTO) => void;
   /** `POST :id/pause` (T43); the action is absent when the page does not pass it. */
@@ -66,6 +67,7 @@ export function QueueRow({
   onCancel,
   onJump,
   onRemoveQueue,
+  onDismiss,
   onFiles,
   onPause,
   onResume,
@@ -82,6 +84,7 @@ export function QueueRow({
     progress,
     progressStale,
     offers: {
+      dismiss: onDismiss !== undefined,
       files: onFiles !== undefined,
       pause: onPause !== undefined,
       resume: onResume !== undefined,
@@ -96,6 +99,7 @@ export function QueueRow({
     onCancel,
     onJump,
     onRemoveQueue,
+    onDismiss,
     onFiles,
     onPause,
     onResume,
@@ -113,17 +117,11 @@ export function QueueRow({
         <QueueRowDetails row={row} />
       </div>
 
-      {historyOpen && row.swapped ? (
-        <TorrentHistoryModal
-          target={{
-            queueItemId: item.id,
-            seriesTitle: item.series.title,
-            season: item.season,
-            episodes: item.episodes,
-          }}
-          onClose={() => setHistoryOpen(false)}
-        />
-      ) : null}
+      <QueueRowHistory
+        item={item}
+        open={historyOpen && row.swapped}
+        onClose={() => setHistoryOpen(false)}
+      />
     </Card>
   );
 }

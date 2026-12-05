@@ -1,14 +1,7 @@
 /**
- * Queue read/transition logic (task T4.3): list, detail, retry, cancel and the
- * `download.completed` subscriber work.
- *
- * State machine rules come from `packages/domain` (T1.2) and the persisted writes from
- * `QueueRepository` (T1.1); this service only decides *which* edge is legal for a request and what
- * the hub sees. The work is split into three seams — `QueueReadService` (the JSON documents),
- * `QueueLifecycleService` (the transitions and the download-client operations) and
- * `QueueEventService` (the hub subscribers and the progress tick) — and each one is a provider of
- * its own, wired by the module with the ports it declares (`queue.providers.ts`). This class takes
- * those three seams and keeps the public surface the controllers and the specs call.
+ * Queue read/transition logic (task T4.3): the public surface the controllers and the specs call,
+ * split into three seams — `QueueReadService` (documents), `QueueLifecycleService` (transitions and
+ * the download client) and `QueueEventService` (subscribers and the progress tick).
  */
 import { Injectable } from '@nestjs/common';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
@@ -91,6 +84,11 @@ export class QueueService {
   /** `POST /api/v1/queue/refresh` (T25.1): runs the hub's `download-progress-tick` now. */
   refreshProgress(): Promise<{ requested: true }> {
     return this.events.refreshProgress();
+  }
+
+  /** `DELETE /api/v1/queue/:id`: forgets a `failed`/`cancelled` row, touching nothing else. */
+  dismiss(id: string): Promise<void> {
+    return this.lifecycle.dismiss(id);
   }
 
   /** `DELETE /api/v1/queue/:id/file` (T25.1): removes the torrent and its payload. */

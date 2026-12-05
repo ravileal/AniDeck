@@ -12,7 +12,7 @@ import { BadGatewayException, ConflictException, Logger, NotFoundException } fro
 import { CANCELLED_BY_USER, normaliseInfoHash } from '@ravileal/anime-tracker-domain';
 import type { PublishResult } from '@ravileal/anime-tracker-event-hub';
 import type { QueueItem, Release } from '../db/types.js';
-import { isActiveQueueState, isTerminalQueueState } from '../db/types.js';
+import { isActiveQueueState, isDismissableQueueState, isTerminalQueueState } from '../db/types.js';
 import type { PlayerPort } from '../player/player.port.js';
 import type { QueueItemDto } from './dto/queue-item.dto.js';
 import { HUB_UNAVAILABLE } from './grab.service.js';
@@ -61,16 +61,10 @@ export class QueueLifecycleService {
   }
 
   /**
-   * `POST /api/v1/queue/:id/cancel` — `queued|published|downloading → cancelled` with
-   * `lastError='cancelled_by_user'`; terminal states (`imported`, `failed`, `cancelled`) and
-   * `importing` answer 409 (T31.1).
-   *
-   * The transition is written **before** either removal, so a dead client never leaves an active
-   * row behind. The torrent and its payload go first; then the library files **attributed to this
-   * row** (T65) — `episode_files.queue_item_id` says which, so a cancel inside the import window
-   * takes back exactly what it placed, never a file a different row imported, and never a file
-   * whose origin is unknown. Both removals are best effort: one `warn` line, the row stays
-   * `cancelled`, and `DELETE /api/v1/queue/:id/file` can still clean the payload later.
+   * `POST /api/v1/queue/:id/cancel` — `queued|published|downloading → cancelled`; terminal states
+   * and `importing` answer 409 (T31.1). The transition is written **before** either removal, so a
+   * dead client never leaves an active row behind; the torrent goes first, then the library files
+   * **attributed to this row** (T65), both best effort.
    */
   async cancel(id: string): Promise<QueueItemDto> {
     const item = await this.findOrThrow(id);
@@ -90,6 +84,19 @@ export class QueueLifecycleService {
     await this.deps.removal(cancelled);
 
     return this.detail(id);
+  }
+
+  /**
+   * `DELETE /api/v1/queue/:id` — forgets a `failed`/`cancelled` row and nothing else: torrent,
+   * payload and library files stay. Every other state owns a verb (409 `wrong_state`); a second
+   * call is 404 `not_found`.
+   */
+  async dismiss(id: string): Promise<void> {
+    if (!isDismissableQueueState((await this.findOrThrow(id)).state)) {
+      throw new ConflictException({ error: 'wrong_state' });
+    }
+    if (await this.deps.queue.deleteById(id)) return;
+    throw new NotFoundException({ error: 'not_found' });
   }
 
   /**
@@ -118,11 +125,9 @@ export class QueueLifecycleService {
    * everything else answers 409 `not_pausable`, and a row without an infohash answers 409
    * `info_hash_missing` because there is nothing to name to the client.
    *
-   * The client is called **before** the marker is written: if Transmission cannot answer, the
-   * request fails with 502 and the row keeps `pausedAt:null`, because a marker the client never
-   * honoured would make the screen lie and would freeze the watchdog on a download that is still
-   * running. A torrent the client does not have yet is not a failure: a `queued` row is allowed to
-   * be paused before the executor adds it.
+   * The client is called **before** the marker: a 502 keeps `pausedAt:null`, because a marker the
+   * client never honoured would make the screen lie. A torrent the client does not have yet is not
+   * a failure: a `queued` row may be paused before the executor adds it.
    *
    * A download carried by the player's own client is refused with 409 `player_side_download`:
    * `torrent-stop` would only stop the tracker's copy, and the screen must hide the button instead
@@ -186,17 +191,9 @@ export class QueueLifecycleService {
 
   /**
    * `POST /api/v1/queue/:id/jump` (T-jumpq): puts this waiting download at the front of the client's
-   * queue (`queue-move-top`) and records the local rank, so the API list agrees with what the client
-   * starts next.
-   *
-   * Only an in-flight, not-paused row is jumpable — a settled row has nothing left to move and a
-   * paused torrent would not start. The client is called before the write for the same reason as
-   * `pause`: a client that cannot answer is 502 and the row keeps its previous rank. A missing
-   * infohash is 409 `info_hash_missing`, the same vocabulary the other torrent routes use.
-   *
-   * A row that already carries `jumpedAt` is answered as-is: the jump is idempotent, so a second
-   * click neither bumps the rank nor calls the client again. The watchdog clock is woken because a
-   * jumped row is a download about to run.
+   * queue (`queue-move-top`) and records the rank. Only an in-flight, not-paused row is jumpable
+   * (409 `not_jumpable`), a missing infohash is 409 `info_hash_missing`, and a row already carrying
+   * `jumpedAt` is answered as-is: the jump is idempotent.
    */
   async jump(id: string): Promise<QueueItemDto> {
     const item = await this.findOrThrow(id);

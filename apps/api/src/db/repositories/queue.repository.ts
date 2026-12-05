@@ -28,20 +28,11 @@ import { QueueTranslationStore } from './queue/queue-translations.store.js';
 /**
  * knex implementation of `QueueRepository`.
  *
- * The port is one interface because its callers — the queue screen, the watchdog, the importer —
- * do not care how many tables answer a call. The implementation is one store per concern:
- *
- * - `QueueItemQueries` — the reads of `queue_items`, including the joined projection;
- * - `QueueItemWrites` — every mutation, its validation and its transition row;
- * - `QueueSwapStore` — the watchdog's `download_swaps` audit and feed;
- * - `QueueTransitionStore` — the append-only history;
- * - `QueueBlocklistStore` — the refused infohashes;
- * - `QueueFileStore` — the imported library files;
- * - `QueueTranslationStore` — the subtitle status per file.
- *
- * Each store receives the same client and the same invalidation hook, so the behaviour is the one
- * the single class had: same SQL, same parameter order, same transaction boundaries, and the
- * listener is still called once per DTO-affecting write, from the store that performed it.
+ * One store per concern — `QueueItemQueries` (reads), `QueueItemWrites` (mutations and their
+ * transition row), `QueueSwapStore`, `QueueTransitionStore`, `QueueBlocklistStore`,
+ * `QueueFileStore` and `QueueTranslationStore` — each with the same client and the same
+ * invalidation hook, so the behaviour is the one the single class had: same SQL, same parameter
+ * order, same transaction boundaries, and one listener call per DTO-affecting write.
  */
 export class KnexQueueRepository implements QueueRepository {
   private mutationListener: (() => void) | null = null;
@@ -135,6 +126,11 @@ export class KnexQueueRepository implements QueueRepository {
 
   create(input: NewQueueItem): Promise<QueueItem> {
     return this.writes.create(input);
+  }
+
+  /** Dismiss: forgets the row, keeping every media/client fact exactly where it is. */
+  deleteById(id: string): Promise<boolean> {
+    return this.writes.deleteById(id);
   }
 
   transition(

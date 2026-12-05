@@ -56,6 +56,7 @@ const ROUTES: readonly RouteRow[] = [
   { method: 'POST', path: '/api/v1/queue', ok: [202, 200] },
   { method: 'POST', path: '/api/v1/queue/:id/cancel', ok: [202] },
   { method: 'GET', path: '/api/v1/queue/:id', ok: [200] },
+  { method: 'DELETE', path: '/api/v1/queue/:id', ok: [204] },
   { method: 'DELETE', path: '/api/v1/queue/:id/file', ok: [204] },
   { method: 'GET', path: '/api/v1/queue/:id/files', ok: [200] },
   { method: 'POST', path: '/api/v1/queue/:id/files', ok: [202] },
@@ -240,7 +241,7 @@ describe('status codes — the table against the metadata', () => {
     const table = ROUTES.map(keyOf).sort();
     const registered = registeredRoutes(app).map(keyOf).sort();
 
-    expect(table).toHaveLength(53);
+    expect(table).toHaveLength(54);
     expect(registered).toEqual(table);
   });
 

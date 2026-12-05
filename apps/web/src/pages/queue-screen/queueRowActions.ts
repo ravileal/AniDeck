@@ -5,19 +5,11 @@ import {
   canResumeQueueItem,
   canRetry,
 } from '../../api/queue';
+import { canDismiss } from '../../api/queueDismiss';
 import { isInFlight } from './queueRowState';
 import type { QueueRowAction, QueueRowKind, QueueRowState } from './queueRowState';
 
-/**
- * What each row kind may draw (plan §2.2, the table `tv/episode/actions.ts` proved).
- *
- * The row renders whatever this module grants and nothing else, so the markup cannot grow a button
- * the state does not own, and two call sites cannot disagree about the same download. The grant is
- * still filtered by the api's own predicates — `canPauseQueueItem`, `canDeleteQueueFiles` and
- * friends — because a kind is a screen word while those are the wire contract. `files` is
- * information, not an action: it stays reachable on a settled row (T9.20) and its disabled state
- * (busy, no infohash) is a property of the button, not of the row.
- */
+/** What each row kind may draw (plan §2.2): only this grant, filtered by the api's own predicates. */
 
 type ActionSet = readonly QueueRowAction[];
 
@@ -41,8 +33,8 @@ export const QUEUE_ROW_GRANTS: Readonly<Record<QueueRowKind, ActionSet>> = Objec
   // Placed: watch it, inspect it, clean the payload — with or without its library file (T0.3).
   imported: ['play', 'files', 'deleteFiles'],
   files_removed: ['play', 'files', 'deleteFiles'],
-  failed: ['retry', 'cancel', 'pause', 'files', 'deleteFiles'],
-  cancelled: ['files', 'deleteFiles'],
+  failed: ['retry', 'dismiss', 'cancel', 'pause', 'files', 'deleteFiles'],
+  cancelled: ['dismiss', 'files', 'deleteFiles'],
   swapped: ['files', 'deleteFiles'],
 });
 
@@ -54,8 +46,14 @@ const playable = (row: QueueRowState): boolean =>
 /**
  * The api's answer for one verb on this row. `files` and `history` are screen facts (the handler
  * was passed, the row swapped); everything else asks `api/queue.ts`, the same predicates the page
- * uses, never a copy of them.
+ * uses, never a copy of them. Dismiss is a screen verb where the page passed it, and the state is
+ * the api's law.
  */
+const dismissable = (row: QueueRowState): boolean =>
+  row.offers.dismiss === true && canDismiss(row.item.state);
+
+const resumable = (row: QueueRowState): boolean =>
+  row.offers.resume === true && canResumeQueueItem(row.item);
 const allowed = (row: QueueRowState, action: QueueRowAction): boolean => {
   switch (action) {
     case 'play':
@@ -64,6 +62,8 @@ const allowed = (row: QueueRowState, action: QueueRowAction): boolean => {
       return row.swapped;
     case 'retry':
       return canRetry(row.item.state);
+    case 'dismiss':
+      return dismissable(row);
     case 'files':
       return row.offers.files === true;
     case 'pause':
@@ -72,15 +72,13 @@ const allowed = (row: QueueRowState, action: QueueRowAction): boolean => {
         row.offers.pause === true && row.offers.playerSide !== true && canPauseQueueItem(row.item)
       );
     case 'resume':
-      return row.offers.resume === true && canResumeQueueItem(row.item);
+      return resumable(row);
     case 'cancel':
+    case 'removeQueue':
       return canCancel(row.item.state);
     case 'jump':
       // Only a waiting row with a torrent to name to the client can be moved to the front.
       return row.waiting && row.infoHash !== null;
-    case 'removeQueue':
-      // Remove-from-queue is the existing cancel: the same in-flight states, no new route.
-      return canCancel(row.item.state);
     case 'deleteFiles':
       return (
         row.offers.deleteFiles === true &&

@@ -11,28 +11,16 @@ import {
   QUEUE_REQUESTS,
 } from './queueActions';
 import type { QueueAction } from './queueActions';
+import { buildActionHandlers } from './queueActionHandlers';
+import type { QueueActionHandlers } from './queueActionHandlers';
 
 /**
- * The page's five write verbs: one busy marker, the toast copy, and the one refusal that changes
- * the screen instead of just saying so (T43).
- *
- * The row's new state is never patched in by hand: the write announces itself and the api is
- * already pushing the rebuilt list, so this hook only owns the in-flight marker and the copy. A
- * download the player's own client carries is remembered per id — the pause button disappears
- * instead of being offered again.
+ * The page's write verbs: one busy marker, the toast copy, and the one refusal that changes the
+ * screen (T43). The row's new state is never patched in by hand — the write announces itself and
+ * the api pushes the rebuilt list, so this hook owns only the marker and the copy.
  */
 
 type Toast = ReturnType<typeof useToast>;
-
-export interface QueueActionHandlers {
-  onRetry: (item: QueueItemDTO) => void;
-  onCancel: (item: QueueItemDTO) => void;
-  onJump: (item: QueueItemDTO) => void;
-  onRemoveQueue: (item: QueueItemDTO) => void;
-  onPause: (item: QueueItemDTO) => void;
-  onResume: (item: QueueItemDTO) => void;
-  onDeleteFiles: (item: QueueItemDTO) => void;
-}
 
 export interface QueueActionsResult {
   /** The row whose write is in flight; its buttons are disabled. */
@@ -84,18 +72,7 @@ export function useQueueActions(toast: Toast, onSwapMaybe: () => void): QueueAct
     [toast, onSwapMaybe],
   );
 
-  const handlers = useMemo<QueueActionHandlers>(
-    () => ({
-      onRetry: (item) => run('retry', item),
-      onCancel: (item) => run('cancel', item),
-      onJump: (item) => run('jump', item),
-      onRemoveQueue: (item) => run('removeQueue', item),
-      onPause: (item) => run('pause', item),
-      onResume: (item) => run('resume', item),
-      onDeleteFiles: (item) => run('deleteFiles', item),
-    }),
-    [run],
-  );
+  const handlers = useMemo<QueueActionHandlers>(() => buildActionHandlers(run), [run]);
 
   return { busyId, playerSide, handlers };
 }

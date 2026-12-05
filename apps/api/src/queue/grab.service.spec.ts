@@ -155,6 +155,11 @@ class FakeQueue implements QueueRepository {
     return null;
   }
 
+  /** Dismiss is not part of the grab; the port carries it, so the fake answers "already gone". */
+  async deleteById(): Promise<boolean> {
+    return false;
+  }
+
   async create(input: NewQueueItem): Promise<QueueItem> {
     this.created.push(input);
     this.item = queueRow({

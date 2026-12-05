@@ -26,13 +26,9 @@ import type {
 import { hasRemovedFiles, rowLabel, rowTone } from './removedFiles';
 
 /**
- * The one state a queue row renders (the pattern proven by `tv/episode/state.ts`).
- *
- * Why this file exists: the row used to decide itself eight times with independent booleans
- * (`retryable`, `cancellable`, `pausable`, `resumable`, `deletable`, `playable`, `swapped`,
- * `inFlight`) across a 290-line JSX function — cyclomatic 56, the worst metric in the repo. Here
- * the facts are derived once, from the api's own predicates, and the row reads a **kind** plus the
- * sentences it prints; `queueRowActions.ts` owns what each kind grants.
+ * The one state a queue row renders (the pattern proven by `tv/episode/state.ts`): the facts are
+ * derived once from the api's own predicates, and the row reads a **kind** plus its sentences;
+ * `queueRowActions.ts` owns what each kind grants.
  *
  * The union makes two defects unrepresentable: a row that offers an action the `api/queue.ts`
  * predicate would refuse, and a label that disagrees with the state (badge, bar and verbs all
@@ -64,6 +60,7 @@ export const QUEUE_ROW_ACTION_LIST = [
   'play',
   'history',
   'retry',
+  'dismiss',
   'files',
   'pause',
   'resume',
@@ -84,6 +81,8 @@ export interface QueueRowOffers {
   resume?: boolean;
   deleteFiles?: boolean;
   importMode?: ImportMode;
+  /** The page passed the dismiss handler: only the two settled states can use it. */
+  dismiss?: boolean;
   /** The api answered `player_side_download`: pause and payload cleanup are hidden, not refused. */
   playerSide?: boolean;
 }

@@ -6,12 +6,8 @@ import { QueueChangeNotifier } from './queue.change.notifier.js';
 import { QueueService } from './queue.service.js';
 
 /**
- * Queue read APIs and the two manual transitions (task T4.3).
- *
- * `POST /api/v1/queue` (the grab) stays in `GrabController`; this controller owns list/detail plus
- * retry/cancel, both of which answer 202 with the updated `QueueItemDTO` (contracts §Endpoints).
- * The list header and the query-string coercion live here, every state decision lives in
- * `QueueService`.
+ * Queue reads and the manual transitions (T4.3): the list header and query coercion live here,
+ * every state decision lives in `QueueService`; the grab stays in `GrabController`.
  */
 @Controller('api/v1/queue')
 export class QueueController {
@@ -66,9 +62,8 @@ export class QueueController {
   }
 
   /**
-   * `POST /api/v1/queue/:id/pause` (T43). 200, not 202: the torrent is stopped before the answer,
-   * so there is no asynchronous work the status would be promising. It is not a cancel — the row
-   * keeps its state and gains `pausedAt`.
+   * `POST /api/v1/queue/:id/pause` (T43). 200, not 202: the torrent is stopped before the answer.
+   * It is not a cancel — the row keeps its state and gains `pausedAt`.
    */
   @Post(':id/pause')
   @HttpCode(200)
@@ -94,13 +89,8 @@ export class QueueController {
   }
 
   /**
-   * `POST /api/v1/queue/refresh` (T25.1, announced since T29.1): asks the hub to take a
-   * download-progress sample now. Declared **before** the `:id` routes so a literal path never
-   * reaches a param route.
-   *
-   * The tick itself only produces numbers, so the rows are announced after it: every tab watching
-   * the stream gets a rebuilt list instead of waiting for the next write. The answering tab gets its
-   * own frame from the same subscription.
+   * `POST /api/v1/queue/refresh` (T25.1): asks the hub for a progress sample now, then announces
+   * the rebuilt rows. Declared before `:id` so the literal segment never reaches a param route.
    */
   @Post('refresh')
   @HttpCode(202)
@@ -110,7 +100,17 @@ export class QueueController {
     return answer;
   }
 
-  /** `DELETE /api/v1/queue/:id/file` (T25.1): removes the torrent and the payload it downloaded. */
+  /**
+   * `DELETE /api/v1/queue/:id` (dismiss-row): forgets a `failed`/`cancelled` row; every other state
+   * answers 409 `wrong_state`, nothing on disk is deleted, and a second call is 404 `not_found`.
+   */
+  @Delete(':id')
+  @HttpCode(204)
+  async dismiss(@Param('id') id: string): Promise<void> {
+    await this.service.dismiss(id);
+  }
+
+  /** `DELETE /api/v1/queue/:id/file` (T25.1): removes the torrent and its payload. */
   @Delete(':id/file')
   @HttpCode(204)
   async removeFiles(@Param('id') id: string): Promise<void> {

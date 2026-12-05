@@ -127,6 +127,23 @@ describe('deriveQueueRowState — waiting in the client queue (T-jumpq)', () => 
   });
 });
 
+describe('deriveQueueRowState — dismissing a settled row', () => {
+  it.each(['failed', 'cancelled'] as const)('grants the dismiss verb on a %s row', (state) => {
+    const row = deriveQueueRowState({ item: importedItem({ state }), offers: { dismiss: true } });
+
+    expect(actionsFor(row)).toContain('dismiss');
+  });
+
+  it.each(['queued', 'published', 'downloading', 'importing', 'imported', 'swapped'] as const)(
+    'withholds it on a %s row, which has its own exit',
+    (state) => {
+      const row = deriveQueueRowState({ item: importedItem({ state }), offers: { dismiss: true } });
+
+      expect(actionsFor(row)).not.toContain('dismiss');
+    },
+  );
+});
+
 describe('deriveQueueRowState — removed library files', () => {
   it('reads a row whose library files were deleted as files_removed, not as a complete import', () => {
     const row = deriveQueueRowState({ item: importedItem({ removedEpisodes: [2, 3] }) });

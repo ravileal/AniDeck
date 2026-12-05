@@ -6,17 +6,16 @@ import {
   resumeQueueItem,
   retryQueueItem,
 } from '../../api/queue';
+import { dismissQueueItem } from '../../api/queueDismiss';
 
 /**
- * The page's write verbs, as data.
- *
- * The page used to pick the request through a four-deep nested ternary and repeat the same five
- * cases three times (toast copy, failure copy, tone). One table per concern keeps the five cases
- * readable and makes "which request does `retry` send" a lookup instead of a branch.
+ * The page's write verbs as data: one table per concern (request, done copy, failure copy, tone),
+ * so "which request does `retry` send" is a lookup instead of a branch.
  */
 
 export const QUEUE_ACTIONS = [
   'retry',
+  'dismiss',
   'cancel',
   'jump',
   'removeQueue',
@@ -31,6 +30,7 @@ export type QueueAction = (typeof QUEUE_ACTIONS)[number];
 export const QUEUE_REQUESTS: Readonly<Record<QueueAction, (id: string) => Promise<unknown>>> =
   Object.freeze({
     retry: retryQueueItem,
+    dismiss: dismissQueueItem,
     cancel: cancelQueueItem,
     jump: jumpQueueItem,
     removeQueue: cancelQueueItem,
@@ -41,6 +41,7 @@ export const QUEUE_REQUESTS: Readonly<Record<QueueAction, (id: string) => Promis
 
 export const ACTION_DONE: Readonly<Record<QueueAction, string>> = Object.freeze({
   retry: 'Tentativa reiniciada',
+  dismiss: 'Download dispensado',
   cancel: 'Download cancelado',
   jump: 'Fila furada',
   removeQueue: 'Removido da fila',
@@ -51,6 +52,7 @@ export const ACTION_DONE: Readonly<Record<QueueAction, string>> = Object.freeze(
 
 export const ACTION_FAILED: Readonly<Record<QueueAction, string>> = Object.freeze({
   retry: 'Não foi possível tentar novamente',
+  dismiss: 'Não foi possível dispensar',
   cancel: 'Não foi possível cancelar',
   jump: 'Não foi possível furar a fila',
   removeQueue: 'Não foi possível remover da fila',
@@ -61,6 +63,7 @@ export const ACTION_FAILED: Readonly<Record<QueueAction, string>> = Object.freez
 
 export const ACTION_TONE: Readonly<Record<QueueAction, 'info' | 'warning'>> = Object.freeze({
   retry: 'info',
+  dismiss: 'info',
   cancel: 'warning',
   jump: 'info',
   removeQueue: 'info',
@@ -69,10 +72,7 @@ export const ACTION_TONE: Readonly<Record<QueueAction, 'info' | 'warning'>> = Ob
   deleteFiles: 'warning',
 });
 
-/**
- * A retry or a cancel can produce a swap (the tracker re-evaluates the torrent), so the banner is
- * re-read there; pausing, resuming and deleting the payload never swap anything.
- */
+/** A retry or a cancel can swap the torrent, so the banner is re-read there; nothing else can. */
 export const ACTIONS_THAT_SWAP: ReadonlySet<QueueAction> = new Set<QueueAction>([
   'retry',
   'cancel',

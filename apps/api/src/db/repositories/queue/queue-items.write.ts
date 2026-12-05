@@ -27,12 +27,8 @@ export interface QueueItemLookup {
 }
 
 /**
- * The write side of `queue_items`.
- *
- * `state` is a string column, but every write is validated against the plan's enum first: an
- * invalid state throws `InvalidQueueStateError` before a single row is touched. Every state change
- * appends a transition row, including the creation (`null → queued`), so `GET /queue/:id` can return
- * the full history with the hub event id that caused each step.
+ * The write side of `queue_items`: every state is validated against the plan's enum before a row is
+ * touched, and every change appends its transition row — so `GET /queue/:id` is the full history.
  */
 export class QueueItemWrites extends QueueStore {
   constructor(
@@ -64,6 +60,13 @@ export class QueueItemWrites extends QueueStore {
     const created = await this.readBack(row.id);
     this.mutated();
     return created;
+  }
+
+  /** Dismiss's write: the row stops existing (`false` = the id was already gone). */
+  async deleteById(id: string): Promise<boolean> {
+    if ((await this.db(ITEMS).where('id', id).del()) === 0) return false;
+    this.mutated();
+    return true;
   }
 
   async transition(
@@ -139,13 +142,8 @@ export class QueueItemWrites extends QueueStore {
   }
 
   /**
-   * Clears one episode from the removal stamp of every row of a series (T52).
-   *
-   * The delete path stamps `(season, number)` on the rows that imported the file, and the playback
-   * reads that stamp as "the player's finished torrent of this episode is not our file any more".
-   * The moment the episode has a file again that statement is false, so every row carrying it is
-   * rewritten — not just the row that is importing now, because the producing row of a re-grab can
-   * be an older one. The stamp used to only ever grow, which left a re-imported file refused.
+   * Clears one episode from the removal stamp of every row of a series (T52): the moment the bytes
+   * are placed again the stamp is false, and the producing row of a re-grab can be an older one.
    */
   async clearEpisodeRemoved(
     seriesId: number,

@@ -88,6 +88,8 @@ export interface QueueRepository {
   findSwapSummaries(
     items: readonly Pick<QueueItem, 'id' | 'chainId' | 'swapIndex'>[],
   ): Promise<Map<string, QueueSwapSummary>>;
+  /** Forgets one row (dismiss); its transitions cascade and nothing else is touched. */
+  deleteById(id: string): Promise<boolean>;
   /**
    * Moves the item to `to`, appends a `queue_item_transitions` row carrying the hub event id that
    * caused it, and returns the updated item (or `null` when the id is unknown). An invalid `to`
@@ -115,12 +117,8 @@ export interface QueueRepository {
    */
   markEpisodeRemoved(id: string, episodeNumber: number): Promise<QueueItem | null>;
   /**
-   * Clears one episode from the removal stamp of **every** row of a series (T52).
-   *
-   * The stamp means "the file the player still carries is not ours any more", which stops being
-   * true the moment an import (or a library scan) places the bytes again. Left in place it grew
-   * forever and kept the re-imported file refused as if it had been deleted. Returns the number of
-   * rows actually rewritten; a series with no stamped row writes nothing.
+   * Clears one episode from the removal stamp of **every** row of a series (T52): an import or a
+   * scan placed the bytes again, so the stamp is no longer true. Returns the rows rewritten.
    */
   clearEpisodeRemoved(seriesId: number, season: number, episodeNumber: number): Promise<number>;
   /** Stamps `download_removed_at` once the torrent payload was deleted (T25.1). */

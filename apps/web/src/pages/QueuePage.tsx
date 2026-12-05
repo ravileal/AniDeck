@@ -55,7 +55,6 @@ export function QueuePage(): ReactElement {
   const { refresh: refreshSwaps } = swaps;
   const pack = useQueueFiles(toast);
   const actions = useQueueActions(toast, refreshSwaps);
-  /** The chain the page-level history modal shows; the banner and the rows share the component. */
   const [historyFor, setHistoryFor] = useState<TorrentHistoryTarget | null>(null);
   /** `IMPORT_MODE` decides whether "Apagar arquivos" exists (T43); a failed read hides nothing. */
   const config = useApi((signal) => api.config({ signal }));
@@ -106,6 +105,7 @@ export function QueuePage(): ReactElement {
       item={item}
       busy={actions.busyId === item.id}
       onRetry={actions.handlers.onRetry}
+      onDismiss={actions.handlers.onDismiss}
       onCancel={actions.handlers.onCancel}
       onJump={actions.handlers.onJump}
       onRemoveQueue={actions.handlers.onRemoveQueue}
