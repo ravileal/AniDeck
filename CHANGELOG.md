@@ -1,3 +1,9 @@
+## [1.7.0](https://github.com/ravileal/anime-tracker/compare/v1.6.0...v1.7.0) (2026-12-05)
+
+### Features
+
+* **web:** cover the episode row across variants, a11y and errors ([53d031b](https://github.com/ravileal/anime-tracker/commit/53d031b44a1efc36f3bf0424d52291c3e3e83785))
+
 ## [1.6.0](https://github.com/ravileal/anime-tracker/compare/v1.5.1...v1.6.0) (2026-12-05)
 
 ### Features
