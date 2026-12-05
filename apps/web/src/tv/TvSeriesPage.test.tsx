@@ -5224,13 +5224,28 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     await waitFor(() =>
       expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
     );
+    // ANTES: the ring must already stand on the row. Its settle is a real ring move, and a real ring
+    // move clears the corners (`useRowSubfocus`): arming before it lands loses the question to that
+    // effect — the CI flake was a click made while `data-focused` was still `false`.
+    await waitFor(
+      () => expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-focused')).toBe('true'),
+      { timeout: 5_000 },
+    );
+    const card = (): HTMLElement => nodeOf('[data-card-id="4:1"]');
     const cancel = (): HTMLElement => nodeOf('[data-cancel-id="4:1"]');
+    expect(card().getAttribute('data-subfocus')).toBe('false');
+    expect(cancel().getAttribute('data-cancel-confirm')).toBe('false');
+    expect(cancel().hasAttribute('data-cancel-busy')).toBe(false);
+    expect(deletes).toHaveLength(0);
 
     // The first press arms the question; the second sends the DELETE, which the test holds open.
     fireEvent.click(cancel());
     await waitFor(() => expect(cancel().getAttribute('data-cancel-confirm')).toBe('true'));
     expect(deletes).toHaveLength(0);
     fireEvent.click(cancel());
+
+    // The write is the ground truth: wait for it before reading the wait it paints on the button.
+    await waitFor(() => expect(deletes).toHaveLength(1), { timeout: 5_000 });
 
     // DURANTE: the button carries the wait and stays reachable from the remote.
     await waitFor(() => expect(cancel().getAttribute('data-cancel-busy')).toBe('true'));
@@ -5245,12 +5260,11 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(deletes).toHaveLength(1);
+    expect(cancel().getAttribute('data-cancel-busy')).toBe('true');
 
     // DEPOIS: the row left the queue, the button is gone and no wait remains.
     release();
-    await waitFor(() =>
-      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('missing'),
-    );
+    await waitFor(() => expect(card().getAttribute('data-episode-state')).toBe('missing'));
     expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
     expect(document.querySelector('[data-cancel-busy="true"]')).toBeNull();
   });

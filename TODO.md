@@ -146,7 +146,8 @@ push/merge de branches.
 | # | Step | Status | Proof |
 | --- | --- | --- | --- |
 | 1 | Spec do hotfix | done | `docs/tasks/cancel-ci-flake.md` |
-| 2 | Diagnosticar a asserção culpada sob carga | pending | spec A1 |
-| 3 | Tornar o teste/estado determinístico | pending | spec A2 |
-| 4 | 5 execuções do recorte + 2 suítes completas | pending | spec A3/A4 |
-| 5 | Gate e reviewer | pending | spec A5 |
+| 2 | Diagnosticar a asserção culpada sob carga | done | A1: `node:22-slim --cpus=2`, recorte repetido: falha 1/20 em `TvSeriesPage.test.tsx:5231` (`data-cancel-confirm`, `expected 'false' to be 'true'`); log `/tmp/opencode/cancel-ci-flake/stress-fail-12.log`; instrumentação provou `pre-click data-focused='false'` e o `ring effect clear` pós-click descartou a pergunta |
+| 3 | Tornar o teste/estado determinístico | done | A2: `TvSeriesPage.test.tsx:5231-5269` espera `data-focused='true'` antes de armar, espera `deletes.length===1` antes da UI, timeouts 5 s e asserções antes/durante/depois com positiva e negativa; `5/5` + `20/20` no recorte sob `--cpus=2` |
+| 4 | 5 execuções do recorte + 2 suítes completas | done | A3: `5/5` (`A3-five-runs.log`) e `20/20` (`A3-stress20-after.log`) sob `--cpus=2`; A4: 2 suítes `138 files / 1750 passed` (`A4-suite-1.log` host, `A4-suite-2.log` `node:22 --cpus=2`) |
+| 5 | Gate | done | A5: `GATE: PASS` (8/10) em `/tmp/opencode/cancel-ci-flake/gate.log` com `PLAYER_REPO` no tag `v0.6.11`; deriva preexistente do checkout padrão (0.6.12) registrada no Resultado |
+| 6 | Reviewer read-only por critério de aceite | pending | motivo: reviewer é run separado do escritor; aguarda o gestor despachar com spec + `git diff` |
