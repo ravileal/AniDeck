@@ -140,3 +140,13 @@ push/merge de branches.
 | 6 | Rodar verde `VISUAL_PORT=5362 pnpm tv-nav --grep tv-series` | done | `9 passed (1.4m)`, `29 controls / 29 honoured OK / 0 violation(s)`, `80 movements / 12 terminals / 0 known violation(s)` |
 | 7 | `node scripts/gate.sh` até `GATE: PASS`; `pnpm visual`/`pnpm tv-anim` em portas privadas | done | `GATE: PASS` (8/10, 1750 testes) em duas rodadas; `VISUAL_PORT=5367 pnpm visual`: 108 passed/3 skipped; `TV_ANIM_PORT=5364 pnpm tv-anim`: 10 passed; `VISUAL_PORT=5368 pnpm tv-nav --grep tv-series`: 9 passed. Baseline `/tv/series/2@*` regravada: só `#ffffff ×45 → ×46 (li)` nos 3 viewports; o `library-layers` falhou uma vez por concorrência com o build do tv-anim em paralelo e passou 3/3 isolado |
 | 8 | Commit em `feat/episode-refresh` (convencional), incluindo `statusTag.ts` | done | `e4c1200 test(tv-nav): align the failure dialog with the retry flow`, 10 arquivos; `git status` limpo |
+
+# TODO — cancel-ci-flake
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Spec do hotfix | done | `docs/tasks/cancel-ci-flake.md` |
+| 2 | Diagnosticar a asserção culpada sob carga | pending | spec A1 |
+| 3 | Tornar o teste/estado determinístico | pending | spec A2 |
+| 4 | 5 execuções do recorte + 2 suítes completas | pending | spec A3/A4 |
+| 5 | Gate e reviewer | pending | spec A5 |
