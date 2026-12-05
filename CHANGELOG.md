@@ -1,3 +1,13 @@
+## [1.5.0](https://github.com/ravileal/anime-tracker/compare/v1.4.0...v1.5.0) (2026-12-05)
+
+### Features
+
+* **queue:** fail the row whose torrent is no longer in the client ([280d1c1](https://github.com/ravileal/anime-tracker/commit/280d1c106a2b8a93ce2976f60e2252a91e8bb602))
+
+### Bug Fixes
+
+* **api:** keep the test gate green under four parallel Nx projects ([09f7b92](https://github.com/ravileal/anime-tracker/commit/09f7b9287229007dcd0d9a1c0d3bed02b694844d))
+
 ## [1.4.0](https://github.com/ravileal/anime-tracker/compare/v1.3.0...v1.4.0) (2026-12-05)
 
 ### Features
