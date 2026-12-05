@@ -17,10 +17,10 @@ import type {
   QueueTransition,
   QueueTransitionOptions,
 } from '../types.js';
-import { QueueBlocklistStore } from './queue/queue-blocklist.store.js';
 import { QueueFileStore } from './queue/queue-files.store.js';
 import { QueueItemQueries } from './queue/queue-items.query.js';
 import { QueueItemWrites } from './queue/queue-items.write.js';
+import { QueuePurgeStore } from './queue/queue-purge.store.js';
 import { QueueSwapStore } from './queue/queue-swaps.store.js';
 import { QueueTransitionStore } from './queue/queue-transitions.store.js';
 import { QueueTranslationStore } from './queue/queue-translations.store.js';
@@ -40,7 +40,7 @@ export class KnexQueueRepository implements QueueRepository {
   private readonly writes: QueueItemWrites;
   private readonly swaps: QueueSwapStore;
   private readonly transitions: QueueTransitionStore;
-  private readonly blocklist: QueueBlocklistStore;
+  private readonly blocklist: QueuePurgeStore;
   private readonly files: QueueFileStore;
   private readonly translations: QueueTranslationStore;
 
@@ -53,7 +53,7 @@ export class KnexQueueRepository implements QueueRepository {
     this.writes = new QueueItemWrites(db, notify, this);
     this.swaps = new QueueSwapStore(db, notify);
     this.transitions = new QueueTransitionStore(db, notify);
-    this.blocklist = new QueueBlocklistStore(db, notify);
+    this.blocklist = new QueuePurgeStore(db, notify);
     this.files = new QueueFileStore(db, notify);
     this.translations = new QueueTranslationStore(db, notify);
   }
@@ -230,6 +230,10 @@ export class KnexQueueRepository implements QueueRepository {
 
   unblockSeries(seriesId: number, reason: string): Promise<number> {
     return this.blocklist.unblockSeries(seriesId, reason);
+  }
+
+  unblockInfoHashes(infoHashes: readonly string[]): Promise<number> {
+    return this.blocklist.unblockInfoHashes(infoHashes);
   }
 
   // ---- transitions ----------------------------------------------------------------------------

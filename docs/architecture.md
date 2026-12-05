@@ -196,14 +196,15 @@ Rules encoded around the table:
   queued` transition records the new event id.
 - A hub outage during grab leaves the row `queued` with `lastError='hub_unavailable'`; the
   request still answers 202 so the user does not create a duplicate grab.
-- Deleting a library file never moves the queue row: it appends the episode to the row's
-  `removedEpisodes` marker and drops the series' `target_exists` blocklist rows, because the clash
-  the blocklist recorded is what the delete resolved. The `file.removed` event also carries the pack
-  verdict (T25.3): `torrent_action='keep'` while another episode of the same torrent still has a
-  file, so the executor deselects just that file and the pack keeps running; `'remove'` only when
-  the deleted file was the last one, which is when the client may drop the torrent. Deleting the
-  torrent payload (`DELETE /queue/:id/file`) stamps `downloadRemovedAt` and is legal only from a
-  terminal state, so an `importing` copy is never raced.
+- Deleting a library file purges the settled queue row that imported it (a multi-episode pack row
+  is trimmed to its remaining episodes) with its transition history, clears the episode's
+  `removedEpisodes` stamps and drops the blocklist refusals of that torrent's hash plus the series'
+  `target_exists` rows; a live row is left alone because it is a running download. The `file.removed`
+  event also carries the pack verdict (T25.3): `torrent_action='keep'` while another episode of the
+  same torrent still has a file, so the executor deselects just that file and the pack keeps running;
+  `'remove'` only when the deleted file was the last one, which is when the client may drop the
+  torrent. Deleting the torrent payload (`DELETE /queue/:id/file`) stamps `downloadRemovedAt` and is
+  legal only from a terminal state, so an `importing` copy is never raced.
 - A repeated completion for an `imported` row is `200 {ok:true,imported:true,
   reason:'already_imported'}`; a completion for a non-eligible state is `200 not_eligible`;
   an unknown torrent is `200 unknown_download`.

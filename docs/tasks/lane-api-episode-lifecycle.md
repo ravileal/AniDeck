@@ -60,9 +60,9 @@ verdes. A4 falha antes se a rota não cobrir EP futuro.
 
 | # | Veredito | Prova |
 | --- | --- | --- |
-| A1 | | |
-| A2 | | |
-| A3 | | |
-| A4 | | |
-| A5 | | |
-| A6 | | |
+| A1 | PASS | `nx test api -- episode-lifecycle episode.repository`: `16 passed`; antes com arquivo/progresso/watched, depois `existsSync=false`, `episode_files` nulo, `episode_progress` nulo e `watched=false` em `episode-lifecycle.spec.ts:139-146`; a escrita é uma transação em `episode.repository.ts:142-146` |
+| A2 | PASS | `episode-lifecycle.spec.ts:171` (linha `imported` + 5 transições + blocklist somem, refuso de outro hash fica, `:204-208`) e `:216` (pack `[1,2]` vira `[2]` com `removedEpisodes: []`, transições intactas, `:231-233`); apagar por hash em `queue-purge.store.ts:13`, chamada em `series.removal.episode.queue.ts:70-88` |
+| A3 | PASS | `episode-lifecycle.spec.ts:236-278`: delete → `POST /api/v1/queue` real responde 202 com `attempts:0`, `lastError:null`, `prepareError:null`, `removedEpisodes:[]`, id novo; reimport na mesma linha lê `progress:null`, `watched:false` |
+| A4 | PASS | `nx test api -- episode-monitored`: `2 passed`; EP 12 de série `RELEASING` (ar futuro) alterna `monitored` idempotente e relê `upcoming`/`untracked` em `episode-monitored.spec.ts:60`, limites 400/404 em `:107`. Rota já existente (`series.controller.ts:164`), DTO já expunha `monitored` (`series.dto.ts:86`) e o writer já persistia (`series.episode.update.ts:60-73`): cobertura, sem mudança de contrato |
+| A5 | PASS | Leitura após delete em `episode-lifecycle.spec.ts:152-168`: lista e detalhe da série com `file:null`, `progress:null`, `watched:false`, `playback:{state:'no_file'}`, `download:null`; fila vazia (`GET /queue` → `[]`) e `GET /queue/:id` → 404 em `:204-211` |
+| A6 | PASS | `nx test api --skip-nx-cache`: `155 passed \| 1 skipped`, `1902 passed \| 1 skipped`; `pnpm -s quality`: `QUALITY: PASS`; `node scripts/gate.sh` → `GATE: PASS` (8/10 passos verdes; player-contract e visual pulados por ausência de player/`VISUAL=1`) |

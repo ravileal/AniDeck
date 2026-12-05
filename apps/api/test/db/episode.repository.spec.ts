@@ -183,6 +183,7 @@ describe('KnexEpisodeRepository', () => {
     const episodeId = episode?.id ?? 0;
     await temp.context.episodes.saveFile({ episodeId, path: '/x.mkv', size: 1 });
     await temp.context.episodes.setHasFile(episodeId, true);
+    await temp.context.episodes.setWatched(episodeId, true);
     await temp.context.progress.upsert({
       episodeId,
       positionSeconds: 60,
@@ -195,6 +196,7 @@ describe('KnexEpisodeRepository', () => {
     expect(await temp.context.episodes.findFile(episodeId)).toBeNull();
     expect(await temp.context.episodes.findById(episodeId)).toMatchObject({
       hasFile: false,
+      watched: false,
       file: null,
     });
 

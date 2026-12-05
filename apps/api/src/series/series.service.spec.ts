@@ -598,17 +598,38 @@ interface EpisodeHarness {
  * complete import nor answers `409 release_blocked` on the re-grab.
  */
 class FakeQueueRepository {
-  readonly removed: { id: string; episodeNumber: number }[] = [];
+  readonly deleted: string[] = [];
+  readonly trimmed: { id: string; episodes: number[] }[] = [];
   readonly unblocked: { seriesId: number; reason: string }[] = [];
+  readonly unblockedHashes: string[][] = [];
 
-  constructor(private readonly items: QueueItem[] = []) {}
+  constructor(private items: QueueItem[] = []) {}
 
   async listBySeriesWithContext(): Promise<QueueItemWithContext[]> {
     return this.items as unknown as QueueItemWithContext[];
   }
 
-  async markEpisodeRemoved(id: string, episodeNumber: number): Promise<QueueItem | null> {
-    this.removed.push({ id, episodeNumber });
+  async deleteById(id: string): Promise<boolean> {
+    this.deleted.push(id);
+    this.items = this.items.filter((item) => item.id !== id);
+    return true;
+  }
+
+  async setEpisodes(id: string, episodes: number[]): Promise<QueueItem | null> {
+    this.trimmed.push({ id, episodes });
+    return null;
+  }
+
+  async clearEpisodeRemoved(): Promise<number> {
+    return 0;
+  }
+
+  async unblockInfoHashes(infoHashes: readonly string[]): Promise<number> {
+    this.unblockedHashes.push([...infoHashes]);
+    return 0;
+  }
+
+  async markEpisodeRemoved(_id: string, _episodeNumber: number): Promise<QueueItem | null> {
     return null;
   }
 
@@ -871,8 +892,9 @@ describe('SeriesService — the episode row actions (T20.1)', () => {
       expect(episodes.removedFiles).toEqual([11]);
       expect(episodes.hasFileWrites).toHaveLength(0);
       expect(episodes.rows[0]).toMatchObject({ hasFile: false, file: null });
-      // T25.1: the queue learns the removal and the series' target_exists refusal is dropped.
-      expect(queue.removed).toEqual([{ id: 'queue-imported', episodeNumber: 1 }]);
+      // Lane api-episode-lifecycle: the settled row that imported the file leaves with it, and the
+      // series' target_exists refusal is dropped. The other season's row is untouched.
+      expect(queue.deleted).toEqual(['queue-imported']);
       expect(queue.unblocked).toEqual([{ seriesId: 1, reason: 'target_exists' }]);
       expect(published).toEqual([
         {

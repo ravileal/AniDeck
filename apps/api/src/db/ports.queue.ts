@@ -144,6 +144,8 @@ export interface QueueRepository {
     state: PrepareState,
     error?: string | null,
   ): Promise<QueueItem | null>;
+  /** Drops the refusals of these infohashes (lane api-episode-lifecycle); returns the row count. */
+  unblockInfoHashes(infoHashes: readonly string[]): Promise<number>;
   /**
    * Drops every `target_exists` refusal for a series (T25.1). The conflict means "a different file
    * already occupies the target path", which a user fixing the conflict by hand (or by deleting the

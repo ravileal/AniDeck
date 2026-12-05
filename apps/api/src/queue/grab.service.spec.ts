@@ -160,6 +160,11 @@ class FakeQueue implements QueueRepository {
     return false;
   }
 
+  /** The episode-delete purge is not part of the grab; the port carries it. */
+  async unblockInfoHashes(): Promise<number> {
+    return 0;
+  }
+
   async create(input: NewQueueItem): Promise<QueueItem> {
     this.created.push(input);
     this.item = queueRow({
