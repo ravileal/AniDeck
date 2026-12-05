@@ -78,7 +78,7 @@ O par A1/A3 é a falha-antes/passa-depois: escrever primeiro o teste de A1 e vê
 | A3 | PASS | `EpisodeCard.test.tsx:537` (`none`/`error`, asserção negativa + glifo); mesma suíte de 47 |
 | A4 | PASS | `EpisodeCard.test.tsx:549`; mesma suíte de 47 |
 | A5 | PASS | `EpisodeCard.test.tsx:564` (handler `download` 1 vez); mesma suíte de 47 |
-| A6 | PASS | `TvSeriesPage.test.tsx:2693`, `tvSeries.css:693-727` (900ms linear infinite, reduced motion `none`); `nx test web -- TvSeriesPage` → `136 passed (136)` |
+| A6 | PASS | `TvSeriesPage.test.tsx:2693`, `tvSeries.css:688-724` (900ms linear infinite, reduced motion `none`); `nx test web -- TvSeriesPage` → `136 passed (136)` |
 | A7 | PASS | `TvSeriesPage.test.tsx:1753` (antes/durante/depois, positivo e negativo); mesma suíte de 136 |
 | A8 | PASS | `pnpm -s exec nx test web` → `137 passed (137)`, `1661 passed (1661)` |
 | A9 | PASS | `node scripts/gate.sh` → `GATE: PASS` (8/10 steps green; player-contract e visual pulados sem player/`VISUAL=1`) |
