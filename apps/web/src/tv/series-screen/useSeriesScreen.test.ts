@@ -93,6 +93,7 @@ const setup = (
         cancelRow: vi.fn(),
         retryRow: vi.fn(),
         activateRow: vi.fn(),
+        monitorRow: vi.fn(),
         stopPolling: vi.fn(),
       },
       removal: options.removal ?? removal(),

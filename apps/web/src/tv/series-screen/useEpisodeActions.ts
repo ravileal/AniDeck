@@ -8,6 +8,7 @@ import { useWatchWait } from '../episode/useWatchWait';
 import { allows } from '../episode/actions';
 import { cancelDownload, watchEpisode } from '../tvSeriesApi';
 import type { TvSeriesDetail } from '../tvSeriesApi';
+import { patchEpisodeMonitored } from '../../api/series/episodes';
 import type { PendingState } from './pending';
 import { useOpenPlayer } from './useOpenPlayer';
 import { watchFailureLine } from './watchFailure';
@@ -60,6 +61,8 @@ export interface EpisodeActions {
   retryRow: (row: TvEpisodeRow) => void;
   /** The OK of a row (T83 §1): play through the answer it has, else ask the api for it. */
   activateRow: (row: TvEpisodeRow) => void;
+  /** The future episode's toggle: `PATCH …/episodes/:season/:number` with the opposite flag. */
+  monitorRow: (row: TvEpisodeRow) => Promise<void>;
   /** Ends the wait: every path that leaves the row does it first. */
   stopPolling: () => void;
 }
@@ -91,6 +94,10 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   });
   /** T87: a cancellation already on the wire takes no second DELETE from the same row. */
   const cancelInFlight = useRef<Set<string>>(new Set());
+  /** The retry's own `POST …/watch` is one write per row: a second OK must not queue it again. */
+  const retryInFlight = useRef<Set<string>>(new Set());
+  /** The monitoring PATCH is one write per row: a double press must not flip it twice. */
+  const monitorInFlight = useRef<Set<string>>(new Set());
   const { stop: stopPolling, begin: beginWait } = wait;
 
   const openPlayer = useOpenPlayer({ seriesId, navigate, series, stopPolling, setPending });
@@ -185,7 +192,11 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       if (removingRef.current === row.key) return;
       // B1: retry queues the episode again without leaving the screen; it is not the play path.
       if (row.card.kind === 'failed' && row.card.retryable === true) {
-        void downloadOnly(row);
+        // One retry per row on the wire: the big circle is a button, and two quick OKs must not
+        // enqueue the same episode twice.
+        if (retryInFlight.current.has(row.key)) return;
+        retryInFlight.current.add(row.key);
+        void downloadOnly(row).finally(() => retryInFlight.current.delete(row.key));
         return;
       }
       setPending(null);
@@ -205,5 +216,53 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     [openPlayer, startWatch],
   );
 
-  return { openPlayer, startWatch, downloadOnly, cancelRow, retryRow, activateRow, stopPolling };
+  /**
+   * The future episode's monitoring toggle: one `PATCH …/episodes/:season/:number` with the flag the
+   * card is not showing. The state of the write lives on the corner (`pending.action === 'monitor'`)
+   * and the season is re-read on success, so the icon flips from what the api really stores.
+   */
+  const monitorRow = useCallback(
+    async (row: TvEpisodeRow): Promise<void> => {
+      if (row.episodeId === null || row.card.kind !== 'upcoming') return;
+      if (removingRef.current === row.key || noticeKeyRef.current === row.key) return;
+      if (monitorInFlight.current.has(row.key)) return;
+      const monitored = row.card.monitored !== true;
+      monitorInFlight.current.add(row.key);
+      setPending({
+        key: row.key,
+        phase: 'queuing',
+        action: 'monitor',
+        message: monitored ? 'Monitorando…' : 'Parando de monitorar…',
+      });
+      try {
+        await patchEpisodeMonitored(seriesId, row.season, row.number, monitored);
+        if (!alive.current) return;
+        setPending(null);
+        invalidate(row.episodeId);
+        reload();
+      } catch (reason: unknown) {
+        if (!alive.current) return;
+        setPending({
+          key: row.key,
+          phase: 'error',
+          action: 'monitor',
+          message: `não foi possível ${monitored ? 'monitorar' : 'parar de monitorar'}: ${toApiError(reason).message}`,
+        });
+      } finally {
+        monitorInFlight.current.delete(row.key);
+      }
+    },
+    [alive, invalidate, reload, removingRef, seriesId, setPending, noticeKeyRef],
+  );
+
+  return {
+    openPlayer,
+    startWatch,
+    downloadOnly,
+    cancelRow,
+    retryRow,
+    activateRow,
+    monitorRow,
+    stopPolling,
+  };
 }

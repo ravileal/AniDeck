@@ -33,6 +33,7 @@ const episode = (overrides: Partial<EpisodeCardEpisode> = {}): EpisodeCardEpisod
   id: 14,
   aired: true,
   airDate: PAST,
+  monitored: false,
   hasFile: false,
   download: null,
   progress: null,
@@ -59,7 +60,19 @@ const derive = (input: Partial<EpisodeCardInput> = {}): EpisodeCardState =>
 describe('the calendar — upcoming', () => {
   it('calls an episode whose air date is ahead of the clock upcoming, and carries the date', () => {
     const state = derive({ episode: episode({ aired: false, airDate: FUTURE }) });
-    expect(state).toEqual({ kind: 'upcoming', airDate: FUTURE, note: upcomingNote(FUTURE) });
+    expect(state).toEqual({
+      kind: 'upcoming',
+      airDate: FUTURE,
+      note: upcomingNote(FUTURE),
+      monitored: false,
+    });
+  });
+
+  it('carries the monitoring flag the api stores', () => {
+    const state = derive({
+      episode: episode({ aired: false, airDate: FUTURE, monitored: true }),
+    });
+    expect(state).toMatchObject({ kind: 'upcoming', monitored: true });
   });
 
   it('calls an episode the api says has not aired upcoming even without a date', () => {
@@ -67,6 +80,7 @@ describe('the calendar — upcoming', () => {
       kind: 'upcoming',
       airDate: null,
       note: 'ainda não foi ao ar',
+      monitored: false,
     });
   });
 
@@ -81,8 +95,10 @@ describe('the calendar — upcoming', () => {
     expect(state.kind === 'upcoming' ? state.note : null).toMatch(/^Em breve · \d{2}\/\d{2}$/);
   });
 
-  it('never offers an action on an episode that has not aired', () => {
-    expect(actionsFor(derive({ episode: episode({ aired: false, airDate: FUTURE }) }))).toEqual([]);
+  it('offers only the monitoring toggle on an episode that has not aired', () => {
+    expect(actionsFor(derive({ episode: episode({ aired: false, airDate: FUTURE }) }))).toEqual([
+      'monitor',
+    ]);
   });
 
   it('does not call an aired episode with a past date upcoming', () => {
@@ -223,12 +239,13 @@ describe('failed — a file the player refuses, a wait that broke', () => {
     expect(actionsFor(state)).toEqual(['info', 'retry']);
   });
 
-  it('keeps the trash of a file the player refuses, and offers the info beside the retry', () => {
+  it('keeps the failure at exactly two verbs: the card retries and the corner explains', () => {
     const state = derive({
       episode: episode({ hasFile: true }),
       playback: playing({ mode: 'none', enabled: false, reason: 'player_refused' }),
     });
-    expect(actionsFor(state)).toEqual(['info', 'retry', 'delete']);
+    // The file is on disk, but a failed row leaves the viewer two controls and no trash.
+    expect(actionsFor(state)).toEqual(['info', 'retry']);
   });
 });
 

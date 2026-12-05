@@ -16,7 +16,7 @@ export interface EpisodeCardFocus {
   /** The ring is standing on this row. */
   focused?: boolean;
   /** The corner the ring is standing on inside this row (T81), already resolved by the screen. */
-  subfocus?: 'download' | 'cancel' | 'delete' | 'info' | null;
+  subfocus?: 'download' | 'cancel' | 'delete' | 'info' | 'monitor' | null;
   /** The first press asked for the deletion: the trash is the question, and its glyph is a check. */
   armed?: boolean;
   /** The cancellation asks first: the row prints the question instead of its own sentence. */
@@ -24,7 +24,7 @@ export interface EpisodeCardFocus {
   /** What the screen is doing to this row right now (its own spinner and tone). */
   pending?: 'none' | 'queuing' | 'waiting' | 'error';
   /** The verb that produced the wait, so each control paints only its own action (T87). */
-  pendingAction?: 'watch' | 'download' | 'cancel' | null;
+  pendingAction?: 'watch' | 'download' | 'cancel' | 'monitor' | null;
 }
 
 export interface EpisodeCardProps {

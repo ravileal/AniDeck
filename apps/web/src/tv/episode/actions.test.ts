@@ -13,7 +13,7 @@ import type { EpisodeCardState } from './state';
  */
 
 const states: Record<string, EpisodeCardState> = {
-  upcoming: { kind: 'upcoming', airDate: null, note: 'Em breve' },
+  upcoming: { kind: 'upcoming', airDate: null, note: 'Em breve', monitored: false },
   unavailable: { kind: 'unavailable', reason: 'no_release' },
   missing: { kind: 'missing' },
   /** T83 §1: a file nobody answered for yet — the file's own verbs, and no failure. */
@@ -73,7 +73,7 @@ describe('the table', () => {
   });
 
   it.each([
-    ['upcoming', []],
+    ['upcoming', ['monitor']],
     ['unanswered', ['play', 'delete']],
     ['unavailable', []],
     ['missing', ['download']],
@@ -87,7 +87,7 @@ describe('the table', () => {
     ['removing, notice up', []],
     ['removing, busy', []],
     ['failed, retryable', ['info', 'retry']],
-    ['failed, not retryable', ['info', 'retry', 'delete']],
+    ['failed, not retryable', ['info', 'retry']],
   ])('gives %s exactly %j', (name, expected) => {
     expect(actionsOf(name)).toEqual(expected);
   });
@@ -123,15 +123,23 @@ describe('the verbs the plan names', () => {
     expect(allows(states['downloading without a cancel'] as EpisodeCardState, 'play')).toBe(true);
   });
 
-  it('never offers a download on a failure — the corner is the info and the retry (T85)', () => {
+  it('never offers a download on a failure — the whole grammar is retry on the card and info on the corner', () => {
     expect(allows(states['failed, retryable'] as EpisodeCardState, 'download')).toBe(false);
     expect(allows(states['failed, retryable'] as EpisodeCardState, 'info')).toBe(true);
     expect(allows(states['failed, retryable'] as EpisodeCardState, 'retry')).toBe(true);
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'download')).toBe(false);
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'info')).toBe(true);
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'retry')).toBe(true);
-    // The file is on disk: its own verb cannot disappear because the player refused it.
-    expect(allows(states['failed, not retryable'] as EpisodeCardState, 'delete')).toBe(true);
+    // The failure is exactly two controls: the card's retry and the info corner. No trash even for
+    // the file that is on disk — the viewer is being told why it does not open, not asked to delete.
+    expect(allows(states['failed, not retryable'] as EpisodeCardState, 'delete')).toBe(false);
+  });
+
+  it('offers the future episode only the monitoring toggle it can flip', () => {
+    expect(actionsFor(states['upcoming'] as EpisodeCardState)).toEqual(['monitor']);
+    expect(allows(states['upcoming'] as EpisodeCardState, 'play')).toBe(false);
+    expect(allows(states['upcoming'] as EpisodeCardState, 'download')).toBe(false);
+    expect(allows(states['upcoming'] as EpisodeCardState, 'monitor')).toBe(true);
   });
 
   it('only shows the play of an in-flight row when the player really serves it', () => {

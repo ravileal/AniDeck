@@ -6,7 +6,7 @@ import { useState } from 'react';
  * `action` is what the row's central circle and corners read to put the wait on the control that
  * started it (T87): a play wait is not a download wait, and neither is a cancellation.
  */
-export type PendingAction = 'watch' | 'download' | 'cancel';
+export type PendingAction = 'watch' | 'download' | 'cancel' | 'monitor';
 
 export interface PendingState {
   key: string;

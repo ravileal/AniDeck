@@ -10,6 +10,7 @@ export const cardEpisodeOf = (episode: TvEpisode): EpisodeCardEpisode => ({
   id: episode.id,
   aired: episode.aired === true,
   airDate: episode.airDate,
+  monitored: episode.monitored === true,
   hasFile: episode.hasFile === true,
   download: episode.download ?? null,
   progress: episode.progress,

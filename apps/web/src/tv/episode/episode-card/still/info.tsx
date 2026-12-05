@@ -102,8 +102,8 @@ export function CancelRing({ ring }: { ring: CancelRingView }): ReactElement | n
 }
 
 /** The face inside the ring: one shape per answer, in the orb's own vocabulary. */
-function OrbFace({ display, info }: { display: EpisodeDisplay; info: boolean }): ReactElement {
-  if (info) return <InfoGlyph />;
+function OrbFace({ display, retry }: { display: EpisodeDisplay; retry: boolean }): ReactElement {
+  if (retry) return <RetryGlyph />;
   const { orb } = display;
   if (orb.variant === 'watched') return <WatchedGlyph />;
   if (orb.variant === 'soon') return <SoonGlyph />;
@@ -116,34 +116,34 @@ function OrbFace({ display, info }: { display: EpisodeDisplay; info: boolean }):
   );
 }
 
-/** What the circle is wearing: the failure's `i`, the download share, or its own verdict. */
+/** What the circle is wearing: the failure's retry arrow, the download share, or its own verdict. */
 export function orbKind({
   display,
-  info,
+  retry,
   downloading,
 }: {
   display: EpisodeDisplay;
-  info: boolean;
+  retry: boolean;
   downloading: boolean;
 }): string {
-  if (info) return 'info';
+  if (retry) return 'retry';
   if (downloading) return 'download';
   return display.orb.variant;
 }
 
-/** The whole sentence the circle speaks: the failure question, the wait, or the row's own label. */
+/** The whole sentence the circle speaks: the retry, the wait, or the row's own label. */
 export function orbLabel({
   display,
-  info,
+  retry,
   playBusy,
   downloading,
 }: {
   display: EpisodeDisplay;
-  info: boolean;
+  retry: boolean;
   playBusy: boolean;
   downloading: boolean;
 }): string {
-  if (info) return `Por que ${display.code} falhou`;
+  if (retry) return `Tentar de novo ${display.code}`;
   if (playBusy) return 'Preparando o player…';
   if (downloading) return `Assistir enquanto baixa · ${display.ringPercent}%`;
   return display.orb.label;
@@ -151,7 +151,7 @@ export function orbLabel({
 
 export interface OrbSurfaceProps {
   display: EpisodeDisplay;
-  info: boolean;
+  retry: boolean;
   playBusy: boolean;
   downloading: boolean;
   percent: number;
@@ -161,7 +161,7 @@ export interface OrbSurfaceProps {
 
 export function OrbSurface({
   display,
-  info,
+  retry,
   playBusy,
   downloading,
   percent,
@@ -179,12 +179,12 @@ export function OrbSurface({
       title={label}
       aria-label={downloading || playBusy ? label : undefined}
       aria-busy={flag(playBusy)}
-      aria-hidden={downloading || playBusy || info ? undefined : 'true'}
+      aria-hidden={downloading || playBusy || retry ? undefined : 'true'}
     >
       <span className="tv-series-orb-ring" />
       {playBusy ? <span className="tv-series-orb-busy" aria-hidden="true" /> : null}
       <span className="tv-series-orb-face">
-        <OrbFace display={display} info={info} />
+        <OrbFace display={display} retry={retry} />
       </span>
     </span>
   );

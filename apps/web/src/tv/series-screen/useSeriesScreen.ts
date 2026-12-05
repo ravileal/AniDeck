@@ -123,6 +123,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     downloadOnly: actions.downloadOnly,
     activateRow: actions.activateRow,
     startWatch: actions.startWatch,
+    retryRow: actions.retryRow,
     openFailure,
   });
   /**
@@ -156,6 +157,8 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     retryRow: actions.retryRow,
     cancelRow: actions.cancelRow,
     deleteRow,
+    monitorRow: actions.monitorRow,
+    openFailure,
   });
 
   return {

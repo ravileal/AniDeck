@@ -38,7 +38,7 @@ import type { EpisodeCardState, EpisodePlaybackAnswer, EpisodeRemovalFlags } fro
  */
 
 /** The verbs a still can paint. `play` is the still's own OK, the others are its corners. */
-export type EpisodeControl = 'play' | 'download' | 'cancel' | 'delete' | 'info';
+export type EpisodeControl = 'play' | 'download' | 'cancel' | 'delete' | 'info' | 'monitor';
 
 /** The old name of `EpisodeCardAction`, kept for the screen's imports. */
 export type { EpisodeCardAction };
@@ -105,6 +105,7 @@ export interface EpisodeRowOptions {
 }
 
 /**
+/**
  * The api's answer, reduced to what decides playability.
  *
  * One reduction is deliberate: for a **persisted** episode the `no_release` sentence is not turned
@@ -129,9 +130,11 @@ const controlsOf = (state: EpisodeCardState): EpisodeControl[] => {
   const controls: EpisodeControl[] = [];
   if (granted.includes('play')) controls.push('play');
   if (granted.includes('cancel')) controls.push('cancel');
-  else if (granted.includes('download') || granted.includes('retry')) controls.push('download');
+  else if (granted.includes('download')) controls.push('download');
   if (granted.includes('info')) controls.push('info');
   if (granted.includes('delete')) controls.push('delete');
+  // `retry` is not a corner any more (the card's own OK is the retry), so it adds nothing here.
+  if (granted.includes('monitor')) controls.push('monitor');
   return controls;
 };
 /**

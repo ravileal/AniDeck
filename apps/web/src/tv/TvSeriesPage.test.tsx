@@ -2156,14 +2156,95 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
 
     // First OK is the question: the api's cancel is destructive (it drops the torrent and its data).
     press('Enter');
-    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true');
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
     expect(cancels).toHaveLength(0);
 
     // The second OK is the answer.
     press('Enter');
-    await waitFor(() => expect(cancels).toHaveLength(1));
-    expect(await screen.findByText('Download cancelado')).toBeTruthy();
+    await waitFor(() => expect(cancels).toHaveLength(1), { timeout: 5000 });
+    expect(await screen.findByText('Download cancelado', {}, { timeout: 5000 })).toBeTruthy();
     expect(document.querySelector('[data-cancel-confirm="true"]')).toBeNull();
+  });
+
+  /**
+   * A3 — the wait lives on the corner that started it, measured at the three points of the press:
+   *
+   * ANTES: the corner asks (`data-cancel-confirm`), nothing is on the wire.
+   * DURANTE: the `POST …/queue/:id/cancel` is held open; the corner is busy with the turning ring,
+   * still reachable from the remote, and a second OK sends nothing.
+   * DEPOIS: the api answered `cancelled`; the ring is gone and the screen says so.
+   */
+  it('spins the Cancelar corner until the api answers, and one confirmation is one POST', async () => {
+    const cancels: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    stubFetch({
+      ...screenHandlers(inFlightSeries()),
+      'POST /api/v1/queue/q-1/cancel': async () => {
+        cancels.push('cancel');
+        await gate;
+        return jsonResponse({ body: { id: 'q-1', state: 'cancelled' } });
+      },
+    });
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'), { timeout: 5000 });
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('true'),
+    );
+
+    // ANTES: the question is up, no request yet.
+    press('Enter');
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
+    expect(cancels).toHaveLength(0);
+
+    // DURANTE: the request is held; the corner carries the wait and stays focusable.
+    press('Enter');
+    await waitFor(() => expect(cancels).toHaveLength(1), { timeout: 5000 });
+    const during = nodeOf('[data-cancel-id="4:1"]');
+    expect(during.getAttribute('data-cancel-busy')).toBe('true');
+    expect(during.getAttribute('aria-busy')).toBe('true');
+    expect(during.querySelector('.tv-series-cancel-ring')).not.toBeNull();
+    expect(during.hasAttribute('disabled')).toBe(false);
+    expect(during.getAttribute('tabindex')).toBe('-1');
+    // The sub-focus does not leave the corner while the DELETE is on the wire.
+    expect(during.getAttribute('data-cancel-focused')).toBe('true');
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-subfocus')).toBe('true');
+
+    // A second OK while the first is in flight is no second DELETE.
+    press('Enter');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(cancels).toHaveLength(1);
+
+    // DEPOIS: the signal landed, the ring goes away, the screen says what happened.
+    release();
+    await waitFor(() => expect(screen.getByText('Download cancelado')).toBeTruthy(), {
+      timeout: 5000,
+    });
+    await waitFor(
+      () => {
+        const after = nodeOf('[data-cancel-id="4:1"]');
+        expect(after.hasAttribute('data-cancel-busy')).toBe(false);
+      },
+      { timeout: 5000 },
+    );
+    expect(cancels).toHaveLength(1);
   });
 
   it('backs out of the confirmation with ← and leaves the download alone', async () => {
@@ -2176,7 +2257,9 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
       expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-focused')).toBe('true'),
     );
     press('Enter');
-    expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true');
+    await waitFor(() =>
+      expect(nodeOf('[data-cancel-id="4:1"]').getAttribute('data-cancel-confirm')).toBe('true'),
+    );
 
     press('ArrowLeft');
     await waitFor(() =>
@@ -2201,8 +2284,8 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     expect(cancels).toHaveLength(0);
 
     fireEvent.click(nodeOf('[data-cancel-id="4:1"]'));
-    await waitFor(() => expect(cancels).toHaveLength(1));
-    expect(await screen.findByText('Download cancelado')).toBeTruthy();
+    await waitFor(() => expect(cancels).toHaveLength(1), { timeout: 5000 });
+    expect(await screen.findByText('Download cancelado', {}, { timeout: 5000 })).toBeTruthy();
   });
 
   it('offers no cancel for a download the queue would refuse (importing) or a playable episode', async () => {
@@ -2215,6 +2298,123 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     await waitFor(() => expect(focusedCardId()).toBe('4:2'));
     // Every episode of the fixture has its file: nothing is in flight.
     expect(document.querySelector('[data-cancel-id]')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A5 — the future episode's monitoring toggle (PATCH 1×)
+// ---------------------------------------------------------------------------
+
+describe('<TvSeriesPage /> — monitorar um EP futuro (A5)', () => {
+  /** A future episode (no file, not aired) whose stored monitoring flag the test owns. */
+  const futureSeries = (monitored: boolean): TvSeriesDetail =>
+    detail({
+      episodes: [
+        episode({
+          id: 20,
+          number: 5,
+          hasFile: false,
+          aired: false,
+          airDate: inDays(7),
+          monitored,
+          download: null,
+          thumbUrl: null,
+        }),
+      ],
+    });
+
+  const renderFuture = (
+    monitored: boolean,
+  ): { patches: { url: string; body: unknown }[]; answer: { current: TvSeriesDetail } } => {
+    const patches: { url: string; body: unknown }[] = [];
+    const answer = { current: futureSeries(monitored) };
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: answer.current }),
+      'PATCH /api/v1/series/2/episodes/4/5': (init) => {
+        const body = JSON.parse(String(init.body)) as { monitored?: boolean };
+        patches.push({ url: '/api/v1/series/2/episodes/4/5', body });
+        answer.current = futureSeries(body.monitored === true);
+        return jsonResponse({ body: answer.current.episodes[0] });
+      },
+      ...playbackHandlers(answer.current),
+    });
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    return { patches, answer };
+  };
+
+  it('paints two distinct faces: add when unmonitored, remove when monitored', async () => {
+    renderFuture(false);
+    await waitFor(() => expect(focusedCardId()).toBe('4:5'));
+    const card = nodeOf('[data-card-id="4:5"]');
+    expect(card.getAttribute('data-episode-state')).toBe('upcoming');
+    // The future row has no play and no download: one corner, the monitor toggle.
+    expect(card.getAttribute('data-playable')).toBe('false');
+    expect(document.querySelector('[data-download-id="4:5"]')).toBeNull();
+    expect(document.querySelector('[data-delete-id="4:5"]')).toBeNull();
+    const add = nodeOf('[data-monitor-id="4:5"]');
+    expect(add.getAttribute('data-monitor-value')).toBe('off');
+    expect(add.getAttribute('aria-label')).toBe('Monitorar S04E05');
+    expect(add.querySelector('.tv-series-monitor-glyph')).not.toBeNull();
+
+    cleanup();
+    renderFuture(true);
+    await waitFor(() => expect(focusedCardId()).toBe('4:5'));
+    const remove = nodeOf('[data-monitor-id="4:5"]');
+    expect(remove.getAttribute('data-monitor-value')).toBe('on');
+    expect(remove.getAttribute('aria-label')).toBe('Parar de monitorar S04E05');
+    // The two faces are different drawings, not one glyph with a different label.
+    expect(remove.innerHTML).not.toBe(add.innerHTML);
+  });
+
+  it('writes exactly one PATCH with the opposite flag and flips the icon after the read', async () => {
+    const { patches } = renderFuture(false);
+    await waitFor(() => expect(focusedCardId()).toBe('4:5'));
+
+    fireEvent.click(nodeOf('[data-monitor-id="4:5"]'));
+    await waitFor(() => expect(patches).toHaveLength(1), { timeout: 5000 });
+    expect(patches[0]).toEqual({
+      url: '/api/v1/series/2/episodes/4/5',
+      body: { monitored: true },
+    });
+    await waitFor(
+      () => expect(nodeOf('[data-monitor-id="4:5"]').getAttribute('data-monitor-value')).toBe('on'),
+      {
+        timeout: 5000,
+      },
+    );
+    expect(nodeOf('[data-monitor-id="4:5"]').getAttribute('aria-label')).toBe(
+      'Parar de monitorar S04E05',
+    );
+  });
+
+  it('reaches the toggle with → and Enter, and a double OK is one PATCH', async () => {
+    const { patches } = renderFuture(true);
+    await waitFor(() => expect(focusedCardId()).toBe('4:5'));
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-monitor-id="4:5"]').getAttribute('data-monitor-focused')).toBe('true'),
+    );
+    press('Enter');
+    press('Enter');
+
+    await waitFor(() => expect(patches).toHaveLength(1), { timeout: 5000 });
+    expect(patches[0]?.body).toEqual({ monitored: false });
+    await waitFor(
+      () =>
+        expect(nodeOf('[data-monitor-id="4:5"]').getAttribute('data-monitor-value')).toBe('off'),
+      {
+        timeout: 5000,
+      },
+    );
+    expect(patches).toHaveLength(1);
   });
 });
 
@@ -2907,7 +3107,7 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
   it('define o anel de download girando em 900ms e o desliga em movimento reduzido', () => {
     // The frame is shared with the trash's ring (T74); only the gradient and the spin are its own.
     const shared = cssRule(
-      '.tv-series-download-ring,\n.tv-series-delete-ring,\n.tv-series-cancel-ring,\n.tv-series-cancel-progress',
+      '.tv-series-download-ring,\n.tv-series-delete-ring,\n.tv-series-cancel-ring,\n.tv-series-cancel-progress,\n.tv-series-monitor-ring',
     );
     expect(shared).toMatch(/position:\s*absolute/);
     expect(shared).toMatch(/inset:\s*0/);
@@ -2924,6 +3124,18 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
     expect(source).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-download-ring \{\s*animation: none;/,
     );
+  });
+
+  /** A7: every wait ring this lane paints stops on reduced motion, not only the download's. */
+  it('desliga os anéis de download, cancelar e monitorar em movimento reduzido', () => {
+    const source = seriesCss();
+    for (const ring of ['download', 'cancel', 'monitor']) {
+      expect(source).toMatch(
+        new RegExp(
+          `@media \\(prefers-reduced-motion: reduce\\) \\{\\s*\\.tv-series-${ring}-ring \\{\\s*animation: none;`,
+        ),
+      );
+    }
   });
 
   it('desenha o anel do ícone com conic-gradient na porcentagem recebida', () => {
@@ -3031,7 +3243,9 @@ const renderRemovalScreen = (
     // The player's own verdict once the file is gone: nothing to play, whatever it cached before.
     '/api/v1/episodes/15/playback': () =>
       jsonResponse({
-        body: { ...playable(), mode: 'none', hash: null, file_index: null, reason: 'no_file' },
+        body: sent
+          ? { ...playable(), mode: 'none', hash: null, file_index: null, reason: 'no_file' }
+          : playable({ file_index: 1 }),
       }),
     'DELETE /api/v1/series/2/episodes/4/2/file': () => {
       deletes.push('/api/v1/series/2/episodes/4/2/file');
@@ -3702,7 +3916,7 @@ describe('<TvSeriesPage /> — o loading da remoção é no botão (T74)', () =>
     expect(trash.querySelector('.tv-series-delete-ring')).not.toBeNull();
     expect(
       cssRule(
-        '.tv-series-download-ring,\n.tv-series-delete-ring,\n.tv-series-cancel-ring,\n.tv-series-cancel-progress',
+        '.tv-series-download-ring,\n.tv-series-delete-ring,\n.tv-series-cancel-ring,\n.tv-series-cancel-progress,\n.tv-series-monitor-ring',
       ),
     ).toMatch(/position:\s*absolute/);
     // One control on the right, one indicator: `Baixar` only takes the place over when the
@@ -4406,17 +4620,12 @@ describe('followSubfocus — uma regra para toda troca de controle (T81)', () =>
     expect(subfocusVerbs({ controls: ['play', 'delete'], hasFile: true }, false)).toEqual([
       'delete',
     ]);
-    // B2: a failed download offers the retry in the shared corner, beside its info.
-    expect(subfocusVerbs({ controls: ['download', 'info'], hasFile: false }, false)).toEqual([
-      'download',
-      'info',
-    ]);
-    // The raw `retry` verb (before `controlsOf`) maps to the same `download` slot.
-    expect(subfocusVerbs({ controls: ['retry', 'info'], hasFile: false }, false)).toEqual([
-      'download',
-      'info',
-    ]);
-    // A failed file keeps the trash first: the retry never hides the delete that owns it.
+    // The failure paints exactly one corner: the info. The retry is the card's own OK, not a corner.
+    expect(subfocusVerbs({ controls: ['info'], hasFile: false }, false)).toEqual(['info']);
+    // The raw `retry` verb is not a painted corner any more.
+    expect(subfocusVerbs({ controls: ['retry', 'info'], hasFile: false }, false)).toEqual(['info']);
+    // A file alone never grows a trash: the verb comes from the action table, not from `hasFile`.
+    expect(subfocusVerbs({ controls: ['info'], hasFile: true }, false)).toEqual(['info']);
     expect(
       subfocusVerbs({ controls: ['download', 'info', 'delete'], hasFile: true }, false),
     ).toEqual(['download', 'info', 'delete']);
@@ -4704,7 +4913,7 @@ const watchingDownload = {
   jumpedAt: null,
 };
 
-describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
+describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () => {
   const failedSeries = (): TvSeriesDetail =>
     detail({
       episodes: [
@@ -4712,126 +4921,134 @@ describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
       ],
     });
 
-  const renderFailed = (): { watch: string[] } => {
+  const renderFailed = (hold = false): { watch: string[]; release: () => void } => {
     const watch: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const series = failedSeries();
     renderScreen({
       '/api/v1/series/2': () => jsonResponse({ body: series }),
       ...playbackHandlers(series),
-      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+      'POST /api/v1/series/2/episodes/4/1/watch': async () => {
         watch.push('watch');
+        if (hold) await gate;
         return jsonResponse({
           status: 202,
-          body: { queueItemId: 'q-2', playback: playable() },
+          body: { queueItemId: 'q-2' },
         });
       },
     });
-    return { watch };
+    return { watch, release };
   };
 
-  it('OK opens the failure dialog and writes no watch', async () => {
-    const { watch } = renderFailed();
+  it('paints exactly two controls: the big circle is the retry, the only corner is the info', async () => {
+    renderFailed();
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
-    press('Enter');
 
-    await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).not.toBeNull());
-    // The dialog takes the focus, and the ring's 2 s hold must not pull it back to the card.
-    await waitFor(() =>
-      expect(document.activeElement?.getAttribute('data-dialog-action')).toBe('close'),
-    );
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 260));
-    });
-    expect(document.activeElement?.getAttribute('data-dialog-action')).toBe('close');
-    expect(watch).toHaveLength(0);
-    expect(playState()).toBeNull();
-
-    // Escape closes it and gives the focus back to the card that opened it.
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).toBeNull());
-    expect(focusedCardId()).toBe('4:1');
-  });
-
-  it('a click on the still opens the same dialog and writes no watch', async () => {
-    const { watch } = renderFailed();
-    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
-    fireEvent.click(nodeOf('[data-card-id="4:1"]'));
-
-    await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).not.toBeNull());
-    expect(watch).toHaveLength(0);
-    expect(playState()).toBeNull();
-  });
-
-  it('clicking the retry retries the download without opening the player (B1)', async () => {
-    const series = failedSeries();
-    const watch: string[] = [];
-    const playbacks: string[] = [];
-    let release = (): void => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    renderScreen({
-      '/api/v1/series/2': () => jsonResponse({ body: series }),
-      '/api/v1/episodes/14/playback': () => {
-        playbacks.push('playback');
-        return jsonResponse({ body: playable() });
-      },
-      'POST /api/v1/series/2/episodes/4/1/watch': async () => {
-        watch.push('watch');
-        await gate;
-        // 202 without playback: the retry queues, it does not open the player.
-        return jsonResponse({ status: 202, body: { queueItemId: 'q-2' } });
-      },
-    });
-
-    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
-    // M1: the real card speaks the failure question.
-    expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+    const card = nodeOf('[data-card-id="4:1"]');
+    expect(card.getAttribute('data-episode-state')).toBe('failed');
+    expect(card.getAttribute('data-playable')).toBe('false');
+    // The big control is the card itself, wearing the retry arrow — not the info it used to wear.
+    const orb = card.querySelector('[data-tv-orb]');
+    expect(orb?.getAttribute('data-tv-orb')).toBe('retry');
+    expect(orb?.querySelector('.tv-series-retry-glyph')).not.toBeNull();
+    expect(orb?.querySelector('.tv-series-info-glyph')).toBeNull();
+    // Exactly one small button: the info. No play, no trash, no second action corner.
+    expect(card.querySelectorAll('button')).toHaveLength(1);
+    expect(document.querySelector('[data-info-id="4:1"]')).not.toBeNull();
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+    expect(document.querySelector('[data-delete-id="4:1"]')).toBeNull();
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
+    // The card speaks the retry, the corner speaks the question.
+    expect(card.getAttribute('aria-label')).toContain('Tentar de novo S04E01');
+    expect(card.getAttribute('aria-label')).not.toContain('Por que S04E01 falhou');
+    expect(document.querySelector('[data-info-id="4:1"]')?.getAttribute('aria-label')).toBe(
       'Por que S04E01 falhou',
     );
-    // The read the screen already had: the retry must not add another one.
-    const before = playbacks.length;
+  });
 
-    fireEvent.click(nodeOf('[data-download-id="4:1"]'));
+  it('OK on the big circle sends one POST/watch and does not open the dialog', async () => {
+    const { watch, release } = renderFailed(true);
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
 
+    press('Enter');
     await waitFor(() => expect(watch).toHaveLength(1));
-    expect(playbacks).toHaveLength(before);
+    expect(document.querySelector('[data-tv-dialog]')).toBeNull();
+    expect(playState()).toBeNull();
+    // The wait lives on the card while the write is on the wire.
     const card = nodeOf('[data-card-id="4:1"]');
     expect(card.getAttribute('data-pending')).toBe('queuing');
-    const retry = nodeOf('[data-download-id="4:1"]');
-    expect(retry.getAttribute('data-download-busy')).toBe('true');
-    expect(retry.querySelector('.tv-series-download-ring')).toBeTruthy();
-    expect(nodeOf('[data-tv-orb]').hasAttribute('data-play-busy')).toBe(false);
-    expect(playState()).toBeNull();
-    expect(document.querySelector('[data-tv-series]')).not.toBeNull();
+    expect(card.getAttribute('aria-busy')).toBe('true');
 
     release();
     await waitFor(() => expect(card.getAttribute('data-pending')).toBe('none'));
-    expect(playState()).toBeNull();
-    expect(document.querySelector('[data-tv-series]')).not.toBeNull();
+    expect(watch).toHaveLength(1);
   });
 
-  it('the remote reaches the retry with → and Enter, and it queues without playing (B2)', async () => {
-    const series = failedSeries();
-    const watch: string[] = [];
-    renderScreen({
-      '/api/v1/series/2': () => jsonResponse({ body: series }),
-      'POST /api/v1/series/2/episodes/4/1/watch': () => {
-        watch.push('watch');
-        return jsonResponse({ status: 202, body: { queueItemId: 'q-2' } });
-      },
-    });
-
+  it('a second OK while the retry is on the wire is no second POST, and a new OK after it writes', async () => {
+    const { watch, release } = renderFailed(true);
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    const card = nodeOf('[data-card-id="4:1"]');
+
+    // ANTES: nothing on the wire, the card is not busy.
+    expect(card.getAttribute('data-pending')).toBe('none');
+    expect(watch).toHaveLength(0);
+
+    press('Enter');
+    await waitFor(() => expect(watch).toHaveLength(1), { timeout: 5000 });
+
+    // DURANTE: the first POST is held; the card says it is waiting and a second OK is refused.
+    expect(card.getAttribute('data-pending')).toBe('queuing');
+    expect(card.getAttribute('aria-busy')).toBe('true');
+    press('Enter');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(watch).toHaveLength(1);
+
+    // DEPOIS: the signal landed and no extra POST appeared; one fresh OK writes again.
+    release();
+    await waitFor(() => expect(card.getAttribute('data-pending')).toBe('none'), { timeout: 5000 });
+    expect(watch).toHaveLength(1);
+    await waitFor(
+      () => {
+        press('Enter');
+        expect(watch).toHaveLength(2);
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it('a click on the big circle is the same retry, and still no dialog', async () => {
+    const { watch } = renderFailed();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    fireEvent.click(nodeOf('[data-card-id="4:1"]'));
+    await waitFor(() => expect(watch).toHaveLength(1));
+    expect(document.querySelector('[data-tv-dialog]')).toBeNull();
+    expect(playState()).toBeNull();
+  });
+
+  it('→ reaches the info corner and Enter opens the dialog without a watch', async () => {
+    const { watch } = renderFailed();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
     press('ArrowRight');
     await waitFor(() =>
-      expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-focused')).toBe('true'),
+      expect(nodeOf('[data-info-id="4:1"]').getAttribute('data-info-focused')).toBe('true'),
     );
     press('Enter');
 
-    await waitFor(() => expect(watch).toHaveLength(1));
+    await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).not.toBeNull());
+    expect(watch).toHaveLength(0);
     expect(playState()).toBeNull();
-    expect(document.querySelector('[data-tv-series]')).not.toBeNull();
+
+    // Escape closes it and gives the focus back to the card it belongs to.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).toBeNull());
+    expect(focusedCardId()).toBe('4:1');
   });
 
   it('a refused file retries without a watch: it re-reads the answer instead (B1)', async () => {
@@ -4864,7 +5081,7 @@ describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
       expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed'),
     );
     const before = playbacks.length;
-    fireEvent.click(nodeOf('[data-download-id="4:1"]'));
+    fireEvent.click(nodeOf('[data-card-id="4:1"]'));
 
     await waitFor(() => expect(playbacks.length).toBeGreaterThan(before));
     expect(watch).toHaveLength(0);

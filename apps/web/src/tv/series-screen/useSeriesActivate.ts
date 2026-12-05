@@ -30,7 +30,9 @@ export interface SeriesActivateOptions {
   downloadOnly: (row: TvEpisodeRow) => Promise<void>;
   activateRow: (row: TvEpisodeRow) => void;
   startWatch: (row: TvEpisodeRow) => Promise<void>;
-  /** T87: the failed row's OK opens the dialog that explains the reason, never `POST …/watch`. */
+  /** T87: the failed row's own OK is the retry the failure offers (never the dialog). */
+  retryRow: (row: TvEpisodeRow) => void;
+  /** T87: the failed row's only corner opens the dialog that explains the reason. */
   openFailure: (key: string) => void;
 }
 
@@ -55,9 +57,10 @@ function runRow(
   options: SeriesActivateOptions,
 ): void {
   if (verbs.removalAnswers(row)) return;
-  // A failed row has nothing to open: its OK is the explanation, and the API is not asked again.
+  // A failed row has nothing to play: its own OK is the retry the failure offers. The info corner
+  // (its only small control) is what opens the explanation.
   if (row.card.kind === 'failed') {
-    options.openFailure(row.key);
+    options.retryRow(row);
     return;
   }
   if (source === 'key' && verbs.downloadEntered(row)) {

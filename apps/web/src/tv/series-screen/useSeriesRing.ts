@@ -52,6 +52,9 @@ export interface SeriesRingOptions {
   retryRow: (row: TvEpisodeRow) => void;
   cancelRow: (row: TvEpisodeRow) => Promise<void>;
   deleteRow: (row: TvEpisodeRow) => Promise<void>;
+  monitorRow: (row: TvEpisodeRow) => Promise<void>;
+  /** The failed row's info corner: opens the dialog that explains the reason. */
+  openFailure: (key: string) => void;
 }
 
 /** What the screen paints and what its pointer calls, all of it the ring's answer. */
@@ -96,6 +99,8 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     retryRow,
     cancelRow,
     deleteRow,
+    monitorRow,
+    openFailure,
   } = options;
 
   /** The stop the viewer left, read once per screen: `remember()` is what the player wrote. */
@@ -211,6 +216,8 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
       row.card.kind === 'failed' ? retryRow(row) : void downloadOnly(row),
     onCancel: (row: TvEpisodeRow) => void cancelRow(row),
     onDelete: (row: TvEpisodeRow) => void deleteRow(row),
+    onMonitor: (row: TvEpisodeRow) => void monitorRow(row),
+    onInfo: (row: TvEpisodeRow) => openFailure(row.key),
   });
   subfocusRef.current = subfocus;
 

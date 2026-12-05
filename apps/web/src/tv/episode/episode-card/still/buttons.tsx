@@ -1,16 +1,15 @@
 import type { ReactElement } from 'react';
 import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardFocus } from '../types';
-import { ConfirmGlyph, DeleteGlyph, DownloadGlyph, StopGlyph } from './glyphs';
 import {
-  CancelRing,
-  cancelRingOf,
-  flag,
-  InfoCorner,
-  progressAttr,
-  progressStyle,
-  RetryGlyph,
-} from './info';
+  ConfirmGlyph,
+  DeleteGlyph,
+  DownloadGlyph,
+  MonitorOffGlyph,
+  MonitorOnGlyph,
+  StopGlyph,
+} from './glyphs';
+import { CancelRing, cancelRingOf, flag, InfoCorner, progressAttr, progressStyle } from './info';
 import type { StillButtonOptions } from './types';
 
 export type { StillButtonOptions };
@@ -35,7 +34,7 @@ const busyFor = ({
   action,
 }: {
   focus: EpisodeCardFocus;
-  action: 'download' | 'cancel';
+  action: 'download' | 'cancel' | 'monitor';
 }): boolean => waiting(focus) && focus.pendingAction === action;
 
 /**
@@ -70,28 +69,26 @@ export function RemovalCorner({
   );
 }
 
-/** The download corner, shared by `Baixar` and `Tentar de novo` — same slot, different glyph. */
+/** The download corner, `Baixar`: the retry lives on the card's own OK, not in a second button. */
 function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElement {
   const { display, focus, handlers } = options;
-  const retry = options.action === 'retry';
   const busy = busyFor({ focus, action: 'download' });
   return (
     <button
       type="button"
       className="tv-series-download"
       data-download-id={display.key}
-      data-retry={flag(retry)}
       data-download-focused={focus.subfocus === 'download' ? 'true' : 'false'}
       data-download-busy={flag(busy)}
       aria-busy={flag(busy)}
       tabIndex={-1}
       onClick={(event) => {
         event.stopPropagation();
-        handlers[options.action]?.();
+        handlers.download?.();
       }}
-      aria-label={retry ? `Tentar de novo ${display.code}` : `Baixar ${display.code}`}
+      aria-label={`Baixar ${display.code}`}
     >
-      {retry ? <RetryGlyph /> : <DownloadGlyph />}
+      <DownloadGlyph />
       {busy ? <span className="tv-series-download-ring" aria-hidden="true" /> : null}
     </button>
   );
@@ -158,18 +155,57 @@ function DeleteCorner({ options }: { options: StillButtonOptions }): ReactElemen
   );
 }
 
+/**
+ * The future episode's monitoring toggle: one corner, two distinct faces. `monitored=false` offers
+ * the eye-with-plus (add); `monitored=true` the struck eye (remove). The state of the write lives on
+ * the control itself — a turning ring while the PATCH is on the wire, and the error tone after it.
+ */
+function MonitorCorner({ options }: { options: StillButtonOptions }): ReactElement {
+  const { state, display, focus, handlers } = options;
+  const monitored = state.kind === 'upcoming' && state.monitored === true;
+  const busy = busyFor({ focus, action: 'monitor' });
+  const failed = focus.pending === 'error' && focus.pendingAction === 'monitor';
+  const label = monitored ? `Parar de monitorar ${display.code}` : `Monitorar ${display.code}`;
+  return (
+    <button
+      type="button"
+      className="tv-series-monitor"
+      data-monitor-id={display.key}
+      data-monitor-value={monitored ? 'on' : 'off'}
+      data-monitor-focused={focus.subfocus === 'monitor' ? 'true' : 'false'}
+      data-monitor-busy={busy ? 'true' : 'false'}
+      data-monitor-error={failed ? 'true' : undefined}
+      aria-busy={busy ? 'true' : 'false'}
+      tabIndex={-1}
+      onClick={(event) => {
+        event.stopPropagation();
+        handlers.monitor?.();
+      }}
+      aria-label={label}
+      title={label}
+    >
+      {monitored ? <MonitorOffGlyph /> : <MonitorOnGlyph />}
+      {busy ? <span className="tv-series-monitor-ring" aria-hidden="true" /> : null}
+    </button>
+  );
+}
+
 /** One corner, as the row paints it. `play` is the still's own OK, so it adds no button. */
 export function StillButton(options: StillButtonOptions): ReactElement | null {
   switch (options.action) {
     case 'download':
-    case 'retry':
       return <DownloadCorner options={options} />;
+    case 'retry':
+      // The still's own OK is the retry (the failure's big circle): a corner would be a second one.
+      return null;
     case 'cancel':
       return <CancelCorner options={options} />;
     case 'delete':
       return <DeleteCorner options={options} />;
     case 'info':
       return <InfoCorner options={options} />;
+    case 'monitor':
+      return <MonitorCorner options={options} />;
     case 'play':
       // The still itself is the play control (T40 §1): a second button would be two targets.
       return null;

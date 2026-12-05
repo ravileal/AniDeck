@@ -47,12 +47,13 @@ const handlers = (): EpisodeCardHandlers => ({
   delete: vi.fn(),
   info: vi.fn(),
   retry: vi.fn(),
+  monitor: vi.fn(),
 });
 
 const state = (kind: EpisodeCardState['kind']): EpisodeCardState => {
   switch (kind) {
     case 'upcoming':
-      return { kind: 'upcoming', airDate: null, note: 'Em breve' };
+      return { kind: 'upcoming', airDate: null, note: 'Em breve', monitored: false };
     case 'unavailable':
       return { kind: 'unavailable', reason: 'no_release' };
     case 'missing':
@@ -97,18 +98,32 @@ const explanation = (card: HTMLElement): string =>
 const button = (name: string): HTMLButtonElement => screen.getByRole('button', { name });
 
 describe('what each kind puts on the card', () => {
-  it('upcoming: the date is the whole card, and no control', () => {
+  it('upcoming: the date and the monitoring toggle, and no play or download', () => {
     const card = renderCard({
       kind: 'upcoming',
       airDate: new Date(2026, 10, 27, 12, 0, 0).toISOString(),
       note: 'Em breve · 27/11',
+      monitored: false,
     });
     expect(card.getAttribute('data-episode-state')).toBe('upcoming');
-    expect(actionsRendered(card)).toEqual([]);
+    expect(actionsRendered(card)).toEqual(['monitor']);
+    expect(button(`Monitorar ${TITLE}`).disabled).toBe(false);
     expect(explanation(card)).toBe('Em breve · 27/11');
     expect(card.textContent).toContain(TITLE);
     // Once: the sentence carries `Em breve` and the card adds nothing to it (T83 §2).
     expect(explanation(card).match(/Em breve/g)).toHaveLength(1);
+  });
+
+  it('upcoming and monitored: the same corner offers to stop monitoring', () => {
+    const card = renderCard({
+      kind: 'upcoming',
+      airDate: null,
+      note: 'Em breve',
+      monitored: true,
+    });
+    expect(actionsRendered(card)).toEqual(['monitor']);
+    expect(button(`Parar de monitorar ${TITLE}`).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: `Monitorar ${TITLE}` })).toBeNull();
   });
 
   it('unavailable: the reason, and no control', () => {
@@ -217,11 +232,12 @@ describe('what each kind puts on the card', () => {
     expect(card.getAttribute('data-reason')).toBe('player_unavailable');
   });
 
-  it('failed and not retryable: the info, the retry, and the trash of the file that is there', () => {
+  it('failed and not retryable: still exactly the info and the retry, never the trash', () => {
     const card = renderCard({ kind: 'failed', reason: 'player_refused', retryable: false });
-    expect(actionsRendered(card)).toEqual(['info', 'retry', 'delete']);
+    expect(actionsRendered(card)).toEqual(['info', 'retry']);
     expect(button(`Tentar de novo ${TITLE}`).disabled).toBe(false);
-    expect(button(`Excluir o arquivo de ${TITLE}`).disabled).toBe(false);
+    expect(button(`Por que ${TITLE} falhou`).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: `Excluir o arquivo de ${TITLE}` })).toBeNull();
     expect(screen.queryByRole('button', { name: `Baixar ${TITLE}` })).toBeNull();
     expect(explanation(card)).toBe(failureCopy('player_refused'));
   });
@@ -303,7 +319,15 @@ describe('the card is presentational', () => {
 });
 
 /** Compile-time check that the handlers map is keyed by the actions the table declares. */
-const _covered: EpisodeCardAction[] = ['play', 'download', 'cancel', 'delete', 'info', 'retry'];
+const _covered: EpisodeCardAction[] = [
+  'play',
+  'download',
+  'cancel',
+  'delete',
+  'info',
+  'retry',
+  'monitor',
+];
 void _covered;
 
 /**
@@ -340,6 +364,7 @@ const renderStill = (
   displayOverrides: Partial<EpisodeDisplay> = {},
   focus: EpisodeCardFocus = {},
   cardHandlers: EpisodeCardHandlers = handlers(),
+  onClick?: () => void,
 ): HTMLElement => {
   const { container } = render(
     <EpisodeCard
@@ -348,6 +373,7 @@ const renderStill = (
       seriesTitle="Yagate Kimi ni Naru"
       focus={focus}
       handlers={cardHandlers}
+      onClick={onClick}
     />,
   );
   const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
@@ -580,19 +606,27 @@ describe('the still skin — o anel de espera do download (T86)', () => {
     },
   );
 
-  it('retry: the other variant of the corner wears the ring too', () => {
-    const failed: EpisodeCardState = {
-      kind: 'failed',
-      reason: 'download_failed',
-      retryable: true,
+  it('monitor: the future episode corner wears its own wait ring and error tone', () => {
+    const upcoming: EpisodeCardState = {
+      kind: 'upcoming',
+      airDate: null,
+      note: 'Em breve',
+      monitored: false,
     };
-    const node = renderStill(failed, {}, { pending: 'queuing', pendingAction: 'download' });
-    const retry = corner(node, 'download');
-    expect(retry?.getAttribute('data-retry')).toBe('true');
-    expect(retry?.getAttribute('data-download-busy')).toBe('true');
-    expect(retry?.getAttribute('aria-busy')).toBe('true');
-    expect(retry?.querySelector('.tv-series-download-ring')).toBeTruthy();
-    expect(retry?.querySelector('svg')).toBeTruthy();
+    const node = renderStill(upcoming, {}, { pending: 'queuing', pendingAction: 'monitor' });
+    const monitor = corner(node, 'monitor');
+    expect(monitor?.getAttribute('data-monitor-busy')).toBe('true');
+    expect(monitor?.getAttribute('aria-busy')).toBe('true');
+    expect(monitor?.querySelector('.tv-series-monitor-ring')).toBeTruthy();
+    expect(monitor?.getAttribute('data-monitor-error')).toBeNull();
+    expect(monitor?.querySelector('svg')).toBeTruthy();
+
+    cleanup();
+    const failed = renderStill(upcoming, {}, { pending: 'error', pendingAction: 'monitor' });
+    const errored = corner(failed, 'monitor');
+    expect(errored?.getAttribute('data-monitor-busy')).toBe('false');
+    expect(errored?.getAttribute('data-monitor-error')).toBe('true');
+    expect(errored?.querySelector('.tv-series-monitor-ring')).toBeNull();
   });
 
   it('queuing: pressing the ringed corner fires its handler exactly once', () => {
@@ -621,30 +655,46 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
   const busyOrb = (node: HTMLElement): HTMLElement =>
     node.querySelector<HTMLElement>('[data-tv-orb]') as HTMLElement;
 
-  it('failed retryable: the central circle is the info glyph, and the card speaks the question', () => {
-    const node = renderStill(FAILED, {
-      label: 'S01E01, Episódio 1, Por que S01E01 falhou',
-    });
+  it('failed: the big circle is the retry, and the card speaks the try-again', () => {
+    const on = handlers();
+    let cardClicks = 0;
+    const node = renderStill(
+      FAILED,
+      { label: 'S01E01, Episódio 1, Tentar de novo S01E01' },
+      {},
+      on,
+      () => {
+        cardClicks += 1;
+        on.retry?.();
+      },
+    );
     const orb = busyOrb(node);
-    expect(orb.getAttribute('data-tv-orb')).toBe('info');
-    expect(orb.querySelector('.tv-series-info-glyph')).toBeTruthy();
-    expect(orb.querySelector('.tv-series-orb-glyph')).toBeNull();
+    expect(orb.getAttribute('data-tv-orb')).toBe('retry');
+    expect(orb.querySelector('.tv-series-retry-glyph')).toBeTruthy();
+    expect(orb.querySelector('.tv-series-info-glyph')).toBeNull();
     expect(orb.querySelector('.tv-series-orb-minutes')).toBeNull();
-    expect(node.getAttribute('aria-label')).toContain('Por que S01E01 falhou');
+    expect(node.getAttribute('aria-label')).toContain('Tentar de novo S01E01');
+    // The circle is not a second button: the card itself is the control.
+    fireEvent.click(node);
+    expect(cardClicks).toBe(1);
+    expect(on.retry).toHaveBeenCalledTimes(1);
+    expect(on.play).not.toHaveBeenCalled();
   });
 
-  it('failed retryable: the download corner wears the retry glyph and fires retry once', () => {
+  it('failed: exactly two controls — the card and one info corner, no play and no trash', () => {
     const on = handlers();
     const node = renderStill(FAILED, {}, {}, on);
-    const retry = corner(node, 'download') as HTMLButtonElement;
-    expect(retry.getAttribute('data-retry')).toBe('true');
-    expect(retry.querySelector('.tv-series-retry-glyph')).toBeTruthy();
-    expect(retry.querySelector('.tv-series-download-glyph')).toBeNull();
-    expect(retry.getAttribute('aria-label')).toBe('Tentar de novo S01E01');
-    fireEvent.click(retry);
-    expect(on.retry).toHaveBeenCalledTimes(1);
-    expect(on.download).not.toHaveBeenCalled();
-    expect(on.play).not.toHaveBeenCalled();
+    // One real button: the info corner. The card (role=button) is the other control.
+    const buttons = node.querySelectorAll('button');
+    expect(buttons).toHaveLength(1);
+    expect(corner(node, 'info')?.getAttribute('aria-label')).toBe('Por que S01E01 falhou');
+    expect(corner(node, 'download')).toBeNull();
+    expect(corner(node, 'cancel')).toBeNull();
+    expect(corner(node, 'delete')).toBeNull();
+    expect(node.getAttribute('data-playable')).toBe('false');
+    fireEvent.click(corner(node, 'info') as HTMLButtonElement);
+    expect(on.info).toHaveBeenCalledTimes(1);
+    expect(on.retry).not.toHaveBeenCalled();
   });
 
   it.each(['queuing', 'waiting'] as const)(
@@ -865,7 +915,7 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
   it.each<[string, EpisodeCardState, Partial<EpisodeDisplay>, string]>([
     [
       'upcoming',
-      { kind: 'upcoming', airDate: null, note: 'Em breve' },
+      { kind: 'upcoming', airDate: null, note: 'Em breve', monitored: false },
       { label: 'S01E01, Episódio 1, Em breve' },
       'Em breve',
     ],

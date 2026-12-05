@@ -33,10 +33,13 @@ export interface RowSubfocusOptions {
   episodeRow: number;
   /** The viewer is steering: the ring stops following the screen's "on deck" episode. */
   claim: () => void;
-  /** The three writes a press runs: the download corner, the cancel corner, the trash. */
+  /** The writes a press runs: the download corner, the cancel corner, the trash, the monitor toggle. */
   onDownload: (row: TvEpisodeRow) => void;
   onCancel: (row: TvEpisodeRow) => void;
   onDelete: (row: TvEpisodeRow) => void;
+  onMonitor: (row: TvEpisodeRow) => void;
+  /** The failure's info corner: the only way to the dialog from the row itself. */
+  onInfo: (row: TvEpisodeRow) => void;
 }
 
 export interface RowSubfocus {
@@ -74,6 +77,14 @@ const pressCorner = (ctx: SubfocusKeyContext, row: TvEpisodeRow): void => {
     ctx.onDownload(row);
     return;
   }
+  if (ctx.verb === 'monitor') {
+    ctx.onMonitor(row);
+    return;
+  }
+  if (ctx.verb === 'info') {
+    ctx.onInfo(row);
+    return;
+  }
   if (ctx.verb === 'cancel') {
     if (ctx.question() === row.key) ctx.onCancel(row);
     else ctx.ask(row.key);
@@ -103,7 +114,7 @@ const cornerKeys = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
   if (event.key === 'ArrowRight') swallow(event);
 };
 
-const FIRST_CORNER: readonly EpisodeVerb[] = ['delete', 'cancel', 'download', 'info'];
+const FIRST_CORNER: readonly EpisodeVerb[] = ['delete', 'cancel', 'download', 'info', 'monitor'];
 
 /**
  * `→` on the still: enter the row's corner, reading the verbs it is **really** painting from the same
@@ -147,6 +158,8 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     onDownload,
     onCancel,
     onDelete,
+    onMonitor,
+    onInfo,
   } = options;
 
   const [entry, setEntry] = useState<SubfocusEntry | null>(null);
@@ -253,6 +266,8 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
       onDownload,
       onCancel,
       onDelete,
+      onMonitor,
+      onInfo,
     };
     const onKeyDown = unlessDialog((event: KeyboardEvent) => handleSubfocusKey(event, ctx));
     window.addEventListener('keydown', onKeyDown, true);
@@ -269,6 +284,8 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     rowAt,
     rows,
     noticeKey,
+    onMonitor,
+    onInfo,
   ]);
 
   const current = useCallback((): SubfocusEntry | null => entryRef.current, []);

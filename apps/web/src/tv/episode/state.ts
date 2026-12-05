@@ -29,7 +29,7 @@ export type EpisodeCardState =
    * Not aired yet: no action, the date is the whole card. `note` is the sentence the card prints —
    * `Em breve · 27/11` — so no screen has to append a date or repeat the badge in the aria (T83 §2).
    */
-  | { kind: 'upcoming'; airDate: string | null; note: string }
+  | { kind: 'upcoming'; airDate: string | null; note: string; monitored: boolean }
   /** Aired, but the tracker has nothing to fetch it from (no release, or a row it does not hold). */
   | { kind: 'unavailable'; reason: 'no_release' }
   /** Aired, no file, nothing in flight: the only thing to do is download. */
@@ -79,6 +79,8 @@ export interface EpisodeCardEpisode {
   aired: boolean;
   /** The calendar date of the episode, as the api sends it (`null` when it has none). */
   airDate: string | null;
+  /** Whether the tracker will grab this episode when it airs (`episodes.monitored`). */
+  monitored: boolean;
   hasFile: boolean;
   /** The queue row covering this episode, when there is one (`EpisodeDownloadRefDTO`). */
   download?: EpisodeDownloadRef | null;
@@ -206,6 +208,7 @@ const calendarStep = (episode: EpisodeCardEpisode, now: number): EpisodeCardStat
     kind: 'upcoming',
     airDate: episode.airDate,
     note: isAheadOf(episode.airDate, now) ? upcomingNote(episode.airDate) : 'ainda não foi ao ar',
+    monitored: episode.monitored === true,
   };
 };
 

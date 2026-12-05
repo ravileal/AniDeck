@@ -38,6 +38,7 @@ export interface EpisodeListItemProps {
     delete: () => void;
     retry: () => void;
     info: () => void;
+    monitor: () => void;
   };
   onFocus: () => void;
   onActivate: () => void;
@@ -81,6 +82,7 @@ export function EpisodeListItem(props: EpisodeListItemProps): ReactElement {
           delete: press(handlers.delete),
           retry: press(handlers.retry),
           info: press(handlers.info),
+          monitor: press(handlers.monitor),
         }}
         onPointerDown={stop === null ? undefined : props.onFocus}
         onClick={stop === null ? undefined : props.onActivate}
