@@ -7,6 +7,7 @@ import '../components/episodeActions.css';
 import { deriveEpisodeActionsState } from './episodeActions';
 import type { EpisodeActionsState, EpisodePrimaryVerb } from './episodeActions';
 import { EpisodeLeadSlot } from './EpisodeLeadSlot';
+import { failureRetry } from './failureRetry';
 import { EpisodeRowIcons } from './EpisodeRowIcons';
 
 /**
@@ -207,7 +208,7 @@ export function EpisodeActionsCell(props: EpisodeActionsCellProps): ReactElement
       data-removal="false"
       aria-busy={state.removing ? true : undefined}
     >
-      <EpisodeLeadSlot state={state} />
+      <EpisodeLeadSlot state={state} onRetry={failureRetry(state, props)} />
       {PRIMARY_BUTTONS[state.primary](context)}
       <EpisodeRowIcons
         state={state}
