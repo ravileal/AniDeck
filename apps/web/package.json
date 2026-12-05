@@ -6,7 +6,7 @@
   "description": "Anime-tracker web UI (React 18 + Vite).",
   "dependencies": {
     "@ravileal/anime-tracker-domain": "workspace:*",
-    "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.6.3.tgz",
+    "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.6.11.tgz",
     "@ravileal/ui": "1.6.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

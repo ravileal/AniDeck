@@ -22,7 +22,9 @@
     "build": "NX_DAEMON=false nx run-many -t build",
     "graph": "NX_DAEMON=false nx graph",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "vendor:check": "node scripts/check-vendored-player.mjs",
+    "vendor:player": "node scripts/vendor-player.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

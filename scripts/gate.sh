@@ -105,6 +105,10 @@ const steps = [
   // cover ships as a red CI on a green gate, so the check lives here too: cheap, and it is the one
   // rule a lane can break without touching a test.
   { name: 'format:check', kind: 'script' },
+  // The web app embeds the player as an npm tarball, not through the player image. Nothing else in
+  // this gate notices when the two drift, and a page three releases behind a green gate is exactly
+  // the guarantee this file exists to prevent.
+  { name: 'vendor:check', kind: 'script' },
   { name: 'typecheck', kind: 'script' },
   { name: 'quality', kind: 'script' },
   { name: 'contracts', kind: 'contracts' },
