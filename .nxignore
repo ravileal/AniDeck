@@ -1,0 +1,5 @@
+# Worktrees vivem dentro do repo por escolha do agente, não do build. O Nx varre o diretório e
+# encontra os mesmos projetos duas vezes (`api`, `web`, `packages/*`), o grafo quebra com
+# "set a unique name for each project" e o gate morre no primeiro passo. Ignorar aqui é o que
+# permite ter worktree aqui dentro sem derrubar lint/typecheck/test.
+-wt

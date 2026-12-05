@@ -34,3 +34,6 @@ Thumbs.db
 # Editors
 .idea/
 .vscode/
+
+# worktrees do agente dentro do repo (ver .nxignore)
+-wt/
