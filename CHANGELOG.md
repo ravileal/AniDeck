@@ -1,3 +1,17 @@
+## [1.9.0](https://github.com/ravileal/anime-tracker/compare/v1.8.0...v1.9.0) (2026-12-05)
+
+### Features
+
+* **tv:** route failed stills to the dialog and paint waits on their controls ([fefa0b9](https://github.com/ravileal/anime-tracker/commit/fefa0b9d6e157598398c78bed8921defe106df7d))
+* **tv:** spin the download corner while the queue answers ([13baa13](https://github.com/ravileal/anime-tracker/commit/13baa13066391091de50155df28edc548c9c3634))
+
+### Bug Fixes
+
+* **tv:** align the importing card and guard the dialog focus on resize ([b4df6ad](https://github.com/ravileal/anime-tracker/commit/b4df6adab5d5a5b2445516f106675c8e32699083))
+* **tv:** keep the busy frame after the trash focus rule ([cce0de5](https://github.com/ravileal/anime-tracker/commit/cce0de5363b2536579ca9e9d3eebb696d74cf7d3))
+* **tv:** queue the retry without playing and let the dialog keep the focus ([a1954e2](https://github.com/ravileal/anime-tracker/commit/a1954e2e8839566767f614b1641a138d4cd1e2a5))
+* **tv:** retry a failed download for real and reach it from the remote ([f1f7144](https://github.com/ravileal/anime-tracker/commit/f1f7144405a0891a393dc5564a31825ebc40f6b9))
+
 ## [1.8.0](https://github.com/ravileal/anime-tracker/compare/v1.7.1...v1.8.0) (2026-12-05)
 
 ### Features
