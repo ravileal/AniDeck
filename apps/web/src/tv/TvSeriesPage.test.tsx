@@ -4435,3 +4435,268 @@ describe('<TvSeriesPage /> — what the viewer reads (T83)', () => {
     expect(row.getAttribute('aria-label')).toContain('Sem confirmação do cliente de download');
   });
 });
+
+// ---------------------------------------------------------------------------
+// T87 — the feedback round of the TV card (C1–C5, A1/A4/A5/A8/A11)
+// ---------------------------------------------------------------------------
+
+const failedDownload = {
+  queueItemId: 'q-failed',
+  state: 'failed' as const,
+  infoHash: null,
+  phase: 'failed' as const,
+  prepareError: null,
+  lastError: 'download_failed',
+  jumpedAt: null,
+};
+
+const watchingDownload = {
+  queueItemId: 'q-1',
+  state: 'downloading' as const,
+  infoHash: null,
+  phase: 'downloading' as const,
+  prepareError: null,
+  lastError: null,
+  jumpedAt: null,
+};
+
+describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
+  const failedSeries = (): TvSeriesDetail =>
+    detail({
+      episodes: [
+        episode({ id: 14, number: 1, hasFile: false, download: failedDownload, thumbUrl: null }),
+      ],
+    });
+
+  const renderFailed = (): { watch: string[] } => {
+    const watch: string[] = [];
+    const series = failedSeries();
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series }),
+      ...playbackHandlers(series),
+      'POST /api/v1/series/2/episodes/4/1/watch': () => {
+        watch.push('watch');
+        return jsonResponse({
+          status: 202,
+          body: { queueItemId: 'q-2', playback: playable() },
+        });
+      },
+    });
+    return { watch };
+  };
+
+  it('OK opens the failure dialog and writes no watch', async () => {
+    const { watch } = renderFailed();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    press('Enter');
+
+    await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).not.toBeNull());
+    expect(watch).toHaveLength(0);
+    expect(playState()).toBeNull();
+  });
+
+  it('a click on the still opens the same dialog and writes no watch', async () => {
+    const { watch } = renderFailed();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    fireEvent.click(nodeOf('[data-card-id="4:1"]'));
+
+    await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).not.toBeNull());
+    expect(watch).toHaveLength(0);
+    expect(playState()).toBeNull();
+  });
+});
+
+describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', () => {
+  it('play pending: the circle spins, the download corner stays quiet, and the player ends it', async () => {
+    const series = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderScreen({
+      ...screenHandlers(series),
+      'POST /api/v1/series/2/episodes/4/1/watch': async () => {
+        await gate;
+        return jsonResponse({
+          status: 202,
+          body: { queueItemId: 'q-1', playback: playable() },
+        });
+      },
+    });
+
+    // ANTES: no wait anywhere.
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(document.querySelector('[data-play-busy="true"]')).toBeNull();
+    expect(nodeOf('[data-download-id="4:1"]').hasAttribute('data-download-busy')).toBe(false);
+
+    press('Enter');
+
+    // DURANTE: the POST is on the wire and the wait is the circle's.
+    await waitFor(() => expect(document.querySelector('[data-play-busy="true"]')).not.toBeNull());
+    const orb = nodeOf('[data-tv-orb]');
+    expect(orb.getAttribute('aria-busy')).toBe('true');
+    expect(orb.querySelector('.tv-series-orb-busy')).toBeTruthy();
+    expect(nodeOf('[data-download-id="4:1"]').hasAttribute('data-download-busy')).toBe(false);
+    expect(document.querySelector('[data-card-id="4:1"]')?.textContent).not.toContain('Preparando');
+
+    // DEPOIS: the player opened, and the border left with the card.
+    release();
+    const state = await playedState();
+    expect(state.episodeId).toBe(14);
+    expect(document.querySelector('[data-play-busy="true"]')).toBeNull();
+    expect(document.querySelector('[data-card-id="4:1"]')).toBeNull();
+  });
+
+  it('download pending: the Baixar corner spins, the circle does not', async () => {
+    const idle = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const queued = detail({
+      episodes: [
+        episode({ id: 14, number: 1, hasFile: false, download: watchingDownload, thumbUrl: null }),
+      ],
+    });
+    let answer = idle;
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: answer }),
+      ...playbackHandlers(queued),
+      'POST /api/v1/series/2/episodes/4/1/watch': async () => {
+        await gate;
+        answer = queued;
+        return jsonResponse({
+          status: 202,
+          body: {
+            queueItemId: 'q-1',
+            playback: { ...playable(), mode: 'none', hash: null, file_index: null },
+          },
+        });
+      },
+    });
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-focused')).toBe('true'),
+    );
+    press('Enter');
+
+    // DURANTE: the corner that took the OK owns the wait; the circle is quiet.
+    await waitFor(() =>
+      expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-busy')).toBe('true'),
+    );
+    expect(
+      nodeOf('[data-download-id="4:1"]').querySelector('.tv-series-download-ring'),
+    ).toBeTruthy();
+    expect(nodeOf('[data-tv-orb]').hasAttribute('data-play-busy')).toBe(false);
+
+    // DEPOIS: the queue accepted it and the corner no longer carries the wait.
+    release();
+    await waitFor(() =>
+      expect(document.querySelector('[data-card-id="4:1"]')?.getAttribute('data-pending')).toBe(
+        'none',
+      ),
+    );
+    expect(
+      document.querySelector('[data-download-id="4:1"]')?.hasAttribute('data-download-busy'),
+    ).toBe(false);
+    expect(nodeOf('[data-tv-orb]').hasAttribute('data-play-busy')).toBe(false);
+  });
+});
+
+describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
+  it('shows the wait on the button and ignores a second OK until the answer lands', async () => {
+    let cancelled = false;
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const series = (): TvSeriesDetail =>
+      detail({
+        episodes: [
+          episode({
+            id: 14,
+            number: 1,
+            hasFile: false,
+            download: cancelled ? null : watchingDownload,
+            thumbUrl: null,
+          }),
+        ],
+      });
+    const deletes: string[] = [];
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series() }),
+      'DELETE /api/v1/queue/q-1/cancel': async () => {
+        deletes.push('cancel');
+        await gate;
+        cancelled = true;
+        return jsonResponse({ body: { id: 'q-1', state: 'cancelled' } });
+      },
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    const cancel = (): HTMLElement => nodeOf('[data-cancel-id="4:1"]');
+
+    // The first press arms the question; the second sends the DELETE, which the test holds open.
+    fireEvent.click(cancel());
+    await waitFor(() => expect(cancel().getAttribute('data-cancel-confirm')).toBe('true'));
+    expect(deletes).toHaveLength(0);
+    fireEvent.click(cancel());
+
+    // DURANTE: the button carries the wait and stays reachable from the remote.
+    await waitFor(() => expect(cancel().getAttribute('data-cancel-busy')).toBe('true'));
+    expect(cancel().getAttribute('aria-busy')).toBe('true');
+    expect(cancel().querySelector('.tv-series-cancel-ring')).toBeTruthy();
+    expect((cancel() as HTMLButtonElement).disabled).toBe(false);
+    expect(cancel().getAttribute('tabindex')).toBe('-1');
+
+    // A second OK while the DELETE is on the wire writes nothing.
+    fireEvent.click(cancel());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(deletes).toHaveLength(1);
+
+    // DEPOIS: the row left the queue, the button is gone and no wait remains.
+    release();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('missing'),
+    );
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
+    expect(document.querySelector('[data-cancel-busy="true"]')).toBeNull();
+  });
+});
+
+describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
+  it('o anel do play gira e para em movimento reduzido', () => {
+    expect(cssRule('.tv-series-orb-busy')).toMatch(
+      /animation:\s*tv-series-orb-busy-spin 900ms linear infinite/,
+    );
+    expect(seriesCss()).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-orb-busy \{\s*animation: none;/,
+    );
+  });
+
+  it('o anel do cancelar gira e para em movimento reduzido', () => {
+    expect(cssRule('.tv-series-cancel-ring')).toMatch(
+      /animation:\s*tv-series-cancel-spin 900ms linear infinite/,
+    );
+    expect(seriesCss()).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring \{\s*animation: none;/,
+    );
+  });
+
+  it('o aro determinado do progresso lê a custom property e não gira', () => {
+    const progress = cssRule('.tv-series-cancel-progress');
+    expect(progress).toMatch(/conic-gradient\(/);
+    expect(progress).toMatch(/var\(--download-progress\)/);
+    expect(progress).not.toMatch(/animation:/);
+  });
+});

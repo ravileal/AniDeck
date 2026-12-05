@@ -572,3 +572,187 @@ describe('the still skin — o anel de espera do download (T86)', () => {
     expect(node.getAttribute('data-pending')).toBe('queuing');
   });
 });
+
+/**
+ * T87 — the feedback round of the TV card (C1–C5): a failed row that does not play, the three waits
+ * living on the control that started them, and the state text leaving the pixels (it stays spoken).
+ */
+describe('the still skin — failure, waits and no captions (T87)', () => {
+  const FAILED: EpisodeCardState = {
+    kind: 'failed',
+    reason: 'download_failed',
+    retryable: true,
+  };
+
+  const busyOrb = (node: HTMLElement): HTMLElement =>
+    node.querySelector<HTMLElement>('[data-tv-orb]') as HTMLElement;
+
+  it('failed retryable: the central circle is the info glyph, and the card speaks the question', () => {
+    const node = renderStill(FAILED);
+    const orb = busyOrb(node);
+    expect(orb.getAttribute('data-tv-orb')).toBe('info');
+    expect(orb.querySelector('.tv-series-info-glyph')).toBeTruthy();
+    expect(orb.querySelector('.tv-series-orb-glyph')).toBeNull();
+    expect(orb.querySelector('.tv-series-orb-minutes')).toBeNull();
+    expect(node.getAttribute('aria-label')).toContain('Por que S01E01 falhou');
+  });
+
+  it('failed retryable: the download corner wears the retry glyph and fires retry once', () => {
+    const on = handlers();
+    const node = renderStill(FAILED, {}, {}, on);
+    const retry = corner(node, 'download') as HTMLButtonElement;
+    expect(retry.getAttribute('data-retry')).toBe('true');
+    expect(retry.querySelector('.tv-series-retry-glyph')).toBeTruthy();
+    expect(retry.querySelector('.tv-series-download-glyph')).toBeNull();
+    expect(retry.getAttribute('aria-label')).toBe('Tentar de novo S01E01');
+    fireEvent.click(retry);
+    expect(on.retry).toHaveBeenCalledTimes(1);
+    expect(on.download).not.toHaveBeenCalled();
+    expect(on.play).not.toHaveBeenCalled();
+  });
+
+  it('play pending: the circle spins with no text and the download corner stays asleep', () => {
+    const node = renderStill(
+      state('missing'),
+      { note: 'Preparando o player…', noteTone: 'progress' },
+      { pending: 'queuing', pendingAction: 'watch' },
+    );
+    const orb = busyOrb(node);
+    expect(orb.getAttribute('data-play-busy')).toBe('true');
+    expect(orb.getAttribute('aria-busy')).toBe('true');
+    expect(orb.querySelector('.tv-series-orb-busy')).toBeTruthy();
+    expect(corner(node, 'download')?.hasAttribute('data-download-busy')).toBe(false);
+    expect(corner(node, 'download')?.querySelector('.tv-series-download-ring')).toBeNull();
+    expect(node.textContent).not.toContain('Preparando');
+  });
+
+  it('download pending: the Baixar corner spins and the circle does not', () => {
+    const node = renderStill(
+      state('missing'),
+      { note: 'Enfileirando…', noteTone: 'progress' },
+      { pending: 'queuing', pendingAction: 'download' },
+    );
+    const download = corner(node, 'download') as HTMLButtonElement;
+    expect(download.getAttribute('data-download-busy')).toBe('true');
+    expect(download.getAttribute('aria-busy')).toBe('true');
+    expect(download.querySelector('.tv-series-download-ring')).toBeTruthy();
+    expect(busyOrb(node).hasAttribute('data-play-busy')).toBe(false);
+    expect(busyOrb(node).querySelector('.tv-series-orb-busy')).toBeNull();
+  });
+
+  it.each([
+    ['preparing', { kind: 'preparing', playable: false } as EpisodeCardState],
+    [
+      'downloading without a usable sample',
+      {
+        kind: 'downloading',
+        percent: 0,
+        cancelable: true,
+        playable: false,
+        transfer: { kind: 'undetermined', percent: null },
+      } as EpisodeCardState,
+    ],
+    [
+      'downloading with the client queueing',
+      {
+        kind: 'downloading',
+        percent: 0,
+        cancelable: true,
+        playable: false,
+        transfer: { kind: 'queued', percent: null },
+      } as EpisodeCardState,
+    ],
+  ])('%s: the Cancelar corner carries the indeterminate ring', (_label, cardState) => {
+    const node = renderStill(cardState);
+    const cancel = corner(node, 'cancel') as HTMLButtonElement;
+    expect(cancel.getAttribute('data-download-busy')).toBe('true');
+    expect(cancel.getAttribute('aria-busy')).toBe('true');
+    expect(cancel.querySelector('.tv-series-cancel-ring')).toBeTruthy();
+    expect(cancel.disabled).toBe(false);
+  });
+
+  it('downloading at 42%: the Cancelar corner paints the determinate arc, with no text', () => {
+    const node = renderStill(MOVING_CARD, { note: 'Baixando 42%', ringPercent: 42 });
+    const cancel = corner(node, 'cancel') as HTMLButtonElement;
+    expect(cancel.getAttribute('data-download-progress')).toBe('42');
+    expect(cancel.style.getPropertyValue('--download-progress')).toBe('42');
+    expect(cancel.hasAttribute('data-download-busy')).toBe(false);
+    expect(cancel.querySelector('.tv-series-cancel-progress')).toBeTruthy();
+    expect(cancel.querySelector('.tv-series-cancel-ring')).toBeNull();
+    expect(node.textContent).not.toContain('Baixando');
+    expect(node.textContent).not.toContain('42%');
+  });
+
+  it('cancel in flight: the button is busy, reachable and carries the ring', () => {
+    const node = renderStill(MOVING_CARD, {}, { pending: 'queuing', pendingAction: 'cancel' });
+    const cancel = corner(node, 'cancel') as HTMLButtonElement;
+    expect(cancel.getAttribute('data-cancel-busy')).toBe('true');
+    expect(cancel.getAttribute('aria-busy')).toBe('true');
+    expect(cancel.querySelector('.tv-series-cancel-ring')).toBeTruthy();
+    expect(cancel.disabled).toBe(false);
+    expect(cancel.getAttribute('tabindex')).toBe('-1');
+  });
+
+  const BANNED = [
+    'Fila de download',
+    'Baixando',
+    'Preparando',
+    'Cancelar o download?',
+    'removido',
+    'pronto para assistir',
+    'PT-BR',
+    'ao vivo',
+    'sem legenda',
+  ];
+
+  it('prints no state caption anywhere, while keeping the code and the title', () => {
+    const cases: Array<[EpisodeCardState, Partial<EpisodeDisplay>]> = [
+      [state('missing'), { note: 'Fila de download' }],
+      [
+        MOVING_CARD,
+        {
+          note: 'Baixando 42%',
+          seal: { label: 'PT-BR', tone: 'success' },
+          detail: 'Cancelar o download? OK confirma',
+        },
+      ],
+      [state('preparing'), { note: 'Preparando o player…' }],
+      [state('removing'), { note: 'removido' }],
+      [state('downloaded'), { seal: { label: 'pronto para assistir', tone: 'success' } }],
+      [state('unanswered'), { seal: { label: 'ao vivo', tone: 'warning' } }],
+      [state('missing'), { note: 'sem legenda' }],
+    ];
+    for (const [cardState, overrides] of cases) {
+      const node = renderStill(cardState, overrides);
+      for (const word of BANNED) expect(node.textContent).not.toContain(word);
+      expect(node.textContent).toContain('S01E01');
+      expect(node.textContent).toContain('Episódio 1');
+      expect(node.querySelector('[data-tv-removal-band]')).toBeNull();
+      expect(node.querySelector('.tv-series-item-state')).toBeNull();
+      expect(node.querySelector('.tv-series-item-detail')).toBeNull();
+      expect(node.querySelector('.tv-series-seal')).toBeNull();
+      expect(node.querySelector('.tv-series-spinner')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('keeps every state sentence in the accessible name', () => {
+    const cases: Array<[EpisodeCardState, Partial<EpisodeDisplay>, string]> = [
+      [{ kind: 'upcoming', airDate: null, note: 'Em breve' }, {}, 'Em breve'],
+      [
+        state('downloaded'),
+        { seal: { label: 'pronto para assistir', tone: 'success' } },
+        'pronto para assistir',
+      ],
+      [MOVING_CARD, { note: 'Baixando 42%' }, 'Baixando 42%'],
+      [state('missing'), { note: 'sem arquivo' }, 'sem arquivo'],
+      [FAILED, {}, 'Por que S01E01 falhou'],
+      [{ kind: 'removing', undoOpen: true, busy: false }, {}, 'removido'],
+    ];
+    for (const [cardState, overrides, expected] of cases) {
+      const node = renderStill(cardState, overrides);
+      expect(node.getAttribute('aria-label')).toContain(expected);
+      cleanup();
+    }
+  });
+});

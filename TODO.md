@@ -25,3 +25,22 @@ O `Baixar` da TV ganha o anel de espera enquanto a linha está em `queuing`/`wai
 | 5 | `nx test web` e `node scripts/gate.sh` | done | `nx test web`: `137 passed (137)`, `1661 passed (1661)`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps green, visual e player-contract pulados sem `VISUAL=1`/player) |
 | 6 | Reviewer read-only por item de aceite | done | re-review em `36ac4cf`: A1–A9 PASS, os 3 achados anteriores corrigidos (owner path do `TODO.md`, prova de A1 em `EpisodeCard.test.tsx:518`, moldura busy do lixo de volta depois de `.tv-series-delete[data-delete-focused='true']` em `tvSeries.css:747`); restou só o item 7 |
 | 7 | Guarda contra clique duplo no `Baixar` durante `queuing` | pending | motivo: o handler mora em `useEpisodeActions.ts`, que está na ban-list; sem guarda, um segundo OK durante `queuing` dispara outro `POST …/watch`. Precisa de spec/decisão antes de tocar o arquivo. |
+
+# TODO — tv-episode-card-feedback
+
+Feedback do card da TV: falha sem play, loading no play, progresso no botão, loading no cancelar e
+remoção das legendas. Spec: `docs/tasks/tv-episode-card-feedback.md` (branch `tv-episode-feedback`).
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Spec com contrato C1–C5, owner paths, ban-list e critérios A1–A13 | done | `docs/tasks/tv-episode-card-feedback.md` |
+| 2 | Testes vermelhos primeiro: OK no `failed` não pode chamar `POST /watch`; card sem legendas; atributos novos de play/download/cancel nulos hoje | in progress | comandos e mensagens de falha no Resultado da spec |
+| 3 | Separar a espera por ação (`watch`/`download`/`cancel`) no `pending` e no card | pending | testes de componente e transição |
+| 4 | `failed`: ativação abre o diálogo, círculo vira info, download vira retry com glifo próprio | pending | A1–A3 |
+| 5 | Play pendente: borda girando no círculo até navegar; sem anel no download | pending | A4 |
+| 6 | Download: anel indeterminado no início e aro de progresso no `Cancelar` | pending | A5–A7 |
+| 7 | Cancelar em voo: loading no botão e guarda contra segundo DELETE | pending | A8 |
+| 8 | Remover selo, frase de meta, detalhe e banda `removido` do card; manter tudo no `aria-label` | pending | A9–A10 |
+| 9 | Atualizar testes extintos, `tests/tv-anim`, baseline `/tv/series/2` e `docs/conformance.md` se aplicável | pending | diff do baseline, casos de animação |
+| 10 | `nx test web`, `pnpm visual` e `node scripts/gate.sh` | pending | `GATE: PASS` no Resultado |
+| 11 | Reviewer read-only por critério de aceite | pending | veredito por item, com arquivo:linha |
