@@ -65,10 +65,16 @@ export function RemovalCorner({
   );
 }
 
+/** T86: the two phases whose wait belongs to the corner that was just pressed. */
+const waitingOnQueue = (focus: StillButtonOptions['focus']): boolean =>
+  focus.pending === 'queuing' || focus.pending === 'waiting';
+
 /** The download corner, shared by `Baixar` and `Tentar de novo` (the same slot, the same glyph). */
 function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElement {
   const { display, focus, handlers } = options;
   const retry = options.action === 'retry';
+  // T86: the queue's wait lives in the corner that was just pressed, not 16 px away in the meta.
+  const busy = waitingOnQueue(focus);
   return (
     <button
       type="button"
@@ -76,6 +82,8 @@ function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElem
       data-download-id={display.key}
       data-retry={retry ? 'true' : undefined}
       data-download-focused={focus.subfocus === 'download' ? 'true' : 'false'}
+      data-download-busy={busy || undefined}
+      aria-busy={busy || undefined}
       tabIndex={-1}
       onClick={(event) => {
         event.stopPropagation();
@@ -84,6 +92,7 @@ function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElem
       aria-label={retry ? `Tentar de novo ${display.code}` : `Baixar ${display.code}`}
     >
       <DownloadGlyph />
+      {busy ? <span className="tv-series-download-ring" aria-hidden="true" /> : null}
     </button>
   );
 }

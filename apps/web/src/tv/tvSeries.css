@@ -663,6 +663,72 @@
 }
 
 /*
+ * T86 — the queue's wait, in the corner that was just pressed.
+ *
+ * Between the OK and the `POST …/watch` the row sits at `queuing`/`waiting`; the only signal used to
+ * be a 16px spinner in the meta line, far from the `Baixar` the remote had focused. The same
+ * indeterminate ring the trash wears (T74) now turns on the download corner, in the accent colour:
+ * a conic-gradient masked into the button's own frame. It is paint only — the button stays enabled
+ * and keeps its glyph, so the spatial navigation can still reach it.
+ */
+.tv-series-download[data-download-busy='true'],
+.tv-series-delete[data-delete-busy='true'] {
+  position: relative;
+  border-color: transparent;
+  background: rgb(255 255 255 / 8%);
+  color: rgb(232 238 246 / 82%);
+  opacity: 1;
+  cursor: progress;
+}
+
+/* The glyph stays, dimmed: the button still reads as "the download", the frame says "wait". */
+.tv-series-download[data-download-busy='true'] .tv-series-download-glyph {
+  opacity: 0.4;
+}
+
+/*
+ * `inset: 0` plus the mask keeps the middle hollow, which is what makes it a ring. Shared with the
+ * trash's ring (T74): same frame, only the gradient and the spin's name change.
+ */
+.tv-series-download-ring,
+.tv-series-delete-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  padding: 2px;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.tv-series-download-ring {
+  background: conic-gradient(
+    from 0turn,
+    var(--accent, #63a4ff) 0turn 0.32turn,
+    rgb(255 255 255 / 14%) 0.32turn 1turn
+  );
+  animation: tv-series-download-spin 900ms linear infinite;
+}
+
+@keyframes tv-series-download-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-series-download-ring {
+    animation: none;
+  }
+}
+
+/*
  * The in-flight row's `Cancelar` (T40 §5, an icon since T64): the same 46px round box as `Baixar` and
  * `Excluir`, so a viewer reads "this still has an action on the right" whatever the action is. The
  * word left the control — a stop sign says it faster from the sofa, and the sentence lives in
@@ -736,14 +802,7 @@
  * exists for an unlink (the api answers one `204`), so this is indeterminate on purpose; the ring
  * runs from the press until the episode is downloadable again, and the card behind it never moves.
  */
-.tv-series-delete[data-delete-busy='true'] {
-  position: relative;
-  border-color: transparent;
-  background: rgb(255 255 255 / 8%);
-  color: rgb(232 238 246 / 82%);
-  opacity: 1;
-  cursor: progress;
-}
+/* (The busy frame is shared with the download corner: see `.tv-series-download[data-download-busy]`.) */
 
 /* The glyph stays, dimmed: the button still reads as "the trash", the frame says "wait". */
 .tv-series-delete-glyph-icon {
@@ -757,25 +816,12 @@
  * `inset: 0` plus the mask keeps the middle hollow, which is what makes it a ring.
  */
 .tv-series-delete-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  padding: 2px;
   background: conic-gradient(
     from 0turn,
     var(--danger, #ff6b6b) 0turn 0.32turn,
     rgb(255 255 255 / 14%) 0.32turn 1turn
   );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
   animation: tv-series-delete-spin 900ms linear infinite;
-  pointer-events: none;
 }
 
 @keyframes tv-series-delete-spin {

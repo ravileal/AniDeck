@@ -311,50 +311,50 @@ void _covered;
  * from `actionsFor` (never from a prop the screen passes), the words come from the `EpisodeDisplay`
  * (never from the card), and the ring's markers never turn into a second verb.
  */
+const display = (overrides: Partial<EpisodeDisplay> = {}): EpisodeDisplay => ({
+  key: '1:1',
+  code: 'S01E01',
+  title: 'Episódio 1',
+  label: 'S01E01, Episódio 1, não iniciado',
+  note: null,
+  noteTone: 'action',
+  detail: null,
+  seal: null,
+  orb: { variant: 'pending', percent: 0, minutes: null, partial: false, label: 'não iniciado' },
+  ringPercent: 0,
+  downloadingOrb: false,
+  progressPercent: null,
+  thumbUrl: null,
+  number: 1,
+  removal: { active: false, undoOpen: false, busy: false },
+  upcoming: false,
+  ...overrides,
+});
+
+const renderStill = (
+  cardState: EpisodeCardState,
+  displayOverrides: Partial<EpisodeDisplay> = {},
+  focus: EpisodeCardFocus = {},
+  cardHandlers: EpisodeCardHandlers = handlers(),
+): HTMLElement => {
+  const { container } = render(
+    <EpisodeCard
+      state={cardState}
+      display={display(displayOverrides)}
+      seriesTitle="Yagate Kimi ni Naru"
+      focus={focus}
+      handlers={cardHandlers}
+    />,
+  );
+  const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
+  if (node === null) throw new Error('the still did not render');
+  return node;
+};
+
+const corner = (node: HTMLElement, verb: string): HTMLElement | null =>
+  node.querySelector<HTMLElement>(`[data-${verb}-id="1:1"]`);
+
 describe('the still skin', () => {
-  const display = (overrides: Partial<EpisodeDisplay> = {}): EpisodeDisplay => ({
-    key: '1:1',
-    code: 'S01E01',
-    title: 'Episódio 1',
-    label: 'S01E01, Episódio 1, não iniciado',
-    note: null,
-    noteTone: 'action',
-    detail: null,
-    seal: null,
-    orb: { variant: 'pending', percent: 0, minutes: null, partial: false, label: 'não iniciado' },
-    ringPercent: 0,
-    downloadingOrb: false,
-    progressPercent: null,
-    thumbUrl: null,
-    number: 1,
-    removal: { active: false, undoOpen: false, busy: false },
-    upcoming: false,
-    ...overrides,
-  });
-
-  const renderStill = (
-    cardState: EpisodeCardState,
-    displayOverrides: Partial<EpisodeDisplay> = {},
-    focus: EpisodeCardFocus = {},
-    cardHandlers: EpisodeCardHandlers = handlers(),
-  ): HTMLElement => {
-    const { container } = render(
-      <EpisodeCard
-        state={cardState}
-        display={display(displayOverrides)}
-        seriesTitle="Yagate Kimi ni Naru"
-        focus={focus}
-        handlers={cardHandlers}
-      />,
-    );
-    const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
-    if (node === null) throw new Error('the still did not render');
-    return node;
-  };
-
-  const corner = (node: HTMLElement, verb: string): HTMLElement | null =>
-    node.querySelector<HTMLElement>(`[data-${verb}-id="1:1"]`);
-
   it('missing: one corner — the download — and no play button at all', () => {
     const node = renderStill(state('missing'), { note: 'Assistir enquanto baixa' });
     expect(node.getAttribute('data-episode-state')).toBe('missing');
@@ -502,5 +502,73 @@ describe('the still skin', () => {
     expect(line?.getAttribute('data-tone')).toBe('danger');
     expect(node.getAttribute('data-reason')).toBe('player_unavailable');
     expect(node.textContent).not.toContain('player_unavailable');
+  });
+});
+
+/**
+ * T86 — the corner that just took the OK carries the queue's wait.
+ *
+ * In its own block so the still sheet's 15-statement budget holds: each case here is one statement
+ * of *this* function, and the sheet above already spends its own on the twelve verbs it asserts.
+ */
+describe('the still skin — o anel de espera do download (T86)', () => {
+  it('queuing: the Baixar corner carries the wait ring', () => {
+    const node = renderStill(state('missing'), {}, { pending: 'queuing' });
+    const download = corner(node, 'download');
+    expect(download?.getAttribute('data-download-busy')).toBe('true');
+    expect(download?.getAttribute('aria-busy')).toBe('true');
+    expect(download?.querySelector('.tv-series-download-ring')).toBeTruthy();
+    // The glyph stays: the control still reads as the download it is.
+    expect(download?.querySelector('svg')).toBeTruthy();
+    // And it stays reachable from the remote.
+    expect((download as HTMLButtonElement).disabled).toBe(false);
+    expect(download?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('waiting: the Baixar corner carries the same wait ring', () => {
+    const node = renderStill(state('missing'), {}, { pending: 'waiting' });
+    const download = corner(node, 'download');
+    expect(download?.getAttribute('data-download-busy')).toBe('true');
+    expect(download?.getAttribute('aria-busy')).toBe('true');
+    expect(download?.querySelector('.tv-series-download-ring')).toBeTruthy();
+    expect(download?.querySelector('svg')).toBeTruthy();
+  });
+
+  it.each(['none', 'error'] as const)(
+    '%s: no busy marker, no aria-busy and no ring — the glyph stays',
+    (pending) => {
+      const node = renderStill(state('missing'), {}, { pending });
+      const download = corner(node, 'download');
+      expect(download?.hasAttribute('data-download-busy')).toBe(false);
+      expect(download?.hasAttribute('aria-busy')).toBe(false);
+      expect(download?.querySelector('.tv-series-download-ring')).toBeNull();
+      expect(download?.querySelector('svg')).toBeTruthy();
+    },
+  );
+
+  it('retry: the other variant of the corner wears the ring too', () => {
+    const failed: EpisodeCardState = {
+      kind: 'failed',
+      reason: 'download_failed',
+      retryable: true,
+    };
+    const node = renderStill(failed, {}, { pending: 'queuing' });
+    const retry = corner(node, 'download');
+    expect(retry?.getAttribute('data-retry')).toBe('true');
+    expect(retry?.getAttribute('data-download-busy')).toBe('true');
+    expect(retry?.getAttribute('aria-busy')).toBe('true');
+    expect(retry?.querySelector('.tv-series-download-ring')).toBeTruthy();
+    expect(retry?.querySelector('svg')).toBeTruthy();
+  });
+
+  it('queuing: pressing the ringed corner fires its handler exactly once', () => {
+    const on = handlers();
+    const node = renderStill(state('missing'), {}, { pending: 'queuing' }, on);
+    const download = corner(node, 'download') as HTMLButtonElement;
+    fireEvent.click(download);
+    expect(on.download).toHaveBeenCalledTimes(1);
+    expect(on.play).not.toHaveBeenCalled();
+    expect(on.cancel).not.toHaveBeenCalled();
+    expect(node.getAttribute('data-pending')).toBe('queuing');
   });
 });

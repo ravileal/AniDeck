@@ -184,7 +184,7 @@ const jsonResponse = ({ status = 200, body }: FakeResponseInit = {}): Response =
   } as unknown as Response;
 };
 
-type Handler = (init: RequestInit) => Response;
+type Handler = (init: RequestInit) => Response | Promise<Response>;
 
 /** Stubs `fetch` per `METHOD url`; an unlisted call fails loudly so a stray request is never silent. */
 const stubFetch = (handlers: Record<string, Handler>): ReturnType<typeof vi.fn> => {
@@ -1741,6 +1741,106 @@ describe('<TvSeriesPage /> — the screen', () => {
     expect(playState()).toBeNull();
   });
 
+  /**
+   * T86 A7 — the journey, measured at the three points the viewer sees:
+   *
+   * ANTES: the plain `Baixar`, no busy marker, no ring, `data-pending="none"`.
+   * DURANTE: the `POST …/watch` is on the wire, the row sits at `data-pending="queuing"` and the
+   * corner that took the OK carries the ring.
+   * DEPOIS: the api answered, the season was re-read, the corner is the `Cancelar` of the row now in
+   * the queue: no busy attribute, no ring, `data-pending="none"`.
+   */
+  it('spins the Baixar corner only while the queued POST is pending (T86)', async () => {
+    const idle = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const queued = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          thumbUrl: null,
+          download: {
+            queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+            state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
+            lastError: null,
+            jumpedAt: null,
+          },
+        }),
+      ],
+    });
+    let answer = idle;
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    stubFetch({
+      '/api/v1/series/2': () => jsonResponse({ body: answer }),
+      'POST /api/v1/series/2/episodes/4/1/watch': async () => {
+        await gate;
+        answer = queued;
+        return jsonResponse({
+          status: 202,
+          body: {
+            queueItemId: '0da84a61-6b23-464d-9e56-b84fac0d9b13',
+            playback: { ...playable(), mode: 'none', hash: null, file_index: null },
+          },
+        });
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // ANTES: the row has no wait anywhere, and the corner is a plain download.
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-pending')).toBe('none');
+    const before = nodeOf('[data-download-id="4:1"]');
+    expect(before.hasAttribute('data-download-busy')).toBe(false);
+    expect(before.hasAttribute('aria-busy')).toBe(false);
+    expect(before.querySelector('.tv-series-download-ring')).toBeNull();
+
+    press('ArrowRight');
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-download-id="4:1"]')?.getAttribute('data-download-focused'),
+      ).toBe('true'),
+    );
+    press('Enter');
+
+    // DURANTE: the POST is held open; the row and its corner both say "waiting for the queue".
+    await waitFor(() => expect(document.querySelector('[data-pending="queuing"]')).toBeTruthy());
+    const duringCard = nodeOf('[data-card-id="4:1"]');
+    expect(duringCard.getAttribute('data-pending')).toBe('queuing');
+    const during = nodeOf('[data-download-id="4:1"]');
+    expect(during.getAttribute('data-download-busy')).toBe('true');
+    expect(during.getAttribute('aria-busy')).toBe('true');
+    expect(during.querySelector('.tv-series-download-ring')).toBeTruthy();
+    expect(during.querySelector('svg')).toBeTruthy();
+
+    // DEPOIS: the answer landed and the row paints the download it just queued — the wait is gone.
+    release();
+    await waitFor(() =>
+      expect(document.querySelector('[data-card-id="4:1"]')?.getAttribute('data-pending')).toBe(
+        'none',
+      ),
+    );
+    expect(document.querySelector('.tv-series-download-ring')).toBeNull();
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+    // The corner gave way to the row's own cancel: the download really exists now.
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeTruthy();
+  });
+
   it('says the release is missing instead of spinning forever', async () => {
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null })],
@@ -2587,6 +2687,27 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
     // The left edge is the dark side (the title and the paragraph), the right one is nearly clear.
     expect(scrim).toMatch(/rgb\(5 7 11 \/ 9[0-9]%\)/);
     expect(scrim).toMatch(/rgb\(5 7 11 \/ 6%\)/);
+  });
+
+  /** T86 A6: the queue's ring is the trash ring's technique, and it stops on reduced motion. */
+  it('define o anel de download girando em 900ms e o desliga em movimento reduzido', () => {
+    // The frame is shared with the trash's ring (T74); only the gradient and the spin are its own.
+    const shared = cssRule('.tv-series-download-ring,\n.tv-series-delete-ring');
+    expect(shared).toMatch(/position:\s*absolute/);
+    expect(shared).toMatch(/inset:\s*0/);
+    expect(shared).toMatch(/mask-composite:\s*exclude/);
+    const ring = cssRule('.tv-series-download-ring');
+    expect(ring).toMatch(/conic-gradient\(/);
+    expect(ring).toMatch(/var\(--accent\b/);
+    expect(ring).toMatch(/animation:\s*tv-series-download-spin 900ms linear infinite/);
+
+    const source = seriesCss();
+    expect(source).toMatch(
+      /@keyframes tv-series-download-spin \{\s*to \{\s*transform: rotate\(1turn\)/,
+    );
+    expect(source).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-download-ring \{\s*animation: none;/,
+    );
   });
 
   it('desenha o anel do ícone com conic-gradient na porcentagem recebida', () => {

@@ -10,3 +10,17 @@ Re-record of the `/series/2` visual baseline with a structural guard, branch `ro
 | 4 | Prove sensitivity: ring at 60 px and extra row padding go red; re-recording the baseline does not rescue them | done | ring 60 → rows 83 px, `6 failed`; padding 18 px → 79 px, `6 failed`; re-record at 79 px keeps the structural spec red |
 | 5 | `VISUAL=1` for the `/series/2` specs, then `node scripts/gate.sh` | done | `12 passed` for `series`, `series-scoring` and `row-geometry`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps green, visual skipped without `VISUAL=1`) |
 | 6 | `VISUAL=1 node scripts/gate.sh` end to end | blocked | the `/series/2` suites pass; the step then fails in `tv-nav`, which is red on `main` itself: the same 2 failures at `e13f542` (port 5322) and at `694c14c` (93 graph changes). `ArrowRight` on the failed stills `4:6`–`4:8` paints `data-subfocus="true"` but leaves DOM focus on the card, so the recorded `inPlace: corner:download` is not seen. Not a desktop-table regression and not re-recordable from this branch. |
+
+# TODO — tv-download-busy
+
+O `Baixar` da TV ganha o anel de espera enquanto a linha está em `queuing`/`waiting`, como o
+`episode-download` do desktop. Spec: `docs/tasks/t86-tv-download-busy.md`.
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Spec com contrato, ban-list e critérios A1–A9 em `docs/tasks/t86-tv-download-busy.md` | done | arquivo no branch `tv-download-busy` |
+| 2 | Teste do anel em `EpisodeCard.test.tsx` falhando antes da implementação | done | `nx test web -- EpisodeCard`: `1 failed \| 41 passed (42)`, A1 vermelho em `data-download-busy` nulo (`EpisodeCard.test.tsx:491`) |
+| 3 | `data-download-busy`/`aria-busy`/anel no `DownloadCorner` + CSS com keyframes e reduced motion | done | `nx test web -- EpisodeCard`: `47 passed (47)` (A1–A5); `nx test web -- TvSeriesPage`: `136 passed (136)` (A6) |
+| 4 | Jornada antes/durante/depois em `TvSeriesPage.test.tsx` | done | A7 em `136 passed (136)`: `data-pending="none"` sem anel → `queuing` com anel → re-leitura sem anel e `Cancelar` no lugar |
+| 5 | `nx test web` e `node scripts/gate.sh` | done | `nx test web`: `137 passed (137)`, `1661 passed (1661)`; `node scripts/gate.sh` → `GATE: PASS` (8/10 steps green, visual e player-contract pulados sem `VISUAL=1`/player) |
+| 6 | Reviewer read-only por item de aceite | pending | veredito com arquivo:linha |
