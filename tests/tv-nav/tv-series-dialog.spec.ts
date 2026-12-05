@@ -59,6 +59,14 @@ test('tv-series (/tv/series/2): the failed row opens its dialog and keeps the fo
     await page.evaluate(() => document.activeElement?.getAttribute('data-dialog-action')),
   ).toBe('close');
 
+  // A resize re-runs the paint effect; the dialog is still the owner of the focus.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.waitForTimeout(250);
+  expect(
+    await page.evaluate(() => document.activeElement?.getAttribute('data-dialog-action')),
+  ).toBe('close');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect

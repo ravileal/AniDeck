@@ -4,8 +4,11 @@ import { EpisodeCard } from './EpisodeCard';
 import type { EpisodeCardFocus, EpisodeCardHandlers } from './EpisodeCard';
 import type { EpisodeCardAction } from './actions';
 import { failureCopy } from './copy';
+import { episodeDisplay } from './display';
 import type { EpisodeDisplay } from './display';
+import { episodeRow } from './row';
 import type { EpisodeCardState } from './state';
+import type { TvEpisode } from '../tvSeriesApi';
 
 /**
  * Render acceptance for the presentational card: for every kind of the union, which controls exist,
@@ -748,23 +751,57 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(node.textContent).not.toContain('42%');
   });
 
-  it('importing: the circle carries the full 100% arc and no corner invents a cancel (M4)', () => {
-    const node = renderStill(
-      {
-        kind: 'downloading',
-        percent: 100,
-        cancelable: false,
-        playable: false,
-        transfer: { kind: 'arrived', percent: 100 },
+  it('importing: no Cancel corner and no download ring — the state is arrived at 100 (M4)', () => {
+    const importing: TvEpisode = {
+      id: 14,
+      seriesId: 2,
+      season: 1,
+      number: 1,
+      title: null,
+      airDate: '2026-10-02T16:53:00.000Z',
+      monitored: true,
+      hasFile: false,
+      watched: false,
+      aired: true,
+      file: null,
+      status: 'downloading',
+      download: {
+        queueItemId: 'q-importing',
+        state: 'importing',
+        phase: 'importing',
+        infoHash: null,
+        prepareError: null,
+        lastError: null,
+        jumpedAt: null,
       },
-      { downloadingOrb: true, ringPercent: 100 },
+      pack: null,
+      synthetic: false,
+      progress: null,
+      thumbUrl: null,
+    };
+    const row = episodeRow(importing, null, Date.parse('2026-12-04T15:00:00.000Z'), {
+      transfer: { kind: 'arrived', percent: 100 },
+    });
+    const display = episodeDisplay(row);
+    expect(row.card).toMatchObject({
+      kind: 'downloading',
+      percent: 100,
+      cancelable: false,
+      transfer: { kind: 'arrived', percent: 100 },
+    });
+    expect(display.downloadingOrb).toBe(false);
+
+    const { container } = render(
+      <EpisodeCard state={row.card} display={display} handlers={handlers()} />,
     );
-    const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
-    expect(orb?.getAttribute('data-tv-orb')).toBe('download');
-    expect(orb?.getAttribute('data-ring-percent')).toBe('100');
-    expect(orb?.style.getPropertyValue('--tv-ring')).toBe('100');
-    expect(orb?.querySelector('.tv-series-orb-ring')).toBeTruthy();
+    const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
+    if (node === null) throw new Error('the importing card did not render');
     expect(corner(node, 'cancel')).toBeNull();
+    expect(node.querySelector('[data-download-progress]')).toBeNull();
+    expect(node.querySelector('[data-download-busy]')).toBeNull();
+    const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
+    expect(orb?.getAttribute('data-tv-orb')).not.toBe('download');
+    expect(orb?.getAttribute('data-ring-percent')).not.toBe('100');
   });
 
   it('cancel in flight: the button is busy, reachable and carries the ring', () => {

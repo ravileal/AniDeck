@@ -8,24 +8,28 @@ import type { FocusableCard } from './useCardRegistry';
 
 /**
  * The ring's effect on the screen: the DOM focus follows the stop, and the shelf follows the card.
- *
- * `useTvFocus` keeps the *decision*; this file makes the browser agree with it. Two things can
- * disagree otherwise, and both were measured on a television: the accent border (`data-focused`)
- * pointing at one card while `document.activeElement` sits on another, and a focused card half
- * outside the track after the panel's geometry changed.
+ * Two things can disagree otherwise, both measured on a television: the accent border
+ * (`data-focused`) pointing at one card while `document.activeElement` sits on another, and a
+ * focused card half outside the track after the panel's geometry changed.
  */
 
 /**
  * How long the ring keeps re-asserting that its card has the browser's focus, and how often.
  *
- * A history navigation (the TV coming back from the player) re-applies the browser's own idea of the
- * focus once the document is up — measured late enough that a couple of frames were not enough: the
- * card said `data-focused` and `document.activeElement` said `BODY` two seconds after the return.
- * Two seconds of checks at 200 ms, plus a re-assert on `pageshow`/`focus`, covers the restore and
- * costs nothing on a normal move (the first check already passes).
+ * A history navigation re-applies the browser's own idea of the focus after the document is up —
+ * measured late enough that a couple of frames were not enough. Two seconds of checks at 200 ms,
+ * plus a re-assert on `pageshow`/`focus`, covers the restore and costs nothing on a normal move.
  */
 const FOCUS_HOLD_MS = 200;
 const FOCUS_HOLD_ATTEMPTS = 10;
+
+/** `true` while a dialog owns the focus: the ring must never pull it back to the card (T87). */
+const focusInDialog = (): boolean =>
+  document.activeElement?.closest(`[${TV_DIALOG_ATTRIBUTE}]`) != null;
+
+/** `true` when the focus is somewhere the ring must not steal it from (a field, the rail, a dialog). */
+const focusElsewhere = (): boolean =>
+  focusInDialog() || isTypingTarget(document.activeElement) || isInRail(document.activeElement);
 
 export interface FocusPaintOptions {
   enabled: boolean;
@@ -37,6 +41,12 @@ export interface FocusPaintOptions {
   /** The painted element at a stop, from the card registry. */
   cardAt: (row: number, index: number) => FocusableCard | undefined;
 }
+/** `true` when the columns layout must leave the vertical scroll to the screen (T40 §3). */
+/** The columns layout must leave the vertical scroll to the screen (T40 §3). */
+type ShelfView = { layout: TvLayout; axes: readonly TvRowAxis[]; row: number };
+const isVerticalShelf = ({ layout, axes, row }: ShelfView): boolean =>
+  layout === 'columns' && (axes[row] ?? 'vertical') === 'vertical';
+
 export function useFocusPaint(options: FocusPaintOptions): void {
   const { enabled, focused, rowsKey, layout, axes, cardAt } = options;
   /**
@@ -61,17 +71,12 @@ export function useFocusPaint(options: FocusPaintOptions): void {
   axesRef.current = axes ?? [];
 
   /**
-   * Paint and scroll.
-   *
-   * `rowsKey` is a dependency on purpose. Moving a stop is not the only way the focused element can
-   * change: a shelf that appears above the current one shifts every card down a row, and the ring
-   * would then paint `data-focused` on one card while the browser's focus stayed on another (the
-   * Enter key follows the ring, so the two disagreeing is the worst of both). Re-running the effect
-   * whenever the shape of the shelves changes keeps `document.activeElement` and the accent border
-   * on the same card.
+   * Paint and scroll. `rowsKey` is a dependency on purpose: a shelf that appears above the current
+   * one shifts every card down a row, and re-running the effect whenever the shelves change keeps
+   * `document.activeElement` and the accent border on the same card.
    */
   useEffect(() => {
-    if (!enabled || focused === null) return;
+    if (!enabled || focused === null || focusInDialog()) return;
     const card = cardAt(focused.row, focused.index);
     if (card === undefined) return;
 
@@ -91,13 +96,7 @@ export function useFocusPaint(options: FocusPaintOptions): void {
     let timer = 0;
     const hold = (): void => {
       if (document.activeElement !== (card as unknown as Element)) {
-        // A dialog owns the focus while it is open: the hold must not pull it back to the card (T87).
-        const active = document.activeElement;
-        if (active?.closest(`[${TV_DIALOG_ATTRIBUTE}]`) != null) return;
-        // Never steal it from a field: a screen with an input owns its own keys (and its own focus).
-        if (isTypingTarget(document.activeElement)) return;
-        // Nor from the rail: a ← on the wall's left edge handed the ring over on purpose (T66 §1).
-        if (isInRail(document.activeElement)) return;
+        if (focusElsewhere()) return;
         card.focus({ preventScroll: true });
       }
       attempt += 1;
@@ -132,9 +131,11 @@ export function useFocusPaint(options: FocusPaintOptions): void {
      * scrolled by the *screen* (`focusScrollDelta`, which centres the stop); the ring deliberately
      * does not clamp it too (T40 §3) — two passes fought, and the loser was the centring.
      */
-    const vertical =
-      layoutRef.current === 'columns' &&
-      (axesRef.current[focused.row] ?? 'vertical') === 'vertical';
+    const vertical = isVerticalShelf({
+      layout: layoutRef.current,
+      axes: axesRef.current,
+      row: focused.row,
+    });
     if (vertical) return cleanup;
     const box = card as unknown as { offsetLeft?: number; offsetWidth?: number };
     const next = scrollToCard({

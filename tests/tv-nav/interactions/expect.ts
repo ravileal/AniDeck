@@ -358,7 +358,9 @@ export function judge(expectation: Expectation, outcome: Outcome, before: Before
       continue;
     }
     if (fact.startsWith('dialog:')) {
-      if (outcome.dialog !== fact.slice('dialog:'.length)) missing.push(fact);
+      if (outcome.dialog !== fact.slice('dialog:'.length) || outcome.route !== before.route) {
+        missing.push(fact);
+      }
       continue;
     }
     if (!observed.includes(fact)) missing.push(fact);
