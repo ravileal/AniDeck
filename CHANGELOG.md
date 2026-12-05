@@ -1,3 +1,19 @@
+## [1.10.0](https://github.com/ravileal/anime-tracker/compare/v1.9.0...v1.10.0) (2026-12-05)
+
+### Features
+
+* **progress:** require 10 s of playback before recording progress ([c686290](https://github.com/ravileal/anime-tracker/commit/c6862900bdf137e8030c2af267ea86cd84e6c1b2))
+* **tv:** failure is retry + info, monitor future episodes ([44edffe](https://github.com/ravileal/anime-tracker/commit/44edffea1a6a72dc23523ec3787b90e418bd8422))
+* **tv:** paint one status tag per card and pin fresh data after a delete ([162d472](https://github.com/ravileal/anime-tracker/commit/162d4722ce3d35a349c454f3c433ddb2de293a62))
+* **tv:** wait for watch-while-downloading by progress, not total time ([9882f17](https://github.com/ravileal/anime-tracker/commit/9882f17a9409ca2d1fa12a6e7651273f6629c80f))
+
+### Bug Fixes
+
+* **api:** purge every fact of a deleted episode file ([75d8701](https://github.com/ravileal/anime-tracker/commit/75d87010f8db39472011a37b76859b5d0724193d))
+* **api:** scope watched reset to the episode file delete ([3896403](https://github.com/ravileal/anime-tracker/commit/3896403bfe9f93ee4c0cdf11bcb4bec352823ac3))
+* **tv:** one retry per row, and prove the cancel corner keeps focus ([59667e7](https://github.com/ravileal/anime-tracker/commit/59667e7e3ea5b6233021b4170fad45b56b9b9f4d))
+* **tv:** speak the removal once in the status tag and tighten its proof ([00f6aa8](https://github.com/ravileal/anime-tracker/commit/00f6aa8021deba601a79b25628d1ea89fe8365cb)), closes [#0b1422](https://github.com/ravileal/anime-tracker/issues/0b1422) [#eaf0f8](https://github.com/ravileal/anime-tracker/issues/eaf0f8) [#9fb4cd](https://github.com/ravileal/anime-tracker/issues/9fb4cd) [#00c9a7](https://github.com/ravileal/anime-tracker/issues/00c9a7) [#f87171](https://github.com/ravileal/anime-tracker/issues/f87171)
+
 ## [1.9.0](https://github.com/ravileal/anime-tracker/compare/v1.8.0...v1.9.0) (2026-12-05)
 
 ### Features
