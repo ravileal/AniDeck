@@ -204,18 +204,24 @@ describe('useEpisodeActions', () => {
     expect(screen.invalidate).not.toHaveBeenCalled();
   });
 
-  it('retries a failed download with the same watch the row uses (B1)', () => {
+  it('retries a failed download through the download path, not the player (B1)', async () => {
+    watch.mockResolvedValueOnce({ status: 202 } as never);
     const screen = setup();
     const failed = row({
       card: { kind: 'failed', reason: 'download_failed', retryable: true },
       canWatchNow: true,
     });
 
-    act(() => screen.result.current.retryRow(failed));
+    await act(async () => {
+      screen.result.current.retryRow(failed);
+    });
 
-    expect(spies.startWatch).toHaveBeenCalledTimes(1);
-    expect(spies.startWatch).toHaveBeenCalledWith(failed);
-    expect(screen.invalidate).not.toHaveBeenCalled();
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(watch).toHaveBeenCalledWith(7, 1, 1);
+    expect(spies.startWatch).not.toHaveBeenCalled();
+    expect(screen.setPending).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'S01E01', phase: 'queuing', action: 'download' }),
+    );
   });
 
   it('opens the player through an answer that grants play, else asks the api', () => {

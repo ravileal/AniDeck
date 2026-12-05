@@ -129,7 +129,6 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     },
     [alive, invalidate, reload, removingRef, seriesId, setPending, stopPolling, noticeKeyRef],
   );
-
   /**
    * `Cancelar` (T40 §5): the queue screen's action, from the sofa, behind the same `canCancel`
    * predicate the queue page uses — destructive, so it asks before it runs.
@@ -184,14 +183,15 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   const retryRow = useCallback(
     (row: TvEpisodeRow): void => {
       if (removingRef.current === row.key) return;
+      // B1: retry queues the episode again without leaving the screen; it is not the play path.
       if (row.card.kind === 'failed' && row.card.retryable === true) {
-        void startWatch(row);
+        void downloadOnly(row);
         return;
       }
       setPending(null);
       invalidate(row.episodeId);
     },
-    [invalidate, removingRef, setPending, startWatch],
+    [downloadOnly, invalidate, removingRef, setPending],
   );
   /** The OK of a row (T83 §1, T87): play through the answer it has, else ask the api for it. */
   const activateRow = useCallback(

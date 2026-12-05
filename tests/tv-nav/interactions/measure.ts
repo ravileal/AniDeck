@@ -159,6 +159,7 @@ async function measureActivation(
     focus: outcome.focus,
     armed: outcome.armed,
     owned: outcome.owned,
+    dialog: outcome.dialog,
     scroll:
       outcome.scroll === null
         ? null

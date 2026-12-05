@@ -4551,8 +4551,21 @@ describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
     press('Enter');
 
     await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).not.toBeNull());
+    // The dialog takes the focus, and the ring's 2 s hold must not pull it back to the card.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-dialog-action')).toBe('close'),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    });
+    expect(document.activeElement?.getAttribute('data-dialog-action')).toBe('close');
     expect(watch).toHaveLength(0);
     expect(playState()).toBeNull();
+
+    // Escape closes it and gives the focus back to the card that opened it.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-tv-dialog]')).toBeNull());
+    expect(focusedCardId()).toBe('4:1');
   });
 
   it('a click on the still opens the same dialog and writes no watch', async () => {
@@ -4565,7 +4578,7 @@ describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
     expect(playState()).toBeNull();
   });
 
-  it('clicking the retry retries the download: one watch, no playback read, queuing (B1)', async () => {
+  it('clicking the retry retries the download without opening the player (B1)', async () => {
     const series = failedSeries();
     const watch: string[] = [];
     const playbacks: string[] = [];
@@ -4582,7 +4595,8 @@ describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
       'POST /api/v1/series/2/episodes/4/1/watch': async () => {
         watch.push('watch');
         await gate;
-        return jsonResponse({ status: 202, body: { queueItemId: 'q-2', playback: playable() } });
+        // 202 without playback: the retry queues, it does not open the player.
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-2' } });
       },
     });
 
@@ -4598,21 +4612,29 @@ describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
 
     await waitFor(() => expect(watch).toHaveLength(1));
     expect(playbacks).toHaveLength(before);
-    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-pending')).toBe('queuing');
+    const card = nodeOf('[data-card-id="4:1"]');
+    expect(card.getAttribute('data-pending')).toBe('queuing');
+    const retry = nodeOf('[data-download-id="4:1"]');
+    expect(retry.getAttribute('data-download-busy')).toBe('true');
+    expect(retry.querySelector('.tv-series-download-ring')).toBeTruthy();
+    expect(nodeOf('[data-tv-orb]').hasAttribute('data-play-busy')).toBe(false);
+    expect(playState()).toBeNull();
+    expect(document.querySelector('[data-tv-series]')).not.toBeNull();
 
     release();
-    const state = await playedState();
-    expect(state.episodeId).toBe(14);
+    await waitFor(() => expect(card.getAttribute('data-pending')).toBe('none'));
+    expect(playState()).toBeNull();
+    expect(document.querySelector('[data-tv-series]')).not.toBeNull();
   });
 
-  it('the remote reaches the retry with → and Enter, and it writes one watch (B2)', async () => {
+  it('the remote reaches the retry with → and Enter, and it queues without playing (B2)', async () => {
     const series = failedSeries();
     const watch: string[] = [];
     renderScreen({
       '/api/v1/series/2': () => jsonResponse({ body: series }),
       'POST /api/v1/series/2/episodes/4/1/watch': () => {
         watch.push('watch');
-        return jsonResponse({ status: 202, body: { queueItemId: 'q-2', playback: playable() } });
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-2' } });
       },
     });
 
@@ -4624,6 +4646,8 @@ describe('<TvSeriesPage /> — the failed still never plays (T87 A1)', () => {
     press('Enter');
 
     await waitFor(() => expect(watch).toHaveLength(1));
+    expect(playState()).toBeNull();
+    expect(document.querySelector('[data-tv-series]')).not.toBeNull();
   });
 
   it('a refused file retries without a watch: it re-reads the answer instead (B1)', async () => {

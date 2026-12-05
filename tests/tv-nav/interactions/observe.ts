@@ -45,6 +45,8 @@ export interface Outcome {
   focus: string | null;
   /** The tag of whatever holds the browser's focus — `INPUT` for the rail's field, `BODY` for none. */
   focusTag: string | null;
+  /** The id of the failure dialog on screen (`data-dialog-id`), or `null` when none is open. */
+  dialog: string | null;
   painted: string[];
   armed: string[];
   owned: string[];
@@ -144,6 +146,7 @@ export async function readOutcome(
       scroll,
       focus: idOf(document.activeElement),
       focusTag: document.activeElement?.tagName ?? null,
+      dialog: document.querySelector('[data-tv-dialog]')?.getAttribute('data-dialog-id') ?? null,
     };
   }, scrollSelector);
 

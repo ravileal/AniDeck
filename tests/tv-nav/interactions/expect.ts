@@ -107,6 +107,12 @@ const CORNER = /^corner:(delete|download):(\d+:\d+)$/;
 const SITUATION = /^situation:(\w+)$/;
 const ACTION = /^action:(\w+)$/;
 
+/** The visible code of an episode row id (`4:6` → `S04E06`), as the card prints it. */
+const codeOf = (id: string): string => {
+  const [season = '0', number = '0'] = id.split(':');
+  return `S${season.padStart(2, '0')}E${number.padStart(2, '0')}`;
+};
+
 /**
  * The effect `id` promises on `screen`, given the state just before the press.
  *
@@ -190,9 +196,12 @@ export function expectedFor(
 
   const episode = EPISODE.exec(id);
   if (episode !== null) {
-    // C1/T87: a failed row's OK explains the failure; it never writes a watch.
+    // C1/T87: a failed row's OK explains the failure in the dialog; it never writes a watch.
     if (before.card?.state === 'failed') {
-      return { facts: ['none'], sentence: `explica por que o episódio ${id} falhou` };
+      return {
+        facts: [`dialog:${codeOf(id)}`],
+        sentence: `explica por que o episódio ${id} falhou`,
+      };
     }
     if (before.card?.soon === true) {
       return {
@@ -284,6 +293,7 @@ export function observedFacts(outcome: Outcome): Fact[] {
   for (const mark of outcome.marks) facts.push(`mark:${mark}`);
   for (const owned of outcome.owned) facts.push(`owned:${owned}`);
   for (const armed of outcome.armed) facts.push(`armed:${armed}`);
+  if (outcome.dialog !== null) facts.push(`dialog:${outcome.dialog}`);
   const cour = subtitleCour(outcome.subtitle);
   if (cour !== null) facts.push(`subtitle:${cour}`);
   return facts;
@@ -347,7 +357,15 @@ export function judge(expectation: Expectation, outcome: Outcome, before: Before
       }
       continue;
     }
+    if (fact.startsWith('dialog:')) {
+      if (outcome.dialog !== fact.slice('dialog:'.length)) missing.push(fact);
+      continue;
+    }
     if (!observed.includes(fact)) missing.push(fact);
+  }
+  // A dialog promise also says the press wrote nothing: the card explains, it does not watch.
+  if (expectation.facts.some((fact) => fact.startsWith('dialog:')) && outcome.requests.length > 0) {
+    missing.push('no-request');
   }
   return { ok: missing.length === 0, missing, inert };
 }

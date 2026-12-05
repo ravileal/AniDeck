@@ -33,6 +33,8 @@ export interface ActivationRecord {
   focus: string | null;
   armed: string[];
   owned: string[];
+  /** The failure dialog on screen after the press (`data-dialog-id`), or `null`. */
+  dialog: string | null;
   /** Where the rail's section item left the scroller, measured against its own scroll padding. */
   scroll: { top: number; padding: number; atPadding: boolean } | null;
 }

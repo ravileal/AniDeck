@@ -748,6 +748,25 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(node.textContent).not.toContain('42%');
   });
 
+  it('importing: the circle carries the full 100% arc and no corner invents a cancel (M4)', () => {
+    const node = renderStill(
+      {
+        kind: 'downloading',
+        percent: 100,
+        cancelable: false,
+        playable: false,
+        transfer: { kind: 'arrived', percent: 100 },
+      },
+      { downloadingOrb: true, ringPercent: 100 },
+    );
+    const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
+    expect(orb?.getAttribute('data-tv-orb')).toBe('download');
+    expect(orb?.getAttribute('data-ring-percent')).toBe('100');
+    expect(orb?.style.getPropertyValue('--tv-ring')).toBe('100');
+    expect(orb?.querySelector('.tv-series-orb-ring')).toBeTruthy();
+    expect(corner(node, 'cancel')).toBeNull();
+  });
+
   it('cancel in flight: the button is busy, reachable and carries the ring', () => {
     const node = renderStill(MOVING_CARD, {}, { pending: 'queuing', pendingAction: 'cancel' });
     const cancel = corner(node, 'cancel') as HTMLButtonElement;

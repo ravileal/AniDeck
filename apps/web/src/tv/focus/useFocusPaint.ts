@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TvFocus, TvLayout, TvRowAxis } from './types';
 import { TV_SHELF_SELECTOR } from './constants';
+import { TV_DIALOG_ATTRIBUTE } from './tvDialog';
 import { isInRail, isTypingTarget } from './dom';
 import { horizontalPadding, scrollToCard } from './scroll';
 import type { FocusableCard } from './useCardRegistry';
@@ -36,10 +37,8 @@ export interface FocusPaintOptions {
   /** The painted element at a stop, from the card registry. */
   cardAt: (row: number, index: number) => FocusableCard | undefined;
 }
-
 export function useFocusPaint(options: FocusPaintOptions): void {
   const { enabled, focused, rowsKey, layout, axes, cardAt } = options;
-
   /**
    * A viewport change re-runs the paint/scroll pass. The panel of a TV never resizes, but the same
    * screen is opened in a browser window and on a rotated phone, and the shelf's geometry (48px of
@@ -54,7 +53,6 @@ export function useFocusPaint(options: FocusPaintOptions): void {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [enabled]);
-
   // Read through refs for the same reason `useRingState` does: the effect's identity must not change
   // with an inline `axes` array, or every render would re-focus and re-scroll the shelf.
   const layoutRef = useRef<TvLayout>(layout);
@@ -93,6 +91,9 @@ export function useFocusPaint(options: FocusPaintOptions): void {
     let timer = 0;
     const hold = (): void => {
       if (document.activeElement !== (card as unknown as Element)) {
+        // A dialog owns the focus while it is open: the hold must not pull it back to the card (T87).
+        const active = document.activeElement;
+        if (active?.closest(`[${TV_DIALOG_ATTRIBUTE}]`) != null) return;
         // Never steal it from a field: a screen with an input owns its own keys (and its own focus).
         if (isTypingTarget(document.activeElement)) return;
         // Nor from the rail: a ← on the wall's left edge handed the ring over on purpose (T66 §1).
@@ -135,7 +136,6 @@ export function useFocusPaint(options: FocusPaintOptions): void {
       layoutRef.current === 'columns' &&
       (axesRef.current[focused.row] ?? 'vertical') === 'vertical';
     if (vertical) return cleanup;
-
     const box = card as unknown as { offsetLeft?: number; offsetWidth?: number };
     const next = scrollToCard({
       current: shelf.scrollLeft,
@@ -146,7 +146,6 @@ export function useFocusPaint(options: FocusPaintOptions): void {
       inset: horizontalPadding(shelf),
     });
     if (next !== shelf.scrollLeft) shelf.scrollLeft = next;
-
     return cleanup;
   }, [enabled, focused, rowsKey, layoutTick, cardAt]);
 }

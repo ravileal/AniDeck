@@ -81,6 +81,7 @@ export function TvFailureDialog({
         aria-modal="true"
         aria-labelledby="tv-failure-title"
         {...{ [TV_DIALOG_ATTRIBUTE]: 'true' }}
+        data-dialog-id={code}
         ref={panelRef}
         onKeyDown={onKeyDown}
       >
