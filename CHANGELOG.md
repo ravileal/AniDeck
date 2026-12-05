@@ -1,3 +1,11 @@
+## [1.4.0](https://github.com/ravileal/anime-tracker/compare/v1.3.0...v1.4.0) (2026-12-05)
+
+### Features
+
+* **gate:** check the twelve-item conformance table ([5d747d9](https://github.com/ravileal/anime-tracker/commit/5d747d9e2d025af873ff1873994e84d3f6d0a964))
+* **queue:** show which episodes are waiting, and let them jump the line ([99194a1](https://github.com/ravileal/anime-tracker/commit/99194a1caf2d7e8c56de94d7330963decea8cb34))
+* **series:** give the failure modal the retry its own text promises ([240a186](https://github.com/ravileal/anime-tracker/commit/240a186c6875224186c8c4e060d99430f3241167))
+
 ## [1.3.0](https://github.com/ravileal/anime-tracker/compare/v1.2.4...v1.3.0) (2026-12-05)
 
 ### Features
