@@ -12,6 +12,8 @@ build/
 .cache/
 coverage/
 .vitest/
+.ruff_cache/
+__pycache__/
 # Playwright: traces, error contexts and the report are per-run artifacts, never inputs.
 test-results/
 playwright-report/
