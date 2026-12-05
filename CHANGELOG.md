@@ -1,3 +1,10 @@
+## [1.8.0](https://github.com/ravileal/anime-tracker/compare/v1.7.1...v1.8.0) (2026-12-05)
+
+### Features
+
+* **web:** drop the removed mark, the mid-flight legends and the modal retry ([4520638](https://github.com/ravileal/anime-tracker/commit/4520638a637b0df311e87ef7abc3ed7c9bf9809a))
+* **web:** orbit a dot on the download ring while the transfer moves ([490b5cc](https://github.com/ravileal/anime-tracker/commit/490b5ccc239183d74ddebf22187a5edde95e1fbd))
+
 ## [1.7.1](https://github.com/ravileal/anime-tracker/compare/v1.7.0...v1.7.1) (2026-12-05)
 
 ### Bug Fixes
