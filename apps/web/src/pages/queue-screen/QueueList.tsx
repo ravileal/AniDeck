@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { EmptyState, Skeleton } from '@ravileal/ui';
 import type { QueueItemDTO } from '../../api/types';
+import { QueueItems } from './QueueItems';
 
 /**
  * The list area of `/queue`: a skeleton until the first frame, the rows once they arrive, and the
@@ -15,15 +16,6 @@ export interface QueueListProps {
   failed: boolean;
   renderRow: (item: QueueItemDTO) => ReactElement;
 }
-
-const listStyle = {
-  listStyle: 'none',
-  margin: 0,
-  padding: 0,
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 10,
-} as const;
 
 const skeletonStyle = { display: 'grid', gap: 12 } as const;
 
@@ -47,11 +39,5 @@ export function QueueList({ items, failed, renderRow }: QueueListProps): ReactEl
       />
     );
   }
-  return (
-    <ul aria-label="Itens da fila" style={listStyle}>
-      {items.map((item) => (
-        <li key={item.id}>{renderRow(item)}</li>
-      ))}
-    </ul>
-  );
+  return <QueueItems items={items} renderRow={renderRow} />;
 }

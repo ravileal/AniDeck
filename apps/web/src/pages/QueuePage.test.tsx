@@ -641,7 +641,8 @@ describe('QueuePage swap banner (T28.4)', () => {
     deliverRows([swappedRow()]);
     expect(await screen.findByText('Troca de torrent')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Dispensar' }));
+    // The `×` closes the notice; "Dispensar" belongs to the failed row's own button.
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar aviso' }));
 
     expect(screen.queryByText('Troca de torrent')).toBeNull();
     expect(screen.queryByText(/trocou de torrent/)).toBeNull();

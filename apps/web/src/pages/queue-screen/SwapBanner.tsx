@@ -18,7 +18,7 @@ export function SwapBanner({ text, onDismiss, onHistory }: SwapBannerProps): Rea
       role="status"
       title="Troca de torrent"
       onDismiss={onDismiss}
-      dismissLabel="Dispensar"
+      dismissLabel="Fechar aviso"
       action={
         <Button variant="secondary" size="sm" onClick={onHistory}>
           Ver histórico

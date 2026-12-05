@@ -63,3 +63,30 @@ Ao introduzir estado, `phase` ou verbo novo:
   rótulo é contrato com o usuário.
 - O que a tela **não** pode mostrar se afirma com `queryBy*` nulo e, quando o texto é proibido,
   varrendo o `textContent` do card inteiro (foi assim que "desfazer" foi provado ausente).
+
+## Cobertura de tipos: o buraco é uma linha vazia
+
+Toda linha de episódio é medida por treze tipos de caso, um arquivo por tipo. A tabela abaixo é a
+enumeração: tipo novo entra aqui **antes** do teste, e o medidor (`scripts/check-conformance.mjs`)
+falha quando um tipo some, quando o arquivo citado não existe, ou quando o arquivo não tem teste
+nenhum. Um tipo pedido sem arquivo aparece como buraco nomeado — nunca como verde.
+
+| tipo | o que mede | arquivo que cobre |
+| ---: | --- | --- |
+| 1 | variantes com limítrofes: percentual 0/1/99/100/100,4/negativo/>100/`null`/`undefined`/`NaN`, fase desconhecida, estado inesperado | `apps/web/src/pages/queue-screen/rowVariants.test.tsx` |
+| 2 | ausência: o que cada variante não pode mostrar (tag só na espera, legenda só com número, play ausente, sem info fora de falha) | `apps/web/src/pages/queue-screen/rowAbsence.test.tsx` |
+| 3 | interação: um clique, um handler, o payload certo (episódio, hash, ação); bloqueado não chama | `apps/web/src/pages/queue-screen/rowInteraction.test.tsx` |
+| 4 | proteção contra repetição: duplo clique/duplo submit, in-flight recusa o segundo clique | `apps/web/src/pages/queue-screen/rowRepetition.test.tsx` |
+| 5 | estado interno de UI: picker e modal de falha abrem/fecham, foco volta ao botão de origem | `apps/web/src/pages/queue-screen/rowModalCycle.test.tsx` |
+| 6 | ciclo assíncrono: carregando, sucesso, vazio, erro, nova tentativa, resposta fora de ordem | `apps/web/src/pages/queue-screen/rowAsyncCycle.test.tsx` |
+| 7 | dados degradados: campo `null`, fase ausente, estado inesperado, hub sem amostra | `apps/web/src/pages/queue-screen/rowDegradedData.test.tsx` |
+| 8 | acessibilidade: papel/nome, `disabled` × `aria-disabled`, foco inicial, `aria-live`, ordem de tab, nomes distintos entre banner e linha | `apps/web/src/pages/queue-screen/rowA11y.test.tsx` |
+| 9 | estilo observável: classe condicional, variável CSS exata, `prefers-reduced-motion` | `apps/web/src/pages/queue-screen/rowStyle.test.tsx` |
+| 10 | fronteira de erro: linha que lança não derruba a lista, fallback aparece, vizinhas continuam | `apps/web/src/pages/queue-screen/rowErrorBoundary.test.tsx` |
+| 11 | contrato DTO → visual: fixture gravada da api pelo mapeamento real (`episodeRowView`) | `apps/web/src/pages/queue-screen/rowDtoContract.test.tsx` |
+| 12 | conteúdo e formato PT-BR: `12%` sem espaço, vírgula decimal, plural, nenhum termo técnico | `apps/web/src/pages/queue-screen/rowFormat.test.tsx` |
+| 13 | determinismo: N renderizações com timer real, resultado não oscila | `apps/web/src/pages/queue-screen/rowDeterminism.test.tsx` |
+
+O buraco também vale para a linha da **fila**: `RowBoundary` (tipo 10) embrulha cada card de
+`QueueList`, e o nome acessível do `×` do banner de troca ("Fechar aviso") não pode voltar a colidir
+com o "Dispensar <episódio>" da linha.

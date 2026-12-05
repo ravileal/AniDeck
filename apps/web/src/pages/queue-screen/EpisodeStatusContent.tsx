@@ -81,7 +81,12 @@ export function EpisodeStatusContent({
   const label = `Detalhes do download de ${code}`;
 
   return (
-    <>
+    /*
+     * One polite live region per row, mounted even when the badge is empty: a region that mounts
+     * with its text never announces it, and a status that changes under a keyboard user is exactly
+     * what the user cannot see. `display: contents` keeps the cell's layout untouched.
+     */
+    <span role="status" aria-live="polite" style={{ display: 'contents' }}>
       {openable && badge !== null ? (
         <button
           type="button"
@@ -99,6 +104,6 @@ export function EpisodeStatusContent({
         badge
       )}
       {progressLine === null ? null : <span style={progressLineStyle}>{progressLine}</span>}
-    </>
+    </span>
   );
 }

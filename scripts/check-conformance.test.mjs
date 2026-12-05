@@ -52,12 +52,41 @@ function table(overrides = {}) {
 }
 
 /** Runs the meter against a written table; returns its stdout, stderr and status. */
-function run(content) {
+function run(content, uiDoc = null) {
   counter += 1;
   const file = path.join(TMP, `table-${String(counter)}.md`);
   fs.writeFileSync(file, content);
-  const result = spawnSync(process.execPath, [SCRIPT, '--doc', file], { encoding: 'utf8' });
+  const args = [SCRIPT, '--doc', file];
+  if (uiDoc !== null) {
+    const uiFile = path.join(TMP, `ui-${String(counter)}.md`);
+    fs.writeFileSync(uiFile, uiDoc);
+    args.push('--ui-doc', uiFile);
+  }
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8' });
   return { ...result, stdout: result.stdout.trim(), stderr: result.stderr };
+}
+
+/**
+ * A `docs/ui-testing.md` carrying the four required words and the tipo → arquivo table, so the
+ * type cases fail only for the hole they mean to reproduce.
+ */
+function uiDoc({ missing = null, cited = null } = {}) {
+  const rows = [];
+  for (let type = 1; type <= 13; type += 1) {
+    if (type === missing) continue;
+    const file = cited !== null && cited.type === type ? cited.file : SPEC;
+    rows.push(`| ${String(type)} | caso ${String(type)} | \`${file}\` |`);
+  }
+  return [
+    '# UI',
+    '',
+    'antes, durante e depois; par vermelho/verde.',
+    '',
+    '| tipo | o que mede | arquivo que cobre |',
+    '| ---: | --- | --- |',
+    ...rows,
+    '',
+  ].join('\n');
 }
 
 test('a table where every item has a test and a measurement passes', () => {
@@ -118,4 +147,19 @@ test('the real table in docs/conformance.md passes', () => {
   const result = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'CONFORMANCE: PASS');
+});
+
+test('a row type with no file is a named hole', () => {
+  const result = run(table(), uiDoc({ missing: 13 }));
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /no file for row type 13 \(buraco\)/);
+});
+
+test('a row type citing a file that does not exist fails', () => {
+  const result = run(table(), uiDoc({ cited: { type: 7, file: 'apps/web/src/tv/Nope.test.tsx' } }));
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stdout,
+    /row type 7 cites apps\/web\/src\/tv\/Nope\.test\.tsx, which does not exist/,
+  );
 });

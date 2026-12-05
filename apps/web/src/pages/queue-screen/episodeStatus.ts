@@ -120,7 +120,8 @@ const packLabel = (episode: EpisodeDTO): string | null => {
 const airingLabel = (episode: EpisodeDTO, finished: boolean): string => {
   const aired = finished || episode.aired === true;
   const label = (aired ? AIRED_STATUS_LABELS : FUTURE_STATUS_LABELS)[episode.status];
-  if (label === undefined) return EPISODE_STATUS_LABELS[episode.status];
+  // A status this build never learned has no line: the row draws no chip, not an empty one.
+  if (label === undefined) return EPISODE_STATUS_LABELS[episode.status] ?? '';
   return aired || hasAirDate(episode.airDate) ? label : UNKNOWN_AIR_DATE_LABEL;
 };
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { IconButton } from '@ravileal/ui';
 import type { EpisodeDTO } from '../../api/types';
@@ -36,9 +36,15 @@ function FailureInfoButton({ state, onRetry }: EpisodeLeadSlotProps): ReactEleme
    * read, not the api's new answer.
    */
   const [retriedFrom, setRetriedFrom] = useState<EpisodeDTO | null>(null);
+  /**
+   * The press already went out for this snapshot. A ref, not state, because the double submit it
+   * guards is two clicks in the same frame: state would not have committed between them.
+   */
+  const sent = useRef(false);
 
   useEffect(() => {
     if (retriedFrom === null || state.episode === retriedFrom) return;
+    sent.current = false;
     setRetriedFrom(null);
     if (state.failure !== null) setOpen(true);
   }, [retriedFrom, state.episode, state.failure]);
@@ -68,6 +74,8 @@ function FailureInfoButton({ state, onRetry }: EpisodeLeadSlotProps): ReactEleme
           onRetry === undefined
             ? undefined
             : () => {
+                if (sent.current) return;
+                sent.current = true;
                 setOpen(false);
                 setRetriedFrom(state.episode);
                 onRetry(state.episode);

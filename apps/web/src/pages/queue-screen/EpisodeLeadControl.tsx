@@ -24,7 +24,10 @@ export interface EpisodeLeadControlProps {
   transfer: TransferVerdict | null;
   /** 0–100 of a proven transfer, for the download button's arc; `null` when nothing proves one. */
   percent: number | null;
+  /** Another row's write is in flight: this control waits with the row. */
   disabled: boolean;
+  /** This row's own write is in flight: the queue verb here dies like the row's other verbs. */
+  busy?: boolean;
   onOpen: (episode: EpisodeDTO) => void;
   onRemoveFromQueue: (episode: EpisodeDTO) => void;
 }
@@ -41,15 +44,19 @@ export function EpisodeLeadControl({
   transfer,
   percent,
   disabled,
+  busy = false,
   onOpen,
   onRemoveFromQueue,
 }: EpisodeLeadControlProps): ReactElement {
+  // The row's own write locks this control exactly like the sibling flag does: both branches below
+  // are write verbs, so a press while one is in flight would be a second request for the same row.
+  const locked = disabled || busy;
   if (!isWaitingDownload(episode, transfer)) {
     return (
       <EpisodeDownloadButton
         code={code}
         percent={percent}
-        disabled={disabled}
+        disabled={locked}
         onOpen={() => onOpen(episode)}
       />
     );
@@ -62,7 +69,7 @@ export function EpisodeLeadControl({
       variant="ghost"
       aria-label={label}
       title={label}
-      disabled={disabled}
+      disabled={locked}
       onClick={(event) => {
         event.stopPropagation();
         onRemoveFromQueue(episode);

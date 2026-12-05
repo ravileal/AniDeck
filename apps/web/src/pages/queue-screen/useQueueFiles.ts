@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@ravileal/ui';
 import { toApiError } from '../../api/client';
 import { fetchQueueFiles, selectQueueFiles } from '../../api/queue';
+import { markedFilesLabel } from './queueFilesCopy';
 import type { QueueItemDTO, TorrentFileDTO } from '../../api/types';
 
 /**
@@ -32,7 +33,6 @@ export interface QueueFilesResult {
 
 const wantedOf = (list: TorrentFileDTO[]): ReadonlySet<number> =>
   new Set(list.filter((file) => file.wanted).map((file) => file.index));
-
 export function useQueueFiles(toast: Toast): QueueFilesResult {
   const [target, setTarget] = useState<QueueItemDTO | null>(null);
   const [files, setFiles] = useState<TorrentFileDTO[] | null>(null);
@@ -102,7 +102,7 @@ export function useQueueFiles(toast: Toast): QueueFilesResult {
         setTarget(null);
         toast.showToast({
           title: 'Seleção enviada',
-          description: `${result.files.length} arquivos marcados`,
+          description: markedFilesLabel(result.files.length),
           tone: 'info',
         });
       },

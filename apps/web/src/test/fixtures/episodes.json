@@ -1,0 +1,401 @@
+[
+  {
+    "id": 14,
+    "seriesId": 2,
+    "season": 4,
+    "number": 1,
+    "title": null,
+    "airDate": "2026-10-02T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": true,
+    "watched": false,
+    "file": {
+      "id": 413,
+      "episodeId": 14,
+      "path": "/animes/Tokyo Revengers- Santen Sensou-hen/Tokyo.Revengers.S04E01.Break.Up.REPACK.1080p.HULU.WEB-DL.DUAL.AAC2.0.H.264.MSubs-ToonsHub.mkv",
+      "size": 847558320,
+      "quality": null,
+      "releaseGroup": null,
+      "importedAt": "2026-12-01T21:18:10.526Z"
+    },
+    "status": "imported",
+    "aired": true,
+    "download": {
+      "queueItemId": "8d6919f7-66dd-4ed1-8e3c-939d8c0d1589",
+      "state": "published",
+      "infoHash": "e980dbf1a2f46bdf7bb7b3ac138d13418d6e0948",
+      "phase": "downloading",
+      "prepareError": null
+    },
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": "http://192.168.1.12:8498/thumb/e980dbf1a2f46bdf7bb7b3ac138d13418d6e0948/0?token=000000000000000000000000000000000000000000000000&t=30",
+    "playback": {
+      "state": "ready",
+      "reason": null
+    }
+  },
+  {
+    "id": 15,
+    "seriesId": 2,
+    "season": 4,
+    "number": 2,
+    "title": null,
+    "airDate": "2026-10-09T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": true,
+    "watched": false,
+    "file": {
+      "id": 409,
+      "episodeId": 15,
+      "path": "/animes/Tokyo Revengers- Santen Sensou-hen/[Erai-raws] Tokyo Revengers - Santen Sensou Hen - 02 [1080p DSNP WEBRip HEVC AAC][MultiSub][BE04D627].mkv",
+      "size": 552545709,
+      "quality": null,
+      "releaseGroup": null,
+      "importedAt": "2026-12-01T21:18:10.517Z"
+    },
+    "status": "imported",
+    "aired": true,
+    "download": {
+      "queueItemId": "81abd4bd-4aea-49f2-ae8e-cfdf8cd0ef02",
+      "state": "published",
+      "infoHash": "83a72cf259b2007dda4e0fe77748b500eb7bc636",
+      "phase": "queued",
+      "prepareError": null
+    },
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": "http://192.168.1.12:8498/thumb/83a72cf259b2007dda4e0fe77748b500eb7bc636/0?token=000000000000000000000000000000000000000000000000&t=30",
+    "playback": {
+      "state": "ready",
+      "reason": null
+    }
+  },
+  {
+    "id": 16,
+    "seriesId": 2,
+    "season": 4,
+    "number": 3,
+    "title": null,
+    "airDate": "2026-10-16T16:33:00.000Z",
+    "monitored": true,
+    "hasFile": true,
+    "watched": false,
+    "file": {
+      "id": 410,
+      "episodeId": 16,
+      "path": "/animes/Tokyo Revengers- Santen Sensou-hen/[Erai-raws] Tokyo Revengers - Santen Sensou Hen - 03 [1080p DSNP WEBRip HEVC AAC][MultiSub][53CD8914].mkv",
+      "size": 457484508,
+      "quality": null,
+      "releaseGroup": null,
+      "importedAt": "2026-12-01T21:18:10.520Z"
+    },
+    "status": "imported",
+    "aired": true,
+    "download": {
+      "queueItemId": "ba6a561d-ff80-4eed-bf74-fa7979fdf6a5",
+      "state": "imported",
+      "infoHash": "b082773570c4b1373680f8189660b9d3ce67ba61",
+      "phase": "imported",
+      "prepareError": null
+    },
+    "pack": null,
+    "synthetic": false,
+    "progress": {
+      "positionSeconds": 15.278642,
+      "durationSeconds": 1469.098,
+      "watched": false
+    },
+    "thumbUrl": "http://192.168.1.12:8498/thumb/b082773570c4b1373680f8189660b9d3ce67ba61/0?token=000000000000000000000000000000000000000000000000&t=146.91",
+    "playback": {
+      "state": "ready",
+      "reason": null
+    }
+  },
+  {
+    "id": 17,
+    "seriesId": 2,
+    "season": 4,
+    "number": 4,
+    "title": null,
+    "airDate": "2026-10-23T16:28:00.000Z",
+    "monitored": true,
+    "hasFile": true,
+    "watched": false,
+    "file": {
+      "id": 411,
+      "episodeId": 17,
+      "path": "/animes/Tokyo Revengers- Santen Sensou-hen/[Erai-raws] Tokyo Revengers - Santen Sensou Hen - 04 [1080p DSNP WEBRip HEVC AAC][MultiSub][550DB8F9].mkv",
+      "size": 648962121,
+      "quality": null,
+      "releaseGroup": null,
+      "importedAt": "2026-12-01T21:18:10.521Z"
+    },
+    "status": "imported",
+    "aired": true,
+    "download": {
+      "queueItemId": "a5c8762b-23b5-4d09-b402-99a9ebea2902",
+      "state": "imported",
+      "infoHash": "6efe3d1c6fd6e1d2c6407aa04fe64524e886952a",
+      "phase": "imported",
+      "prepareError": null
+    },
+    "pack": null,
+    "synthetic": false,
+    "progress": {
+      "positionSeconds": 9.133175,
+      "durationSeconds": 1469.051,
+      "watched": false
+    },
+    "thumbUrl": "http://192.168.1.12:8498/thumb/6efe3d1c6fd6e1d2c6407aa04fe64524e886952a/0?token=000000000000000000000000000000000000000000000000&t=146.905",
+    "playback": {
+      "state": "ready",
+      "reason": null
+    }
+  },
+  {
+    "id": 18,
+    "seriesId": 2,
+    "season": 4,
+    "number": 5,
+    "title": null,
+    "airDate": "2026-10-30T16:53:00.000Z",
+    "monitored": true,
+    "hasFile": true,
+    "watched": false,
+    "file": {
+      "id": 412,
+      "episodeId": 18,
+      "path": "/animes/Tokyo Revengers- Santen Sensou-hen/[Erai-raws] Tokyo Revengers - Santen Sensou Hen - 05 [1080p DSNP WEBRip HEVC AAC][MultiSub][DC17FC08].mkv",
+      "size": 550073399,
+      "quality": null,
+      "releaseGroup": null,
+      "importedAt": "2026-12-01T21:18:10.524Z"
+    },
+    "status": "imported",
+    "aired": true,
+    "download": {
+      "queueItemId": "5530254d-2b8d-440b-a6eb-51b3c07d21c7",
+      "state": "imported",
+      "infoHash": "58f13c688af1ec587f6d139338d0c1d0575af941",
+      "phase": "imported",
+      "prepareError": null
+    },
+    "pack": null,
+    "synthetic": false,
+    "progress": {
+      "positionSeconds": 772.039963,
+      "durationSeconds": 1469.013,
+      "watched": false
+    },
+    "thumbUrl": "http://192.168.1.12:8498/thumb/58f13c688af1ec587f6d139338d0c1d0575af941/0?token=000000000000000000000000000000000000000000000000&t=146.901",
+    "playback": {
+      "state": "ready",
+      "reason": null
+    }
+  },
+  {
+    "id": 19,
+    "seriesId": 2,
+    "season": 4,
+    "number": 6,
+    "title": null,
+    "airDate": "2026-11-06T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": false,
+    "watched": false,
+    "file": null,
+    "status": "failed",
+    "aired": true,
+    "download": {
+      "queueItemId": "ecdde1e2-2119-43b0-beca-1c4a87661560",
+      "state": "failed",
+      "infoHash": "4de9bfc5008087ad3069796ebe9dddff09ec167a",
+      "phase": "failed",
+      "prepareError": null
+    },
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": null,
+    "playback": {
+      "state": "no_file",
+      "reason": null
+    }
+  },
+  {
+    "id": 20,
+    "seriesId": 2,
+    "season": 4,
+    "number": 7,
+    "title": null,
+    "airDate": "2026-11-13T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": false,
+    "watched": false,
+    "file": null,
+    "status": "failed",
+    "aired": true,
+    "download": {
+      "queueItemId": "92d34668-ee29-4e19-885d-b82ba4d76868",
+      "state": "failed",
+      "infoHash": "a5df9d3e229288b68e375c1137466327b2fef64a",
+      "phase": "failed",
+      "prepareError": null
+    },
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": null,
+    "playback": {
+      "state": "no_file",
+      "reason": null
+    }
+  },
+  {
+    "id": 21,
+    "seriesId": 2,
+    "season": 4,
+    "number": 8,
+    "title": null,
+    "airDate": "2026-11-20T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": false,
+    "watched": false,
+    "file": null,
+    "status": "failed",
+    "aired": true,
+    "download": {
+      "queueItemId": "92be5e2b-db33-491f-b894-d6c0ed994835",
+      "state": "failed",
+      "infoHash": "3cffee3862053a9ee95159131fd2396a912da2b8",
+      "phase": "failed",
+      "prepareError": null
+    },
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": null,
+    "playback": {
+      "state": "no_file",
+      "reason": null
+    }
+  },
+  {
+    "id": 22,
+    "seriesId": 2,
+    "season": 4,
+    "number": 9,
+    "title": null,
+    "airDate": "2026-11-27T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": false,
+    "watched": false,
+    "file": null,
+    "status": "ready",
+    "aired": true,
+    "download": null,
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": null,
+    "playback": {
+      "state": "no_file",
+      "reason": null
+    }
+  },
+  {
+    "id": 23,
+    "seriesId": 2,
+    "season": 4,
+    "number": 10,
+    "title": null,
+    "airDate": "2026-12-04T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": false,
+    "watched": false,
+    "file": null,
+    "status": "upcoming",
+    "aired": false,
+    "download": null,
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": null,
+    "playback": {
+      "state": "no_file",
+      "reason": null
+    }
+  },
+  {
+    "id": 24,
+    "seriesId": 2,
+    "season": 4,
+    "number": 11,
+    "title": null,
+    "airDate": "2026-12-11T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": false,
+    "watched": false,
+    "file": null,
+    "status": "upcoming",
+    "aired": false,
+    "download": null,
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": null,
+    "playback": {
+      "state": "no_file",
+      "reason": null
+    }
+  },
+  {
+    "id": 25,
+    "seriesId": 2,
+    "season": 4,
+    "number": 12,
+    "title": null,
+    "airDate": "2026-12-18T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": false,
+    "watched": false,
+    "file": null,
+    "status": "upcoming",
+    "aired": false,
+    "download": null,
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": null,
+    "playback": {
+      "state": "no_file",
+      "reason": null
+    }
+  },
+  {
+    "id": 26,
+    "seriesId": 2,
+    "season": 4,
+    "number": 13,
+    "title": null,
+    "airDate": "2026-12-25T16:23:00.000Z",
+    "monitored": true,
+    "hasFile": false,
+    "watched": false,
+    "file": null,
+    "status": "upcoming",
+    "aired": false,
+    "download": null,
+    "pack": null,
+    "synthetic": false,
+    "progress": null,
+    "thumbUrl": null,
+    "playback": {
+      "state": "no_file",
+      "reason": null
+    }
+  }
+]

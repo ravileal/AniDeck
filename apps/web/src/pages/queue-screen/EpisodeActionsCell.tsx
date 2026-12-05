@@ -119,7 +119,8 @@ function cancelButton({ state, handlers }: CellContext): ReactElement {
         variant="ghost"
         aria-label={`Cancelar o download de ${state.code}`}
         title={`Cancelar o download de ${state.code}`}
-        disabled={state.locked}
+        /* The row's own write is in flight: the ring turns, and a second press is not a second cancel. */
+        disabled={state.locked || state.busy}
         onClick={(event) => {
           event.stopPropagation();
           handlers.onCancel(state.episode);
@@ -159,7 +160,7 @@ function jumpButton({ state, handlers }: CellContext): ReactElement {
       variant="ghost"
       aria-label={`Furar fila de ${state.code}`}
       title={`Furar fila de ${state.code}`}
-      disabled={state.locked}
+      disabled={state.locked || state.busy}
       onClick={(event) => {
         event.stopPropagation();
         handlers.onJumpQueue(state.episode);

@@ -61,7 +61,7 @@ if (!fs.existsSync(docPath)) {
 // A tabela diz "tem teste que prova"; ela não diz o que é um teste que prova. Essa definição mora em
 // docs/ui-testing.md e é exigida aqui para que a regra não vire folclore: sem as três fases de
 // transição e sem o par vermelho/verde escritos, o documento some e ninguém percebe.
-const testingDocPath = path.resolve(repoRoot, 'docs/ui-testing.md');
+const testingDocPath = path.resolve(repoRoot, flag('ui-doc', 'docs/ui-testing.md'));
 if (!fs.existsSync(testingDocPath)) {
   fail('docs/ui-testing.md is missing (the layer definitions back every "provado")');
 }
@@ -70,6 +70,44 @@ for (const needed of ['antes', 'durante', 'depois', 'vermelho/verde']) {
   if (!testingDoc.toLowerCase().includes(needed)) {
     fail(`docs/ui-testing.md does not state the "${needed}" rule`);
   }
+}
+
+/*
+ * A segunda tabela do mesmo documento: tipo de caso → arquivo que o cobre. Ela é a enumeração dos
+ * treze tipos do card; um tipo novo sem arquivo é um buraco, e buraco aqui é falha nomeada — não uma
+ * linha que ninguém lê. O medidor confere que o tipo existe, que o caminho existe e que o arquivo
+ * tem pelo menos um teste dentro.
+ */
+const ROW_TYPES = Array.from({ length: 13 }, (_, index) => index + 1);
+const typeFiles = new Map();
+for (const line of testingDoc.split(/\r?\n/)) {
+  if (!line.trimStart().startsWith('|')) continue;
+  const cells = line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+  if (cells.length !== 3 || !/^\d{1,2}$/.test(cells[0])) continue;
+  const type = Number(cells[0]);
+  const cited = (cells[2].match(/`([^`]+)`/) ?? [])[1] ?? null;
+  if (typeFiles.has(type)) fail(`docs/ui-testing.md lists row type ${type} twice`);
+  typeFiles.set(type, cited);
+}
+if (typeFiles.size === 0) fail('docs/ui-testing.md has no "tipo → arquivo" table');
+for (const type of ROW_TYPES) {
+  const cited = typeFiles.get(type);
+  if (cited === undefined) fail(`docs/ui-testing.md has no file for row type ${type} (buraco)`);
+  if (cited === null) fail(`docs/ui-testing.md row type ${type} cites no file (buraco)`);
+  const target = path.join(repoRoot, cited);
+  if (!fs.existsSync(target)) fail(`row type ${type} cites ${cited}, which does not exist`);
+  if (!/\bit\s*\(/.test(fs.readFileSync(target, 'utf8'))) {
+    fail(`row type ${type} cites ${cited}, which carries no test`);
+  }
+}
+const extraTypes = [...typeFiles.keys()].filter((type) => !ROW_TYPES.includes(type));
+if (extraTypes.length > 0) {
+  fail(`docs/ui-testing.md carries row type(s) outside 1..13: ${extraTypes.join(', ')}`);
 }
 
 const lines = fs.readFileSync(docPath, 'utf8').split(/\r?\n/);
