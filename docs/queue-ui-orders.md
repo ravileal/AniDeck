@@ -41,3 +41,15 @@ Aceite: o modal mostra o motivo (vindo da API), tem apenas o fechar (`✕` e/ou 
 inicial no fechar, e **nenhum** "Tentar novamente" dentro dele; acionar o retry na linha continua
 funcionando. Isso **inverte** o item 11 de `docs/conformance.md` (que hoje cita o retry dentro do
 modal) — a tabela tem de ser atualizada junto, com a nova medição.
+
+## 4. O anel de download precisa ter movimento enquanto baixa
+
+O arco `conic-gradient` do botão de download é **medidor**: ele mostra o percentual e não se mexe.
+Com torrent lento (~0,1%/15 s) a linha fica visualmente parada e parece travada. Pedido: um ponto de
+acento orbitando a trilha **enquanto o item está movendo**, parado quando estagna, e `animation: none`
+sob `prefers-reduced-motion` (o arco continua desenhado).
+
+O player (`liveplay`) já faz isso no anel central desde `2224965`; a linha deve falar a mesma língua.
+Prova exigida: `tests/visual/motion.spec.ts` com `transform` amostrado por frame, par
+`moving` × `stalled` e o caso de movimento reduzido.
+
