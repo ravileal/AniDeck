@@ -1005,6 +1005,67 @@
   overflow: hidden;
 }
 
+/*
+ * The one status word of a still (lane tv-status-tags): the owner's badge, back on the pixels after
+ * T87 took every caption away. It is absolutely positioned over the bottom-left of the artwork, so
+ * it costs the row no height and the grid keeps the geometry the visual contract pinned. Every
+ * colour is a theme token and the only motion (a colour cross-fade when the tone changes) stops in
+ * `prefers-reduced-motion`.
+ */
+.tv-series-status-tag {
+  position: absolute;
+  left: 14px;
+  bottom: 20px;
+  z-index: 1;
+  max-width: 168px;
+  padding: 1px 10px;
+  overflow: hidden;
+  border: 1px solid var(--muted, #9fb4cd);
+  border-radius: 999px;
+  background: var(--bg, #0b1422);
+  color: var(--text, #eaf0f8);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.tv-series-status-tag[data-tone='danger'] {
+  border-color: var(--danger, #f87171);
+  color: var(--danger, #f87171);
+}
+
+.tv-series-status-tag[data-tone='progress'] {
+  border-color: var(--accent, #00c9a7);
+  color: var(--accent, #00c9a7);
+}
+
+.tv-series-status-tag[data-tone='soon'] {
+  border-color: var(--text, #eaf0f8);
+  color: var(--text, #eaf0f8);
+}
+
+.tv-series-status-tag[data-tone='success'] {
+  border-color: var(--accent, #00c9a7);
+  color: var(--accent, #00c9a7);
+}
+
+.tv-series-status-tag[data-tone='neutral'] {
+  border-color: var(--muted, #9fb4cd);
+  color: var(--muted, #9fb4cd);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-series-status-tag {
+    transition: none;
+  }
+}
+
 .tv-series-item-meta {
   display: flex;
   align-items: center;

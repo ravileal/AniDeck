@@ -5068,3 +5068,249 @@ describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
     expect(progress).not.toMatch(/animation:/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// o badge de status e o dado fresco depois de excluir (lane tv-status-tags)
+// ---------------------------------------------------------------------------
+
+describe('<TvSeriesPage /> — badge de status e dado fresco (lane tv-status-tags)', () => {
+  const tagText = (): string | null =>
+    nodeOf('[data-card-id="4:2"]').querySelector('.tv-series-status-tag')?.textContent ?? null;
+
+  /**
+   * The screen before and after a real delete: E02 answers playable and keeps its 25 % progress
+   * until the `DELETE` is sent, and the same episode answers `no_file` with no progress afterwards.
+   * The `DELETE` itself is held open so the test can look at the row *during* the write.
+   */
+  const renderBadgeScreen = (): { deletes: string[]; release: () => void } => {
+    const series = detail();
+    const deletes: string[] = [];
+    let sent = false;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const removed = (): TvSeriesDetail => ({
+      ...series,
+      episodes: series.episodes.map((row) =>
+        row.number === 2
+          ? { ...row, hasFile: false, file: null, progress: null, status: 'ready' }
+          : row,
+      ),
+    });
+    stubFetch({
+      ...screenHandlers(series),
+      'GET /api/v1/series/2': () => jsonResponse({ body: sent ? removed() : series }),
+      '/api/v1/episodes/15/playback': () =>
+        jsonResponse({
+          body: sent
+            ? { ...playable(), mode: 'none', hash: null, file_index: null, reason: 'no_file' }
+            : playable(),
+        }),
+      'DELETE /api/v1/series/2/episodes/4/2/file': () => {
+        deletes.push('/api/v1/series/2/episodes/4/2/file');
+        sent = true;
+        return gate.then(() => jsonResponse({ status: 204 })) as unknown as Response;
+      },
+      'DELETE /api/v1/series/2/episodes/4/1/file': () => jsonResponse({ status: 204 }),
+      'DELETE /api/v1/series/2?deleteFiles=false': () =>
+        jsonResponse({ status: 200, body: { deletedFiles: 0 } }),
+    });
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    return { deletes, release: () => release() };
+  };
+
+  it('A5: excluir limpa progresso, playback e assistido, e o card cai para pronto para baixar', async () => {
+    const view = renderBadgeScreen();
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    // The playback answer lands after the card mounts: wait for the row the viewer really sees.
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-playable')).toBe('true'),
+    );
+
+    // ANTES: E02 tem 25% assistido, é playable e o badge diz baixado.
+    const watched = nodeOf('[data-card-id="4:2"]').querySelector<HTMLElement>('[data-tv-progress]');
+    expect(watched?.style.width).toBe('25%');
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-label')).toContain(
+      '6 de 24 min assistidos',
+    );
+    expect(tagText()).toBe('baixado');
+
+    // DURANTE: o delete em voo é o único estado; nada de progresso ou playback antigos.
+    await armAndDelete();
+    await waitFor(() => expect(view.deletes).toHaveLength(1));
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-episode-state')).toBe('removing');
+    expect(tagText()).toBe('removendo');
+    expect(nodeOf('[data-card-id="4:2"]').querySelector('[data-tv-progress]')).toBeNull();
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-playable')).toBe('false');
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-label')).not.toContain('assistido');
+
+    // A janela da remoção mantém o removendo; só o fechamento pinta o estado novo.
+    view.release();
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removal')).toBe('true'));
+    expect(tagText()).toBe('removendo');
+
+    // DEPOIS: o card está pronto para baixar, sem barra, sem 18 min e sem player.
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removing')).toBe('false'), {
+      timeout: REMOVAL_NOTICE_MS + 2000,
+    });
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-episode-state')).toBe('missing');
+    expect(tagText()).toBe('pronto para baixar');
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-label')).toContain(
+      'pronto para baixar',
+    );
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-label')).not.toMatch(
+      /assistid|faltam/,
+    );
+    expect(nodeOf('[data-card-id="4:2"]').querySelector('[data-tv-progress]')).toBeNull();
+    // No stale playback survives the delete: the row no longer offers play.
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-playable')).toBe('false');
+  }, 20000);
+
+  it('A6: o redownload depois do delete começa em 0 e não herda o percentual antigo', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const NEW_HASH = 'fedcba9876543210fedcba9876543210fedcba98';
+    const series = detail();
+    let deleted = false;
+    let downloading = false;
+    const watches: string[] = [];
+
+    const fresh = (): TvSeriesDetail => ({
+      ...series,
+      episodes: series.episodes.map((row) =>
+        row.number !== 2
+          ? row
+          : {
+              ...row,
+              hasFile: false,
+              file: null,
+              progress: null,
+              status: downloading ? 'downloading' : 'ready',
+              download: downloading
+                ? {
+                    queueItemId: 'new-q',
+                    state: 'downloading',
+                    phase: 'downloading',
+                    infoHash: NEW_HASH,
+                    prepareError: null,
+                    lastError: null,
+                    jumpedAt: null,
+                  }
+                : null,
+            },
+      ),
+    });
+
+    stubFetch({
+      ...screenHandlers(series),
+      'GET /api/v1/series/2': () => jsonResponse({ body: deleted ? fresh() : series }),
+      '/api/v1/episodes/15/playback': () =>
+        jsonResponse({
+          body: deleted
+            ? { ...playable(), mode: 'none', hash: null, file_index: null, reason: 'no_file' }
+            : playable(),
+        }),
+      'DELETE /api/v1/series/2/episodes/4/2/file': () => {
+        deleted = true;
+        return jsonResponse({ status: 204 });
+      },
+      'POST /api/v1/series/2/episodes/4/2/watch': () => {
+        downloading = true;
+        watches.push('watch');
+        return jsonResponse({ status: 202, body: { queueItemId: 'new-q', playback: null } });
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(focusedCardId()).toBe('4:2'));
+    await armAndDelete();
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removal')).toBe('true'));
+    await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removing')).toBe('false'), {
+      timeout: REMOVAL_NOTICE_MS + 2000,
+    });
+    expect(tagText()).toBe('pronto para baixar');
+    expect(nodeOf('[data-card-id="4:2"]').querySelector('[data-tv-progress]')).toBeNull();
+
+    // O novo download: sem amostra ainda, o card é processando — nada do 25%/42% antigo.
+    fireEvent.click(nodeOf('[data-download-id="4:2"]'));
+    await waitFor(() => expect(watches).toHaveLength(1));
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    expect(tagText()).toBe('processando');
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-label')).not.toMatch(/42%|baixado/);
+
+    // O primeiro sample do torrent novo é 0%: o badge começa em 0.
+    await waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThan(0));
+    const stream = FakeEventSource.instances[0] as FakeEventSource;
+    const row = queueRow({
+      id: 'new-q',
+      episodes: [2],
+      state: 'downloading',
+      phase: 'downloading',
+      source: { infoHash: NEW_HASH } as QueueItemDTO['source'],
+    });
+    stream.emit('queue', queueFrame([row]));
+    stream.emit('progress', {
+      topic: 'download.progress',
+      seq: 1,
+      receivedAt: '2026-11-14T12:00:00.000Z',
+      payload: {
+        source: 'transmission',
+        sampledAt: '2026-11-14T12:00:00.000Z',
+        count: 1,
+        torrents: [
+          {
+            infoHash: NEW_HASH,
+            name: 'Tokyo Revengers S04E02.mkv',
+            percent: 0,
+            rateDownload: 1000,
+            rateUpload: 0,
+            etaSeconds: null,
+            status: 4,
+            leftBytes: 1000,
+            totalBytes: 1000,
+            downloadedBytes: 0,
+            downloadDir: '/animes/Tokyo Revengers',
+            error: 0,
+            errorString: '',
+          },
+        ],
+      },
+    });
+    await waitFor(() => expect(tagText()).toBe('baixando 0%'));
+    expect(
+      (nodeOf('[data-card-id="4:2"]').getAttribute('aria-label') ?? '').toLowerCase(),
+    ).toContain('baixando 0%');
+    expect(nodeOf('[data-card-id="4:2"]').querySelector('[data-tv-progress]')).toBeNull();
+  }, 20000);
+
+  it('A7: o badge pinta só tokens do tema e para o movimento em reduced motion', () => {
+    const rule = cssRule('.tv-series-status-tag');
+    expect(rule).toMatch(/background:\s*var\(--/);
+    expect(rule).toMatch(/color:\s*var\(--/);
+    expect(rule).toMatch(/font-size:\s*1[4-9]px/);
+    for (const tone of ['danger', 'progress', 'soon', 'success', 'neutral']) {
+      expect(cssRule(`.tv-series-status-tag[data-tone='${tone}']`)).toMatch(/var\(--/);
+    }
+    expect(seriesCss()).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-status-tag \{\s*transition: none;/,
+    );
+  });
+});

@@ -16,6 +16,7 @@ import type { EpisodeOrb } from '../seriesNavigation';
 import type { TvEpisode, TvEpisodeProgress } from '../tvSeriesApi';
 import { actionsFor } from './actions';
 import type { EpisodeCardAction } from './actions';
+import { cardEpisodeOf } from './cardEpisode';
 import { deriveEpisodeCardState } from './state';
 import { stillNote } from './stillNote';
 import type { EpisodeCardState, EpisodePlaybackAnswer, EpisodeRemovalFlags } from './state';
@@ -64,6 +65,8 @@ export interface TvEpisodeRow {
   downloadable: boolean;
   /** `true` when this episode's `airDate` is still ahead of the device clock (`Em breve`). */
   upcoming: boolean;
+  /** The api's monitoring flag: an unaired row is either awaited or ready to be scheduled. */
+  monitored: boolean;
   hasFile: boolean;
   /** The built player URL; `null` when there is nothing to open. */
   playerUrl: string | null;
@@ -100,19 +103,6 @@ export interface EpisodeRowOptions {
    */
   transfer?: TransferVerdict | null;
 }
-
-/**
- * The state union's view of an episode: a structural subset, so a field the api adds never has to
- * be threaded through here.
- */
-const cardEpisodeOf = (episode: TvEpisode) => ({
-  id: episode.id,
-  aired: episode.aired === true,
-  airDate: episode.airDate,
-  hasFile: episode.hasFile === true,
-  download: episode.download ?? null,
-  progress: episode.progress,
-});
 
 /**
  * The api's answer, reduced to what decides playability.
@@ -274,6 +264,7 @@ export function episodeRow(
     canWatchNow: facts.actionable,
     downloadable: facts.actionable,
     upcoming: facts.upcoming,
+    monitored: episode.monitored === true,
     hasFile: episode.hasFile === true,
     playerUrl: facts.playerUrl,
     answer: playback,
@@ -283,7 +274,6 @@ export function episodeRow(
     percent: facts.percent,
     downloadPercent: facts.downloadPercent,
     orb: episodeOrb({ airDate: episode.airDate, progress: episode.progress, now }),
-    // T46 §2 + T84 §1: the badge is the union's, not the api's `hasFile` — see `sealOf`.
     seal: sealOf(state, facts.playable, playback?.subtitle?.state ?? null),
     note: stillNote(state, episode, playback),
     synthetic: episode.synthetic === true,

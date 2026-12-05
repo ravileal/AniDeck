@@ -343,3 +343,194 @@ describe('the artwork and the ring', () => {
     expect(display.ringPercent).toBe(43);
   });
 });
+
+describe('the one status tag of the card (lane tv-status-tags)', () => {
+  /**
+   * The owner's vocabulary, in its priority order. A row carries exactly one of these, so the matrix
+   * asserts both halves of each case: the tag it must speak and the tags it must not.
+   */
+  const VOCABULARY = [
+    'removendo',
+    'cancelando',
+    'falhou',
+    'baixando',
+    'processando',
+    'aguardando lançamento',
+    'pronto para agendar',
+    'baixado',
+    'pronto para baixar',
+  ] as const;
+
+  const spoken = (tag: string): string[] =>
+    VOCABULARY.filter((word) =>
+      word === 'baixando' ? tag.startsWith('baixando') : tag === word,
+    ).map((word) => (word === 'baixando' ? tag : word));
+
+  const inflight = (
+    overrides: Partial<TvEpisode> = {},
+    options: Parameters<typeof episodeRow>[3] = {},
+  ): ReturnType<typeof episodeDisplay> =>
+    displayOf(
+      {
+        hasFile: false,
+        download: {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+          lastError: null,
+          jumpedAt: null,
+        },
+        ...overrides,
+      },
+      null,
+      {},
+      options,
+    );
+
+  it.each<[string, ReturnType<typeof episodeDisplay>, string]>([
+    ['missing', displayOf({ hasFile: false }, null), 'pronto para baixar'],
+    ['unavailable', displayOf({ id: null, hasFile: false }, null), 'pronto para baixar'],
+    [
+      'upcoming monitorado',
+      displayOf({ aired: false, airDate: SOON, monitored: true }),
+      'aguardando lançamento',
+    ],
+    [
+      'upcoming não monitorado',
+      displayOf({ aired: false, airDate: SOON, monitored: false }),
+      'pronto para agendar',
+    ],
+    [
+      'preparing',
+      inflight(
+        {
+          download: {
+            queueItemId: 'q-1',
+            state: 'queued',
+            infoHash: null,
+            phase: 'queued',
+            prepareError: null,
+            lastError: null,
+            jumpedAt: null,
+          },
+        },
+        { transfer: { kind: 'not_started', percent: null } },
+      ),
+      'processando',
+    ],
+    [
+      'baixando com percentual',
+      inflight({}, { downloadPercent: 42, transfer: { kind: 'moving', percent: 42 } }),
+      'baixando 42%',
+    ],
+    [
+      'baixando sem amostra',
+      inflight({}, { transfer: { kind: 'undetermined', percent: null } }),
+      'processando',
+    ],
+    ['downloaded', displayOf(), 'baixado'],
+    ['unanswered', displayOf({}, null), 'baixado'],
+    [
+      'removing',
+      displayOf({}, playing(), { removal: { active: true, undoOpen: false, busy: false } }),
+      'removendo',
+    ],
+    [
+      'failed',
+      displayOf(
+        {
+          hasFile: false,
+          download: {
+            queueItemId: 'q-1',
+            state: 'failed',
+            infoHash: null,
+            phase: 'failed',
+            prepareError: null,
+            lastError: 'download_failed',
+            jumpedAt: null,
+          },
+        },
+        null,
+      ),
+      'falhou',
+    ],
+  ])('%s speaks only its own tag', (_name, display, expected) => {
+    expect(display.tag.text).toBe(expected);
+    expect(spoken(display.tag.text)).toEqual([expected]);
+    // The aria sentence carries the badge, so a screen reader hears the same status.
+    expect(display.label.toLowerCase()).toContain(display.tag.text.toLowerCase());
+  });
+
+  it('cancelando wins over a download in flight', () => {
+    const display = displayOf(
+      {
+        hasFile: false,
+        download: {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+          lastError: null,
+          jumpedAt: null,
+        },
+      },
+      null,
+      { pending: { phase: 'queuing', action: 'cancel', message: 'Cancelando…' } },
+      { downloadPercent: 42, transfer: { kind: 'moving', percent: 42 } },
+    );
+    expect(display.tag.text).toBe('cancelando');
+    expect(spoken(display.tag.text)).toEqual(['cancelando']);
+    expect(display.label.toLowerCase()).toContain('cancelando');
+  });
+
+  it('removendo wins over failed and over cancelando', () => {
+    const failed = displayOf(
+      {
+        hasFile: false,
+        download: {
+          queueItemId: 'q-1',
+          state: 'failed',
+          infoHash: null,
+          phase: 'failed',
+          prepareError: null,
+          lastError: 'download_failed',
+          jumpedAt: null,
+        },
+      },
+      null,
+      {
+        removal: { active: true, undoOpen: false, busy: true },
+        pending: { phase: 'queuing', action: 'cancel', message: 'Cancelando…' },
+      },
+    );
+    expect(failed.tag.text).toBe('removendo');
+    expect(spoken(failed.tag.text)).toEqual(['removendo']);
+  });
+
+  /**
+   * The reviewer's LOW: in the undo window the label used to say `removido` and then the badge was
+   * appended as `removendo`, so the viewer heard both words for the same fact. The badge stays
+   * `removendo` on the pixels; the spoken sentence says the removal once.
+   */
+  it.each([
+    [false, 'removendo o arquivo', ['removendo o arquivo'], ['removido']],
+    [true, 'removido', ['removido'], ['removendo']],
+  ] as const)(
+    'the removal speaks its own word once (undoOpen=%s)',
+    (undoOpen, expected, present, absent) => {
+      const display = displayOf({}, playing(), {
+        removal: { active: true, undoOpen, busy: false },
+      });
+      // The badge is still the removal's, whichever half of the window owns the row.
+      expect(display.tag.text).toBe('removendo');
+      expect(display.label).toContain(expected);
+      for (const word of present) expect(display.label).toContain(word);
+      for (const word of absent) expect(display.label).not.toContain(word);
+      // Never both removal words in the same accessible name.
+      expect(display.label).not.toMatch(/removido, removendo/);
+    },
+  );
+});
