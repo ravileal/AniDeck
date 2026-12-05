@@ -1,7 +1,7 @@
-import knexFactory from 'knex';
 import type { Knex } from 'knex';
 import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
+import { createKnexClient } from './client.js';
 import { ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
 import { createMigrationSource } from './migrations/index.js';
 import { KnexDescriptionRepository } from './repositories/description.repository.js';
@@ -67,31 +67,6 @@ export interface OpenDatabaseOptions {
   ensureDirectory?: boolean;
 }
 
-/** better-sqlite3 client with the pragmas the schema relies on (FKs for the cascades). */
-export const createKnexClient = (dbPath: string): Knex =>
-  knexFactory({
-    client: 'better-sqlite3',
-    connection: { filename: dbPath },
-    useNullAsDefault: true,
-    pool: {
-      min: 1,
-      max: 1,
-      afterCreate: (
-        connection: unknown,
-        done: (error: Error | null, connection: unknown) => void,
-      ): void => {
-        try {
-          const database = connection as { pragma(source: string): unknown };
-          database.pragma('foreign_keys = ON');
-          database.pragma('journal_mode = WAL');
-          done(null, connection);
-        } catch (error) {
-          done(error instanceof Error ? error : new Error(String(error)), connection);
-        }
-      },
-    },
-  });
-
 export interface MigrationResult {
   batch: number;
   migrations: string[];
@@ -151,6 +126,8 @@ export const openDatabase = async (options: OpenDatabaseOptions = {}): Promise<D
   return createDatabaseContext(db);
 };
 
+export { createKnexClient, DEFAULT_BUSY_TIMEOUT_MS, DEFAULT_FILE_POOL_MAX } from './client.js';
+export type { KnexClientOptions } from './client.js';
 export { DEFAULT_DB_PATH, ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
 export { DuplicateAnilistIdError, InvalidQueueStateError } from './errors.js';
 export { migrations, createMigrationSource } from './migrations/index.js';

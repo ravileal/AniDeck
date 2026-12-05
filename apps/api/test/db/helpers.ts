@@ -1,8 +1,23 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { openDatabase } from '../../src/db/index.js';
 import type { DatabaseContext } from '../../src/db/index.js';
+
+/**
+ * A database file that belongs to this vitest worker alone.
+ *
+ * Two sources of `database is locked` in a SQLite test suite: one file shared by parallel workers,
+ * and one file shared by several apps inside the same worker. Neither is possible here — the path
+ * is created under `mkdtemp` (unique even if the pool id is missing) and named with the worker, so a
+ * failure of this scheme shows up in the filename instead of as an intermittent lock. The `:memory:`
+ * database the api helpers use is stricter still: it is per connection, so no lock can exist.
+ */
+export const workerDatabasePath = (label = 'db'): string => {
+  const worker = process.env.VITEST_WORKER_ID ?? process.env.VITEST_POOL_ID ?? '0';
+  const dir = mkdtempSync(join(tmpdir(), `anime-tracker-${label}-w${worker}-`));
+  return join(dir, 'test.db');
+};
 
 /**
  * Every DB test gets its own directory under the OS temp dir — never inside the repository
@@ -18,16 +33,15 @@ export interface TempDatabase {
 export const createTempDatabase = async (
   options: { migrate?: boolean } = {},
 ): Promise<TempDatabase> => {
-  const dir = mkdtempSync(join(tmpdir(), 'anime-tracker-db-'));
-  const path = join(dir, 'test.db');
+  const path = workerDatabasePath();
   const context = await openDatabase({ path, migrate: options.migrate ?? true });
   return {
-    dir,
+    dir: dirname(path),
     path,
     context,
     async cleanup(): Promise<void> {
       await context.close();
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dirname(path), { recursive: true, force: true });
     },
   };
 };
