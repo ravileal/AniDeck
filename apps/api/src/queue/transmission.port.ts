@@ -1,10 +1,10 @@
 /**
  * Transmission RPC port (task T9.20).
  *
- * The api only *reads* the file list of a torrent; the actual selection is published as
+ * The api only *reads* the client: the file list of a torrent for the selection and the list of
+ * torrents it holds for the queue reconcile (T-orphan). The selection itself is published as
  * `download.files-selected` and applied by the executor, so a slow or unreachable download client
- * never blocks the request path. `selectFiles` exists for the adapter's tests and for the day the
- * api needs a synchronous write — the routes below do not use it.
+ * never blocks the request path.
  */
 
 /** DI token; inject with `@Inject(TRANSMISSION_PORT)`. */
@@ -26,18 +26,16 @@ export interface TorrentFile {
 export interface TransmissionPort {
   /** Files of the torrent with this infohash; `[]` when the client does not have it. */
   listFiles(infoHash: string): Promise<TorrentFile[]>;
+  /** `hashString` of every torrent the client holds; `[]` is an answer, a throw is not (T-orphan). */
+  listTorrentHashes(): Promise<string[]>;
   /** `wanted` = indices to download; every other index is marked unwanted. */
   selectFiles(infoHash: string, wanted: readonly number[]): Promise<void>;
-  /**
-   * Removes the torrent from the client, optionally deleting the payload it wrote (T25.1). A
-   * torrent the client no longer has is **not** an error: the payload is gone either way.
-   */
+  /** Removes the torrent and, optionally, the payload it wrote; an unknown torrent is no error. */
   removeTorrent(infoHash: string, deleteLocalData: boolean): Promise<void>;
   /**
    * `torrent-stop` (T43): pauses the transfer without removing anything. A torrent the client does
-   * not have (yet) is **not** an error — the queue row is `queued` until the executor adds it, and
-   * the stop then has nothing to stop. A client that cannot answer still throws, because that is
-   * the one case where the row must not claim it was paused.
+   * not have (yet) is **not** an error — the row is `queued` until the executor adds it. A client
+   * that cannot answer still throws: that is the case where the row must not claim a pause.
    */
   stopTorrent(infoHash: string): Promise<void>;
   /** `torrent-start` (T43): the other half of a pause; also a no-op for an unknown torrent. */

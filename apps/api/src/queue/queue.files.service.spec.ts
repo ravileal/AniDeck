@@ -46,6 +46,11 @@ class FakeTransmission implements TransmissionPort {
     return this.answer;
   }
 
+  /** The files route never asks which torrents exist; the port requires the method (T-orphan). */
+  async listTorrentHashes(): Promise<string[]> {
+    return [];
+  }
+
   async removeTorrent(): Promise<void> {
     // The files route never removes a torrent; the fake only satisfies the port (T25.1).
   }

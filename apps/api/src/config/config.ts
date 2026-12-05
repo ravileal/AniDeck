@@ -41,6 +41,7 @@ export const CONFIG_DEFAULTS = Object.freeze({
   torrentWatchdogStrikes: 2,
   torrentWatchdogMaxSwaps: 2,
   torrentWatchdogProbeTimeoutMs: 20_000,
+  torrentReconcileMinAgeSeconds: 180,
   /** T36: the liveplay player is opt-in per stack; `PLAYER_ENABLED=0` answers 503 on every playback. */
   playerEnabled: false,
   /** Public player origin the web embeds; empty means "the bundle has to know it" (VITE_PLAYER_URL). */
@@ -93,6 +94,8 @@ export interface AppConfig {
   readonly torrentWatchdogMaxSwaps: number;
   /** Budget of one synchronous `POST /run` call to the hub. */
   readonly torrentWatchdogProbeTimeoutMs: number;
+  /** How long a `queued`/`published` row may be missing from the client before it fails. */
+  readonly torrentReconcileMinAgeSeconds: number;
   /** T36: whether the playback routes answer at all (`PLAYER_ENABLED=1` on a stack with a player). */
   readonly playerEnabled: boolean;
   /** Public player origin (`PLAYER_URL`), handed to the web with every playback answer. */
@@ -161,12 +164,9 @@ const readCoreSection = (env: ConfigEnv, problems: string[]) => {
   };
 };
 
-/** The watchdog block: its switch and the four numeric budgets, in table order. */
+/** The watchdog block: its switch, the four probe budgets and the orphan grace window. */
 const readWatchdogSection = (env: ConfigEnv, problems: string[]) => {
-  const torrentWatchdogRaw = readText(env, 'TORRENT_WATCHDOG', '1');
-  if (torrentWatchdogRaw !== '0' && torrentWatchdogRaw !== '1') {
-    problems.push(`TORRENT_WATCHDOG must be 0 or 1 (got "${torrentWatchdogRaw}")`);
-  }
+  const torrentWatchdogRaw = readSwitch(env, problems, { key: 'TORRENT_WATCHDOG' });
 
   const torrentWatchdogMinAgeSeconds = readInteger(env, problems, {
     key: 'TORRENT_WATCHDOG_MIN_AGE_SECONDS',
@@ -192,13 +192,20 @@ const readWatchdogSection = (env: ConfigEnv, problems: string[]) => {
     min: 1_000,
     max: 120_000,
   });
+  const torrentReconcileMinAgeSeconds = readInteger(env, problems, {
+    key: 'TORRENT_RECONCILE_MIN_AGE_SECONDS',
+    fallback: CONFIG_DEFAULTS.torrentReconcileMinAgeSeconds,
+    min: 0,
+    max: 86_400,
+  });
 
   return {
-    torrentWatchdogRaw,
+    torrentWatchdog: torrentWatchdogRaw !== '0',
     torrentWatchdogMinAgeSeconds,
     torrentWatchdogStrikes,
     torrentWatchdogMaxSwaps,
     torrentWatchdogProbeTimeoutMs,
+    torrentReconcileMinAgeSeconds,
   };
 };
 
@@ -263,11 +270,7 @@ export const loadConfig = (env: ConfigEnv = process.env): AppConfig => {
     downloadsPath: readText(env, 'DOWNLOADS_PATH', CONFIG_DEFAULTS.downloadsPath),
     webDist: readText(env, 'WEB_DIST', CONFIG_DEFAULTS.webDist),
     mediaLinksDir: readText(env, 'MEDIA_LINKS_DIR', '').trim() || undefined,
-    torrentWatchdog: watchdog.torrentWatchdogRaw !== '0',
-    torrentWatchdogMinAgeSeconds: watchdog.torrentWatchdogMinAgeSeconds,
-    torrentWatchdogStrikes: watchdog.torrentWatchdogStrikes,
-    torrentWatchdogMaxSwaps: watchdog.torrentWatchdogMaxSwaps,
-    torrentWatchdogProbeTimeoutMs: watchdog.torrentWatchdogProbeTimeoutMs,
+    ...watchdog,
     playerEnabled: services.playerEnabledRaw === '1',
     playerUrl: services.playerUrl,
     playerInternalUrl: services.playerInternalUrl,

@@ -463,14 +463,27 @@ const BOOT_SCAN_SAFE: SafeDefault = {
   why: 'on by default: the folder the stack is pointed at is adopted at boot; `0` opts out',
 };
 
+/**
+ * T-orphan — neither stack sets it, and both should behave the same way: a row whose torrent has
+ * been absent from the client for three minutes is not coming back, and `0` would accuse a row the
+ * executor has not added yet.
+ */
+const RECONCILE_WINDOW_SAFE: SafeDefault = {
+  field: 'torrentReconcileMinAgeSeconds',
+  value: 180,
+  why: 'the 180 s grace window is the behaviour both stacks want; `0` would fail a row the executor has not added yet',
+};
+
 const SAFE_ABSENCE: Record<DeploymentId, Readonly<Record<string, SafeDefault>>> = {
   sandbox: {
     CORS_ORIGINS: CORS_SAFE,
     LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
+    TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
   },
   production: {
     CORS_ORIGINS: CORS_SAFE,
     LIBRARY_SCAN_ON_BOOT: BOOT_SCAN_SAFE,
+    TORRENT_RECONCILE_MIN_AGE_SECONDS: RECONCILE_WINDOW_SAFE,
     // Opt-in and documented, never enabled by the stack that ships: the media server has no library
     // pointed at it, so a value here would only create names nothing reads.
     MEDIA_LINKS_DIR: MEDIA_LINKS_SAFE,
@@ -820,8 +833,8 @@ if (PRODUCTION !== null) {
 
 describe('the census', () => {
   it('counts every variable the api reads, and where it reads it', () => {
-    // 25 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts)…
-    expect(CONFIG_KEYS).toHaveLength(25);
+    // 26 through loadConfig (the env table plus CORS_ORIGINS, read in env.ts)…
+    expect(CONFIG_KEYS).toHaveLength(26);
     expect(CONFIG_KEYS).toEqual(
       expect.arrayContaining([
         'ANIME_INPLACE',
@@ -829,6 +842,7 @@ describe('the census', () => {
         'MEDIA_LINKS_DIR',
         'PLAYER_ENABLED',
         'PLAYER_TOKEN',
+        'TORRENT_RECONCILE_MIN_AGE_SECONDS',
         'TORRENT_WATCHDOG_PROBE_TIMEOUT_MS',
       ]),
     );

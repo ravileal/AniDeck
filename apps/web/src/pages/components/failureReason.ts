@@ -23,6 +23,9 @@ const FAILURE_SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   grab_failed: 'O tracker não conseguiu enviar este episódio para o cliente de download.',
   torrent_swapped:
     'O download foi trocado por outro torrent e o novo não cumpriu a regra de saúde.',
+  // T-orphan: the row was published, the torrent is not in the client any more.
+  torrent_missing:
+    'O cliente não tem mais este download: ele foi removido por fora e o episódio não vai baixar sozinho.',
   no_healthy_peers:
     'Nenhum par saudável apareceu para este torrent: o download ficou parado e foi encerrado.',
   // The bytes arrived and the library refused them.

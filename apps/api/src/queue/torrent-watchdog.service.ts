@@ -7,13 +7,14 @@ import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
 import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
+import { reconcileMissingTorrents } from './queue.reconcile.js';
+import { dueRows, describe, isPaused } from './torrent-watchdog.rows.js';
 import { NO_HEALTHY_PEERS, TorrentSwapService } from './torrent-swap.service.js';
 import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
 import { TORRENT_HEALTH_PORT } from './torrent-health.port.js';
 import type { TorrentHealthPort } from './torrent-health.port.js';
-
-/** The two states a torrent can be judged in; `queued` has not reached the client yet. */
-export const WATCHDOG_STATES = ['published', 'downloading'] as const;
+import { TRANSMISSION_PORT } from './transmission.port.js';
+import type { TransmissionPort } from './transmission.port.js';
 
 /** States that mean "a download is on the way": any of them keeps the hub clock awake (T28.5). */
 export const IN_FLIGHT_STATES = ['queued', 'published', 'downloading'] as const;
@@ -54,9 +55,11 @@ export const JUDGEMENT_TALLY: Readonly<Record<Judgement, { probed: number; swaps
  * idle tracker costs the hub one paused activity instead of a webhook every minute forever.
  *
  * One run at a time: a delivery that arrives while a pass is still probing answers `skipped`, so a
- * hub retry cannot double-count strikes. A run lists the rows in flight, ignores anything younger
- * than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, and asks the hub for the health of **all** remaining
- * infohashes in one command (T30.1): a pass costs one container however many rows it judges.
+ * hub retry cannot double-count strikes. Before judging anything, the pass fails the rows whose
+ * torrent the client no longer holds (T-orphan). A run lists the rows in flight, ignores anything
+ * younger than `TORRENT_WATCHDOG_MIN_AGE_SECONDS`, and asks the hub for the health of **all**
+ * remaining infohashes in one command (T30.1): a pass costs one container however many rows it
+ * judges.
  *
  * - `healthy` / `complete` / `stopped` complete → strikes reset to 0;
  * - `no_peers` / `idle` / `missing` / `stopped` incomplete → strikes += 1 (T39: `stopped` is only
@@ -75,6 +78,13 @@ export class TorrentWatchdogService implements OnModuleInit {
   private readonly logger = new Logger(TorrentWatchdogService.name);
   private running = false;
   private lastTick: WatchdogTick = EMPTY_TICK;
+
+  /**
+   * The client the orphan reconcile reads (T-orphan). Property injection, so the constructor keeps
+   * the five collaborators the pass judges with — the client is read once per pass, never judged.
+   */
+  @Inject(TRANSMISSION_PORT)
+  private transmission!: TransmissionPort;
 
   constructor(
     @Inject(QUEUE_REPOSITORY) private readonly queue: QueueRepository,
@@ -101,7 +111,7 @@ export class TorrentWatchdogService implements OnModuleInit {
         await this.clock.sleep();
         return;
       }
-      const rows = await this.inFlightRows();
+      const rows = await this.inFlightRows(new Date());
       if (rows.length > 0) await this.clock.wake();
       else await this.clock.sleep();
       this.logger.log(
@@ -146,7 +156,7 @@ export class TorrentWatchdogService implements OnModuleInit {
   async runOnce(now: Date): Promise<WatchdogTick> {
     if (!this.config.torrentWatchdog) return EMPTY_TICK;
 
-    const rows = await this.inFlightRows();
+    const rows = await this.inFlightRows(now);
     const due = dueRows(rows, now, this.config.torrentWatchdogMinAgeSeconds);
     let probed = 0;
     let swaps = 0;
@@ -203,8 +213,19 @@ export class TorrentWatchdogService implements OnModuleInit {
    * A paused row (T43) is left out for the same reason: there is nothing to judge, and counting it
    * would keep a paused download ticking the hub forever. `QueueService.resume` wakes the clock
    * again when the torrent is running.
+   *
+   * The answer is *what is really in flight*, not what the rows claim: the orphan reconcile runs
+   * first (T-orphan), so a row whose torrent left the client is `failed` before it can be counted
+   * here — and before any probe could rewrite its reason with a health verdict.
    */
-  private async inFlightRows(): Promise<QueueItem[]> {
+  private async inFlightRows(now: Date): Promise<QueueItem[]> {
+    // T-orphan: a row whose torrent left the client is not in flight, whatever its state says.
+    // Reconciling before the list is built keeps the pass to one client read and makes the answer
+    // honest for its two callers, the tick and the boot.
+    await reconcileMissingTorrents(
+      { queue: this.queue, transmission: this.transmission, config: this.config },
+      now,
+    );
     const lists = await Promise.all(IN_FLIGHT_STATES.map((state) => this.queue.list({ state })));
     return lists
       .flat()
@@ -242,32 +263,3 @@ export class TorrentWatchdogService implements OnModuleInit {
     return 'swap';
   }
 }
-
-/**
- * A torrent the user paused (T43) is never judged: it is stopped on purpose, so its "no peers" is
- * the user's decision and not a dead swarm. Without this the pause would become a swap — or a
- * `failed` row — within `strikes × 60 s`.
- */
-const isPaused = (row: Pick<QueueItem, 'pausedAt'>): boolean =>
-  row.pausedAt !== null && row.pausedAt !== undefined;
-
-/**
- * The rows worth a probe: in the two judged states, with an infohash, not paused by the user, and
- * old enough that its absence of peers is a fact rather than an early verdict.
- */
-const dueRows = (rows: readonly QueueItem[], now: Date, minAgeSeconds: number): QueueItem[] => {
-  const minAgeMs = minAgeSeconds * 1_000;
-  const nowMs = now.getTime();
-
-  return rows.filter((row) => {
-    if (!(WATCHDOG_STATES as readonly string[]).includes(row.state)) return false;
-    if (row.infoHash === null || row.infoHash.trim() === '') return false;
-    if (isPaused(row)) return false;
-    const createdAt = Date.parse(row.createdAt);
-    if (!Number.isFinite(createdAt)) return false;
-    return nowMs - createdAt >= minAgeMs;
-  });
-};
-
-const describe = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);

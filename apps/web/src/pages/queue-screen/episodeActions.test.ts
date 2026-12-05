@@ -89,3 +89,41 @@ describe('deriveEpisodeActionsState — waiting in the client queue', () => {
     expect(state.play).not.toBeNull();
   });
 });
+
+/**
+ * T-orphan: the api now fails a row whose torrent left the client, so the row stops printing
+ * "Fila de download" and offers the retry. The modal is handed the api's own code, which
+ * `failureReason.ts` turns into the PT-BR sentence.
+ */
+describe('deriveEpisodeActionsState — a download the client no longer has', () => {
+  const orphan = (): EpisodeDTO =>
+    episode({
+      status: 'failed',
+      download: {
+        queueItemId: 'queue-2',
+        state: 'failed',
+        infoHash: '7345fecf5768f2065ba59ce92f5c131345c2ea11',
+        phase: 'failed',
+        prepareError: null,
+        lastError: 'torrent_missing',
+        jumpedAt: null,
+      },
+    });
+
+  it('moves the row from the waiting tag to the failure, with the retry as its verb', () => {
+    const state = deriveEpisodeActionsState(
+      input({ episode: orphan(), transfer: { kind: 'settled', percent: null } }),
+    );
+
+    expect(state.kind).toBe('failed');
+    expect(state.waiting).toBe(false);
+    expect(state.primary).toBe('retry');
+    expect(state.failure).toEqual({ reason: 'torrent_missing' });
+    expect(state.play).toBeNull();
+  });
+
+  it('keeps the waiting tag off the label, so the row never claims a queue it left', async () => {
+    const { episodeStatusLabel } = await import('./episodeStatus');
+    expect(episodeStatusLabel(orphan(), false, { kind: 'settled', percent: null })).toBe('Falhou');
+  });
+});

@@ -124,6 +124,11 @@ const build = (
     updateHealth,
     transition,
     countSwapsInChain: countSwaps,
+    // T-orphan: the reconcile reads the audit trail to date the row's current state.
+    listTransitionsFor: async (ids: string[]) =>
+      new Map(
+        ids.map((id) => [id, [{ from: 'queued', to: 'published', eventId: null, at: CREATED }]]),
+      ),
   } as unknown as QueueRepository;
 
   const answer = options.healths as TorrentHealth | null | undefined;
@@ -136,7 +141,6 @@ const build = (
       byHash: new Map(hashes.map((hash) => [hash, answer])),
     };
   });
-  const port = { probe } as unknown as TorrentHealthPort;
   const swap = vi.fn(async () => ({ id: 'swap-1' }));
   const swaps = { swap } as unknown as import('./torrent-swap.service.js').TorrentSwapService;
 
@@ -144,7 +148,21 @@ const build = (
   const sleep = vi.fn(async () => undefined);
   const clock = { wake, sleep } as unknown as TorrentWatchdogClock;
 
-  const service = new TorrentWatchdogService(queue, port, swaps, clock, options.config ?? config());
+  const service = new TorrentWatchdogService(
+    queue,
+    { probe } as unknown as TorrentHealthPort,
+    swaps,
+    clock,
+    options.config ?? config(),
+  );
+  // T-orphan: the reconcile asks the client which torrents it holds. Here the client holds every
+  // row this spec lists, so no case below is about a missing torrent by accident.
+  Object.assign(service, {
+    transmission: {
+      listTorrentHashes: async () =>
+        stateRows.map((item) => item.infoHash).filter((hash) => hash !== null),
+    },
+  });
   return {
     service,
     rows: stateRows,

@@ -44,6 +44,7 @@ const importer: ImporterPort = {
 
 const transmission: TransmissionPort = {
   listFiles: async () => [],
+  listTorrentHashes: async () => [],
   selectFiles: async () => undefined,
   removeTorrent: async () => undefined,
   stopTorrent: async () => undefined,

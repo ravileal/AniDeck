@@ -115,6 +115,11 @@ export class TransmissionStub implements TransmissionPort {
     return [];
   }
 
+  /** The delete path never lists the client; the port requires the method (T-orphan). */
+  async listTorrentHashes(): Promise<string[]> {
+    return [];
+  }
+
   async selectFiles(): Promise<void> {
     return;
   }

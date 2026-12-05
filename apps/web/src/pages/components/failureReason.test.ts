@@ -40,6 +40,17 @@ describe('failureSentence', () => {
     expect(failureSentence('file_missing')).toContain('não está mais no disco');
   });
 
+  // T-orphan: the row said "Fila de download" for ever and the modal had nothing to say about it.
+  it('explains a torrent the client no longer holds, and says it will not download by itself', () => {
+    const sentence = failureSentence('torrent_missing');
+
+    expect(sentence).toBe(
+      'O cliente não tem mais este download: ele foi removido por fora e o episódio não vai baixar sozinho.',
+    );
+    expect(sentence).not.toContain('torrent_missing');
+    expect(failureCode('torrent_missing')).toBe('torrent_missing');
+  });
+
   it('quotes a reason it does not know instead of hiding it behind a generic sentence', () => {
     expect(failureSentence('quota_exceeded')).toBe('O servidor informou “quota_exceeded”.');
     expect(failureSentence('quota_exceeded')).not.toBe('Não foi possível concluir esta ação.');

@@ -37,6 +37,7 @@ is not always the knob an operator sets.
 | `TORRENT_WATCHDOG_STRIKES` | `2` | consecutive bad verdicts before a swap |
 | `TORRENT_WATCHDOG_MAX_SWAPS` | `2` | swaps allowed per chain; past it the row fails |
 | `TORRENT_WATCHDOG_PROBE_TIMEOUT_MS` | `20000` | budget of one synchronous `POST /run` |
+| `TORRENT_RECONCILE_MIN_AGE_SECONDS` | `180` | grace window of the orphan reconcile: a `queued`/`published` row whose torrent the client does not list fails with `torrent_missing` only after this long in its state. `0` is legal and fails a row the executor has not added yet; neither deployment sets it |
 | `PLAYER_ENABLED` | `0` | `1` answers the playback routes; `0` answers `503 player_disabled` on both. Both deployments set `1` for the api (the sandbox literally, production in `docker-compose.anime.yml`), because each declares a `player` service — a stack with a player and no flag answered 503 with a healthy player next to it |
 | `PLAYER_URL` | *(empty)* | public player origin the web mounts (answered as `playerBaseUrl` — no token — and as `playerUrl`, which carries it); empty = the bundle carries it |
 | `PLAYER_INTERNAL_URL` | `http://player:8080` | in-stack player address the api calls (never the ingress) |
@@ -682,6 +683,18 @@ When the chain already performed `TORRENT_WATCHDOG_MAX_SWAPS` swaps, or no candi
 the dropped row becomes `failed` with `last_error='no_healthy_peers'` and the episodes stay due for
 the airing scan. Every attempt appends a `download_swaps` row, including `reason='no_candidate'` with
 `next_download_id=NULL`.
+
+**Orphan rows (`torrent_missing`).** The same pass first reconciles the rows the client is supposed
+to hold against the torrents it actually lists (`torrent-get` with `fields:["hashString"]`, one RPC
+per pass). A `queued`/`published` row with a well-formed infohash that the client does not list —
+after `TORRENT_RECONCILE_MIN_AGE_SECONDS` in that state, from the transition that put it there —
+becomes `failed` with `last_error='torrent_missing'`. Nothing is deleted and nothing is re-grabbed:
+the payload may still be on disk and the retry is the explicit `POST /api/v1/queue/:id/retry`. The
+pass writes nothing when the client cannot answer (a network/RPC error is not "the torrent is
+gone"), never touches a row inside the window, a paused row, a row that already settled
+(`failed`/`imported`/…) or one whose infohash is not a v1 hex hash, and re-reads a row's state
+before failing it, so a pass that races an import or a retry can never overwrite it. `TORRENT_WATCHDOG=0`
+disables the pass altogether, and with it this reconcile.
 
 `swapped` is terminal, not retryable and not active: it means "this row was replaced by the next
 candidate", distinct from `failed`. `QueueItemDTO.chainId` is always present (the row's own id when it
