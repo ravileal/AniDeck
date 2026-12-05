@@ -25,49 +25,30 @@ afterEach(() => {
 });
 
 describe('TvFailureDialog', () => {
-  it('opens on the first action and walks every button, wrapping (T85)', () => {
+  it('opens on the close and has no other action to walk (card order §3)', () => {
     render(
       <TvFailureDialog
         code="S01E03"
         title="Episódio 3"
         reason="no_healthy_peers"
-        onRetry={vi.fn()}
         onClose={vi.fn()}
       />,
     );
 
-    // The dialog took the focus in the frame it opened: the ring starts on the first action.
-    expect(focusedAction()).toBe('retry');
-    const walk: Array<string | null> = [focusedAction()];
-
+    // The dialog took the focus in the frame it opened: the only control is the way out.
+    expect(focusedAction()).toBe('close');
     press('ArrowRight');
-    walk.push(focusedAction());
-    press('ArrowRight');
-    walk.push(focusedAction());
+    expect(focusedAction()).toBe('close');
     press('ArrowLeft');
-    walk.push(focusedAction());
-
-    // The listing, in order: retry → close → retry (wrap) → close.
-    expect(walk).toEqual(['retry', 'close', 'retry', 'close']);
-    expect(document.activeElement?.textContent).toBe('Fechar');
+    expect(focusedAction()).toBe('close');
+    expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    expect(document.querySelector('[data-dialog-action="retry"]')).toBeNull();
   });
 
-  it('presses the button under the ring with OK, and leaves with Voltar', () => {
-    const onRetry = vi.fn();
+  it('closes with OK on the close, and leaves with Voltar', () => {
     const onClose = vi.fn();
-    render(
-      <TvFailureDialog
-        code="S01E03"
-        reason="hub_unavailable"
-        onRetry={onRetry}
-        onClose={onClose}
-      />,
-    );
+    render(<TvFailureDialog code="S01E03" reason="hub_unavailable" onClose={onClose} />);
 
-    press('Enter');
-    expect(onRetry).toHaveBeenCalledTimes(1);
-
-    press('ArrowRight');
     press('Enter');
     expect(onClose).toHaveBeenCalledTimes(1);
 
@@ -75,7 +56,7 @@ describe('TvFailureDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('offers only Fechar when another attempt cannot fix the failure', () => {
+  it('offers only Fechar for every failure, retryable or not', () => {
     render(<TvFailureDialog code="S01E04" reason="player_refused" onClose={vi.fn()} />);
 
     expect(focusedAction()).toBe('close');

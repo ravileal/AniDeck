@@ -17,6 +17,8 @@ export interface EpisodeStatusCellProps {
   finished: boolean;
   /** The download client's own evidence for the covering torrent (`transferOf`). */
   transfer?: TransferVerdict | null;
+  /** A write is in flight or the season is being re-read: only the verb/ring speaks. */
+  settling?: boolean;
   onDetails: (episode: EpisodeDTO) => void;
 }
 
@@ -25,6 +27,7 @@ export function EpisodeStatusCell({
   code,
   finished,
   transfer = null,
+  settling = false,
   onDetails,
 }: EpisodeStatusCellProps): ReactElement {
   return (
@@ -33,6 +36,7 @@ export function EpisodeStatusCell({
       code={code}
       finished={finished}
       transfer={transfer}
+      settling={settling}
       onDetails={onDetails}
     />
   );

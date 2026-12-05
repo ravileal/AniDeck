@@ -102,8 +102,8 @@ export interface EpisodeRowProps {
   seriesTitle?: string;
   busyKey?: string | null;
   removingKey?: string | null;
-  removedKey?: string | null;
   armedKey?: string | null;
+  reading?: boolean;
   handlers?: Partial<RowHandlers>;
 }
 
@@ -122,8 +122,8 @@ export function episodeRow({
   seriesTitle = 'Yagate Kimi ni Naru',
   busyKey = null,
   removingKey = null,
-  removedKey = null,
   armedKey = null,
+  reading = false,
   handlers,
 }: EpisodeRowProps): EpisodeRowRender {
   const merged: RowHandlers = { ...noopHandlers(), ...handlers };
@@ -134,8 +134,8 @@ export function episodeRow({
     seriesTitle,
     busyKey,
     removingKey,
-    removedKey,
     armedKey,
+    reading,
     transfer,
     percent,
   });

@@ -12,8 +12,9 @@ import './undo.css';
  * 1. **The press is the decision.** `DELETE` goes out on the second press; the trash arms on the
  *    first one and *no legend* asks for the confirmation — the danger ring and the check glyph are
  *    the whole question.
- * 2. **The item leaves.** During the notice the row carries `data-removal` and CSS fades it, so the
- *    gap closes instead of the item blinking out.
+ * 2. **The item stays in its place and is already final.** During the write the row carries
+ *    `data-removing` and dims; when the answer lands it is painted in its final shape (no file →
+ *    "Pronto para baixar"). There is no exit window and no `data-removal` mark to leave behind.
  * 3. **The notice informs, and offers nothing.** There is no "Desfazer": a file that was unlinked
  *    does not come back from the disk, so a button that silently re-downloaded it was a promise the
  *    surface could not keep. The toast names what left and stops there — and the television prints

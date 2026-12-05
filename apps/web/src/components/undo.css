@@ -64,18 +64,10 @@
 /*
  * The episode table is the kit's, so a row cannot take attributes of its own: the action cell carries
  * the mark and `:has()` lets it speak for its `<tr>`. A table row cannot collapse its height without
- * breaking the columns, so the exit is the fade — the row comes back in the api's own shape (no file)
- * when the notice closes.
- *
- * T68: the fade belongs to the notice (`data-removal`) only. `data-removing` is the write still in
- * flight: the row holds its place, dimmed, and takes no pointer — a row that faded while the DELETE
- * ran was the blink T64 removed.
+ * breaking the columns, so the write keeps the row's place and dims it; when the answer lands the
+ * row is already painted in its final shape. There is no exit window and no row-level "removed"
+ * mark: the notice is the toast beside the table, never a state of the row.
  */
-.ui-data-table tbody tr:has([data-removal='true']) {
-  animation: removal-row-leave 220ms ease-in both;
-  pointer-events: none;
-}
-
 .ui-data-table tbody tr:has([data-removing='true']) {
   opacity: 0.82;
   pointer-events: none;
@@ -90,15 +82,6 @@
   pointer-events: none;
 }
 
-@keyframes removal-row-leave {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
 @keyframes removal-card-leave {
   from {
     opacity: 1;
@@ -111,7 +94,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-data-table tbody tr:has([data-removal='true']),
+  .ui-data-table tbody tr:has([data-removing='true']),
   .series-card-wrap[data-removing='true'] {
     animation: none;
     opacity: 0.35;

@@ -15,15 +15,12 @@ export interface FailureDialogHostProps {
   rows: readonly TvEpisodeRow[];
   /** `row.key` of the failure on screen, or `null` while the dialog is closed. */
   activeKey: string | null;
-  /** The screen's retry for one row — the same verb the card's `Tentar novamente` runs. */
-  onRetry: (row: TvEpisodeRow) => void;
   onClose: () => void;
 }
 
 export function FailureDialogHost({
   rows,
   activeKey,
-  onRetry,
   onClose,
 }: FailureDialogHostProps): ReactElement | null {
   const row =
@@ -36,14 +33,6 @@ export function FailureDialogHost({
       code={row.code}
       title={row.title}
       reason={failed?.reason ?? null}
-      onRetry={
-        failed?.retryable === true
-          ? () => {
-              onRetry(row);
-              onClose();
-            }
-          : undefined
-      }
       onClose={onClose}
     />
   );

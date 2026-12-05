@@ -48,9 +48,10 @@ describe('the conditional class and its attributes', () => {
 
     cleanup();
     const idle = render(episodeRow({ episode: episode({ status: 'ready' }) }).element);
-    const idleGroup = idle.container.querySelector('[data-removing]');
-    expect(idleGroup?.getAttribute('data-removing')).toBe('false');
-    expect(idleGroup?.hasAttribute('aria-busy')).toBe(false);
+    // The write's attribute is absent outside the write: no `data-removing="false"` hangs on the row.
+    expect(idle.container.querySelector('[data-removing]')).toBeNull();
+    const idleGroup = idle.container.querySelector('[aria-busy]');
+    expect(idleGroup).toBeNull();
   });
 
   it('the armed trash carries data-armed and no ring; the removing one carries the ring', () => {

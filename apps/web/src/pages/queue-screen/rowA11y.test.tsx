@@ -153,16 +153,15 @@ describe('disabled and aria-disabled tell the same story', () => {
 });
 
 describe('the dialog takes the focus and gives it back', () => {
-  it('lands on the action, which is what the sentence promises', async () => {
+  it('lands on the close: closing is the only action the dialog has', async () => {
     render(episodeRow({ episode: failed() }).element);
     fireEvent.click(screen.getByRole('button', { name: 'Por que E02 falhou' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Falha em E02' });
     await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(dialog).getByRole('button', { name: 'Tentar novamente' }),
-      ),
+      expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Fechar' })),
     );
+    expect(within(dialog).queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
   });
 });
 

@@ -40,7 +40,6 @@ const input = (overrides: Partial<EpisodeActionsInput> = {}): EpisodeActionsInpu
   disabled: false,
   busy: false,
   removing: false,
-  removed: false,
   armed: false,
   transfer: { kind: 'queued', percent: 43 },
   ...overrides,

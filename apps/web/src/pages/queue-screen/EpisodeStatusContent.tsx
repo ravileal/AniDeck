@@ -47,6 +47,11 @@ export interface EpisodeStatusContentProps {
   code: string;
   finished: boolean;
   transfer: TransferVerdict | null;
+  /**
+   * A write is in flight or the season is being re-read: the row shows only the verb/ring, so the
+   * supporting legends (badge word, queue hint, awaiting sentence, resume count) stay out.
+   */
+  settling?: boolean;
   onDetails: (episode: EpisodeDTO) => void;
 }
 
@@ -71,8 +76,27 @@ export function EpisodeStatusContent({
   code,
   finished,
   transfer,
+  settling = false,
   onDetails,
 }: EpisodeStatusContentProps): ReactElement {
+  /*
+   * The live region is mounted even while it says nothing (and while the row is settling): a region
+   * that mounts with its text never announces it. `display: contents` keeps the cell's layout.
+   */
+  const liveRegion = (children: ReactElement | null): ReactElement => (
+    <span
+      role="status"
+      aria-live="polite"
+      data-episode-status="true"
+      style={{ display: 'contents' }}
+    >
+      {children}
+    </span>
+  );
+
+  // The middle of a transition shows the verb or the ring only: no sentence competes with it.
+  if (settling) return liveRegion(null);
+
   const badge = statusBadge(episode, finished, transfer);
   const progressLine = episodeProgressLabel(episode);
   const openable = episode.hasFile || (episode.download ?? null) !== null;
@@ -80,13 +104,8 @@ export function EpisodeStatusContent({
   const hint = playerFailureReason(episode.playback?.reason) ?? transferSentence(transfer);
   const label = `Detalhes do download de ${code}`;
 
-  return (
-    /*
-     * One polite live region per row, mounted even when the badge is empty: a region that mounts
-     * with its text never announces it, and a status that changes under a keyboard user is exactly
-     * what the user cannot see. `display: contents` keeps the cell's layout untouched.
-     */
-    <span role="status" aria-live="polite" style={{ display: 'contents' }}>
+  return liveRegion(
+    <>
       {openable && badge !== null ? (
         <button
           type="button"
@@ -104,6 +123,6 @@ export function EpisodeStatusContent({
         badge
       )}
       {progressLine === null ? null : <span style={progressLineStyle}>{progressLine}</span>}
-    </span>
+    </>,
   );
 }

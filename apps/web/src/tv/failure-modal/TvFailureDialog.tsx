@@ -24,8 +24,6 @@ export interface TvFailureDialogProps {
   title?: string;
   /** `download.lastError`, `download.prepareError` or `playback.reason`, verbatim. */
   reason: string | null;
-  /** Offers the retry beside "Fechar"; absent when another attempt cannot change the outcome. */
-  onRetry?: () => void;
   onClose: () => void;
 }
 
@@ -42,11 +40,10 @@ export function TvFailureDialog({
   code,
   title,
   reason,
-  onRetry,
   onClose,
 }: TvFailureDialogProps): ReactElement {
-  const retryable = onRetry !== undefined;
-  const ring = useDialogRing(retryable ? 2 : 1);
+  // Closing is the only control, so the ring has one stop and the focus starts on it.
+  const ring = useDialogRing(1);
   const panelRef = useRef<HTMLDivElement | null>(null);
   /**
    * Where the focus was before the dialog took it (captured on the first render, before the ring
@@ -95,26 +92,13 @@ export function TvFailureDialog({
           {failureSentence(reason)}
         </p>
         <div className="tv-dialog-actions">
-          {onRetry === undefined ? null : (
-            <button
-              type="button"
-              className="tv-dialog-action"
-              data-tv-card
-              data-dialog-action="retry"
-              data-focused={ring.index === 0 ? 'true' : 'false'}
-              ref={ring.register(0)}
-              onClick={onRetry}
-            >
-              Tentar novamente
-            </button>
-          )}
           <button
             type="button"
             className="tv-dialog-action"
             data-tv-card
             data-dialog-action="close"
-            data-focused={ring.index === (retryable ? 1 : 0) ? 'true' : 'false'}
-            ref={ring.register(retryable ? 1 : 0)}
+            data-focused={ring.index === 0 ? 'true' : 'false'}
+            ref={ring.register(0)}
             onClick={onClose}
           >
             Fechar

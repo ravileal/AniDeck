@@ -34,8 +34,6 @@ export interface EpisodeActionsInput {
   busy: boolean;
   /** This row's `DELETE …/file` is in flight (T64): the row stays put and nothing answers. */
   removing: boolean;
-  /** The file is gone and the undo window is open: the mark is the whole cell (T54/T68). */
-  removed: boolean;
   /** The trash is armed: the first press asked, the second one deletes (T64). */
   armed: boolean;
   /** The client's own verdict (`transferOf`); the only proof the download is waiting in its queue. */
@@ -79,7 +77,7 @@ export interface EpisodeActionsState {
 export function deriveEpisodeActionsState(input: EpisodeActionsInput): EpisodeActionsState {
   const { episode, code, seriesTitle } = input;
   const waiting = isWaitingDownload(episode, input.transfer);
-  const kind = kindOf(episode, input.finished, input.removed, waiting);
+  const kind = kindOf(episode, input.finished, waiting);
   return {
     kind,
     episode: input.episode,

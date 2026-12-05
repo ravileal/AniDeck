@@ -13,7 +13,6 @@ import type { EpisodeDTO } from '../../api/types';
 
 /** What the row is, as the cell reads it. */
 export const EPISODE_CELL_KINDS = [
-  'removed',
   'preparation-failed',
   'file',
   'synthetic',
@@ -57,7 +56,6 @@ const STATUS_KIND: Readonly<Record<string, EpisodeCellKind>> = Object.freeze({
 /** Which verb each kind owns. `quiet` is the future row: the stopwatch icon is its only control. */
 export const EPISODE_PRIMARY: Readonly<Record<EpisodeCellKind, EpisodePrimaryVerb>> = Object.freeze(
   {
-    removed: 'none',
     'preparation-failed': 'retryPrepare',
     // The trash below the row owns the delete, so the primary slot stays empty for a file (T44).
     file: 'none',
@@ -88,10 +86,8 @@ const statusKind = (status: string): EpisodeCellKind => STATUS_KIND[status] ?? '
 export const kindOf = (
   episode: EpisodeDTO,
   finished: boolean,
-  removed: boolean,
   waiting: boolean,
 ): EpisodeCellKind => {
-  if (removed) return 'removed';
   if (prepareFailed(episode)) return 'preparation-failed';
   if (episode.hasFile) return 'file';
   if (episode.id === null) return 'synthetic';

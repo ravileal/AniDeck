@@ -40,6 +40,15 @@ Sem a fase "durante" o teste vira duas fotos e não protege a transição. Arest
 | importado | sem arquivo | palavra "desfazer" em qualquer fase | "Pronto para baixar", play sai |
 | sem arquivo | preparando → tocando | legenda de texto no preparo | anel do preparo sai |
 
+## Regra das legendas de apoio
+
+Enquanto a aresta está no meio — escrita em voo ou releitura da temporada — o card mostra **só o
+essencial**: o verbo, o anel ou o giro. A coluna de status fica vazia: nenhuma palavra de badge
+("Fila de download", "Baixando", "Baixado", "Falhou"), nenhuma frase de espera
+("aguardando…") e nenhuma contagem ("Faltam 9 min", "2 de 3", "Retentativas"). A fase
+"depois" devolve a legenda que o estado final prevê. A prova lê o `[data-episode-status]` vazio na
+fase "durante" e o texto de volta na fase "depois" em `SeriesPage.transitions.test.tsx`.
+
 ## Regra do bug
 
 Bug só conta como corrigido com **par vermelho/verde**: o teste novo falha no código antigo (mostre a

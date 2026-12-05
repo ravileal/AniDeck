@@ -48,10 +48,10 @@ export interface EpisodeActionHandlers {
   busyKey: string | null;
   /** `season:number` of the row whose file is being deleted right now (T64). */
   removingKey: string | null;
-  /** `season:number` of the row that is leaving, while its undo window is open (T54/T64). */
-  removedKey: string | null;
   /** `season:number` of the row whose trash is armed and waiting for the second click (T64). */
   armedKey: string | null;
+  /** The season read is in flight: the rows are between two states until it lands. */
+  reading: boolean;
   /** Download share per `season:number`, for the download button's filled border (T85). */
   progressFor: ReadonlyMap<string, number>;
   /** The client's own verdict per `season:number`: only this may say the row is downloading. */
@@ -89,8 +89,8 @@ export const buildEpisodeColumns = ({
   onRemoveFromQueue,
   busyKey,
   removingKey,
-  removedKey,
   armedKey,
+  reading,
   progressFor,
   transferFor,
   movie,
@@ -107,8 +107,8 @@ export const buildEpisodeColumns = ({
       seriesTitle,
       busyKey,
       removingKey,
-      removedKey,
       armedKey,
+      reading,
       transfer: transferFor.get(rowKey(episode)) ?? null,
       percent: progressFor.get(rowKey(episode)) ?? null,
     });

@@ -199,9 +199,10 @@ const STREAM =
     },
   })}\n\n`;
 
-/** Stubs the api for this screen: the detail, the playback, the stream and the write. */
-async function stub(page: Page): Promise<void> {
+/** Stubs the api for this screen: the detail, the playback, the stream and the writes. */
+async function stub(page: Page): Promise<{ retried: () => number }> {
   let deleted = false;
+  let retries = 0;
   const current = (): Record<string, unknown> => ({
     ...detail,
     season: SEASON,
@@ -237,6 +238,11 @@ async function stub(page: Page): Promise<void> {
       deleted = true;
       return route.fulfill({ status: 204, body: '' });
     }
+    // The row's own `Tentar novamente`: counted, because a dialog must never be the one asking.
+    if (/\/retry$/.test(pathname) && method === 'POST') {
+      retries += 1;
+      return route.fulfill({ status: 204, body: '' });
+    }
     const playback = /^\/api\/v1\/episodes\/(\d+)\/playback$/.exec(pathname);
     if (playback !== null) {
       const id = Number(playback[1]);
@@ -261,6 +267,8 @@ async function stub(page: Page): Promise<void> {
       indexers: ['animetosho'],
     }),
   );
+
+  return { retried: () => retries };
 }
 
 /** Every text node with a box, inside `selector`: the honest version of "what the user reads". */
@@ -376,12 +384,24 @@ test.describe('episode row states (T85)', () => {
     expect(await toast.locator('button').count()).toBe(0);
     expect(await page.locator('button', { hasText: 'Desfazer' }).count()).toBe(0);
     expect(await page.locator('.undo-toast-timer').count()).toBe(0);
+
+    // Card order §1: the row is already in its final shape while the notice is up — ready to
+    // download, with the download verb, and not one removal mark left on the page.
+    const row = page.locator('tbody tr').first();
+    await expect(row).toContainText('Pronto para baixar');
+    await expect(row.locator('button[aria-label="Baixar E01"]')).toBeVisible();
+    expect(await page.locator('tbody [data-removal="true"]').count()).toBe(0);
+    expect(await page.locator('tbody [data-removal="false"]').count()).toBe(0);
+    expect(await page.locator('tbody [data-removing="true"]').count()).toBe(0);
+    expect(await page.locator('tbody [data-removing="false"]').count()).toBe(0);
+    const rowText = (await visibleText(page, 'tbody tr:first-child')).join(' ').toLowerCase();
+    expect(rowText).toContain('pronto para baixar');
+    expect(rowText).not.toContain('removido');
+    expect(rowText).not.toMatch(/desfazer|restaurar/);
   });
 
-  test('a failed episode swaps play for info, download for try-again, and the modal says why', async ({
-    page,
-  }) => {
-    await stub(page);
+  test('a failed episode swaps play for info, and the modal only explains', async ({ page }) => {
+    const api = await stub(page);
     await page.goto(`/series/${String(detail.id)}`);
 
     const failedRow = page.locator('tbody tr').nth(3);
@@ -396,5 +416,22 @@ test.describe('episode row states (T85)', () => {
     expect(await modal.locator('[data-failure-reason]').innerText()).toBe(
       'Nenhum par saudável apareceu para este torrent: o download ficou parado e foi encerrado.',
     );
+
+    // Card order §3: the dialog explains and only closes. Its two controls are the `✕` and
+    // `Fechar`, the focus is on the close, and no second attempt lives inside it.
+    expect(await modal.getByRole('button', { name: 'Tentar novamente' }).count()).toBe(0);
+    // The dialog's two controls are the header `✕` and `Fechar`; the content holds only the close.
+    expect(await page.locator('[role="dialog"] button').count()).toBe(2);
+    expect(await modal.locator('button').count()).toBe(1);
+    expect(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? '')).toBe(
+      'Fechar',
+    );
+
+    await modal.getByRole('button', { name: 'Fechar' }).click();
+    await expect(modal).toHaveCount(0);
+
+    // The attempt that can change the outcome is the row's, and it reaches the api.
+    await failedRow.locator('button[aria-label="Tentar novamente E04"]').click();
+    await expect.poll(() => api.retried()).toBe(1);
   });
 });

@@ -214,8 +214,35 @@ const expectNoRing = (row: HTMLElement): void => {
 
 /** The word the notice must never print: the file does not come back, so nothing may offer it. */
 const expectNoUndo = (): void => {
-  expect((document.body.textContent ?? '').toLowerCase()).not.toContain('desfazer');
-  expect(screen.queryByRole('button', { name: /desfazer/i })).toBeNull();
+  expect((document.body.textContent ?? '').toLowerCase()).not.toMatch(/desfazer|restaurar/);
+  expect(screen.queryByRole('button', { name: /desfazer|restaurar/i })).toBeNull();
+};
+
+/** The status cell's own sentence: the badge plus the resume line, and nothing else. */
+const statusOf = (row: HTMLElement): HTMLElement | null =>
+  row.querySelector<HTMLElement>('[data-episode-status]');
+
+const statusText = (row: HTMLElement): string => (statusOf(row)?.textContent ?? '').trim();
+
+/**
+ * What a transition may NOT print: the supporting legends (the badge's word, the queue hint, the
+ * awaiting sentence and the count). The middle of an edge shows the verb or the ring, never a
+ * sentence about a state the row is leaving.
+ */
+const expectNoSupportLegends = (row: HTMLElement): void => {
+  expect(statusText(row)).toBe('');
+  for (const forbidden of [
+    /Fila de download/,
+    /Baixando/,
+    /Baixado/,
+    /Falhou/,
+    /aguardando/i,
+    /Faltam/,
+    /^\d+ de \d+$/,
+    /Retentativas/,
+  ]) {
+    expect(within(row).queryByText(forbidden)).toBeNull();
+  }
 };
 
 const isDisabled = (button: HTMLElement): boolean => (button as HTMLButtonElement).disabled;
@@ -421,7 +448,8 @@ describe('episode row — waiting in the queue becomes a download', () => {
     // The arc may not appear before a sample proves bytes, and the row may not claim a file.
     expectNoRing(row);
     expect(within(row).queryByRole('button', { name: 'Assistir E02' })).toBeNull();
-    expect(within(row).queryByText('Baixado')).toBeNull();
+    // The middle of the edge shows the jumping control only: no queue word, no support legend.
+    expectNoSupportLegends(row);
 
     // The api wrote `jumpedAt`: the next read is no longer a waiting item, but the tag stays until
     // the client itself says the torrent started (`docs` of `episodeStatus.isWaitingDownload`).
@@ -493,13 +521,13 @@ describe('episode row — a download becomes a library file', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Não monitorar E02' }));
     await flush();
 
-    // durante: the read is pending, so the row still paints what it knows — the share may not blink.
+    // durante: the read is pending, so the row still paints what it knows — the share may not blink,
+    // and the status column says nothing while the season is being re-read.
     expect(calls.patches).toBe(1);
     expect(calls.reads).toBe(1);
     expectRing(row, 42);
-    expect(within(row).queryByText('Baixado')).toBeNull();
+    expectNoSupportLegends(row);
     expect(within(row).queryByRole('button', { name: 'Assistir E02' })).toBeNull();
-    expect(within(row).queryByText('Pronto para baixar')).toBeNull();
 
     // depois: the read carries the file; the arc and the number leave and the player enters.
     monitor.release();
@@ -562,7 +590,7 @@ describe('episode row — a download fails', () => {
     expect(calls.patches).toBe(1);
     expectNoRing(row);
     expect(row.textContent ?? '').not.toMatch(/\d+\s?%/);
-    expect(within(row).queryByText('Baixado')).toBeNull();
+    expectNoSupportLegends(row);
     expect(within(row).queryByRole('button', { name: /^Excluir o arquivo de E02/ })).toBeNull();
     // The row may not promise a retry before it knows what failed.
     expect(within(row).queryByRole('button', { name: 'Tentar novamente E02' })).toBeNull();
@@ -613,17 +641,25 @@ describe('episode row — a failure is asked for another attempt', () => {
     expectNoRing(row);
     expect(within(row).queryByText('Fila de download')).toBeNull();
 
-    // The dialog is where the reason is read; its verb is the row's own retry.
+    // The dialog is where the reason is read — and it only explains. The verb that can change the
+    // outcome is the row's own `Tentar novamente`, never a second one inside the dialog.
+    info.focus();
     fireEvent.click(info);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Falha em E02')).toBeTruthy();
-    const dialogRetry = within(dialog).getByRole('button', { name: 'Tentar novamente' });
+    expect(within(dialog).getByText(/foi removido por fora/)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    const close = within(dialog).getByRole('button', { name: 'Fechar' });
+    await waitFor(() => expect(document.activeElement).toBe(close));
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(info));
 
     vi.useFakeTimers();
-    fireEvent.click(dialogRetry);
+    fireEvent.click(rowRetry);
     await flush();
 
-    // durante: the dialog is gone on the press, the row is busy and still says what it knew.
+    // durante: the row is busy and the status column is mute — the verb is the whole message.
     expect(screen.queryByRole('dialog')).toBeNull();
     const busy = within(row).getByRole('button', { name: 'Tentar novamente E02' });
     expect(busy.getAttribute('aria-busy')).toBe('true');
@@ -631,8 +667,7 @@ describe('episode row — a failure is asked for another attempt', () => {
     expect(calls.retry).toBe(1);
     fireEvent.click(busy);
     expect(calls.retry).toBe(1);
-    expect(within(row).getByText('Falhou')).toBeTruthy();
-    expect(within(row).queryByText('Fila de download')).toBeNull();
+    expectNoSupportLegends(row);
     expectNoRing(row);
 
     // depois: the retry reached the client, which holds the torrent in its queue again.
@@ -711,10 +746,11 @@ describe('episode row — an imported file is deleted', () => {
     );
     await flush();
 
-    // durante o `DELETE`: the row is marked as leaving, still says what it said, and offers no undo.
+    // durante o `DELETE`: the row is marked as writing, and the status column is mute — the ring on
+    // the trash is the whole message (the legends come back only when the answer lands).
     expect(calls.deletes).toBe(1);
     expect(within(row).getByRole('button', { name: 'Excluindo o arquivo de E02…' })).toBeTruthy();
-    expect(within(row).getByText('Baixado')).toBeTruthy();
+    expectNoSupportLegends(row);
     expect(document.querySelector('[data-removal-toast]')).toBeNull();
     expectNoUndo();
 
@@ -725,8 +761,8 @@ describe('episode row — an imported file is deleted', () => {
     remove.release();
     await flush();
 
-    // durante o aviso: the notice is up, the row already reads "Pronto para baixar", and its action
-    // cell is the leaving mark — the download comes back when the notice ends, not before.
+    // depois: the card is already in its final shape while the notice is still up — ready to
+    // download, with the download verb, and no removal mark anywhere on it.
     const notice = document.querySelector<HTMLElement>('[data-removal-toast]');
     expect(notice).not.toBeNull();
     if (notice === null) return;
@@ -735,7 +771,9 @@ describe('episode row — an imported file is deleted', () => {
     expect(within(row).getByText('Pronto para baixar')).toBeTruthy();
     expect(within(row).queryByRole('button', { name: 'Assistir E02' })).toBeNull();
     expect(within(row).queryByRole('button', { name: /^Excluir o arquivo de E02/ })).toBeNull();
-    expect(within(row).queryByRole('button', { name: 'Baixar E02' })).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
+    expect(row.querySelector('[data-removal]')).toBeNull();
+    expect(row.querySelector('[data-removing]')).toBeNull();
     expectNoUndo();
 
     // depois do aviso: it closes by itself, the row is a download to make again, and nothing offers
@@ -745,6 +783,74 @@ describe('episode row — an imported file is deleted', () => {
     expect(within(row).getByText('Pronto para baixar')).toBeTruthy();
     expect(within(row).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
     expect(within(row).queryByRole('button', { name: 'Assistir E02' })).toBeNull();
+    expectNoUndo();
+  });
+});
+
+describe('episode row — a deleted file leaves no removal mark', () => {
+  it('ends ready to download with the download verb and no `removido` anywhere', async () => {
+    const stage: Stage = {
+      detail: detailWith(
+        rowE02({
+          status: 'imported',
+          hasFile: true,
+          download: downloadRef({ state: 'imported', phase: 'imported' }),
+        }),
+      ),
+      queue: [queueRow({ state: 'imported', phase: 'imported', episodes: [2] })],
+      samples: [sample({ percent: 100, status: 6, rateDownload: 0, leftBytes: 0 })],
+      playable: new Set([EPISODE_ID]),
+    };
+    const remove = gate();
+    const { table } = await openRow(
+      stage,
+      new Map([['DELETE /api/v1/series/7/episodes/1/2/file', remove]]),
+    );
+    const row = rowOf(table);
+
+    // antes: the file is on the row, with play and the trash, and no removal mark exists yet.
+    expect(within(row).getByText('Baixado')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Assistir E02' })).toBeTruthy();
+    expect(row.querySelector('[data-removal], [data-removing]')).toBeNull();
+
+    // durante: the intent is armed and sent — the trash turns its ring and the row says nothing else.
+    vi.useFakeTimers();
+    fireEvent.click(
+      within(row).getByRole('button', { name: 'Excluir o arquivo de E02 de Yagate Kimi ni Naru' }),
+    );
+    fireEvent.click(
+      within(row).getByRole('button', {
+        name: 'Confirmar a exclusão do arquivo de E02 de Yagate Kimi ni Naru',
+      }),
+    );
+    await flush();
+    expect(row.querySelector('[data-removing="true"]')).not.toBeNull();
+    expect(row.querySelector('[data-removal]')).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Excluindo o arquivo de E02…' })).toBeTruthy();
+    expectNoSupportLegends(row);
+
+    // depois: the read paints the deleted row, and the card is final before the notice even ends.
+    stage.detail = detailWith(rowE02({ status: 'ready', hasFile: false, download: null }));
+    stage.playable.delete(EPISODE_ID);
+    remove.release();
+    await flush();
+
+    expect(document.querySelector('[data-removal-toast]')).not.toBeNull();
+    expect(within(row).getByText('Pronto para baixar')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
+    expect(within(row).queryByRole('button', { name: 'Assistir E02' })).toBeNull();
+    expect(row.querySelector('[data-removal]')).toBeNull();
+    expect(row.querySelector('[data-removing]')).toBeNull();
+    expect((row.textContent ?? '').toLowerCase()).not.toContain('removido');
+    expectNoUndo();
+
+    // And the notice ending changes nothing about the card: it was already the final state.
+    await flush(REMOVAL_NOTICE_MS + 50);
+    expect(document.querySelector('[data-removal-toast]')).toBeNull();
+    expect(within(row).getByText('Pronto para baixar')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Baixar E02' })).toBeTruthy();
+    expect(row.querySelector('[data-removal]')).toBeNull();
+    expect(row.querySelector('[data-removing]')).toBeNull();
     expectNoUndo();
   });
 });
@@ -1028,10 +1134,10 @@ describe('episode row — the queue stream repaints the season', () => {
     await emitQueue(stream, [queueRow({ state: 'failed', phase: 'failed', episodes: [2] })], 2);
     await flush(1000); // the contract's window is one second
 
-    // durante: the frame's read is held behind the write, so the row keeps the old payload, the
-    // monitor control stays busy, and no failure may appear before the write answers.
+    // durante: the frame's read is held behind the write — the monitor control stays busy, and the
+    // status column is mute: the verb is the whole message, no `Baixando` competes with it.
     expect(calls.reads).toBe(1);
-    expect(within(row).getByText('Baixando')).toBeTruthy();
+    expectNoSupportLegends(row);
     expect(isDisabled(within(row).getByRole('button', { name: 'Não monitorar E02' }))).toBe(true);
     expect(within(row).queryByText('Falhou')).toBeNull();
 
@@ -1041,6 +1147,43 @@ describe('episode row — the queue stream repaints the season', () => {
     await flush();
     expect(calls.reads).toBe(2);
     expect(within(row).getByText('Falhou')).toBeTruthy();
+  });
+
+  it('keeps the status column mute while the season is being re-read, then restores its word', async () => {
+    const stage: Stage = {
+      detail: detailWith(rowE02({ status: 'ready' })),
+      queue: [],
+      samples: [],
+      playable: new Set<number>(),
+    };
+    const { table, stream, holds } = await openRow(stage);
+    const row = rowOf(table);
+
+    // antes: the row's own word, with no transition running.
+    expect(within(row).getByText('Pronto para baixar')).toBeTruthy();
+    expect(statusText(row)).toContain('Pronto para baixar');
+
+    // The frame is news, and the read it buys is held: the season is being re-read.
+    const read = gate();
+    holds.set(`GET /api/v1/series/${SERIES_ID}`, read);
+    vi.useFakeTimers();
+    await emitQueue(stream, [queueRow({ state: 'failed', phase: 'failed', episodes: [2] })], 2);
+    await flush(1000); // the coalescer's one-second window
+
+    // durante: the whole column is mute — no badge word, no count, no queue hint.
+    expectNoSupportLegends(row);
+
+    // depois: the read lands and the new state's own word returns.
+    stage.detail = detailWith(
+      rowE02({
+        status: 'failed',
+        download: downloadRef({ state: 'failed', phase: 'failed', lastError: 'torrent_missing' }),
+      }),
+    );
+    read.release();
+    await flush();
+    expect(within(row).getByText('Falhou')).toBeTruthy();
+    expect(statusText(row)).toContain('Falhou');
   });
 
   it('keeps the open download dialog and applies the newest state after it closes', async () => {

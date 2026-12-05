@@ -131,12 +131,7 @@ export function EpisodeList({
           );
         })}
       </ol>
-      <FailureDialogHost
-        rows={rows}
-        activeKey={failureKey}
-        onRetry={actions.retry}
-        onClose={() => setFailureKey(null)}
-      />
+      <FailureDialogHost rows={rows} activeKey={failureKey} onClose={() => setFailureKey(null)} />
     </section>
   );
 }

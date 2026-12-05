@@ -8,12 +8,12 @@ import { deriveEpisodeActionsState } from './episodeActions';
 import { EpisodeLeadSlot } from './EpisodeLeadSlot';
 
 /**
- * The wiring the user missed (T85): the modal's `Tentar novamente` **is** the row's retry.
+ * The failure dialog inside the row (T85, card order §3): it explains, and the row does the retry.
  *
- * These specs render the real slot and drive it like the page does — the retry is the row's handler,
- * the dialog closes on the press, and when the fresh read still says `failed` the dialog returns
- * carrying the new api reason. A press must not become two requests, and neither attempt leaves a
- * toast behind: the row's handler owns whatever feedback the api failure earns.
+ * These specs render the real slot and drive it like the page does. The dialog must show the api's
+ * reason, take the focus on its close and never become a second retry; the row's own
+ * `Tentar novamente` is the only attempt, and a fresh read that still failed updates the open
+ * dialog with the new reason.
  */
 
 vi.mock('../../api/playback', () => ({
@@ -55,13 +55,7 @@ const episode = (overrides: Partial<EpisodeDTO> = {}): EpisodeDTO => ({
 /** The page's arrangement: the DTO is the read, and a new read is a new object. */
 let land: ((next: EpisodeDTO) => void) | null = null;
 
-function SlotHarness({
-  initial,
-  onRetry,
-}: {
-  initial: EpisodeDTO;
-  onRetry: (row: EpisodeDTO) => void;
-}): ReactElement {
+function SlotHarness({ initial }: { initial: EpisodeDTO }): ReactElement {
   const [current, setCurrent] = useState(initial);
   land = setCurrent;
   const state = deriveEpisodeActionsState({
@@ -72,17 +66,16 @@ function SlotHarness({
     disabled: false,
     busy: false,
     removing: false,
-    removed: false,
     armed: false,
     transfer: null,
   });
-  return <EpisodeLeadSlot state={state} onRetry={onRetry} />;
+  return <EpisodeLeadSlot state={state} />;
 }
 
-const renderSlot = (initial: EpisodeDTO, onRetry: (row: EpisodeDTO) => void): void => {
+const renderSlot = (initial: EpisodeDTO): void => {
   render(
     <ToastProvider>
-      <SlotHarness initial={initial} onRetry={onRetry} />
+      <SlotHarness initial={initial} />
     </ToastProvider>,
   );
 };
@@ -97,58 +90,50 @@ afterEach(() => {
   land = null;
 });
 
-describe('the failure modal inside the row', () => {
-  it('runs the row retry once, closes at once and does not leave a toast', () => {
-    const retries: EpisodeDTO[] = [];
-    const first = episode();
-    renderSlot(first, (row) => retries.push(row));
-
-    const dialog = openModal();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tentar novamente' }));
-
-    expect(retries).toHaveLength(1);
-    expect(retries[0]).toBe(first);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.querySelector('.ui-toast')).toBeNull();
-  });
-
-  it('reopens on the fresh read with the new api reason, never the one it closed with', async () => {
-    const retries: EpisodeDTO[] = [];
-    renderSlot(episode(), (row) => retries.push(row));
+describe('the failure dialog inside the row', () => {
+  it('explains the reason, focuses the close and has no retry of its own', async () => {
+    renderSlot(episode());
 
     const dialog = openModal();
     expect(within(dialog).getByText(/Nenhum par saudável/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tentar novamente' }));
+    expect(within(dialog).queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    const close = within(dialog).getByRole('button', { name: 'Fechar' });
+    await waitFor(() => expect(document.activeElement).toBe(close));
+
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The dialog wrote nothing: the row's own retry is the only attempt.
+    expect(screen.getByRole('button', { name: 'Por que S01E04 falhou' })).toBeTruthy();
+  });
+
+  it('updates the open dialog with the fresh api reason, never the one it opened with', async () => {
+    renderSlot(episode());
+
+    const dialog = openModal();
+    expect(within(dialog).getByText(/Nenhum par saudável/)).toBeTruthy();
 
     act(() => {
       land?.(episode({ download: failedDownload('permission_denied') }));
     });
 
-    const reopened = await screen.findByRole('dialog', { name: 'Falha em S01E04' });
+    const updated = await screen.findByRole('dialog', { name: 'Falha em S01E04' });
     expect(
-      within(reopened).getByText(
+      within(updated).getByText(
         'O tracker não tem permissão para escrever no diretório de download.',
       ),
     ).toBeTruthy();
-    expect(reopened.textContent).not.toContain('Nenhum par saudável');
+    expect(updated.textContent).not.toContain('Nenhum par saudável');
     expect(document.querySelector('[data-failure-modal]')?.getAttribute('data-failure-code')).toBe(
       'permission_denied',
     );
-    expect(retries).toHaveLength(1);
+    expect(within(updated).queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
     expect(document.querySelector('.ui-toast')).toBeNull();
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(reopened).getByRole('button', { name: 'Tentar novamente' }),
-      ),
-    );
   });
 
-  it('leaves the row to its ordinary preparation when the retry recovered it', async () => {
-    renderSlot(episode(), () => undefined);
+  it('leaves the row to its ordinary preparation when a fresh read recovered it', async () => {
+    renderSlot(episode());
 
-    const dialog = openModal();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tentar novamente' }));
-
+    openModal();
     act(() => {
       land?.(
         episode({

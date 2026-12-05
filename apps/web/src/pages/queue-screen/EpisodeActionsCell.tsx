@@ -7,7 +7,6 @@ import '../components/episodeActions.css';
 import { deriveEpisodeActionsState } from './episodeActions';
 import type { EpisodeActionsState, EpisodePrimaryVerb } from './episodeActions';
 import { EpisodeLeadSlot } from './EpisodeLeadSlot';
-import { failureRetry } from './failureRetry';
 import { EpisodeRowIcons } from './EpisodeRowIcons';
 
 /**
@@ -48,8 +47,6 @@ export interface EpisodeActionsCellProps extends EpisodeActionsHandlers {
   busy: boolean;
   /** T64: this row's `DELETE …/file` is in flight. */
   removing?: boolean;
-  /** T54/T64: the file is gone and its removal notice is up. */
-  removed?: boolean;
   /** T64: the trash is armed — the first press asked, the second one inside 3 s deletes. */
   armed?: boolean;
   /** The client's own verdict: the only proof the download is waiting in its queue. */
@@ -183,9 +180,6 @@ const PRIMARY_BUTTONS: Readonly<
   jump: jumpButton,
 });
 
-/** A row that is leaving keeps its place and loses everything but the mark (T54/T68). */
-const REMOVED_MARK = <div style={actionGroupStyle} data-removing="false" data-removal="true" />;
-
 export function EpisodeActionsCell(props: EpisodeActionsCellProps): ReactElement {
   const state = deriveEpisodeActionsState({
     episode: props.episode,
@@ -195,21 +189,18 @@ export function EpisodeActionsCell(props: EpisodeActionsCellProps): ReactElement
     disabled: props.disabled,
     busy: props.busy,
     removing: props.removing === true,
-    removed: props.removed === true,
     armed: props.armed === true,
     transfer: props.transfer ?? null,
   });
-  if (state.kind === 'removed') return REMOVED_MARK;
 
   const context: CellContext = { state, handlers: props };
   return (
     <div
       style={actionGroupStyle}
-      data-removing={state.removing ? 'true' : 'false'}
-      data-removal="false"
+      data-removing={state.removing ? 'true' : undefined}
       aria-busy={state.removing ? true : undefined}
     >
-      <EpisodeLeadSlot state={state} onRetry={failureRetry(state, props)} />
+      <EpisodeLeadSlot state={state} />
       {PRIMARY_BUTTONS[state.primary](context)}
       <EpisodeRowIcons
         state={state}

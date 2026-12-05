@@ -5,13 +5,11 @@ import type { EpisodeListProps } from './EpisodeList';
 import type { TvEpisodeRow } from './row';
 
 /**
- * The failure dialog, opened from the still and walked with the remote (T85).
+ * The failure dialog, opened from the still and walked with the remote (T85, card order §3).
  *
  * `TvFailureDialog.test.tsx` proves the dialog's own ring. This file proves the **wiring**: the `i`
- * corner of a failed row opens it, the focus leaves the season for the dialog's first action, the
- * remote walks both buttons and wraps, `OK` runs the retry, and `Voltar` closes it. It is the half
- * the owner could not do at all — the dialog used to be a desktop `Modal` with no remote path in or
- * out.
+ * corner of a failed row opens it, the focus leaves the season for the only control (the close),
+ * `OK` closes it without touching the row's retry, and `Voltar` closes it and gives the focus back.
  */
 
 const failed = (): TvEpisodeRow =>
@@ -81,41 +79,37 @@ afterEach(() => {
 });
 
 describe('the failure dialog, opened from the still (T85)', () => {
-  it('gives the remote a way in, a way across and a way out', () => {
+  it('gives the remote a way in, a way to the only control, and a way out', () => {
     render(<EpisodeList {...props(vi.fn())} />);
 
     // 1. The corner exists, and it is the row's press for the failure.
     const info = document.querySelector('[data-info-id="S01E03"]');
     expect(info?.getAttribute('aria-label')).toBe('Por que S01E03 falhou');
 
-    // 2. Opening it takes the focus out of the season and into the dialog's first action.
+    // 2. Opening it takes the focus out of the season and into the close, the only control.
     openDialog();
     expect(document.querySelector('[data-tv-dialog]')).not.toBeNull();
-    const walk: Array<string | null> = [focusedAction()];
-
-    // 3. The remote walks both buttons and wraps, in this order.
+    expect(focusedAction()).toBe('close');
     pressKey('ArrowRight');
-    walk.push(focusedAction());
-    pressKey('ArrowRight');
-    walk.push(focusedAction());
+    expect(focusedAction()).toBe('close');
     pressKey('ArrowLeft');
-    walk.push(focusedAction());
-    expect(walk).toEqual(['retry', 'close', 'retry', 'close']);
+    expect(focusedAction()).toBe('close');
+    expect(document.querySelector('[data-dialog-action="retry"]')).toBeNull();
 
-    // 4. Voltar closes it, and the focus goes back to the corner that opened it.
+    // 3. Voltar closes it, and the focus goes back to the corner that opened it.
     pressKey('Escape');
     expect(document.querySelector('[data-tv-dialog]')).toBeNull();
     expect(document.activeElement?.getAttribute('data-info-id')).toBe('S01E03');
   });
 
-  it('runs the retry with OK and closes the dialog in the same press', () => {
+  it('closes with OK and never runs the row retry from inside the dialog', () => {
     const onRetry = vi.fn();
     render(<EpisodeList {...props(onRetry)} />);
 
     openDialog();
     pressKey('Enter');
 
-    expect(onRetry).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-tv-dialog]')).toBeNull();
+    expect(onRetry).not.toHaveBeenCalled();
   });
 });

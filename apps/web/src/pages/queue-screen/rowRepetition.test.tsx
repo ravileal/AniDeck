@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,10 +9,9 @@ import type { RowHandlers } from '../../test/episodeRowHarness';
 /**
  * One press per intent, even when the user presses twice.
  *
- * Two repetitions are measured: the row's own verb, where the page marks the row busy before the
- * request goes out (so the second press lands on a disabled control), and the failure dialog's
- * `Tentar novamente`, which closes the dialog and is the press most likely to be doubled — it asks
- * the api to try the same episode again, and a double submit asks twice.
+ * The repetition is measured on the row's own verbs: the page marks the row busy before the request
+ * goes out, so a second press lands on a disabled control. The failure dialog has no verb at all —
+ * its only action is closing — so the attempt that could be doubled lives on the row, once.
  */
 
 vi.mock('../../api/playback', async (importOriginal) => {
@@ -86,40 +85,33 @@ describe('the row verb', () => {
   });
 });
 
-describe('the failure dialog retry', () => {
+describe('the failure dialog has no retry of its own', () => {
   const failed = episode({
     status: 'failed',
     download: downloadRef({ state: 'failed', phase: 'failed', lastError: 'no_healthy_peers' }),
   });
 
-  const openDialog = (onRetry: (target: EpisodeDTO) => void): HTMLElement => {
+  it('opens with the reason and only the ways out, never a second attempt', () => {
+    const onRetry = vi.fn();
     render(episodeRow({ episode: failed, handlers: { onRetry } }).element);
     fireEvent.click(screen.getByRole('button', { name: 'Por que E02 falhou' }));
-    return screen.getByRole('dialog', { name: 'Falha em E02' });
-  };
 
-  it('two clicks in the same frame ask the api once', () => {
-    const onRetry = vi.fn();
-    const dialog = openDialog(onRetry);
-    const retry = within(dialog).getByRole('button', { name: 'Tentar novamente' });
+    const dialog = screen.getByRole('dialog', { name: 'Falha em E02' });
+    expect(within(dialog).getByText(/Nenhum par saudável/)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    expect(within(dialog).getAllByRole('button')).toHaveLength(2);
+    expect(onRetry).not.toHaveBeenCalled();
 
-    // Both presses land before React commits the dialog's close: the pathological double submit.
-    act(() => {
-      retry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      retry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onRetry).not.toHaveBeenCalled();
   });
 
-  it('after the dialog closes, the same button cannot retry again', () => {
+  it('the row keeps the only attempt: its Tentar novamente is the verb that writes', () => {
     const onRetry = vi.fn();
-    const dialog = openDialog(onRetry);
-    const retry = within(dialog).getByRole('button', { name: 'Tentar novamente' });
+    render(episodeRow({ episode: failed, handlers: { onRetry } }).element);
 
-    fireEvent.click(retry);
-    fireEvent.click(retry);
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente E02' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

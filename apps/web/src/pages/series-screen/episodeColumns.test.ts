@@ -30,7 +30,7 @@ const handlers = (episodes: EpisodeDTO[]) => ({
   onRemoveFromQueue: noop,
   busyKey: null,
   removingKey: null,
-  removedKey: null,
+  reading: false,
   armedKey: null,
   progressFor: new Map<string, number>(),
   transferFor: new Map(),

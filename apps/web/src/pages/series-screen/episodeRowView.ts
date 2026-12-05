@@ -35,6 +35,11 @@ export interface EpisodeStatusView {
   code: string;
   finished: boolean;
   transfer: TransferVerdict | null;
+  /**
+   * The row is mid-transition — its own write is in flight, or the season is being re-read — so the
+   * status column prints no supporting legend and leaves the verb/ring as the whole message.
+   */
+  settling: boolean;
 }
 
 export interface EpisodeActionsView {
@@ -45,7 +50,6 @@ export interface EpisodeActionsView {
   disabled: boolean;
   busy: boolean;
   removing: boolean;
-  removed: boolean;
   armed: boolean;
   transfer: TransferVerdict | null;
 }
@@ -70,8 +74,9 @@ export interface EpisodeRowViewInput {
   /** `season:number` of the row whose action is in flight, or `null`. */
   busyKey: string | null;
   removingKey: string | null;
-  removedKey: string | null;
   armedKey: string | null;
+  /** The screen is re-reading the season: every row is between two states for that window. */
+  reading: boolean;
   /** The client's own verdict for this row (`transferOf` via `buildTransferFor`). */
   transfer: TransferVerdict | null;
   /** The share the download button's border paints (`ringPercent`), never a guessed one. */
@@ -100,6 +105,8 @@ export function episodeRowView(input: EpisodeRowViewInput): EpisodeRowView {
       code,
       finished: input.finished,
       transfer: input.transfer,
+      // A sibling's write does not settle this row; its own write and a season read do.
+      settling: busy || input.reading,
     },
     actions: {
       episode,
@@ -109,7 +116,6 @@ export function episodeRowView(input: EpisodeRowViewInput): EpisodeRowView {
       disabled,
       busy: input.busyKey === key,
       removing: input.removingKey === key,
-      removed: input.removedKey === key,
       armed: input.armedKey === key,
       transfer: input.transfer,
     },
