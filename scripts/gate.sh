@@ -205,8 +205,10 @@ if (fs.existsSync(contractScript)) {
 // a machine that simply has no browser.
 //
 // The TV navigation contract rides in this same step instead of adding a second flag: it is the
-// same browser, the same dev server and the same fixtures, and a clean clone has neither. It runs
-// after `pnpm visual`; a failure in either one is `GATE: FAIL visual`.
+// same browser, the same dev server and the same fixtures, and a clean clone has neither. The TV
+// animation contract rides here too, but builds `apps/web` and previews that build, so it measures
+// the published CSS. The two TV contracts run after `pnpm visual`; a failure in any one is
+// `GATE: FAIL visual`.
 const VISUAL_REQUESTED = process.env.VISUAL === '1';
 
 /** Runs one package script of the browser step; `null` on success, the reason otherwise. */
@@ -247,8 +249,12 @@ if (VISUAL_REQUESTED) {
     visualStep = 'skipped (no chromium)';
   } else {
     // `visual` first (it is the cheaper one and warms the dev server both suites reuse), then the
-    // arrow-key contract of the TV screens.
-    const failure = runBrowserScript('visual') ?? runBrowserScript('tv-nav');
+    // arrow-key contract of the TV screens, then the animations contract — the last one builds the
+    // web app and previews that build, so its rules are the published ones.
+    const failure =
+      runBrowserScript('visual') ??
+      runBrowserScript('tv-nav') ??
+      runBrowserScript('tv-anim');
     if (failure !== null) {
       process.stderr.write(`gate: ${failure}\n`);
       process.stdout.write('GATE: FAIL visual\n');
@@ -258,7 +264,9 @@ if (VISUAL_REQUESTED) {
     ran.push('visual');
   }
 } else {
-  process.stderr.write('gate: visual and tv-nav skipped (set VISUAL=1 to run the browser contracts)\n');
+  process.stderr.write(
+    'gate: visual, tv-nav and tv-anim skipped (set VISUAL=1 to run the browser contracts)\n',
+  );
 }
 
 const total = steps.length + 2;

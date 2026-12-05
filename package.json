@@ -20,6 +20,7 @@
     "test": "NX_DAEMON=false nx run-many -t test",
     "visual": "playwright test",
     "tv-nav": "playwright test -c playwright.tv-nav.config.ts",
+    "tv-anim": "playwright test -c playwright.tv-anim.config.ts",
     "build": "NX_DAEMON=false nx run-many -t build",
     "graph": "NX_DAEMON=false nx graph",
     "format": "prettier --write .",

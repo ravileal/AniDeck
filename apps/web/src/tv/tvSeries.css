@@ -950,7 +950,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tv-series-spinner {
-    animation-duration: 2.4s;
+    animation: none;
   }
 }
 
