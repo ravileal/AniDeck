@@ -6,6 +6,7 @@ import type { EpisodeCardState } from '../../state';
 import type { EpisodeCardFocus, EpisodeCardHandlers, EpisodeCardProps } from '../types';
 import { RemovalCorner, StillButton } from './buttons';
 import { EpisodeOrbView } from './orb';
+import { StatusTag } from './StatusTag';
 import { EpisodeThumb } from './thumb';
 
 /**
@@ -96,6 +97,7 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         aria-label={display.label}
       >
         <EpisodeThumb display={display} />
+        <StatusTag display={display} />
 
         <span className="tv-series-item-body">
           <span className="tv-series-item-code">{display.code}</span>

@@ -117,6 +117,6 @@ watch-progress-budget → tv-status-tags → tv-card-actions. Cada lane atualiza
 | 1 | Delete limpa todos os dados do EP + PATCH monitored | `lane/api-episode-lifecycle` | pending | spec `lane-api-episode-lifecycle.md` A1–A6 |
 | 2 | Piso de 10 s antes de contar como assistido | `lane/player-progress` | pending | spec `lane-player-progress.md` A1–A6 |
 | 3 | Espera por progresso, não teto de 2 min | `lane/watch-progress-budget` | pending | spec `lane-watch-progress-budget.md` A1–A6 |
-| 4 | Badge de status + dado fresco após delete | `lane/tv-status-tags` | pending | spec `lane-tv-status-tags.md` A1–A8 |
+| 4 | Badge de status + dado fresco após delete | `lane/tv-status-tags` | done | spec `lane-tv-status-tags.md` A1–A8 PASS: matriz em `display.test.ts:347`, DOM em `EpisodeCard.test.tsx:898`, jornada de delete em `TvSeriesPage.test.tsx:4946`, redownload em 0 em `:4992`, CSS em `:5119`; `nx test web` 1730 passed, `pnpm visual` 108 passed, `pnpm tv-anim` 10 passed, `node scripts/gate.sh` → `GATE: PASS`; tv-nav fica com 1 falha só do rótulo novo do `aria-label` (re-gravar na integração) |
 | 5 | Falha com 2 botões, cancelar com loading, monitorar EP futuro, flake | `lane/tv-card-actions` | pending | spec `lane-tv-card-actions.md` A1–A8 |
 | 6 | Integração das cinco lanes na base | `feat/episode-refresh` | pending | merges resolvidos + suíte/gate + reviewer |

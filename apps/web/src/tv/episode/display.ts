@@ -1,12 +1,17 @@
 import type { EpisodeOrb } from '../seriesNavigation';
+import { noteToneOf } from './noteTone';
+import type { EpisodeNoteTone } from './noteTone';
 import type { TvEpisodeRow } from './row';
-import type { EpisodeCardState } from './state';
+import { statusTagOf, withStatusTag } from './statusTag';
+import type { EpisodeStatusTag } from './statusTag';
+
+export type { EpisodeNoteTone } from './noteTone';
+export type { EpisodeStatusTag, EpisodeStatusTone } from './statusTag';
+
 /**
  * Everything the still paints, as one object (T83 §6): `episodeDisplay(row, context)` decides every
  * word, tone and marker, and the card only paints it — the screen adds `focus`/`pending`, never copy.
  */
-/** How the stylesheet knows an in-row sentence: progress, a refusal, a date, an action. */
-export type EpisodeNoteTone = 'progress' | 'danger' | 'soon' | 'action';
 export interface EpisodeDisplaySeal {
   label: string;
   tone: 'success' | 'warning' | 'neutral';
@@ -23,6 +28,13 @@ export interface EpisodeDisplay {
   /** The row's own sentence under the title, or `null` where the circle speaks instead. */
   note: string | null;
   noteTone: EpisodeNoteTone;
+  /**
+   * The one status badge the card paints, and the only state text on the pixels (T87 left the rest
+   * spoken). Priority when more than one fact applies: `removendo` > `cancelando` > `falhou` >
+   * `baixando`/`processando` > `aguardando lançamento`/`pronto para agendar` > `baixado` >
+   * `pronto para baixar`.
+   */
+  tag: EpisodeStatusTag;
   /** A refused action's reason, on its own line under the row (T53). */
   detail: string | null;
   seal: EpisodeDisplaySeal | null;
@@ -54,6 +66,7 @@ export interface EpisodeRemovalView {
   undoOpen: boolean;
   busy: boolean;
 }
+const NO_REMOVAL: EpisodeRemovalView = { active: false, undoOpen: false, busy: false };
 export interface EpisodeDisplayContext {
   /** What *this* screen is doing to the row right now (T53): it wins over the row's own copy. */
   pending?: EpisodePending | null;
@@ -64,24 +77,6 @@ export interface EpisodeDisplayContext {
 }
 /** The question the cancellation asks on the row itself. */
 export const CANCEL_QUESTION = 'Cancelar o download? OK confirma';
-
-/**
- * The tone of the row's own sentence: the calendar is "soon", a failure is a danger, an episode in
- * flight is progress, and everything else is the row's plain action.
- */
-const toneOf = (state: EpisodeCardState): EpisodeNoteTone => {
-  switch (state.kind) {
-    case 'upcoming':
-      return 'soon';
-    case 'failed':
-      return 'danger';
-    case 'preparing':
-    case 'downloading':
-      return 'progress';
-    default:
-      return 'action';
-  }
-};
 
 /**
  * The sentence and the tone the row shows.
@@ -104,7 +99,7 @@ const sentenceOf = (
   }
   if (context.confirming === true)
     return { note: CANCEL_QUESTION, noteTone: 'danger', detail: null };
-  return { note: row.note, noteTone: toneOf(row.card), detail: null };
+  return { note: row.note, noteTone: noteToneOf(row.card), detail: null };
 };
 
 /** The words a non-removal row speaks: its failure question, or its circle, plus the state detail. */
@@ -146,20 +141,18 @@ export function episodeDisplay(
   row: TvEpisodeRow,
   context: EpisodeDisplayContext = {},
 ): EpisodeDisplay {
-  const removal: EpisodeRemovalView = context.removal ?? {
-    active: false,
-    undoOpen: false,
-    busy: false,
-  };
+  const removal: EpisodeRemovalView = context.removal ?? NO_REMOVAL;
   const { note, noteTone, detail } = sentenceOf(row, context);
+  const tag = statusTagOf(row, removal, context.pending ?? null);
   const downloading = row.downloadPercent !== null;
   return {
     key: row.key,
     code: row.code,
     title: row.title,
-    label: labelOf(row, removal, { note, detail }),
+    label: withStatusTag(labelOf(row, removal, { note, detail }), tag),
     note,
     noteTone,
+    tag,
     detail,
     seal: row.seal,
     orb: row.orb,

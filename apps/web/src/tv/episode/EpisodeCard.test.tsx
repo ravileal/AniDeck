@@ -322,6 +322,7 @@ const display = (overrides: Partial<EpisodeDisplay> = {}): EpisodeDisplay => ({
   note: null,
   noteTone: 'action',
   detail: null,
+  tag: { text: 'pronto para baixar', tone: 'neutral' },
   seal: null,
   orb: { variant: 'pending', percent: 0, minutes: null, partial: false, label: 'não iniciado' },
   ringPercent: 0,
@@ -890,6 +891,65 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     ],
   ])('keeps the %s sentence in the accessible name', (_name, cardState, overrides, expected) => {
     const node = renderStill(cardState, overrides);
+    expect(node.getAttribute('aria-label')).toContain(expected);
+  });
+});
+
+describe('the still skin — one status tag (lane tv-status-tags)', () => {
+  const tagOf = (node: HTMLElement): HTMLElement | null =>
+    node.querySelector<HTMLElement>('.tv-series-status-tag');
+
+  it('prints exactly one tag, with the text and the tone the display decided', () => {
+    const node = renderStill(state('downloaded'), {
+      tag: { text: 'baixado', tone: 'success' },
+    });
+    expect(node.querySelectorAll('.tv-series-status-tag')).toHaveLength(1);
+    expect(tagOf(node)?.textContent).toBe('baixado');
+    expect(tagOf(node)?.getAttribute('data-tone')).toBe('success');
+    expect(tagOf(node)?.getAttribute('data-status-tag')).toBe('baixado');
+  });
+
+  it('is the only visible status text: the old captions stay off the pixels (A3)', () => {
+    const node = renderStill(state('downloaded'), {
+      note: 'Baixando 42%',
+      seal: { label: 'pronto para assistir', tone: 'success' },
+      detail: 'Cancelar o download? OK confirma',
+      tag: { text: 'baixado', tone: 'success' },
+    });
+    expect(node.querySelectorAll('.tv-series-status-tag')).toHaveLength(1);
+    expect(tagOf(node)?.textContent).toBe('baixado');
+    // The sentence, the seal and the detail are spoken only: no second line anywhere.
+    expect(node.querySelector('.tv-series-item-state')).toBeNull();
+    expect(node.querySelector('.tv-series-seal')).toBeNull();
+    expect(node.querySelector('.tv-series-item-detail')).toBeNull();
+    expect(node.querySelector('[data-tv-removal-band]')).toBeNull();
+    expect(node.querySelector('.tv-series-spinner')).toBeNull();
+    // The code and the title stay, and the badge is the only state word painted.
+    expect(node.textContent).toContain('S01E01');
+    expect(node.textContent).toContain('Episódio 1');
+    expect(node.textContent).not.toContain('Baixando');
+    expect(node.textContent).not.toContain('pronto para assistir');
+    expect(node.textContent).not.toContain('Cancelar o download?');
+  });
+
+  it.each([
+    ['removendo', 'removendo', 'danger'],
+    ['cancelando', 'cancelando', 'progress'],
+    ['falhou', 'falhou', 'danger'],
+    ['baixando 42%', 'baixando 42%', 'progress'],
+    ['processando', 'processando', 'progress'],
+    ['aguardando lançamento', 'aguardando lançamento', 'soon'],
+    ['pronto para agendar', 'pronto para agendar', 'soon'],
+    ['baixado', 'baixado', 'success'],
+    ['pronto para baixar', 'pronto para baixar', 'neutral'],
+  ] as const)('paints the %s tag', (text, expected, tone) => {
+    const node = renderStill(state('missing'), {
+      tag: { text, tone },
+      label: `S01E01, Episódio 1, ${text}`,
+    });
+    expect(tagOf(node)?.textContent).toBe(expected);
+    expect(tagOf(node)?.getAttribute('data-tone')).toBe(tone);
+    // A4: the accessible name carries the badge.
     expect(node.getAttribute('aria-label')).toContain(expected);
   });
 });
