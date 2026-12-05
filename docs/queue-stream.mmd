@@ -41,3 +41,7 @@ sequenceDiagram
     B--xS: última aba fecha
     S->>H: abort do upstream, timers cancelados
     Note over S: linhas ficam sujas, a próxima aba recebe tudo novo no connect
+
+    Note over B: /series/:id lê o mesmo canal (uma assinatura por página, não uma por linha)
+    Note over B: frame de linha desta temporada compra UMA releitura da temporada (janela de 1 s)
+    Note over B: a releitura espera a escrita em voo e o modal aberto; queda reconecta 1 s → 2 s → 5 s

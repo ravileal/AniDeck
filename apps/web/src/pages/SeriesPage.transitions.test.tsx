@@ -268,6 +268,11 @@ const ROUTES: readonly Route[] = [
     count: 'retry',
     answer: () => jsonResponse({ body: queueRow({ state: 'downloading' }) }),
   },
+  {
+    key: `GET /api/v1/series/${SERIES_ID}/episodes/1/2/download`,
+    count: null,
+    answer: () => jsonResponse({ status: 404 }),
+  },
 ];
 
 /** The player's reachability probe (`usePlayerLoad.ts`): its origin is the answer's, so a suffix. */
@@ -798,5 +803,403 @@ describe('episode row — the player is opened', () => {
     expect(plain.textContent).toContain('Assistir');
     expect(plain.getAttribute('aria-busy')).toBeNull();
     expectNoUndo();
+  });
+});
+
+describe('episode row — the queue stream repaints the season', () => {
+  it('reads the season once when the client kills a download, and swaps Baixando for Falhou', async () => {
+    const stage: Stage = {
+      detail: detailWith(
+        rowE02({
+          status: 'downloading',
+          download: downloadRef({ state: 'downloading', phase: 'downloading' }),
+        }),
+      ),
+      queue: [queueRow({ state: 'downloading', phase: 'downloading', episodes: [2] })],
+      samples: [sample({ percent: 42, status: 4, rateDownload: 2_000, leftBytes: 900 })],
+      playable: new Set<number>(),
+    };
+    const { table, stream, calls } = await openRow(stage);
+    const row = rowOf(table);
+
+    // antes: a proven transfer carries the share and the cancel verb, and prints no badge word.
+    expect(within(row).getByRole('button', { name: 'Cancelar o download de E02' })).toBeTruthy();
+    expect(within(row).queryByText('Baixando')).toBeNull(); // a proven transfer prints no word (T85)
+    expect(within(row).queryByText('Falhou')).toBeNull();
+    expectRing(row, 42);
+    expect(calls.reads).toBe(1);
+
+    // The api learned the torrent is gone; only a new season read can paint the failure and its verbs.
+    stage.detail = detailWith(
+      rowE02({
+        status: 'failed',
+        download: downloadRef({
+          state: 'failed',
+          phase: 'failed',
+          lastError: 'torrent_missing',
+        }),
+      }),
+    );
+    vi.useFakeTimers();
+    await emitQueue(stream, [queueRow({ state: 'failed', phase: 'failed', episodes: [2] })], 2);
+    await flush();
+
+    // durante: the frame bought no read yet — the row still shows what the old payload said, while the
+    // transfer itself is already settled, so the arc goes without any season read.
+    expect(calls.reads).toBe(1);
+    expect(within(row).getByText('Baixando')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Cancelar o download de E02' })).toBeTruthy();
+    expect(within(row).queryByText('Falhou')).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Por que E02 falhou' })).toBeNull();
+    expectNoRing(row);
+
+    // depois: one read when the contract's one-second window closes, never one per frame.
+    await flush(1000); // the contract's window is one second
+    await flush();
+    expect(calls.reads).toBe(2);
+    expect(within(row).getByText('Falhou')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Por que E02 falhou' })).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Tentar novamente E02' })).toBeTruthy();
+    expect(within(row).queryByRole('button', { name: 'Cancelar o download de E02' })).toBeNull();
+    expect(within(row).queryByText('Baixando')).toBeNull();
+    expectNoRing(row);
+    expectNoUndo();
+  });
+
+  it('ignores a frame that belongs to another series or another season', async () => {
+    const stage: Stage = {
+      detail: detailWith(
+        rowE02({
+          status: 'downloading',
+          download: downloadRef({ state: 'downloading', phase: 'downloading' }),
+        }),
+      ),
+      queue: [queueRow({ state: 'downloading', phase: 'downloading', episodes: [2] })],
+      samples: [sample({ percent: 42, status: 4, rateDownload: 2_000, leftBytes: 900 })],
+      playable: new Set<number>(),
+    };
+    const { table, stream, calls } = await openRow(stage);
+    const row = rowOf(table);
+
+    // antes: the row of this season is the one on screen.
+    expect(within(row).getByRole('button', { name: 'Cancelar o download de E02' })).toBeTruthy();
+    expect(within(row).queryByText('Baixando')).toBeNull(); // a proven transfer prints no word (T85)
+    expectRing(row, 42);
+    expect(calls.reads).toBe(1);
+
+    // A row of series 8 covers E02 of season 1, but not the season this page reads: it may not even
+    // schedule a read, let alone paint its failure here.
+    vi.useFakeTimers();
+    await emitQueue(
+      stream,
+      [
+        queueRow({ state: 'downloading', phase: 'downloading', episodes: [2] }),
+        queueRow({
+          id: 'q-9',
+          seriesId: 8,
+          series: { id: 8, title: 'Outra série' },
+          season: 1,
+          episodes: [2],
+          state: 'failed',
+          phase: 'failed',
+        }),
+      ],
+      2,
+    );
+    await flush(1000); // the contract's window is one second
+    await flush();
+    expect(calls.reads).toBe(1);
+    expect(within(row).queryByText('Baixando')).toBeNull(); // the foreign frame must not replace this row
+    expectRing(row, 42);
+
+    // The same series, another season: still not the season this page owns.
+    await emitQueue(
+      stream,
+      [
+        queueRow({ state: 'downloading', phase: 'downloading', episodes: [2] }),
+        queueRow({
+          seriesId: 7,
+          series: { id: 7, title: 'Yagate Kimi ni Naru' },
+          season: 2,
+          episodes: [2],
+          state: 'failed',
+          phase: 'failed',
+        }),
+      ],
+      3,
+    );
+    await flush(1000); // the contract's window is one second
+    await flush();
+    expect(calls.reads).toBe(1);
+    expect(within(row).queryByText('Baixando')).toBeNull(); // the foreign frame must not replace this row
+    expectRing(row, 42);
+
+    // A frame that does name this page's series and season still buys its read: the two foreign
+    // frames above were ignored by choice, not because the subscription had gone dead.
+    await emitQueue(stream, [queueRow({ state: 'failed', phase: 'failed', episodes: [2] })], 4);
+    await flush(1000); // the contract's window is one second
+    await flush();
+    expect(calls.reads).toBe(2);
+    expect(within(row).getByText('Baixando')).toBeTruthy();
+  });
+
+  it('absorbs a burst of ten frames into one read per window', async () => {
+    const stage: Stage = {
+      detail: detailWith(
+        rowE02({
+          status: 'downloading',
+          download: downloadRef({ state: 'downloading', phase: 'downloading' }),
+        }),
+      ),
+      queue: [queueRow({ state: 'downloading', phase: 'downloading', episodes: [2] })],
+      samples: [sample({ percent: 42, status: 4, rateDownload: 2_000, leftBytes: 900 })],
+      playable: new Set<number>(),
+    };
+    const { stream, calls } = await openRow(stage);
+
+    // Ten frames land ~900 ms apart, so they all belong to the same one-second window: the coalescer
+    // owes one read at the window's close, not ten.
+    vi.useFakeTimers();
+    for (let index = 0; index < 10; index += 1) {
+      const lastError = index % 2 === 0 ? 'torrent_missing' : 'no_peers';
+      await emitQueue(
+        stream,
+        [queueRow({ state: 'downloading', phase: 'downloading', lastError, episodes: [2] })],
+        index + 2,
+      );
+      await flush(90);
+    }
+    expect(calls.reads).toBe(1);
+    await flush(200); // the contract's window is one second
+    expect(calls.reads).toBe(2);
+
+    // A second burst of ten frames, one every 100 ms: the window has to close again between them, so
+    // the burst ends on exactly one more read — at most one read per second, never one per frame.
+    // The notes differ from the one the first burst's read adopted as its baseline, so the final
+    // frame is still news and the trailing read is owed.
+    for (let index = 0; index < 10; index += 1) {
+      const lastError = index % 2 === 0 ? 'torrent_missing' : 'no_healthy_peers';
+      await emitQueue(
+        stream,
+        [queueRow({ state: 'downloading', phase: 'downloading', lastError, episodes: [2] })],
+        index + 12,
+      );
+      await flush(100);
+    }
+    expect(calls.reads).toBe(3);
+  });
+
+  it('waits for a row write in flight before it reads the frame', async () => {
+    const stage: Stage = {
+      detail: detailWith(
+        rowE02({
+          status: 'downloading',
+          download: downloadRef({ state: 'downloading', phase: 'downloading' }),
+        }),
+      ),
+      queue: [queueRow({ state: 'downloading', phase: 'downloading', episodes: [2] })],
+      samples: [sample({ percent: 42, status: 4, rateDownload: 2_000, leftBytes: 900 })],
+      playable: new Set<number>(),
+    };
+    const monitor = gate();
+    const { table, stream, calls } = await openRow(
+      stage,
+      new Map([['PATCH /api/v1/series/7/episodes/1/2', monitor]]),
+    );
+    const row = rowOf(table);
+
+    // The user's own write owns the season: nothing may read it behind the pending PATCH.
+    vi.useFakeTimers();
+    fireEvent.click(within(row).getByRole('button', { name: 'Não monitorar E02' }));
+    await flush();
+    expect(calls.patches).toBe(1);
+    expect(calls.reads).toBe(1);
+
+    stage.detail = detailWith(
+      rowE02({
+        status: 'failed',
+        download: downloadRef({
+          state: 'failed',
+          phase: 'failed',
+          lastError: 'torrent_missing',
+        }),
+      }),
+    );
+    await emitQueue(stream, [queueRow({ state: 'failed', phase: 'failed', episodes: [2] })], 2);
+    await flush(1000); // the contract's window is one second
+
+    // durante: the frame's read is held behind the write, so the row keeps the old payload, the
+    // monitor control stays busy, and no failure may appear before the write answers.
+    expect(calls.reads).toBe(1);
+    expect(within(row).getByText('Baixando')).toBeTruthy();
+    expect(isDisabled(within(row).getByRole('button', { name: 'Não monitorar E02' }))).toBe(true);
+    expect(within(row).queryByText('Falhou')).toBeNull();
+
+    // depois: the write's own read and the deferred frame read collapse into one — two reads total
+    // since mount, never a second one for the frame that was already waiting.
+    monitor.release();
+    await flush();
+    expect(calls.reads).toBe(2);
+    expect(within(row).getByText('Falhou')).toBeTruthy();
+  });
+
+  it('keeps the open download dialog and applies the newest state after it closes', async () => {
+    const stage: Stage = {
+      detail: detailWith(
+        rowE02({
+          status: 'failed',
+          download: downloadRef({
+            state: 'failed',
+            phase: 'failed',
+            lastError: 'torrent_missing',
+          }),
+        }),
+      ),
+      queue: [queueRow({ state: 'failed', phase: 'failed', episodes: [2] })],
+      samples: [],
+      playable: new Set<number>(),
+    };
+    const { table, stream, calls } = await openRow(stage);
+    const row = rowOf(table);
+
+    // antes: the failure owns the row, and the dialog is the user's open surface on it.
+    expect(within(row).getByText('Falhou')).toBeTruthy();
+    expect(calls.reads).toBe(1);
+    fireEvent.click(within(row).getByRole('button', { name: 'Detalhes do download de E02' }));
+    const dialog = await screen.findByRole('dialog');
+
+    // The api moved the row back to the queue. The dialog stays open with what it was showing: a
+    // repaint underneath is allowed, but closing the user's surface is not.
+    stage.detail = detailWith(
+      rowE02({
+        status: 'downloading',
+        download: downloadRef({ state: 'downloading', phase: 'queued' }),
+      }),
+    );
+    vi.useFakeTimers();
+    await emitQueue(
+      stream,
+      [queueRow({ state: 'downloading', phase: 'queued', episodes: [2] })],
+      2,
+    );
+    await flush(1000); // the contract's window is one second
+
+    // durante: the modal owns the screen, so the frame is deferred and the row still reads the old
+    // payload; the dialog must be the very same node, not a remount.
+    expect(calls.reads).toBe(1);
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(row).getByText('Falhou')).toBeTruthy();
+
+    // depois: closing the modal releases the deferred read, and the row finally reads the queue.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    await flush(1000); // the contract's window is one second
+    await flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.reads).toBe(2);
+    expect(within(row).getByText('Fila de download')).toBeTruthy();
+  });
+
+  it('keeps the page as it is and reconnects with the declared backoff', async () => {
+    const stage: Stage = {
+      detail: detailWith(
+        rowE02({
+          status: 'downloading',
+          download: downloadRef({ state: 'downloading', phase: 'downloading' }),
+        }),
+      ),
+      queue: [queueRow({ state: 'downloading', phase: 'downloading', episodes: [2] })],
+      samples: [sample({ percent: 42, status: 4, rateDownload: 2_000, leftBytes: 900 })],
+      playable: new Set<number>(),
+    };
+    const { table, stream, calls } = await openRow(stage);
+    const row = rowOf(table);
+
+    vi.useFakeTimers();
+    await act(async () => {
+      stream.emit('error', {});
+    });
+    await flush();
+
+    // durante: a dropped stream is not a page error — the table stays, the last payload stays, and no
+    // read is invented; the dead source is closed before the client tries again.
+    expect(screen.getByRole('table', { name: 'Episódios' })).toBe(table);
+    expect(within(row).getByRole('button', { name: 'Cancelar o download de E02' })).toBeTruthy();
+    expectRing(row, 42);
+    expect(calls.reads).toBe(1);
+    expect(stream.closed).toBe(true);
+    expect(FakeEventSource.instances.length).toBe(1);
+
+    // The ladder is the api's declared backoff: 1 s, 2 s, 5 s, then 5 s forever.
+    await flush(999);
+    expect(FakeEventSource.instances.length).toBe(1);
+    await flush(1);
+    expect(FakeEventSource.instances.length).toBe(2);
+
+    const second = FakeEventSource.instances.at(-1);
+    if (second === undefined) throw new Error('the first backoff created no stream');
+    await act(async () => {
+      second.emit('error', {});
+    });
+    await flush();
+    expect(second.closed).toBe(true);
+    await flush(1999);
+    expect(FakeEventSource.instances.length).toBe(2);
+    await flush(1);
+    expect(FakeEventSource.instances.length).toBe(3);
+
+    const third = FakeEventSource.instances.at(-1);
+    if (third === undefined) throw new Error('the second backoff created no stream');
+    await act(async () => {
+      third.emit('error', {});
+    });
+    await flush();
+    expect(third.closed).toBe(true);
+    await flush(4999);
+    expect(FakeEventSource.instances.length).toBe(3);
+    await flush(1);
+    expect(FakeEventSource.instances.length).toBe(4);
+
+    const fourth = FakeEventSource.instances.at(-1);
+    if (fourth === undefined) throw new Error('the third backoff created no stream');
+    await act(async () => {
+      fourth.emit('error', {});
+    });
+    await flush();
+    expect(fourth.closed).toBe(true);
+    await flush(5000);
+    expect(FakeEventSource.instances.length).toBe(5);
+    // The ladder caps at 5 s: the fifth stream is fresh, so kill it and prove the wait is still 5 s.
+    const fifth = FakeEventSource.instances.at(-1);
+    if (fifth === undefined) throw new Error('the capped backoff created no stream');
+    await act(async () => {
+      fifth.emit('error', {});
+    });
+    await flush();
+    expect(fifth.closed).toBe(true);
+    await flush(4999);
+    expect(FakeEventSource.instances.length).toBe(5);
+    await flush(1);
+    expect(FakeEventSource.instances.length).toBe(6);
+
+    // depois da volta: the newest connection carries the row again, and its frame is read.
+    stage.detail = detailWith(
+      rowE02({
+        status: 'failed',
+        download: downloadRef({
+          state: 'failed',
+          phase: 'failed',
+          lastError: 'torrent_missing',
+        }),
+      }),
+    );
+    const recovered = FakeEventSource.instances.at(-1);
+    if (recovered === undefined) throw new Error('the capped backoff created no stream');
+    await act(async () => {
+      recovered.emit('ready', {});
+    });
+    await emitQueue(recovered, [queueRow({ state: 'failed', phase: 'failed', episodes: [2] })], 2);
+    await flush(1000); // the contract's window is one second
+    expect(calls.reads).toBe(2);
+    expect(within(row).getByText('Falhou')).toBeTruthy();
   });
 });

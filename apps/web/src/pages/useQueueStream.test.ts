@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useQueueStream } from './useQueueStream';
+import { useQueueStreamConnection } from './queueStreamConnection';
 import type { ProgressEnvelopeDTO, QueueItemDTO, TorrentProgressDTO } from '../api/types';
 
 /**
@@ -84,12 +85,58 @@ const lastSource = (): FakeEventSource => {
   return source;
 };
 
+const advance = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+/** Advances the clock by `ms` and answers how many sources have been opened in total. */
+const reopen = async (ms: number): Promise<number> => {
+  await advance(ms);
+  return sources().length;
+};
+
+const fail = (source: FakeEventSource): void => {
+  act(() => source.emit('error'));
+};
+
+/**
+ * One rung of the ladder: the source dies, nothing reopens before `waitMs`, and a new one opens
+ * exactly on it. `connection` is only passed for the first rung, where the state is also asserted.
+ */
+const expectStep = async (
+  waitMs: number,
+  before: number,
+  connection?: () => string,
+): Promise<void> => {
+  const source = lastSource();
+  fail(source);
+  if (connection !== undefined) expect(connection()).toBe('closed');
+  expect(await reopen(waitMs - 1)).toBe(before);
+  expect(await reopen(1)).toBe(before + 1);
+};
+
+/** Unmount drops the pending timer and closes the live source: the clock opens nothing more. */
+const expectDroppedOnUnmount = async (
+  source: FakeEventSource,
+  unmount: () => void,
+): Promise<void> => {
+  fail(source);
+  unmount();
+  expect(source.closed).toBe(true);
+  const opened = sources().length;
+  await advance(10_000);
+  expect(sources()).toHaveLength(opened);
+};
+
 beforeEach(() => {
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -179,5 +226,31 @@ describe('useQueueStream', () => {
 
     expect(() => source.emit('queue', rows(2, ['imported']))).not.toThrow();
     expect(result.current.items).toHaveLength(1);
+  });
+
+  it('reopens the stream on the declared ladder when the caller asks for retries and resets it on ready', async () => {
+    vi.useFakeTimers();
+    // The hook compares the ladder by identity, as the module constant it ships with is stable:
+    // hoisting it here keeps the inline object from re-subscribing on every render.
+    const ladder = [1000, 2000, 5000] as const;
+    const { result, unmount } = renderHook(() => useQueueStreamConnection(0, ladder));
+
+    // The first rung is one second; the state reads `closed` while the wait runs.
+    await expectStep(1000, 1, () => result.current.connection);
+    // The second rung is two seconds.
+    await expectStep(2000, 2);
+    // The third rung is five seconds.
+    await expectStep(5000, 3);
+    // Past the end of the ladder the last value repeats: the next reopen still waits five seconds.
+    await expectStep(5000, 4);
+
+    // `ready` resets the ladder, so the next failure waits one second again, not five.
+    const fifth = lastSource();
+    act(() => fifth.emit('ready', {}));
+    await expectStep(1000, 5);
+
+    // On unmount the pending timer is dropped and the live source closed, so the clock cannot
+    // open another one even once the whole ladder has passed.
+    await expectDroppedOnUnmount(lastSource(), unmount);
   });
 });

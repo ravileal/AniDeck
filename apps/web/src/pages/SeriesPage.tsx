@@ -1,5 +1,4 @@
-import { useMemo } from 'react';
-import type { ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { useToast } from '@ravileal/ui';
 import { useNavigate, useParams } from 'react-router-dom';
 import { seriesWatchProgress } from '../api/series';
@@ -16,6 +15,7 @@ import { seriesPageView } from './series-screen/seriesView';
 import { useFileRemoval } from './series-screen/useFileRemoval';
 import { useRowActions } from './series-screen/useRowActions';
 import { useRowBusy } from './series-screen/useRowBusy';
+import { useSeasonRefreshFor } from './series-screen/useSeasonRefresh';
 import { useSeriesDetail } from './series-screen/useSeriesDetail';
 import { useSeriesHeaderActions } from './series-screen/useSeriesHeaderActions';
 import { useArmedDelete } from './useArmedDelete';
@@ -49,8 +49,7 @@ export { isFinishedAiring } from './series-screen/labels';
 export function SeriesPage(): ReactElement {
   const toast = useToast();
   const navigate = useNavigate();
-  const params = useParams<{ id: string }>();
-  const seriesId = Number(params.id ?? '');
+  const seriesId = Number(useParams<{ id: string }>().id ?? '');
   const validId = Number.isInteger(seriesId) && seriesId > 0;
 
   const detail = useSeriesDetail(seriesId, validId);
@@ -91,6 +90,10 @@ export function SeriesPage(): ReactElement {
     navigate,
     toast,
   });
+
+  // The read waits while the user owns the season: a row write is in flight, a file is being
+  // removed, or a row picker is open; reading behind it would repaint the list under the gesture.
+  useSeasonRefreshFor(detail, busy, rows);
 
   const episodeColumns = useMemo(
     () =>
@@ -184,10 +187,8 @@ export function SeriesPage(): ReactElement {
         onGrabbed={reload}
       />
 
-      {/*
-        The notice (T54, T85): it names what left and offers nothing. No "Desfazer" — the file is
-        off the disk — and the sofa prints no such toast at all.
-      */}
+      {/* The notice (T54, T85): it names what left and offers nothing. No "Desfazer" — the file is
+        off the disk — and the sofa prints no such toast at all. */}
       <RemovalToast notice={removal.notice.notice} />
     </section>
   );

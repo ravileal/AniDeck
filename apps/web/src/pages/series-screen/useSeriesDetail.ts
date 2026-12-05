@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { Dispatch, SetStateAction } from 'react';
-import { api } from '../../api/client';
-import type { ApiError } from '../../api/client';
-import type { EpisodeDTO, SeriesDetailDTO } from '../../api/types';
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { api, type ApiError } from '../../api/client';
+import type { EpisodeDTO, QueueItemDTO, SeriesDetailDTO } from '../../api/types';
 import { useApi } from '../../state/useApi';
-import { useQueueStream } from '../useQueueStream';
+import { useQueueStreamConnection, QUEUE_STREAM_RETRY_MS } from '../queueStreamConnection';
 import { isStale } from '../../api/queueStream';
 import type { TransferVerdict } from '../../api/transfer';
 import { buildProgressFor, buildTransferFor, selectSeasonEpisodes } from './rows';
@@ -28,12 +26,12 @@ export interface SeriesDetailState {
   refresh: () => Promise<SeriesDetailDTO | null>;
   isMovie: boolean;
   seasonEpisodes: EpisodeDTO[];
+  /** The queue stream's rows; `null` before the first `queue` frame. */
+  queueItems: QueueItemDTO[] | null;
   /** `season:number` → download share, for the rows the queue says are in flight. */
   progressFor: ReadonlyMap<string, number>;
-  /**
-   * `season:number` → what the download client really says about the row's torrent. The badge reads
-   * this instead of trusting `status === 'downloading'`, which only means "a queue row covers it".
-   */
+  /** `season:number` → the client's verdict on the row's torrent; the badge trusts this, never
+   * `status === 'downloading'`, which only means "a queue row covers it". */
   transferFor: ReadonlyMap<string, TransferVerdict>;
 }
 
@@ -44,23 +42,22 @@ export function useSeriesDetail(seriesId: number, validId: boolean): SeriesDetai
   );
 
   const [series, setSeriesState] = useState<SeriesDetailDTO | null>(null);
-  const stream = useQueueStream();
+  const stream = useQueueStreamConnection(0, QUEUE_STREAM_RETRY_MS);
 
   useEffect(() => {
     if (data !== null) setSeriesState(data);
   }, [data]);
 
   const seasonEpisodes = useMemo<EpisodeDTO[]>(() => selectSeasonEpisodes(series), [series]);
-
   // A sample is proof only while the upstream is live and fresh: a dead hub answers nothing, and
   // silence must not become "the torrent is gone" on the badge.
   const clientKnown = stream.hub === 'live' && !isStale(stream.sampledAt);
-  const transferFor = useMemo<ReadonlyMap<string, TransferVerdict>>(
+  const transferFor = useMemo(
     () => buildTransferFor(series, seasonEpisodes, stream.items, stream.torrents, clientKnown),
     [seasonEpisodes, series, stream.items, stream.torrents, clientKnown],
   );
   // The arc and the badge read the same verdict, so they cannot disagree about a download.
-  const progressFor = useMemo<ReadonlyMap<string, number>>(
+  const progressFor = useMemo(
     () => buildProgressFor(series, seasonEpisodes, stream.items, stream.torrents, clientKnown),
     [seasonEpisodes, series, stream.items, stream.torrents, clientKnown],
   );
@@ -74,6 +71,7 @@ export function useSeriesDetail(seriesId: number, validId: boolean): SeriesDetai
     refresh,
     isMovie: series?.format === 'MOVIE',
     seasonEpisodes,
+    queueItems: stream.items,
     progressFor,
     transferFor,
   };

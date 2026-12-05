@@ -35,7 +35,7 @@ Sem a fase "durante" o teste vira duas fotos e não protege a transição. Arest
 |---|---|---|---|
 | esperando (tag + verbos de fila) | baixando | anel antes da amostra chegar | tag sai, anel com `N%` |
 | baixando (anel) | arquivo na biblioteca | anel sumir antes de o arquivo existir | anel e % somem, play entra |
-| baixando | falhou | percentual inventado | play vira info, download vira tentar |
+| baixando | falhou | percentual inventado, ou `Falhou` antes da releitura da temporada | play vira info, download vira tentar |
 | falhou | fila ou baixando | "Tentar novamente" aceitar clique duplo | modal fecha, "Falhou" sai |
 | importado | sem arquivo | palavra "desfazer" em qualquer fase | "Pronto para baixar", play sai |
 | sem arquivo | preparando → tocando | legenda de texto no preparo | anel do preparo sai |
