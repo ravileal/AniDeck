@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   PlaybackDTO,
+  ProgressEnvelopeDTO,
   QueueItemDTO,
   QueuePhase,
   QueueSnapshotDTO,
@@ -39,6 +40,7 @@ import {
   watchStartNotice,
   WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
+  WATCH_STALL_MESSAGE,
   WATCH_TIMEOUT_MESSAGE,
 } from './seriesNavigation';
 import type { TvDownloadSnapshot, TvEpisode, TvSeriesDetail } from './tvSeriesApi';
@@ -2307,6 +2309,51 @@ const queueFrame = (items: QueueItemDTO[], revision = 1): QueueSnapshotDTO => ({
   items,
 });
 
+/** A row the wait can sit on for a long time: handed to the client, the player still preparing. */
+const waitingRow = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO =>
+  queueRow({
+    state: 'published',
+    phase: 'queued',
+    source: {
+      indexer: 'nyaa',
+      title: 'Tokyo Revengers S04E01',
+      pageUrl: null,
+      infoHash: HASH.toLowerCase(),
+      size: 1_400_000_000,
+      category: null,
+    },
+    ...overrides,
+  });
+
+/** One `download.progress` sample of the waited row: the client's own percent and bytes. */
+const progressFrame = (percent: number, downloadedBytes: number, seq = 1): ProgressEnvelopeDTO => ({
+  topic: 'download.progress',
+  seq,
+  receivedAt: '2026-11-14T12:00:00.000Z',
+  payload: {
+    source: 'hub',
+    sampledAt: '2026-11-14T12:00:00.000Z',
+    count: 1,
+    torrents: [
+      {
+        infoHash: HASH.toLowerCase(),
+        name: 'Tokyo Revengers S04E01',
+        percent,
+        rateDownload: 2_000_000,
+        rateUpload: 0,
+        etaSeconds: 30,
+        status: 4,
+        leftBytes: 1_400 - downloadedBytes,
+        totalBytes: 1_400,
+        downloadedBytes,
+        downloadDir: '/downloads/anime',
+        error: 0,
+        errorString: '',
+      },
+    ],
+  },
+});
+
 /**
  * The screen with one aired episode that is not on disk: the state `POST …/watch` answers `202`
  * for, and the wait the queue stream then has to end.
@@ -2514,11 +2561,148 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
     }
   });
 
-  it('ends the wait on the 2 min budget, and the budget issues no request', async () => {
+  it('keeps waiting beyond 2 min while the client sample advances (A1)', async () => {
     const { downloads } = renderWaiting();
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
 
-    // The clock is the budget's, so it is owned from before the wait opens.
+    vi.useFakeTimers();
+    press('Enter');
+    await act(async () => {});
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('queue', queueFrame([waitingRow()]));
+      stream.emit('progress', progressFrame(10, 140, 1));
+    });
+    expect(downloads).toHaveLength(1);
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+
+    // Four samples 50 s apart: the wait crosses 2 min total, but never 2 min without movement.
+    for (let step = 1; step <= 4; step += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50_000);
+        stream.emit('progress', progressFrame(10 + step * 5, 140 + step * 140, step + 1));
+      });
+    }
+
+    // 200 s on the screen, 50 s since the last sample: still a wait, nothing said, nothing closed.
+    expect(screen.queryByText(WATCH_STALL_MESSAGE)).toBeNull();
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(document.querySelector('[data-pending="error"]')).toBeNull();
+    expect(stream.closed).toBe(false);
+    expect(downloads).toHaveLength(1);
+  });
+
+  it('fails a download stuck for 2 min with the stall sentence (A2)', async () => {
+    const { downloads } = renderWaiting();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    vi.useFakeTimers();
+    press('Enter');
+    await act(async () => {});
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('queue', queueFrame([waitingRow()]));
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_POLL_TIMEOUT_MS - 1);
+    });
+    expect(screen.queryByText(WATCH_STALL_MESSAGE)).toBeNull();
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(document.querySelector('[data-pending="error"]')).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+      WATCH_STALL_MESSAGE,
+    );
+    expect(document.querySelector('[data-pending="waiting"]')).toBeNull();
+    expect(document.querySelector('[data-pending="error"]')).toBeTruthy();
+    expect(stream.closed).toBe(true);
+    // The clock only ends the wait: it issued no extra read of the download route.
+    expect(downloads).toHaveLength(1);
+  });
+
+  it('resets the clock on every advancing sample, at the boundary (A3)', async () => {
+    const { downloads } = renderWaiting();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    vi.useFakeTimers();
+    press('Enter');
+    await act(async () => {});
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('queue', queueFrame([waitingRow()]));
+      stream.emit('progress', progressFrame(20, 280, 1));
+    });
+
+    // 90 s of silence, then a sample: the 2 min window restarts there, not at the wait's start.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000);
+      stream.emit('progress', progressFrame(30, 420, 2));
+    });
+    // 119 s since the sample — 209 s total — is still a wait.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_POLL_TIMEOUT_MS - 1);
+    });
+    expect(screen.queryByText(WATCH_STALL_MESSAGE)).toBeNull();
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+
+    // One second past the sample's window is the stall.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+      WATCH_STALL_MESSAGE,
+    );
+    expect(downloads).toHaveLength(1);
+  });
+
+  it('resets the clock when the row changes phase, and a queued row stalled fails (A3/A4)', async () => {
+    const { downloads } = renderWaiting();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    vi.useFakeTimers();
+    press('Enter');
+    await act(async () => {});
+    const stream = onlyStream();
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      // A queued row that never starts: no sample ever names its torrent.
+      stream.emit('queue', queueFrame([waitingRow({ state: 'queued', phase: 'queued' })]));
+    });
+
+    // 90 s in, the phase moves `queued → preparing`: that is progress too and restarts the clock.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000);
+      stream.emit('queue', queueFrame([waitingRow({ state: 'published', phase: 'preparing' })], 2));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCH_POLL_TIMEOUT_MS - 1);
+    });
+    expect(screen.queryByText(WATCH_STALL_MESSAGE)).toBeNull();
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+
+    // The phase stops moving: from here the queue says nothing for 2 min, and the wait fails.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
+      WATCH_STALL_MESSAGE,
+    );
+    expect(stream.closed).toBe(true);
+    expect(downloads).toHaveLength(1);
+  });
+
+  it('ends a wait with no row at all on the stall clock, and it issues no request', async () => {
+    const { downloads } = renderWaiting();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    // The clock is the wait's, so it is owned from before the wait opens.
     vi.useFakeTimers();
     press('Enter');
     await act(async () => {});
@@ -2531,16 +2715,16 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(WATCH_POLL_TIMEOUT_MS - 1);
     });
-    expect(screen.queryByText('o player não liberou a tempo')).toBeNull();
+    expect(screen.queryByText(WATCH_STALL_MESSAGE)).toBeNull();
     expect(downloads).toHaveLength(1);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
     expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label')).toContain(
-      'o player não liberou a tempo',
+      WATCH_STALL_MESSAGE,
     );
-    // One last read, not one per tick: the budget only ends the wait.
+    // One last read, not one per tick: the clock only ends the wait.
     expect(downloads).toHaveLength(1);
   });
 

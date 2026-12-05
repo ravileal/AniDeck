@@ -6269,13 +6269,13 @@
       "statements": 21
     },
     "apps/web/src/tv/episode/useWatchWait.ts": {
-      "lines": 191,
-      "functionLines": 129,
+      "lines": 248,
+      "functionLines": 181,
       "complexity": 8,
       "cognitive": 8,
       "depth": 2,
       "params": 2,
-      "statements": 15
+      "statements": 17
     },
     "apps/web/src/tv/episodePlayback.test.ts": {
       "complexity": 3,
@@ -6465,11 +6465,11 @@
       "statements": 7
     },
     "apps/web/src/tv/focus/series/watch.ts": {
-      "lines": 163,
+      "lines": 259,
       "functionLines": 14,
       "complexity": 10,
       "cognitive": 5,
-      "depth": 1,
+      "depth": 2,
       "params": 3,
       "statements": 6
     },
@@ -7015,7 +7015,7 @@
       "statements": 3
     },
     "apps/web/src/tv/seriesNavigation.ts": {
-      "lines": 79,
+      "lines": 80,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,

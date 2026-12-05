@@ -54,11 +54,26 @@ existir o relógio por progresso. Cobrir antes/durante/depois.
 
 ## Resultado
 
+Antes (vermelho): `pnpm -s exec nx test web -- TvSeriesPage -t "A1|A2|A3|A4|stall clock"`
+→ `5 failed | 10 passed | 136 skipped (151)`. A1 caía no teto total de 120 s com amostras
+avançando; A2/A3/A4 falhavam porque a falha ainda dizia `o player não liberou a tempo` e o relógio
+nunca reiniciava.
+
+Depois: `pnpm -s exec nx test web -- TvSeriesPage` → `151 passed (151)`; `watchReadiness` →
+`12 passed`; `useEpisodeActions` → `9 passed`; `node scripts/gate.sh` → `GATE: PASS` com web
+`137 files / 1707 passed`.
+
+O relógio agora conta silêncio desde `progressAt` (`useWatchWait.ts:84`): `noteProgress` reinicia em
+mudança de fase/estado ou amostra que avança (`useWatchWait.ts:137`), o timer é rearmado a cada
+progresso (`useWatchWait.ts:125`) e `onProgress` alimenta a amostra do cliente (`useWatchWait.ts:208`).
+A sentença de silêncio é `WATCH_STALL_MESSAGE` (`watch.ts:44`), devolvida por `watchPollVerdict`
+quando `silentForBudget` fecha (`watch.ts:189`) e por `terminalSentence` (`watch.ts:239`).
+
 | # | Veredito | Prova |
 | --- | --- | --- |
-| A1 | | |
-| A2 | | |
-| A3 | | |
-| A4 | | |
-| A5 | | |
-| A6 | | |
+| A1 | PASS | `TvSeriesPage.test.tsx:2564`: 5 amostras crescentes, 200 s totais, 50 s desde a última; spinner e stream abertos, nenhuma falha. Antes: 5 failed. |
+| A2 | PASS | `TvSeriesPage.test.tsx:2596`: 119 999 ms de silêncio ainda espera; +1 ms pinta `o download não avançou por 2 minutos`, `error` presente e stream fechado. |
+| A3 | PASS | `TvSeriesPage.test.tsx:2629`: amostra em 90 s reinicia; 209 s totais (119 s desde a amostra) esperam, 210 s falham. `:2665`: mudança `queued → preparing` também reinicia. |
+| A4 | PASS | `TvSeriesPage.test.tsx:2665`: linha `queued` sem amostra falha após 2 min; `:2701`: espera sem linha nenhuma falha no mesmo relógio sem request extra. |
+| A5 | PASS | `TvSeriesPage.test.tsx:2445` (failed/import_failed/no_peers/cancelled) e `watchReadiness` verdes: terminal vence o relógio com a razão existente. |
+| A6 | PASS | `node scripts/gate.sh` → `GATE: PASS`; web `137 files`, `1707 passed (1707)`; qualidade com baseline só das 3 entradas desta lane. |

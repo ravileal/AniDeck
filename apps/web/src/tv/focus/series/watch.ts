@@ -1,6 +1,7 @@
 import { ApiError } from '../../../api/client';
 import { episodeFailureNotice } from '../../../api/series';
 import type { EpisodeFailureNotice } from '../../../api/series';
+import type { QueueState, TorrentProgressDTO } from '../../../api/types';
 import type { TvDownloadSnapshot } from '../../tvSeriesApi';
 
 /**
@@ -15,11 +16,13 @@ import type { TvDownloadSnapshot } from '../../tvSeriesApi';
  */
 
 /**
- * The wait's budget: 2 min, whatever the verdict is fed by.
+ * How long the wait tolerates **silence**, never how long it may last in total: 2 min without
+ * progress. A download that keeps moving stays waited on past the 2 min mark; one that stops being
+ * reported for 2 min is over (the owner's own rule).
  *
- * The snapshot itself arrives by push now, so this is the only clock the happy path pays. The budget
- * is a single `setTimeout` on the screen and it never fetches — it just ends a wait the queue stopped
- * talking about.
+ * Progress is either the client's sample advancing (`percent`/`downloadedBytes`, joined on
+ * `source.infoHash`) or the row changing phase (`queued → preparing → downloading → importing`).
+ * The timer behind this clock never fetches — it only ends a wait the queue stopped talking about.
  */
 export const WATCH_POLL_TIMEOUT_MS = 120_000;
 
@@ -33,16 +36,103 @@ export const WATCH_FALLBACK_POLL_MS = 15_000;
 export type WatchVerdict = 'wait' | 'ready' | 'failed';
 
 /**
- * The wait's sentence when the budget ran out with the queue still saying nothing terminal.
+ * The wait's sentence when it spent 2 min without progress and the queue still says nothing terminal.
  *
  * It is the only reason the screen can state without a row behind it, and it is deliberately the
  * last resort of `watchFailureReason`: everything the api *does* say about the row wins.
  */
-export const WATCH_TIMEOUT_MESSAGE = 'o player não liberou a tempo';
+export const WATCH_STALL_MESSAGE = 'o download não avançou por 2 minutos';
 
-/** Whether the 2 min budget is spent. */
-const budgetSpent = (elapsedMs: number): boolean =>
-  Number.isFinite(elapsedMs) && elapsedMs >= WATCH_POLL_TIMEOUT_MS;
+/**
+ * The old name of the sentence, kept for the callers that still import it.
+ *
+ * @deprecated use `WATCH_STALL_MESSAGE`; the clock is about progress, not about a total budget.
+ */
+export const WATCH_TIMEOUT_MESSAGE = WATCH_STALL_MESSAGE;
+
+/** Whether the row has been silent for the whole 2 min window. */
+const silentForBudget = (sinceProgressMs: number): boolean =>
+  Number.isFinite(sinceProgressMs) && sinceProgressMs >= WATCH_POLL_TIMEOUT_MS;
+
+/** The row states after which waiting no longer makes sense: a stalled sample proves nothing. */
+const TERMINAL_STATES: ReadonlySet<QueueState> = new Set<QueueState>([
+  'failed',
+  'cancelled',
+  'swapped',
+  'imported',
+]);
+
+/**
+ * The structural slice of a queue row this module needs to join a client sample: the same
+ * `(seriesId, season, episodes[])` match the rest of the TV uses, plus the torrent's infohash.
+ */
+export interface WatchProgressRow {
+  series?: { id: number } | null;
+  season: number;
+  episodes: readonly number[];
+  state: QueueState;
+  source?: { infoHash?: string | null } | null;
+}
+
+/**
+ * The client's last sample of the waited episode, or `null` when the client has not named it.
+ *
+ * The wait reads the very same `event: progress` frames the queue screen paints (T24.1): progress
+ * is *the client saying it is moving*, so a row still in flight is the only one worth joining. A
+ * terminal row is not progress — its verdict already ended the wait.
+ */
+export function watchProgressSample(
+  rows: readonly WatchProgressRow[],
+  torrents: ReadonlyMap<string, TorrentProgressDTO>,
+  target: { seriesId: number; season: number; episode: number },
+): TorrentProgressDTO | null {
+  for (const row of rows) {
+    if (!coversTarget(row, target) || TERMINAL_STATES.has(row.state)) continue;
+    const sample = sampleOfRow(row, torrents);
+    if (sample !== null) return sample;
+  }
+  return null;
+}
+
+/** Whether the row answers for this series/season/episode — the join the whole TV uses. */
+function coversTarget(
+  row: WatchProgressRow,
+  target: { seriesId: number; season: number; episode: number },
+): boolean {
+  return (
+    row.series?.id === target.seriesId &&
+    row.season === target.season &&
+    Array.isArray(row.episodes) &&
+    row.episodes.includes(target.episode)
+  );
+}
+
+/** The client's sample of the torrent this row names, or `null` when it names none/is absent. */
+function sampleOfRow(
+  row: WatchProgressRow,
+  torrents: ReadonlyMap<string, TorrentProgressDTO>,
+): TorrentProgressDTO | null {
+  const hash = row.source?.infoHash?.toLowerCase() ?? '';
+  return hash === '' ? null : (torrents.get(hash) ?? null);
+}
+
+/**
+ * A stable fingerprint of one observation: the row's phase/state plus the client's own share.
+ *
+ * Two consecutive observations with the same fingerprint are silence; any change is progress and
+ * restarts the clock (T40 §6, the owner's rule). Percent and bytes are both folded in because a
+ * coarse `percent` can hold while `downloadedBytes` still moves.
+ */
+export function watchProgressSignature(
+  snapshot: TvDownloadSnapshot | null,
+  sample: TorrentProgressDTO | null,
+): string {
+  const phase = snapshot?.phase ?? '';
+  const state = snapshot?.state ?? '';
+  const percent = sample?.percent ?? '';
+  const bytes = sample?.downloadedBytes ?? '';
+  return `${phase}|${state}|${percent}|${bytes}`;
+}
 
 /**
  * The verdict the row's preparation phase already states (T71), when it states one.
@@ -51,8 +141,11 @@ const budgetSpent = (elapsedMs: number): boolean =>
  * before the player did, on purpose, and the player is still accepting the torrent. `downloading` is
  * the moment to read `/playback` and open: a download still being fetched is playable live.
  */
-function phaseVerdict(phase: TvDownloadSnapshot['phase'], elapsedMs: number): WatchVerdict | null {
-  if (phase === 'preparing') return budgetSpent(elapsedMs) ? 'failed' : 'wait';
+function phaseVerdict(
+  phase: TvDownloadSnapshot['phase'],
+  sinceProgressMs: number,
+): WatchVerdict | null {
+  if (phase === 'preparing') return silentForBudget(sinceProgressMs) ? 'failed' : 'wait';
   if (phase === 'downloading') return 'ready';
   if (phase === 'failed') return 'failed';
   return null;
@@ -77,20 +170,23 @@ function stateVerdict(state: TvDownloadSnapshot['state']): WatchVerdict | null {
  *
  * `ready` is the moment the importer placed the library file (`file` present, state `imported`):
  * from then on `/playback` answers `mode:"file"` and the player can be opened. `failed` covers the
- * terminal queue states and the 2 min budget running out. A `null` snapshot (no row for the episode
+ * terminal queue states and 2 min **without progress**. A `null` snapshot (no row for the episode
  * yet, or the REST 404 `no_download` of a row that swapped or cancelled) is not a failure by itself:
- * the budget decides.
+ * the silence clock decides.
+ *
+ * `sinceProgressMs` is the time since the last observation that proved movement — never the time
+ * since the wait began. A download that keeps advancing therefore never spends it.
  */
 export function watchPollVerdict(
   snapshot: TvDownloadSnapshot | null,
-  elapsedMs: number,
+  sinceProgressMs: number,
 ): WatchVerdict {
   if (snapshot !== null && snapshot.hasFile) return 'ready';
-  const fromPhase = phaseVerdict(snapshot?.phase ?? null, elapsedMs);
+  const fromPhase = phaseVerdict(snapshot?.phase ?? null, sinceProgressMs);
   if (fromPhase !== null) return fromPhase;
   const fromState = stateVerdict(snapshot?.state ?? null);
   if (fromState !== null) return fromState;
-  return budgetSpent(elapsedMs) ? 'failed' : 'wait';
+  return silentForBudget(sinceProgressMs) ? 'failed' : 'wait';
 }
 
 /** The player's own refusal, in the viewer's words (T71). */
@@ -108,8 +204,8 @@ function prepareSentence(prepare: string): string {
  * Before this function the screen threw that away and said "o player não liberou a tempo" for all of
  * them, which is both untrue (nothing timed out) and useless (the viewer may have cancelled it).
  *
- * A `null` snapshot, or one whose state is not terminal, is the budget: the queue genuinely stopped
- * talking about the row.
+ * A `null` snapshot, or one whose state is not terminal, is the silence clock: the queue genuinely
+ * stopped talking about the row for 2 min.
  */
 export function watchFailureReason(snapshot: TvDownloadSnapshot | null): string {
   const prepare = (snapshot?.prepareError ?? '').trim();
@@ -138,9 +234,9 @@ function statedSentence(
   return null;
 }
 
-/** A terminal row reports the api's own error; a row that is not terminal is the budget. */
+/** A terminal row reports the api's own error; a row that is not terminal ran out of progress. */
 function terminalSentence(state: TvDownloadSnapshot['state'], error: string): string {
-  if (state !== 'failed' && state !== 'swapped' && error === '') return WATCH_TIMEOUT_MESSAGE;
+  if (state !== 'failed' && state !== 'swapped' && error === '') return WATCH_STALL_MESSAGE;
   if (error === '') return 'o download falhou';
   return `o download falhou: ${error.replace(/^torrent_swapped:/, '')}`;
 }

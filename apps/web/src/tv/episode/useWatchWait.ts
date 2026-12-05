@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
-import type { PlaybackDTO } from '../../api/types';
-import { openQueueStream } from '../../api/queueStream';
+import type { PlaybackDTO, TorrentProgressDTO } from '../../api/types';
+import { indexProgress, openQueueStream } from '../../api/queueStream';
 import { playbackTarget } from '../../player/playbackTarget';
 import {
   WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
-  WATCH_TIMEOUT_MESSAGE,
+  WATCH_STALL_MESSAGE,
   watchFailureReason,
   watchPollVerdict,
-} from '../seriesNavigation';
+  watchProgressSample,
+  watchProgressSignature,
+} from '../focus/series/watch';
 import type { TvDownloadSnapshot } from '../tvSeriesApi';
 import { fetchDownloadSnapshot, fetchEpisodePlayback } from '../tvSeriesApi';
 import { downloadSnapshotFromQueue } from '../watchReadiness';
+import type { QueueSnapshotRow } from '../watchReadiness';
 
 /**
  * "Assistir enquanto baixa": the wait for an episode the player does not serve yet (T38.1, T71).
@@ -24,9 +27,11 @@ import { downloadSnapshotFromQueue } from '../watchReadiness';
  *
  * Three things arrive, and only one of them is a request: one initial `GET …/download` (a row that
  * is already terminal must not spin until the socket is up), the pushes (translated by
- * `downloadSnapshotFromQueue` and handed to `watchPollVerdict`), and the budget (one `setTimeout`
- * that does not fetch). While the relay reports the hub as not live the wait falls back to
- * `fetchDownloadSnapshot` on `WATCH_FALLBACK_POLL_MS` — slow, so it is a safety net.
+ * `downloadSnapshotFromQueue` and handed to `watchPollVerdict`), and the clock. The clock is **not**
+ * a total budget: it is 2 min of silence. Every observation that proves movement — the row changing
+ * phase, or the client's sample advancing its percent/bytes — restarts it, so a download that keeps
+ * moving is waited on for as long as it takes. While the relay reports the hub as not live the wait
+ * falls back to `fetchDownloadSnapshot` on `WATCH_FALLBACK_POLL_MS` — slow, so it is a safety net.
  */
 
 /** The episode being waited for: the queue is asked by season and number, the player by id. */
@@ -61,7 +66,7 @@ export interface WatchWait {
 }
 
 export function useWatchWait({ seriesId, alive, onFailure }: UseWatchWaitOptions): WatchWait {
-  /** The 2 min budget: one timer, and it never fetches. */
+  /** The silence clock: one timer, re-armed by every progress, and it never fetches. */
   const budgetTimer = useRef<number | null>(null);
   /** The fallback poll's single timer — armed only while the stream is not live. */
   const fallbackTimer = useRef<number | null>(null);
@@ -71,6 +76,14 @@ export function useWatchWait({ seriesId, alive, onFailure }: UseWatchWaitOptions
   const streamLive = useRef(false);
   /** The wait in flight, as a token: a second wait replaces the first instead of joining it. */
   const current = useRef<object | null>(null);
+  /** The latest `event: queue` rows — the other half of the join against a progress sample. */
+  const rows = useRef<readonly QueueSnapshotRow[]>([]);
+  /** The latest `download.progress` torrents, keyed by lowercase infohash. */
+  const torrents = useRef<ReadonlyMap<string, TorrentProgressDTO>>(new Map());
+  /** When the last observation proving movement arrived; the clock runs from here. */
+  const progressAt = useRef(0);
+  /** The last observation's fingerprint: equal means silence, different means progress. */
+  const progressKey = useRef<string | null>(null);
 
   const stop = useCallback((): void => {
     if (budgetTimer.current !== null) {
@@ -85,6 +98,9 @@ export function useWatchWait({ seriesId, alive, onFailure }: UseWatchWaitOptions
     closeStream.current = null;
     streamLive.current = false;
     current.current = null;
+    rows.current = [];
+    torrents.current = new Map();
+    progressKey.current = null;
     if (close !== null) close();
   }, []);
 
@@ -93,13 +109,42 @@ export function useWatchWait({ seriesId, alive, onFailure }: UseWatchWaitOptions
       stop();
       const token = {};
       current.current = token;
-      const startedAt = Date.now();
+      rows.current = [];
+      torrents.current = new Map();
+      progressKey.current = null;
+      progressAt.current = Date.now();
 
       const stillWatching = (): boolean => alive.current === true && current.current === token;
 
       function fail(message: string): void {
         stop();
         onFailure(target.key, message);
+      }
+
+      /** Arm the silence clock; every call replaces the pending one, so progress restarts it. */
+      function armBudget(): void {
+        if (budgetTimer.current !== null) window.clearTimeout(budgetTimer.current);
+        budgetTimer.current = window.setTimeout(() => {
+          budgetTimer.current = null;
+          fail(WATCH_STALL_MESSAGE);
+        }, WATCH_POLL_TIMEOUT_MS);
+      }
+
+      /**
+       * Fold one observation into the clock: a changed phase/state or an advancing client sample is
+       * progress and restarts the 2 min window. Silence leaves the pending timer alone.
+       */
+      function noteProgress(snapshot: TvDownloadSnapshot | null): void {
+        const sample = watchProgressSample(rows.current, torrents.current, {
+          seriesId,
+          season: target.season,
+          episode: target.number,
+        });
+        const key = watchProgressSignature(snapshot, sample);
+        if (key === progressKey.current) return;
+        progressKey.current = key;
+        progressAt.current = Date.now();
+        armBudget();
       }
 
       function armFallback(): void {
@@ -119,7 +164,8 @@ export function useWatchWait({ seriesId, alive, onFailure }: UseWatchWaitOptions
 
       async function settle(snapshot: TvDownloadSnapshot | null): Promise<void> {
         if (!stillWatching()) return;
-        const verdict = watchPollVerdict(snapshot, Date.now() - startedAt);
+        noteProgress(snapshot);
+        const verdict = watchPollVerdict(snapshot, Date.now() - progressAt.current);
         if (verdict === 'failed') {
           fail(watchFailureReason(snapshot));
           return;
@@ -144,17 +190,28 @@ export function useWatchWait({ seriesId, alive, onFailure }: UseWatchWaitOptions
         armFallback();
       }
 
-      budgetTimer.current = window.setTimeout(
-        () => fail(WATCH_TIMEOUT_MESSAGE),
-        WATCH_POLL_TIMEOUT_MS,
-      );
+      armBudget();
       void pollSnapshot();
 
       closeStream.current = openQueueStream({
         onQueue: (snapshot) => {
           if (!stillWatching()) return;
+          rows.current = snapshot.items;
           void settle(
             downloadSnapshotFromQueue(snapshot.items, {
+              seriesId,
+              season: target.season,
+              episode: target.number,
+            }),
+          );
+        },
+        onProgress: (envelope) => {
+          if (!stillWatching()) return;
+          // The sample proves the client is moving; it never decides a verdict on its own (a
+          // terminal row still has to come through the queue frame).
+          torrents.current = indexProgress(envelope.payload.torrents);
+          noteProgress(
+            downloadSnapshotFromQueue(rows.current, {
               seriesId,
               season: target.season,
               episode: target.number,
