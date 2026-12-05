@@ -125,7 +125,7 @@
         "x": 88,
         "y": 24,
         "w": 1153,
-        "h": 1111
+        "h": 1251
       },
       "hero": {
         "x": 88,
@@ -149,13 +149,13 @@
         "x": 110,
         "y": 364,
         "w": 1109,
-        "h": 749
+        "h": 889
       },
       "firstRow": {
         "x": 110,
         "y": 401,
         "w": 1109,
-        "h": 51
+        "h": 65
       }
     },
     "minFont": 11,
@@ -168,6 +168,7 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #22c55e ×6 (span)",
+      "backgroundColor #7f7f7f ×13 (button)",
       "backgroundColor #f59e0b ×1 (span)",
       "backgroundColor #ffffff ×2 (span)",
       "color #22c55e ×6 (span)",
@@ -317,7 +318,7 @@
         "x": 88,
         "y": 24,
         "w": 1313,
-        "h": 1111
+        "h": 1251
       },
       "hero": {
         "x": 88,
@@ -341,13 +342,13 @@
         "x": 110,
         "y": 364,
         "w": 1269,
-        "h": 749
+        "h": 889
       },
       "firstRow": {
         "x": 110,
         "y": 401,
         "w": 1269,
-        "h": 51
+        "h": 65
       }
     },
     "minFont": 11,
@@ -360,6 +361,7 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #22c55e ×6 (span)",
+      "backgroundColor #7f7f7f ×13 (button)",
       "backgroundColor #f59e0b ×1 (span)",
       "backgroundColor #ffffff ×2 (span)",
       "color #22c55e ×6 (span)",
@@ -1968,7 +1970,7 @@
         "x": 209,
         "y": 24,
         "w": 1552,
-        "h": 1111
+        "h": 1251
       },
       "hero": {
         "x": 209,
@@ -1992,13 +1994,13 @@
         "x": 231,
         "y": 364,
         "w": 1508,
-        "h": 749
+        "h": 889
       },
       "firstRow": {
         "x": 231,
         "y": 401,
         "w": 1508,
-        "h": 51
+        "h": 65
       }
     },
     "minFont": 11,
@@ -2011,6 +2013,7 @@
     "overflowX": 0,
     "offToken": [
       "backgroundColor #22c55e ×6 (span)",
+      "backgroundColor #7f7f7f ×13 (button)",
       "backgroundColor #f59e0b ×1 (span)",
       "backgroundColor #ffffff ×2 (span)",
       "color #22c55e ×6 (span)",
