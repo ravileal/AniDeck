@@ -25,7 +25,13 @@ describe('EpisodeDownloadButton', () => {
   it('fills its own border to the share and prints only the percent', () => {
     const onOpen = vi.fn();
     const { container } = render(
-      <EpisodeDownloadButton code="E02" percent={42} disabled={false} onOpen={onOpen} />,
+      <EpisodeDownloadButton
+        code="E02"
+        percent={42}
+        moving={false}
+        disabled={false}
+        onOpen={onOpen}
+      />,
     );
     const button = container.querySelector<HTMLButtonElement>('.episode-download');
     expect(button).not.toBeNull();
@@ -53,7 +59,13 @@ describe('EpisodeDownloadButton', () => {
 
   it('is the plain download glyph when no client sample proves a share', () => {
     const { container } = render(
-      <EpisodeDownloadButton code="E02" percent={null} disabled={false} onOpen={vi.fn()} />,
+      <EpisodeDownloadButton
+        code="E02"
+        percent={null}
+        moving={false}
+        disabled={false}
+        onOpen={vi.fn()}
+      />,
     );
     const button = container.querySelector<HTMLButtonElement>('.episode-download');
     if (button === null) throw new Error('no button');
@@ -68,18 +80,67 @@ describe('EpisodeDownloadButton', () => {
 
   it('clamps a share the paint cannot draw', () => {
     const { container } = render(
-      <EpisodeDownloadButton code="E02" percent={140} disabled={false} onOpen={vi.fn()} />,
+      <EpisodeDownloadButton
+        code="E02"
+        percent={140}
+        moving={false}
+        disabled={false}
+        onOpen={vi.fn()}
+      />,
     );
     const button = container.querySelector<HTMLButtonElement>('.episode-download');
     expect(button?.getAttribute('data-download-progress')).toBe('100');
 
     const { container: negative } = render(
-      <EpisodeDownloadButton code="E03" percent={-3} disabled={false} onOpen={vi.fn()} />,
+      <EpisodeDownloadButton
+        code="E03"
+        percent={-3}
+        moving={false}
+        disabled={false}
+        onOpen={vi.fn()}
+      />,
     );
     expect(
       negative
         .querySelector<HTMLButtonElement>('.episode-download')
         ?.getAttribute('data-download-progress'),
     ).toBe('0');
+  });
+
+  /**
+   * The orbit's switch: `data-moving` rides on the same control as the arc and is set from the
+   * client's own verdict (`isMoving`), never from the state word. A stalled transfer keeps the arc
+   * and loses the attribute, so the dot the CSS paints stands still instead of disappearing.
+   */
+  it('marks the arc moving only while the client proves bytes are arriving', () => {
+    const { container: moving } = render(
+      <EpisodeDownloadButton code="E02" percent={42} moving disabled={false} onOpen={vi.fn()} />,
+    );
+    const arc = moving.querySelector<HTMLButtonElement>('.episode-download');
+    expect(arc?.getAttribute('data-download-progress')).toBe('42');
+    expect(arc?.getAttribute('data-moving')).toBe('true');
+
+    const { container: stalled } = render(
+      <EpisodeDownloadButton
+        code="E02"
+        percent={42}
+        moving={false}
+        disabled={false}
+        onOpen={vi.fn()}
+      />,
+    );
+    const still = stalled.querySelector<HTMLButtonElement>('.episode-download');
+    // The arc is still there — only the motion is gone.
+    expect(still?.getAttribute('data-download-progress')).toBe('42');
+    expect(still?.hasAttribute('data-moving')).toBe(false);
+  });
+
+  it('does not claim motion over a control with no track', () => {
+    const { container } = render(
+      <EpisodeDownloadButton code="E02" percent={null} moving disabled={false} onOpen={vi.fn()} />,
+    );
+    const button = container.querySelector<HTMLButtonElement>('.episode-download');
+    expect(button?.hasAttribute('data-download-progress')).toBe(false);
+    expect(button?.hasAttribute('data-moving')).toBe(false);
   });
 });

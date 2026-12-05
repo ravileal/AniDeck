@@ -91,8 +91,10 @@ const playable = {
 };
 
 /**
- * Two rows are enough for all five animations: one with a file (the delete flow draws the ring, the
- * notice, the row exit and the card exit) and one whose download the api says is `preparing`.
+ * Four rows carry every animation this file measures: one with a file (the delete flow draws the
+ * ring, the notice, the row exit and the card exit), one whose download the api says is
+ * `preparing`, and a proved-transfer pair — one the client reports as downloading (the dot orbits)
+ * and one it reports with no rate (the dot stands still).
  */
 const EPISODES: Record<string, unknown>[] = [
   row(1, {
@@ -119,7 +121,110 @@ const EPISODES: Record<string, unknown>[] = [
       lastError: null,
     },
   }),
+  row(3, {
+    status: 'downloading',
+    download: {
+      queueItemId: 'q-3',
+      state: 'downloading',
+      infoHash: 'aaa',
+      phase: 'downloading',
+      prepareError: null,
+      lastError: null,
+    },
+  }),
+  row(4, {
+    status: 'downloading',
+    download: {
+      queueItemId: 'q-4',
+      state: 'downloading',
+      infoHash: 'bbb',
+      phase: 'downloading',
+      prepareError: null,
+      lastError: null,
+    },
+  }),
 ];
+
+/** The two shares the ring test keys on: `42` moves, `61` stands still. */
+const MOVING_RING = '.episode-download[data-download-progress="42"]';
+const STALLED_RING = '.episode-download[data-download-progress="61"]';
+
+/** One queue row for one episode, in the shape the stream serves. */
+function queueItem(id: string, number: number, infoHash: string): Record<string, unknown> {
+  return {
+    id,
+    series: { id: detail.id, title: 'Tokyo' },
+    releaseId: null,
+    season: detail.season,
+    episodes: [number],
+    state: 'downloading',
+    attempts: 0,
+    lastError: null,
+    createdAt: '2026-12-04T14:00:00.000Z',
+    updatedAt: '2026-12-04T14:00:00.000Z',
+    source: {
+      indexer: 'nyaa',
+      title: `x S04E0${String(number)}`,
+      pageUrl: null,
+      infoHash,
+      size: 1,
+      category: null,
+    },
+    timeline: [],
+    files: [],
+    translation: null,
+  };
+}
+
+/** One client sample: `rateDownload` is the only difference between moving and stalled. */
+function torrent(infoHash: string, percent: number, rateDownload: number): Record<string, unknown> {
+  return {
+    infoHash,
+    name: 'x',
+    percent,
+    rateDownload,
+    rateUpload: 0,
+    etaSeconds: rateDownload > 0 ? 30 : null,
+    status: 4,
+    leftBytes: 800,
+    totalBytes: 1400,
+    downloadedBytes: 600,
+    downloadDir: '/downloads',
+    error: 0,
+    errorString: '',
+  };
+}
+
+/**
+ * The stream the screen reads its transfers from: the two rows of the proved pair, their client
+ * samples, and the hub marked live. `sampledAt` is *now* because a sample older than a minute is
+ * stale, and a stale one is not a proof.
+ */
+function queueStream(): string {
+  const now = new Date().toISOString();
+  return (
+    'retry: 60000\n\n' +
+    'event: ready\ndata: {}\n\n' +
+    'event: hub\ndata: {"state":"live"}\n\n' +
+    `event: queue\ndata: ${JSON.stringify({
+      revision: 1,
+      generatedAt: now,
+      count: 2,
+      items: [queueItem('q-3', 3, 'aaa'), queueItem('q-4', 4, 'bbb')],
+    })}\n\n` +
+    `event: progress\ndata: ${JSON.stringify({
+      topic: 'download.progress',
+      seq: 1,
+      receivedAt: now,
+      payload: {
+        source: 'hub',
+        sampledAt: now,
+        count: 2,
+        torrents: [torrent('aaa', 42.4, 2_000_000), torrent('bbb', 60.6, 0)],
+      },
+    })}\n\n`
+  );
+}
 
 /** What the stub has answered so far, and how slowly it answers. */
 interface StubState {
@@ -155,7 +260,7 @@ async function installStub(page: Page, state: StubState): Promise<void> {
         status: 200,
         contentType: 'text/event-stream',
         headers: { 'cache-control': 'no-cache' },
-        body: 'retry: 60000\n\nevent: ready\ndata: {}\n\nevent: hub\ndata: {"state":"live"}\n\n',
+        body: queueStream(),
       });
     }
     if (pathname === `/api/v1/series/${String(detail.id)}` && method === 'DELETE') {
@@ -399,6 +504,28 @@ async function factsOf(
   );
 }
 
+/** The painted box of a pseudo-element, as the cascade resolved it (a dot proves it is drawn). */
+interface PseudoFacts {
+  content: string;
+  width: number;
+  height: number;
+  background: string;
+}
+
+async function pseudoFacts(page: Page, selector: string): Promise<PseudoFacts> {
+  return page.evaluate((target) => {
+    const element = document.querySelector(target);
+    if (element === null) throw new Error(`no element matches ${target}`);
+    const style = getComputedStyle(element, '::after');
+    return {
+      content: style.content,
+      width: Number.parseFloat(style.width),
+      height: Number.parseFloat(style.height),
+      background: style.backgroundColor,
+    };
+  }, selector);
+}
+
 /** The three numbers the contract fixes, with the literal measurement in every failure message. */
 function expectDeclared(
   facts: AnimationFacts,
@@ -533,6 +660,86 @@ test.describe('the web motion contract', () => {
     );
     expect(ring.box.width, 'the wrapper (and therefore the ring) has a box').toBeGreaterThan(8);
     await expect(page.locator(PREPARING).first()).toHaveAttribute('data-play-preparing', 'true');
+  });
+
+  /**
+   * The download ring's motion (order 4 of `docs/queue-ui-orders.md`) — it moves while the bytes do,
+   * and only then.
+   *
+   * A slow torrent changes the arc by a fraction of a degree between two client samples, so with
+   * four transfers running the row looked frozen. The arc stays the meter; an accent dot on the
+   * track is the sign of life, and it may turn only while the client proves a rate. Both halves are
+   * measured here, on one page, from one stylesheet: the moving dot turns (angles differ frame to
+   * frame) and the stalled one paints the same dot and never changes a transform.
+   */
+  test('the download dot orbits a moving transfer and stands still on a stalled one', async ({
+    page,
+  }) => {
+    await openSeries(page, stubState());
+    await expect(page.locator(MOVING_RING)).toBeVisible();
+    await expect(page.locator(STALLED_RING)).toBeVisible();
+
+    // The arc is the button's own background, and it never turns: the motion lives on its `::after`.
+    const arc = await factsOf(page, MOVING_RING, null);
+    expect(arc.name, 'the button (the arc) carries no animation of its own').toBe('none');
+    expect(arc.transform, 'the arc is never rotated — its angle is the percentage').toBe('none');
+    expect(arc.background, 'the arc is still the meter').toContain('conic-gradient');
+    expect(await page.locator(MOVING_RING).getAttribute('data-moving')).toBe('true');
+    await expect(page.locator(MOVING_RING)).toHaveText('42%');
+
+    const dot = await pseudoFacts(page, MOVING_RING);
+    expect(dot.content, 'the dot is painted on every proven share').toBe('""');
+    expect(dot.width, 'the dot has a painted box').toBeGreaterThan(2);
+    expect(dot.height, 'the dot has a painted box').toBeGreaterThan(2);
+
+    await startRecorder(page, 'orbit', MOVING_RING, '::after');
+    const frames = await framesOf(page, 'orbit', FRAMES);
+    expect(frames.length).toBe(FRAMES);
+    for (const frame of frames) {
+      expect(frame.name, `animation-name on the moving dot — ${JSON.stringify(frame)}`).toBe(
+        'episode-download-orbit',
+      );
+      expect(frame.duration, 'the orbit runs at 1.4 s').toBe('1.4s');
+      expect(frame.iterations, 'the orbit never stops').toBe('infinite');
+      expect(frame.animations, 'exactly one CSSAnimation on the dot').toBe(1);
+    }
+    expect(
+      distinct(frames, (frame) => frame.angle).length,
+      'distinct rotations of the moving dot',
+    ).toBeGreaterThan(2);
+    expect(turned(frames), `degrees turned across ${String(frames.length)} frames`).toBeGreaterThan(
+      20,
+    );
+
+    // The same stylesheet, the stalled row: the dot is there, painted, and perfectly still.
+    expect(await page.locator(STALLED_RING).getAttribute('data-moving')).toBeNull();
+    const stillDot = await pseudoFacts(page, STALLED_RING);
+    expect(stillDot.content, 'a stalled transfer still paints its dot').toBe('""');
+    expect(stillDot.width, 'the stalled dot has the same painted box').toBe(dot.width);
+
+    await startRecorder(page, 'still', STALLED_RING, '::after');
+    const still = await framesOf(page, 'still', FRAMES);
+    expect(still.length).toBe(FRAMES);
+    for (const frame of still) {
+      expect(frame.name, 'the stalled dot carries no animation').toBe('none');
+      expect(frame.animations, 'no CSSAnimation runs on the stalled dot').toBe(0);
+      expect(frame.angle, 'the stalled dot is never rotated').toBeNull();
+    }
+    // No transform change between frames, in any of the three forms recorded.
+    expect(distinct(still, (frame) => frame.angle).length, 'transform changes while stalled').toBe(
+      0,
+    );
+    expect(distinct(still, (frame) => frame.scale).length, 'scale changes while stalled').toBe(0);
+    expect(
+      distinct(still, (frame) => frame.translate).length,
+      'translate changes while stalled',
+    ).toBe(0);
+
+    // And the arc it stands on is still drawn, with the share it had.
+    const stalledArc = await factsOf(page, STALLED_RING, null);
+    expect(stalledArc.name, 'the stalled button carries no animation either').toBe('none');
+    expect(stalledArc.background, 'the stalled arc is still painted').toContain('conic-gradient');
+    await expect(page.locator(STALLED_RING)).toHaveText('61%');
   });
 
   test('the removal notice slides and fades in', async ({ page }) => {
@@ -696,6 +903,35 @@ test.describe('the web motion contract', () => {
     expect(frames.length, 'the ring was measurable while the DELETE ran').toBeGreaterThan(2);
     // Same teardown rule as the animated case: the write settles before the page goes away.
     await expect(page.locator(TOAST)).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('reduced motion keeps the download dot painted and still', async ({ page }) => {
+    await reduceMotion(page);
+    await openSeries(page, stubState());
+    await expect(page.locator(MOVING_RING)).toBeVisible();
+
+    // The arc is untouched by the preference: it is the percentage, not an animation.
+    const arc = await factsOf(page, MOVING_RING, null);
+    expect(arc.name, 'the arc carries no animation to stop').toBe('none');
+    expect(arc.background, 'the arc is still painted under reduced motion').toContain(
+      'conic-gradient',
+    );
+
+    // The dot is still there — the mark does not vanish — and it does not turn.
+    const dot = await pseudoFacts(page, MOVING_RING);
+    expect(dot.content, 'the dot is still painted').toBe('""');
+    expect(dot.width, 'the dot keeps its box').toBeGreaterThan(2);
+
+    await startRecorder(page, 'still', MOVING_RING, '::after');
+    const frames = await framesOf(page, 'still', 3);
+    expect(frames.length, 'the dot was measurable').toBeGreaterThan(2);
+    for (const frame of frames) {
+      expect(frame.name, 'the dot under reduced motion').toBe('none');
+      expect(frame.animations, 'no CSSAnimation runs on the dot').toBe(0);
+      expect(frame.angle, 'no rotation is applied to a still dot').toBeNull();
+    }
+    // The switch itself is untouched: only the motion is gone.
+    await expect(page.locator(MOVING_RING)).toHaveAttribute('data-moving', 'true');
   });
 
   test('reduced motion keeps the notice, the row and the card on screen', async ({ page }) => {

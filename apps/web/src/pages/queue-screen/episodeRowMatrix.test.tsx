@@ -232,6 +232,34 @@ describe('episode row matrix — state × phase × client progress', () => {
     expect(row.queryByRole('button', { name: 'Furar fila de E02' })).toBeNull();
   });
 
+  it('moving at 4%: the arc is marked moving, so its dot orbits the track', () => {
+    const row = renderRow({
+      status: 'downloading',
+      state: 'downloading',
+      phase: 'downloading',
+      progress: sample({ percent: 4, status: 4, rateDownload: 50_000, leftBytes: 10_000 }),
+    });
+
+    const arc = arcOf(row, 4);
+    // The arc is still the meter; the attribute only says the client proves bytes are arriving.
+    expect(arc.style.getPropertyValue('--episode-progress')).toBe('4');
+    expect(arc.getAttribute('data-moving')).toBe('true');
+  });
+
+  it('stalled at 4% (the client reports no rate): the same arc, with no moving mark', () => {
+    const row = renderRow({
+      status: 'downloading',
+      state: 'downloading',
+      phase: 'downloading',
+      progress: sample({ percent: 4, status: 4, rateDownload: 0, leftBytes: 10_000 }),
+    });
+
+    const arc = arcOf(row, 4);
+    expect(arc.style.getPropertyValue('--episode-progress')).toBe('4');
+    // The dot is painted from the arc's presence alone; the mark for motion is what is missing.
+    expect(arc.hasAttribute('data-moving')).toBe(false);
+  });
+
   it('downloading at 100%: the transfer arrived and the arc is gone', () => {
     const row = renderRow({
       status: 'downloading',

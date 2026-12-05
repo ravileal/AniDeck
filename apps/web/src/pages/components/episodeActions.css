@@ -126,6 +126,46 @@
 }
 
 /*
+ * The ring's aliveness (order 4 of `docs/queue-ui-orders.md`). A slow torrent moves the arc by a
+ * fraction of a degree between two samples, so the row reads as frozen even while bytes arrive. A
+ * dot of the accent colour rides the track instead: it is painted for **any** proven share
+ * (`data-download-progress`), and only `data-moving` — the client's own `moving` verdict — turns
+ * it. The arc is never touched: it is the button's own `background`, and the dot is an absolutely
+ * positioned pseudo-element, so the control's box and the percentage disc keep their geometry. A
+ * stalled transfer paints the same dot and leaves it still, so "parado" reads as "not moving"
+ * instead of "nothing here".
+ */
+.episode-download[data-download-progress]::after {
+  content: '';
+  position: absolute;
+  top: -0.5px;
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ui-accent, var(--accent, #63a4ff));
+  transform-origin: 50% 21.5px;
+}
+
+/* 1.4 s: slow enough to read as a sweep, fast enough to prove the row is not dead. */
+.episode-download[data-download-progress][data-moving='true']::after {
+  animation: episode-download-orbit 1.4s linear infinite;
+}
+
+@keyframes episode-download-orbit {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .episode-download[data-download-progress]::after,
+  .episode-download[data-download-progress][data-moving='true']::after {
+    animation: none;
+  }
+}
+
+/*
  * Preparing the player (T85): the play control's border turns and the button keeps **no words** —
  * the glyph alone. The gradient is a layer behind the button (a rotated `::before`), so the control
  * itself never moves, and `prefers-reduced-motion` turns the animation off while keeping the arc.

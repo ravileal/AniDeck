@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { IconButton } from '@ravileal/ui';
-import { isWaitingInQueue } from '../../api/transfer';
+import { isMoving, isWaitingInQueue } from '../../api/transfer';
 import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDTO } from '../../api/types';
 import { RemoveQueueIcon } from '../components/icons';
@@ -56,6 +56,7 @@ export function EpisodeLeadControl({
       <EpisodeDownloadButton
         code={code}
         percent={percent}
+        moving={isMoving(transfer)}
         disabled={locked}
         onOpen={() => onOpen(episode)}
       />

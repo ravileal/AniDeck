@@ -22,6 +22,12 @@ export interface EpisodeDownloadButtonProps {
   code: string;
   /** 0–100 of a proven transfer, or `null` when no client sample confirms one. */
   percent: number | null;
+  /**
+   * The client's own verdict is `moving` — bytes are arriving right now. The arc is painted from
+   * `percent` alone; this flag only lets the ring's dot orbit, so a stalled transfer keeps the
+   * same arc and stands still.
+   */
+  moving: boolean;
   /** Another row's write is in flight: the control waits with the rest of the row. */
   disabled: boolean;
   onOpen: () => void;
@@ -36,6 +42,7 @@ const shareOf = (percent: number | null): number | null =>
 export function EpisodeDownloadButton({
   code,
   percent,
+  moving,
   disabled,
   onOpen,
 }: EpisodeDownloadButtonProps): ReactElement {
@@ -54,6 +61,8 @@ export function EpisodeDownloadButton({
        * `--episode-progress` is the only number React knows — the paint stays CSS's business.
        */
       data-download-progress={share === null ? undefined : String(share)}
+      /* The orbit's switch, from the client's own verdict: absent while the transfer stands still. */
+      data-moving={share !== null && moving ? 'true' : undefined}
       style={
         share === null
           ? undefined
