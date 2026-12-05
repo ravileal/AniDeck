@@ -214,7 +214,7 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 | M1 | PASS | `display.test.ts:280` prova `Por que S04E01 falhou` + detail; o `aria-label` real é conferido em `TvSeriesPage.test.tsx:4606`. |
 | M2 | PASS | Contagens atualizadas: `EpisodeCard` 75, `TvSeriesPage` 147, web 1703, `visual` 108/3 skipped, `tv-anim` 10, `tv-nav` 8. |
 | M3 | PASS | A4 com `waiting` (`EpisodeCard.test.tsx:647`) e `error` (`:661`); A6 com `not_started` (`:717`) e `absent` (`:727`). |
-| M4 | PASS | C3 diz que `importing` não tem corner `Cancelar`: o aro completo de 100 % é o do círculo central. |
+| M4 | PASS | C3 diz que `importing` não tem corner `Cancelar` e não pinta aro de download a 100 %: o estado é `downloading` com transfer `arrived`/100 e o aro do círculo não é de download. |
 | N1 | PASS | C4/A8 falam `POST /api/v1/queue/:id/cancel`; nenhum `DELETE …/cancel` restou no spec. |
 
 ## Resultado da re-review
