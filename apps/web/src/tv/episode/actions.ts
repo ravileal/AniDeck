@@ -3,13 +3,9 @@ import type { EpisodeCardKind, EpisodeCardState } from './state';
 /**
  * The allowed actions per state, as data (plan §2.2) — the only place a permission is decided.
  *
- * The card renders whatever this table grants and nothing else, so a screen cannot grow a button
- * the state does not own, and two screens cannot disagree about the same row. A component that
- * needs a boolean like `canDelete` is a component that will one day compute it differently; that is
- * how the live screen ended up with rows offering no control at all.
- *
- * `retry` is its own verb, not a synonym of `play`: a `failed` row's control means "try that
- * episode again", which is a different request from opening a file the player already proved.
+ * The card renders whatever this table grants and nothing else, so a screen cannot grow a button the
+ * state does not own. `retry` is its own verb, not a synonym of `play`: a `failed` row's control
+ * means "try that episode again", a different request from opening a file the player proved.
  */
 
 export const EPISODE_CARD_ACTION_LIST = [
@@ -17,7 +13,7 @@ export const EPISODE_CARD_ACTION_LIST = [
   'download',
   'cancel',
   'delete',
-  'undo',
+  'info',
   'retry',
 ] as const;
 
@@ -32,11 +28,12 @@ const DOWNLOAD: EpisodeCardActionSet = Object.freeze(['download'] as EpisodeCard
 const CANCEL: EpisodeCardActionSet = Object.freeze(['cancel'] as EpisodeCardAction[]);
 const PLAY_CANCEL: EpisodeCardActionSet = Object.freeze(['play', 'cancel'] as EpisodeCardAction[]);
 const PLAY_DELETE: EpisodeCardActionSet = Object.freeze(['play', 'delete'] as EpisodeCardAction[]);
-const RETRY_DELETE: EpisodeCardActionSet = Object.freeze([
-  'retry',
+/** T85: a failure offers the **info** beside its retry — the whole failure grammar. */
+const INFO_RETRY: EpisodeCardActionSet = Object.freeze(['info', 'retry'] as EpisodeCardAction[]);
+const INFO_RETRY_DELETE: EpisodeCardActionSet = Object.freeze([
+  ...INFO_RETRY,
   'delete',
 ] as EpisodeCardAction[]);
-const UNDO: EpisodeCardActionSet = Object.freeze(['undo'] as EpisodeCardAction[]);
 
 /**
  * One rule per kind. Most kinds grant a fixed set; the three whose fields change the answer
@@ -71,8 +68,11 @@ export const EPISODE_CARD_ACTIONS: Readonly<
   },
   // The file is the state: open it, or delete it in two presses.
   downloaded: () => PLAY_DELETE,
-  // T70: the undo window is the only answer; while the delete is in flight, nothing is.
-  removing: (state) => (state.kind === 'removing' && state.undoOpen === true ? UNDO : NONE),
+  /**
+   * T85: the removal owns the card and there is **nothing to press** — the notice is information,
+   * not a second chance. A row that could undo would contradict the sentence it is showing.
+   */
+  removing: () => NONE,
   /**
    * A queue row that gave up offers the download that fixes it — `retry` and `download` are the same
    * `POST …/watch`, and two controls in one corner is a row that cannot be drawn.
@@ -82,7 +82,7 @@ export const EPISODE_CARD_ACTIONS: Readonly<
    * offers the retry that reads `/playback` again.
    */
   failed: (state) =>
-    state.kind === 'failed' && state.retryable === true ? DOWNLOAD : RETRY_DELETE,
+    state.kind === 'failed' && state.retryable === true ? INFO_RETRY : INFO_RETRY_DELETE,
 });
 
 /** The granted actions of one state. */

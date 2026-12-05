@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
 import type { RefObject } from 'react';
-import type { UndoWindow } from '../../components/undo';
 import { allows } from '../episode/actions';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
@@ -23,12 +22,8 @@ export interface SeriesActivateOptions {
   chips: readonly TvChip[];
   /** Every row of the season, in display order — the season is the last row of the ring. */
   rows: readonly TvEpisodeRow[];
-  /** The row the removal owns (T70), if any: it answers exactly one thing, and it is the undo. */
+  /** The row the removal owns (T70), if any: it answers nothing while the notice is up (T85). */
   removalKey: string | null;
-  /** The row whose undo window is open, if any. */
-  undoKey: string | null;
-  /** The undo window itself: its `undo()` is the only verb a removal answers. */
-  undo: UndoWindow;
   /** The entered corner, read through the ref so a key that lands late sees the live entry. */
   subfocusRef: RefObject<RowSubfocus | null>;
   leaveToLibrary: () => void;
@@ -75,16 +70,15 @@ function runRow(
 export function useSeriesActivate(
   options: SeriesActivateOptions,
 ): (focus: TvFocus, source?: ActivateSource) => void {
-  const { chips, rows, removalKey, undoKey, undo, subfocusRef, leaveToLibrary, applySituation } =
-    options;
+  const { chips, rows, removalKey, subfocusRef, leaveToLibrary, applySituation } = options;
 
   const verbs: StopVerbs = {
-    /** T70: while a removal owns the row, the card answers exactly one thing, and it is the undo. */
-    removalAnswers: (row: TvEpisodeRow): boolean => {
-      if (row.key !== removalKey) return false;
-      if (row.key === undoKey) undo.undo();
-      return true;
-    },
+    /**
+     * T70/T85: while a removal owns the row, the card answers **nothing**. The notice says what
+     * happened and offers no press; the press is swallowed so it cannot become a download of a file
+     * the api is still deleting.
+     */
+    removalAnswers: (row: TvEpisodeRow): boolean => row.key === removalKey,
     /** Belt and braces: the download icon's Enter never reaches the ring, but if it did… */
     downloadEntered: (row: TvEpisodeRow): boolean => {
       const entering = subfocusRef.current?.current() ?? null;
@@ -110,17 +104,6 @@ export function useSeriesActivate(
       const row = rows[focus.index];
       if (row !== undefined) runRow(row, source, verbs, options);
     },
-    [
-      applySituation,
-      chips,
-      leaveToLibrary,
-      options,
-      removalKey,
-      rows,
-      subfocusRef,
-      undo,
-      undoKey,
-      verbs,
-    ],
+    [applySituation, chips, leaveToLibrary, options, removalKey, rows, subfocusRef, verbs],
   );
 }

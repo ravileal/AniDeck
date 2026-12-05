@@ -4,6 +4,7 @@ import { followSubfocus, subfocusVerbs } from '../seriesNavigation';
 import type { TvFocus } from '../useTvFocus';
 import type { TvEpisodeRow } from './row';
 import type { SubfocusEntry, SubfocusKeyContext } from './subfocusTypes';
+import { unlessDialog } from '../focus/tvDialog';
 export type { SubfocusEntry };
 
 /**
@@ -23,21 +24,19 @@ export interface RowSubfocusOptions {
   rows: readonly TvEpisodeRow[];
   /** The stop the ring is on, or `null` before the season lands. */
   focused: TvFocus | null;
-  /** The row the removal owns, and the row whose undo window is open (T70), if any. */
+  /** The row the removal owns, and the row whose notice is up (T70), if any. */
   removalKey: string | null;
-  undoKey: string | null;
+  noticeKey: string | null;
   /** The row of the season at a stop index — the ring's own reading of `focused`. */
   rowAt: (index: number) => TvEpisodeRow | undefined;
   /** The index of the season's row in the screen's stop map (the corners live on that row). */
   episodeRow: number;
   /** The viewer is steering: the ring stops following the screen's "on deck" episode. */
   claim: () => void;
-  /** The four writes a press runs: `Enter` on the download corner, the second `Enter` on the cancel
-   * corner, `Enter` on the trash, and `Desfazer` of the undo window. */
+  /** The three writes a press runs: the download corner, the cancel corner, the trash. */
   onDownload: (row: TvEpisodeRow) => void;
   onCancel: (row: TvEpisodeRow) => void;
   onDelete: (row: TvEpisodeRow) => void;
-  onUndo: () => void;
 }
 
 export interface RowSubfocus {
@@ -67,8 +66,8 @@ const swallow = (event: KeyboardEvent): void => {
 
 /**
  * `Enter` inside an entered corner — the verb's own write. `cancel` asks first and writes on the
- * second press (the api cannot undo it); `delete` follows T70 instead: once the removal owns the row
- * the only press it answers is the undo, the same decision the card's OK takes.
+ * second press. A row the removal owns answers **nothing**: the notice is information, and the card
+ * grants no verb while it is up (T85).
  */
 const pressCorner = (ctx: SubfocusKeyContext, row: TvEpisodeRow): void => {
   if (ctx.verb === 'download') {
@@ -80,10 +79,8 @@ const pressCorner = (ctx: SubfocusKeyContext, row: TvEpisodeRow): void => {
     else ctx.ask(row.key);
     return;
   }
-  if (row.key === ctx.removalKey) {
-    if (row.key === ctx.undoKey) ctx.onUndo();
-    return;
-  }
+  // A row the removal owns has nothing to press (T85): not the trash, and no undo.
+  if (row.key === ctx.removalKey) return;
   ctx.onDelete(row);
 };
 
@@ -106,6 +103,8 @@ const cornerKeys = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
   if (event.key === 'ArrowRight') swallow(event);
 };
 
+const FIRST_CORNER: readonly EpisodeVerb[] = ['delete', 'cancel', 'info'];
+
 /**
  * `→` on the still: enter the row's corner, reading the verbs it is **really** painting from the same
  * rule the sub-focus uses (T81) — a row with none of them (a future episode, a synthetic one) grows
@@ -120,10 +119,8 @@ const enterCorner = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
   const offered = subfocusVerbs(row, row.key === ctx.removalKey);
   if (offered.length === 0) return;
   swallow(event);
-  ctx.enterRow(
-    row.key,
-    offered.includes('delete') ? 'delete' : offered.includes('cancel') ? 'cancel' : 'download',
-  );
+  // T85: the trash first, then the ask, then the failure's `i` — the retry stays on the card's OK.
+  ctx.enterRow(row.key, FIRST_CORNER.find((verb) => offered.includes(verb)) ?? 'download');
 };
 
 /** One press, routed: the entered corner owns it when there is one, the still otherwise. */
@@ -143,14 +140,13 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     rows,
     focused,
     removalKey,
-    undoKey,
+    noticeKey,
     rowAt,
     episodeRow,
     claim,
     onDownload,
     onCancel,
     onDelete,
-    onUndo,
   } = options;
 
   const [entry, setEntry] = useState<SubfocusEntry | null>(null);
@@ -251,15 +247,14 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
       focused,
       episodeRow,
       removalKey,
-      undoKey,
+      noticeKey,
       rowAt,
       claim,
       onDownload,
       onCancel,
       onDelete,
-      onUndo,
     };
-    const onKeyDown = (event: KeyboardEvent): void => handleSubfocusKey(event, ctx);
+    const onKeyDown = unlessDialog((event: KeyboardEvent) => handleSubfocusKey(event, ctx));
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
@@ -270,11 +265,10 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     onCancel,
     onDelete,
     onDownload,
-    onUndo,
     removalKey,
     rowAt,
     rows,
-    undoKey,
+    noticeKey,
   ]);
 
   const current = useCallback((): SubfocusEntry | null => entryRef.current, []);

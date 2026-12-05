@@ -43,7 +43,7 @@ const states: Record<string, EpisodeCardState> = {
     transfer: { kind: 'moving', percent: 42 },
   },
   downloaded: { kind: 'downloaded' },
-  'removing, undo open': { kind: 'removing', undoOpen: true, busy: false },
+  'removing, notice up': { kind: 'removing', undoOpen: true, busy: false },
   'removing, busy': { kind: 'removing', undoOpen: false, busy: true },
   'failed, retryable': { kind: 'failed', reason: 'player_unavailable', retryable: true },
   'failed, not retryable': { kind: 'failed', reason: 'player_refused', retryable: false },
@@ -84,10 +84,10 @@ describe('the table', () => {
     ['downloading without a cancel', ['play']],
     ['downloading, nothing to watch', ['cancel']],
     ['downloaded', ['play', 'delete']],
-    ['removing, undo open', ['undo']],
+    ['removing, notice up', []],
     ['removing, busy', []],
-    ['failed, retryable', ['download']],
-    ['failed, not retryable', ['retry', 'delete']],
+    ['failed, retryable', ['info', 'retry']],
+    ['failed, not retryable', ['info', 'retry', 'delete']],
   ])('gives %s exactly %j', (name, expected) => {
     expect(actionsOf(name)).toEqual(expected);
   });
@@ -108,10 +108,10 @@ describe('the verbs the plan names', () => {
     expect(allows(state, 'download')).toBe(false);
   });
 
-  it('lets removing undo only while the window is open', () => {
-    expect(allows(states['removing, undo open'] as EpisodeCardState, 'undo')).toBe(true);
-    expect(allows(states['removing, undo open'] as EpisodeCardState, 'delete')).toBe(false);
-    expect(allows(states['removing, busy'] as EpisodeCardState, 'undo')).toBe(false);
+  it('grants nothing while the removal owns the card (T85)', () => {
+    expect(actionsFor(states['removing, notice up'] as EpisodeCardState)).toEqual([]);
+    expect(allows(states['removing, notice up'] as EpisodeCardState, 'delete')).toBe(false);
+    expect(allows(states['removing, busy'] as EpisodeCardState, 'play')).toBe(false);
     expect(actionsFor(states['removing, busy'] as EpisodeCardState)).toEqual([]);
   });
 
@@ -123,10 +123,12 @@ describe('the verbs the plan names', () => {
     expect(allows(states['downloading without a cancel'] as EpisodeCardState, 'play')).toBe(true);
   });
 
-  it('never offers a download on a failure that a new download cannot fix', () => {
-    expect(allows(states['failed, retryable'] as EpisodeCardState, 'download')).toBe(true);
-    expect(allows(states['failed, retryable'] as EpisodeCardState, 'retry')).toBe(false);
+  it('never offers a download on a failure — the corner is the info and the retry (T85)', () => {
+    expect(allows(states['failed, retryable'] as EpisodeCardState, 'download')).toBe(false);
+    expect(allows(states['failed, retryable'] as EpisodeCardState, 'info')).toBe(true);
+    expect(allows(states['failed, retryable'] as EpisodeCardState, 'retry')).toBe(true);
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'download')).toBe(false);
+    expect(allows(states['failed, not retryable'] as EpisodeCardState, 'info')).toBe(true);
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'retry')).toBe(true);
     // The file is on disk: its own verb cannot disappear because the player refused it.
     expect(allows(states['failed, not retryable'] as EpisodeCardState, 'delete')).toBe(true);

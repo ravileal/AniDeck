@@ -4,17 +4,16 @@ import type { TvAction, TvFocus } from './types';
 import { isInRail, isTypingTarget } from './dom';
 import { tvActionFor } from './keys';
 import { dispatchPress } from './press';
+import { unlessDialog } from './tvDialog';
 
 /**
  * The remote's presses: the one listener the screen installs, the presses kept while it has no stop,
  * and the memory of where each column was left.
  *
- * The listener is attached once per shape of the screen (it depends on `walk`, which only changes
- * with the measured column reader) and reads everything else through refs — re-attaching on every
- * render would drop the presses that land between the two. Every key the ring owns is swallowed,
- * including OK on a card that cannot open: the arrows would otherwise scroll the page under the
- * shelf, and Enter would reactivate a button whose default action the ring already decided. What a
- * swallowed press *does* lives in `press`.
+ * The listener is attached once per shape of the screen (it depends on `walk`) and reads the rest
+ * through refs — re-attaching on every render would drop presses. Every key the ring owns is
+ * swallowed, including OK on a card that cannot open; what a swallowed press *does* lives in
+ * `press`. A press that starts inside a dialog is the dialog's (T85).
  */
 
 export interface RingKeyOptions {
@@ -35,20 +34,8 @@ export interface RingKeyOptions {
 }
 
 export function useRingKeys(options: RingKeyOptions): void {
-  const {
-    enabled,
-    rows,
-    rowsKey,
-    focused,
-    focusedRef,
-    steered,
-    pending,
-    lastIndex,
-    walk,
-    moveTo,
-    onActivate,
-    onBack,
-  } = options;
+  const { enabled, rows, rowsKey, focused, focusedRef, steered, pending } = options;
+  const { lastIndex, walk, moveTo, onActivate, onBack } = options;
 
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -90,8 +77,9 @@ export function useRingKeys(options: RingKeyOptions): void {
       });
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const listener = unlessDialog(handleKeyDown);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
   }, [enabled, focusedRef, moveTo, pending, steered, walk]);
 
   /**

@@ -133,7 +133,7 @@ const sentenceOf = (
 const labelOf = (row: TvEpisodeRow, removal: EpisodeRemovalView, note: string | null): string => {
   const parts: Array<string | null> = [row.code, row.title];
   if (removal.active) {
-    parts.push(removal.undoOpen ? 'removido, desfazer' : 'removendo o arquivo');
+    parts.push(removal.undoOpen ? 'removido' : 'removendo o arquivo');
   } else {
     if (row.card.kind !== 'upcoming') parts.push(row.orb.label);
     parts.push(note);

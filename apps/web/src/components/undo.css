@@ -1,20 +1,18 @@
 /*
- * The removal toast (T54).
+ * The removal notice (T54, T85).
  *
- * One shape for both surfaces: a pill in the corner that names what left, says in one line what
- * "Desfazer" can actually restore, and carries a bar that runs out with the window. It is never a
- * confirmation: it appears after the thing is already gone, and it is the only second chance the
- * screen offers.
+ * A pill in the corner that names what left and says what is true about it. It is **information
+ * only**: no button, no countdown bar, no "Desfazer" — the file that was unlinked does not come
+ * back, and a control that re-downloaded it was a promise the surface could not keep.
  */
 
-.undo-toast {
+.removal-toast {
   position: fixed;
   left: 24px;
   bottom: 24px;
   z-index: 60;
   display: flex;
   align-items: center;
-  gap: 14px;
   max-width: min(560px, calc(100vw - 48px));
   padding: 12px 16px 14px;
   border: 1px solid var(--ui-border, rgb(255 255 255 / 14%));
@@ -22,71 +20,29 @@
   background: var(--ui-surface, rgb(21 24 31 / 96%));
   color: var(--ui-text, #e8eef6);
   box-shadow: var(--ui-shadow, 0 12px 32px rgb(0 0 0 / 45%));
-  overflow: hidden;
-  animation: undo-toast-in 180ms ease-out both;
+  animation: removal-toast-in 180ms ease-out both;
 }
 
-.undo-toast-body {
+.removal-toast-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.undo-toast-label {
+.removal-toast-label {
   font-size: 14px;
   font-weight: 600;
   line-height: 1.25;
 }
 
-/* The truth about the undo, always in the toast: a file that left the disk does not come back. */
-.undo-toast-detail {
+.removal-toast-detail {
   color: var(--muted, #a7b0be);
   font-size: 12.5px;
   line-height: 1.35;
 }
 
-.undo-toast-detail[data-tone='danger'] {
-  color: var(--danger, #ff6b6b);
-}
-
-.undo-toast-action {
-  flex: none;
-  padding: 7px 14px;
-  border: 1px solid rgb(255 255 255 / 22%);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 8%);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.undo-toast-action:hover:not(:disabled) {
-  background: rgb(255 255 255 / 16%);
-}
-
-.undo-toast-action:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.undo-toast-timer {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 100%;
-  height: 2px;
-  background: var(--accent, #63a4ff);
-  transform-origin: left center;
-  /* The duration is the window itself (`UNDO_WINDOW_MS`), set inline by the component. */
-  animation-name: undo-toast-timer;
-  animation-timing-function: linear;
-  animation-fill-mode: both;
-}
-
-@keyframes undo-toast-in {
+@keyframes removal-toast-in {
   from {
     opacity: 0;
     transform: translateY(8px);
@@ -97,23 +53,9 @@
   }
 }
 
-@keyframes undo-toast-timer {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .undo-toast {
+  .removal-toast {
     animation: none;
-  }
-
-  .undo-toast-timer {
-    animation: none;
-    opacity: 0.55;
   }
 }
 
@@ -123,14 +65,14 @@
  * The episode table is the kit's, so a row cannot take attributes of its own: the action cell carries
  * the mark and `:has()` lets it speak for its `<tr>`. A table row cannot collapse its height without
  * breaking the columns, so the exit is the fade — the row comes back in the api's own shape (no file)
- * when the window closes.
+ * when the notice closes.
  *
- * T68: the fade belongs to the undo window (`data-undo`) only. `data-removing` is the write still in
+ * T68: the fade belongs to the notice (`data-removal`) only. `data-removing` is the write still in
  * flight: the row holds its place, dimmed, and takes no pointer — a row that faded while the DELETE
  * ran was the blink T64 removed.
  */
-.ui-data-table tbody tr:has([data-undo='true']) {
-  animation: undo-row-leave 220ms ease-in both;
+.ui-data-table tbody tr:has([data-removal='true']) {
+  animation: removal-row-leave 220ms ease-in both;
   pointer-events: none;
 }
 
@@ -144,11 +86,11 @@
  * paints for its section. The DELETE runs in parallel, and the route changes when both finish.
  */
 .series-card-wrap[data-removing='true'] {
-  animation: undo-card-leave 220ms ease-in both;
+  animation: removal-card-leave 220ms ease-in both;
   pointer-events: none;
 }
 
-@keyframes undo-row-leave {
+@keyframes removal-row-leave {
   from {
     opacity: 1;
   }
@@ -157,7 +99,7 @@
   }
 }
 
-@keyframes undo-card-leave {
+@keyframes removal-card-leave {
   from {
     opacity: 1;
     transform: scale(1);
@@ -169,7 +111,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-data-table tbody tr:has([data-undo='true']),
+  .ui-data-table tbody tr:has([data-removal='true']),
   .series-card-wrap[data-removing='true'] {
     animation: none;
     opacity: 0.35;

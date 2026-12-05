@@ -5,11 +5,8 @@ import { DOWNLOADING_QUEUE_STATES } from './series.episode.types.js';
 import type { EpisodeDownloadMatch } from './series.episode.types.js';
 
 /**
- * The queue row behind an episode (T9.17, T20.1, T71).
- *
- * All of it is pure and reads an already-loaded list of rows: the caller queries once per series,
- * never once per episode. `findEpisodeDownload` picks the row, `downloadOf` spells its DTO, and
- * `packOf` answers where the episode sits inside a multi-episode torrent.
+ * The queue row behind an episode (T9.17, T20.1, T71), pure over an already-loaded list of rows: the
+ * caller queries once per series, never once per episode. `downloadOf` spells the DTO.
  */
 
 const isDownloading = (state: QueueItemWithContext['state']): boolean =>
@@ -68,4 +65,6 @@ export const downloadOf = (match: EpisodeDownloadMatch | null): EpisodeDto['down
         // fact the queue stream pushes instead of inferring it from the pipeline state.
         phase: queuePhaseOf(match.item.state, match.item.prepareState ?? null),
         prepareError: match.item.prepareError ?? null,
+        // T85: the reason the download ended, so the failure modal can print the api's own cause.
+        lastError: match.item.lastError ?? null,
       };

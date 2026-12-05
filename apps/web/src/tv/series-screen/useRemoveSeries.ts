@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { RefObject } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { toApiError } from '../../api/client';
-import type { UndoWindow } from '../../components/undo';
+import type { RemovalWindow } from '../../components/undo';
 import { REMOVAL_ANIMATION_MS } from '../tvSeriesScreen';
 import { removeTvSeries } from '../tvSeriesApi';
 
@@ -19,8 +19,8 @@ export interface RemoveSeriesOptions {
   /** `true` while the screen is mounted; a continuation after unmount navigates nothing. */
   alive: RefObject<boolean>;
   navigate: NavigateFunction;
-  /** The screen's undo window: removing the series closes it, there is nothing left to undo. */
-  undo: UndoWindow;
+  /** The screen's removal notice: removing the series closes it, there is nothing left to say. */
+  notice: RemovalWindow;
   clearMessages: () => void;
   setNotice: (value: string | null) => void;
 }
@@ -32,7 +32,7 @@ export interface RemoveSeries {
 }
 
 export function useRemoveSeries(options: RemoveSeriesOptions): RemoveSeries {
-  const { seriesId, alive, navigate, undo, clearMessages, setNotice } = options;
+  const { seriesId, alive, navigate, notice, clearMessages, setNotice } = options;
   /** The removal write is in flight; a second press must not send another DELETE. */
   const [removingSeries, setRemovingSeries] = useState(false);
 
@@ -40,7 +40,7 @@ export function useRemoveSeries(options: RemoveSeriesOptions): RemoveSeries {
     if (removingSeries || !Number.isInteger(seriesId) || seriesId <= 0) return;
     setRemovingSeries(true);
     clearMessages();
-    undo.close();
+    notice.close();
     try {
       await Promise.all([
         removeTvSeries(seriesId, { deleteFiles: false }),
@@ -53,7 +53,7 @@ export function useRemoveSeries(options: RemoveSeriesOptions): RemoveSeries {
       setRemovingSeries(false);
       setNotice(`Não foi possível remover a série: ${toApiError(reason).message}`);
     }
-  }, [alive, clearMessages, navigate, removingSeries, seriesId, setNotice, undo]);
+  }, [alive, clearMessages, navigate, notice, removingSeries, seriesId, setNotice]);
 
   return { removingSeries, removeSeriesNow };
 }

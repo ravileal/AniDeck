@@ -22,7 +22,7 @@ const ACTION_LABELS: Readonly<Record<EpisodeCardAction, string>> = Object.freeze
   download: 'Baixar',
   cancel: 'Cancelar',
   delete: 'Excluir',
-  undo: 'Desfazer',
+  info: 'Por que falhou',
   retry: 'Tentar de novo',
 });
 
@@ -44,8 +44,8 @@ const accessibleName = (
       return `Cancelar o download de ${title}`;
     case 'delete':
       return `Excluir o arquivo de ${title}`;
-    case 'undo':
-      return `Desfazer a remoção de ${title}: baixa o episódio de novo`;
+    case 'info':
+      return `Por que ${title} falhou`;
     case 'retry':
       return `Tentar de novo ${title}`;
   }

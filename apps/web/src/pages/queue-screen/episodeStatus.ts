@@ -2,6 +2,11 @@ import type { EpisodeDTO, EpisodeStatus } from '../../api/types';
 import { isMoving, transferSentence } from '../../api/transfer';
 import type { TransferVerdict } from '../../api/transfer';
 import { hasAirDate, UNKNOWN_AIR_DATE_LABEL } from '../components/airDate';
+import { episodeFailureReason } from './episodeFailure';
+import { phaseLabel } from './episodePhaseLabel';
+
+export { episodeFailureReason };
+export { phaseLabel };
 
 /**
  * The words the episode row uses for the tracker's own facts, moved out of the component so both
@@ -82,25 +87,6 @@ export const isFutureEpisode = (episode: EpisodeDTO, finished = false): boolean 
   episode.aired !== true &&
   (episode.status === 'upcoming' || episode.status === 'untracked');
 
-/** The player's own verdict, which wins over every other label (T47/T71); `null` when it has none. */
-const phaseLabel = (episode: EpisodeDTO): string | null => {
-  // T47: a file in the library that the player could not open is a *preparation* failure, not a
-  // download one — the two states need different words, or the user re-downloads a file that is
-  // already there. It wins over every other label: `status` is the download's own word.
-  if (episode.playback?.state === 'player_unavailable') return 'Falha no preparo';
-  // T71: the download exists but the player is still accepting the torrent. The row says what is
-  // happening instead of "Baixando" — the bytes are not being fetched yet — and it is never an
-  // error: a failure is the phase `failed`, which the api reports with its own reason.
-  const phase = episode.download?.phase ?? null;
-  if (phase === 'preparing') return 'Preparando o download';
-  // Only a *preparation* failure is the player's: a `failed` row with no `prepareError` is the
-  // download or the importer, and keeps its own word.
-  if (phase === 'failed' && (episode.download?.prepareError ?? null) !== null) {
-    return 'Player não aceitou';
-  }
-  return null;
-};
-
 /**
  * A pack replaces `Baixando` with the position of this episode inside it (`2 de 3`), which tells
  * the user where the torrent is without opening the modal (T9.17). The pack override runs before
@@ -133,6 +119,12 @@ const airingLabel = (episode: EpisodeDTO, finished: boolean): string => {
  * only speaks where `status` would claim a download — a `downloading` row whose torrent the client
  * does not hold is not downloading, and the row says so instead of printing "Baixando" over an idle
  * queue.
+ *
+ * T85: a transfer the client **proves is moving** answers `''`. Its share is not a sentence, and the
+ * download button already carries it twice — the arc in its border and the `42%` inside it. Nothing
+ * on this row prints `Baixando` or `faltam 12 min` beside that control; the cell draws no badge at
+ * all, and the verdicts that are *not* progress (stopped, absent, unconfirmed, complete) keep their
+ * sentence, because those are the ones the arc cannot say.
  */
 export const episodeStatusLabel = (
   episode: EpisodeDTO,
@@ -143,7 +135,7 @@ export const episodeStatusLabel = (
   if (phase !== null) return phase;
   if (episode.status === 'downloading' && transfer !== null && transfer !== undefined) {
     const sentence = transferSentence(transfer);
-    if (sentence !== null) return isMoving(transfer) ? (packLabel(episode) ?? sentence) : sentence;
+    if (sentence !== null) return isMoving(transfer) ? (packLabel(episode) ?? '') : sentence;
   }
   return packLabel(episode) ?? airingLabel(episode, finished);
 };

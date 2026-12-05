@@ -90,7 +90,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
   // The client's own verdict per row: the only evidence that may say a row is downloading.
   const transfers = useEpisodeTransfers(seriesId, episodes, anyDownloading);
 
-  const { removalKey, removingDelete, undoKey, disarmDelete, deleteRow } = removal;
+  const { removalKey, removingDelete, noticeKey, disarmDelete, deleteRow } = removal;
 
   const rows = useMemo<TvEpisodeRow[]>(() => {
     // One clock for the whole list: two rows must not disagree about "now" by a millisecond, and
@@ -102,7 +102,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
           removalKey === episodeKey(episode)
             ? {
                 active: true,
-                undoOpen: undoKey === episodeKey(episode),
+                undoOpen: noticeKey === episodeKey(episode),
                 busy: removingDelete === episodeKey(episode),
               }
             : null,
@@ -110,7 +110,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
         transfer: transfers.get(episodeKey(episode)) ?? null,
       }),
     );
-  }, [episodes, transfers, playbackOf, removalKey, removingDelete, undoKey]);
+  }, [episodes, transfers, playbackOf, removalKey, removingDelete, noticeKey]);
 
   const chips = useMemo<TvChip[]>(
     () => seriesChips(situation.liveTracking),
@@ -122,8 +122,6 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     chips,
     rows,
     removalKey,
-    undoKey,
-    undo: removal.undo,
     subfocusRef,
     leaveToLibrary,
     applySituation: situation.applySituation,
@@ -155,8 +153,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     rows,
     chips,
     removalKey,
-    undoKey,
-    undo: removal.undo,
+    noticeKey,
     disarmDelete,
     activate,
     handleBack,

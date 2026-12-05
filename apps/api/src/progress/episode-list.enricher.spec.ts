@@ -182,6 +182,7 @@ describe('EpisodeListEnricher', () => {
           infoHash: null,
           phase: 'imported',
           prepareError: null,
+          lastError: null,
         }),
       ),
     );
@@ -218,6 +219,7 @@ describe('EpisodeListEnricher', () => {
           infoHash: index === 0 ? 'HASH123' : 'other',
           phase: 'downloading',
           prepareError: null,
+          lastError: null,
         }),
       ),
     );
@@ -253,6 +255,7 @@ describe('EpisodeListEnricher', () => {
           infoHash: 'hash123',
           phase: 'downloading',
           prepareError: null,
+          lastError: null,
         }),
       ),
     );
@@ -269,6 +272,7 @@ describe('EpisodeListEnricher', () => {
       infoHash: 'hash123',
       phase: 'downloading',
       prepareError: null,
+      lastError: null,
     };
 
     await enricher(buildConfig({ PLAYER_ENABLED: '0' })).enrich(
@@ -307,6 +311,7 @@ describe('EpisodeListEnricher', () => {
           infoHash: index === 0 ? 'hash123' : null,
           phase: 'downloading',
           prepareError: null,
+          lastError: null,
         }),
       ),
     );
@@ -338,6 +343,7 @@ describe('EpisodeListEnricher', () => {
           infoHash: index === 0 ? 'hash123' : null,
           phase: 'downloading',
           prepareError: null,
+          lastError: null,
         }),
       ),
     );

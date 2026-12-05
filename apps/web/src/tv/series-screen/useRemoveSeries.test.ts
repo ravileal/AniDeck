@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UndoWindow } from '../../components/undo';
+import type { RemovalWindow } from '../../components/undo';
 import { removeTvSeries } from '../tvSeriesApi';
 import { useRemoveSeries } from './useRemoveSeries';
 
@@ -19,18 +19,18 @@ const remove = vi.mocked(removeTvSeries);
 const setup = (seriesId = 2) => {
   const navigate = vi.fn();
   const setNotice = vi.fn();
-  const undo = { close: vi.fn() } as unknown as UndoWindow;
+  const notice = { close: vi.fn() } as unknown as RemovalWindow;
   const hook = renderHook(() =>
     useRemoveSeries({
       seriesId,
       alive: { current: true },
       navigate,
-      undo,
+      notice,
       clearMessages: vi.fn(),
       setNotice,
     }),
   );
-  return { ...hook, navigate, setNotice, undo };
+  return { ...hook, navigate, setNotice, notice };
 };
 
 beforeEach(() => {
@@ -50,7 +50,7 @@ describe('useRemoveSeries', () => {
       done = screen.result.current.removeSeriesNow();
     });
     expect(screen.result.current.removingSeries).toBe(true);
-    expect(screen.undo.close).toHaveBeenCalledTimes(1);
+    expect(screen.notice.close).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       await done;

@@ -104,6 +104,7 @@ describe('the sentence of each state', () => {
           infoHash: null,
           phase: 'downloading',
           prepareError: null,
+          lastError: null,
         },
       },
       // The player serves the torrent while it downloads: the row offers play *and* says Baixando…
@@ -130,6 +131,7 @@ describe('the sentence of each state', () => {
           infoHash: null,
           phase: 'downloading',
           prepareError: null,
+          lastError: null,
         },
       },
       playing({ mode: 'live' }),
@@ -175,6 +177,7 @@ describe('the sentence of each state', () => {
           infoHash: null,
           phase: 'downloading',
           prepareError: null,
+          lastError: null,
         },
       },
       playing(),
@@ -235,7 +238,7 @@ describe('the success badge is part of the resolved state (T84 §1)', () => {
       episodeRow(episode({ hasFile: true }), playing(), NOW, { removal: undoneRemoval }),
       { removal: undoneRemoval },
     );
-    expect(undone.label).toContain('removido, desfazer');
+    expect(undone.label).toContain('removido');
     expect(undone.seal).toBeNull();
   });
 
@@ -269,7 +272,7 @@ describe('the removal owns the row', () => {
     const undo = displayOf({}, playing(), {
       removal: { active: true, undoOpen: true, busy: false },
     });
-    expect(undo.label).toContain('removido, desfazer');
+    expect(undo.label).toContain('removido');
   });
 });
 
@@ -297,6 +300,7 @@ describe('the artwork and the ring', () => {
           infoHash: null,
           phase: 'downloading',
           prepareError: null,
+          lastError: null,
         },
       }),
       playing({ mode: 'live' }),

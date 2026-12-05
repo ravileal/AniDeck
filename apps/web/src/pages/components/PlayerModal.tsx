@@ -24,10 +24,8 @@ import './playerModal.css';
 /**
  * The player modal (task T36, re-based on the player *library* in T38).
  *
- * It used to be a 16:9 `<iframe>` on the player's own origin. The player now publishes its UI as a
- * package, so the modal mounts the same library the TV route mounts — one player, two hosts — and
- * the iframe (with its missing close button, its own scrollbar and its "refused to connect" on a
- * loopback address) is gone.
+ * It used to be a 16:9 `<iframe>` on the player's own origin; the player now publishes its UI as a
+ * package, so the modal mounts the same library the TV route mounts — one player, two hosts.
  *
  * Three rules from T36 survive, because they are about the answer, not about the frame:
  *

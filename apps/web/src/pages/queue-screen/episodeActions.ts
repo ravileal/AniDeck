@@ -1,6 +1,8 @@
 import { isEpisodeWatched } from '../../api/series';
 import type { EpisodeDTO, EpisodeStatus } from '../../api/types';
 import { playerFailureReason } from './episodeStatus';
+import { failureOf, playOf } from './episodeCellSlots';
+import type { EpisodeFailureSlot, EpisodePlaySlot } from './episodeCellSlots';
 
 /**
  * The one state the episode row's `Ação` cell renders (the pattern `tv/episode/state.ts` proved).
@@ -47,8 +49,6 @@ export interface EpisodeActionsInput {
   removed: boolean;
   /** The trash is armed: the first press asked, the second one deletes (T64). */
   armed: boolean;
-  /** Download share for the play button's filled border (T64). */
-  progressPercent: number | null;
 }
 
 export interface EpisodeActionsState {
@@ -64,14 +64,23 @@ export interface EpisodeActionsState {
   busy: boolean;
   removing: boolean;
   armed: boolean;
-  /** `▶ Assistir`, when the api says there is something to play. */
-  play: { id: number; title: string; code: string; progressPercent: number | null } | null;
+  /**
+   * `▶ Assistir`, when the api says there is something to play (T36). `preparing` says the player
+   * has not answered for this row yet: the button draws the turning border and no words (T85).
+   */
+  play: EpisodePlaySlot | null;
   /** The row's one state verb — from the table, never from a second condition. */
   primary: EpisodePrimaryVerb;
   /** A synthetic row has no id: it cannot be watched, monitored or marked. */
   identified: boolean;
   /** T47: the player's own sentence, for the badge-like tooltips. */
   hint: string | null;
+  /**
+   * T85: the row failed, and the api's own reason behind it (`null` when it sent none). Where the
+   * play button would sit, a failure now shows the **info** control that explains it; the download
+   * slot already turned into `Tentar novamente` (`primary: 'retry'`).
+   */
+  failure: EpisodeFailureSlot | null;
 }
 
 /** T47: the file is in the library but the player could not open it — never "pronto". */
@@ -114,45 +123,23 @@ const kindOf = (episode: EpisodeDTO, finished: boolean, removed: boolean): Episo
   return kind === 'quiet' && (episode.aired === true || finished) ? 'grab' : kind;
 };
 
-/**
- * `▶ Assistir` leads the cell for a row that has something to play: an imported file or a download
- * in flight. A failed preparation is not playable — the api would answer `enabled:false` anyway —
- * and a row with no id has nothing to open (T36/T45/T47).
- */
-const playOf = (
-  episode: EpisodeDTO,
-  seriesTitle: string,
-  code: string,
-  progressPercent: number | null,
-): EpisodeActionsState['play'] => {
-  if (episode.id === null) return null;
-  if (prepareFailed(episode)) return null;
-  if (!episode.hasFile && episode.status !== 'downloading') return null;
-  return {
-    id: episode.id,
-    title: `${seriesTitle} ${code}`.trim(),
-    code,
-    progressPercent: episode.status === 'downloading' ? progressPercent : null,
-  };
-};
-
 export function deriveEpisodeActionsState(input: EpisodeActionsInput): EpisodeActionsState {
-  const { episode, code, seriesTitle } = input;
-  const kind = kindOf(episode, input.finished, input.removed);
+  const kind = kindOf(input.episode, input.finished, input.removed);
   return {
     kind,
-    episode,
-    code,
-    seriesTitle,
-    watched: isEpisodeWatched(episode),
+    episode: input.episode,
+    code: input.code,
+    seriesTitle: input.seriesTitle,
+    watched: isEpisodeWatched(input.episode),
     disabled: input.disabled,
     locked: input.disabled || input.removing,
     busy: input.busy,
     removing: input.removing,
     armed: input.armed,
-    play: playOf(episode, seriesTitle, code, input.progressPercent),
+    play: playOf(input.episode, input.seriesTitle, input.code),
     primary: EPISODE_PRIMARY[kind],
-    identified: episode.id !== null,
-    hint: playerFailureReason(episode.playback?.reason),
+    identified: input.episode.id !== null,
+    hint: playerFailureReason(input.episode.playback?.reason),
+    failure: failureOf(input.episode),
   };
 }

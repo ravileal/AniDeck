@@ -24,8 +24,6 @@ const row = (key: string, watched = false): TvEpisodeRow =>
     progress: watched ? { positionSeconds: 1400, durationSeconds: 1400, watched: true } : null,
   }) as unknown as TvEpisodeRow;
 
-const undo = { undo: vi.fn() } as never;
-
 const renderRing = (initialRows: TvEpisodeRow[]) => {
   const disarmDelete = vi.fn();
   const hook = renderHook(
@@ -36,8 +34,7 @@ const renderRing = (initialRows: TvEpisodeRow[]) => {
         rows,
         chips: [],
         removalKey: null,
-        undoKey: null,
-        undo,
+        noticeKey: null,
         disarmDelete,
         activate: vi.fn(),
         handleBack: vi.fn(),

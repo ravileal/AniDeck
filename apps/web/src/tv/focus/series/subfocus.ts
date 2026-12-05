@@ -16,10 +16,10 @@
  */
 
 /**
- * The three controls a still can lend its sub-focus to. `play` is not one of them: it is the row
- * itself, which is exactly where the sub-focus goes when no control owns it.
+ * The controls a still can lend its sub-focus to. `play` is not one: it is the row itself, which is
+ * where the sub-focus goes when no control owns it. `info` is the failure's corner (T85).
  */
-export type EpisodeVerb = 'download' | 'cancel' | 'delete';
+export type EpisodeVerb = 'download' | 'cancel' | 'delete' | 'info';
 
 /** The two corners of a still: the shared action box, and the trash behind it. */
 export type EpisodeSlot = 'action' | 'trash';
@@ -35,17 +35,17 @@ export const verbSlot = (verb: EpisodeVerb): EpisodeSlot =>
  * the whole row and gives both corners to its busy trash (T74), so `Baixar` and `Cancelar` are not on
  * screen to hold a focus while it runs, and a row that left the season paints nothing at all.
  */
+/** The verbs a row draws in its action corner, in the order the corner paints them. */
+const CORNER_VERBS: readonly EpisodeVerb[] = ['download', 'cancel', 'info'];
+
 export function subfocusVerbs(
   row: { controls: readonly string[]; hasFile: boolean } | null | undefined,
   removal: boolean,
 ): EpisodeVerb[] {
   if (row === null || row === undefined) return [];
   if (removal) return ['delete'];
-  const verbs: EpisodeVerb[] = [];
-  if (row.controls.includes('download')) verbs.push('download');
-  if (row.controls.includes('cancel')) verbs.push('cancel');
-  if (row.hasFile) verbs.push('delete');
-  return verbs;
+  const painted = CORNER_VERBS.filter((verb) => row.controls.includes(verb));
+  return row.hasFile ? [...painted, 'delete'] : [...painted];
 }
 
 /**

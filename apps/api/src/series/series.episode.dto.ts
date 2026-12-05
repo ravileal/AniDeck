@@ -3,11 +3,8 @@ import type { PlayerFileProbeReason } from '../player/player.port.js';
 import type { EpisodeProgressDto } from '../progress/progress.dto.js';
 
 /**
- * The episode shapes of `GET /api/v1/series/:id` (tasks T9.10, T9.17, T20.1, T47).
- *
- * Split out of `series.dto.ts` — same fields, same contract — and re-exported there, so the wire
- * shape has one home per subject: this file is the episode, `series.download.dto.ts` is the queue
- * row behind it.
+ * The episode shapes of `GET /api/v1/series/:id` (T9.10, T9.17, T20.1, T47), split out of
+ * `series.dto.ts` and re-exported there: one home per subject on the wire.
  */
 
 export interface EpisodeFileDto {
@@ -97,6 +94,8 @@ export interface EpisodeDto {
     phase: QueuePhase;
     /** Why the preparation failed, when the phase is `failed`. */
     prepareError: string | null;
+    /** Why the download ended (T85): the queue row's own `lastError`, the cause the modal prints. */
+    lastError: string | null;
   } | null;
   /** Non-null only when the covering download is a pack (more than one episode). */
   pack: EpisodePackDto | null;

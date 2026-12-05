@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { useToast } from '@ravileal/ui';
 import { useNavigate, useParams } from 'react-router-dom';
 import { seriesWatchProgress } from '../api/series';
-import { UndoToast } from '../components/undo';
+import { RemovalToast } from '../components/undo';
 import { EpisodeDownloadModal } from './components/EpisodeDownloadModal';
 import { EpisodeOptionsModal } from './components/EpisodeOptionsModal';
 import { buildEpisodeColumns } from './series-screen/episodeColumns';
@@ -107,7 +107,7 @@ export function SeriesPage(): ReactElement {
         onRetryPrepare: rows.retryPrepare,
         busyKey: busy.key,
         removingKey: removal.removingKey,
-        removedKey: removal.undo.notice?.key ?? null,
+        removedKey: removal.notice.notice?.key ?? null,
         armedKey: arm.armedKey,
         progressFor,
         transferFor,
@@ -129,7 +129,7 @@ export function SeriesPage(): ReactElement {
       rows.retryPrepare,
       busy.key,
       removal.removingKey,
-      removal.undo.notice,
+      removal.notice.notice,
       arm.armedKey,
       progressFor,
       transferFor,
@@ -180,13 +180,11 @@ export function SeriesPage(): ReactElement {
         onGrabbed={reload}
       />
 
-      {/* The second chance (T54): the same toast, the same 5 s window, as the sofa. */}
-      <UndoToast
-        notice={removal.undo.notice}
-        phase={removal.undo.phase}
-        error={removal.undo.error}
-        onUndo={removal.undo.undo}
-      />
+      {/*
+        The notice (T54, T85): it names what left and offers nothing. No "Desfazer" — the file is
+        off the disk — and the sofa prints no such toast at all.
+      */}
+      <RemovalToast notice={removal.notice.notice} />
     </section>
   );
 }

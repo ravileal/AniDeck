@@ -4,7 +4,7 @@ import { actionsFor } from '../../actions';
 import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardState } from '../../state';
 import type { EpisodeCardFocus, EpisodeCardHandlers, EpisodeCardProps } from '../types';
-import { RemovalCorner, StillButton, UndoBand } from './buttons';
+import { RemovalBand, RemovalCorner, StillButton } from './buttons';
 import { EpisodeOrbView } from './orb';
 import { EpisodeThumb } from './thumb';
 
@@ -23,16 +23,14 @@ function MetaLine({
   focus,
   removing,
   undoOpen,
-  handlers,
 }: {
   display: EpisodeDisplay;
   focus: EpisodeCardFocus;
   removing: boolean;
   undoOpen: boolean;
-  handlers: EpisodeCardHandlers;
 }): ReactElement | null {
   if (undoOpen) {
-    return <UndoBand code={display.code} onPress={() => handlers.undo?.()} />;
+    return <RemovalBand />;
   }
   if (removing || display.note === null) return null;
   // The sentence is the display's (T83 §6): pending press, the cancellation's question, the row's
@@ -141,13 +139,7 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
               </span>
             )}
             {spinning ? <span className="tv-series-spinner" aria-hidden="true" /> : null}
-            <MetaLine
-              display={display}
-              focus={focus}
-              removing={removing}
-              undoOpen={undoOpen}
-              handlers={handlers}
-            />
+            <MetaLine display={display} focus={focus} removing={removing} undoOpen={undoOpen} />
           </span>
           {display.detail === null ? null : (
             <span className="tv-series-item-detail" data-tv-detail>

@@ -213,22 +213,22 @@ describe('failed — a file the player refuses, a wait that broke', () => {
     expect(state.kind).toBe('failed');
   });
 
-  it('keeps a failed row downloadable, because another attempt is the whole point', () => {
+  it('offers the info and the retry on a download that gave up (T85)', () => {
     const state = derive({
       episode: episode({ download: queued({ state: 'failed', phase: 'failed' }) }),
     });
-    // `retry` and `download` are the same `POST …/watch` for a queue row that gave up: the card
-    // offers the verb once, in its one action corner.
+    // The play control has nothing to open, so its slot carries the explanation; the download
+    // control turned into `Tentar de novo` — which is the `POST …/watch` that can fix it.
     expect(state).toMatchObject({ kind: 'failed', retryable: true });
-    expect(actionsFor(state)).toEqual(['download']);
+    expect(actionsFor(state)).toEqual(['info', 'retry']);
   });
 
-  it('keeps the trash of a file the player refuses, and offers the retry', () => {
+  it('keeps the trash of a file the player refuses, and offers the info beside the retry', () => {
     const state = derive({
       episode: episode({ hasFile: true }),
       playback: playing({ mode: 'none', enabled: false, reason: 'player_refused' }),
     });
-    expect(actionsFor(state)).toEqual(['retry', 'delete']);
+    expect(actionsFor(state)).toEqual(['info', 'retry', 'delete']);
   });
 });
 

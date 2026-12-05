@@ -1,5 +1,4 @@
 import type { ReactElement, RefObject } from 'react';
-import { UndoToast } from '../../components/undo';
 import { EpisodeList } from '../episode/EpisodeList';
 import type { TvEpisodeRow } from '../episode/row';
 import { CHIP_ROW, REMOVE_ROW } from '../tvSeriesScreen';
@@ -43,7 +42,7 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
   const { pageRef, state, series, removal, actions, situation, status, pending } = props;
   const { rows, chips, paint, hint, empty, screen } = state;
   const { ring, subfocus, stopIndex, press, removeStopFocused } = screen;
-  const { undo, armedDelete, removingDelete, removalKey, undoKey, deleteRow } = removal;
+  const { armedDelete, removingDelete, removalKey, noticeKey, deleteRow } = removal;
 
   return (
     <section
@@ -91,7 +90,7 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
           isFocused: ring.isFocused,
         }}
         subfocus={subfocus}
-        removal={{ key: removalKey, undoKey, busyKey: removingDelete }}
+        removal={{ key: removalKey, noticeKey, busyKey: removingDelete }}
         pending={pending}
         armedKey={armedDelete}
         seriesTitle={series?.titleRomaji ?? undefined}
@@ -101,7 +100,6 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
           download: (row: TvEpisodeRow) => void actions.downloadOnly(row),
           cancel: subfocus.pressCancel,
           delete: (row: TvEpisodeRow) => void deleteRow(row),
-          undo: undo.undo,
           retry: actions.retryRow,
           focusAt: screen.focusByPointer,
           activateAt: screen.activateByPointer,
@@ -109,15 +107,11 @@ export function SeriesView(props: SeriesViewProps): ReactElement {
       />
 
       <SeriesStatus error={status.error} loading={status.loading} empty={empty} />
-
-      {/* The second chance (T54): it appears after the write, and it is the only undo on the screen. */}
-      <UndoToast
-        className="undo-toast--tv"
-        notice={undo.notice}
-        phase={undo.phase}
-        error={undo.error}
-        onUndo={undo.undo}
-      />
+      {/*
+        T85: the sofa prints **no toast**. A removed row says `removido` on the card itself for the
+        length of its notice, and a notification in the corner of a 10-foot screen is a second
+        grammar for the same fact.
+      */}
     </section>
   );
 }

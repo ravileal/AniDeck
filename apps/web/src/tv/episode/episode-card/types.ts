@@ -18,7 +18,7 @@ export interface EpisodeCardFocus {
   /** The ring is standing on this row. */
   focused?: boolean;
   /** The corner the ring is standing on inside this row (T81), already resolved by the screen. */
-  subfocus?: 'download' | 'cancel' | 'delete' | null;
+  subfocus?: 'download' | 'cancel' | 'delete' | 'info' | null;
   /** The first press asked for the deletion: the trash is the question, and its glyph is a check. */
   armed?: boolean;
   /** The cancellation asks first: the row prints the question instead of its own sentence. */

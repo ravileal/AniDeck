@@ -1,6 +1,5 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { UndoWindow } from '../../components/undo';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
 import { seriesChips } from '../tvSeriesScreen';
@@ -26,8 +25,6 @@ const row = (overrides: Partial<TvEpisodeRow> = {}): TvEpisodeRow =>
     ...overrides,
   }) as unknown as TvEpisodeRow;
 
-const undoWindow = (): UndoWindow => ({ undo: vi.fn() }) as unknown as UndoWindow;
-
 const subfocus = (entry: { key: string; verb: string } | null): RowSubfocus =>
   ({ current: () => entry }) as unknown as RowSubfocus;
 
@@ -35,7 +32,7 @@ const setup = (
   overrides: {
     rows?: TvEpisodeRow[];
     removalKey?: string | null;
-    undoKey?: string | null;
+    noticeKey?: string | null;
     entry?: { key: string; verb: string } | null;
   } = {},
 ) => {
@@ -47,20 +44,17 @@ const setup = (
     activateRow: vi.fn(),
     startWatch: vi.fn().mockResolvedValue(undefined),
   };
-  const undo = undoWindow();
   const rows = overrides.rows ?? [row()];
   const { result } = renderHook(() =>
     useSeriesActivate({
       chips: seriesChips({ monitored: true, autoDownload: true }),
       rows,
       removalKey: overrides.removalKey ?? null,
-      undoKey: overrides.undoKey ?? null,
-      undo,
       subfocusRef: { current: subfocus(overrides.entry ?? null) },
       ...handlers,
     }),
   );
-  return { activate: result.current, ...handlers, undo, rows };
+  return { activate: result.current, ...handlers, rows };
 };
 
 describe('useSeriesActivate', () => {
@@ -85,15 +79,15 @@ describe('useSeriesActivate', () => {
     expect(screen.applySituation).toHaveBeenCalledTimes(1);
   });
 
-  it('answers a removal-owned row with the undo, and with nothing before the window opens', () => {
-    const owned = setup({ removalKey: 'S04E01', undoKey: 'S04E01' });
+  it('swallows the OK of a removal-owned row — the notice offers no press (T85)', () => {
+    const owned = setup({ removalKey: 'S04E01', noticeKey: 'S04E01' });
     owned.activate({ row: EPISODE_ROW, index: 0 });
-    expect(owned.undo.undo).toHaveBeenCalledTimes(1);
     expect(owned.activateRow).not.toHaveBeenCalled();
+    expect(owned.startWatch).not.toHaveBeenCalled();
 
-    const busy = setup({ removalKey: 'S04E01', undoKey: null });
+    // The write in flight: the same silence, no verb at all.
+    const busy = setup({ removalKey: 'S04E01', noticeKey: null });
     busy.activate({ row: EPISODE_ROW, index: 0 });
-    expect(busy.undo.undo).not.toHaveBeenCalled();
     expect(busy.activateRow).not.toHaveBeenCalled();
     expect(busy.startWatch).not.toHaveBeenCalled();
   });

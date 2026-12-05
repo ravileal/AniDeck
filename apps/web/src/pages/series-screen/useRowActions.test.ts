@@ -69,6 +69,7 @@ const row = () =>
       infoHash: null,
       phase: 'downloading',
       prepareError: null,
+      lastError: null,
     } as never,
   });
 

@@ -42,7 +42,7 @@ const handlers = (): EpisodeCardHandlers => ({
   download: vi.fn(),
   cancel: vi.fn(),
   delete: vi.fn(),
-  undo: vi.fn(),
+  info: vi.fn(),
   retry: vi.fn(),
 });
 
@@ -187,10 +187,10 @@ describe('what each kind puts on the card', () => {
     cleanup();
   });
 
-  it('removing with the undo window open: only undo, and it says so', () => {
+  it('removing with the notice up: no control at all, and it says what happened', () => {
     const card = renderCard({ kind: 'removing', undoOpen: true, busy: false });
-    expect(actionsRendered(card)).toEqual(['undo']);
-    expect(button(`Desfazer a remoção de ${TITLE}: baixa o episódio de novo`).disabled).toBe(false);
+    // T85: the notice is information. There is no button to press on a row that already left.
+    expect(actionsRendered(card)).toEqual([]);
     expect(explanation(card)).toBe('Removido · desfazer disponível');
   });
 
@@ -201,21 +201,22 @@ describe('what each kind puts on the card', () => {
     expect(explanation(card)).toBe('Removendo o arquivo…');
   });
 
-  it('failed and retryable: the reason and the download that fixes it', () => {
+  it('failed and retryable: the info and the try-again that fixes it', () => {
     const card = renderCard({ kind: 'failed', reason: 'player_unavailable', retryable: true });
-    // One control, not two: `retry` and `download` are the same `POST …/watch`, and the row has one
-    // action corner to draw it in.
-    expect(actionsRendered(card)).toEqual(['download']);
-    expect(button(`Baixar ${TITLE}`).disabled).toBe(false);
+    // T85: the play control has nothing to open, so its slot carries the explanation; the download
+    // control turned into the try-again, which is the same `POST …/watch`.
+    expect(actionsRendered(card)).toEqual(['info', 'retry']);
+    expect(button(`Por que ${TITLE} falhou`).disabled).toBe(false);
+    expect(button(`Tentar de novo ${TITLE}`).disabled).toBe(false);
     // The viewer reads a sentence; the code only travels as an attribute (T83 §4).
     expect(explanation(card)).toBe(failureCopy('player_unavailable'));
     expect(explanation(card)).not.toContain('player_unavailable');
     expect(card.getAttribute('data-reason')).toBe('player_unavailable');
   });
 
-  it('failed and not retryable: a retry, and the trash of the file that is already there', () => {
+  it('failed and not retryable: the info, the retry, and the trash of the file that is there', () => {
     const card = renderCard({ kind: 'failed', reason: 'player_refused', retryable: false });
-    expect(actionsRendered(card)).toEqual(['retry', 'delete']);
+    expect(actionsRendered(card)).toEqual(['info', 'retry', 'delete']);
     expect(button(`Tentar de novo ${TITLE}`).disabled).toBe(false);
     expect(button(`Excluir o arquivo de ${TITLE}`).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: `Baixar ${TITLE}` })).toBeNull();
@@ -299,7 +300,7 @@ describe('the card is presentational', () => {
 });
 
 /** Compile-time check that the handlers map is keyed by the actions the table declares. */
-const _covered: EpisodeCardAction[] = ['play', 'download', 'cancel', 'delete', 'undo', 'retry'];
+const _covered: EpisodeCardAction[] = ['play', 'download', 'cancel', 'delete', 'info', 'retry'];
 void _covered;
 
 /**
@@ -427,17 +428,19 @@ describe('the still skin', () => {
     expect(trash?.querySelector('.tv-series-delete-ring')).toBeTruthy();
     expect(corner(busy, 'download')).toBeNull();
     expect(corner(busy, 'cancel')).toBeNull();
-    expect(busy.querySelector('[data-tv-undo-hint]')).toBeNull();
+    expect(busy.querySelector('[data-tv-removal-band]')).toBeNull();
     expect(busy.getAttribute('aria-busy')).toBe('true');
   });
 
-  it('removing with the window open: the undo is a band on the card, and it calls the undo', () => {
+  it('removing with the notice up: the band says `removido` and takes no press (T85)', () => {
     const on = handlers();
     const node = renderStill({ kind: 'removing', undoOpen: true, busy: false }, {}, {}, on);
-    const band = node.querySelector<HTMLElement>('[data-tv-undo-hint]');
-    expect(band?.textContent?.toLowerCase()).toContain('desfazer');
-    if (band !== null) fireEvent.click(band);
-    expect(on.undo).toHaveBeenCalledTimes(1);
+    const band = node.querySelector<HTMLElement>('[data-tv-removal-band]');
+    expect(band?.textContent?.trim()).toBe('removido');
+    expect(band?.textContent?.toLowerCase()).not.toContain('desfazer');
+    // It is not a control: no tag to press, and pressing it would call nothing.
+    expect(band?.tagName).toBe('SPAN');
+    expect(node.querySelectorAll('button').length).toBe(1); // the removal's own busy corner
   });
 
   it('armed: the trash is the question, its glyph a check, its name the whole sentence', () => {

@@ -25,6 +25,7 @@ const episode = (overrides: Partial<EpisodeDto> = {}): EpisodeDto =>
       infoHash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       phase: 'downloading',
       prepareError: null,
+      lastError: null,
     },
     ...overrides,
   }) as unknown as EpisodeDto;
@@ -82,6 +83,7 @@ describe('resumeFactsOf — the row is the answer', () => {
           infoHash: null,
           phase: 'failed',
           prepareError: 'player_unavailable',
+          lastError: null,
         } as never,
       }),
       row({ prepareState: 'failed' }),

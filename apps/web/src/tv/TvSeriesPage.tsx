@@ -83,7 +83,7 @@ export function TvSeriesPage(): ReactElement {
   const { pending, setPending } = usePendingState();
   /** The removal key and the undo key, read by callbacks that outlive the render that made them. */
   const removingRef = useRef<string | null>(null);
-  const undoKeyRef = useRef<string | null>(null);
+  const noticeKeyRef = useRef<string | null>(null);
   /** The corner the trash must enter: written by the ring, read by the removal. */
   const subfocusRef = useRef<RowSubfocus | null>(null);
   /** The section that scrolls: the season's band, measured to centre the focused still. */
@@ -97,14 +97,14 @@ export function TvSeriesPage(): ReactElement {
     series,
     subfocusRef,
     removingRef,
-    undoKeyRef,
+    noticeKeyRef,
     invalidate,
     reload,
-    setFlash: situation.setFlash,
     setPending,
+    setFlash: situation.setFlash,
   });
 
-  /** The removal: the armed trash, the write, the proof, the read and the undo window (T70). */
+  /** The removal: the armed trash, the write, the proof, the read and the notice (T70/T85). */
   const removal = useSeriesRemoval({
     seriesId,
     alive,
@@ -116,11 +116,10 @@ export function TvSeriesPage(): ReactElement {
     stopPolling: actions.stopPolling,
     setPending,
     setNotice: situation.setNotice,
-    setFlash: situation.setFlash,
     clearMessages: situation.clearMessages,
     subfocusRef,
     removingRef,
-    undoKeyRef,
+    noticeKeyRef,
   });
 
   /** The rows, the chips, the ring and the left column's words: the paint, never a write. */

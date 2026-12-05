@@ -2,36 +2,33 @@ import { useCallback, useRef, useState } from 'react';
 import { useToast } from '@ravileal/ui';
 import type { Dispatch, SetStateAction } from 'react';
 import { toApiError } from '../../api/client';
-import {
-  awaitEpisodeAction,
-  confirmEpisodeRemoval,
-  deleteEpisodeFile,
-  // The undo of a file delete downloads the episode again (T54); the local name says so.
-  downloadEpisode as downloadEpisodeAgain,
-} from '../../api/series';
+import { awaitEpisodeAction, confirmEpisodeRemoval, deleteEpisodeFile } from '../../api/series';
 import type { EpisodeDTO, SeriesDetailDTO } from '../../api/types';
-import { useUndoWindow } from '../../components/undo';
-import type { UndoWindow } from '../../components/undo';
+import { useRemovalWindow } from '../../components/undo';
+import type { RemovalWindow } from '../../components/undo';
 import { removalFailedNotice, removalUnsettledNotice } from './removalCopy';
 import { episodeCode, rowKey } from './rows';
 
 /**
- * `Excluir` on a row's file (T44, two clicks since T64), and the undo window that follows it.
+ * `Excluir` on a row's file (T44, two clicks since T64), and the notice that follows it.
  *
  * The second click sends the `DELETE` and then asks the api whether the removal really finished
  * (`confirmEpisodeRemoval`: file, progress and player session). T67: the proof is not enough to let
  * the row answer again — the verbs are drawn from the season read, so the row keeps its ring until
  * that read has landed with the episode coherently actionable (`awaitEpisodeAction`). Only then
- * does the undo window open and the row leave; a removal the api does not confirm, or a read that
- * never lands, keeps the row where it is with the reason in the toast.
+ * does the notice open and the row leave; a removal the api does not confirm, or a read that never
+ * lands, keeps the row where it is with the reason in the toast.
+ *
+ * T85: the notice tells, and nothing else. There is no undo in it — the file does not come back
+ * from the disk — so this hook writes, proves, and says what left.
  */
 export interface FileRemoval {
   /** `season:number` of the row whose file is being deleted right now (T64). */
   removingKey: string | null;
   /** The row's `Excluir`: it must already be armed, so the `DELETE` is the second click. */
   deleteFile: (row: EpisodeDTO) => void;
-  /** The undo window of the file that just left (T54). */
-  undo: UndoWindow;
+  /** The notice of the file that just left (T54/T85). */
+  notice: RemovalWindow;
 }
 
 export interface FileRemovalOptions {
@@ -61,37 +58,24 @@ export function useFileRemoval({
   /** `season:number` of the row whose file is being deleted right now (T64). */
   const [removingKey, setRemovingKey] = useState<string | null>(null);
   /**
-   * The row whose file just left, kept for the undo: `Desfazer` downloads the episode again, so it
-   * needs the season, the number and the title the toast only carries as a sentence (T54).
+   * The row whose file just left, kept until the notice closes: its key is what tells the reload
+   * whether the notice that expired belongs to the row on screen (T54).
    */
   const removedRow = useRef<EpisodeDTO | null>(null);
 
   /*
-   * The shared undo window (T54), the same one the television uses.
+   * The shared removal notice (T54, T85), the same one the television's row uses.
    *
-   * The file is already gone when this opens — the `DELETE` ran on the press — so the toast only
-   * ever says what it can honestly restore: the bytes are not coming back from the disk, and undoing
-   * means downloading the episode again, which is exactly what the button does.
+   * The file is already gone when this opens — the `DELETE` ran on the press — and the notice says
+   * so in one line: the bytes are off the disk and the episode is downloadable again. No button:
+   * undoing would have to re-download the episode, which is a new download, not an undo.
    */
-  const undo = useUndoWindow({
-    onUndo: async (notice): Promise<void> => {
-      const row =
-        removedRow.current !== null && rowKey(removedRow.current) === notice.key
-          ? removedRow.current
-          : null;
-      if (row === null || series === null)
-        throw new Error('este episódio não está mais na temporada');
-      const outcome = await downloadEpisodeAgain(series.id, row.season, row.number);
-      if (!outcome.ok) throw new Error(outcome.error.message);
-      removedRow.current = null;
-      reload();
-      toast.showToast({ title: 'De novo na fila', description: notice.label, tone: 'success' });
-    },
-    onExpire: (notice): void => {
-      if (removedRow.current !== null && rowKey(removedRow.current) === notice.key) {
+  const notice = useRemovalWindow({
+    onExpire: (expired): void => {
+      if (removedRow.current !== null && rowKey(removedRow.current) === expired.key) {
         removedRow.current = null;
       }
-      // No undo: the api is asked again, and the row comes back as "pronto para baixar".
+      // The notice ran out: the api is asked again, and the row comes back as "pronto para baixar".
       reload();
     },
   });
@@ -105,18 +89,18 @@ export function useFileRemoval({
       const episodeTitle = (row.title ?? '').trim();
       // A second removal inside the open window: the earlier row must not come back as "downloaded"
       // when its mark is replaced, so the api is asked again first (T54).
-      if (undo.notice !== null) void reload();
+      if (notice.notice !== null) void reload();
       begin(row);
       setRemovingKey(key);
       removedRow.current = row;
 
-      /** Ends the ring and the busy mark; the removed row stays for the undo window that opens next. */
+      /** Ends the ring and the busy mark; the removed row stays for the notice that opens next. */
       const stop = (): void => {
         setRemovingKey(null);
         end();
       };
 
-      /** Ends the row's state *and* forgets it: nothing left to undo when the removal failed. */
+      /** Ends the row's state *and* forgets it: nothing left to say when the removal failed. */
       const giveUp = (): void => {
         stop();
         removedRow.current = null;
@@ -156,10 +140,10 @@ export function useFileRemoval({
           // appearing actionable one render before its data does.
           if (settlement.detail !== null) setSeries(settlement.detail);
           stop();
-          undo.open({
+          notice.open({
             key,
             label: `${code} · ${episodeTitle === '' ? series.titleRomaji : episodeTitle}`,
-            detail: 'o arquivo não volta do disco; desfazer baixa o episódio de novo',
+            detail: 'Arquivo excluído do disco. O episódio está pronto para baixar de novo.',
           });
         } catch (reason: unknown) {
           giveUp();
@@ -171,8 +155,8 @@ export function useFileRemoval({
         }
       })();
     },
-    [begin, disarm, end, refresh, reload, removingKey, series, setSeries, toast, undo],
+    [begin, disarm, end, notice, refresh, reload, removingKey, series, setSeries, toast],
   );
 
-  return { removingKey, deleteFile, undo };
+  return { removingKey, deleteFile, notice };
 }

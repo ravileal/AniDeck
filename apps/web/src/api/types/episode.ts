@@ -1,10 +1,7 @@
 import type { QueuePhase, QueueState } from './core';
 import type { ReleaseVerdict } from './core';
 
-/**
- * The episode resource: the row, its file, what the player said about it and the queue row that
- * covers it.
- */
+/** The episode resource: the row, its file, the player's verdict and the queue row behind it. */
 
 /** `EpisodeFileDTO`. */
 export interface EpisodeFileDTO {
@@ -48,6 +45,8 @@ export interface EpisodeDownloadRefDTO {
   phase: QueuePhase;
   /** Why the player's preparation failed (`player_unavailable`, …), or `null`. */
   prepareError: string | null;
+  /** Why the download ended (`hub_unavailable`, …), or `null` (T85). */
+  lastError: string | null;
 }
 
 /** Where playback stopped for one episode (T37 F5); `watched` is the api's verdict, never recomputed. */

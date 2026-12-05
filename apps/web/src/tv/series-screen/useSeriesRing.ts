@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
-import type { UndoWindow } from '../../components/undo';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import { useRowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
@@ -37,9 +36,8 @@ export interface SeriesRingOptions {
   chips: readonly TvChip[];
   /** The row the removal owns (T70), if any. */
   removalKey: string | null;
-  /** The row whose undo window is open, if any. */
-  undoKey: string | null;
-  undo: UndoWindow;
+  /** The row whose removal notice is up, if any. */
+  noticeKey: string | null;
   /** The screen's own `disarmDelete`: any real ring move drops the armed trash (T64). */
   disarmDelete: () => void;
   /** The screen's OK, resolved against the stop the ring names. */
@@ -87,8 +85,7 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     rows,
     chips,
     removalKey,
-    undoKey,
-    undo,
+    noticeKey,
     disarmDelete,
     activate,
     handleBack,
@@ -204,14 +201,13 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     rows,
     focused: ring.focused,
     removalKey,
-    undoKey,
+    noticeKey,
     rowAt: (index: number) => rows[index],
     episodeRow: EPISODE_ROW,
     claim: ring.claim,
     onDownload: (row: TvEpisodeRow) => void downloadOnly(row),
     onCancel: (row: TvEpisodeRow) => void cancelRow(row),
     onDelete: (row: TvEpisodeRow) => void deleteRow(row),
-    onUndo: () => undo.undo(),
   });
   subfocusRef.current = subfocus;
 

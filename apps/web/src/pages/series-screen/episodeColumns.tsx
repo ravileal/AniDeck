@@ -1,10 +1,9 @@
-import { IconButton } from '@ravileal/ui';
 import type { DataTableColumn } from '@ravileal/ui';
 import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDTO } from '../../api/types';
+import { EpisodeDownloadButton } from '../queue-screen/EpisodeDownloadButton';
 import { EpisodeActionsCell, EpisodeStatusCell } from '../components/EpisodeRow';
 import { airDateColumn, showsAirDates } from '../components/airDate';
-import { DownloadIcon } from '../components/icons';
 import { episodeCode, rowKey } from './rows';
 
 /**
@@ -44,7 +43,7 @@ export interface EpisodeActionHandlers {
   removedKey: string | null;
   /** `season:number` of the row whose trash is armed and waiting for the second click (T64). */
   armedKey: string | null;
-  /** Download share per `season:number`, for the play button's filled border (T64). */
+  /** Download share per `season:number`, for the download button's filled border (T85). */
   progressFor: ReadonlyMap<string, number>;
   /** The client's own verdict per `season:number`: only this may say the row is downloading. */
   transferFor: ReadonlyMap<string, TransferVerdict>;
@@ -100,19 +99,12 @@ export const buildEpisodeColumns = ({
     render: (episode) => {
       const code = episodeCode(episode, movie);
       return (
-        <IconButton
-          size="sm"
-          variant="ghost"
-          aria-label={`Opções de download de ${code}`}
-          title={`Opções de download de ${code}`}
+        <EpisodeDownloadButton
+          code={code}
+          percent={progressFor.get(rowKey(episode)) ?? null}
           disabled={busyKey !== null && busyKey !== rowKey(episode)}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOptions(episode);
-          }}
-        >
-          <DownloadIcon />
-        </IconButton>
+          onOpen={() => onOptions(episode)}
+        />
       );
     },
   },
@@ -158,7 +150,6 @@ export const buildEpisodeColumns = ({
         removing={removingKey === rowKey(episode)}
         removed={removedKey === rowKey(episode)}
         armed={armedKey === rowKey(episode)}
-        progressPercent={progressFor.get(rowKey(episode)) ?? null}
         disabled={busyKey !== null && busyKey !== rowKey(episode)}
         onGrab={onGrab}
         onCancel={onCancel}

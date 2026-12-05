@@ -3,8 +3,32 @@ import { existsSync, readFileSync } from 'node:fs';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@ravileal/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DELETE_ARM_MS, UNDO_WINDOW_MS } from '../components/undo';
+import { DELETE_ARM_MS, REMOVAL_NOTICE_MS } from '../components/undo';
 import { SeriesPage } from './SeriesPage';
+
+/** Every text node inside `selector`, concatenated: the legend a control really prints. */
+const textOf = (selector: string): string => {
+  const root = document.querySelector(selector);
+  if (root === null) return '';
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let text = '';
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    text += String(node.nodeValue);
+  }
+  return text.trim();
+};
+
+/** The row a control sits in, as text: what the row says beside that control. */
+const rowTextOf = (control: Element): string => control.closest('tr')?.textContent ?? '';
+
+/** The stylesheet the app ships, read from disk: jsdom applies no CSS of its own. */
+const styleSheet = (relative: string): string => {
+  const candidates = [`src/${relative}`, `apps/web/src/${relative}`].map(
+    (candidate) => `${process.cwd()}/${candidate}`,
+  );
+  const found = candidates.find((candidate) => existsSync(candidate));
+  return found === undefined ? '' : readFileSync(found, 'utf8');
+};
 
 /** The player library is a recorder here: the assertions are about the mount options (T38). */
 vi.mock('../player/playerMount', () => import('../test/fakePlayer'));
@@ -875,6 +899,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
         infoHash: null,
         phase: 'downloading',
         prepareError: null,
+        lastError: null,
       },
     }),
     realEpisode(3, {
@@ -885,6 +910,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
         infoHash: null,
         phase: 'failed',
         prepareError: null,
+        lastError: null,
       },
     }),
     realEpisode(4, { status: 'ready' }),
@@ -1034,18 +1060,21 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     fireEvent.click(armed);
     await waitFor(() => expect(deletes()).toBe(1));
 
-    // The toast is the second chance, and it opens on the api's confirmation — never before it.
+    /*
+     * T85: the toast only **tells**, and it opens on the api's confirmation — never before it. No
+     * `Desfazer`, no countdown, no second chance: the file left the disk and that is the whole fact.
+     */
     const toast = await waitFor(() => {
-      const node = document.querySelector('[data-undo-toast]');
+      const node = document.querySelector('[data-removal-toast]');
       expect(node).not.toBeNull();
       return node as HTMLElement;
     });
     expect(toast.textContent).toContain('E01');
-    expect(toast.textContent).toContain('desfazer baixa o episódio de novo');
-    expect(within(toast).getByRole('button', { name: 'Desfazer' })).toBeTruthy();
-    expect(document.querySelector('.undo-toast-timer')?.getAttribute('style')).toContain(
-      `${UNDO_WINDOW_MS}ms`,
-    );
+    expect(toast.textContent).toContain('Arquivo excluído do disco');
+    expect(toast.textContent).not.toContain('desfazer');
+    expect(toast.querySelectorAll('button').length).toBe(0);
+    expect(within(toast).queryByRole('button')).toBeNull();
+    expect(document.querySelector('.undo-toast-timer')).toBeNull();
   });
 
   it('disarms after 3 s, and arming another row disarms the first (T64)', async () => {
@@ -1192,7 +1221,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     await waitFor(() => expect(sent).toBe(true));
     // The row did not leave and no undo window opened: the api has not answered yet.
     expect(document.querySelector('tbody [data-removing="true"]')).toBeTruthy();
-    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    expect(document.querySelector('[data-removal-toast]')).toBeNull();
     expect(within(table).getByRole('button', { name: 'Opções de download de E01' })).toBeTruthy();
     // The control wears the removal's ring, and the row answers nothing — play included.
     expect(document.querySelector('.episode-verb[data-busy="true"]')).toBeTruthy();
@@ -1204,7 +1233,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
       release();
       await Promise.resolve();
     });
-    await waitFor(() => expect(document.querySelector('[data-undo-toast]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-removal-toast]')).toBeTruthy());
   });
 
   it('keeps the row in removal state until the read that paints the answer lands (T67)', async () => {
@@ -1241,7 +1270,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
 
     // The api confirmed the removal, but the row is drawn from a read that has not landed: no undo
     // window, the ring still up, and every verb of the row shut.
-    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    expect(document.querySelector('[data-removal-toast]')).toBeNull();
     const busy = document.querySelector<HTMLElement>('tbody [data-removing="true"]');
     expect(busy).not.toBeNull();
     expect(busy?.getAttribute('aria-busy')).toBe('true');
@@ -1259,17 +1288,17 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     });
 
     // It ends on the answer itself, and the row it paints is the deleted one: re-grabbable, no play.
-    await waitFor(() => expect(document.querySelector('[data-undo-toast]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-removal-toast]')).toBeTruthy());
     expect(within(table).queryByRole('button', { name: 'Assistir E01' })).toBeNull();
   });
 
   /*
    * T68: the same split as the television — `data-removing` only while the write is in flight, and
-   * `data-undo` for the window that follows it, which is the state the stylesheet animates. The row
+   * `data-removal` for the notice that follows it, which is the state the stylesheet animates. The row
    * used to be marked `data-removing` for both, so the in-flight row faded away (the very blink T64
    * removed) and the undo window was never named in the DOM.
    */
-  it('opens the undo window as data-undo, not as data-removing (T68)', async () => {
+  it('opens the removal notice as data-removal, not as data-removing (T68)', async () => {
     const withFile: SeriesDetailDTO = {
       ...series,
       episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
@@ -1287,23 +1316,23 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     );
 
     await waitFor(() => expect(api.deletes()).toBe(1));
-    await waitFor(() => expect(document.querySelector('[data-undo-toast]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-removal-toast]')).toBeTruthy());
 
     // The window is the attribute of its own, on the cell the row's stylesheet looks at.
-    const leaving = document.querySelector<HTMLElement>('tbody [data-undo="true"]');
+    const leaving = document.querySelector<HTMLElement>('tbody [data-removal="true"]');
     expect(leaving).not.toBeNull();
     expect(leaving?.getAttribute('data-removing')).toBe('false');
     expect(leaving?.getAttribute('aria-busy')).not.toBe('true');
     // Nothing on the row still claims a removal is running.
     expect(document.querySelector('tbody [data-removing="true"]')).toBeNull();
 
-    // And the CSS joins the two: the leave animation keys on data-undo, the lock on both.
+    // And the CSS joins the two: the leave animation keys on data-removal, the lock on both.
     const css = ['src/components/undo.css', 'apps/web/src/components/undo.css']
       .map((relative) => `${process.cwd()}/${relative}`)
       .find((candidate) => existsSync(candidate));
     const sheet = css === undefined ? '' : readFileSync(css, 'utf8');
-    expect(sheet).toMatch(/tr:has\(\[data-undo='true'\]\)\s*\{[^}]*undo-row-leave/s);
-    expect(sheet).not.toMatch(/tr:has\(\[data-removing='true'\]\)\s*\{[^}]*undo-row-leave/s);
+    expect(sheet).toMatch(/tr:has\(\[data-removal='true'\]\)\s*\{[^}]*removal-row-leave/s);
+    expect(sheet).not.toMatch(/tr:has\(\[data-removing='true'\]\)\s*\{[^}]*removal-row-leave/s);
   });
 
   it('keeps the row and says why when the api still reports the file (T64)', async () => {
@@ -1326,7 +1355,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
 
     expect(await screen.findByText(/ainda reporta o arquivo deste episódio/)).toBeTruthy();
     // The row never left, nothing was offered for undo, and the trash is usable again.
-    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    expect(document.querySelector('[data-removal-toast]')).toBeNull();
     expect(document.querySelector('tbody [data-removing="true"]')).toBeNull();
     expect(
       within(table).getByRole('button', {
@@ -1335,13 +1364,13 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     ).toBeTruthy();
   });
 
-  it('fills the play border with the download percent the queue stream pushes (T64)', async () => {
+  it('draws the download share on the download button border, with the % as its only text (T85)', async () => {
     const downloading: SeriesDetailDTO = {
       ...series,
       episodes: [
         realEpisode(2, {
           status: 'downloading',
-          download: { ...download({ state: 'downloading' }), infoHash: null },
+          download: { ...download({ state: 'downloading' }), infoHash: null, lastError: null },
         }),
       ],
     };
@@ -1437,15 +1466,43 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     });
 
     const ring = await waitFor(() => {
-      const node = document.querySelector('.playback-progress');
+      const node = document.querySelector<HTMLElement>('.episode-download[data-download-progress]');
       expect(node).not.toBeNull();
       return node as HTMLElement;
     });
-    expect(ring.getAttribute('data-playback-progress')).toBe('43');
-    expect(ring.style.getPropertyValue('--playback-progress')).toBe('43');
-    // The action stays "watch while it downloads".
-    expect(within(ring).getByRole('button', { name: 'Assistir E02' })).toBeTruthy();
+
+    // 1. The share is the **download button's** border: whole, in the CSS property, in the paint.
+    expect(ring.getAttribute('data-download-progress')).toBe('43');
+    expect(ring.style.getPropertyValue('--episode-progress')).toBe('43');
+    /*
+     * jsdom has no stylesheet, so the paint is proved where it lives: the rule keys on the same
+     * attribute the button carries, and it fills the border with a `conic-gradient` whose track is a
+     * neutral grey (which is what keeps it readable on the light theme too).
+     */
+    expect(styleSheet('pages/components/episodeActions.css')).toMatch(
+      /\.episode-download\[data-download-progress\]\s*\{[^}]*conic-gradient\(/s,
+    );
+    expect(styleSheet('pages/components/episodeActions.css')).toMatch(/rgb\(127 127 127/);
+    expect(styleSheet('pages/components/episodeActions.css')).toMatch(
+      /prefers-reduced-motion[\s\S]*episode-preparing::before/,
+    );
+
+    /*
+     * 2. The legend is only the percent. `getByText` would also find a hidden node, so the proof
+     *    walks the button's own text nodes and requires exactly `43%` — no `Baixando`, no `faltam`.
+     *    jsdom has no layout (`getClientRects()` answers nothing for any node), so the *visible*
+     *    half of this proof — every node with a box — is measured in Chromium by
+     *    `tests/visual/episode-states.spec.ts`.
+     */
+    expect(textOf('.episode-download[data-download-progress]')).toBe('43%');
+    expect(ring.textContent).toBe('43%');
+    expect(ring.getAttribute('aria-label')).toBe('Opções de download de E02, 43% baixado');
+
+    // 3. Nothing else on the row claims the download: the play button lost its ring, and the status
+    //    cell prints no badge (the row's number lives on the button).
+    expect(document.querySelector('.playback-progress')).toBeNull();
     expect(within(table).getByRole('button', { name: 'Assistir E02' })).toBeTruthy();
+    expect(rowTextOf(ring)).not.toMatch(/Baixando|faltam/);
   });
 
   it('draws the cancel of a downloading row as an icon with the whole sentence (T64)', async () => {
@@ -1454,7 +1511,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
       episodes: [
         realEpisode(2, {
           status: 'downloading',
-          download: { ...download({ state: 'downloading' }), infoHash: null },
+          download: { ...download({ state: 'downloading' }), infoHash: null, lastError: null },
         }),
       ],
     };
@@ -1470,7 +1527,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     expect(within(table).queryByText('Cancelar')).toBeNull();
   });
 
-  it('undoes the file delete by downloading the episode again (T54/T64)', async () => {
+  it('shows a notice with no undo, and never requeues the episode by itself (T85)', async () => {
     const detail: SeriesDetailDTO = {
       ...series,
       episodes: [realEpisode(1, { hasFile: true, status: 'imported' })],
@@ -1492,16 +1549,17 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
       }),
     );
     await waitFor(() => expect(deletes()).toBe(1));
-    const undoButton = await screen.findByRole('button', { name: 'Desfazer' });
+    const toast = await waitFor(() => {
+      const node = document.querySelector('[data-removal-toast]');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+
+    // The toast says what left, and the row is the only place a new download can be asked for.
+    expect(toast.textContent).toContain('Arquivo excluído do disco');
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).toBeNull();
+    expect(toast.querySelectorAll('button').length).toBe(0);
     expect(grabs(fetchMock)).toHaveLength(0);
-
-    fireEvent.click(undoButton);
-
-    // The one thing the toast promised: the same `Baixar` chain, narrowed to this episode.
-    await waitFor(() => expect(grabs(fetchMock)).toHaveLength(1));
-    expect(grabs(fetchMock)[0]).toMatchObject({ season: 1, episodes: [1] });
-    expect(await screen.findByText('De novo na fila')).toBeTruthy();
-    expect(document.querySelector('[data-undo-toast]')).toBeNull();
   });
 
   it('offers Excluir for any row with a file, not only for status=imported (T44)', async () => {
@@ -1584,7 +1642,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
 
     // The window runs out with no undo: the season is read again, and the row returns as a download.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS + 50);
+      await vi.advanceTimersByTimeAsync(REMOVAL_NOTICE_MS + 50);
     });
 
     expect(screen.queryByText('Pronto para baixar')).toBeTruthy();
@@ -1592,7 +1650,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     expect(
       screen.queryByRole('button', { name: 'Excluir o arquivo de E01 de Yagate Kimi ni Naru' }),
     ).toBeNull();
-    expect(document.querySelector('[data-undo-toast]')).toBeNull();
+    expect(document.querySelector('[data-removal-toast]')).toBeNull();
   });
 
   it('never offers a monitor write on a synthetic row: the primary action stays the grab', async () => {
@@ -1716,7 +1774,7 @@ describe('SeriesPage — episode row controls (T45)', () => {
     expect(deletes).toBe(1);
     // The window closes with no undo, and the season is read again (T54).
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS + 50);
+      await vi.advanceTimersByTimeAsync(REMOVAL_NOTICE_MS + 50);
     });
 
     const refreshed = screen.getByRole('table', { name: 'Episódios' });
@@ -1995,6 +2053,7 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
             infoHash: null,
             phase: 'failed',
             prepareError: null,
+            lastError: null,
           },
         }),
       ],

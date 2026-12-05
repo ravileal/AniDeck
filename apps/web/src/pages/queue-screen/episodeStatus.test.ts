@@ -31,6 +31,7 @@ const episode = (overrides: Partial<EpisodeDTO> = {}): EpisodeDTO => ({
     infoHash: '7345fecf5768f2065ba59ce92f5c131345c2ea11',
     phase: 'downloading',
     prepareError: null,
+    lastError: null,
   },
   pack: null,
   synthetic: false,
@@ -41,9 +42,12 @@ const episode = (overrides: Partial<EpisodeDTO> = {}): EpisodeDTO => ({
 });
 
 describe('episodeStatusLabel — the download state alone cannot say Baixando', () => {
-  it('is Baixando while the client reports a rate', () => {
-    expect(episodeStatusLabel(episode(), false, { kind: 'moving', percent: 42 })).toBe(
-      'Baixando 42%',
+  it('prints no word while the client reports a rate — the download button carries the %', () => {
+    // T85: a proven transfer is drawn, not spelled. The badge is empty; the download button's
+    // border and the `42%` inside it are the whole statement, and `data-download-progress` proves it.
+    expect(episodeStatusLabel(episode(), false, { kind: 'moving', percent: 42 })).toBe('');
+    expect(episodeStatusLabel(episode(), false, { kind: 'moving', percent: 42 })).not.toContain(
+      'Baixando',
     );
   });
 

@@ -514,9 +514,11 @@ describe('buildEpisodeList — status and pack (T9.17)', () => {
 });
 
 describe('buildEpisodeList — the six states and the covering download (T20.1)', () => {
-  const now = new Date(NOW);
-  const future = '2026-11-07T15:30:00.000Z';
-  const past = '2020-10-03T12:00:00.000Z';
+  const [now, future, past] = [
+    new Date(NOW),
+    '2026-11-07T15:30:00.000Z',
+    '2020-10-03T12:00:00.000Z',
+  ] as const;
 
   it('imported wins over an active download, a failure and a future air date', () => {
     const list = buildEpisodeList([episodeRow({ hasFile: true, airDate: future })], [], 1, {
@@ -553,7 +555,21 @@ describe('buildEpisodeList — the six states and the covering download (T20.1)'
       infoHash: null,
       phase: 'downloading',
       prepareError: null,
+      // T85: the row's own reason travels with the episode, so a failed one can explain itself.
+      lastError: null,
     });
+  });
+
+  it('carries the reason the download ended, so the failure can be explained (T85)', () => {
+    const list = buildEpisodeList([episodeRow()], [], 1, {
+      ...context,
+      downloads: [queueItem({ state: 'failed', lastError: 'no_healthy_peers' })],
+    });
+
+    // Without this field every failed row could only say "the download failed": the sentence the
+    // failure modal prints is the api's own reason, never a generic one invented by the screen.
+    expect(list[0]?.download?.lastError).toBe('no_healthy_peers');
+    expect(list[0]?.download?.phase).toBe('failed');
   });
 
   it('failed beats ready', () => {

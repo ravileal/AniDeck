@@ -153,6 +153,7 @@ const stubApi = (initial: TvEpisode, initialAnswer: PlaybackDTO | null): Api => 
             phase: 'preparing',
             infoHash: null,
             prepareError: null,
+            lastError: null,
           },
         });
         api.answer = null;
@@ -256,6 +257,7 @@ describe('the whole journey of one episode (onda 4)', () => {
         phase: 'downloading',
         infoHash: null,
         prepareError: null,
+        lastError: null,
       },
     });
     api.answer = playback({
@@ -296,10 +298,10 @@ describe('the whole journey of one episode (onda 4)', () => {
     expect(control('download')).toBeNull();
     expect(control('cancel')).toBeNull();
 
-    // 7. The api confirmed: the undo band is on the card, which is still in its place, with the
-    // removal ring still on the trash (the file is already gone from the read — T74).
-    await waitFor(() => expect(document.querySelector('[data-tv-undo-hint]')).not.toBeNull());
-    expect(node.closest('.tv-series-item-wrap')?.getAttribute('data-undo')).toBe('true');
+    // 7. The api confirmed: the `removido` band is on the card, which is still in its place, with
+    // the removal ring on the trash (the file is already gone from the read — T74).
+    await waitFor(() => expect(document.querySelector('[data-tv-removal-band]')).not.toBeNull());
+    expect(node.closest('.tv-series-item-wrap')?.getAttribute('data-removal')).toBe('true');
     expect(node.closest('.tv-series-item-wrap')?.getAttribute('data-removing')).toBe('true');
     expect(control('delete')?.querySelector('.tv-series-delete-ring')).toBeTruthy();
     expect(api.row.hasFile).toBe(false);
@@ -311,7 +313,7 @@ describe('the whole journey of one episode (onda 4)', () => {
     expect(node.closest('.tv-series-item-wrap')?.getAttribute('data-removing')).toBe('false');
     expect(control('download')).not.toBeNull();
     expect(control('download')?.hasAttribute('disabled')).toBe(false);
-    expect(document.querySelector('[data-tv-undo-hint]')).toBeNull();
+    expect(document.querySelector('[data-tv-removal-band]')).toBeNull();
   }, 20000);
 });
 
@@ -504,6 +506,7 @@ describe('the three control swaps follow the focus (T81)', () => {
           phase: 'downloading',
           infoHash: null,
           prepareError: null,
+          lastError: null,
         },
       }),
       null,

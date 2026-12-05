@@ -602,7 +602,8 @@
  */
 .tv-series-cancel,
 .tv-series-delete,
-.tv-series-download {
+.tv-series-download,
+.tv-series-info {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -622,10 +623,25 @@
 }
 
 /* 46px is the still's own measure for a trailing action: the target size belongs to the control. */
-.tv-series-download {
+.tv-series-download,
+.tv-series-info {
   width: 46px;
   height: 46px;
   opacity: 0.72;
+}
+
+/* T85: the failure's `i`, in the same box as the other corners; its ring is the accent one. */
+.tv-series-info-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.tv-series-info[data-info-focused='true'] {
+  border-color: var(--accent, #63a4ff);
+  background: rgb(255 255 255 / 18%);
+  opacity: 1;
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
+  outline: none;
 }
 
 .tv-series-download-glyph {
@@ -872,39 +888,22 @@
 }
 
 /*
- * T70: the undo lives on the card. The row is not collapsed and not hidden — it is *the* row the
- * viewer just acted on, so the second chance is a band on it: "removido · desfazer". It is the only
- * thing in a removal that takes a pointer (the wrapper is deaf on purpose), and the ring's OK on the
- * card does exactly the same, so the remote never has to find the toast to undo.
+ * T85: the removed row keeps a band on itself, and the band only **says** what happened. There is
+ * no `desfazer`: a file that left the disk does not come back, and a control that re-downloaded it
+ * was a second decision sold as an undo. Nothing here takes a pointer.
  */
-.tv-series-undo-band {
+.tv-series-removal-band {
   display: inline-flex;
   align-items: baseline;
-  gap: 10px;
   padding: 6px 14px;
-  border: 2px solid var(--accent, #63a4ff);
+  border: 2px solid var(--muted, #a7b0be);
   border-radius: 999px;
-  background: rgb(99 164 255 / 14%);
+  background: rgb(255 255 255 / 6%);
   color: var(--text, #f5f7fa);
   font: inherit;
   font-size: 17px;
   letter-spacing: 0.02em;
-  /* The wrapper is `pointer-events: none` during a removal; this is the one exception. */
-  pointer-events: auto;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.tv-series-undo-band-action {
-  color: var(--accent, #63a4ff);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.tv-series-undo-band:focus-visible {
-  outline: 3px solid var(--accent, #63a4ff);
-  outline-offset: 2px;
+  pointer-events: none;
 }
 
 .tv-series-item-state[data-tone='progress'] {
@@ -1052,4 +1051,79 @@
 .tv-series-item-wrap[data-removing='true'] .tv-series-orb {
   opacity: 0.22;
   pointer-events: none;
+}
+
+/* --- the failure's dialog (T85) ------------------------------------------- */
+
+/*
+ * A dialog a sofa can operate: the ring is the focus, and `←`/`→` walk the two buttons. It covers
+ * the season without touching it — the screen's own key listeners stand down for presses that start
+ * inside `[data-tv-dialog]` (`focus/tvDialog.ts`).
+ */
+.tv-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgb(4 6 10 / 78%);
+}
+
+.tv-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(760px, 84vw);
+  padding: 34px 38px 30px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 18px;
+  background: var(--surface, #12151c);
+  box-shadow: 0 30px 80px rgb(0 0 0 / 55%);
+}
+
+.tv-dialog-eyebrow {
+  margin: 0;
+  color: var(--accent, #63a4ff);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.tv-dialog-title {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.15;
+}
+
+.tv-dialog-body {
+  margin: 0;
+  color: rgb(232 238 246 / 92%);
+  font-size: 21px;
+  line-height: 1.45;
+}
+
+.tv-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.tv-dialog-action {
+  padding: 12px 22px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--text, #f5f7fa);
+  font: inherit;
+  font-size: 19px;
+  cursor: pointer;
+}
+
+.tv-dialog-action[data-focused='true'] {
+  border-color: var(--accent, #63a4ff);
+  background: rgb(255 255 255 / 18%);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
+  outline: none;
 }

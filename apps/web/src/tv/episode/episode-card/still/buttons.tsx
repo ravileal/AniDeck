@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react';
-import type { EpisodeCardAction } from '../../actions';
 import type { EpisodeDisplay } from '../../display';
-import type { EpisodeCardState } from '../../state';
-import type { EpisodeCardFocus, EpisodeCardHandlers } from '../types';
+import type { EpisodeCardFocus } from '../types';
 import { ConfirmGlyph, DeleteGlyph, DownloadGlyph, StopGlyph } from './glyphs';
+import { InfoCorner } from './info';
+import type { StillButtonOptions } from './types';
+
+export type { StillButtonOptions };
 
 /**
  * The still's corners — one button per verb the action table granted, painted in the words the TV
@@ -14,38 +16,19 @@ import { ConfirmGlyph, DeleteGlyph, DownloadGlyph, StopGlyph } from './glyphs';
  * decide what to paint.
  */
 
-/** Everything one corner needs, in one object: the row's facts are already resolved by the card. */
-export interface StillButtonOptions {
-  action: EpisodeCardAction;
-  state: EpisodeCardState;
-  display: EpisodeDisplay;
-  focus: EpisodeCardFocus;
-  handlers: EpisodeCardHandlers;
-  seriesTitle: string | undefined;
-}
-
 /** ` · Série` — the trash's own sentence names the series after the episode's code. */
 const seriesSuffix = (seriesTitle: string | undefined): string =>
   seriesTitle === undefined ? '' : ` · ${seriesTitle}`;
 
-/** The band that offers the second chance of a removed row (T70). */
-export function UndoBand({ code, onPress }: { code: string; onPress: () => void }): ReactElement {
+/**
+ * The removed row's own mark (T85): it says `removido` and offers no press. The old band carried a
+ * `desfazer` inside it, which re-downloaded the episode — a new download sold as an undo.
+ */
+export function RemovalBand(): ReactElement {
   return (
-    <button
-      type="button"
-      className="tv-series-undo-band"
-      data-tv-undo-hint
-      tabIndex={-1}
-      onClick={(event) => {
-        event.stopPropagation();
-        onPress();
-      }}
-      aria-label={`Desfazer a remoção de ${code}: baixa o episódio de novo`}
-      title="Desfazer baixa o episódio de novo"
-    >
+    <span className="tv-series-removal-band" data-tv-removal-band>
       removido
-      <span className="tv-series-undo-band-action">desfazer</span>
-    </button>
+    </span>
   );
 }
 
@@ -151,9 +134,7 @@ function DeleteCorner({ options }: { options: StillButtonOptions }): ReactElemen
           ? `Confirmar a exclusão do arquivo de ${display.code} · ${display.title}${series}`
           : `Excluir o arquivo de ${display.code} · ${display.title}${series}`
       }
-      title={
-        armed ? 'OK de novo confirma a exclusão' : `Excluir o arquivo de ${display.code}${series}`
-      }
+      title={`Excluir o arquivo de ${display.code}${series}`}
     >
       {armed ? <ConfirmGlyph /> : <DeleteGlyph />}
     </button>
@@ -170,9 +151,8 @@ export function StillButton(options: StillButtonOptions): ReactElement | null {
       return <CancelCorner options={options} />;
     case 'delete':
       return <DeleteCorner options={options} />;
-    case 'undo':
-      // The band, not a corner: it is how the removed row offers the second chance (T70).
-      return <UndoBand code={options.display.code} onPress={() => options.handlers.undo?.()} />;
+    case 'info':
+      return <InfoCorner options={options} />;
     case 'play':
       // The still itself is the play control (T40 §1): a second button for it would be two targets.
       return null;

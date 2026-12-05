@@ -35,11 +35,10 @@ export interface SubfocusKeyContext extends SubfocusPress {
   focused: TvFocus | null;
   episodeRow: number;
   removalKey: string | null;
-  undoKey: string | null;
+  noticeKey: string | null;
   rowAt: (index: number) => TvEpisodeRow | undefined;
   claim: () => void;
   onDownload: (row: TvEpisodeRow) => void;
   onCancel: (row: TvEpisodeRow) => void;
   onDelete: (row: TvEpisodeRow) => void;
-  onUndo: () => void;
 }

@@ -3,13 +3,13 @@ import type { MutableRefObject, RefObject } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { toApiError } from '../../api/client';
 import { awaitEpisodeAction, confirmEpisodeRemoval } from '../../api/series';
-import { useUndoWindow } from '../../components/undo';
-import type { UndoNotice, UndoWindow } from '../../components/undo';
+import { useRemovalWindow } from '../../components/undo';
+import type { RemovalNotice, RemovalWindow } from '../../components/undo';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import type { EpisodeData } from '../episode/useEpisodeData';
 import type { TvEpisodeRow } from '../episode/row';
 import { removalNotice } from '../tvSeriesScreen';
-import { deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
+import { deleteEpisodeFile } from '../tvSeriesApi';
 import type { TvSeriesDetail } from '../tvSeriesApi';
 import { useRowDeleteArm } from './useRowDeleteArm';
 import { useRemoveSeries } from './useRemoveSeries';
@@ -45,7 +45,6 @@ export interface SeriesRemovalOptions {
   /** The row's own sentence, for a failure of a write. */
   setPending: (state: { key: string; phase: 'error'; message: string } | null) => void;
   setNotice: (value: string | null) => void;
-  setFlash: (value: string | null) => void;
   /** Drops both messages in one commit, before a write speaks for itself. */
   clearMessages: () => void;
   /** The sub-focus the trash enters; the ref is written by the screen's ring. */
@@ -53,25 +52,28 @@ export interface SeriesRemovalOptions {
   /** The removal key, shared with the actions that must not write over a removal (T67). */
   removingRef: MutableRefObject<string | null>;
   /** The undo key, shared with the same guards (T68). */
-  undoKeyRef: MutableRefObject<string | null>;
+  noticeKeyRef: MutableRefObject<string | null>;
 }
 
 /** The removal's own state, as the screen paints and presses it. */
 export interface SeriesRemoval {
-  /** The undo window: its notice paints the toast and its key keeps the row's removal ring. */
-  undo: UndoWindow;
+  /**
+   * The removal notice: its key keeps the row's removal mark. The sofa paints no toast (T85), so
+   * this window is the row's own exit and nothing else.
+   */
+  notice: RemovalWindow;
   /** The row whose trash is armed (first OK), or `null`. */
   armedDelete: string | null;
   /** The row whose file is being deleted right now, or `null`. */
   removingDelete: string | null;
   /** The row the removal owns — the write in flight or the undo window — or `null`. */
   removalKey: string | null;
-  /** The row whose undo window is open, or `null`. */
-  undoKey: string | null;
+  /** The row whose removal notice is up, or `null`. */
+  noticeKey: string | null;
   /** The removal key, readable from a callback that runs after the rows changed. */
   removingRef: MutableRefObject<string | null>;
   /** The undo key, readable from the same place. */
-  undoKeyRef: MutableRefObject<string | null>;
+  noticeKeyRef: MutableRefObject<string | null>;
   /** Drops the armed window: the timeout, any other press, and leaving the action. */
   disarmDelete: () => void;
   /** The first OK on a trash: nothing is written, the button turns into the question. */
@@ -96,11 +98,10 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
     stopPolling,
     setPending,
     setNotice,
-    setFlash,
     clearMessages,
     subfocusRef,
     removingRef,
-    undoKeyRef,
+    noticeKeyRef,
   } = options;
 
   /** The row whose file is being deleted right now (T64): write, proof and the read that paints. */
@@ -108,43 +109,28 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
   /** The row that just lost its file, kept for the undo: `Desfazer` is a download. */
   const removed = useRef<TvEpisodeRow | null>(null);
 
-  /** The undo window (T54/T70): opened *after* the DELETE, closed by `Desfazer` or by the 5 s. */
-  const undo = useUndoWindow({
-    onUndo: async (undoNotice: UndoNotice): Promise<void> => {
-      const row =
-        removed.current !== null && removed.current.key === undoNotice.key ? removed.current : null;
-      if (row === null) throw new Error('este episódio não está mais na temporada');
-      try {
-        await watchEpisode(seriesId, row.season, row.number);
-      } catch (reason: unknown) {
-        throw new Error(toApiError(reason).message);
-      }
+  /**
+   * The removal notice (T54/T70/T85): opened *after* the DELETE, closed by its own 5 s. It offers
+   * no press: a file that left the disk does not come back, and the sofa shows no toast at all.
+   */
+  const notice = useRemovalWindow({
+    onExpire: (expired: RemovalNotice): void => {
+      if (removed.current?.key === expired.key) removed.current = null;
       if (!alive.current) return;
-      removed.current = null;
-      invalidate(row.episodeId);
-      // The queued download is painted before the removal ends, so `Baixar` never comes back
-      // enabled over an episode that is already downloading (T70).
-      await refreshDetail();
-      if (!alive.current) return;
-      setFlash(`${row.code} de novo na fila`);
-    },
-    onExpire: (undoNotice: UndoNotice): void => {
-      if (removed.current?.key === undoNotice.key) removed.current = null;
-      if (!alive.current) return;
-      // No undo: the file is gone and the api is the one that says so. The row comes back as
-      // "pronto para baixar", not as the downloaded copy the viewer just deleted.
+      // The notice ran out: the file is gone and the api is the one that says so. The row comes
+      // back as "pronto para baixar", not as the downloaded copy the viewer just deleted.
       reload();
     },
   });
 
   /**
-   * T70: **one** removal, one key, no gaps — the write owns the first half, the undo window the
-   * second, and they are joined here so the screen can never hold two disagreeing flags.
+   * T70: **one** removal, one key, no gaps — the write owns the first half, the notice the second,
+   * and they are joined here so the screen can never hold two disagreeing flags.
    */
-  const undoKey = undo.notice?.key ?? null;
-  const removalKey = removingDelete ?? undoKey;
+  const noticeKey = notice.notice?.key ?? null;
+  const removalKey = removingDelete ?? noticeKey;
   removingRef.current = removalKey;
-  undoKeyRef.current = undoKey;
+  noticeKeyRef.current = noticeKey;
 
   const { armedDelete, disarmDelete, armDelete } = useRowDeleteArm({
     removingDelete,
@@ -155,7 +141,7 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
     seriesId,
     alive,
     navigate,
-    undo,
+    notice,
     clearMessages,
     setNotice,
   });
@@ -185,7 +171,7 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
       clearMessages();
       // A second removal while the first window is open: the season is read again first, so the
       // earlier row does not come back as "downloaded" the moment its mark is replaced.
-      if (undo.notice !== null) void reload();
+      if (notice.notice !== null) void reload();
 
       try {
         await deleteEpisodeFile(seriesId, row.season, row.number);
@@ -228,16 +214,16 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
         // the removal over in this same commit.
         setRemovingDelete(null);
         removed.current = row;
-        undo.open({
+        notice.open({
           key: row.key,
           label: `${row.code} · ${row.title}`,
-          detail: 'o arquivo não volta do disco; desfazer baixa o episódio de novo',
+          detail: 'Arquivo excluído do disco. O episódio está pronto para baixar de novo.',
         });
       } catch (reason: unknown) {
         if (!alive.current) return;
         // The write failed: nothing left, nothing to undo — put the row back and say why.
         setRemovingDelete(null);
-        undo.close();
+        notice.close();
         removed.current = null;
         setPending({
           key: row.key,
@@ -260,20 +246,20 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
       seriesId,
       setNotice,
       setPending,
+      notice,
       stopPolling,
       subfocusRef,
-      undo,
     ],
   );
 
   return {
-    undo,
+    notice,
     armedDelete,
     removingDelete,
     removalKey,
-    undoKey,
+    noticeKey,
     removingRef,
-    undoKeyRef,
+    noticeKeyRef,
     disarmDelete,
     armDelete,
     deleteRow,

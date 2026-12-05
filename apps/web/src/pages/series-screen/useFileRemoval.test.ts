@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   awaitEpisodeAction,
@@ -7,12 +7,16 @@ import {
   downloadEpisode,
 } from '../../api/series';
 import { episodeFixture, seriesFixture } from '../../../test/seriesFixtures';
+import { REMOVAL_NOTICE_MS } from '../../components/undo';
 import { useFileRemoval } from './useFileRemoval';
 
 /**
- * `Excluir` on a row's file (T44/T64/T67) and the undo that follows it: the second click writes,
+ * `Excluir` on a row's file (T44/T64/T67) and the notice that follows it: the second click writes,
  * the api's proof decides, the screen's own read closes the busy state, and only a confirmed
- * removal opens the window. Each refusal keeps the row where it is and says why.
+ * removal opens the notice. Each refusal keeps the row where it is and says why.
+ *
+ * T85: the notice **offers nothing**. There is no undo in it, so no download is requested from it —
+ * the deleted file does not come back, and `downloadEpisode` is only reachable by the row's own verb.
  */
 
 vi.mock('../../api/series', async (importOriginal) => {
@@ -86,7 +90,7 @@ describe('useFileRemoval', () => {
     });
     expect(screen.setSeries).toHaveBeenCalledWith(painted);
     expect(screen.result.current.removingKey).toBeNull();
-    expect(screen.result.current.undo.notice?.key).toBe('1:1');
+    expect(screen.result.current.notice.notice?.key).toBe('1:1');
     expect(screen.disarm).toHaveBeenCalledTimes(1);
     expect(screen.begin).toHaveBeenCalledWith(row());
     expect(screen.end).toHaveBeenCalledTimes(1);
@@ -104,7 +108,7 @@ describe('useFileRemoval', () => {
       expect.objectContaining({ title: 'Não foi possível excluir o arquivo', tone: 'danger' }),
     );
     expect(screen.toast.showToast.mock.calls[0]?.[0].description).toContain('disco offline');
-    expect(screen.result.current.undo.notice).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
     expect(screen.result.current.removingKey).toBeNull();
     expect(screen.end).toHaveBeenCalledTimes(1);
   });
@@ -122,7 +126,7 @@ describe('useFileRemoval', () => {
     expect(screen.toast.showToast).toHaveBeenCalledWith(
       expect.objectContaining({ tone: 'danger' }),
     );
-    expect(screen.result.current.undo.notice).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
     expect(screen.setSeries).not.toHaveBeenCalled();
   });
 
@@ -139,7 +143,7 @@ describe('useFileRemoval', () => {
     expect(screen.toast.showToast).toHaveBeenCalledWith(
       expect.objectContaining({ tone: 'danger' }),
     );
-    expect(screen.result.current.undo.notice).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
     expect(screen.setSeries).not.toHaveBeenCalled();
     expect(screen.result.current.removingKey).toBeNull();
   });
@@ -152,49 +156,41 @@ describe('useFileRemoval', () => {
     });
 
     expect(remove).not.toHaveBeenCalled();
-    expect(screen.result.current.undo.notice).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
   });
 
-  it('undoes by downloading the episode again and re-reads the season', async () => {
+  it('opens a notice that only says what left — no undo, no second download', async () => {
     remove.mockResolvedValueOnce(undefined);
     confirm.mockResolvedValueOnce({ removed: true });
     settle.mockResolvedValueOnce({ action: 'download', reason: null, detail: series() });
-    downloadAgain.mockResolvedValueOnce({
-      ok: true,
-      item: {} as never,
-      release: {} as never,
-    });
     const screen = setup();
     await act(async () => {
       await screen.result.current.deleteFile(row());
     });
 
-    act(() => screen.result.current.undo.undo());
-
-    await waitFor(() => expect(downloadAgain).toHaveBeenCalledWith(7, 1, 1));
-    await waitFor(() => expect(screen.reload).toHaveBeenCalledTimes(1));
-    expect(screen.toast.showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'De novo na fila', tone: 'success' }),
-    );
+    expect(screen.result.current.notice.notice).toMatchObject({
+      key: '1:1',
+      detail: 'Arquivo excluído do disco. O episódio está pronto para baixar de novo.',
+    });
+    // Nothing in the notice can ask for the episode again (T85).
+    expect('undo' in screen.result.current.notice).toBe(false);
+    expect(downloadAgain).not.toHaveBeenCalled();
   });
 
-  it('keeps the window open with the reason when the undo itself fails', async () => {
+  it('closes the notice by itself and re-reads the season', async () => {
+    vi.useFakeTimers();
     remove.mockResolvedValueOnce(undefined);
     confirm.mockResolvedValueOnce({ removed: true });
     settle.mockResolvedValueOnce({ action: 'download', reason: null, detail: series() });
-    downloadAgain.mockResolvedValueOnce({
-      ok: false,
-      error: { message: 'sem seed' } as never,
-    });
     const screen = setup();
     await act(async () => {
       await screen.result.current.deleteFile(row());
     });
+    expect(screen.result.current.notice.notice).toMatchObject({ key: '1:1' });
 
-    act(() => screen.result.current.undo.undo());
+    act(() => vi.advanceTimersByTime(REMOVAL_NOTICE_MS));
 
-    await waitFor(() => expect(screen.result.current.undo.phase).toBe('failed'));
-    expect(screen.result.current.undo.error).toBe('sem seed');
-    expect(screen.result.current.undo.notice?.key).toBe('1:1');
+    expect(screen.result.current.notice.notice).toBeNull();
+    expect(screen.reload).toHaveBeenCalled();
   });
 });

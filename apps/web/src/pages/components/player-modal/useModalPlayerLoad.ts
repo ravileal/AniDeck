@@ -8,10 +8,8 @@ import type { PlayerLoadPhase } from '../../../player/usePlayerLoad';
  * The desktop modal's view of the player's load state (`usePlayerLoad.ts`).
  *
  * The modal used to mount the library and trust it: an answer whose origin the browser cannot reach
- * (`player.localhost` outside the stack's host) left `readyState: 0` with the spinner on screen
- * forever. This hook turns that into the same three states the TV route paints, and keeps the
- * sentence a failed mount produced next to the probe's own message — one slot, so the surface never
- * shows two contradictory reasons.
+ * left `readyState: 0` with the spinner on screen forever. This hook turns that into the same three
+ * states the TV route paints, keeping a failed mount's sentence in the one slot the probe uses.
  */
 
 export interface ModalPlayerLoad {

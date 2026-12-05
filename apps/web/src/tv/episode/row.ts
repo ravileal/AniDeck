@@ -36,8 +36,8 @@ import type { EpisodeCardState, EpisodePlaybackAnswer, EpisodeRemovalFlags } fro
  * spelled out twice.
  */
 
-/** The verbs a still can paint. `play` is the still's own OK, the other three are its corners. */
-export type EpisodeControl = 'play' | 'download' | 'cancel' | 'delete';
+/** The verbs a still can paint. `play` is the still's own OK, the others are its corners. */
+export type EpisodeControl = 'play' | 'download' | 'cancel' | 'delete' | 'info';
 
 /** The old name of `EpisodeCardAction`, kept for the screen's imports. */
 export type { EpisodeCardAction };
@@ -133,17 +133,17 @@ const answerOf = (
   return { enabled: playback.enabled === true, mode: playback.mode, reason: kept };
 };
 
-/** The union's grants, in the still's vocabulary. `retry` shares the action corner with `download`. */
+/** The union's grants, in the still's vocabulary. */
 const controlsOf = (state: EpisodeCardState): EpisodeControl[] => {
   const granted = actionsFor(state);
   const controls: EpisodeControl[] = [];
   if (granted.includes('play')) controls.push('play');
   if (granted.includes('cancel')) controls.push('cancel');
   else if (granted.includes('download') || granted.includes('retry')) controls.push('download');
+  if (granted.includes('info')) controls.push('info');
   if (granted.includes('delete')) controls.push('delete');
   return controls;
 };
-
 /**
  * The still's seal, as a reading of the resolved state (T84 §1).
  *

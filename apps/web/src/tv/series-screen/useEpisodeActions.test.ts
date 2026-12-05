@@ -50,7 +50,7 @@ const setup = () => {
   const reload = vi.fn();
   const answerCancel = vi.fn();
   const removingRef = { current: null as string | null };
-  const undoKeyRef = { current: null as string | null };
+  const noticeKeyRef = { current: null as string | null };
   const hook = renderHook(() =>
     useEpisodeActions({
       seriesId: 7,
@@ -59,7 +59,7 @@ const setup = () => {
       series: null,
       subfocusRef: { current: { answerCancel } as never },
       removingRef,
-      undoKeyRef,
+      noticeKeyRef,
       invalidate,
       reload,
       setFlash,
@@ -74,7 +74,7 @@ const setup = () => {
     reload,
     answerCancel,
     removingRef,
-    undoKeyRef,
+    noticeKeyRef,
   };
 };
 
@@ -137,7 +137,7 @@ describe('useEpisodeActions', () => {
     });
 
     screen.removingRef.current = null;
-    screen.undoKeyRef.current = 'S01E01';
+    screen.noticeKeyRef.current = 'S01E01';
     await act(async () => {
       await screen.result.current.downloadOnly(row());
     });

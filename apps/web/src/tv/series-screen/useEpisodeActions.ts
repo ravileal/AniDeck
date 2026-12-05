@@ -40,7 +40,7 @@ export interface EpisodeActionOptions {
   /** The row the removal owns (T67): an OK there is ignored, never a download of a dying file. */
   removingRef: RefObject<string | null>;
   /** The row whose undo window is open (T68): it takes no new write. */
-  undoKeyRef: RefObject<string | null>;
+  noticeKeyRef: RefObject<string | null>;
   /** Forgets one episode's answer, because the write just changed it. */
   invalidate: (episodeId: number | null) => void;
   /** Re-reads the season: the row then paints the download that really exists. */
@@ -77,7 +77,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     series,
     subfocusRef,
     removingRef,
-    undoKeyRef,
+    noticeKeyRef,
     invalidate,
     reload,
     setFlash,
@@ -118,7 +118,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       if (row.episodeId === null) return;
       if (removingRef.current === row.key) return;
       // T68: the row is on its way out — the undo window takes no new write from it.
-      if (undoKeyRef.current === row.key) return;
+      if (noticeKeyRef.current === row.key) return;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', message: 'Enfileirando…' });
       try {
@@ -132,7 +132,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
         setPending(watchFailureLine(row.key, reason));
       }
     },
-    [alive, invalidate, reload, removingRef, seriesId, setPending, stopPolling, undoKeyRef],
+    [alive, invalidate, reload, removingRef, seriesId, setPending, stopPolling, noticeKeyRef],
   );
 
   /**
@@ -144,7 +144,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.cancelItemId === null) return;
       if (removingRef.current === row.key) return;
-      if (undoKeyRef.current === row.key) return;
+      if (noticeKeyRef.current === row.key) return;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', message: 'Cancelando…' });
       try {
@@ -177,7 +177,7 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       setPending,
       stopPolling,
       subfocusRef,
-      undoKeyRef,
+      noticeKeyRef,
     ],
   );
 

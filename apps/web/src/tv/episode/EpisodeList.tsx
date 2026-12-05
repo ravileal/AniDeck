@@ -1,21 +1,23 @@
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { EPISODE_ACTION_LEGEND } from '../seriesNavigation';
 import type { TvFocus } from '../useTvFocus';
-import { EpisodeCard } from './EpisodeCard';
-import { episodeDisplay } from './display';
-import type { EpisodePending } from './display';
 import { EPISODE_ROW } from '../tvSeriesScreen';
 import type { TvEpisodeRow } from './row';
 import type { RowSubfocus } from './useRowSubfocus';
+import { EpisodeListItem } from './EpisodeListItem';
+import { FailureDialogHost } from './FailureDialogHost';
+import type { EpisodePending } from './display';
 
 /**
- * The season, as the television paints it: the heading, the legend and one card per episode.
+ * The season, as the television paints it: the heading, the legend, one still per episode and the
+ * failure dialog.
  *
  * A container, not a decision (plan §2: "lista + teclado/foco, sem regra de negócio"). Everything a
  * row *means* comes from `episodeRow`/`episodeDisplay`; everything it *grants* comes from
- * `actionsFor`; what the ring is doing comes from `useTvFocus` and `useRowSubfocus`. This file only
- * puts them on the row and hands the presses back to the screen — which is how the screen shrank to
- * the orchestration of the writes without losing a pixel of the approved paint (T83 §6).
+ * `actionsFor`; what the ring is doing comes from `useTvFocus` and `useRowSubfocus`. The still itself
+ * is `EpisodeListItem` and the dialog's reason is `FailureDialogHost`'s — this file arranges them and
+ * remembers which row asked for the dialog.
  */
 
 export interface EpisodeListRing {
@@ -28,10 +30,10 @@ export interface EpisodeListRing {
 
 /** The removal the screen owns, by row key (T70). */
 export interface EpisodeListRemoval {
-  /** The row the removal owns — the write, the proof, the read and the window. */
+  /** The row the removal owns — the write, the proof, the read and the notice. */
   key: string | null;
-  /** The row whose undo window is open. */
-  undoKey: string | null;
+  /** The row whose removal notice is up. */
+  noticeKey: string | null;
   /** The row whose DELETE has not settled. */
   busyKey: string | null;
 }
@@ -42,7 +44,6 @@ export interface EpisodeListActions {
   download: (row: TvEpisodeRow) => void;
   cancel: (row: TvEpisodeRow) => void;
   delete: (row: TvEpisodeRow) => void;
-  undo: () => void;
   retry: (row: TvEpisodeRow) => void;
   /** The pointer landed on a row: the ring follows it. */
   focusAt: (focus: TvFocus) => void;
@@ -76,6 +77,9 @@ export function EpisodeList({
   press,
   actions,
 }: EpisodeListProps): ReactElement {
+  /** The failure's dialog: the row that asked, or `null` while it is closed (T85). */
+  const [failureKey, setFailureKey] = useState<string | null>(null);
+
   return (
     <section className="tv-series-episodes" aria-label="Episódios">
       <div className="tv-series-episodes-head">
@@ -88,66 +92,51 @@ export function EpisodeList({
       <ol className="tv-series-list" data-tv-shelf>
         {rows.map((row) => {
           const stop = ring.stopOf(row.key);
-          const here = pending !== null && pending.key === row.key ? pending : null;
-          /**
-           * T70: the removal owns this card — the write, the proof, the read that paints the answer,
-           * and the undo window that follows. One state, worn for its whole length.
-           */
           const owned = removal.key === row.key;
-          const undoing = removal.undoKey === row.key;
-          const view = { active: owned, undoOpen: undoing, busy: removal.busyKey === row.key };
-          /**
-           * Everything the row paints, decided by `episodeDisplay` (T83 §6): the sentence, its tone,
-           * the date of a future episode, the whole aria. A screen composes no copy.
-           */
-          const display = episodeDisplay(row, {
-            pending: here,
-            removal: owned ? view : null,
-            confirming: subfocus.isConfirming(row.key),
-          });
+          const index = stop ?? 0;
           return (
-            <li
+            <EpisodeListItem
               key={row.key}
-              className="tv-series-item-wrap"
-              data-removing={owned ? 'true' : 'false'}
-              data-undo={undoing ? 'true' : 'false'}
-              aria-busy={owned ? 'true' : 'false'}
-            >
-              <EpisodeCard
-                ref={stop === null ? undefined : ring.registerCard(EPISODE_ROW, stop)}
-                state={row.card}
-                display={display}
-                seriesTitle={seriesTitle}
-                focus={{
-                  focused: stop !== null && ring.isFocused(EPISODE_ROW, stop),
-                  subfocus: subfocus.verbOf(row, owned),
-                  armed: armedKey === row.key,
-                  confirming: subfocus.isConfirming(row.key),
-                  pending: here?.phase ?? 'none',
-                }}
-                handlers={{
-                  play: press(() => actions.activate(row)),
-                  download: press(() => actions.download(row)),
-                  cancel: press(() => actions.cancel(row)),
-                  delete: press(() => actions.delete(row)),
-                  undo: press(() => actions.undo()),
-                  retry: press(() => actions.retry(row)),
-                }}
-                onPointerDown={
-                  stop === null
-                    ? undefined
-                    : () => actions.focusAt({ row: EPISODE_ROW, index: stop })
-                }
-                onClick={
-                  stop === null
-                    ? undefined
-                    : () => actions.activateAt({ row: EPISODE_ROW, index: stop })
-                }
-              />
-            </li>
+              row={row}
+              stop={stop}
+              ring={{
+                register: stop === null ? () => undefined : ring.registerCard(EPISODE_ROW, stop),
+                isFocused: stop !== null && ring.isFocused(EPISODE_ROW, stop),
+              }}
+              subfocus={subfocus}
+              pending={pending}
+              removal={
+                owned
+                  ? {
+                      active: true,
+                      undoOpen: removal.noticeKey === row.key,
+                      busy: removal.busyKey === row.key,
+                    }
+                  : null
+              }
+              armed={armedKey === row.key}
+              seriesTitle={seriesTitle}
+              press={press}
+              handlers={{
+                play: () => actions.activate(row),
+                download: () => actions.download(row),
+                cancel: () => actions.cancel(row),
+                delete: () => actions.delete(row),
+                retry: () => actions.retry(row),
+                info: () => setFailureKey(row.key),
+              }}
+              onFocus={() => actions.focusAt({ row: EPISODE_ROW, index })}
+              onActivate={() => actions.activateAt({ row: EPISODE_ROW, index })}
+            />
           );
         })}
       </ol>
+      <FailureDialogHost
+        rows={rows}
+        activeKey={failureKey}
+        onRetry={actions.retry}
+        onClose={() => setFailureKey(null)}
+      />
     </section>
   );
 }

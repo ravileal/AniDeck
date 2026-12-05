@@ -1,14 +1,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { awaitEpisodeAction, confirmEpisodeRemoval } from '../../api/series';
-import { UNDO_WINDOW_MS } from '../../components/undo';
+import { REMOVAL_NOTICE_MS } from '../../components/undo';
 import type { TvEpisodeRow } from '../episode/row';
 import { deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
 import { useSeriesRemoval } from './useSeriesRemoval';
 
 /**
  * The screen's removal (T44/T54/T64/T67/T70): the first OK arms, the second writes, the api's
- * proof and the screen's own read decide whether the card leaves, and only then does the undo
+ * proof and the screen's own read decide whether the card leaves, and only then does the notice
  * window open. A refusal at any step keeps the card and says why.
  */
 
@@ -46,11 +46,10 @@ const setup = () => {
   const stopPolling = vi.fn();
   const setPending = vi.fn();
   const setNotice = vi.fn();
-  const setFlash = vi.fn();
   const clearMessages = vi.fn();
   const enter = vi.fn();
   const removingRef = { current: null as string | null };
-  const undoKeyRef = { current: null as string | null };
+  const noticeKeyRef = { current: null as string | null };
   const hook = renderHook(() =>
     useSeriesRemoval({
       seriesId: 7,
@@ -63,11 +62,10 @@ const setup = () => {
       stopPolling,
       setPending,
       setNotice,
-      setFlash,
       clearMessages,
       subfocusRef: { current: { enter } as never },
       removingRef,
-      undoKeyRef,
+      noticeKeyRef,
     }),
   );
   return {
@@ -116,7 +114,7 @@ describe('useSeriesRemoval', () => {
     expect(screen.enter).not.toHaveBeenCalled();
   });
 
-  it('writes on the second OK, proves it, waits for the read and opens the undo window', async () => {
+  it('writes on the second OK, proves it, waits for the read and opens the removal notice', async () => {
     remove.mockResolvedValueOnce(undefined);
     confirm.mockResolvedValueOnce({ removed: true });
     settle.mockResolvedValueOnce({ action: 'download', reason: null, detail: null });
@@ -143,8 +141,8 @@ describe('useSeriesRemoval', () => {
     });
     expect(screen.invalidate).toHaveBeenCalledWith(14);
     expect(screen.result.current.removalKey).toBe('S01E01');
-    expect(screen.result.current.undoKey).toBe('S01E01');
-    expect(screen.result.current.undo.notice?.label).toContain('O título');
+    expect(screen.result.current.noticeKey).toBe('S01E01');
+    expect(screen.result.current.notice.notice?.label).toContain('O título');
     expect(screen.result.current.armedDelete).toBeNull();
   });
 
@@ -165,7 +163,7 @@ describe('useSeriesRemoval', () => {
         message: expect.stringContaining('sem permissão'),
       }),
     );
-    expect(screen.result.current.undo.notice).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
     expect(screen.result.current.removalKey).toBeNull();
   });
 
@@ -183,7 +181,7 @@ describe('useSeriesRemoval', () => {
 
     expect(settle).not.toHaveBeenCalled();
     expect(screen.setNotice).toHaveBeenCalledTimes(1);
-    expect(screen.result.current.undo.notice).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
   });
 
   it('does not open the window when the screen read never answers coherently', async () => {
@@ -200,11 +198,11 @@ describe('useSeriesRemoval', () => {
     });
 
     expect(screen.setNotice).toHaveBeenCalledTimes(1);
-    expect(screen.result.current.undo.notice).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
     expect(screen.result.current.removalKey).toBeNull();
   });
 
-  it('re-reads the season when the undo window runs out, restoring nothing', async () => {
+  it('re-reads the season when the notice runs out, restoring nothing', async () => {
     remove.mockResolvedValueOnce(undefined);
     confirm.mockResolvedValueOnce({ removed: true });
     settle.mockResolvedValueOnce({ action: 'download', reason: null, detail: null });
@@ -216,18 +214,17 @@ describe('useSeriesRemoval', () => {
       await screen.result.current.deleteRow(row());
     });
 
-    act(() => vi.advanceTimersByTime(UNDO_WINDOW_MS));
+    act(() => vi.advanceTimersByTime(REMOVAL_NOTICE_MS));
 
-    expect(screen.result.current.undo.notice).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
     expect(screen.reload).toHaveBeenCalledTimes(1);
     expect(downloadAgain).not.toHaveBeenCalled();
   });
 
-  it('undoes by downloading the episode again before the window closes', async () => {
+  it('opens a notice that offers no press — the sofa undoes nothing (T85)', async () => {
     remove.mockResolvedValueOnce(undefined);
     confirm.mockResolvedValueOnce({ removed: true });
     settle.mockResolvedValueOnce({ action: 'download', reason: null, detail: null });
-    downloadAgain.mockResolvedValueOnce({} as never);
     const screen = setup();
     await act(async () => {
       await screen.result.current.deleteRow(row());
@@ -236,13 +233,12 @@ describe('useSeriesRemoval', () => {
       await screen.result.current.deleteRow(row());
     });
 
-    await act(async () => {
-      screen.result.current.undo.undo();
-      await vi.advanceTimersByTimeAsync(0);
+    expect(screen.result.current.notice.notice).toMatchObject({
+      key: 'S01E01',
+      detail: 'Arquivo excluído do disco. O episódio está pronto para baixar de novo.',
     });
-
-    expect(downloadAgain).toHaveBeenCalledWith(7, 1, 1);
-    expect(screen.refreshDetail).toHaveBeenCalledTimes(1);
-    expect(screen.result.current.undo.notice).toBeNull();
+    // Nothing in the window can ask the api for the episode again.
+    expect('undo' in screen.result.current.notice).toBe(false);
+    expect(downloadAgain).not.toHaveBeenCalled();
   });
 });
