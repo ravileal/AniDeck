@@ -509,4 +509,28 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     expect(failed.tag.text).toBe('removendo');
     expect(spoken(failed.tag.text)).toEqual(['removendo']);
   });
+
+  /**
+   * The reviewer's LOW: in the undo window the label used to say `removido` and then the badge was
+   * appended as `removendo`, so the viewer heard both words for the same fact. The badge stays
+   * `removendo` on the pixels; the spoken sentence says the removal once.
+   */
+  it.each([
+    [false, 'removendo o arquivo', ['removendo o arquivo'], ['removido']],
+    [true, 'removido', ['removido'], ['removendo']],
+  ] as const)(
+    'the removal speaks its own word once (undoOpen=%s)',
+    (undoOpen, expected, present, absent) => {
+      const display = displayOf({}, playing(), {
+        removal: { active: true, undoOpen, busy: false },
+      });
+      // The badge is still the removal's, whichever half of the window owns the row.
+      expect(display.tag.text).toBe('removendo');
+      expect(display.label).toContain(expected);
+      for (const word of present) expect(display.label).toContain(word);
+      for (const word of absent) expect(display.label).not.toContain(word);
+      // Never both removal words in the same accessible name.
+      expect(display.label).not.toMatch(/removido, removendo/);
+    },
+  );
 });

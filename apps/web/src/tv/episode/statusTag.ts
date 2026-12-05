@@ -76,12 +76,21 @@ export function statusTagOf(
   return inFlightTag(row.card) ?? settledTag(row, row.card);
 }
 
+/** The removal's own two words: after the delete the row is `removido`, while it runs, `removendo`. */
+const REMOVAL_WORDS = ['removido', 'removendo'] as const;
+
 /**
  * Adds the badge to the accessible name exactly once.
  *
  * A sentence that already carries the same word (`Por que S04E01 falhou`) is not repeated; every
- * other row hears the tag it paints.
+ * other row hears the tag it paints. The removal is the one case with two words for one fact: in the
+ * undo window the label already says `removido`, so appending the badge's `removendo` would make the
+ * viewer hear `removido, removendo` in the same breath. Either removal word counts as carrying it.
  */
 export function withStatusTag(label: string, tag: EpisodeStatusTag): string {
-  return label.toLowerCase().includes(tag.text.toLowerCase()) ? label : `${label}, ${tag.text}`;
+  const spoken = label.toLowerCase();
+  const carriesTag = spoken.includes(tag.text.toLowerCase());
+  const carriesRemoval =
+    tag.text === 'removendo' && REMOVAL_WORDS.some((word) => spoken.includes(word));
+  return carriesTag || carriesRemoval ? label : `${label}, ${tag.text}`;
 }

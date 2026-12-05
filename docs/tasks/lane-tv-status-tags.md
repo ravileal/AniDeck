@@ -64,8 +64,12 @@ progresso/leitura.
 
 ## Regressão pinada
 
-A1/A3 falham no código atual (não há badge e o texto antigo não existe), A5 falha com o dado stale
-plantado. A prioridade A2 é o guarda contra dois badges.
+A1/A3/A4 falham no código original (não há badge, o texto antigo não existe e o `aria-label` não
+carrega tag). A2 é o guarda contra dois badges. A5 é **pino de comportamento existente**, não código
+novo desta lane: a invalidação e a releitura do delete já vinham da base
+(`useSeriesRemoval.ts:196/199` + `useEpisodeData.invalidate` + `episodePlayback`). O teste planta o
+dado stale (25 % assistido e resposta `playable`) e prova que ele não sobrevive ao DELETE; o que era
+vermelho antes desta lane era só o badge, que não existia.
 
 ## Resultado
 
@@ -83,11 +87,11 @@ esses número; o percentual do cliente é o único número pintado.
 | A1 | PASS | Matriz de 11 estados em `display.test.ts:347`, cada caso afirma a tag esperada e a ausência das outras 8 (`spoken(...) === [expected]`); DOM em `EpisodeCard.test.tsx:898`. |
 | A2 | PASS | `display.test.ts` — `cancelando` vence `downloading 42%`; `removendo` vence `failed` + `cancelando`; `statusTagOf` aplica a ordem em `statusTag.ts:68`. |
 | A3 | PASS | `EpisodeCard.test.tsx:912`: exatamente um `.tv-series-status-tag`; `.tv-series-item-state`, `.tv-series-seal`, `.tv-series-item-detail`, `[data-tv-removal-band]` e `.tv-series-spinner` ficam nulos; `textContent` mantém só código, título e badge. |
-| A4 | PASS | `display.ts:152` compõe `label` com `withStatusTag`; `display.test.ts:347` confere `label` por estado; `EpisodeCard.test.tsx:945` lê o `aria-label` do card. |
-| A5 | PASS | `TvSeriesPage.test.tsx:4946` antes/durante/depois: `data-playable="true"`, barra `25%`, `6 de 24 min assistidos`, badge `baixado` → `removing`, sem barra/playable, badge `removendo` → `missing`, badge `pronto para baixar`, sem `assistid`/`faltam`, `playState()=null`. |
+| A4 | PASS | `display.ts:152` compõe `label` com `withStatusTag`; `display.test.ts:347` confere `label` por estado; `EpisodeCard.test.tsx:945` lê o `aria-label` do card. Correção do reviewer: no undo aberto o `aria-label` fala `removido` **uma vez** (nunca `removido, removendo`), com teste em `display.test.ts` (`the removal speaks its own word once`). |
+| A5 | PASS | **Pino de comportamento da base** (a invalidação mora em `useSeriesRemoval.ts:196/199`, não no diff desta lane). `TvSeriesPage.test.tsx:4946` mede antes/durante/depois: `data-playable="true"`, barra `25%`, `6 de 24 min assistidos`, badge `baixado` → `removing`, sem barra/playable, badge `removendo` → `missing`, badge `pronto para baixar`, sem `assistid`/`faltam` e `data-playable="false"`. |
 | A6 | PASS | `TvSeriesPage.test.tsx:4992`: após a janela, badge `pronto para baixar`; o novo download pinta `processando`; o primeiro sample do torrent novo (`percent:0`, `status:4`, `rateDownload>0`) pinta `baixando 0%`, sem o `25%` antigo (linha 5112). |
-| A7 | PASS | `TvSeriesPage.test.tsx:5119`: `.tv-series-status-tag` usa `background`/`color`/`border-color` em `var(--…)`, fonte de 14 px e `transition: none` no bloco `prefers-reduced-motion` (`tvSeries.css:1015`); `pnpm visual` → `108 passed`, `3 skipped` com o baseline `/tv/series/2@*` intacto. |
-| A8 | PASS | `node scripts/gate.sh` → `GATE: PASS` (8/10: lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player/visual pulados por ambiente). `nx test web`: `137 files`, `1730 passed`; `pnpm tv-anim`: `10 passed`. |
+| A7 | PASS | `TvSeriesPage.test.tsx:5120`: `.tv-series-status-tag` usa `background`/`color`/`border-color` em `var(--…)`, fonte de 14 px e `transition: none` no bloco `prefers-reduced-motion` (`tvSeries.css:1015`); os fallbacks do badge seguem a paleta de `theme.css` (`#0b1422`, `#eaf0f8`, `#9fb4cd`, `#00c9a7`, `#f87171`). `pnpm visual` → `108 passed`, `3 skipped` com o baseline `/tv/series/2@*` intacto. |
+| A8 | PASS | `node scripts/gate.sh` → `GATE: PASS` (8/10: lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player/visual pulados por ambiente). `nx test web`: `137 files`, `1732 passed`; `pnpm tv-anim`: `10 passed`. |
 
 Pendência de integração (não re-gravada, como o plano manda): `VISUAL_PORT=5345 pnpm tv-nav --grep
 tv-series` → `7 passed, 1 failed`, e a única diferença é o texto do `aria-label` que agora termina na

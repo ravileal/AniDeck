@@ -4986,7 +4986,8 @@ describe('<TvSeriesPage /> — badge de status e dado fresco (lane tv-status-tag
       /assistid|faltam/,
     );
     expect(nodeOf('[data-card-id="4:2"]').querySelector('[data-tv-progress]')).toBeNull();
-    expect(playState()).toBeNull();
+    // No stale playback survives the delete: the row no longer offers play.
+    expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-playable')).toBe('false');
   }, 20000);
 
   it('A6: o redownload depois do delete começa em 0 e não herda o percentual antigo', async () => {
