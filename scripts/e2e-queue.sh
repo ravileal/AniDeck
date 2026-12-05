@@ -192,6 +192,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# O checkout pode ser um worktree sem `node_modules`: empresta a árvore instalada
+# do checkout principal. O código compilado e servido continua sendo o deste
+# checkout (o da branch), que é o que o E2E prova. Isto vem antes do preflight
+# porque é ele quem deixa `playwright` existir num worktree recém-criado.
+MAIN_ROOT=$(cd "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
+if [ ! -e "$REPO_ROOT/node_modules" ] && [ -d "$MAIN_ROOT/node_modules" ]; then
+	ln -s "$MAIN_ROOT/node_modules" "$REPO_ROOT/node_modules"
+fi
+for relative in apps/api apps/web packages/domain packages/indexers packages/event-hub; do
+	if [ ! -e "$REPO_ROOT/$relative/node_modules" ] && [ -d "$MAIN_ROOT/$relative/node_modules" ]; then
+		ln -s "$MAIN_ROOT/$relative/node_modules" "$REPO_ROOT/$relative/node_modules"
+	fi
+done
+
 # --- preflight ----------------------------------------------------------------
 
 for tool in docker python3 node curl sqlite3 ss; do
@@ -203,19 +217,14 @@ docker info >/dev/null 2>&1 || fail bootstrap "docker is not available to this u
 [ -x "$REPO_ROOT/node_modules/.bin/playwright" ] || fail bootstrap "playwright is not installed (pnpm install)"
 for port in "${PORTS[@]}"; do require_port_free "$port"; done
 
-# O checkout pode ser um worktree sem `node_modules`: empresta a árvore instalada
-# do checkout principal. O código compilado e servido continua sendo o deste
-# checkout (o da branch), que é o que o E2E prova.
-if [ ! -e "$REPO_ROOT/node_modules" ]; then
-	MAIN_ROOT=$(cd "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
-	ln -s "$MAIN_ROOT/node_modules" "$REPO_ROOT/node_modules"
+# A ref da mordida é resolvida aqui, antes de subir qualquer container: uma ref
+# inválida (ou um commit que já tem a feature) falha em segundos, sem deixar stack,
+# volume nem worktree para trás. O passo da mordida usa o SHA resolvido.
+BASE_SHA=$(git -C "$REPO_ROOT" rev-parse --verify --quiet "${BASE_COMMIT}^{commit}") ||
+	fail bite "QUEUE_E2E_BASE_COMMIT '$BASE_COMMIT' is not a commit in this repository"
+if git -C "$REPO_ROOT" grep -qE 'Fila de download([^s]|$)' "$BASE_SHA" -- apps/web; then
+	fail bite "$BASE_SHA already carries \"Fila de download\": pass a commit before the feature"
 fi
-MAIN_ROOT=${MAIN_ROOT:-$(cd "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)}
-for relative in apps/api apps/web packages/domain packages/indexers packages/event-hub; do
-	if [ ! -e "$REPO_ROOT/$relative/node_modules" ] && [ -d "$MAIN_ROOT/$relative/node_modules" ]; then
-		ln -s "$MAIN_ROOT/$relative/node_modules" "$REPO_ROOT/$relative/node_modules"
-	fi
-done
 
 # --- sandbox files ------------------------------------------------------------
 
@@ -590,9 +599,9 @@ ok 'ui (Chromium: "Fila de download" + "Furar fila"/"Remover da fila" on E02/E03
 
 # --- bite: the same spec against the commit before the feature ------------------
 
-printf '[e2e] checking the pre-feature commit %s (the assertion must fail there)\n' "$BASE_COMMIT"
-git -C "$REPO_ROOT" worktree add --detach "$RUN_DIR/legacy" "$BASE_COMMIT" >"$RUN_DIR/legacy-add.log" 2>&1 ||
-	fail bite "could not create the $BASE_COMMIT worktree: $(tail -3 "$RUN_DIR/legacy-add.log" | tr '\n' ' ')"
+printf '[e2e] checking the pre-feature commit %s (the assertion must fail there)\n' "$BASE_SHA"
+git -C "$REPO_ROOT" worktree add --detach "$RUN_DIR/legacy" "$BASE_SHA" >"$RUN_DIR/legacy-add.log" 2>&1 ||
+	fail bite "could not create the $BASE_SHA worktree: $(tail -3 "$RUN_DIR/legacy-add.log" | tr '\n' ' ')"
 for relative in . apps/web apps/api packages/domain packages/indexers packages/event-hub; do
 	if [ ! -e "$RUN_DIR/legacy/$relative/node_modules" ] && [ -d "$MAIN_ROOT/$relative/node_modules" ]; then
 		ln -s "$MAIN_ROOT/$relative/node_modules" "$RUN_DIR/legacy/$relative/node_modules"
@@ -610,7 +619,10 @@ until curl -fsS --max-time 2 "http://127.0.0.1:$BITE_PORT" >/dev/null 2>&1; do
 done
 
 set +e
-run_browser_spec "http://127.0.0.1:$BITE_PORT" queue-jump.spec.ts >"$RUN_DIR/ui-bite.log" 2>&1
+(cd "$REPO_ROOT" && env "${SPEC_ENV[@]}" PLAYWRIGHT_JSON_OUTPUT_NAME="$RUN_DIR/ui-bite.json" \
+	QUEUE_E2E_WEB_URL="http://127.0.0.1:$BITE_PORT" \
+	node_modules/.bin/playwright test -c playwright.queue.config.ts queue-jump.spec.ts \
+	--reporter=line,json --timeout=180000) >"$RUN_DIR/ui-bite.log" 2>&1
 BITE_CODE=$?
 set -e
 kill_pid "$BITE_PID"
@@ -619,10 +631,62 @@ BITE_PID=
 if [ "$BITE_CODE" -eq 0 ]; then
 	fail bite "the pre-feature bundle PASSED the tag assertion — the spec does not bite"
 fi
-grep -q 'Fila de download' "$RUN_DIR/ui-bite.log" ||
-	fail bite "the pre-feature run failed for another reason: $(tail -10 "$RUN_DIR/ui-bite.log" | tr '\n' ' ')"
-BITE_REASON=$(grep -m1 -E 'Fila de download|Error:' "$RUN_DIR/ui-bite.log" | sed 's/^ *//' | cut -c1-160)
-ok "bite (same spec against $BASE_COMMIT fails on the tag: $BITE_REASON)"
+
+# A mordida só vale se o relatório provar a asserção certa: exatamente um teste,
+# falho, e a mensagem explícita da tag (o tipo de falha que só existe quando o
+# commit não tem a feature). Qualquer erro de execução — timeout, TypeError,
+# browser que não abriu, spec que nem rodou — não tem essa mensagem e reprova.
+if ! BITE_REASON=$(python3 - "$RUN_DIR/ui-bite.json" <<'PY'
+import json, re, sys
+
+try:
+    report = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError) as error:
+    raise SystemExit(f"the pre-feature run produced no JSON report ({error})")
+
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+EXPECTED = re.compile(r'^Error: episode ([0-9]+) must wear the "Fila de download" tag\b')
+
+attempts = []
+def walk(suite):
+    for spec in suite.get("specs", []):
+        for test in spec["tests"]:
+            attempts.append((spec, test))
+    for child in suite.get("suites", []):
+        walk(child)
+
+for suite in report.get("suites", []):
+    walk(suite)
+
+if report.get("errors"):
+    first = (report["errors"][0].get("message") or "").splitlines() or ["(no message)"]
+    raise SystemExit(f"the pre-feature run reported a harness error: {first[0][:160]}")
+if len(attempts) != 1:
+    raise SystemExit(
+        f"the pre-feature run executed {len(attempts)} tests, expected only queue-jump.spec.ts"
+    )
+
+spec, test = attempts[0]
+if not (spec.get("file") or "").endswith("queue-jump.spec.ts"):
+    raise SystemExit(f"the pre-feature run executed {spec.get('file')!r}, expected queue-jump.spec.ts")
+results = test.get("results") or []
+if len(results) != 1:
+    raise SystemExit(f"the pre-feature spec ran {len(results)} times, expected a single attempt")
+result = results[0]
+if result.get("status") != "failed":
+    raise SystemExit(f"the pre-feature spec ended {result.get('status')!r}, expected 'failed'")
+
+error = ANSI.sub("", (result.get("error") or {}).get("message") or "")
+match = EXPECTED.search(error)
+if not match:
+    first = (error.splitlines() or [result.get("status", "failed")])[0]
+    raise SystemExit(f"the pre-feature run failed for another reason: {first[:200]}")
+print(error.splitlines()[0].removeprefix("Error: ")[:160])
+PY
+); then
+	fail bite "$BITE_REASON"
+fi
+ok "bite (same spec against $BASE_SHA failed on the queue tag: $BITE_REASON)"
 
 # --- jump the queue FROM THE UI, and prove the CLIENT honoured it ----------------
 

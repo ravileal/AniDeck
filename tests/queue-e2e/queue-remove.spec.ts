@@ -23,11 +23,21 @@ const rowOf = (page: import('@playwright/test').Page, number: string) => {
 test('"Remover da fila" drops the waiting episode and leaves the running one alone', async ({
   page,
 }) => {
-  test.skip(
-    process.env.QUEUE_E2E_REMOVE !== '1',
-    'the shell drives the removal at the right point',
+  // No skip: the shell drives this spec at the exact point where one episode is waiting
+  // and another is running, so a run without that fixture must fail loudly.
+  expect(
+    process.env.QUEUE_E2E_REMOVE,
+    'the shell drives the removal at the right point: set QUEUE_E2E_REMOVE=1',
+  ).toBe('1');
+  expect(waitingEpisode, 'QUEUE_E2E_REMOVE_EPISODE must name the waiting episode').toMatch(
+    /^[0-9]+$/,
   );
-
+  expect(runningEpisode, 'QUEUE_E2E_REMOVE_RUNNING must name the downloading episode').toMatch(
+    /^[0-9]+$/,
+  );
+  expect(waitingEpisode, 'the waiting and the running episode cannot be the same one').not.toBe(
+    runningEpisode,
+  );
   const waitingCode = `E${waitingEpisode.padStart(2, '0')}`;
   const runningCode = `E${runningEpisode.padStart(2, '0')}`;
 

@@ -63,7 +63,13 @@ e nunca de `grep` no log:
 3. no Chromium, E02/E03 mostram **Fila de download**, **Furar fila** e
    **Remover da fila**; E01, que está baixando, não mostra nenhum dos três e
    mantém os controles normais (**Opções de download** e **Cancelar o download**);
-4. o mesmo spec rodado contra `99194a1^` falha na tag — a asserção morde;
+4. o mesmo spec rodado contra `99194a1^` falha **na asserção da tag**, com a
+   mensagem `episode N must wear the "Fila de download" tag: this build
+   classifies no download as waiting` — a asserção morde. O script lê o
+   relatório JSON do Playwright e só aceita essa falha: exatamente um teste, uma
+   tentativa, falho, com essa mensagem. Timeout, `TypeError`, browser que não
+   abriu ou spec que não rodou reprovam o passo (`FAIL bite`) em vez de contar
+   como mordida;
 5. clicar em **Furar fila** (na UI) leva o torrent a `queuePosition 0` no
    cliente e a linha volta aos controles normais;
 6. repetir o `POST /jump` mantém o mesmo `jumpedAt`/prioridade e não mexe no
@@ -91,4 +97,10 @@ passar: é o teste de idempotência do próprio script.
   `lscr.io/linuxserver/transmission` estão em cache.
 - `QUEUE_E2E: FAIL ui` — o log do Playwright está em `ui-current.log`,
   `ui-jump.log`, `ui-remove.log` ou `ui-bite.log` dentro do diretório da
-  execução (use `QUEUE_E2E_KEEP=1` para mantê-lo).
+  execução (use `QUEUE_E2E_KEEP=1` para mantê-lo). No passo da mordida o mesmo
+  diretório guarda `ui-bite.json`, o relatório que o script checou.
+- `QUEUE_E2E: FAIL bite` — a ref de `QUEUE_E2E_BASE_COMMIT` não existe neste
+  repositório (validada antes de qualquer container subir), o commit escolhido
+  já tem a tag, o bundle antigo **passou** a asserção (o spec não morde), ou a
+  falha antiga não foi a asserção da tag (o motivo aparece entre parênteses).
+  Nenhum desses casos conta como mordida.

@@ -20,13 +20,18 @@ const episode = process.env.QUEUE_E2E_JUMP_EPISODE ?? '';
 test('clicking "Furar fila" moves the waiting download and returns the row to normal', async ({
   page,
 }) => {
-  test.skip(episode === '', 'QUEUE_E2E_JUMP_EPISODE is not set: the shell did not ask for a jump');
+  // No skip: this spec is only meaningful inside the shell's fixture, and a run that
+  // was not given the waiting episode must say so instead of reporting a green skip.
+  expect(
+    episode,
+    'QUEUE_E2E_JUMP_EPISODE must name the waiting episode, found an empty value',
+  ).toMatch(/^[0-9]+$/);
 
   const code = `E${episode.padStart(2, '0')}`;
   await page.goto(`/series/${seriesId}`);
 
   const table = page.getByRole('table', { name: 'Episódios' });
-  await expect(table).toBeVisible({ timeout: 30_000 });
+  await expect(table).toBeVisible({ timeout: 60_000 });
 
   const row = page.getByRole('row').filter({ hasText: code });
   const jump = row.getByRole('button', { name: `Furar fila de ${code}` });

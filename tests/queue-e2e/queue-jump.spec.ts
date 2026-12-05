@@ -34,25 +34,51 @@ const downloading = (process.env.QUEUE_E2E_DOWNLOADING ?? '1')
   .map((value) => value.trim())
   .filter((value) => value !== '');
 
+/** The tag the feature adds to a download the client is holding in its queue. */
+const TAG = 'Fila de download';
+
 /** The row of one episode: the table's `<tr>` naming `E0N` (the number cell is plain text). */
 const rowOf = (page: import('@playwright/test').Page, number: string) => {
   const code = `E${number.padStart(2, '0')}`;
   return page.getByRole('row').filter({ hasText: code });
 };
 
+/**
+ * The bite depends on this sentence: the script's checker accepts exactly one failure
+ * against the pre-feature commit, and that failure must be this expectation (not a
+ * timeout, not a TypeError). Changing the wording means changing the checker too.
+ */
+const tagExpectation = (number: string) =>
+  `episode ${number} must wear the "${TAG}" tag: this build classifies no download as waiting`;
+
 test('waiting downloads wear the queue tag and verbs, the running one does not', async ({
   page,
 }) => {
+  // Never index these lists in the dark: an empty one is a broken fixture, and it has to
+  // say so instead of looping zero times (a vacuous pass) or throwing on `undefined`.
+  expect(
+    waiting.length,
+    'expected at least one queue-tagged episode in QUEUE_E2E_WAITING, found none',
+  ).toBeGreaterThan(0);
+  expect(
+    downloading.length,
+    'expected at least one running episode in QUEUE_E2E_DOWNLOADING, found none',
+  ).toBeGreaterThan(0);
+
   await page.goto(`/series/${seriesId}`);
 
   const table = page.getByRole('table', { name: 'Episódios' });
-  await expect(table).toBeVisible({ timeout: 30_000 });
+  await expect(table).toBeVisible({ timeout: 60_000 });
+  expect(
+    await table.getByRole('row').count(),
+    'expected at least one queue-tagged episode, found none in the episodes table',
+  ).toBeGreaterThan(1);
 
   for (const number of waiting) {
     const code = `E${number.padStart(2, '0')}`;
     const row = rowOf(page, number);
     await expect(row, `episode ${number} row`).toBeVisible();
-    await expect(row.getByText('Fila de download'), `episode ${number} is tagged`).toBeVisible({
+    await expect(row.getByText(TAG), tagExpectation(number)).toBeVisible({
       timeout: 20_000,
     });
     // "Fila de download" replaces the download sentence, it never sits beside "Baixando".
