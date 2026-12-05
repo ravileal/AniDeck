@@ -1,3 +1,9 @@
+## [1.3.0](https://github.com/ravileal/anime-tracker/compare/v1.2.4...v1.3.0) (2026-12-05)
+
+### Features
+
+* **series:** show download progress, preparing and failure states ([d94246f](https://github.com/ravileal/anime-tracker/commit/d94246f7238500d9fc08af384cca282a7563d7a3))
+
 ## [1.2.4](https://github.com/ravileal/anime-tracker/compare/v1.2.3...v1.2.4) (2026-12-04)
 
 ### Bug Fixes
