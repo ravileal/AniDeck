@@ -1,3 +1,10 @@
+## [1.7.1](https://github.com/ravileal/anime-tracker/compare/v1.7.0...v1.7.1) (2026-12-05)
+
+### Bug Fixes
+
+* **tv:** give the corner info button its own class, freeing the panel ([e13f542](https://github.com/ravileal/anime-tracker/commit/e13f5421061d0881f8d36a8b26d7daf6c2526d4c))
+* **web:** repaint the open series from the queue stream, coalesced ([694c14c](https://github.com/ravileal/anime-tracker/commit/694c14c729f074422c74f64885d6e455a01b852c))
+
 ## [1.7.0](https://github.com/ravileal/anime-tracker/compare/v1.6.0...v1.7.0) (2026-12-05)
 
 ### Features
