@@ -105,4 +105,4 @@ Fixar as dependências na versão exata instalada, sem `^`/`~`. Spec:
 | 5 | Atualizar `pnpm-lock.yaml` só em specifiers/overrides e provar que nenhuma resolução mudou | done | 61 linhas trocadas: 54 `specifier:` + 7 overrides; `packages`/`snapshots` com hash idêntico (A4) |
 | 6 | `pnpm install --frozen-lockfile` e árvore instalada idêntica | done | `frozen-lockfile`: "Lockfile is up to date, resolution step is skipped"; `pnpm list` canônico idêntico (A5/A6) |
 | 7 | `node scripts/gate.sh` | done | `GATE: PASS`, 8/10 passos (2 pulados por design) |
-| 8 | Reviewer read-only por critério | pending | veredito por item |
+| 8 | Reviewer read-only por critério | done | reviewer read-only aprovou A1–A8; instalação limpa em worktree destacado, 57/57 versões, lock byte-idêntico nas resoluções, `GATE: PASS` |
