@@ -15,6 +15,7 @@
     "lint": "NX_DAEMON=false nx run-many -t lint",
     "typecheck": "NX_DAEMON=false nx run-many -t typecheck",
     "quality": "node scripts/quality.mjs",
+    "conformance": "node scripts/check-conformance.mjs",
     "dead-code": "knip --no-exit-code --no-progress",
     "test": "NX_DAEMON=false nx run-many -t test",
     "visual": "playwright test",

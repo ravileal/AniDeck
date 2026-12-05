@@ -13,7 +13,8 @@
  *   node scripts/gate.sh   (node -> gate)
  *   pnpm -s gate           (package.json script -> the same gate)
  *
- * Behaviour: lint, typecheck, quality, contracts and test in that order, stopping at the first failing
+ * Behaviour: lint, format:check, vendor:check, typecheck, quality, conformance, contracts and test in
+ * that order, stopping at the first failing
  * step, skipping a package script only when package.json has no such script. The `contracts` step is
  * not a package script: it runs every `scripts/*.test.mjs` meter (the node:test suites that prove
  * check-player-contract, contract-drift and change-coupling) and then
@@ -111,6 +112,11 @@ const steps = [
   { name: 'vendor:check', kind: 'script' },
   { name: 'typecheck', kind: 'script' },
   { name: 'quality', kind: 'script' },
+  // The owner's twelve requests, one row each, in `docs/conformance.md`. The table is only worth
+  // reading while every row has a live test and a stated measurement, so the meter fails when a
+  // cited path disappears, when a `provado` row loses its evidence, when a `pendente` row loses its
+  // reason, or when one of the twelve numbers leaves the table.
+  { name: 'conformance', kind: 'script' },
   { name: 'contracts', kind: 'contracts' },
   { name: 'test', kind: 'script' },
 ];

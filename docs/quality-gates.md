@@ -13,11 +13,14 @@ substituem o CI: o CI roda o gate completo (`scripts/gate.sh`), que agora inclui
 | manual | `pnpm visual` | contrato visual das telas (Playwright + Chromium), comparado com `tests/visual/baseline.json` |
 | manual | `pnpm tv-nav` | navegação por setas do modo TV num Chromium real, comparada com `tests/tv-nav/graph/<tela>.json` |
 | manual | `VISUAL=1 pnpm run gate` | o gate completo **com** os dois contratos de browser, quando o Chromium está instalado |
-| gate local/CI | `node scripts/gate.sh` | `lint`, `typecheck`, `quality`, **`contracts`**, `test`, contrato do player, e `visual` **se** `VISUAL=1` |
+| gate local/CI | `node scripts/gate.sh` | `lint`, `format:check`, `vendor:check`, `typecheck`, `quality`, **`conformance`**, **`contracts`**, `test`, contrato do player, e `visual` **se** `VISUAL=1` |
 | hook | `.husky/pre-push` | `pnpm -s quality` (só o passo barato, antes de cada push) |
 
-Os passos ficam nesta ordem: `lint`, `typecheck`, `quality`, `contracts`, `test`, `player-contract`,
-`visual` (opt-in).
+Os passos ficam nesta ordem: `lint`, `format:check`, `vendor:check`, `typecheck`, `quality`,
+`conformance`, `contracts`, `test`, `player-contract`, `visual` (opt-in).
+O `conformance` roda **antes** do `contracts` de propósito: ele lê uma tabela markdown e verifica
+caminhos, então custa menos de um segundo e falha com a linha exata que perdeu a prova
+(`docs/conformance.md`).
 O `contracts` roda **antes** do `test` de propósito: ele é mais barato (~5 s) e responde à pergunta
 que o `test` não responde — "o contrato que os dois lados declaram ainda é o mesmo?".
 
