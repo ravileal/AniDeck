@@ -29,7 +29,7 @@ export function InfoCorner({ options }: { options: StillButtonOptions }): ReactE
   return (
     <button
       type="button"
-      className="tv-series-info"
+      className="tv-series-info-button"
       data-info-id={display.key}
       data-info-focused={focus.subfocus === 'info' ? 'true' : 'false'}
       tabIndex={-1}

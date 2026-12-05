@@ -599,11 +599,14 @@
  * box model, the transition and the tap behaviour — so a viewer reads "this still has an action on
  * the right" whatever the verb is. Each control below states the measure of its own target, its
  * resting opacity, and the alignment of the two that sit on the row's second line.
+ *
+ * `info` is the failed still's `i`, not the ficha: its class carries the `-button` suffix so the
+ * 46 px target can never be inherited by the panel (`SeriesView`'s `.tv-series-info`).
  */
 .tv-series-cancel,
 .tv-series-delete,
 .tv-series-download,
-.tv-series-info {
+.tv-series-info-button {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -624,7 +627,7 @@
 
 /* 46px is the still's own measure for a trailing action: the target size belongs to the control. */
 .tv-series-download,
-.tv-series-info {
+.tv-series-info-button {
   width: 46px;
   height: 46px;
   opacity: 0.72;
@@ -636,7 +639,7 @@
   height: 24px;
 }
 
-.tv-series-info[data-info-focused='true'] {
+.tv-series-info-button[data-info-focused='true'] {
   border-color: var(--accent, #63a4ff);
   background: rgb(255 255 255 / 18%);
   opacity: 1;
