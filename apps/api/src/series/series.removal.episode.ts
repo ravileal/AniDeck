@@ -106,7 +106,7 @@ export const deleteEpisodeFile = async (
 
   // T47: one transaction — the file row, `has_file` and the progress row are one fact, and a
   // failure between them would leave the database claiming a file the user just deleted.
-  await deps.episodeRepo.removeFile(episode.id);
+  await deps.episodeRepo.removeFile(episode.id, { clearWatched: true });
   // The player's verdict about a file that no longer exists must not survive the removal.
   deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
   // T52: the player also kept its own copy — session and cached HLS. It is told to drop it in the

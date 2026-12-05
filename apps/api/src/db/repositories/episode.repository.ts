@@ -139,11 +139,12 @@ export class KnexEpisodeRepository implements EpisodeRepository {
    *
    * `true` when a file row was deleted; the progress row is dropped either way.
    */
-  async removeFile(episodeId: number): Promise<boolean> {
+  async removeFile(episodeId: number, options: { clearWatched?: boolean } = {}): Promise<boolean> {
     return this.db.transaction(async (trx) => {
       await trx(PROGRESS).where('episode_id', episodeId).del();
       const deleted = await trx(FILES).where('episode_id', episodeId).del();
-      await trx(EPISODES).where('id', episodeId).update({ has_file: 0, watched: 0 });
+      const row = options.clearWatched ? { has_file: 0, watched: 0 } : { has_file: 0 };
+      await trx(EPISODES).where('id', episodeId).update(row);
       return deleted > 0;
     });
   }

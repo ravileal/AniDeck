@@ -233,6 +233,58 @@ describe('DELETE episode file clears every fact of the episode', () => {
     expect(await app.db.queue.listTransitions(pack.id)).toHaveLength(5);
   });
 
+  it('deletes a failed, cancelled or swapped row that names the episode (A2)', async () => {
+    for (const state of ['failed', 'cancelled', 'swapped'] as const) {
+      const app = await boot();
+      const { seriesId } = await seedEpisodeWithFile(app);
+      const row = await app.db.queue.create({
+        seriesId,
+        season: 1,
+        episodes: [1],
+        infoHash: HASH,
+        state,
+      });
+
+      await request(app.app.getHttpServer())
+        .delete(`/api/v1/series/${seriesId}/episodes/1/1/file`)
+        .expect(204);
+
+      expect(
+        await app.db.queue.findById(row.id),
+        `${state} must be purged with the file`,
+      ).toBeNull();
+      expect(await app.db.queue.listTransitions(row.id)).toHaveLength(0);
+    }
+  });
+
+  it('keeps a live row of the same episode: purge is for settled history only (A2)', async () => {
+    for (const state of ['queued', 'published', 'downloading', 'importing'] as const) {
+      const app = await boot();
+      const { seriesId } = await seedEpisodeWithFile(app);
+      const imported = await seedImportedRow(app, seriesId);
+      const live = await app.db.queue.create({
+        seriesId,
+        season: 1,
+        episodes: [1],
+        infoHash: OTHER_HASH,
+        state,
+      });
+
+      await request(app.app.getHttpServer())
+        .delete(`/api/v1/series/${seriesId}/episodes/1/1/file`)
+        .expect(204);
+
+      // The settled row that owned the deleted file goes...
+      expect(await app.db.queue.findById(imported)).toBeNull();
+      // ...while the download in flight is not the delete's to cancel.
+      expect(
+        await app.db.queue.findById(live.id),
+        `a live ${state} row must survive the episode-file delete`,
+      ).toMatchObject({ state, episodes: [1], removedEpisodes: [] });
+      expect(await app.db.queue.listTransitions(live.id)).toHaveLength(1);
+    }
+  });
+
   it('starts the new download from zero, without the previous row stamps or errors (A3)', async () => {
     const app = await boot();
     const { seriesId, episodeId } = await seedEpisodeWithFile(app);
@@ -243,13 +295,22 @@ describe('DELETE episode file clears every fact of the episode', () => {
       prepare_error: 'player_unavailable',
     });
     await app.db.progress.upsert({ episodeId, positionSeconds: 900, durationSeconds: 1_440 });
+    // The very torrent the old row left behind is the one that was refused; the delete must
+    // unblock that hash, not some other release's.
+    await app.db.knex('blocklist').insert({
+      info_hash: HASH,
+      series_id: seriesId,
+      release_id: null,
+      reason: 'size_mismatch',
+      created_at: '2026-12-01T00:00:00.000Z',
+    });
 
     await request(app.app.getHttpServer())
       .delete(`/api/v1/series/${seriesId}/episodes/1/1/file`)
       .expect(204);
 
-    // The real grab route: the old row is gone, so this is a fresh download of the same EP.
-    const release = await seedRelease(app, seriesId, OTHER_HASH);
+    // The real grab route, pointing at the same hash that was blocked before the delete.
+    const release = await seedRelease(app, seriesId, HASH);
     const grabbed = await request(app.app.getHttpServer())
       .post('/api/v1/queue')
       .send({ releaseId: release.id })

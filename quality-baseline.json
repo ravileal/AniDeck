@@ -596,7 +596,7 @@
       "statements": 9
     },
     "apps/api/src/db/repositories/episode.repository.ts": {
-      "lines": 160,
+      "lines": 161,
       "functionLines": 24,
       "complexity": 7,
       "cognitive": 4,

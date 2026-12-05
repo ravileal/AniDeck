@@ -115,8 +115,9 @@ export interface EpisodeRepository {
    * one fact ("this episode has no file"), so a failure in one must not leave the others committed
    * — and a timing that outlives its file is exactly the state that made a deleted episode come
    * back watched.
+   * `options.clearWatched` is the episode-file delete's flag; the queue cancel omits it (T45).
    */
-  removeFile(episodeId: number): Promise<boolean>;
+  removeFile(episodeId: number, options?: { clearWatched?: boolean }): Promise<boolean>;
   countBySeries(seriesId: number): Promise<number>;
 }
 

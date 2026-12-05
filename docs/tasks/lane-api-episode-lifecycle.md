@@ -61,8 +61,20 @@ verdes. A4 falha antes se a rota não cobrir EP futuro.
 | # | Veredito | Prova |
 | --- | --- | --- |
 | A1 | PASS | `nx test api -- episode-lifecycle episode.repository`: `16 passed`; antes com arquivo/progresso/watched, depois `existsSync=false`, `episode_files` nulo, `episode_progress` nulo e `watched=false` em `episode-lifecycle.spec.ts:139-146`; a escrita é uma transação em `episode.repository.ts:142-146` |
-| A2 | PASS | `episode-lifecycle.spec.ts:171` (linha `imported` + 5 transições + blocklist somem, refuso de outro hash fica, `:204-208`) e `:216` (pack `[1,2]` vira `[2]` com `removedEpisodes: []`, transições intactas, `:231-233`); apagar por hash em `queue-purge.store.ts:13`, chamada em `series.removal.episode.queue.ts:70-88` |
-| A3 | PASS | `episode-lifecycle.spec.ts:236-278`: delete → `POST /api/v1/queue` real responde 202 com `attempts:0`, `lastError:null`, `prepareError:null`, `removedEpisodes:[]`, id novo; reimport na mesma linha lê `progress:null`, `watched:false` |
+| A2 | PASS | `episode-lifecycle.spec.ts:171` (linha `imported` + 5 transições + blocklist somem, refuso de outro hash fica, `:204-208`), `:216` (pack `[1,2]` vira `[2]`, transições intactas), `:236` (`failed/cancelled/swapped` purgados com a linha e as transições) e `:260` (linha viva `queued/published/downloading/importing` do mesmo EP sobrevive); predicado em `series.removal.episode.queue.ts:15-48`, apagar por hash em `queue-purge.store.ts:13` |
+| A3 | PASS | `episode-lifecycle.spec.ts:288-330`: blocklist plantada com o **mesmo hash** do torrent antigo; delete → `POST /api/v1/queue` real com release desse mesmo hash responde 202 (sem `409 release_blocked`) e devolve `attempts:0`, `lastError:null`, `prepareError:null`, `removedEpisodes:[]`, id novo; reimport na mesma linha lê `progress:null`, `watched:false` |
 | A4 | PASS | `nx test api -- episode-monitored`: `2 passed`; EP 12 de série `RELEASING` (ar futuro) alterna `monitored` idempotente e relê `upcoming`/`untracked` em `episode-monitored.spec.ts:60`, limites 400/404 em `:107`. Rota já existente (`series.controller.ts:164`), DTO já expunha `monitored` (`series.dto.ts:86`) e o writer já persistia (`series.episode.update.ts:60-73`): cobertura, sem mudança de contrato |
 | A5 | PASS | Leitura após delete em `episode-lifecycle.spec.ts:152-168`: lista e detalhe da série com `file:null`, `progress:null`, `watched:false`, `playback:{state:'no_file'}`, `download:null`; fila vazia (`GET /queue` → `[]`) e `GET /queue/:id` → 404 em `:204-211` |
-| A6 | PASS | `nx test api --skip-nx-cache`: `155 passed \| 1 skipped`, `1902 passed \| 1 skipped`; `pnpm -s quality`: `QUALITY: PASS`; `node scripts/gate.sh` → `GATE: PASS` (8/10 passos verdes; player-contract e visual pulados por ausência de player/`VISUAL=1`) |
+| A6 | PASS | `nx test api --skip-nx-cache`: `155 passed \| 1 skipped`, `1905 passed \| 1 skipped`; `pnpm -s quality`: `QUALITY: PASS`; `node scripts/gate.sh` → `GATE: PASS` (8/10 passos verdes; player-contract e visual pulados por ausência de player/`VISUAL=1`) |
+
+## Notas da correção do reviewer
+
+- **`watched` é escopo do delete do EP.** `removeFile` ganhou a opção explícita `clearWatched`
+  (`apps/api/src/db/repositories/episode.repository.ts:142-148`), passada só por
+  `series.removal.episode.ts:109`; o cancel de fila chama sem a opção e preserva o ✓ do usuário
+  (`apps/api/test/queue/cancel-file-removal.spec.ts:186-210`, que falhava antes do flag).
+- **`playback.reason` após o delete é `no_download`, não `no_file`.** A linha de fila do EP é
+  apagada pelo contrato A2, então o resolver não tem mais produtor para consultar e responde
+  `no_download` (`delete-truth.spec.ts:172-183`). Preservar `no_file` exigiria manter uma linha
+  tombstone ou mudar o resolver do player — ambos fora desta lane (ban-list: sem código de
+  player/web). O `file.removed` continua sendo a prova de que o arquivo saiu.
