@@ -16,6 +16,10 @@ desaparece. Editar o comportamento sem editar esta tabela é o que o medidor exi
   fixture). Sem selo, não é medição.
 - **status**: `provado` (teste + medição), `entregue-sem-medicao` (teste verde, mas falta a medição —
   `falta:` diz qual) ou `pendente` (parte do pedido não existe — `pendente:` diz o quê).
+- **o que é "teste que prova"**: está definido em `docs/ui-testing.md` — quatro camadas (componente,
+  matriz, transição, produção), a obrigação de medir **antes, durante e depois** de cada transição e o
+  par vermelho/verde para bug. O medidor exige esse arquivo e essas três palavras: regra sem documento
+  rastreável vira folclore.
 
 | nº  | pedido                                                                        | onde vive                                                                                                                                              | teste que prova                                                                                                                                                                        | evidência medida e onde foi medida                                                                                                                                                                                                                                    | status                |
 | --- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |

@@ -58,6 +58,20 @@ if (!fs.existsSync(docPath)) {
   fail(`${path.relative(repoRoot, docPath)} is missing (the table is the source of truth)`);
 }
 
+// A tabela diz "tem teste que prova"; ela não diz o que é um teste que prova. Essa definição mora em
+// docs/ui-testing.md e é exigida aqui para que a regra não vire folclore: sem as três fases de
+// transição e sem o par vermelho/verde escritos, o documento some e ninguém percebe.
+const testingDocPath = path.resolve(repoRoot, 'docs/ui-testing.md');
+if (!fs.existsSync(testingDocPath)) {
+  fail('docs/ui-testing.md is missing (the layer definitions back every "provado")');
+}
+const testingDoc = fs.readFileSync(testingDocPath, 'utf8');
+for (const needed of ['antes', 'durante', 'depois', 'vermelho/verde']) {
+  if (!testingDoc.toLowerCase().includes(needed)) {
+    fail(`docs/ui-testing.md does not state the "${needed}" rule`);
+  }
+}
+
 const lines = fs.readFileSync(docPath, 'utf8').split(/\r?\n/);
 const rows = [];
 for (const line of lines) {
