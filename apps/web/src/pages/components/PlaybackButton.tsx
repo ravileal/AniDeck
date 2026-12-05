@@ -37,6 +37,16 @@ export interface PlaybackButtonProps {
   disabled?: boolean;
   /** The api says the download is still `preparing`: the border turns from this render on. */
   preparing?: boolean;
+  /**
+   * What the row can open right now, as a value the screen can re-derive (`file` vs `inflight`).
+   *
+   * The probe is per row and per mount, and its answer belongs to the row it asked about: a download
+   * that lands turns "a torrent in flight" into "a file on the disk", and a player that could not
+   * carry the torrent before must be asked again — otherwise `▶` stays hidden after the import and
+   * nothing on the row says the episode is playable. A change here asks again; the modal and its
+   * mounted player are untouched.
+   */
+  probeKey?: string;
 }
 
 type Availability = 'unknown' | 'enabled' | 'disabled';
@@ -48,11 +58,13 @@ export function PlaybackButton({
   code,
   disabled = false,
   preparing = false,
+  probeKey = '',
 }: PlaybackButtonProps): ReactElement | null {
   const [availability, setAvailability] = useState<Availability>('unknown');
   const [target, setTarget] = useState<PlaybackTarget | null>(null);
   const press = usePreparingWindow();
 
+  // `probeKey` is the caller's "the row can open something else now": a new question, new answer.
   useEffect(() => {
     if (id === null) {
       setAvailability('disabled');
@@ -75,7 +87,7 @@ export function PlaybackButton({
       active = false;
       controller.abort();
     };
-  }, [kind, id]);
+  }, [kind, id, probeKey]);
 
   const { arm, reset } = press;
   const open = useCallback((): void => {

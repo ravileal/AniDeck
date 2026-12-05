@@ -111,7 +111,7 @@ export const buildEpisodeColumns = ({
         code={episodeCode(episode, movie)}
         transfer={transferFor.get(rowKey(episode)) ?? null}
         percent={progressFor.get(rowKey(episode)) ?? null}
-        disabled={busyKey !== null && busyKey !== rowKey(episode)}
+        disabled={busyKey !== null}
         onOpen={onOptions}
         onRemoveFromQueue={onRemoveFromQueue}
       />

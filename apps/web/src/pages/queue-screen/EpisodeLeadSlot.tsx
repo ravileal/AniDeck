@@ -90,6 +90,9 @@ export function EpisodeLeadSlot({ state, onRetry }: EpisodeLeadSlotProps): React
       code={state.play.code}
       preparing={state.play.preparing}
       disabled={state.locked}
+      // The player answered for a row without a file (a torrent in flight); once the file is in the
+      // library that answer is stale, so the control asks again instead of staying hidden.
+      probeKey={state.episode.hasFile ? 'file' : 'inflight'}
     />
   );
 }

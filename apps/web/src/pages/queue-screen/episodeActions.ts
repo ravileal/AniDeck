@@ -71,7 +71,7 @@ export interface EpisodeActionsState {
   watched: boolean;
   /** Another row's write is in flight (the row's own busy state is `busy`). */
   disabled: boolean;
-  /** Every verb but the trash is dead while another row writes or this one is being removed. */
+  /** Every verb is dead while another row writes, this one writes, or its file is being removed. */
   locked: boolean;
   busy: boolean;
   removing: boolean;
@@ -166,7 +166,7 @@ export function deriveEpisodeActionsState(input: EpisodeActionsInput): EpisodeAc
     seriesTitle: input.seriesTitle,
     watched: isEpisodeWatched(input.episode),
     disabled: input.disabled,
-    locked: input.disabled || input.removing,
+    locked: input.disabled || input.busy || input.removing,
     busy: input.busy,
     removing: input.removing,
     armed: input.armed,
