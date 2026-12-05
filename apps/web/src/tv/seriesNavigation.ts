@@ -71,6 +71,7 @@ export type { Band } from './focus/series/centring';
 export {
   WATCH_FALLBACK_POLL_MS,
   WATCH_POLL_TIMEOUT_MS,
+  WATCH_STALL_MESSAGE,
   WATCH_TIMEOUT_MESSAGE,
   watchFailureReason,
   watchPollVerdict,
