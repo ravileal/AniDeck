@@ -4,11 +4,12 @@ import {
   isMoving,
   isWaitingInQueue,
   TRANSMISSION_DOWNLOAD_WAIT,
+  ringPercent,
   transferBadge,
-  transferForEpisode,
   transferOf,
   transferSentence,
 } from './transfer';
+import { transferForEpisode } from './transferJoin';
 
 /**
  * The truth table of "is this really downloading?".
@@ -220,5 +221,55 @@ describe('transferForEpisode — the join the screens use', () => {
     expect(
       transferForEpisode([row], new Map(), { seriesId: 4, season: 1, number: 2 }, true),
     ).toBeNull();
+  });
+});
+
+describe('ringPercent — the share the download button may paint', () => {
+  it('paints a moving or stalled transfer at the share the client reported', () => {
+    expect(ringPercent({ kind: 'moving', percent: 42 })).toBe(42);
+    // A torrent with no peers yet keeps the share it already reached.
+    expect(ringPercent({ kind: 'stalled', percent: 0 })).toBe(0);
+  });
+
+  it('paints nothing for a wait, an arrival or a settled row', () => {
+    // The tag is the wait's carrier: a queue has no progress to draw.
+    expect(ringPercent({ kind: 'queued', percent: 43 })).toBeNull();
+    expect(ringPercent({ kind: 'not_started', percent: null })).toBeNull();
+    // Every byte arrived: an arc at 100 % would keep claiming a download that ended.
+    expect(ringPercent({ kind: 'arrived', percent: 100 })).toBeNull();
+    expect(ringPercent({ kind: 'absent', percent: null })).toBeNull();
+    expect(ringPercent({ kind: 'undetermined', percent: null })).toBeNull();
+    expect(ringPercent({ kind: 'settled', percent: null })).toBeNull();
+    expect(ringPercent(null)).toBeNull();
+  });
+});
+
+describe('an absent or unknown phase never invents a wait', () => {
+  it('does not read the tracker published state as a place in the client queue', () => {
+    // `published` means "handed to the client", not "waiting for a slot": without a phase and
+    // without a sample nobody proved a wait, so the tag must not be printed.
+    expect(transferOf({ state: 'published', phase: null, clientKnown: true })).toEqual({
+      kind: 'absent',
+      percent: null,
+    });
+    expect(transferOf({ state: 'published', phase: null })).toEqual({
+      kind: 'undetermined',
+      percent: null,
+    });
+    // A real wait still reads as one.
+    expect(transferOf({ state: 'queued', phase: null })).toEqual({
+      kind: 'not_started',
+      percent: null,
+    });
+  });
+
+  it('ignores a phase token this client does not know and falls back to the state', () => {
+    const unknown = 'paused-by-a-newer-api' as QueuePhase;
+    expect(transferOf({ state: 'downloading', phase: unknown })).toEqual({
+      kind: 'undetermined',
+      percent: null,
+    });
+    // The state still proves the wait it can prove.
+    expect(transferOf({ state: 'queued', phase: unknown }).kind).toBe('not_started');
   });
 });

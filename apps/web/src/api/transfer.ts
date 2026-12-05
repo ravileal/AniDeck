@@ -1,3 +1,4 @@
+import { QUEUE_PHASES } from './types';
 import type { QueuePhase, QueueState, TorrentProgressDTO } from './types';
 
 /**
@@ -63,7 +64,7 @@ export interface TransferFacts {
 }
 
 /** Phases that mean the bytes are the download client's problem (or already past it). */
-const SETTLED_PHASES: ReadonlySet<QueuePhase> = new Set([
+const SETTLED_PHASES: ReadonlySet<QueuePhase | null> = new Set([
   'importing',
   'imported',
   'failed',
@@ -72,11 +73,16 @@ const SETTLED_PHASES: ReadonlySet<QueuePhase> = new Set([
 ]);
 
 /** Nothing has been handed over yet: `queued` and the player's own `preparing` leg. */
-const NOT_STARTED_PHASES: ReadonlySet<QueuePhase> = new Set(['queued', 'preparing']);
+const NOT_STARTED_PHASES: ReadonlySet<QueuePhase | null> = new Set(['queued', 'preparing']);
 
-const LEGACY_PHASE: Readonly<Record<QueueState, QueuePhase>> = Object.freeze({
+/**
+ * The phase a row carries when the api predates T71. `published` is deliberately **absent**: it is
+ * written when the torrent is handed over and covers a torrent the client never got, a paused one,
+ * a finished one and a moving one. Reading it as a wait printed "Fila de download" over rows
+ * nobody proved were waiting.
+ */
+const LEGACY_PHASE: Partial<Record<QueueState, QueuePhase>> = Object.freeze({
   queued: 'queued',
-  published: 'queued',
   downloading: 'downloading',
   importing: 'importing',
   imported: 'imported',
@@ -85,7 +91,12 @@ const LEGACY_PHASE: Readonly<Record<QueueState, QueuePhase>> = Object.freeze({
   swapped: 'swapped',
 });
 
-const phaseOf = (facts: TransferFacts): QueuePhase => facts.phase ?? LEGACY_PHASE[facts.state];
+/** The phase the row really carries: the api's own word, else what its old `state` proves. */
+const phaseOf = (facts: TransferFacts): QueuePhase | null => {
+  const phase = facts.phase ?? null;
+  if (phase !== null && (QUEUE_PHASES as readonly string[]).includes(phase)) return phase;
+  return LEGACY_PHASE[facts.state] ?? null;
+};
 
 /** A share the paint can use: whole, inside 0–100. */
 const shareOf = (value: number | null | undefined): number | null =>
@@ -186,45 +197,27 @@ export const isMoving = (verdict: TransferVerdict | null | undefined): boolean =
   verdict?.kind === 'moving';
 
 /**
+ * The share the download button's arc may paint, or `null` when the row must keep its plain glyph.
+ *
+ * Only a transfer the client has not finished has a share to show: `moving` and `stalled` are the
+ * two verdicts with bytes still to fetch (a stalled one keeps the share it already reached), while
+ * `queued`/`not_started` are a wait with no progress to draw, `arrived` is a download that ended
+ * at 100 % — the ring would keep claiming "baixando" over a finished torrent — and the settled
+ * kinds are not a download at all. The ring and the badge read this same verdict, so the two can
+ * never disagree about whether the row is downloading.
+ */
+export const ringPercent = (verdict: TransferVerdict | null | undefined): number | null =>
+  verdict !== null &&
+  verdict !== undefined &&
+  (verdict.kind === 'moving' || verdict.kind === 'stalled') &&
+  verdict.percent !== null
+    ? verdict.percent
+    : null;
+
+/**
  * Whether the download is waiting in a queue. `queued` is the client's own status 3; `not_started`
  * is the api's `queued`/`preparing` phase (the torrent is not in the client yet). `undetermined`
  * and `absent` are NOT waiting: nobody proved anything, or the client does not hold the torrent.
  */
 export const isWaitingInQueue = (verdict: TransferVerdict | null | undefined): boolean =>
   verdict?.kind === 'queued' || verdict?.kind === 'not_started';
-
-/**
- * The verdict a screen paints for one queue row of one episode. The row is picked by
- * `(seriesId, season, episodes[])` — the same join the queue stream and the episode DTO use — so a
- * pack that covers nine episodes answers for all nine.
- *
- * Returns `null` when no row covers the episode: then nothing is in flight and the screen has
- * nothing to say about a transfer.
- */
-export const transferForEpisode = (
-  rows: readonly {
-    series?: { id: number } | null;
-    season: number;
-    episodes: readonly number[];
-    state: QueueState;
-    phase?: QueuePhase | null;
-    source?: { infoHash?: string | null } | null;
-  }[],
-  torrents: ReadonlyMap<string, TorrentProgressDTO>,
-  target: { seriesId: number; season: number; number: number },
-  clientKnown: boolean,
-): TransferVerdict | null => {
-  for (const row of rows) {
-    if (row.series?.id !== target.seriesId) continue;
-    if (row.season !== target.season) continue;
-    if (!Array.isArray(row.episodes) || !row.episodes.includes(target.number)) continue;
-    const hash = row.source?.infoHash?.toLowerCase() ?? '';
-    return transferOf({
-      state: row.state,
-      phase: row.phase ?? null,
-      sample: hash === '' ? null : (torrents.get(hash) ?? null),
-      clientKnown,
-    });
-  }
-  return null;
-};

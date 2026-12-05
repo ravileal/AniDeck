@@ -91,30 +91,48 @@ describe('the season on screen', () => {
 describe('download share per row', () => {
   const downloading = episode({ number: 2, status: 'downloading' });
 
-  it('reads the live sample of an in-flight row', () => {
+  it('reads the moving share of the row the client is fetching', () => {
     const progress = buildProgressFor(
       series(),
       [downloading],
-      [queueRow()],
+      [queueRow({ state: 'published', phase: 'downloading' })],
       new Map([['abcdef0123456789', sample({ percent: 42.4 })]]),
     );
     expect(progress.get('1:2')).toBe(42);
   });
 
   it('paints nothing for a row the api does not call downloading', () => {
+    expect(
+      buildProgressFor(
+        series(),
+        [episode({ number: 2, status: 'ready' })],
+        [queueRow()],
+        new Map([['abcdef0123456789', sample()]]),
+      ).size,
+    ).toBe(0);
+  });
+
+  it('paints nothing while the client holds the torrent in its queue', () => {
+    // The tag says the wait; the arc would claim a progress the torrent does not have.
     const progress = buildProgressFor(
       series(),
-      [episode({ number: 2, status: 'ready' })],
-      [queueRow()],
-      new Map([['abcdef0123456789', sample()]]),
+      [downloading],
+      [queueRow({ state: 'published', phase: 'queued' })],
+      new Map(),
     );
     expect(progress.size).toBe(0);
   });
 
-  it('paints nothing before the first queue frame or sample', () => {
-    expect(buildProgressFor(series(), [downloading], null, new Map()).size).toBe(0);
-    expect(buildProgressFor(series(), [downloading], [queueRow()], new Map()).size).toBe(0);
-    expect(buildProgressFor(null, [downloading], [queueRow()], new Map()).size).toBe(0);
+  it('paints nothing once every byte arrived', () => {
+    // A finished torrent is not a running download: the ring must not survive the arrival.
+    expect(
+      buildProgressFor(
+        series(),
+        [downloading],
+        [queueRow({ state: 'published', phase: 'downloading' })],
+        new Map([['abcdef0123456789', sample({ percent: 100, leftBytes: 0 })]]),
+      ).size,
+    ).toBe(0);
   });
 });
 

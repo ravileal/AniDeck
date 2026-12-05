@@ -52,16 +52,16 @@ export function useSeriesDetail(seriesId: number, validId: boolean): SeriesDetai
 
   const seasonEpisodes = useMemo<EpisodeDTO[]>(() => selectSeasonEpisodes(series), [series]);
 
-  const progressFor = useMemo<ReadonlyMap<string, number>>(
-    () => buildProgressFor(series, seasonEpisodes, stream.items, stream.torrents),
-    [seasonEpisodes, series, stream.items, stream.torrents],
-  );
-
   // A sample is proof only while the upstream is live and fresh: a dead hub answers nothing, and
   // silence must not become "the torrent is gone" on the badge.
   const clientKnown = stream.hub === 'live' && !isStale(stream.sampledAt);
   const transferFor = useMemo<ReadonlyMap<string, TransferVerdict>>(
     () => buildTransferFor(series, seasonEpisodes, stream.items, stream.torrents, clientKnown),
+    [seasonEpisodes, series, stream.items, stream.torrents, clientKnown],
+  );
+  // The arc and the badge read the same verdict, so they cannot disagree about a download.
+  const progressFor = useMemo<ReadonlyMap<string, number>>(
+    () => buildProgressFor(series, seasonEpisodes, stream.items, stream.torrents, clientKnown),
     [seasonEpisodes, series, stream.items, stream.torrents, clientKnown],
   );
 

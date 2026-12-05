@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isStale, indexProgress, openQueueStream } from '../../api/queueStream';
-import { transferForEpisode } from '../../api/transfer';
+import { transferForEpisode } from '../../api/transferJoin';
 import type { TransferVerdict } from '../../api/transfer';
 import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
 import { episodeKey } from '../seriesNavigation';

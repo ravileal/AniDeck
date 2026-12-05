@@ -25,24 +25,24 @@ describe('EpisodeDownloadButton', () => {
   it('fills its own border to the share and prints only the percent', () => {
     const onOpen = vi.fn();
     const { container } = render(
-      <EpisodeDownloadButton code="E02" percent={42.6} disabled={false} onOpen={onOpen} />,
+      <EpisodeDownloadButton code="E02" percent={42} disabled={false} onOpen={onOpen} />,
     );
     const button = container.querySelector<HTMLButtonElement>('.episode-download');
     expect(button).not.toBeNull();
     if (button === null) return;
 
     // The border: the arc's value and the number the `conic-gradient` multiplies.
-    expect(button.getAttribute('data-download-progress')).toBe('43');
-    expect(button.style.getPropertyValue('--episode-progress')).toBe('43');
+    expect(button.getAttribute('data-download-progress')).toBe('42');
+    expect(button.style.getPropertyValue('--episode-progress')).toBe('42');
 
     // The legend: one word, and it is the percent.
-    expect(textNodes(button).join('')).toBe('43%');
-    expect(button.textContent).toBe('43%');
+    expect(textNodes(button).join('')).toBe('42%');
+    expect(button.textContent).toBe('42%');
     expect(button.textContent).not.toContain('Baixando');
     expect(button.textContent).not.toContain('faltam');
 
     // The accessible name still says what the press opens, plus the share an arc cannot speak.
-    expect(button.getAttribute('aria-label')).toBe('Opções de download de E02, 43% baixado');
+    expect(button.getAttribute('aria-label')).toBe('Opções de download de E02, 42% baixado');
     // No glyph beside the number: one control, one meaning.
     expect(button.querySelector('svg')).toBeNull();
 

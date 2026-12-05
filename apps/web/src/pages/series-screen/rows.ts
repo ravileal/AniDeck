@@ -1,5 +1,5 @@
-import { downloadPercentFor } from '../../api/series';
-import { transferForEpisode } from '../../api/transfer';
+import { ringPercent } from '../../api/transfer';
+import { transferForEpisode } from '../../api/transferJoin';
 import type { TransferVerdict } from '../../api/transfer';
 import type {
   EpisodeDTO,
@@ -72,31 +72,6 @@ export const optionsLabel = (episode: EpisodeDTO | null, movie: boolean): string
   movie ? 'Filme' : episode === null ? '' : episodeCode(episode, false);
 
 /**
- * T64: the download share of every in-flight row, from the queue stream the api already serves.
- * The number is only ever painted for a row the api says is `downloading`, and a sample that is not
- * there yet leaves the button plain — a border filled to a guessed percentage is worse than none.
- */
-export const buildProgressFor = (
-  series: SeriesDetailDTO | null,
-  episodes: readonly EpisodeDTO[],
-  items: readonly QueueItemDTO[] | null,
-  torrents: ReadonlyMap<string, TorrentProgressDTO>,
-): ReadonlyMap<string, number> => {
-  const map = new Map<string, number>();
-  if (series === null || items === null) return map;
-  for (const episode of episodes) {
-    if (episode.status !== 'downloading') continue;
-    const percent = downloadPercentFor(items, torrents, {
-      seriesId: series.id,
-      season: series.season,
-      number: episode.number,
-    });
-    if (percent !== null) map.set(rowKey(episode), percent);
-  }
-  return map;
-};
-
-/**
  * What the download client says about each row's torrent, per `season:number`.
  *
  * `status === 'downloading'` is the api's word for "a queue row covers this episode and is in
@@ -124,6 +99,27 @@ export const buildTransferFor = (
       clientKnown,
     );
     if (transfer !== null) map.set(rowKey(episode), transfer);
+  }
+  return map;
+};
+
+/**
+ * T64/T85: the download share of every row the client proves is still transferring, per
+ * `season:number`, read from the **same verdict** the badge reads — so the arc and the words can
+ * never disagree. `moving`/`stalled` carry the share; a wait, an arrival and a settled row carry
+ * none.
+ */
+export const buildProgressFor = (
+  series: SeriesDetailDTO | null,
+  episodes: readonly EpisodeDTO[],
+  items: readonly QueueItemDTO[] | null,
+  torrents: ReadonlyMap<string, TorrentProgressDTO>,
+  clientKnown = true,
+): ReadonlyMap<string, number> => {
+  const map = new Map<string, number>();
+  for (const [key, verdict] of buildTransferFor(series, episodes, items, torrents, clientKnown)) {
+    const percent = ringPercent(verdict);
+    if (percent !== null) map.set(key, percent);
   }
   return map;
 };
