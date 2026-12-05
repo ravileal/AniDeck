@@ -174,16 +174,16 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 
 | # | Veredito | Prova |
 | --- | --- | --- |
-| A1 | | |
-| A2 | | |
-| A3 | | |
-| A4 | | |
-| A5 | | |
-| A6 | | |
-| A7 | | |
-| A8 | | |
-| A9 | | |
-| A10 | | |
-| A11 | | |
-| A12 | | |
-| A13 | | |
+| A1 | PASS | `pnpm -s exec nx test web -- TvSeriesPage`: `144 passed (144)`. OK e clique em `TvSeriesPage.test.tsx:4534` e `:4544` abrem `[data-tv-dialog]` com `watch` em 0 chamadas. |
+| A2 | PASS | `pnpm -s exec nx test web -- EpisodeCard`: `58 passed (58)`. `EpisodeCard.test.tsx:620`: `data-tv-orb="info"`, `.tv-series-info-glyph` presente, play glyph ausente, `aria-label` com `Por que S01E01 falhou`. |
+| A3 | PASS | `EpisodeCard.test.tsx:632`: `data-retry="true"`, `.tv-series-retry-glyph`, `aria-label="Tentar de novo S01E01"`, um clique chama `retry` 1×. |
+| A4 | PASS | Componente em `EpisodeCard.test.tsx:646`; jornada em `TvSeriesPage.test.tsx:4556` (antes sem `data-play-busy`, durante `data-play-busy="true"` + `.tv-series-orb-busy` + `aria-busy`, download sem anel; depois o player abre e o marcador some). |
+| A5 | PASS | Componente em `EpisodeCard.test.tsx:661`; jornada em `TvSeriesPage.test.tsx:4598`: durante `data-download-busy="true"` + `.tv-series-download-ring`, círculo sem `data-play-busy`. |
+| A6 | PASS | `EpisodeCard.test.tsx:675`/`:697`: `preparing`, `downloading` com `undetermined` e `queued` → `Cancelar` com `data-download-busy="true"`, `aria-busy="true"` e `.tv-series-cancel-ring`. |
+| A7 | PASS | `EpisodeCard.test.tsx:706`: `data-download-progress="42"`, `--download-progress: 42`, `.tv-series-cancel-progress`; `textContent` sem `Baixando`/`42%`. |
+| A8 | PASS | `TvSeriesPage.test.tsx:4658`: durante `data-cancel-busy="true"`, `aria-busy="true"`, `.tv-series-cancel-ring`, sem `disabled`; terceiro clique mantém `POST /cancel` em 1; depois o botão some. Guarda em `useEpisodeActions.ts:137`/`:147`/`:168`. |
+| A9 | PASS | `EpisodeCard.test.tsx:740`/`:761` varre os 7 estados e falha se `Fila de download`, `Baixando`, `Preparando`, `Cancelar o download?`, `removido`, `pronto para assistir`, `PT-BR`, `ao vivo` ou `sem legenda` aparecerem; código/título continuam. Jornadas confirmam em `episodeFlow.test.tsx` que o card não pinta o estado. |
+| A10 | PASS | `EpisodeCard.test.tsx:775`/`:802` cobre `Em breve`, `pronto para assistir`, `Baixando 42%`, `sem arquivo`, `Por que S01E01 falhou` e `removido` no `aria-label`; composição real em `display.ts:110`–`:116`. |
+| A11 | PASS | `TvSeriesPage.test.tsx:4723`/`:4732`/`:4741` lê o CSS: `tvSeries.css:565` e `:819` giram, `:594`/`:842` desligam em `prefers-reduced-motion`, e `:834` é o aro determinado sem `animation`. |
+| A12 | PASS | `pnpm -s exec nx test web`: `137 files`, `1692 passed (1692)`; `node scripts/gate.sh` → `GATE: PASS` (8/10: lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test; player-contract sem player e visual sem `VISUAL=1`). |
+| A13 | PASS | `VISUAL_UPDATE=1 pnpm visual` mudou só `offToken` de `/tv/series/2@{1280x800,1440x900,1920x1080}` (`tests/visual/baseline.json`); `pnpm visual` → `108 passed`, `3 skipped`. `pnpm tv-anim` → `10 passed` (anel do play gira e para em reduced motion). |

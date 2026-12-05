@@ -1006,16 +1006,13 @@
       "backgroundColor #000000 ×1 (p)",
       "backgroundColor #090b10 ×13 (span)",
       "backgroundColor #0a0c10 ×1 (button)",
-      "backgroundColor #267a4a ×5 (span)",
       "backgroundColor #ffffff ×45 (li)",
       "borderColor #ffffff ×5 (button)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
       "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×30 (li)",
-      "color #eac476 ×4 (span)",
-      "color #ffffff ×5 (span)"
+      "color #e8eef6 ×36 (li)"
     ]
   },
   "/anilist/16498@1280x800": {
@@ -1545,16 +1542,13 @@
       "backgroundColor #000000 ×1 (p)",
       "backgroundColor #090b10 ×13 (span)",
       "backgroundColor #0a0c10 ×1 (button)",
-      "backgroundColor #267a4a ×5 (span)",
       "backgroundColor #ffffff ×45 (li)",
       "borderColor #ffffff ×5 (button)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
       "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×30 (li)",
-      "color #eac476 ×4 (span)",
-      "color #ffffff ×5 (span)"
+      "color #e8eef6 ×36 (li)"
     ]
   },
   "/anilist/16498@1920x1080": {
@@ -2261,16 +2255,13 @@
       "backgroundColor #000000 ×1 (p)",
       "backgroundColor #090b10 ×13 (span)",
       "backgroundColor #0a0c10 ×1 (button)",
-      "backgroundColor #267a4a ×5 (span)",
       "backgroundColor #ffffff ×45 (li)",
       "borderColor #ffffff ×5 (button)",
       "color #0b0d12 ×3 (span)",
       "color #a7b0be ×13 (span)",
       "color #c8d2e0 ×3 (span)",
       "color #dce4ee ×1 (p)",
-      "color #e8eef6 ×30 (li)",
-      "color #eac476 ×4 (span)",
-      "color #ffffff ×5 (span)"
+      "color #e8eef6 ×36 (li)"
     ]
   },
   "/tv@1920x1080": {
