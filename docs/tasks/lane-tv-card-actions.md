@@ -49,7 +49,7 @@ flake do cancelamento que deixa o CI vermelho.
 | # | Critério | Prova |
 | --- | --- | --- |
 | A1 | Falha: círculo grande = retry, corner = info, exatamente 2 controles | componente + jornada (clique e teclado) |
-| A2 | Falha: OK grande chama 1 POST/watch e não abre o diálogo; info abre o diálogo | teste de jornada |
+| A2 | Falha retryable: OK grande chama 1 POST/watch e não abre o diálogo; falha de arquivo recusado re-lê `/playback` (sem POST); info abre o diálogo | teste de jornada |
 | A3 | Cancelar: loading até o sinal, sem segundo POST | transição antes/durante/depois |
 | A4 | Flake: 5 execuções locais do teste verdes | log das 5 |
 | A5 | EP futuro monitorado/não monitorado: ícones distintos e PATCH 1× | componente + jornada |
@@ -66,11 +66,11 @@ o flake de CI. Cobrir antes/durante/depois.
 
 | # | Veredito | Prova |
 | --- | --- | --- |
-| A1 | PASS — a falha pinta exatamente 2 controles: o círculo grande é o retry (glifo de seta) e o único corner é o info; `data-playable="false"`, sem play e sem lixeira | `apps/web/src/tv/episode/EpisodeCard.test.tsx:657` e `:683`; jornada `apps/web/src/tv/TvSeriesPage.test.tsx:4759`; `pnpm -s exec nx test web --skip-nx-cache` → `1711 passed (1711)` |
-| A2 | PASS — OK e clique no círculo grande mandam 1 `POST …/watch` e não abrem o diálogo; `→` + OK no info abre o diálogo com 0 watch | `apps/web/src/tv/TvSeriesPage.test.tsx:4785`, `:4803`, `:4813` |
-| A3 | PASS — antes (pergunta), durante (`data-cancel-busy="true"` + anel, botão focável, segundo OK sem segundo POST) e depois (sinal, `data-cancel-busy` ausente, “Download cancelado”); 1 requisição no total | `apps/web/src/tv/TvSeriesPage.test.tsx:2177` |
-| A4 | PASS — 5 execuções locais verdes do grupo de cancelamento | `for i in 1..5: vitest run src/tv/TvSeriesPage.test.tsx -t "cancelar o download"` → `Tests 5 passed | 147 skipped (152)` nas RUN1–RUN5 |
+| A1 | PASS — a falha pinta exatamente 2 controles: o círculo grande é o retry (glifo de seta) e o único corner é o info; `data-playable="false"`, sem play e sem lixeira | `apps/web/src/tv/episode/EpisodeCard.test.tsx:657` e `:683`; jornada `apps/web/src/tv/TvSeriesPage.test.tsx:4762`; `pnpm -s exec nx test web --skip-nx-cache` → `1712 passed (1712)` |
+| A2 | PASS — falha retryable: OK/clique no círculo grande mandam 1 `POST …/watch` e não abrem o diálogo, e um segundo OK durante a escrita não manda outro POST; arquivo recusado re-lê `/playback` com 0 POST; `→` + OK no info abre o diálogo com 0 watch | `apps/web/src/tv/TvSeriesPage.test.tsx:4806`, `:4840`, `:4850`, `:4870` |
+| A3 | PASS — antes (pergunta), durante (`data-cancel-busy="true"` + anel, botão focável, `data-cancel-focused="true"`, segundo OK sem segundo POST) e depois (sinal, `data-cancel-busy` ausente, “Download cancelado”); 1 requisição no total | `apps/web/src/tv/TvSeriesPage.test.tsx:2177` |
+| A4 | PASS — 5 execuções locais verdes do grupo de cancelamento | `for i in 1..5: vitest run src/tv/TvSeriesPage.test.tsx -t "cancelar o download"` → `Tests 5 passed | 148 skipped (153)` nas RUN1–RUN5 |
 | A5 | PASS — EP futuro não monitorado mostra o olho com “+”, monitorado mostra o olho cortado; 1 `PATCH …/episodes/4/5 {monitored}` por OK (duplo OK = 1) e o ícone vira após a re-leitura | `apps/web/src/tv/TvSeriesPage.test.tsx:2347`, `:2371`, `:2392`; `apps/web/src/tv/episode/episode-card/still/glyphs.tsx:98` e `:119`; `useEpisodeActions.ts:218` |
-| A6 | PASS — nomes acessíveis: card “Tentar de novo S04E01”, info “Por que S04E01 falhou”, toggle “Monitorar/Parar de monitorar S04E05”; `→` move o foco ao corner e Escape devolve ao card | `apps/web/src/tv/episode/EpisodeCard.test.tsx:657` e `:683`; `apps/web/src/tv/TvSeriesPage.test.tsx:4813` e `:2392` |
+| A6 | PASS — nomes acessíveis: card “Tentar de novo S04E01”, info “Por que S04E01 falhou”, toggle “Monitorar/Parar de monitorar S04E05”; `→` move o foco ao corner e Escape devolve ao card | `apps/web/src/tv/episode/EpisodeCard.test.tsx:657` e `:683`; `apps/web/src/tv/TvSeriesPage.test.tsx:4850` e `:2392` |
 | A7 | PASS — `prefers-reduced-motion: reduce` desliga os anéis de download, cancelar e monitorar | `apps/web/src/tv/TvSeriesPage.test.tsx:2943`; `apps/web/src/tv/tvSeries.css:748`, `:834`, `:905` |
 | A8 | PASS — `node scripts/gate.sh` → `GATE: PASS` (8/10 passos verdes; player-contract e visual pulados por ambiente sem player/`VISUAL=1`) | saída do gate no commit |

@@ -94,6 +94,8 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   });
   /** T87: a cancellation already on the wire takes no second DELETE from the same row. */
   const cancelInFlight = useRef<Set<string>>(new Set());
+  /** The retry's own `POST …/watch` is one write per row: a second OK must not queue it again. */
+  const retryInFlight = useRef<Set<string>>(new Set());
   /** The monitoring PATCH is one write per row: a double press must not flip it twice. */
   const monitorInFlight = useRef<Set<string>>(new Set());
   const { stop: stopPolling, begin: beginWait } = wait;
@@ -190,7 +192,11 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       if (removingRef.current === row.key) return;
       // B1: retry queues the episode again without leaving the screen; it is not the play path.
       if (row.card.kind === 'failed' && row.card.retryable === true) {
-        void downloadOnly(row);
+        // One retry per row on the wire: the big circle is a button, and two quick OKs must not
+        // enqueue the same episode twice.
+        if (retryInFlight.current.has(row.key)) return;
+        retryInFlight.current.add(row.key);
+        void downloadOnly(row).finally(() => retryInFlight.current.delete(row.key));
         return;
       }
       setPending(null);

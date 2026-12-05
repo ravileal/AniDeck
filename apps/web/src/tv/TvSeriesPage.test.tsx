@@ -2219,6 +2219,9 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     expect(during.querySelector('.tv-series-cancel-ring')).not.toBeNull();
     expect(during.hasAttribute('disabled')).toBe(false);
     expect(during.getAttribute('tabindex')).toBe('-1');
+    // The sub-focus does not leave the corner while the DELETE is on the wire.
+    expect(during.getAttribute('data-cancel-focused')).toBe('true');
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-subfocus')).toBe('true');
 
     // A second OK while the first is in flight is no second DELETE.
     press('Enter');
@@ -4798,6 +4801,40 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
     release();
     await waitFor(() => expect(card.getAttribute('data-pending')).toBe('none'));
     expect(watch).toHaveLength(1);
+  });
+
+  it('a second OK while the retry is on the wire is no second POST, and a new OK after it writes', async () => {
+    const { watch, release } = renderFailed(true);
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    const card = nodeOf('[data-card-id="4:1"]');
+
+    // ANTES: nothing on the wire, the card is not busy.
+    expect(card.getAttribute('data-pending')).toBe('none');
+    expect(watch).toHaveLength(0);
+
+    press('Enter');
+    await waitFor(() => expect(watch).toHaveLength(1), { timeout: 5000 });
+
+    // DURANTE: the first POST is held; the card says it is waiting and a second OK is refused.
+    expect(card.getAttribute('data-pending')).toBe('queuing');
+    expect(card.getAttribute('aria-busy')).toBe('true');
+    press('Enter');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(watch).toHaveLength(1);
+
+    // DEPOIS: the signal landed and no extra POST appeared; one fresh OK writes again.
+    release();
+    await waitFor(() => expect(card.getAttribute('data-pending')).toBe('none'), { timeout: 5000 });
+    expect(watch).toHaveLength(1);
+    await waitFor(
+      () => {
+        press('Enter');
+        expect(watch).toHaveLength(2);
+      },
+      { timeout: 5000 },
+    );
   });
 
   it('a click on the big circle is the same retry, and still no dialog', async () => {

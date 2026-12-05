@@ -6851,8 +6851,8 @@
       "statements": 9
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 262,
-      "functionLines": 193,
+      "lines": 268,
+      "functionLines": 199,
       "complexity": 11,
       "cognitive": 10,
       "depth": 2,
