@@ -96,6 +96,8 @@ export interface EpisodeDto {
     prepareError: string | null;
     /** Why the download ended (T85): the queue row's own `lastError`, the cause the modal prints. */
     lastError: string | null;
+    /** ISO-8601 UTC when the user jumped this download to the front; `null` otherwise. */
+    jumpedAt: string | null;
   } | null;
   /** Non-null only when the covering download is a pack (more than one episode). */
   pack: EpisodePackDto | null;

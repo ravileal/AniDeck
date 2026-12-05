@@ -73,6 +73,7 @@ describe('the row that feeds the modal', () => {
             phase: 'failed',
             prepareError: null,
             lastError: 'no_healthy_peers',
+            jumpedAt: null,
           },
         }),
       ),

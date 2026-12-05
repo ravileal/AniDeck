@@ -27,6 +27,8 @@ type Toast = ReturnType<typeof useToast>;
 export interface QueueActionHandlers {
   onRetry: (item: QueueItemDTO) => void;
   onCancel: (item: QueueItemDTO) => void;
+  onJump: (item: QueueItemDTO) => void;
+  onRemoveQueue: (item: QueueItemDTO) => void;
   onPause: (item: QueueItemDTO) => void;
   onResume: (item: QueueItemDTO) => void;
   onDeleteFiles: (item: QueueItemDTO) => void;
@@ -86,6 +88,8 @@ export function useQueueActions(toast: Toast, onSwapMaybe: () => void): QueueAct
     () => ({
       onRetry: (item) => run('retry', item),
       onCancel: (item) => run('cancel', item),
+      onJump: (item) => run('jump', item),
+      onRemoveQueue: (item) => run('removeQueue', item),
       onPause: (item) => run('pause', item),
       onResume: (item) => run('resume', item),
       onDeleteFiles: (item) => run('deleteFiles', item),

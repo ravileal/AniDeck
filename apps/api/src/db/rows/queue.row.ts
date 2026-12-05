@@ -30,6 +30,10 @@ export interface QueueItemRow {
   download_removed_at: string | null;
   /** Set when the user paused the torrent (T43); `NULL` means not paused. */
   paused_at: string | null;
+  /** Local queue rank (T-jumpq): higher first, 0 = never jumped. */
+  queue_priority: number;
+  /** When the user last jumped this row (T-jumpq); `NULL` means never jumped. */
+  jumped_at: string | null;
   /** Player preparation leg (T71); `NULL` for a row no submission prepared. */
   prepare_state: string | null;
   /** Why that preparation failed (`player_unavailable`, …); `NULL` otherwise. */
@@ -95,6 +99,8 @@ export const mapQueueItem = (row: QueueItemRow): QueueItem => ({
   removedEpisodes: parseNumberArray(row.removed_episodes),
   downloadRemovedAt: row.download_removed_at,
   pausedAt: withDefault(row.paused_at, null),
+  queuePriority: withDefault(row.queue_priority, 0),
+  jumpedAt: withDefault(row.jumped_at, null),
   prepareState: parsePrepareState(row.prepare_state),
   prepareError: withDefault(row.prepare_error, null),
   chainId: withDefault(row.chain_id, null),

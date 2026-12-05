@@ -231,6 +231,8 @@ const queueRow = (overrides: Partial<QueueItemWithContext> = {}): QueueItemWithC
   state: 'downloading',
   attempts: 0,
   lastError: null,
+  queuePriority: 0,
+  jumpedAt: null,
   createdAt: '2026-11-12T10:00:00.000Z',
   updatedAt: '2026-11-12T10:05:00.000Z',
   seriesTitle: 'Yagate Kimi ni Naru',

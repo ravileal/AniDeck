@@ -154,6 +154,7 @@ const stubApi = (initial: TvEpisode, initialAnswer: PlaybackDTO | null): Api => 
             infoHash: null,
             prepareError: null,
             lastError: null,
+            jumpedAt: null,
           },
         });
         api.answer = null;
@@ -258,6 +259,7 @@ describe('the whole journey of one episode (onda 4)', () => {
         infoHash: null,
         prepareError: null,
         lastError: null,
+        jumpedAt: null,
       },
     });
     api.answer = playback({
@@ -507,6 +509,7 @@ describe('the three control swaps follow the focus (T81)', () => {
           infoHash: null,
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         },
       }),
       null,

@@ -79,6 +79,7 @@ const CONSUMED_KEYS = {
   removedEpisodes: '`hasRemovedFiles` marks a row whose library file was deleted.',
   downloadRemovedAt: '`canDeleteQueueFiles` hides the delete action once the payload is gone.',
   pausedAt: '`isPausedQueueItem`, `canPauseQueueItem` and `canResumeQueueItem` read it.',
+  jumpedAt: '`deriveQueueRowState` tells a jumped row from one still waiting in the queue.',
   swap: 'The row announces the last swap of the chain.',
   createdAt: 'The row is ordered by it.',
   updatedAt: 'The row shows the last change.',
@@ -96,6 +97,8 @@ const CONSUMED_KEYS = {
 const TOLERATED_KEYS = {
   chainId:
     'Internal: the history modal re-reads the chain from `/queue/:id/history`; no row renders it.',
+  queuePriority:
+    'Ordering: the api sorts `GET /queue` by it; the stream already carries the resulting order.',
 } as const satisfies Partial<Record<keyof QueueItemDTO, string>>;
 
 const DECLARED_KEYS: readonly (keyof QueueItemDTO)[] = [
@@ -129,6 +132,8 @@ const REQUIRED_KEYS = [
   'prepareError',
   'downloadRemovedAt',
   'pausedAt',
+  'queuePriority',
+  'jumpedAt',
   'chainId',
   'swap',
 ] as const satisfies readonly RequiredKey[];

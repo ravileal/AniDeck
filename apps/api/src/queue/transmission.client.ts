@@ -98,6 +98,22 @@ export class TransmissionClient implements TransmissionPort {
   }
 
   /**
+   * `queue-move-top` (T-jumpq). The client only moves a torrent it knows, so the existence check is
+   * the first half of the answer: an id it does not hold answers `false` without inventing a queue
+   * position, which is what lets a `queued` row be jumped before the executor adds it.
+   */
+  async moveToTop(infoHash: string): Promise<boolean> {
+    const args = await this.rpc<{ torrents?: unknown[] }>('torrent-get', {
+      ids: [infoHash],
+      fields: ['id'],
+    });
+    if ((args.torrents?.length ?? 0) === 0) return false;
+
+    await this.rpc('queue-move-top', { ids: [infoHash] });
+    return true;
+  }
+
+  /**
    * `torrent-stop` (T43). No existence pre-check on purpose: the row is allowed to be paused while
    * it is still `queued` (the executor adds it a moment later), and Transmission answers success
    * for an id it does not know. What must never be swallowed is a client that cannot answer — the

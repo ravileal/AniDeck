@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { Button, IconButton } from '@ravileal/ui';
+import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDTO } from '../../api/types';
-import { CloseIcon } from '../components/icons';
+import { CloseIcon, QueueJumpIcon } from '../components/icons';
 import '../components/episodeActions.css';
 import { deriveEpisodeActionsState } from './episodeActions';
 import type { EpisodeActionsState, EpisodePrimaryVerb } from './episodeActions';
@@ -28,6 +29,10 @@ export interface EpisodeActionsHandlers {
   onWatched: (episode: EpisodeDTO, watched: boolean) => void;
   /** T47: asks the api to probe the player again for this episode's file. */
   onRetryPrepare: (episode: EpisodeDTO) => void;
+  /** Moves a waiting download to the front of the client's queue. */
+  onJumpQueue: (episode: EpisodeDTO) => void;
+  /** Removes a waiting download from the client's queue (the existing cancel). */
+  onRemoveFromQueue: (episode: EpisodeDTO) => void;
 }
 
 export interface EpisodeActionsCellProps extends EpisodeActionsHandlers {
@@ -46,6 +51,8 @@ export interface EpisodeActionsCellProps extends EpisodeActionsHandlers {
   removed?: boolean;
   /** T64: the trash is armed — the first press asked, the second one inside 3 s deletes. */
   armed?: boolean;
+  /** The client's own verdict: the only proof the download is waiting in its queue. */
+  transfer?: TransferVerdict | null;
 }
 
 const actionGroupStyle = {
@@ -143,6 +150,25 @@ function retryButton({ state, handlers }: CellContext): ReactElement {
   );
 }
 
+/** Moves a waiting download to the front of the client's queue. */
+function jumpButton({ state, handlers }: CellContext): ReactElement {
+  return (
+    <IconButton
+      size="sm"
+      variant="ghost"
+      aria-label={`Furar fila de ${state.code}`}
+      title={`Furar fila de ${state.code}`}
+      disabled={state.locked}
+      onClick={(event) => {
+        event.stopPropagation();
+        handlers.onJumpQueue(state.episode);
+      }}
+    >
+      <QueueJumpIcon />
+    </IconButton>
+  );
+}
+
 /** The one verb each kind owns; `none` draws nothing and leaves the icons alone. */
 const PRIMARY_BUTTONS: Readonly<
   Record<EpisodePrimaryVerb, (context: CellContext) => ReactElement | null>
@@ -152,6 +178,7 @@ const PRIMARY_BUTTONS: Readonly<
   retryPrepare: retryPrepareButton,
   cancel: cancelButton,
   retry: retryButton,
+  jump: jumpButton,
 });
 
 /** A row that is leaving keeps its place and loses everything but the mark (T54/T68). */
@@ -168,6 +195,7 @@ export function EpisodeActionsCell(props: EpisodeActionsCellProps): ReactElement
     removing: props.removing === true,
     removed: props.removed === true,
     armed: props.armed === true,
+    transfer: props.transfer ?? null,
   });
   if (state.kind === 'removed') return REMOVED_MARK;
 

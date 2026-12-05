@@ -58,6 +58,11 @@ class FakeTransmission implements TransmissionPort {
     // Pause/resume are T43; the files route never starts a torrent.
   }
 
+  async moveToTop(): Promise<boolean> {
+    // Jump is T-jumpq; the files route never moves a torrent.
+    return true;
+  }
+
   async selectFiles(infoHash: string, wanted: readonly number[]): Promise<void> {
     this.selected.push({ infoHash, wanted });
   }

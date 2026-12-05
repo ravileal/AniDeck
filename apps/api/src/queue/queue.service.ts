@@ -83,6 +83,11 @@ export class QueueService {
     return this.lifecycle.resume(id);
   }
 
+  /** `POST /api/v1/queue/:id/jump` (T-jumpq): moves the torrent to the front of the client queue. */
+  jump(id: string): Promise<QueueItemDto> {
+    return this.lifecycle.jump(id);
+  }
+
   /** `POST /api/v1/queue/refresh` (T25.1): runs the hub's `download-progress-tick` now. */
   refreshProgress(): Promise<{ requested: true }> {
     return this.events.refreshProgress();

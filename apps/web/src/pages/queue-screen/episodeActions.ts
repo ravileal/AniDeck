@@ -1,4 +1,6 @@
 import { isEpisodeWatched } from '../../api/series';
+import { isWaitingInQueue } from '../../api/transfer';
+import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDTO, EpisodeStatus } from '../../api/types';
 import { playerFailureReason } from './episodeStatus';
 import { failureOf, playOf } from './episodeCellSlots';
@@ -20,6 +22,7 @@ export const EPISODE_CELL_KINDS = [
   'preparation-failed',
   'file',
   'synthetic',
+  'queued-download',
   'downloading',
   'failed',
   'grab',
@@ -29,7 +32,14 @@ export const EPISODE_CELL_KINDS = [
 export type EpisodeCellKind = (typeof EPISODE_CELL_KINDS)[number];
 
 /** The row's state verb. `none` means the trash/watched/monitor icons are the whole cell. */
-export const EPISODE_PRIMARY_VERBS = ['none', 'grab', 'retryPrepare', 'cancel', 'retry'] as const;
+export const EPISODE_PRIMARY_VERBS = [
+  'none',
+  'grab',
+  'retryPrepare',
+  'cancel',
+  'retry',
+  'jump',
+] as const;
 
 export type EpisodePrimaryVerb = (typeof EPISODE_PRIMARY_VERBS)[number];
 
@@ -49,6 +59,8 @@ export interface EpisodeActionsInput {
   removed: boolean;
   /** The trash is armed: the first press asked, the second one deletes (T64). */
   armed: boolean;
+  /** The client's own verdict (`transferOf`); the only proof the download is waiting in its queue. */
+  transfer: TransferVerdict | null;
 }
 
 export interface EpisodeActionsState {
@@ -81,6 +93,8 @@ export interface EpisodeActionsState {
    * slot already turned into `Tentar novamente` (`primary: 'retry'`).
    */
   failure: EpisodeFailureSlot | null;
+  /** The download is waiting in the client's queue and was not jumped yet. */
+  waiting: boolean;
 }
 
 /** T47: the file is in the library but the player could not open it — never "pronto". */
@@ -105,6 +119,8 @@ export const EPISODE_PRIMARY: Readonly<Record<EpisodeCellKind, EpisodePrimaryVer
     // The trash below the row owns the delete, so the primary slot stays empty for a file (T44).
     file: 'none',
     synthetic: 'grab',
+    // A waiting download offers the jump; after the jump it returns to `downloading`/`cancel`.
+    'queued-download': 'jump',
     downloading: 'cancel',
     failed: 'retry',
     grab: 'grab',
@@ -112,11 +128,27 @@ export const EPISODE_PRIMARY: Readonly<Record<EpisodeCellKind, EpisodePrimaryVer
   },
 );
 
-const kindOf = (episode: EpisodeDTO, finished: boolean, removed: boolean): EpisodeCellKind => {
+/**
+ * A `downloading` row the client holds in its queue (status 3, or the api's pre-client phase) and
+ * that the user did not jump yet. A jumped row is no longer waiting: after the jump it is a normal
+ * download again.
+ */
+const isWaitingDownload = (episode: EpisodeDTO, transfer: TransferVerdict | null): boolean =>
+  episode.status === 'downloading' &&
+  isWaitingInQueue(transfer) &&
+  (episode.download?.jumpedAt ?? null) === null;
+
+const kindOf = (
+  episode: EpisodeDTO,
+  finished: boolean,
+  removed: boolean,
+  waiting: boolean,
+): EpisodeCellKind => {
   if (removed) return 'removed';
   if (prepareFailed(episode)) return 'preparation-failed';
   if (episode.hasFile) return 'file';
   if (episode.id === null) return 'synthetic';
+  if (waiting) return 'queued-download';
   const kind = STATUS_KIND[episode.status];
   // An aired `upcoming`/`untracked` row (or any row of a closed series) is a download to make,
   // exactly as a `ready` row is (T26.3/T27).
@@ -124,7 +156,9 @@ const kindOf = (episode: EpisodeDTO, finished: boolean, removed: boolean): Episo
 };
 
 export function deriveEpisodeActionsState(input: EpisodeActionsInput): EpisodeActionsState {
-  const kind = kindOf(input.episode, input.finished, input.removed);
+  const { episode, code, seriesTitle } = input;
+  const waiting = isWaitingDownload(episode, input.transfer);
+  const kind = kindOf(episode, input.finished, input.removed, waiting);
   return {
     kind,
     episode: input.episode,
@@ -136,10 +170,13 @@ export function deriveEpisodeActionsState(input: EpisodeActionsInput): EpisodeAc
     busy: input.busy,
     removing: input.removing,
     armed: input.armed,
-    play: playOf(input.episode, input.seriesTitle, input.code),
+    // A waiting download has nothing to watch: the player slot stays empty until the client starts
+    // the torrent (the jump only changes the icons, never the bytes on disk).
+    play: waiting ? null : playOf(episode, seriesTitle, code),
     primary: EPISODE_PRIMARY[kind],
-    identified: input.episode.id !== null,
-    hint: playerFailureReason(input.episode.playback?.reason),
-    failure: failureOf(input.episode),
+    identified: episode.id !== null,
+    hint: playerFailureReason(episode.playback?.reason),
+    failure: failureOf(episode),
+    waiting,
   };
 }

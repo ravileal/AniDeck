@@ -347,6 +347,8 @@ const queueItem = (overrides: Partial<QueueItemWithContext> = {}): QueueItemWith
   state: 'downloading',
   attempts: 0,
   lastError: null,
+  queuePriority: 0,
+  jumpedAt: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   updatedAt: '2026-10-30T03:10:00.000Z',
   seriesTitle: 'Yagate Kimi ni Naru',
@@ -557,6 +559,7 @@ describe('buildEpisodeList — the six states and the covering download (T20.1)'
       prepareError: null,
       // T85: the row's own reason travels with the episode, so a failed one can explain itself.
       lastError: null,
+      jumpedAt: null,
     });
   });
 

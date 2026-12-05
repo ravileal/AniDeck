@@ -18,7 +18,12 @@ vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
   return {
     ...actual,
-    api: { ...actual.api, cancelQueueItem: vi.fn(), retryQueueItem: vi.fn() },
+    api: {
+      ...actual.api,
+      cancelQueueItem: vi.fn(),
+      retryQueueItem: vi.fn(),
+      jumpQueueItem: vi.fn(),
+    },
   };
 });
 
@@ -47,6 +52,7 @@ const monitor = vi.mocked(setEpisodeMonitored);
 const watched = vi.mocked(patchEpisodeWatched);
 const cancel = vi.mocked(api.cancelQueueItem);
 const retry = vi.mocked(api.retryQueueItem);
+const jump = vi.mocked(api.jumpQueueItem);
 
 const release = { id: 31, title: 'Yagate - 01' } as never;
 
@@ -81,6 +87,7 @@ beforeEach(() => {
   watched.mockReset();
   cancel.mockReset();
   retry.mockReset();
+  jump.mockReset();
 });
 
 describe('useRowActions', () => {
@@ -181,6 +188,48 @@ describe('useRowActions', () => {
     expect(cancel).not.toHaveBeenCalled();
     expect(retry).not.toHaveBeenCalled();
     expect(screen.begin).not.toHaveBeenCalled();
+  });
+
+  it('jumps the covering queue row and re-reads the season', async () => {
+    jump.mockResolvedValueOnce({} as never);
+    const screen = setup();
+
+    act(() => screen.result.current.jumpEpisode(row()));
+
+    await waitFor(() => expect(jump).toHaveBeenCalledWith('queue-1'));
+    await waitFor(() => expect(screen.reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('names a failed jump with the queue word', async () => {
+    jump.mockRejectedValueOnce(new Error('cliente fora'));
+    const screen = setup();
+
+    act(() => screen.result.current.jumpEpisode(row()));
+
+    await waitFor(() =>
+      expect(screen.toast.showToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Não foi possível furar a fila', tone: 'danger' }),
+      ),
+    );
+    expect(screen.reload).not.toHaveBeenCalled();
+  });
+
+  it('removes a waiting row through the cancel, with its own toast', async () => {
+    cancel.mockResolvedValueOnce({} as never);
+    const screen = setup();
+
+    act(() => screen.result.current.removeFromQueue(row()));
+
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith('queue-1'));
+    await waitFor(() => expect(screen.reload).toHaveBeenCalledTimes(1));
+
+    cancel.mockRejectedValueOnce(new Error('já terminou'));
+    act(() => screen.result.current.removeFromQueue(row()));
+    await waitFor(() =>
+      expect(screen.toast.showToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Não foi possível remover da fila', tone: 'danger' }),
+      ),
+    );
   });
 
   it('retries the queue row and re-reads', async () => {

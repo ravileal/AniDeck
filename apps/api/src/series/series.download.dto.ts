@@ -45,6 +45,8 @@ export interface EpisodeDownloadDto {
   phase: QueuePhase;
   /** Why the preparation failed (`player_unavailable`, …), or `null`. */
   prepareError: string | null;
+  /** ISO-8601 UTC when the user jumped this download to the front; `null` otherwise. */
+  jumpedAt: string | null;
   createdAt: string;
   updatedAt: string;
   /** `episodes.length > 1`. */

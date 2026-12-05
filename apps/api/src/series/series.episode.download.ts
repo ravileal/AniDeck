@@ -67,4 +67,5 @@ export const downloadOf = (match: EpisodeDownloadMatch | null): EpisodeDto['down
         prepareError: match.item.prepareError ?? null,
         // T85: the reason the download ended, so the failure modal can print the api's own cause.
         lastError: match.item.lastError ?? null,
+        jumpedAt: match.item.jumpedAt ?? null,
       };

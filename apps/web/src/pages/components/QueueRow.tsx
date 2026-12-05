@@ -34,6 +34,10 @@ export interface QueueRowProps {
   busy?: boolean;
   onRetry: (item: QueueItemDTO) => void;
   onCancel: (item: QueueItemDTO) => void;
+  /** `POST :id/jump`: moves a waiting row to the front of the client's queue. */
+  onJump?: (item: QueueItemDTO) => void;
+  /** `POST :id/cancel` under the queue's own word: removes a waiting row from the queue. */
+  onRemoveQueue?: (item: QueueItemDTO) => void;
   /** Opens the pack-file modal; the button is absent when the page does not pass it (T9.20). */
   onFiles?: (item: QueueItemDTO) => void;
   /** `POST :id/pause` (T43); the action is absent when the page does not pass it. */
@@ -60,6 +64,8 @@ export function QueueRow({
   busy = false,
   onRetry,
   onCancel,
+  onJump,
+  onRemoveQueue,
   onFiles,
   onPause,
   onResume,
@@ -88,6 +94,8 @@ export function QueueRow({
   const handlers: QueueRowHandlers = {
     onRetry,
     onCancel,
+    onJump,
+    onRemoveQueue,
     onFiles,
     onPause,
     onResume,

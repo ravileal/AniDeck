@@ -2,7 +2,15 @@ import { Fragment } from 'react';
 import type { ReactElement } from 'react';
 import { Button, IconButton } from '@ravileal/ui';
 import type { QueueItemDTO } from '../../api/types';
-import { HistoryIcon, InfoIcon, RefreshIcon, StopIcon, TrashIcon } from '../components/icons';
+import {
+  HistoryIcon,
+  InfoIcon,
+  QueueJumpIcon,
+  RefreshIcon,
+  RemoveQueueIcon,
+  StopIcon,
+  TrashIcon,
+} from '../components/icons';
 import { PlaybackButton } from '../components/PlaybackButton';
 import { actionsFor } from './queueRowActions';
 import type { QueueRowAction, QueueRowState } from './queueRowState';
@@ -23,6 +31,8 @@ export interface QueueRowHandlers {
   onPause?: (item: QueueItemDTO) => void;
   onResume?: (item: QueueItemDTO) => void;
   onDeleteFiles?: (item: QueueItemDTO) => void;
+  onJump?: (item: QueueItemDTO) => void;
+  onRemoveQueue?: (item: QueueItemDTO) => void;
   onOpenHistory: () => void;
 }
 
@@ -33,6 +43,7 @@ interface ActionContext {
 }
 
 const ACTION_ORDER: readonly QueueRowAction[] = [
+  'jump',
   'play',
   'history',
   'retry',
@@ -40,8 +51,22 @@ const ACTION_ORDER: readonly QueueRowAction[] = [
   'pause',
   'resume',
   'cancel',
+  'removeQueue',
   'deleteFiles',
 ];
+
+const jump = ({ row, busy, handlers }: ActionContext): ReactElement => (
+  <IconButton
+    size="sm"
+    variant="ghost"
+    aria-label="Furar fila"
+    title="Mover para o início da fila"
+    disabled={busy}
+    onClick={() => handlers.onJump?.(row.item)}
+  >
+    <QueueJumpIcon />
+  </IconButton>
+);
 
 const play = ({ row, busy }: ActionContext): ReactElement => (
   <PlaybackButton
@@ -129,6 +154,20 @@ const cancel = ({ row, busy, handlers }: ActionContext): ReactElement => (
   </IconButton>
 );
 
+const removeQueue = ({ row, busy, handlers }: ActionContext): ReactElement => (
+  <IconButton
+    size="sm"
+    variant="ghost"
+    aria-label="Remover da fila"
+    title="Remover da fila de download"
+    style={{ color: 'var(--ui-red)' }}
+    disabled={busy}
+    onClick={() => handlers.onRemoveQueue?.(row.item)}
+  >
+    <RemoveQueueIcon />
+  </IconButton>
+);
+
 const deleteFiles = ({ row, busy, handlers }: ActionContext): ReactElement => (
   <IconButton
     size="sm"
@@ -144,7 +183,18 @@ const deleteFiles = ({ row, busy, handlers }: ActionContext): ReactElement => (
 
 /** One renderer per verb: the markup never asks a second time whether the verb is allowed. */
 const ACTION_BUTTONS: Readonly<Record<QueueRowAction, (context: ActionContext) => ReactElement>> =
-  Object.freeze({ play, history, retry, files, pause, resume, cancel, deleteFiles });
+  Object.freeze({
+    jump,
+    play,
+    history,
+    retry,
+    files,
+    pause,
+    resume,
+    cancel,
+    removeQueue,
+    deleteFiles,
+  });
 
 export function QueueRowActionGroup(context: ActionContext): ReactElement {
   const granted = actionsFor(context.row);

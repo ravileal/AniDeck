@@ -169,6 +169,10 @@ export class KnexQueueRepository implements QueueRepository {
     return this.writes.markPaused(id, at);
   }
 
+  markJumped(id: string, at: string): Promise<QueueItem | null> {
+    return this.writes.markJumped(id, at);
+  }
+
   markPrepareState(
     id: string,
     state: PrepareState,

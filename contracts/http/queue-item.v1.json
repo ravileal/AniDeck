@@ -12,6 +12,8 @@
   "removedEpisodes": [1],
   "downloadRemovedAt": "2026-01-02T00:00:00.000Z",
   "pausedAt": null,
+  "queuePriority": 0,
+  "jumpedAt": null,
   "chainId": "6f1c0d3e-2b4a-4a6f-9c1e-0d9b8a7c6b5a",
   "swap": {
     "count": 1,

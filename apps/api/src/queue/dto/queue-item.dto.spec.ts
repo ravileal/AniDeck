@@ -25,6 +25,8 @@ const item = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   lastError: null,
   removedEpisodes: [],
   downloadRemovedAt: null,
+  queuePriority: 0,
+  jumpedAt: null,
   createdAt: '2026-11-05T12:00:00.000Z',
   updatedAt: '2026-11-05T12:00:00.000Z',
   ...overrides,
@@ -129,10 +131,12 @@ describe('toQueueItemDto — the field table', () => {
         'episodes',
         'files',
         'id',
+        'jumpedAt',
         'lastError',
         'pausedAt',
         'phase',
         'prepareError',
+        'queuePriority',
         'releaseId',
         'removedEpisodes',
         'season',
@@ -148,5 +152,29 @@ describe('toQueueItemDto — the field table', () => {
     );
     // `transitions` is the one key the table leaves out: the detail route attaches it afterwards.
     expect(dto).not.toHaveProperty('transitions');
+  });
+
+  it('carries the jump fields and defaults a legacy row to never jumped', () => {
+    const jumped = toQueueItemDto(
+      item({ queuePriority: 7, jumpedAt: '2026-11-05T13:00:00.000Z' }),
+      {
+        seriesTitle: 'Show',
+        release: null,
+        transitions: [],
+      },
+    );
+    const legacy = toQueueItemDto(
+      {
+        ...item(),
+        queuePriority: undefined,
+        jumpedAt: undefined,
+      } as unknown as QueueItem,
+      { seriesTitle: 'Show', release: null, transitions: [] },
+    );
+
+    expect(jumped.queuePriority).toBe(7);
+    expect(jumped.jumpedAt).toBe('2026-11-05T13:00:00.000Z');
+    expect(legacy.queuePriority).toBe(0);
+    expect(legacy.jumpedAt).toBeNull();
   });
 });

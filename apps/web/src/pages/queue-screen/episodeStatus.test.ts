@@ -32,6 +32,7 @@ const episode = (overrides: Partial<EpisodeDTO> = {}): EpisodeDTO => ({
     phase: 'downloading',
     prepareError: null,
     lastError: null,
+    jumpedAt: null,
   },
   pack: null,
   synthetic: false,
@@ -70,6 +71,48 @@ describe('episodeStatusLabel — the download state alone cannot say Baixando', 
     expect(episodeStatusLabel(episode(), false, { kind: 'stalled', percent: 42 })).toBe(
       'Não está baixando · parado em 42%',
     );
+  });
+
+  it('reads Fila de download while the client holds it in the queue', () => {
+    expect(episodeStatusLabel(episode(), false, { kind: 'queued', percent: 43 })).toBe(
+      'Fila de download',
+    );
+    // The api's pre-client phase is waiting too: the user pressed Baixar and nothing started.
+    expect(episodeStatusLabel(episode(), false, { kind: 'not_started', percent: null })).toBe(
+      'Fila de download',
+    );
+    // Ahead of the pack position: "2 de 3" would claim a progress the torrent does not have.
+    const pack = episode({ pack: { position: 2, total: 3 } });
+    expect(episodeStatusLabel(pack, false, { kind: 'queued', percent: 43 })).toBe(
+      'Fila de download',
+    );
+  });
+
+  it('drops the tag once the client starts it (status 4)', () => {
+    // T85: a proven transfer prints no words — the download button's arc and its `42%` carry the
+    // share, so the badge is empty and the tag is gone.
+    expect(episodeStatusLabel(episode(), false, { kind: 'moving', percent: 42 })).toBe('');
+  });
+
+  it('keeps Fila de download after a jump until the client really starts the torrent', () => {
+    const jumped = episode({
+      download: {
+        queueItemId: '2a8b12cd-f64b-42ac-b8ec-af698fe04c9f',
+        state: 'published',
+        infoHash: '7345fecf5768f2065ba59ce92f5c131345c2ea11',
+        phase: 'downloading',
+        prepareError: null,
+        lastError: null,
+        jumpedAt: '2026-12-04T20:00:00.000Z',
+      },
+    });
+    // The jump changed the icons, not the fact: the client still holds it in its queue (status 3).
+    expect(episodeStatusLabel(jumped, false, { kind: 'queued', percent: 0 })).toBe(
+      'Fila de download',
+    );
+    // Once the torrent is running the wait is over: the tag is gone and the share lives in the
+    // download button's ring (T85), so the badge prints nothing.
+    expect(episodeStatusLabel(jumped, false, { kind: 'moving', percent: 42 })).toBe('');
   });
 
   it('says the transfer finished when every byte arrived and no file did', () => {
@@ -136,6 +179,11 @@ describe('episodeStatusTone', () => {
     expect(episodeStatusTone(episode(), false, { kind: 'stalled', percent: 42 })).toBe('warning');
     expect(episodeStatusTone(episode(), false, { kind: 'undetermined', percent: null })).toBe(
       'neutral',
+    );
+    // A wait is information, not a warning: nothing failed, the torrent just has not started.
+    expect(episodeStatusTone(episode(), false, { kind: 'queued', percent: 43 })).toBe('info');
+    expect(episodeStatusTone(episode(), false, { kind: 'not_started', percent: null })).toBe(
+      'info',
     );
   });
 });

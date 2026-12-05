@@ -164,6 +164,7 @@ interface EpisodeDTO {
     queueItemId: string; state: QueueState; infoHash: string | null;
     phase: QueuePhase;        // queued | preparing | downloading | importing | imported | failed | cancelled | swapped
     prepareError: string | null;  // why the player's preparation failed (player_unavailable, magnet_unavailable)
+    jumpedAt: string | null;  // ISO-8601 UTC when the user jumped this download to the front; null otherwise
   } | null;
   pack: { position: number; total: number } | null;
   synthetic: boolean;
@@ -248,6 +249,8 @@ interface QueueItemDTO {
   removedEpisodes: number[];      // episodes whose library file was deleted after this row imported them (T25.1)
   downloadRemovedAt: string | null;  // set when the torrent payload was deleted from the queue (T25.1)
   pausedAt: string | null;    // set when the user paused the download (T43); the state does not change
+  queuePriority: number;      // higher first in GET /queue; 0 = never jumped
+  jumpedAt: string | null;    // ISO-8601 UTC of the last jump; null when the row was never jumped
   chainId: string;            // root download id of the watchdog chain; the row's own id when root (T28.3)
   swap: {                     // watchdog swaps at or after this row; null when none (T28.3)
     count: number;            // swaps whose dropped row is in the chain with swap_index >= this row's
@@ -310,6 +313,7 @@ interface QueueSwapFeedDTO {
 interface EpisodeDownloadDTO {
   queueItemId: string;
   state: 'queued' | 'published' | 'downloading' | 'importing' | 'imported' | 'failed' | 'cancelled' | 'swapped';
+  jumpedAt: string | null;              // ISO-8601 UTC when the user jumped this download to the front; null otherwise
   createdAt: string; updatedAt: string;
   pack: boolean;                        // episodes.length > 1
   season: number; episodes: number[];
@@ -504,7 +508,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | DELETE | `/api/v1/scoring` | – | 204 | removes the `scoring.profile` row; every series without an override falls back to `DEFAULT_SCORE_PROFILE` |
 | POST | `/api/v1/scoring/preview` | `{seriesId:number, profile?:Partial<SeriesScoreProfile>, episode?:number}` | 200 `ScoringPreviewDTO` | re-parses and re-scores that series' stored releases with the candidate merged over its effective profile; persists nothing; `rows` is the ranking automatic download would try for `episode` (default: the next episode without a file), approved rows only, at most 20, so `rows[0]` is the release the grab takes; `episode` is `null` for a format with no episodes; 400 `{error:'invalid_series_id'}` without a valid series id, 400 `{error:'invalid_episode'}` for an episode that is not a positive integer, 404 `{error:'not_found'}` for an unknown series |
 | POST | `/api/v1/queue` | `{releaseId:number, season?:number, episodes?:number[]}` | 202 `QueueItemDTO` | `episodes` is the caller's intent, never a re-read of the title: **omitted** is a season/pack grab (the row keeps what the parser read and the whole torrent downloads), **present** records exactly those numbers and the executor narrows the torrent to their files (the payload's narrowing flag). A second POST for an active (`queued\|published\|downloading`) release **unions** the requested episodes onto the row and publishes `download.files-selected` with only the episodes that were new (200); a request that names nothing new writes and publishes nothing. A **settled** row (`imported\|importing\|failed\|cancelled\|swapped`) never blocks a grab: it is history, and the new download gets its own row and download id (T53) — that is what lets an episode whose file was deleted be downloaded again. 409 `{error:'already_active', downloadId, state, episode, message}` only when an explicit `episodes` list names one a row is **genuinely** downloading (`queued\|published\|downloading`, a paused row included) from any release of the series, and nothing is written; a season grab is never refused that way (the bulk path has its own per-episode skip rule). Fresh grabs publish `download.queued` then `episode.grabbed`; `{event_id}` captured per transition |
-| GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | newest first (`created_at DESC, id DESC`), so the most recent row is on top; `?state=` filters with the same order |
+| GET | `/api/v1/queue` | `?state=` | 200 `QueueItemDTO[]` | order is `queue_priority DESC, created_at DESC, id DESC`: a never-jumped queue keeps today's newest-first order and a jumped row moves to the top; `?state=` filters with the same order |
 | GET | `/api/v1/queue/:id` | – | 200 `QueueItemDTO` | includes `transitions` |
 | GET | `/api/v1/queue/:id/history` | – | 200 `QueueHistoryDTO` | the watchdog chain of any row in it: `chainId` is the root download id, `items` ascending by `swapIndex` (state, infohash, title/indexer from the release or the series, `health` snapshot or `null`), `swaps` ascending by `at` (`from`/`to` provenance, `to:null` for `no_candidate`, `details:{verdict,peersConnected,ageSeconds}`); 404 `{error:'queue_item_not_found'}` for an unknown id |
 | GET | `/api/v1/queue/swaps` | `?sinceHours=24&limit=50` | 200 `QueueSwapFeedDTO` | the notification feed, newest first; `sinceHours` clamped 1..168, `limit` clamped 1..200, non-numeric values fall back to the defaults; each entry carries the series, season, episodes, chain/download ids and both torrents' provenance |
@@ -512,6 +516,7 @@ search bar pinned over it. TV mode renders no sidebar (the 10-foot screens own t
 | POST | `/api/v1/queue/:id/cancel` | – | 202 `QueueItemDTO` | from `queued\|published\|downloading`; sets `cancelled` + `lastError='cancelled_by_user'` and then removes the torrent from Transmission with `delete-local-data`, stamping `downloadRemovedAt`; a row without an infohash skips the torrent call. The library files **attributed to this row** (`episode_files.queue_item_id`, T65) are then removed with the episode delete's own flow — unlink inside `LIBRARY_PATH`, the file/progress rows, the player stop, `file.removed` and the `removedEpisodes` stamp — best effort, so a failure is one `warn` line and the row still ends `cancelled`; a file whose origin is `null` (every row imported before the column existed) is never touched, and so is a file another row imported, even when this row's roster names that episode; a dead or slow client never fails the request — the row stays `cancelled` with `downloadRemovedAt:null`, one `warn` line is logged, and `DELETE /api/v1/queue/:id/file` cleans the payload later; 409 from terminal states (`imported`, `failed`, `cancelled`) and from `importing`; the cancellation also stops the delivery retry: the executor's `transmission-add` reads this row through `GET /api/v1/queue/:id` and answers the cancelled id with exit 0 without adding (and removes a torrent that a retry had already brought back), so `downloadRemovedAt` and the client agree |
 | POST | `/api/v1/queue/:id/pause` | – | 200 `QueueItemDTO` | **T43.** Stops the torrent in the download client (`torrent-stop`) and stamps `pausedAt`; it is not a cancel — nothing is removed, the state stays `queued\|published\|downloading` and the release remains occupied. Only an in-flight row that is not already paused is pausable (409 `{error:'not_pausable'}` otherwise, `importing`/terminal states included), and a row without an infohash answers 409 `{error:'info_hash_missing'}`. The client is called **before** the marker is written: a client that cannot answer is 502 `{error:'transmission_unavailable'}` and `pausedAt` stays `null`. A download the player's own client carries is refused with 409 `{error:'player_side_download'}` — `torrent-stop` would only stop Transmission's copy — and the web hides the button for that row |
 | POST | `/api/v1/queue/:id/resume` | – | 200 `QueueItemDTO` | **T43.** `torrent-start` and `pausedAt` cleared; only a paused in-flight row is resumable (409 `{error:'not_paused'}` otherwise), 502 `{error:'transmission_unavailable'}` keeps the marker. It also wakes the watchdog's hub activity, because a paused row is not probed and therefore does not keep the clock awake |
+| POST | `/api/v1/queue/:id/jump` | – | 200 `QueueItemDTO` | **T-jumpq.** Puts the torrent at the front of the client's download queue (`queue-move-top`) and writes `queue_priority = max(priority)+1` plus `jumpedAt`; the state does not change. Only an in-flight, not-paused row is jumpable (409 `{error:'not_jumpable'}` otherwise), a row without an infohash answers 409 `{error:'info_hash_missing'}`, and a client that cannot answer is 502 `{error:'transmission_unavailable'}` with nothing written. A row already carrying `jumpedAt` is answered as-is: idempotent, no second client call and no new rank. It wakes the watchdog clock because the jump is a download about to run |
 | POST | `/api/v1/queue/refresh` | – | 202 `{requested:true}` | runs the hub activity `download-progress-tick` now (`POST ${HUB_URL}/activities/download-progress-tick/run`, 5 s budget) instead of waiting for the 15 s slot; the sample travels the normal `download.progress` path, so the screen updates without a second route; 502 `{error:'hub_unavailable'}` when the hub refuses or does not answer |
 | DELETE | `/api/v1/queue/:id/file` | – | 204 | removes the torrent from Transmission with `delete-local-data` and stamps `downloadRemovedAt`; the library file is never touched. Only a terminal row (`imported\|failed\|cancelled`) is deletable — 409 `{error:'not_terminal'}` otherwise, `importing` included because the copy may still be running; 409 `{error:'hardlinked_import'}` under `IMPORT_MODE=hardlink` (the payload shares the inode with the library), 409 `{error:'info_hash_missing'}` without an infohash; already removed is a 204 no-op; 404 `{error:'not_found'}`; 502 `{error:'transmission_unavailable'}` and nothing stamped. **T43** gives it its first caller: the web queue row offers "Apagar arquivos" on a settled row (hidden under `IMPORT_MODE=hardlink` and once `downloadRemovedAt` is set) |
 | GET | `/api/v1/queue/:id/files` | – | 200 `TorrentFileDTO[]` | live read of Transmission, index ascending; 404 `{error:'not_found'}` unknown queue id; 409 `{error:'info_hash_missing'}` row has no infohash; 409 `{error:'torrent_not_live'}` the client does not have the torrent; 502 `{error:'transmission_unavailable'}` |
@@ -552,6 +557,19 @@ the same row is the one `resume` continues. The watchdog skips a row with `pause
 stopped on purpose is not a dead swarm, and judging it would swap or fail the row within
 `strikes × 60 s` — and a paused row does not keep the hub activity awake either, which is why
 `resume` wakes it. `downloading` remains a legal state with no producer, as before.
+
+**Jump (T-jumpq).** The tracker has no download queue of its own: every grab publishes
+`download.queued` and the executor adds the torrent to Transmission at once. The queue the user sees
+is the client's: with `download-queue-enabled`, a torrent held back waits in status 3
+(`TR_STATUS_DOWNLOAD_WAIT`), and `queue-move-top` is what makes it the next one started.
+`queue_priority` is only the API's record of that intent, so `GET /queue` keeps the order the client
+is about to follow (a later jump still lands ahead of an earlier one); `jumpedAt` is what the screens
+read to draw the jumped state. The episode row and the queue row read `Fila de download` while the
+client still answers status 3 and drop the word the moment it reports status 4 — a jumped row whose
+torrent has not started keeps the tag (the jump changed the icons, not the fact) and only the
+transfer itself ends the wait. Removing a row from the queue is the existing cancel
+(`POST /api/v1/queue/:id/cancel`) — it removes the torrent and the executor's pre-add gate stops a
+retry from adding it again — so the jump adds no route of its own beyond `POST /:id/jump`.
 
 **Removal markers (T25.1).** Two distinct deletions exist and neither changes `state`:
 

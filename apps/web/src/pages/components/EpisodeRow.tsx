@@ -23,6 +23,8 @@ export {
 export { EpisodeStatusCell } from '../queue-screen/EpisodeStatusCell';
 export type { EpisodeStatusCellProps } from '../queue-screen/EpisodeStatusCell';
 export { EpisodeActionsCell } from '../queue-screen/EpisodeActionsCell';
+export { EpisodeLeadControl } from '../queue-screen/EpisodeLeadControl';
+export type { EpisodeLeadControlProps } from '../queue-screen/EpisodeLeadControl';
 export type { EpisodeActionsCellProps } from '../queue-screen/EpisodeActionsCell';
 export {
   deriveEpisodeActionsState,

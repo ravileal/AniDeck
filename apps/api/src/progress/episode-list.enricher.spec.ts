@@ -183,6 +183,7 @@ describe('EpisodeListEnricher', () => {
           phase: 'imported',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         }),
       ),
     );
@@ -220,6 +221,7 @@ describe('EpisodeListEnricher', () => {
           phase: 'downloading',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         }),
       ),
     );
@@ -256,6 +258,7 @@ describe('EpisodeListEnricher', () => {
           phase: 'downloading',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         }),
       ),
     );
@@ -273,6 +276,7 @@ describe('EpisodeListEnricher', () => {
       phase: 'downloading',
       prepareError: null,
       lastError: null,
+      jumpedAt: null,
     };
 
     await enricher(buildConfig({ PLAYER_ENABLED: '0' })).enrich(
@@ -312,6 +316,7 @@ describe('EpisodeListEnricher', () => {
           phase: 'downloading',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         }),
       ),
     );
@@ -344,6 +349,7 @@ describe('EpisodeListEnricher', () => {
           phase: 'downloading',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         }),
       ),
     );

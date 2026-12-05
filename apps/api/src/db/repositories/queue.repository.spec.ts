@@ -48,6 +48,7 @@ const transmission: TransmissionPort = {
   removeTorrent: async () => undefined,
   stopTorrent: async () => undefined,
   startTorrent: async () => undefined,
+  moveToTop: async () => true,
 };
 
 const config = { hubUrl: 'http://127.0.0.1:8095', importMode: 'copy' } as unknown as AppConfig;
@@ -190,6 +191,39 @@ describe('KnexQueueRepository.listWithContext', () => {
     expect(rows[0]?.seriesTitle).toBe(series.titleRomaji);
     expect(rows[0]?.release).toBeNull();
     expect(rows[0]?.releaseId).toBeNull();
+  });
+});
+
+describe('KnexQueueRepository.markJumped (T-jumpq)', () => {
+  it('stamps a strictly greater priority and the jump time, and list() puts the row first', async () => {
+    const olderSeed = await seed();
+    const newerSeed = await seed();
+    const rows = await context.queue.list({ state: 'queued' });
+    const older = rows.find((row) => row.seriesId === olderSeed.series.id);
+    const newer = rows.find((row) => row.seriesId === newerSeed.series.id);
+    if (older === undefined || newer === undefined) throw new Error('seeded rows are missing');
+
+    // The jumped row is the older one, so only the new rank can put it on top.
+    expect((await context.queue.list())[0]?.id).toBe(newer.id);
+
+    const at = '2026-12-04T10:00:00.000Z';
+    const jumped = await context.queue.markJumped(older.id, at);
+
+    expect(jumped?.queuePriority).toBeGreaterThan(0);
+    expect(jumped?.jumpedAt).toBe(at);
+    expect(jumped?.state).toBe('queued');
+    expect((await context.queue.list())[0]?.id).toBe(older.id);
+    expect((await context.queue.listWithContext())[0]?.id).toBe(older.id);
+
+    // A later jump of a different row still lands ahead of the first one.
+    const later = '2026-12-04T10:01:00.000Z';
+    const jumpedAgain = await context.queue.markJumped(newer.id, later);
+    expect(jumpedAgain?.queuePriority).toBeGreaterThan(jumped?.queuePriority ?? 0);
+    expect((await context.queue.list())[0]?.id).toBe(newer.id);
+
+    await expect(
+      context.queue.markJumped('00000000-0000-4000-8000-000000000000', later),
+    ).resolves.toBeNull();
   });
 });
 

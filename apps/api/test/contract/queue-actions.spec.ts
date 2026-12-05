@@ -50,6 +50,7 @@ class StubTransmission implements TransmissionPort {
   unavailable = false;
   readonly stops: string[] = [];
   readonly starts: string[] = [];
+  readonly moves: string[] = [];
   readonly removes: { infoHash: string; deleteLocalData: boolean }[] = [];
   selectCalls = 0;
   /** Mirrors the client: `delete-local-data` is what removes the bytes from disk. */
@@ -68,6 +69,12 @@ class StubTransmission implements TransmissionPort {
   async startTorrent(infoHash: string): Promise<void> {
     this.refuseWhenDown();
     this.starts.push(infoHash);
+  }
+
+  async moveToTop(infoHash: string): Promise<boolean> {
+    this.refuseWhenDown();
+    this.moves.push(infoHash);
+    return true;
   }
 
   async removeTorrent(infoHash: string, deleteLocalData: boolean): Promise<void> {

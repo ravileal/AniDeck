@@ -56,6 +56,10 @@ class RecordingTransmission implements TransmissionPort {
   async stopTorrent(): Promise<void> {}
 
   async startTorrent(): Promise<void> {}
+
+  async moveToTop(): Promise<boolean> {
+    return true;
+  }
 }
 
 interface CancelApp {

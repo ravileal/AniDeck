@@ -78,6 +78,7 @@ const transmission: TransmissionPort = {
   removeTorrent: async () => undefined,
   stopTorrent: async () => undefined,
   startTorrent: async () => undefined,
+  moveToTop: async () => true,
 };
 
 let grab: GrabTestApp | null = null;

@@ -42,4 +42,9 @@ export interface TransmissionPort {
   stopTorrent(infoHash: string): Promise<void>;
   /** `torrent-start` (T43): the other half of a pause; also a no-op for an unknown torrent. */
   startTorrent(infoHash: string): Promise<void>;
+  /**
+   * `queue-move-top`: puts the torrent at the front of the client's download queue. A torrent the
+   * client does not hold (yet) answers `false` and is not an error — the row is still `queued`.
+   */
+  moveToTop(infoHash: string): Promise<boolean>;
 }

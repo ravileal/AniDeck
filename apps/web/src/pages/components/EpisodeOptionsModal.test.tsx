@@ -53,6 +53,8 @@ const queueItem = {
   season: 1,
   episodes: [5],
   state: 'queued',
+  queuePriority: 0,
+  jumpedAt: null,
   attempts: 0,
   lastError: null,
   createdAt: '2026-10-30T03:00:00.000Z',

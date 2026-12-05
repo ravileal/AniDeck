@@ -39,6 +39,8 @@ const item = (overrides: Partial<QueueItemWithContext> = {}): QueueItemWithConte
   state: 'swapped',
   attempts: 0,
   lastError: 'torrent_swapped:no_peers',
+  queuePriority: 0,
+  jumpedAt: null,
   chainId: null,
   swapIndex: 0,
   swapReason: null,

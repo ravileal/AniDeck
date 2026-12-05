@@ -185,6 +185,44 @@ export class QueueLifecycleService {
   }
 
   /**
+   * `POST /api/v1/queue/:id/jump` (T-jumpq): puts this waiting download at the front of the client's
+   * queue (`queue-move-top`) and records the local rank, so the API list agrees with what the client
+   * starts next.
+   *
+   * Only an in-flight, not-paused row is jumpable — a settled row has nothing left to move and a
+   * paused torrent would not start. The client is called before the write for the same reason as
+   * `pause`: a client that cannot answer is 502 and the row keeps its previous rank. A missing
+   * infohash is 409 `info_hash_missing`, the same vocabulary the other torrent routes use.
+   *
+   * A row that already carries `jumpedAt` is answered as-is: the jump is idempotent, so a second
+   * click neither bumps the rank nor calls the client again. The watchdog clock is woken because a
+   * jumped row is a download about to run.
+   */
+  async jump(id: string): Promise<QueueItemDto> {
+    const item = await this.findOrThrow(id);
+    if (!isActiveQueueState(item.state) || item.pausedAt != null) {
+      throw new ConflictException({ error: 'not_jumpable' });
+    }
+
+    const infoHash = this.requireInfoHash(item);
+    if (item.jumpedAt != null) return this.detail(id);
+
+    try {
+      await this.deps.transmission.moveToTop(infoHash);
+    } catch (error) {
+      if (error instanceof TransmissionUnavailableError) {
+        throw new BadGatewayException({ error: 'transmission_unavailable' });
+      }
+      throw error;
+    }
+
+    const jumped = await this.deps.queue.markJumped(id, new Date().toISOString());
+    if (jumped === null) throw new NotFoundException({ error: 'not_found' });
+    void this.deps.clock.wake();
+    return this.detail(id);
+  }
+
+  /**
    * `DELETE /api/v1/queue/:id/file` (T25.1): removes the torrent from the client **and its payload**
    * from the download dir, then stamps `downloadRemovedAt`.
    *

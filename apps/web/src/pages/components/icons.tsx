@@ -101,6 +101,27 @@ export function DownloadIcon(): ReactElement {
   );
 }
 
+/** Jump the queue: an upward arrow over a bar — move this download to the front of the queue. */
+export function QueueJumpIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <path d="M12 18V5" />
+      <path d="M7 10l5-5 5 5" />
+      <path d="M5 20.5h14" />
+    </svg>
+  );
+}
+
+/** Remove from the queue: a list with an × — drop this download from the client's queue. */
+export function RemoveQueueIcon(): ReactElement {
+  return (
+    <svg {...GLYPH_PROPS}>
+      <path d="M4 6h9M4 12h9M4 18h5" />
+      <path d="M16 14.5l5 5M21 14.5l-5 5" />
+    </svg>
+  );
+}
+
 /** Follow / watchlist: the play badge the "baixar e acompanhar" option carries. */
 export function EyeIcon(): ReactElement {
   return (

@@ -24,6 +24,8 @@ const queueRow = (overrides: Partial<QueueItemRow> = {}): QueueItemRow => ({
   removed_episodes: '[4]',
   download_removed_at: null,
   paused_at: null,
+  queue_priority: 3,
+  jumped_at: '2026-01-01T00:00:30.000Z',
   prepare_state: 'ready',
   prepare_error: null,
   chain_id: null,
@@ -70,12 +72,16 @@ describe('mapQueueItem', () => {
     expect(item.prepareState).toBe('ready');
     expect(item.swapIndex).toBe(2);
     expect(item.releaseId).toBe(3);
+    expect(item.queuePriority).toBe(3);
+    expect(item.jumpedAt).toBe('2026-01-01T00:00:30.000Z');
   });
 
   it('reads a column a later migration added as its documented default', () => {
     const legacy = {
       ...queueRow(),
       paused_at: undefined,
+      queue_priority: undefined,
+      jumped_at: undefined,
       prepare_state: undefined,
       chain_id: undefined,
       swap_index: undefined,
@@ -89,6 +95,8 @@ describe('mapQueueItem', () => {
     const item = mapQueueItem(legacy);
 
     expect(item.pausedAt).toBeNull();
+    expect(item.queuePriority).toBe(0);
+    expect(item.jumpedAt).toBeNull();
     expect(item.prepareState).toBeNull();
     expect(item.chainId).toBeNull();
     expect(item.swapIndex).toBe(0);
@@ -200,6 +208,8 @@ describe('buildQueueItemRow', () => {
       removed_episodes: '[]',
       download_removed_at: null,
       paused_at: null,
+      queue_priority: 0,
+      jumped_at: null,
       prepare_state: null,
       prepare_error: null,
       chain_id: null,

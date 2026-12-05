@@ -31,6 +31,10 @@ export interface QueueItem {
    * torrent was never paused, or was resumed.
    */
   pausedAt?: string | null;
+  /** Higher first in `GET /queue`; 0 means the row was never jumped (T-jumpq). */
+  queuePriority: number;
+  /** ISO-8601 UTC of the last jump; `null` when the row was never jumped (T-jumpq). */
+  jumpedAt: string | null;
   /**
    * Root download id of the watchdog's swap chain (T28.3). `null` on the root row; reads fall back
    * to `id`, so rows created before the column existed need no backfill.
@@ -132,6 +136,8 @@ export interface NewQueueItem {
    * 202 answers is the row's own value instead of a second write before the response.
    */
   prepareState?: PrepareState | null;
+  /** Local queue order (T-jumpq); defaults to 0, the "never jumped" rank. */
+  queuePriority?: number;
   /** Watchdog chain root (T28.3); omitted/null means this row is the root. */
   chainId?: string | null;
   /** Defaults to 0; the swap service writes the previous row's index + 1. */

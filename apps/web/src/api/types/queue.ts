@@ -164,6 +164,10 @@ export interface QueueItemDTO {
   downloadRemovedAt: string | null;
   /** When the user paused this download (T43); `null` when it is not paused. */
   pausedAt: string | null;
+  /** Higher first in `GET /queue`; `0` means the row was never jumped. */
+  queuePriority: number;
+  /** ISO-8601 UTC of the last jump; `null` when the row was never jumped. */
+  jumpedAt: string | null;
   createdAt: string;
   updatedAt: string;
   series: QueueSeriesDTO;

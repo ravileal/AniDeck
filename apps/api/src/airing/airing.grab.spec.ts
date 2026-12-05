@@ -105,6 +105,8 @@ const queueRow = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   state: 'published',
   attempts: 0,
   lastError: null,
+  queuePriority: 0,
+  jumpedAt: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   updatedAt: '2026-10-30T03:00:00.000Z',
   ...overrides,

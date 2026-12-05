@@ -60,6 +60,8 @@ const queueItem = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   lastError: null,
   removedEpisodes: [],
   downloadRemovedAt: null,
+  queuePriority: 0,
+  jumpedAt: null,
   createdAt: NOW,
   updatedAt: NOW,
   ...overrides,
@@ -71,6 +73,7 @@ interface Harness {
     transition: ReturnType<typeof vi.fn>;
     markDownloadRemoved: ReturnType<typeof vi.fn>;
     markPaused: ReturnType<typeof vi.fn>;
+    markJumped: ReturnType<typeof vi.fn>;
   };
   transmission: {
     listFiles: ReturnType<typeof vi.fn>;
@@ -78,11 +81,13 @@ interface Harness {
     removeTorrent: ReturnType<typeof vi.fn>;
     stopTorrent: ReturnType<typeof vi.fn>;
     startTorrent: ReturnType<typeof vi.fn>;
+    moveToTop: ReturnType<typeof vi.fn>;
   };
   player: { listTorrents: ReturnType<typeof vi.fn> };
   clock: { wake: ReturnType<typeof vi.fn>; sleep: ReturnType<typeof vi.fn> };
   marked: { id: string; at: string }[];
   paused: { id: string; at: string | null }[];
+  jumped: { id: string; at: string }[];
 }
 
 const build = (
@@ -99,9 +104,11 @@ const build = (
     removeTorrent: vi.fn(async () => undefined),
     stopTorrent: vi.fn(async () => undefined),
     startTorrent: vi.fn(async () => undefined),
+    moveToTop: vi.fn(async () => true),
   };
   const marked: { id: string; at: string }[] = [];
   const paused: { id: string; at: string | null }[] = [];
+  const jumped: { id: string; at: string }[] = [];
   const clock = { wake: vi.fn(async () => undefined), sleep: vi.fn(async () => undefined) };
   const queue = {
     findById: vi.fn(async (id: string) => (current !== null && current.id === id ? current : null)),
@@ -131,6 +138,16 @@ const build = (
       current = { ...current, pausedAt: at };
       return current;
     }),
+    markJumped: vi.fn(async (id: string, at: string) => {
+      jumped.push({ id, at });
+      if (current === null || current.id !== id) return null;
+      current = {
+        ...current,
+        queuePriority: (current.queuePriority ?? 0) + 1,
+        jumpedAt: at,
+      };
+      return current;
+    }),
     listImportedFiles: vi.fn(async () => new Map()),
     findTranslations: vi.fn(async () => new Map()),
     findSwapSummaries: vi.fn(async () => new Map()),
@@ -157,6 +174,7 @@ const build = (
     clock,
     marked,
     paused,
+    jumped,
   };
 };
 
@@ -569,5 +587,107 @@ describe('QueueService pausedAt bookkeeping (T43)', () => {
 
     expect(dto.state).toBe('imported');
     expect(dto.pausedAt).toBeNull();
+  });
+});
+
+/**
+ * T-jumpq — a jump moves the torrent in the client and records the local rank. The client is called
+ * before the write, a row that cannot be jumped answers `not_jumpable`, and a second jump is a
+ * no-op that neither calls the client nor bumps the rank.
+ */
+describe('QueueService.jump — POST /api/v1/queue/:id/jump (T-jumpq)', () => {
+  it('moves the row to the front, calls moveToTop once and wakes the clock', async () => {
+    const { service, transmission, queue, jumped, clock } = build(queueItem({ state: 'queued' }));
+
+    const dto = await service.jump('queue-1');
+
+    expect(transmission.moveToTop).toHaveBeenCalledTimes(1);
+    expect(transmission.moveToTop).toHaveBeenCalledWith('abcdef0123456789abcdef0123456789abcdef01');
+    // The client answers before the row is written.
+    expect(transmission.moveToTop.mock.invocationCallOrder[0]).toBeLessThan(
+      queue.markJumped.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+    expect(jumped).toHaveLength(1);
+    expect(jumped[0]?.id).toBe('queue-1');
+    expect(jumped[0]?.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(dto.queuePriority).toBe(1);
+    expect(dto.jumpedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(dto.state).toBe('queued');
+    expect(clock.wake).toHaveBeenCalledTimes(1);
+  });
+
+  it('is legal for every in-flight, not-paused state', async () => {
+    for (const state of ['queued', 'published', 'downloading'] as QueueState[]) {
+      const { service, transmission } = build(queueItem({ state }));
+
+      await expect(service.jump('queue-1')).resolves.toMatchObject({ state });
+      expect(transmission.moveToTop).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('refuses every state that is not in flight with 409 not_jumpable', async () => {
+    for (const state of [
+      'importing',
+      'imported',
+      'failed',
+      'cancelled',
+      'swapped',
+    ] as QueueState[]) {
+      const { service, transmission, jumped } = build(queueItem({ state }));
+
+      expect(await errorBody(service.jump('queue-1'))).toEqual({ error: 'not_jumpable' });
+      expect(transmission.moveToTop).not.toHaveBeenCalled();
+      expect(jumped).toEqual([]);
+    }
+  });
+
+  it('refuses a paused in-flight row with 409 not_jumpable', async () => {
+    const { service, transmission, jumped } = build(
+      queueItem({ state: 'downloading', pausedAt: NOW }),
+    );
+
+    expect(await errorBody(service.jump('queue-1'))).toEqual({ error: 'not_jumpable' });
+    expect(transmission.moveToTop).not.toHaveBeenCalled();
+    expect(jumped).toEqual([]);
+  });
+
+  it('refuses a row without an infohash with 409 info_hash_missing', async () => {
+    const { service, transmission, jumped } = build(queueItem({ state: 'queued', infoHash: null }));
+
+    expect(await errorBody(service.jump('queue-1'))).toEqual({ error: 'info_hash_missing' });
+    expect(transmission.moveToTop).not.toHaveBeenCalled();
+    expect(jumped).toEqual([]);
+  });
+
+  it('answers 502 transmission_unavailable and writes nothing when the client is down', async () => {
+    const { service, transmission, jumped } = build(queueItem({ state: 'downloading' }));
+    transmission.moveToTop.mockImplementation(async () => {
+      throw new TransmissionUnavailableError('down');
+    });
+
+    expect(await errorBody(service.jump('queue-1'))).toEqual({
+      error: 'transmission_unavailable',
+    });
+    expect(jumped).toEqual([]);
+  });
+
+  it('is idempotent: a row already jumped is answered without a client call or a write', async () => {
+    const { service, transmission, queue, jumped } = build(
+      queueItem({ state: 'downloading', queuePriority: 4, jumpedAt: NOW }),
+    );
+
+    const dto = await service.jump('queue-1');
+
+    expect(dto.queuePriority).toBe(4);
+    expect(dto.jumpedAt).toBe(NOW);
+    expect(transmission.moveToTop).not.toHaveBeenCalled();
+    expect(queue.markJumped).not.toHaveBeenCalled();
+    expect(jumped).toEqual([]);
+  });
+
+  it('answers 404 not_found for an unknown id', async () => {
+    const { service } = build(null);
+
+    expect(await errorBody(service.jump('missing'))).toEqual({ error: 'not_found' });
   });
 });

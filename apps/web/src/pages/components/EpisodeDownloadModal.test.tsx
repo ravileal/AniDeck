@@ -34,6 +34,7 @@ const download = (overrides: Partial<EpisodeDownloadDTO> = {}): EpisodeDownloadD
   state: 'imported',
   phase: 'imported',
   prepareError: null,
+  jumpedAt: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   updatedAt: '2026-10-30T03:10:00.000Z',
   pack: true,

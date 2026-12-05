@@ -98,6 +98,10 @@ export interface QueueItemDto {
    * `published`/`downloading` state — pausing is a property of the torrent, not a new state.
    */
   pausedAt: string | null;
+  /** Higher first in `GET /queue`. 0 means the row was never jumped (T-jumpq). */
+  queuePriority: number;
+  /** ISO-8601 UTC of the last jump; `null` when the row was never jumped (T-jumpq). */
+  jumpedAt: string | null;
   /** Root download id of the watchdog chain; the row's own id when it is the root (T28.3). */
   chainId: string;
   /**
@@ -222,6 +226,8 @@ const QUEUE_ITEM_FIELDS = {
   downloadRemovedAt: (item) => item.downloadRemovedAt ?? null,
   // Only an in-flight row can be paused (T43); a marker left on a terminal row is not shown.
   pausedAt: (item) => (isActiveQueueState(item.state) ? (item.pausedAt ?? null) : null),
+  queuePriority: (item) => item.queuePriority ?? 0,
+  jumpedAt: (item) => item.jumpedAt ?? null,
   chainId: (item) => item.chainId ?? item.id,
   swap: (_item, { swap }) => (swap ? { ...swap } : null),
   createdAt: (item) => item.createdAt,

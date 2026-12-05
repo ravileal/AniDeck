@@ -521,6 +521,7 @@ describe('the card episode helpers (T49)', () => {
           phase: 'queued',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         },
       }),
     ).toBe('Na fila de downloads');
@@ -535,6 +536,7 @@ describe('the card episode helpers (T49)', () => {
           phase: 'cancelled',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         },
       }),
     ).toBe('O último download foi cancelado');
@@ -548,6 +550,7 @@ describe('the card episode helpers (T49)', () => {
           phase: 'failed',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         },
       }),
     ).toBe('O último download falhou');
@@ -563,6 +566,7 @@ describe('the card episode helpers (T49)', () => {
           phase: 'imported',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         },
       }),
     ).toBe('Pronto para baixar');
@@ -576,6 +580,7 @@ describe('the card episode helpers (T49)', () => {
           phase: 'importing',
           prepareError: null,
           lastError: null,
+          jumpedAt: null,
         },
       }),
     ).toBe('Importando o arquivo');

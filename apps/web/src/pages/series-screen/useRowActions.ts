@@ -31,6 +31,10 @@ export interface RowActions {
   grabEpisode: (row: EpisodeDTO) => void;
   cancelEpisode: (row: EpisodeDTO) => void;
   retryEpisode: (row: EpisodeDTO) => void;
+  /** Moves a waiting download to the front of the client's queue. */
+  jumpEpisode: (row: EpisodeDTO) => void;
+  /** Removes a waiting download from the client's queue (the same write as `cancelEpisode`). */
+  removeFromQueue: (row: EpisodeDTO) => void;
   retryPrepare: (row: EpisodeDTO) => void;
   monitorEpisode: (row: EpisodeDTO, monitored: boolean) => void;
   watchedEpisode: (row: EpisodeDTO, watched: boolean) => void;
@@ -44,6 +48,20 @@ export interface RowActionOptions {
   begin: (row: EpisodeDTO) => void;
   end: () => void;
 }
+
+/**
+ * The four verbs that write to the covering queue row, as data: `cancel` and `remove` are the same
+ * request (removing from the queue IS the cancel) and only the toast tells them apart, which is the
+ * one place the user's word for the action lives.
+ */
+const QUEUE_VERBS = {
+  cancel: { title: 'Não foi possível cancelar', send: api.cancelQueueItem },
+  remove: { title: 'Não foi possível remover da fila', send: api.cancelQueueItem },
+  jump: { title: 'Não foi possível furar a fila', send: api.jumpQueueItem },
+  retry: { title: 'Não foi possível tentar novamente', send: api.retryQueueItem },
+} as const;
+
+type QueueVerb = keyof typeof QUEUE_VERBS;
 
 export function useRowActions({ series, reload, toast, begin, end }: RowActionOptions): RowActions {
   const [downloadEpisode, setDownloadEpisode] = useState<EpisodeDTO | null>(null);
@@ -143,22 +161,40 @@ export function useRowActions({ series, reload, toast, begin, end }: RowActionOp
     [begin, end, grab, reload, series, toast],
   );
 
-  const cancelEpisode = useCallback(
-    (row: EpisodeDTO): void => {
+  /** One write against the covering queue row; a synthetic row (no download) does nothing. */
+  const sendToQueue = useCallback(
+    (row: EpisodeDTO, verb: QueueVerb): void => {
       const queueItemId = row.download?.queueItemId;
       if (queueItemId === undefined) return;
-      runRowAction(row, 'Não foi possível cancelar', () => api.cancelQueueItem(queueItemId));
+      const { title, send } = QUEUE_VERBS[verb];
+      runRowAction(row, title, () => send(queueItemId));
     },
     [runRowAction],
   );
 
+  const cancelEpisode = useCallback(
+    (row: EpisodeDTO): void => sendToQueue(row, 'cancel'),
+    [sendToQueue],
+  );
+
+  /*
+   * "Furar fila" is one write against the covering queue row: the api moves the torrent to the front
+   * of the client's queue and raises the row's priority, and the reload paints the new order.
+   */
+  const jumpEpisode = useCallback(
+    (row: EpisodeDTO): void => sendToQueue(row, 'jump'),
+    [sendToQueue],
+  );
+
+  /** Removing a waiting download from the queue is the cancel, with its own word on the toast. */
+  const removeFromQueue = useCallback(
+    (row: EpisodeDTO): void => sendToQueue(row, 'remove'),
+    [sendToQueue],
+  );
+
   const retryEpisode = useCallback(
-    (row: EpisodeDTO): void => {
-      const queueItemId = row.download?.queueItemId;
-      if (queueItemId === undefined) return;
-      runRowAction(row, 'Não foi possível tentar novamente', () => api.retryQueueItem(queueItemId));
-    },
-    [runRowAction],
+    (row: EpisodeDTO): void => sendToQueue(row, 'retry'),
+    [sendToQueue],
   );
 
   /*
@@ -212,6 +248,8 @@ export function useRowActions({ series, reload, toast, begin, end }: RowActionOp
     grabEpisode,
     cancelEpisode,
     retryEpisode,
+    jumpEpisode,
+    removeFromQueue,
     retryPrepare,
     monitorEpisode,
     watchedEpisode,

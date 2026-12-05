@@ -73,6 +73,8 @@ const queueItem = (overrides: Partial<QueueItemDTO>): QueueItemDTO => ({
   prepareError: null,
   downloadRemovedAt: null,
   pausedAt: null,
+  queuePriority: 0,
+  jumpedAt: null,
   chainId: '11111111-2222-3333-4444-555555555555',
   swap: null,
   phase: phaseOf(overrides.state),

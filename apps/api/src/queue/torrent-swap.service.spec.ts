@@ -41,6 +41,8 @@ const item = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   state: 'published',
   attempts: 0,
   lastError: null,
+  queuePriority: 0,
+  jumpedAt: null,
   chainId: 'root-download',
   swapIndex: 1,
   swapReason: 'no_peers',
@@ -214,7 +216,10 @@ const build = (
 
   const releases = { list } as unknown as ReleasesService;
   const releaseRows = { findById: async () => releaseRow() } as unknown as ReleaseRepository;
-  const transmission = { removeTorrent: remove } as unknown as TransmissionPort;
+  const transmission = {
+    removeTorrent: remove,
+    moveToTop: async () => true,
+  } as unknown as TransmissionPort;
 
   const service = new TorrentSwapService(
     queue,

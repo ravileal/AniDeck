@@ -102,6 +102,8 @@ const queueRow = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   state: 'published',
   attempts: 0,
   lastError: null,
+  queuePriority: 0,
+  jumpedAt: null,
   createdAt: NOW,
   updatedAt: NOW,
   ...overrides,
@@ -147,6 +149,10 @@ class FakeQueue implements QueueRepository {
 
   constructor(active: QueueItem | null = null) {
     this.item = active;
+  }
+
+  async markJumped(): Promise<QueueItem | null> {
+    return null;
   }
 
   async create(input: NewQueueItem): Promise<QueueItem> {

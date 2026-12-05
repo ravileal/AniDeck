@@ -107,6 +107,8 @@ export function QueuePage(): ReactElement {
       busy={actions.busyId === item.id}
       onRetry={actions.handlers.onRetry}
       onCancel={actions.handlers.onCancel}
+      onJump={actions.handlers.onJump}
+      onRemoveQueue={actions.handlers.onRemoveQueue}
       onPause={actions.handlers.onPause}
       onResume={actions.handlers.onResume}
       onDeleteFiles={actions.handlers.onDeleteFiles}

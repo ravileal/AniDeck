@@ -12,7 +12,7 @@ import {
   torrentFileName,
 } from '../../api/queue';
 import { progressLabel } from '../../api/queueStream';
-import { transferOf } from '../../api/transfer';
+import { isWaitingInQueue, transferOf } from '../../api/transfer';
 import type { TransferVerdict } from '../../api/transfer';
 import { queueSwapReasonLabel, queueSwapTitle } from '../../api/queueSwap';
 import { formatBytes } from '../../api/releases';
@@ -45,6 +45,7 @@ import { hasRemovedFiles, rowLabel, rowTone } from './removedFiles';
 export const QUEUE_ROW_KINDS = [
   'queued',
   'preparing',
+  'waiting',
   'downloading',
   'paused',
   'importing',
@@ -59,6 +60,7 @@ export type QueueRowKind = (typeof QUEUE_ROW_KINDS)[number];
 
 /** The verbs a row can draw. Order lives in the component, not here. */
 export const QUEUE_ROW_ACTION_LIST = [
+  'jump',
   'play',
   'history',
   'retry',
@@ -66,6 +68,7 @@ export const QUEUE_ROW_ACTION_LIST = [
   'pause',
   'resume',
   'cancel',
+  'removeQueue',
   'deleteFiles',
 ] as const;
 
@@ -122,6 +125,10 @@ export interface QueueRowState {
   transfer: TransferVerdict;
   label: string;
   tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+  /** The client holds the torrent in its download queue and the row was not jumped yet. */
+  waiting: boolean;
+  /** The user already jumped this row: it is a normal download again. */
+  jumped: boolean;
   swapped: boolean;
   /** The dropped-torrent chip, when the tracker replaced an earlier torrent (T28.4). */
   swapChip: { label: string; title: string } | null;
@@ -259,12 +266,22 @@ export function deriveQueueRowState(input: QueueRowInput): QueueRowState {
     clientKnown: input.progressStale !== true,
   });
 
+  // The shared predicate: an in-flight row the client holds in its queue, not jumped yet. A jumped
+  // or started row is a normal download and keeps its own kind.
+  const waiting =
+    (item.state === 'queued' || item.state === 'published' || item.state === 'downloading') &&
+    item.jumpedAt == null &&
+    isWaitingInQueue(transfer);
+  const jumped = item.jumpedAt != null;
+
   return {
-    kind: kindOf(item),
+    kind: waiting ? 'waiting' : kindOf(item),
     item,
     transfer,
     label: rowLabel(item, queueRowStateLabel(item, transfer)),
     tone: rowTone(item, queueRowStateTone(item, transfer)),
+    waiting,
+    jumped,
     swapped: swap !== null && swap.count > 0,
     swapChip: swap === null || swap.count === 0 ? null : swapChipOf(swap),
     infoHash: item.source?.infoHash ?? null,

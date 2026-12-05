@@ -31,6 +31,8 @@ export const QUEUE_ROW_GRANTS: Readonly<Record<QueueRowKind, ActionSet>> = Objec
   queued: ['cancel', 'pause', 'files'],
   // The player is still accepting the torrent: same in-flight verbs, and watchable while it lands.
   preparing: ['play', 'cancel', 'pause', 'files'],
+  // The client holds it in its download queue: jump to the front, or drop it from the queue.
+  waiting: ['jump', 'removeQueue', 'files'],
   downloading: ['play', 'cancel', 'pause', 'files'],
   // The pause marker on an in-flight row: pause is gone, resume takes its place.
   paused: ['play', 'cancel', 'resume', 'files'],
@@ -72,6 +74,12 @@ const allowed = (row: QueueRowState, action: QueueRowAction): boolean => {
     case 'resume':
       return row.offers.resume === true && canResumeQueueItem(row.item);
     case 'cancel':
+      return canCancel(row.item.state);
+    case 'jump':
+      // Only a waiting row with a torrent to name to the client can be moved to the front.
+      return row.waiting && row.infoHash !== null;
+    case 'removeQueue':
+      // Remove-from-queue is the existing cancel: the same in-flight states, no new route.
       return canCancel(row.item.state);
     case 'deleteFiles':
       return (

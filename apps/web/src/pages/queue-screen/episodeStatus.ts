@@ -1,5 +1,5 @@
 import type { EpisodeDTO, EpisodeStatus } from '../../api/types';
-import { isMoving, transferSentence } from '../../api/transfer';
+import { isMoving, isWaitingInQueue, transferSentence } from '../../api/transfer';
 import type { TransferVerdict } from '../../api/transfer';
 import { hasAirDate, UNKNOWN_AIR_DATE_LABEL } from '../components/airDate';
 import { episodeFailureReason } from './episodeFailure';
@@ -61,6 +61,17 @@ const FUTURE_STATUS_LABELS: Partial<Record<EpisodeStatus, string>> = {
   untracked: EPISODE_STATUS_LABELS.upcoming,
 };
 
+/**
+ * A downloading episode the client is still holding in its download queue. The jump is deliberately
+ * NOT part of this test: jumping moves the row to the front — the icons go back to play/download —
+ * but the episode has not started downloading until the client says so (status 4), and the tag has
+ * to keep telling the user it is still waiting. Only `transferOf` can end this wait.
+ */
+const isWaitingDownload = (
+  episode: EpisodeDTO,
+  transfer: TransferVerdict | null | undefined,
+): boolean => episode.status === 'downloading' && isWaitingInQueue(transfer);
+
 /** An aired row that is waiting for a download wears the same warning tone as `ready`. */
 export const episodeStatusTone = (
   episode: EpisodeDTO,
@@ -68,6 +79,8 @@ export const episodeStatusTone = (
   transfer?: TransferVerdict | null,
 ): 'success' | 'info' | 'warning' | 'neutral' | 'danger' => {
   const tone = EPISODE_STATUS_TONES[episode.status];
+  // A waiting download is not a warning: nothing is wrong, it just has not started yet.
+  if (isWaitingDownload(episode, transfer)) return 'info';
   if (episode.status === 'downloading' && transfer !== null && transfer !== undefined) {
     // A transfer nobody confirms is a wait to look at, not a healthy download.
     if (transfer.kind === 'absent' || transfer.kind === 'stalled' || transfer.kind === 'arrived') {
@@ -133,6 +146,9 @@ export const episodeStatusLabel = (
 ): string => {
   const phase = phaseLabel(episode);
   if (phase !== null) return phase;
+  // Waiting in the client's queue is its own word, ahead of the pack position: the episode has not
+  // started, so "2 de 3" would claim a progress it does not have.
+  if (isWaitingDownload(episode, transfer)) return 'Fila de download';
   if (episode.status === 'downloading' && transfer !== null && transfer !== undefined) {
     const sentence = transferSentence(transfer);
     if (sentence !== null) return isMoving(transfer) ? (packLabel(episode) ?? '') : sentence;

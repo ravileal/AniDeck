@@ -200,6 +200,29 @@ export class QueueItemWrites extends QueueStore {
     return item;
   }
 
+  /**
+   * Moves one row to the front of the local queue (T-jumpq). The rank is computed by SQLite in the
+   * same UPDATE, so two concurrent jumps cannot both read the old maximum, and nothing else is read
+   * before writing. The state is untouched: a jump changes which torrent runs next, not where the
+   * row is in the state machine.
+   */
+  async markJumped(id: string, at: string): Promise<QueueItem | null> {
+    const updated = await this.db.transaction(async (trx): Promise<number> => {
+      const changed = await trx(ITEMS)
+        .where('id', id)
+        .update({
+          queue_priority: trx.raw('(select coalesce(max(queue_priority), 0) + 1 from queue_items)'),
+          jumped_at: at,
+          updated_at: at,
+        });
+      return changed;
+    });
+    if (updated === 0) return null;
+    const item = await this.findById(id);
+    this.mutated();
+    return item;
+  }
+
   async markPrepareState(
     id: string,
     state: PrepareState,

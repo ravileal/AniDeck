@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { QueueItemDTO, QueuePhase, QueueState } from '../../api/types';
+import type { QueueItemDTO, QueuePhase, QueueState, TorrentProgressDTO } from '../../api/types';
 import { actionsFor } from './queueRowActions';
 import { deriveQueueRowState } from './queueRowState';
 
@@ -56,11 +56,75 @@ const importedItem = (overrides: Partial<QueueItemDTO> = {}): QueueItemDTO => ({
   prepareError: null,
   downloadRemovedAt: null,
   pausedAt: null,
+  queuePriority: 0,
+  jumpedAt: null,
   chainId: '11111111-2222-3333-4444-555555555555',
   swap: null,
   phase: phaseOf(overrides.state),
   ...overrides,
   // The api derives the phase from the state; a case that overrides one must move the other too.
+});
+
+const sample = (overrides: Partial<TorrentProgressDTO> = {}): TorrentProgressDTO => ({
+  infoHash: '0123456789abcdef0123456789abcdef01234567',
+  name: 'Yagate Kimi ni Naru - 01.mkv',
+  percent: 0,
+  rateDownload: 0,
+  rateUpload: 0,
+  etaSeconds: null,
+  status: 3,
+  leftBytes: 1_000,
+  totalBytes: 2_000,
+  downloadedBytes: 1_000,
+  downloadDir: '/downloads/anime',
+  error: 0,
+  errorString: '',
+  ...overrides,
+});
+
+describe('deriveQueueRowState — waiting in the client queue (T-jumpq)', () => {
+  it('reads a status 3 torrent as waiting and offers jump/remove without play', () => {
+    const row = deriveQueueRowState({
+      item: importedItem({ state: 'downloading' }),
+      progress: sample(),
+      offers: { files: true },
+    });
+
+    expect(row.kind).toBe('waiting');
+    expect(row.waiting).toBe(true);
+    expect(row.jumped).toBe(false);
+    expect(row.label).toBe('Fila de download');
+    expect(actionsFor(row)).toEqual(['jump', 'removeQueue', 'files']);
+  });
+
+  it('drops the jump and remove once the row was jumped', () => {
+    const row = deriveQueueRowState({
+      item: importedItem({
+        state: 'downloading',
+        jumpedAt: '2026-12-04T20:00:00.000Z',
+      }),
+      progress: sample(),
+      offers: { files: true },
+    });
+
+    expect(row.kind).toBe('downloading');
+    expect(row.waiting).toBe(false);
+    expect(row.jumped).toBe(true);
+    expect(actionsFor(row)).not.toContain('jump');
+    expect(actionsFor(row)).not.toContain('removeQueue');
+  });
+
+  it('keeps the normal play/cancel verbs once the client starts it (status 4)', () => {
+    const row = deriveQueueRowState({
+      item: importedItem({ state: 'downloading' }),
+      progress: sample({ status: 4, rateDownload: 1_000, percent: 43 }),
+      offers: { files: true },
+    });
+
+    expect(row.kind).toBe('downloading');
+    expect(row.waiting).toBe(false);
+    expect(actionsFor(row)).toEqual(['play', 'cancel', 'files']);
+  });
 });
 
 describe('deriveQueueRowState — removed library files', () => {

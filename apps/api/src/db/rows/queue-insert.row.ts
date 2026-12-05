@@ -29,6 +29,8 @@ export const buildQueueItemRow = (
   removed_episodes: '[]',
   download_removed_at: null,
   paused_at: null,
+  queue_priority: withDefault(input.queuePriority, 0),
+  jumped_at: null,
   prepare_state: withDefault(input.prepareState, null),
   prepare_error: null,
   chain_id: withDefault(input.chainId, null),

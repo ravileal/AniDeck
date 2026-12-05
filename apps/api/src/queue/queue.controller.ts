@@ -84,6 +84,16 @@ export class QueueController {
   }
 
   /**
+   * `POST /api/v1/queue/:id/jump` (T-jumpq): puts the torrent at the front of the download queue.
+   * 200 like pause/resume — the client answered before the row was written.
+   */
+  @Post(':id/jump')
+  @HttpCode(200)
+  jump(@Param('id') id: string): Promise<QueueItemDto> {
+    return this.service.jump(id);
+  }
+
+  /**
    * `POST /api/v1/queue/refresh` (T25.1, announced since T29.1): asks the hub to take a
    * download-progress sample now. Declared **before** the `:id` routes so a literal path never
    * reaches a param route.

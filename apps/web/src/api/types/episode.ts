@@ -47,6 +47,8 @@ export interface EpisodeDownloadRefDTO {
   prepareError: string | null;
   /** Why the download ended (`hub_unavailable`, …), or `null` (T85). */
   lastError: string | null;
+  /** ISO-8601 UTC when the user jumped this download to the front; `null` otherwise. */
+  jumpedAt: string | null;
 }
 
 /** Where playback stopped for one episode (T37 F5); `watched` is the api's verdict, never recomputed. */
@@ -147,6 +149,8 @@ export interface EpisodeDownloadDTO {
   phase: QueuePhase;
   /** Why the preparation failed, or `null`. */
   prepareError: string | null;
+  /** ISO-8601 UTC when the user jumped this download to the front; `null` otherwise. */
+  jumpedAt: string | null;
   createdAt: string;
   updatedAt: string;
   pack: boolean;

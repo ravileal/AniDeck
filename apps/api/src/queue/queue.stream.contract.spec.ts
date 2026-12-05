@@ -102,6 +102,8 @@ const CONTRACT_ITEM: QueueItemDto = {
   removedEpisodes: [],
   downloadRemovedAt: null,
   pausedAt: null,
+  queuePriority: 0,
+  jumpedAt: null,
   chainId: '11111111-2222-3333-4444-555555555555',
   swap: null,
   createdAt: '2026-11-04T11:59:00.000Z',

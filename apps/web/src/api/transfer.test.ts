@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { QueuePhase, QueueState, TorrentProgressDTO } from './types';
 import {
   isMoving,
+  isWaitingInQueue,
+  TRANSMISSION_DOWNLOAD_WAIT,
   transferBadge,
   transferForEpisode,
   transferOf,
@@ -55,6 +57,30 @@ describe('transferOf — what proves a transfer', () => {
     });
   });
 
+  it('is queued when the client holds it in its download queue (status 3)', () => {
+    expect(
+      facts('published', 'downloading', {
+        sample: sample({ status: TRANSMISSION_DOWNLOAD_WAIT, leftBytes: 1_000 }),
+      }),
+    ).toEqual({ kind: 'queued', percent: 43 });
+  });
+
+  it('is arrived when the client already has every byte, even at status 3', () => {
+    expect(
+      facts('published', 'downloading', {
+        sample: sample({ status: TRANSMISSION_DOWNLOAD_WAIT, leftBytes: 0 }),
+      }),
+    ).toEqual({ kind: 'arrived', percent: 43 });
+  });
+
+  it('does not read a stale rate: a stopped torrent (status 0) is stalled', () => {
+    expect(
+      facts('published', 'downloading', {
+        sample: sample({ status: 0, rateDownload: 900, leftBytes: 1_000 }),
+      }),
+    ).toEqual({ kind: 'stalled', percent: 43 });
+  });
+
   it('is arrived on a complete torrent the import never took', () => {
     expect(
       facts('published', 'downloading', { sample: sample({ percent: 100, leftBytes: 0 }) }),
@@ -79,6 +105,18 @@ describe('transferOf — what proves a transfer', () => {
   it('never claims a transfer before the client owns the torrent', () => {
     expect(facts('published', 'preparing')).toEqual({ kind: 'not_started', percent: null });
     expect(facts('queued', 'queued')).toEqual({ kind: 'not_started', percent: null });
+  });
+
+  it('lets the client speak for a published row the phase still calls `queued`', () => {
+    // The regression: a bulk grab never went through the player, so the api hands `phase: 'queued'`
+    // and the row used to answer `not_started` even with the torrent moving in the client.
+    expect(
+      facts('published', 'queued', { sample: sample({ status: 4, rateDownload: 900 }) }),
+    ).toEqual({ kind: 'moving', percent: 43 });
+    expect(facts('published', 'queued', { sample: sample({ status: 3, leftBytes: 10 }) })).toEqual({
+      kind: 'queued',
+      percent: 43,
+    });
   });
 
   it('is settled for every terminal state, whatever an old torrent is doing', () => {
@@ -134,6 +172,19 @@ describe('the words', () => {
     expect(isMoving({ kind: 'moving', percent: 1 })).toBe(true);
     expect(isMoving({ kind: 'stalled', percent: 1 })).toBe(false);
     expect(isMoving(null)).toBe(false);
+  });
+
+  it('says Fila de download for the client queue, without a percent', () => {
+    expect(transferBadge({ kind: 'queued', percent: 43 })).toBe('Fila de download');
+    expect(transferSentence({ kind: 'queued', percent: 43 })).toBe('Fila de download');
+  });
+
+  it('treats the client queue and the api pre-client phase as waiting, nothing else', () => {
+    expect(isWaitingInQueue({ kind: 'queued', percent: 1 })).toBe(true);
+    expect(isWaitingInQueue({ kind: 'not_started', percent: null })).toBe(true);
+    expect(isWaitingInQueue({ kind: 'undetermined', percent: null })).toBe(false);
+    expect(isWaitingInQueue({ kind: 'absent', percent: null })).toBe(false);
+    expect(isWaitingInQueue(null)).toBe(false);
   });
 });
 

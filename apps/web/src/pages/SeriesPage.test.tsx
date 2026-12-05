@@ -140,6 +140,7 @@ const download = (overrides: Partial<EpisodeDownloadDTO> = {}): EpisodeDownloadD
   state: 'imported',
   phase: 'imported',
   prepareError: null,
+  jumpedAt: null,
   createdAt: '2026-10-30T03:00:00.000Z',
   updatedAt: '2026-10-30T03:10:00.000Z',
   pack: false,
@@ -384,6 +385,8 @@ const queueItem = {
   season: 1,
   episodes: [2],
   state: 'queued',
+  queuePriority: 0,
+  jumpedAt: null,
   attempts: 0,
   lastError: null,
   createdAt: '2026-10-30T03:00:00.000Z',
@@ -900,6 +903,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
         phase: 'downloading',
         prepareError: null,
         lastError: null,
+        jumpedAt: null,
       },
     }),
     realEpisode(3, {
@@ -911,6 +915,7 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
         phase: 'failed',
         prepareError: null,
         lastError: null,
+        jumpedAt: null,
       },
     }),
     realEpisode(4, { status: 'ready' }),
@@ -1370,7 +1375,12 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
       episodes: [
         realEpisode(2, {
           status: 'downloading',
-          download: { ...download({ state: 'downloading' }), infoHash: null, lastError: null },
+          download: {
+            ...download({ state: 'downloading' }),
+            infoHash: null,
+            lastError: null,
+            jumpedAt: null,
+          },
         }),
       ],
     };
@@ -1505,13 +1515,178 @@ describe('SeriesPage — episode row states and actions (T20.1)', () => {
     expect(rowTextOf(ring)).not.toMatch(/Baixando|faltam/);
   });
 
+  it('labels a client-queued episode and swaps play/download for jump/remove (T-jumpq)', async () => {
+    const queued: SeriesDetailDTO = {
+      ...series,
+      episodes: [
+        realEpisode(2, {
+          status: 'downloading',
+          download: {
+            queueItemId: 'q-2',
+            state: 'downloading',
+            infoHash: null,
+            phase: 'downloading',
+            prepareError: null,
+            lastError: null,
+            jumpedAt: null,
+          },
+        }),
+      ],
+    };
+    const base = pageHandler(queued);
+    stubApi((url, init) => {
+      if (url === '/api/v1/episodes/202/playback') {
+        return jsonResponse({
+          body: {
+            enabled: true,
+            mode: 'live',
+            hash: 'abc',
+            file_index: 0,
+            title: 'E02',
+            hls_url: null,
+            playerUrl: null,
+            playerBaseUrl: '',
+            playerToken: '',
+            subtitle: { state: 'none', source: 'none', translated: false, track: null },
+          },
+        });
+      }
+      return base(url, init);
+    });
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+
+    renderPage();
+
+    const table = await screen.findByRole('table', { name: 'Episódios' });
+    await waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThan(0));
+    const stream = FakeEventSource.instances[0];
+    if (stream === undefined) throw new Error('the page did not listen to the queue stream');
+
+    await act(async () => {
+      stream.emit('queue', {
+        revision: 1,
+        generatedAt: '2026-12-04T20:00:00.000Z',
+        count: 1,
+        items: [
+          {
+            id: 'q-2',
+            seriesId: 7,
+            releaseId: 41,
+            season: 1,
+            episodes: [2],
+            state: 'downloading',
+            queuePriority: 0,
+            jumpedAt: null,
+            attempts: 0,
+            lastError: null,
+            createdAt: '2026-12-04T20:00:00.000Z',
+            updatedAt: '2026-12-04T20:00:00.000Z',
+            series: { id: 7, title: 'Yagate Kimi ni Naru' },
+            source: {
+              indexer: 'nyaa',
+              title: 'Yagate Kimi ni Naru S01E02',
+              pageUrl: null,
+              infoHash: 'abc',
+              size: 1_400_000_000,
+              category: null,
+            },
+            timeline: [],
+            files: [],
+            translation: null,
+          },
+        ],
+      });
+      stream.emit('progress', {
+        topic: 'download.progress',
+        seq: 1,
+        receivedAt: '2026-12-04T20:00:00.000Z',
+        payload: {
+          source: 'hub',
+          sampledAt: '2026-12-04T20:00:00.000Z',
+          count: 1,
+          torrents: [
+            {
+              infoHash: 'abc',
+              name: 'Yagate Kimi ni Naru S01E02',
+              percent: 0,
+              rateDownload: 0,
+              rateUpload: 0,
+              etaSeconds: null,
+              status: 3,
+              leftBytes: 800,
+              totalBytes: 1_400,
+              downloadedBytes: 600,
+              downloadDir: '/downloads/anime',
+              error: 0,
+              errorString: '',
+            },
+          ],
+        },
+      });
+    });
+
+    // The queue is the client's own status 3: the leading glyph removes and the play slot jumps.
+    expect(
+      await within(table).findByRole('button', { name: 'Remover da fila de E02' }),
+    ).toBeTruthy();
+    expect(within(table).getByRole('button', { name: 'Furar fila de E02' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Assistir E02' })).toBeNull();
+    expect(within(table).getByText('Fila de download')).toBeTruthy();
+
+    // Status 4 means the client started it: the normal play and download picker are back.
+    await act(async () => {
+      stream.emit('progress', {
+        topic: 'download.progress',
+        seq: 2,
+        receivedAt: '2026-12-04T20:00:02.000Z',
+        payload: {
+          source: 'hub',
+          sampledAt: '2026-12-04T20:00:02.000Z',
+          count: 1,
+          torrents: [
+            {
+              infoHash: 'abc',
+              name: 'Yagate Kimi ni Naru S01E02',
+              percent: 43,
+              rateDownload: 2_000_000,
+              rateUpload: 0,
+              etaSeconds: 30,
+              status: 4,
+              leftBytes: 800,
+              totalBytes: 1_400,
+              downloadedBytes: 600,
+              downloadDir: '/downloads/anime',
+              error: 0,
+              errorString: '',
+            },
+          ],
+        },
+      });
+    });
+
+    expect(await within(table).findByRole('button', { name: 'Assistir E02' })).toBeTruthy();
+    // T85: once a transfer is proven the download control carries the share in its own name (the
+    // ring is the arc and the number inside it), so the picker is the `43%` variant, not the plain one.
+    expect(
+      within(table).getByRole('button', { name: 'Opções de download de E02, 43% baixado' }),
+    ).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: 'Remover da fila de E02' })).toBeNull();
+    expect(within(table).queryByRole('button', { name: 'Furar fila de E02' })).toBeNull();
+  });
+
   it('draws the cancel of a downloading row as an icon with the whole sentence (T64)', async () => {
     const downloading: SeriesDetailDTO = {
       ...series,
       episodes: [
         realEpisode(2, {
           status: 'downloading',
-          download: { ...download({ state: 'downloading' }), infoHash: null, lastError: null },
+          download: {
+            ...download({ state: 'downloading' }),
+            infoHash: null,
+            lastError: null,
+            jumpedAt: null,
+          },
         }),
       ],
     };
@@ -2054,6 +2229,7 @@ describe('SeriesPage — airing status and released episodes (T26.3)', () => {
             phase: 'failed',
             prepareError: null,
             lastError: null,
+            jumpedAt: null,
           },
         }),
       ],

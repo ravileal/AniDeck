@@ -131,6 +131,11 @@ export interface QueueRepository {
    */
   markPaused(id: string, at: string | null): Promise<QueueItem | null>;
   /**
+   * Moves one in-flight row to the front of the local queue: `queue_priority` becomes
+   * max(priority)+1 and `jumped_at` is stamped. Never touches `state`.
+   */
+  markJumped(id: string, at: string): Promise<QueueItem | null>;
+  /**
    * Writes the player preparation leg of a row (T71): `preparing` while the player accepts the
    * torrent, `ready` once it carries it, `failed` with the reason. Never touches `state`: the
    * download client's pipeline is not the player's business, and a player that never accepted the

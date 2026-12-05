@@ -407,6 +407,8 @@ const queueItem = {
   season: 1,
   episodes: [3],
   state: 'queued',
+  queuePriority: 0,
+  jumpedAt: null,
 } as unknown as QueueItemDTO;
 
 describe('downloadEpisode (T49)', () => {

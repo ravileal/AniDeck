@@ -39,6 +39,7 @@ export const downloadEpisode = async (
     state: item.state,
     phase: queuePhaseOf(item.state, item.prepareState ?? null),
     prepareError: item.prepareError ?? null,
+    jumpedAt: item.jumpedAt ?? null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     pack: item.episodes.length > 1,

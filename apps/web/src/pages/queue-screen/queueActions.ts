@@ -1,6 +1,7 @@
 import {
   cancelQueueItem,
   deleteQueueFiles,
+  jumpQueueItem,
   pauseQueueItem,
   resumeQueueItem,
   retryQueueItem,
@@ -14,7 +15,15 @@ import {
  * readable and makes "which request does `retry` send" a lookup instead of a branch.
  */
 
-export const QUEUE_ACTIONS = ['retry', 'cancel', 'pause', 'resume', 'deleteFiles'] as const;
+export const QUEUE_ACTIONS = [
+  'retry',
+  'cancel',
+  'jump',
+  'removeQueue',
+  'pause',
+  'resume',
+  'deleteFiles',
+] as const;
 
 export type QueueAction = (typeof QUEUE_ACTIONS)[number];
 
@@ -23,6 +32,8 @@ export const QUEUE_REQUESTS: Readonly<Record<QueueAction, (id: string) => Promis
   Object.freeze({
     retry: retryQueueItem,
     cancel: cancelQueueItem,
+    jump: jumpQueueItem,
+    removeQueue: cancelQueueItem,
     pause: pauseQueueItem,
     resume: resumeQueueItem,
     deleteFiles: deleteQueueFiles,
@@ -31,6 +42,8 @@ export const QUEUE_REQUESTS: Readonly<Record<QueueAction, (id: string) => Promis
 export const ACTION_DONE: Readonly<Record<QueueAction, string>> = Object.freeze({
   retry: 'Tentativa reiniciada',
   cancel: 'Download cancelado',
+  jump: 'Fila furada',
+  removeQueue: 'Removido da fila',
   pause: 'Download pausado',
   resume: 'Download retomado',
   deleteFiles: 'Arquivos apagados',
@@ -39,6 +52,8 @@ export const ACTION_DONE: Readonly<Record<QueueAction, string>> = Object.freeze(
 export const ACTION_FAILED: Readonly<Record<QueueAction, string>> = Object.freeze({
   retry: 'Não foi possível tentar novamente',
   cancel: 'Não foi possível cancelar',
+  jump: 'Não foi possível furar a fila',
+  removeQueue: 'Não foi possível remover da fila',
   pause: 'Não foi possível pausar',
   resume: 'Não foi possível retomar',
   deleteFiles: 'Não foi possível apagar os arquivos',
@@ -47,6 +62,8 @@ export const ACTION_FAILED: Readonly<Record<QueueAction, string>> = Object.freez
 export const ACTION_TONE: Readonly<Record<QueueAction, 'info' | 'warning'>> = Object.freeze({
   retry: 'info',
   cancel: 'warning',
+  jump: 'info',
+  removeQueue: 'info',
   pause: 'info',
   resume: 'info',
   deleteFiles: 'warning',
@@ -59,6 +76,7 @@ export const ACTION_TONE: Readonly<Record<QueueAction, 'info' | 'warning'>> = Ob
 export const ACTIONS_THAT_SWAP: ReadonlySet<QueueAction> = new Set<QueueAction>([
   'retry',
   'cancel',
+  'removeQueue',
 ]);
 
 /** The api's own refusal for a download the player's client carries (T43). */

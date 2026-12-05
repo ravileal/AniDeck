@@ -206,6 +206,39 @@ describe('TransmissionClient', () => {
     expect(start).toEqual({ method: 'torrent-start', arguments: { ids: ['abcdef'] } });
   });
 
+  it('answers false from moveToTop when the client does not hold the torrent', async () => {
+    const fetchMock = replay([{ status: 200, body: recorded('torrent-get-missing.json') }]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(new TransmissionClient(config()).moveToTop('missing')).resolves.toBe(false);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      method: 'torrent-get',
+      arguments: { ids: ['missing'], fields: ['id'] },
+    });
+  });
+
+  it('sends queue-move-top when the client holds the torrent (T-jumpq)', async () => {
+    const fetchMock = replay([
+      { status: 200, body: recorded('torrent-get.json') },
+      { status: 200, body: { result: 'success', arguments: {} } },
+    ]);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(new TransmissionClient(config()).moveToTop('hash')).resolves.toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      method: 'torrent-get',
+      arguments: { ids: ['hash'], fields: ['id'] },
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      method: 'queue-move-top',
+      arguments: { ids: ['hash'] },
+    });
+  });
+
   it('surfaces a client that cannot answer a stop as transmission_unavailable (T43)', async () => {
     vi.stubGlobal(
       'fetch',

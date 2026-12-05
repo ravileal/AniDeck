@@ -123,6 +123,8 @@ export const queueRowFixture = (overrides: Partial<QueueItemDTO> = {}): QueueIte
   prepareError: null,
   downloadRemovedAt: null,
   pausedAt: null,
+  queuePriority: 0,
+  jumpedAt: null,
   chainId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
   swap: null,
   phase: phaseOf(overrides.state),

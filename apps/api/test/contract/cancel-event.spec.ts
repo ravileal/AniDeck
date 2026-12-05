@@ -68,6 +68,7 @@ const transmission: TransmissionPort = {
   removeTorrent: async () => undefined,
   stopTorrent: async () => undefined,
   startTorrent: async () => undefined,
+  moveToTop: async () => true,
 };
 
 interface CancelApp {

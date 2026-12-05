@@ -367,6 +367,7 @@ describe('invalidate — one mutation, one entry', () => {
             phase: 'downloading',
             prepareError: null,
             lastError: null,
+            jumpedAt: null,
           },
         }),
       ]),

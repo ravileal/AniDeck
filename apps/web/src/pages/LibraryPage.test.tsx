@@ -171,6 +171,8 @@ const queueItemFixture = (): QueueItemDTO =>
     season: 1,
     episodes: [3],
     state: 'queued',
+    queuePriority: 0,
+    jumpedAt: null,
   }) as unknown as QueueItemDTO;
 
 /** A playable answer the player's own read repeats (T49). */

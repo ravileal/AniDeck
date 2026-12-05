@@ -131,6 +131,14 @@ export class TransmissionStub implements TransmissionPort {
   async startTorrent(): Promise<void> {
     return;
   }
+
+  /** `queue-move-top` (T-jumpq): the stub records that the client was asked to move the torrent. */
+  readonly movedToTop: string[] = [];
+
+  async moveToTop(infoHash: string): Promise<boolean> {
+    this.movedToTop.push(infoHash);
+    return true;
+  }
 }
 
 export class RecordingPublisher implements EventPublisherPort {

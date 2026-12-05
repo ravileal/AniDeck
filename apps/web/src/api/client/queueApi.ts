@@ -54,6 +54,14 @@ export const queueApi = {
     return send<QueueItemDTO>('POST', `/api/v1/queue/${segment(id)}/cancel`, undefined, options);
   },
 
+  /**
+   * `POST /api/v1/queue/:id/jump`: moves the row's torrent to the front of the client's queue.
+   * Idempotent — a row already carrying `jumpedAt` answers its current document.
+   */
+  jumpQueueItem(id: string, options: RequestOptions = {}): Promise<QueueItemDTO> {
+    return send<QueueItemDTO>('POST', `/api/v1/queue/${segment(id)}/jump`, undefined, options);
+  },
+
   /** `POST /api/v1/queue/:id/pause` (T43): stops the torrent, keeps the row's state. */
   pauseQueueItem(id: string, options: RequestOptions = {}): Promise<QueueItemDTO> {
     return send<QueueItemDTO>('POST', `/api/v1/queue/${segment(id)}/pause`, undefined, options);

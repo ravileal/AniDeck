@@ -64,6 +64,8 @@ const row = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   state: 'published',
   attempts: 0,
   lastError: null,
+  queuePriority: 0,
+  jumpedAt: null,
   chainId: null,
   swapIndex: 0,
   swapReason: null,

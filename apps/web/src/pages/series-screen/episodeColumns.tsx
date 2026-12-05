@@ -1,8 +1,11 @@
 import type { DataTableColumn } from '@ravileal/ui';
 import type { TransferVerdict } from '../../api/transfer';
 import type { EpisodeDTO } from '../../api/types';
-import { EpisodeDownloadButton } from '../queue-screen/EpisodeDownloadButton';
-import { EpisodeActionsCell, EpisodeStatusCell } from '../components/EpisodeRow';
+import {
+  EpisodeActionsCell,
+  EpisodeLeadControl,
+  EpisodeStatusCell,
+} from '../components/EpisodeRow';
 import { airDateColumn, showsAirDates } from '../components/airDate';
 import { episodeCode, rowKey } from './rows';
 
@@ -31,6 +34,10 @@ export interface EpisodeActionHandlers {
   onArmDelete: (episode: EpisodeDTO) => void;
   onCancel: (episode: EpisodeDTO) => void;
   onRetry: (episode: EpisodeDTO) => void;
+  /** Moves a waiting download to the front of the client's queue. */
+  onJumpQueue: (episode: EpisodeDTO) => void;
+  /** Removes a waiting download from the client's queue (the existing cancel). */
+  onRemoveFromQueue: (episode: EpisodeDTO) => void;
   /**
    * T47: asks the api to probe the player again for this episode's file. The retry of a preparation
    * failure, distinct from retrying a failed download (which re-delivers the torrent).
@@ -76,6 +83,8 @@ export const buildEpisodeColumns = ({
   onCancel,
   onRetry,
   onRetryPrepare,
+  onJumpQueue,
+  onRemoveFromQueue,
   busyKey,
   removingKey,
   removedKey,
@@ -96,17 +105,17 @@ export const buildEpisodeColumns = ({
     label: 'Opções',
     width: 44,
     align: 'center',
-    render: (episode) => {
-      const code = episodeCode(episode, movie);
-      return (
-        <EpisodeDownloadButton
-          code={code}
-          percent={progressFor.get(rowKey(episode)) ?? null}
-          disabled={busyKey !== null && busyKey !== rowKey(episode)}
-          onOpen={() => onOptions(episode)}
-        />
-      );
-    },
+    render: (episode) => (
+      <EpisodeLeadControl
+        episode={episode}
+        code={episodeCode(episode, movie)}
+        transfer={transferFor.get(rowKey(episode)) ?? null}
+        percent={progressFor.get(rowKey(episode)) ?? null}
+        disabled={busyKey !== null && busyKey !== rowKey(episode)}
+        onOpen={onOptions}
+        onRemoveFromQueue={onRemoveFromQueue}
+      />
+    ),
   },
   {
     key: 'number',
@@ -150,6 +159,7 @@ export const buildEpisodeColumns = ({
         removing={removingKey === rowKey(episode)}
         removed={removedKey === rowKey(episode)}
         armed={armedKey === rowKey(episode)}
+        transfer={transferFor.get(rowKey(episode)) ?? null}
         disabled={busyKey !== null && busyKey !== rowKey(episode)}
         onGrab={onGrab}
         onCancel={onCancel}
@@ -159,6 +169,8 @@ export const buildEpisodeColumns = ({
         onMonitor={onMonitor}
         onWatched={onWatched}
         onRetryPrepare={onRetryPrepare}
+        onJumpQueue={onJumpQueue}
+        onRemoveFromQueue={onRemoveFromQueue}
       />
     ),
   },

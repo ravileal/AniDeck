@@ -19,7 +19,10 @@ export class QueueItemQueries extends QueueStore {
   async list(filter: { state?: QueueState } = {}): Promise<QueueItem[]> {
     const query = this.db<QueueItemRow>(ITEMS).select('*');
     if (filter.state !== undefined) query.where('state', parseQueueState(filter.state));
-    const rows = await query.orderBy('created_at', 'desc').orderBy('id', 'desc');
+    const rows = await query
+      .orderBy('queue_priority', 'desc')
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc');
     return rows.map(mapQueueItem);
   }
 
@@ -31,7 +34,10 @@ export class QueueItemQueries extends QueueStore {
     if (filter.state !== undefined) {
       query.where(`${ITEMS}.state`, parseQueueState(filter.state));
     }
-    const rows = await query.orderBy(`${ITEMS}.created_at`, 'desc').orderBy(`${ITEMS}.id`, 'desc');
+    const rows = await query
+      .orderBy(`${ITEMS}.queue_priority`, 'desc')
+      .orderBy(`${ITEMS}.created_at`, 'desc')
+      .orderBy(`${ITEMS}.id`, 'desc');
     return rows.map(mapQueueItemWithContext);
   }
 

@@ -26,6 +26,8 @@ const handlers = (episodes: EpisodeDTO[]) => ({
   onCancel: noop,
   onRetry: noop,
   onRetryPrepare: noop,
+  onJumpQueue: noop,
+  onRemoveFromQueue: noop,
   busyKey: null,
   removingKey: null,
   removedKey: null,

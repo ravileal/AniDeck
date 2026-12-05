@@ -47,6 +47,7 @@ const transmission: TransmissionPort = {
   removeTorrent: async () => undefined,
   stopTorrent: async () => undefined,
   startTorrent: async () => undefined,
+  moveToTop: async () => true,
 };
 
 const config = { hubUrl: 'http://127.0.0.1:8095', importMode: 'copy' } as unknown as AppConfig;

@@ -17,8 +17,16 @@ import type { QueuePhase, QueueState, TorrentProgressDTO } from './types';
  * Pure: no React, no fetch, no clock.
  */
 
+/**
+ * Transmission's `TR_STATUS_DOWNLOAD_WAIT`: the client holds the torrent but has not started it —
+ * the only proof that it is waiting in the client's download queue. `rateDownload` is never used
+ * for this: a paused torrent keeps an old rate, so a read rate says nothing about waiting.
+ */
+export const TRANSMISSION_DOWNLOAD_WAIT = 3;
+
 /** What the evidence says a row is doing, transfer-wise. */
 export const TRANSFER_KINDS = [
+  'queued',
   'moving',
   'stalled',
   'arrived',
@@ -87,27 +95,39 @@ const shareOf = (value: number | null | undefined): number | null =>
 
 /**
  * The one judgement. Order matters: a settled row is settled whatever its old torrent is doing (a
- * seeding torrent at 100 % is not a download), a row still preparing has no bytes to judge, and only
- * a row the client should be fetching gets a sample verdict.
+ * seeding torrent at 100 % is not a download), and only a row the client should be fetching gets a
+ * sample verdict.
+ *
+ * The api's `queued`/`preparing` phase is a statement about *handing the torrent over*, and it is
+ * only the whole truth while the client has nothing to say. As soon as a sample names the torrent,
+ * the client's own status is the fact: a `published` row the client is running reads `Baixando`, one
+ * the client holds in its download queue reads `Fila de download`. Gating on the phase first made
+ * every bulk-grabbed row (`prepareState: null` → phase `queued`) mute forever.
  */
 export function transferOf(facts: TransferFacts): TransferVerdict {
   const phase = phaseOf(facts);
   if (SETTLED_PHASES.has(phase)) return { kind: 'settled', percent: null };
-  if (NOT_STARTED_PHASES.has(phase)) return { kind: 'not_started', percent: null };
 
   const sample = facts.sample ?? null;
   if (sample === null) {
+    if (NOT_STARTED_PHASES.has(phase)) return { kind: 'not_started', percent: null };
     return { kind: facts.clientKnown === true ? 'absent' : 'undetermined', percent: null };
   }
 
   const percent = shareOf(sample.percent);
+  // Status 3 is the client's own word for "queued, not started". A finished torrent (nothing left)
+  // is `arrived` even if the code lags at 3 — the client already has every byte.
+  if (sample.status === TRANSMISSION_DOWNLOAD_WAIT && sample.leftBytes > 0) {
+    return { kind: 'queued', percent };
+  }
   // The client already has every byte: the transfer is over and whatever is missing is the import.
   if (sample.leftBytes <= 0 || (percent !== null && percent >= 100)) {
     return { kind: 'arrived', percent: percent ?? 100 };
   }
-  // A sample with nothing left to fetch is `arrived`; anything below that is moving only if the
-  // client reports a read rate — a paused or peerless torrent keeps its percent and reports `0`.
-  if (sample.rateDownload > 0) return { kind: 'moving', percent };
+  // A sample with nothing left to fetch is `arrived`. Below that, a stopped torrent (status 0)
+  // keeps an old rate, so its rate must not make it look like a transfer; only a sample the client
+  // reports as downloading may be `moving`. A peerless torrent also keeps its percent and reports 0.
+  if (sample.status !== 0 && sample.rateDownload > 0) return { kind: 'moving', percent };
   return { kind: 'stalled', percent };
 }
 
@@ -115,6 +135,8 @@ export function transferOf(facts: TransferFacts): TransferVerdict {
 export function transferBadge(verdict: TransferVerdict | null | undefined): string | null {
   if (verdict === null || verdict === undefined) return null;
   switch (verdict.kind) {
+    case 'queued':
+      return 'Fila de download';
     case 'moving':
       return 'Baixando';
     case 'stalled':
@@ -139,6 +161,10 @@ export function transferSentence(verdict: TransferVerdict | null | undefined): s
   if (verdict === null || verdict === undefined) return null;
   const percent = verdict.percent;
   switch (verdict.kind) {
+    case 'queued':
+      // The position in the queue is the fact, not the bytes: printing the percent would suggest
+      // the torrent is moving.
+      return 'Fila de download';
     case 'moving':
       return percent === null ? 'Baixando' : `Baixando ${percent}%`;
     case 'stalled':
@@ -158,6 +184,14 @@ export function transferSentence(verdict: TransferVerdict | null | undefined): s
 /** `true` only for a verdict that proves bytes are coming down right now. */
 export const isMoving = (verdict: TransferVerdict | null | undefined): boolean =>
   verdict?.kind === 'moving';
+
+/**
+ * Whether the download is waiting in a queue. `queued` is the client's own status 3; `not_started`
+ * is the api's `queued`/`preparing` phase (the torrent is not in the client yet). `undetermined`
+ * and `absent` are NOT waiting: nobody proved anything, or the client does not hold the torrent.
+ */
+export const isWaitingInQueue = (verdict: TransferVerdict | null | undefined): boolean =>
+  verdict?.kind === 'queued' || verdict?.kind === 'not_started';
 
 /**
  * The verdict a screen paints for one queue row of one episode. The row is picked by
