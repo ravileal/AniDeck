@@ -20,6 +20,7 @@
         "focus": null,
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -41,6 +42,7 @@
         "focus": "4:10",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -62,6 +64,7 @@
         "focus": "4:11",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -91,6 +94,7 @@
         "focus": "4:12",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -121,6 +125,7 @@
         "focus": "4:13",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -142,6 +147,7 @@
         "focus": null,
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -163,6 +169,7 @@
         "focus": null,
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -184,6 +191,7 @@
         "focus": null,
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -205,6 +213,7 @@
         "focus": null,
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -217,15 +226,16 @@
       "approach": ["ArrowDown"],
       "enter": null,
       "expected": "explica por que o episódio 4:6 falhou",
-      "facts": ["none"],
+      "facts": ["dialog:S04E06"],
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
         "requests": [],
         "marks": ["situation:downloading"],
-        "focus": "4:6",
+        "focus": null,
         "armed": [],
         "owned": [],
+        "dialog": "S04E06",
         "scroll": null
       },
       "verdict": "ok",
@@ -238,15 +248,16 @@
       "approach": ["ArrowDown", "ArrowDown"],
       "enter": null,
       "expected": "explica por que o episódio 4:7 falhou",
-      "facts": ["none"],
+      "facts": ["dialog:S04E07"],
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
         "requests": [],
         "marks": ["situation:downloading"],
-        "focus": "4:7",
+        "focus": null,
         "armed": [],
         "owned": [],
+        "dialog": "S04E07",
         "scroll": null
       },
       "verdict": "ok",
@@ -259,15 +270,16 @@
       "approach": ["ArrowDown", "ArrowDown", "ArrowDown"],
       "enter": null,
       "expected": "explica por que o episódio 4:8 falhou",
-      "facts": ["none"],
+      "facts": ["dialog:S04E08"],
       "note": null,
       "outcome": {
         "route": "/tv/series/2",
         "requests": [],
         "marks": ["situation:downloading"],
-        "focus": "4:8",
+        "focus": null,
         "armed": [],
         "owned": [],
+        "dialog": "S04E08",
         "scroll": null
       },
       "verdict": "ok",
@@ -289,6 +301,7 @@
         "focus": "4:9",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -310,6 +323,7 @@
         "focus": "recent:series:2",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -331,6 +345,7 @@
         "focus": "4:1",
         "armed": ["4:1"],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -352,6 +367,7 @@
         "focus": "4:2",
         "armed": ["4:2"],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -373,6 +389,7 @@
         "focus": "4:3",
         "armed": ["4:3"],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -394,6 +411,7 @@
         "focus": "4:4",
         "armed": ["4:4"],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -415,6 +433,7 @@
         "focus": "4:5",
         "armed": ["4:5"],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -436,6 +455,7 @@
         "focus": "4:6",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -457,6 +477,7 @@
         "focus": "4:7",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -478,6 +499,7 @@
         "focus": "4:8",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -499,6 +521,7 @@
         "focus": "4:9",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -520,6 +543,7 @@
         "focus": "recent:series:2",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": {
           "top": 614,
           "padding": 112,
@@ -545,6 +569,7 @@
         "focus": "season:195539",
         "armed": [],
         "owned": ["season:178083", "season:195539"],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -566,6 +591,7 @@
         "focus": "recent:series:2",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -587,6 +613,7 @@
         "focus": "situation:downloading",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -608,6 +635,7 @@
         "focus": "situation:monitoring",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",
@@ -629,6 +657,7 @@
         "focus": "situation:paused",
         "armed": [],
         "owned": [],
+        "dialog": null,
         "scroll": null
       },
       "verdict": "ok",

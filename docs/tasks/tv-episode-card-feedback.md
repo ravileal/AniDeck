@@ -23,7 +23,9 @@ Quando `state.kind === 'failed'`:
   card diz `Por que <código> falhou`; o clique no círculo segue a regra do card (abre o diálogo);
 - a ação de download vira retry: `data-retry="true"`, glifo de retry (seta circular, novo), rótulo
   `Tentar de novo <código>`; o clique dispara `retry` exatamente uma vez;
-- o corner de info continua existindo para a navegação espacial da TV e abre o mesmo diálogo;
+- o corner de info continua existindo e abre o mesmo diálogo; o remoto, porém, entra primeiro no
+  retry (`download` antes de `info` no ciclo do `→`), e o modal abre pelo OK do card — o info não é
+  alcançado pelo `→` neste ciclo;
 - quando `failed` não é retryable (arquivo recusado pelo player), o slot de download continua sendo
   a lixeira, como a tabela de ações já decide — o contrato de retry vale só quando `retry` é
   concedido.
@@ -90,6 +92,8 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 - `apps/web/src/tv/episode/EpisodeList.tsx`
 - `apps/web/src/tv/episode/useRowSubfocus.ts`
 - `apps/web/src/tv/focus/series/subfocus.ts`
+- `apps/web/src/tv/focus/useFocusPaint.ts`
+- `apps/web/src/tv/failure-modal/TvFailureDialog.tsx`
 - `apps/web/src/tv/series-screen/pending.ts`
 - `apps/web/src/tv/series-screen/useEpisodeActions.ts`
 - `apps/web/src/tv/series-screen/useStartWatch.ts`
@@ -108,7 +112,10 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 - `tests/tv-anim/animations.spec.ts` (só os casos do spinner/anel do card da TV)
 - `tests/tv-nav/graph/tv-series.json` (só o grafo de `/tv/series/2`, se o fix de B2 mudar rótulos/arestas)
 - `tests/tv-nav/interactions/graph/enter-tv-series.json` (só o OK dos stills de `/tv/series/2`)
-- `tests/tv-nav/interactions/measure.ts` e `tests/tv-nav/interactions/expect.ts` (o oráculo lê `data-episode-state` e o OK do `failed` abre o diálogo)
+- `tests/tv-nav/interactions/measure.ts`, `tests/tv-nav/interactions/observe.ts`,
+  `tests/tv-nav/interactions/graph.ts` e `tests/tv-nav/interactions/expect.ts` (o oráculo lê
+  `data-episode-state`, registra o diálogo e exige nenhum watch)
+- `tests/tv-nav/tv-series-dialog.spec.ts` (foco do diálogo e Escape no navegador)
 - `tests/visual/baseline.json` (somente chaves `/tv/series/2@*`) e
   `tests/visual/tv-series.spec.ts` se a geometria mudar de propósito
 - `TODO.md`
@@ -200,10 +207,20 @@ não perder o estado. A legenda da seção (`Baixar • Assistir enquanto baixa`
 
 | # | Veredito | Prova |
 | --- | --- | --- |
-| B1 | PASS | `useEpisodeActions.ts:187` (`retryable === true` → `void startWatch`) e `:203` (não-retryable → `invalidate`); unidade em `useEpisodeActions.test.ts:207`; jornada `TvSeriesPage.test.tsx:4568` (1 `POST /watch`, 0 leitura extra, `data-pending="queuing"`) e `:4629` (0 `POST /watch`, relê playback). |
+| B1 | PASS | `useEpisodeActions.ts:187-190` (`retryable === true` → `void downloadOnly(row)`; não-retryable → `invalidate`); unidade em `useEpisodeActions.test.ts:207` (`watchEpisode` 1×, `startWatch` 0×, pending `action:'download'`); jornada `TvSeriesPage.test.tsx:4581` (1 `POST /watch`, 0 leitura extra, `data-pending="queuing"`, download busy/ring, sem `/tv/play`) e `:4630` (remoto idem). |
 | B2 | PASS | `subfocus.ts:38`/`:46` mapeia `retry`→`download`; `useRowSubfocus.ts:106` põe `download` antes de `info`; `useSeriesRing.ts:211` chama `retryRow` no `failed`. `useSeriesRing`: `4 passed`; `TvSeriesPage:4608` (`→` + Enter = 1 watch); clique em `:4568`. |
 | M1 | PASS | `display.test.ts:280` prova `Por que S04E01 falhou` + detail; o `aria-label` real é conferido em `TvSeriesPage.test.tsx:4568`. |
 | M2 | PASS | Contagens atualizadas: `EpisodeCard` 74, `TvSeriesPage` 147, web 1702, `visual` 108/3 skipped, `tv-anim` 10, `tv-nav` 7. |
 | M3 | PASS | A4 com `waiting` (`EpisodeCard.test.tsx:647`) e `error` (`:661`); A6 com `not_started` (`:717`) e `absent` (`:727`). |
 | M4 | PASS | C3 diz que `importing` não tem corner `Cancelar`: o aro completo de 100 % é o do círculo central. |
 | N1 | PASS | C4/A8 falam `POST /api/v1/queue/:id/cancel`; nenhum `DELETE …/cancel` restou no spec. |
+
+## Resultado da re-review
+
+| # | Veredito | Prova |
+| --- | --- | --- |
+| B1 | PASS | `retryRow` retryable chama `void downloadOnly(row)` (`useEpisodeActions.ts:187-190`), não `startWatch`; `watchEpisode` 1× e `startWatch` 0× em `useEpisodeActions.test.ts:207`; jornada `TvSeriesPage.test.tsx:4581` (rota da série, `playState()` nulo, `data-download-busy="true"` + `.tv-series-download-ring`, círculo sem `data-play-busy`, `data-pending="queuing"`) e `:4630` (remoto idem). |
+| Major foco | PASS | `useFocusPaint.ts:96`: `active?.closest('[data-tv-dialog]') != null` sai do hold. Componente: OK → `Fechar` focado, 260 ms depois ainda `Fechar`, Escape fecha e devolve `4:1`. Browser: `tests/tv-nav/tv-series-dialog.spec.ts` (2,3 s de hold, Escape, 0 watch). |
+| Major grafo | PASS | `observe.ts` lê `Outcome.dialog`, `graph.ts` grava `ActivationRecord.dialog`, `expect.ts` produz `dialog:S04E06` e exige `no-request`; `enter-tv-series.json` grava `dialog: "S04E06"`–`"S04E08"`. `VISUAL_PORT=5342 pnpm tv-nav --grep tv-series`: `8 passed`, `0 known violation(s)`. |
+| M4 | PASS | `EpisodeCard.test.tsx:751` (M4): `importing` mostra `data-ring-percent="100"`, `--tv-ring: 100`, `data-tv-orb="download"` e nenhum corner `Cancelar`. |
+| Minor C1 | PASS | C1 agora diz que `download` vem antes de `info` no `→`; o modal abre pelo OK do card. |

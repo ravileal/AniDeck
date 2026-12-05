@@ -61,3 +61,18 @@ Rodada de correção do reviewer: retry real (B1), retry no controle remoto (B2)
 | 7 | M2/M4/N1: contagens, texto do C3 e verbo do cancel no spec | done | C3 diz que `importing` usa o aro do círculo; C4/A8 falam `POST /api/v1/queue/:id/cancel`; owner paths ampliados |
 | 8 | tv-nav: `VISUAL_PORT=5340 pnpm tv-nav --grep tv-series`; re-gravar grafo só se sobrarem rótulos | done | antes: 2 failed (9 labels no grafo de setas, 3 failed rows no de OK); depois do oráculo ler `data-episode-state` e do B2: `TV_NAV_UPDATE=1` gravou 9 labels + 3 OK de `failed` (dialog, sem watch), `pnpm tv-nav` → `7 passed`, `0 known violation(s)`; nenhuma divergência de navegação restou |
 | 9 | Suítes, baseline visual, tv-anim, tv-nav e gate | done | `nx test web --skip-nx-cache`: `137 files`, `1702 passed`; `pnpm visual`: `108 passed`, `3 skipped`; `pnpm tv-anim`: `10 passed`; `VISUAL_PORT=5340 pnpm tv-nav --grep tv-series`: `7 passed`, `0 known violation(s)`; `node scripts/gate.sh` → `GATE: PASS` |
+
+# TODO — tv-episode-card-feedback re-review
+
+Segunda rodada do reviewer: retry pelo caminho de download (sem player), hold de foco do
+diálogo, o diálogo como fato no grafo, a prova do `importing` e o texto do C1.
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | B1: `retryRow` retryable → `void downloadOnly(row)`; não-retryable → `invalidate` | done | `useEpisodeActions.ts:187-190`; unidade `useEpisodeActions.test.ts:207` (`watchEpisode` 1×, `startWatch` 0×, pending `action:'download'`); jornada `TvSeriesPage.test.tsx:4581` (busy/ring no retry, sem player) e `:4630` (remoto idem) |
+| 2 | Major: o hold de 2 s não rouba o foco de `[data-tv-dialog]` | done | `useFocusPaint.ts:96` (`active?.closest('[data-tv-dialog]')`); componente `TvSeriesPage.test.tsx` (OK → `Fechar` focado após 260 ms, Escape devolve o card) |
+| 3 | Major: diálogo como fato no tv-nav (`dialog:<code>`) e juiz exige modal + 0 watch | done | `observe.ts` (`Outcome.dialog`), `graph.ts` (`ActivationRecord.dialog`), `expect.ts` (`dialog:S04E06`, `no-request`) e `measure.ts`; `enter-tv-series.json` grava `dialog: "S04E06"`–`"S04E08"` |
+| 4 | Major: cobertura de navegador OK → modal, Fechar focado, hold não rouba, Escape volta ao card, 0 watch | done | `tests/tv-nav/tv-series-dialog.spec.ts`: `VISUAL_PORT=5342 pnpm tv-nav --grep tv-series` → `8 passed` (inclui o spec novo), `0 known violation(s)` |
+| 5 | M4: provar o círculo de `importing` com `data-ring-percent="100"` e aro completo | done | `EpisodeCard.test.tsx` (M4): `data-tv-orb="download"`, `data-ring-percent="100"`, `--tv-ring: 100`, sem corner `Cancelar` |
+| 6 | Minor: corrigir o C1 sobre o info e a navegação espacial | done | `docs/tasks/tv-episode-card-feedback.md` C1: `download` antes de `info`; o modal abre pelo OK do card |
+| 7 | Suítes e browser desta rodada | done | `nx test web --skip-nx-cache`: `137 files`, `1703 passed`; `VISUAL_PORT=5343 pnpm visual`: `108 passed`, `3 skipped`; `pnpm tv-anim`: `10 passed`; `VISUAL_PORT=5342 pnpm tv-nav --grep tv-series`: `8 passed`; `GATE: PASS` |
