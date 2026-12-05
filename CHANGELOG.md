@@ -1,3 +1,9 @@
+## [1.6.0](https://github.com/ravileal/anime-tracker/compare/v1.5.1...v1.6.0) (2026-12-05)
+
+### Features
+
+* **queue:** dismiss a failed row instead of leaving it stuck forever ([c91b4d7](https://github.com/ravileal/anime-tracker/commit/c91b4d7bf2497b8292dcc747562f2ef1bcac5d0a))
+
 ## [1.5.1](https://github.com/ravileal/anime-tracker/compare/v1.5.0...v1.5.1) (2026-12-05)
 
 ### Bug Fixes
