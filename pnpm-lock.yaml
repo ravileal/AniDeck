@@ -5,107 +5,107 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  cross-spawn@>=7.0.4 <8: ^7.1.2
-  axios@>=1.0.0 <1.20.0: ^1.22.0
-  brace-expansion@>=4.0.0 <5.1.0: ^5.1.2
-  follow-redirects@>=1.16.0 <1.16.2: ^1.16.3
-  smol-toml@<=1.8.0: ^1.9.1
-  multer@>=2.0.0 <2.5.0: ^2.5.0
-  ws@>=8.0.0 <8.23.0: ^8.23.1
+  cross-spawn@>=7.0.4 <8: 7.1.2
+  axios@>=1.0.0 <1.20.0: 1.22.0
+  brace-expansion@>=4.0.0 <5.1.0: 5.1.2
+  follow-redirects@>=1.16.0 <1.16.2: 1.16.3
+  smol-toml@<=1.8.0: 1.9.1
+  multer@>=2.0.0 <2.5.0: 2.5.0
+  ws@>=8.0.0 <8.23.0: 8.23.1
 
 importers:
 
   .:
     devDependencies:
       '@commitlint/cli':
-        specifier: ^21.2.4
+        specifier: 21.2.4
         version: 21.2.4(conventional-commits-parser@7.1.3)(typescript@5.9.3)
       '@commitlint/config-conventional':
-        specifier: ^21.2.4
+        specifier: 21.2.4
         version: 21.2.4
       '@eslint/js':
-        specifier: ^9.39.5
+        specifier: 9.39.5
         version: 9.39.5
       '@playwright/test':
-        specifier: ^1.65.2
+        specifier: 1.65.2
         version: 1.65.2
       '@semantic-release/changelog':
-        specifier: ^7.0.0
+        specifier: 7.0.0
         version: 7.0.0(semantic-release@25.0.9(typescript@5.9.3))
       '@semantic-release/commit-analyzer':
-        specifier: ^13.0.1
+        specifier: 13.0.1
         version: 13.0.1(semantic-release@25.0.9(typescript@5.9.3))
       '@semantic-release/git':
-        specifier: ^11.0.1
+        specifier: 11.0.1
         version: 11.0.1(semantic-release@25.0.9(typescript@5.9.3))
       '@semantic-release/github':
-        specifier: ^12.0.2
+        specifier: 12.0.10
         version: 12.0.10(semantic-release@25.0.9(typescript@5.9.3))
       '@semantic-release/release-notes-generator':
-        specifier: ^14.1.1
+        specifier: 14.1.1
         version: 14.1.1(semantic-release@25.0.9(typescript@5.9.3))
       '@types/node':
-        specifier: ^26.6.6
+        specifier: 26.6.6
         version: 26.6.6
       '@vitest/coverage-v8':
-        specifier: ^4.1.12
+        specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       conventional-changelog-conventionalcommits:
-        specifier: ^9.1.0
+        specifier: 9.3.1
         version: 9.3.1
       dependency-cruiser:
-        specifier: ^18.9.0
+        specifier: 18.9.0
         version: 18.9.0
       eslint:
-        specifier: ^9.39.5
+        specifier: 9.39.5
         version: 9.39.5(jiti@2.7.0)
       eslint-plugin-sonarjs:
-        specifier: ^4.2.3
+        specifier: 4.2.3
         version: 4.2.3(eslint@9.39.5(jiti@2.7.0))
       globals:
-        specifier: ^15.15.0
+        specifier: 15.15.0
         version: 15.15.0
       husky:
-        specifier: ^9.1.7
+        specifier: 9.1.7
         version: 9.1.7
       jscpd:
-        specifier: ^5.4.3
+        specifier: 5.4.3
         version: 5.4.3
       knip:
-        specifier: ^6.49.0
+        specifier: 6.49.0
         version: 6.49.0
       lint-staged:
-        specifier: ^17.6.0
+        specifier: 17.6.0
         version: 17.6.0
       nx:
-        specifier: ^22.7.12
+        specifier: 22.7.12
         version: 22.7.12
       prettier:
-        specifier: ^3.9.10
+        specifier: 3.9.10
         version: 3.9.10
       semantic-release:
-        specifier: ^25.0.9
+        specifier: 25.0.9
         version: 25.0.9(typescript@5.9.3)
       typescript:
-        specifier: ^5.9.3
+        specifier: 5.9.3
         version: 5.9.3
       typescript-eslint:
-        specifier: ^8.72.1
+        specifier: 8.72.1
         version: 8.72.1(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
       vitest:
-        specifier: ^4.1.12
+        specifier: 4.1.12
         version: 4.1.12(@types/node@26.6.6)(@vitest/coverage-v8@4.1.12)(jsdom@26.1.0)(vite@6.4.5(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.9.1))
 
   apps/api:
     dependencies:
       '@nestjs/common':
-        specifier: ^11.2.8
+        specifier: 11.2.8
         version: 11.2.8(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core':
-        specifier: ^11.2.8
+        specifier: 11.2.8
         version: 11.2.8(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.8)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/platform-express':
-        specifier: ^11.2.8
+        specifier: 11.2.8
         version: 11.2.8(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)
       '@ravileal/anime-tracker-domain':
         specifier: workspace:*
@@ -120,41 +120,41 @@ importers:
         specifier: 1.4.0
         version: 1.4.0
       better-sqlite3:
-        specifier: ^12.4.1
+        specifier: 12.11.1
         version: 12.11.1
       class-transformer:
-        specifier: ^0.5.1
+        specifier: 0.5.1
         version: 0.5.1
       class-validator:
-        specifier: ^0.14.2
+        specifier: 0.14.4
         version: 0.14.4
       express:
-        specifier: ^5.2.1
+        specifier: 5.2.1
         version: 5.2.1
       knex:
-        specifier: ^3.1.0
+        specifier: 3.3.0
         version: 3.3.0(better-sqlite3@12.11.1)
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 0.2.2
         version: 0.2.2
       rxjs:
-        specifier: ^7.8.2
+        specifier: 7.8.2
         version: 7.8.2
     devDependencies:
       '@nestjs/testing':
-        specifier: ^11.2.8
+        specifier: 11.2.8
         version: 11.2.8(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(@nestjs/platform-express@11.2.8)
       '@types/better-sqlite3':
-        specifier: ^7.6.13
+        specifier: 7.6.13
         version: 7.6.13
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 5.0.6
         version: 5.0.6
       '@types/supertest':
-        specifier: ^6.0.3
+        specifier: 6.0.3
         version: 6.0.3
       supertest:
-        specifier: ^7.3.1
+        specifier: 7.3.1
         version: 7.3.1
 
   apps/web:
@@ -169,35 +169,35 @@ importers:
         specifier: 1.6.5
         version: 1.6.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react:
-        specifier: ^18.3.1
+        specifier: 18.3.1
         version: 18.3.1
       react-dom:
-        specifier: ^18.3.1
+        specifier: 18.3.1
         version: 18.3.1(react@18.3.1)
       react-router-dom:
-        specifier: ^7.18.7
+        specifier: 7.18.7
         version: 7.18.7(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
     devDependencies:
       '@testing-library/dom':
-        specifier: ^10.4.1
+        specifier: 10.4.2
         version: 10.4.2
       '@testing-library/react':
-        specifier: ^16.3.3
+        specifier: 16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@types/react':
-        specifier: ^18.3.31
+        specifier: 18.3.31
         version: 18.3.31
       '@types/react-dom':
-        specifier: ^18.3.7
+        specifier: 18.3.7
         version: 18.3.7(@types/react@18.3.31)
       '@vitejs/plugin-react':
-        specifier: ^4.7.0
+        specifier: 4.7.0
         version: 4.7.0(vite@6.4.5(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.9.1))
       jsdom:
-        specifier: ^26.1.0
+        specifier: 26.1.0
         version: 26.1.0
       vite:
-        specifier: ^6.4.5
+        specifier: 6.4.5
         version: 6.4.5(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.9.1)
 
   packages/domain: {}
@@ -205,16 +205,16 @@ importers:
   packages/event-hub:
     dependencies:
       '@nestjs/common':
-        specifier: ^11.2.8
+        specifier: 11.2.8
         version: 11.2.8(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@ravileal/event-hub':
         specifier: 1.4.0
         version: 1.4.0
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 0.2.2
         version: 0.2.2
       rxjs:
-        specifier: ^7.8.2
+        specifier: 7.8.2
         version: 7.8.2
 
   packages/indexers: {}

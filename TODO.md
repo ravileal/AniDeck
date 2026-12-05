@@ -90,3 +90,19 @@ spec de resize e nits de docs/oráculo.
 | 4 | Minor oráculo: ramo `dialog:` também exige `route === before.route` | done | `tests/tv-nav/interactions/expect.ts` (`dialog:` + rota) |
 | 5 | Docs: contagens 75/1703/8 e linhas 4571/4592/4630 | done | Resultado e re-review atualizados (M1 real em `TvSeriesPage.test.tsx:4606`) |
 | 6 | Rodar suítes, browser e gate | done | `nx test web --skip-nx-cache`: `137 files`, `1703 passed`; `VISUAL_PORT=5349 pnpm visual`: `108 passed`, `3 skipped`; `pnpm tv-anim`: `10 passed`; `VISUAL_PORT=5350 pnpm tv-nav --grep tv-series`: `8 passed`, `0 known violation(s)`; `GATE: PASS` |
+
+# TODO — pin-deps
+
+Fixar as dependências na versão exata instalada, sem `^`/`~`. Spec:
+`docs/tasks/pin-dependency-versions.md` (branch `pin-deps`).
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Spec com contrato, owner paths, ban-list e critérios A1–A8 | done | `docs/tasks/pin-dependency-versions.md` |
+| 2 | Medir antes: faixas por package.json, versões instaladas (`pnpm list -r`), resoluções do lock e overrides | done | 54 faixas + 7 overrides em `^`/`~`; `list.before.json` e `why.before.txt` em `/tmp/opencode/pin-proof/` |
+| 3 | Reescrever `dependencies`/`devDependencies` dos quatro package.json para a versão instalada | done | 54 entradas reescritas; mapa `pin-map.tsv` |
+| 4 | Fixar os valores de `pnpm.overrides` e preservar as chaves | done | 7 valores exatos, 7 chaves idênticas (`package.json:38-44`) |
+| 5 | Atualizar `pnpm-lock.yaml` só em specifiers/overrides e provar que nenhuma resolução mudou | done | 61 linhas trocadas: 54 `specifier:` + 7 overrides; `packages`/`snapshots` com hash idêntico (A4) |
+| 6 | `pnpm install --frozen-lockfile` e árvore instalada idêntica | done | `frozen-lockfile`: "Lockfile is up to date, resolution step is skipped"; `pnpm list` canônico idêntico (A5/A6) |
+| 7 | `node scripts/gate.sh` | done | `GATE: PASS`, 8/10 passos (2 pulados por design) |
+| 8 | Reviewer read-only por critério | pending | veredito por item |

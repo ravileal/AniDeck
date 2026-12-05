@@ -8,17 +8,17 @@
     "@ravileal/anime-tracker-domain": "workspace:*",
     "@ravileal/liveplay-player": "file:../../vendor/liveplay-player-0.6.11.tgz",
     "@ravileal/ui": "1.6.5",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-router-dom": "^7.18.7"
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-router-dom": "7.18.7"
   },
   "devDependencies": {
-    "@testing-library/dom": "^10.4.1",
-    "@testing-library/react": "^16.3.3",
-    "@types/react": "^18.3.31",
-    "@types/react-dom": "^18.3.7",
-    "@vitejs/plugin-react": "^4.7.0",
-    "jsdom": "^26.1.0",
-    "vite": "^6.4.5"
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "4.7.0",
+    "jsdom": "26.1.0",
+    "vite": "6.4.5"
   }
 }
