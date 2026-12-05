@@ -188,6 +188,7 @@ describe('POST /api/v1/queue/:id/cancel — the library files of that row only (
     const { series, release } = await seedQueueItem(app.db, { state: 'imported' });
     const row = await seedRowOnSeries(app.db, series, release.id, [1, 2], 'published');
     const seeded = await seedLibraryFile(app.db, library, series, 1, row.id);
+    await app.db.episodes.setWatched(seeded.episodeId, true);
     await app.db.progress.upsert({
       episodeId: seeded.episodeId,
       positionSeconds: 12,
@@ -203,6 +204,9 @@ describe('POST /api/v1/queue/:id/cancel — the library files of that row only (
     const episode = (await app.db.episodes.listBySeries(series.id)).find((row) => row.number === 1);
     expect(episode?.file).toBeNull();
     expect(episode?.hasFile).toBe(false);
+    // The cancel removes the file it half-imported, not the user's own "assistido" marker: only
+    // the episode-file delete (lane api-episode-lifecycle) clears `watched`.
+    expect(episode?.watched).toBe(true);
     await expect(app.db.progress.find(seeded.episodeId)).resolves.toBeNull();
 
     const published = fileRemovedEvents(app);

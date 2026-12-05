@@ -169,8 +169,9 @@ describe('DELETE /api/v1/series/:id/episodes/:season/:number/file (T52)', () => 
     });
 
     // "Press play and it starts" was the complaint: the playback now refuses the episode even
-    // though the player still carries the copy, and it refuses it without asking the player —
-    // a probe would only tell the screen what the player still caches.
+    // though the player still carries the copy. With the settled queue row purged (lane
+    // api-episode-lifecycle) there is no producing row left, so the refusal is `no_download` —
+    // a file-less episode the tracker knows nothing more about — and it never asks the player.
     const playback = await request(app.app.getHttpServer())
       .get(`/api/v1/episodes/${episodeId}/playback`)
       .expect(200);
@@ -178,13 +179,14 @@ describe('DELETE /api/v1/series/:id/episodes/:season/:number/file (T52)', () => 
       enabled: false,
       mode: 'none',
       hls_url: null,
-      reason: 'no_file',
+      reason: 'no_download',
     });
     expect(player.probes).toBe(0);
 
-    // The queue row that imported the file records the removal (T25.1), which is what tells the
-    // playback the player's finished torrent is not this episode's file any more.
-    expect((await app.db.queue.findById(queueItemId))?.removedEpisodes).toEqual([1]);
+    // The queue row that imported the file is settled history of a file that no longer exists:
+    // the episode-delete contract (lane api-episode-lifecycle) removes it instead of stamping
+    // `removedEpisodes` on a row that would otherwise keep stale download data.
+    expect(await app.db.queue.findById(queueItemId)).toBeNull();
   });
 
   it('starts a re-import from zero instead of inheriting the deleted timing', async () => {

@@ -3,8 +3,8 @@ import type { Logger } from '@nestjs/common';
 import type { Episode, EpisodeFile, Series } from '../db/types.js';
 import { publishFileRemoved } from './series.removal.publish.js';
 import type { RemovalDeps } from './series.removal.deps.js';
+import { purgeEpisodeDownloads } from './series.removal.episode.queue.js';
 import {
-  afterFileRemoved,
   isInsideLibrary,
   releasePlayerSessions,
   unlinkEpisodeCopies,
@@ -15,9 +15,10 @@ import { packTorrentAction, stillHasFile, torrentForEpisode } from './series.tor
  * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1, hardened by T47, T52, T64).
  *
  * Unlinks only a path inside `LIBRARY_PATH` (the same guard the series delete uses), then removes
- * the `episode_files` row **and** clears `episodes.has_file` in one transaction, drops the player
- * verdict of the paths that just disappeared, and publishes `file.removed` with the key of the
- * file row that just disappeared. A missing file on disk (ENOENT) still means "removed"; a
+ * the `episode_files` row **and** clears `episodes.has_file`/`episodes.watched` in one transaction,
+ * drops the player verdict of the paths that just disappeared, purges the settled queue row, its
+ * history and the blocklist refusals of that torrent, and publishes `file.removed` with the key of
+ * the file row that just disappeared. A missing file on disk (ENOENT) still means "removed"; a
  * non-ENOENT failure leaves the row intact instead of pretending the file went away.
  *
  * The resolved path and the `unlink` outcome are logged at info level: the measured complaint
@@ -105,13 +106,13 @@ export const deleteEpisodeFile = async (
 
   // T47: one transaction — the file row, `has_file` and the progress row are one fact, and a
   // failure between them would leave the database claiming a file the user just deleted.
-  await deps.episodeRepo.removeFile(episode.id);
+  await deps.episodeRepo.removeFile(episode.id, { clearWatched: true });
   // The player's verdict about a file that no longer exists must not survive the removal.
   deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
   // T52: the player also kept its own copy — session and cached HLS. It is told to drop it in the
   // same flow; an unreachable player leaves the stop pending and never fails the delete.
   await releasePlayerSessions(deps, [file.path, file.sourcePath], `episode ${episode.id}`);
-  await afterFileRemoved(deps, series.id, episode.season, episode.number);
+  await purgeEpisodeDownloads(deps, series.id, episode.season, episode.number, downloads);
 
   // Re-read after the writes above: the sibling verdict has to see the row that just lost its
   // file, so a pack of two that lost both episodes answers `remove`, not `keep` (T25.3).

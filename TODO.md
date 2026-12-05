@@ -114,7 +114,7 @@ watch-progress-budget → tv-status-tags → tv-card-actions. Cada lane atualiza
 
 | # | Frente | Lane / worktree | Status | Prova |
 | --- | --- | --- | --- | --- |
-| 1 | Delete limpa todos os dados do EP + PATCH monitored | `lane/api-episode-lifecycle` | pending | spec `lane-api-episode-lifecycle.md` A1–A6 |
+| 1 | Delete limpa todos os dados do EP + PATCH monitored | `lane/api-episode-lifecycle` | done | correção do reviewer: estados `failed/cancelled/swapped` purgados e linha viva intacta (`episode-lifecycle.spec.ts:236` e `:260`); `watched` só no delete do EP via `clearWatched`, cancel preservado (`cancel-file-removal.spec.ts:186`, vermelho antes); A3 reusa o hash bloqueado (`episode-lifecycle.spec.ts:288`); `nx test api --skip-nx-cache`: `1905 passed \| 1 skipped`; `QUALITY: PASS`; `node scripts/gate.sh` → `GATE: PASS` |
 | 2 | Piso de 10 s antes de contar como assistido | `lane/player-progress` | pending | spec `lane-player-progress.md` A1–A6 |
 | 3 | Espera por progresso, não teto de 2 min | `lane/watch-progress-budget` | pending | spec `lane-watch-progress-budget.md` A1–A6 |
 | 4 | Badge de status + dado fresco após delete | `lane/tv-status-tags` | pending | spec `lane-tv-status-tags.md` A1–A8 |

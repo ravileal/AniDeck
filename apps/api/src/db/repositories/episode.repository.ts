@@ -128,22 +128,23 @@ export class KnexEpisodeRepository implements EpisodeRepository {
   }
 
   /**
-   * The DELETE of an episode's library file (T20.1) as one transaction (T47, T52): the
-   * `episode_progress` row goes (nothing to resume, and a re-import must start from zero), the
-   * `episode_files` row goes and `episodes.has_file` returns to 0 — three facts describing one
-   * thing, so a failure in one must not leave the others committed. Two separate statements left a
-   * window where the row claimed a file (or had no file row while `has_file` still said 1) after an
-   * error in the second one. T52 measured the cost of leaving the progress row out: the watched
-   * time survived the delete and came back on the next import. `episodes.watched` is deliberately
-   * **not** cleared — it is the user's marker, a fact about the episode, not about the file (T45).
+   * The DELETE of an episode's library file (T20.1) as one transaction (T47, T52, lane
+   * api-episode-lifecycle): the `episode_progress` row goes (nothing to resume, and a re-import
+   * must start from zero), the `episode_files` row goes, and `episodes.has_file` returns to 0 with
+   * `episodes.watched` reset. The owner's contract is "all data of the EP": a deleted file cannot
+   * stay marked watched, or the next download would be born already ✓. Two separate statements
+   * left a window where the row claimed a file (or had no file row while `has_file` still said 1)
+   * after an error in the second one. T52 measured the cost of leaving the progress row out: the
+   * watched time survived the delete and came back on the next import.
    *
    * `true` when a file row was deleted; the progress row is dropped either way.
    */
-  async removeFile(episodeId: number): Promise<boolean> {
+  async removeFile(episodeId: number, options: { clearWatched?: boolean } = {}): Promise<boolean> {
     return this.db.transaction(async (trx) => {
       await trx(PROGRESS).where('episode_id', episodeId).del();
       const deleted = await trx(FILES).where('episode_id', episodeId).del();
-      await trx(EPISODES).where('id', episodeId).update({ has_file: 0 });
+      const row = options.clearWatched ? { has_file: 0, watched: 0 } : { has_file: 0 };
+      await trx(EPISODES).where('id', episodeId).update(row);
       return deleted > 0;
     });
   }

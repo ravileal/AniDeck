@@ -178,11 +178,12 @@ describe('KnexEpisodeRepository', () => {
    * came back with the next import. The three writes are one transaction, and a re-import starts
    * from zero instead of inheriting the position of a file the user deleted.
    */
-  it('drops the file row, the progress row and has_file in one call (T52)', async () => {
+  it('drops the file row, the progress row and has_file, keeping watched by default (T52)', async () => {
     const [episode] = await temp.context.episodes.createMany(series.id, [{ season: 1, number: 1 }]);
     const episodeId = episode?.id ?? 0;
     await temp.context.episodes.saveFile({ episodeId, path: '/x.mkv', size: 1 });
     await temp.context.episodes.setHasFile(episodeId, true);
+    await temp.context.episodes.setWatched(episodeId, true);
     await temp.context.progress.upsert({
       episodeId,
       positionSeconds: 60,
@@ -193,8 +194,10 @@ describe('KnexEpisodeRepository', () => {
 
     expect(await temp.context.progress.find(episodeId)).toBeNull();
     expect(await temp.context.episodes.findFile(episodeId)).toBeNull();
+    // The default is the queue-cancel path: the file goes, the user's marker stays (T45).
     expect(await temp.context.episodes.findById(episodeId)).toMatchObject({
       hasFile: false,
+      watched: true,
       file: null,
     });
 
@@ -203,6 +206,22 @@ describe('KnexEpisodeRepository', () => {
     await temp.context.episodes.setHasFile(episodeId, true);
     expect(await temp.context.progress.find(episodeId)).toBeNull();
     expect(await temp.context.episodes.findById(episodeId)).toMatchObject({ hasFile: true });
+  });
+
+  it('clears watched when the episode-file delete asks for it (lane api-episode-lifecycle)', async () => {
+    const [episode] = await temp.context.episodes.createMany(series.id, [{ season: 1, number: 2 }]);
+    const episodeId = episode?.id ?? 0;
+    await temp.context.episodes.saveFile({ episodeId, path: '/y.mkv', size: 1 });
+    await temp.context.episodes.setHasFile(episodeId, true);
+    await temp.context.episodes.setWatched(episodeId, true);
+
+    expect(await temp.context.episodes.removeFile(episodeId, { clearWatched: true })).toBe(true);
+
+    expect(await temp.context.episodes.findById(episodeId)).toMatchObject({
+      hasFile: false,
+      watched: false,
+      file: null,
+    });
   });
 
   it('returns null for unknown episode ids', async () => {
