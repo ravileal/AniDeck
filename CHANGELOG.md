@@ -1,3 +1,9 @@
+## [1.12.1](https://github.com/ravileal/anime-tracker/compare/v1.12.0...v1.12.1) (2026-12-06)
+
+### Bug Fixes
+
+* **tv:** remove duplicate play corner on downloaded episodes ([de3597a](https://github.com/ravileal/anime-tracker/commit/de3597a6d601ec8b76d16210aa1edd689f3eb868))
+
 ## [1.12.0](https://github.com/ravileal/anime-tracker/compare/v1.11.1...v1.12.0) (2026-12-06)
 
 ### Features
