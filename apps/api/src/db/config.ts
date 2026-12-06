@@ -6,22 +6,17 @@ export const DEFAULT_DB_PATH = './data/anime-tracker.db';
 
 export type DbClientKind = 'better-sqlite3' | 'libsql';
 
-export const resolveDbClient = (explicit?: string): DbClientKind => {
-  const raw = (explicit ?? process.env.DB_CLIENT ?? 'better-sqlite3').trim().toLowerCase();
-  return raw === 'libsql' ? 'libsql' : 'better-sqlite3';
-};
+export const resolveDbClient = (explicit?: string): DbClientKind =>
+  (explicit ?? process.env.DB_CLIENT ?? 'better-sqlite3').trim().toLowerCase() === 'libsql'
+    ? 'libsql'
+    : 'better-sqlite3';
 
-/**
- * `DB_PATH` wins over the default. Paths stay relative to the process cwd (the api runs from
- * `apps/api`), which is what the compose files and the runbook assume.
- * For libsql server mode, `DB_URL` (or an explicit url) is used instead.
- */
+/** `DB_PATH` wins over the default. For libsql server mode, `DB_URL` is used instead. */
 export const resolveDatabasePath = (explicitPath?: string): string =>
   explicitPath ?? process.env.DB_PATH ?? DEFAULT_DB_PATH;
 
 export const resolveDatabaseUrl = (explicitUrl?: string): string | undefined => {
-  const raw = explicitUrl ?? process.env.DB_URL;
-  const trimmed = raw?.trim();
+  const trimmed = (explicitUrl ?? process.env.DB_URL)?.trim();
   return trimmed ? trimmed : undefined;
 };
 

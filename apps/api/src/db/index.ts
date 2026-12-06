@@ -2,13 +2,7 @@ import type { Knex } from 'knex';
 import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import { createKnexClient } from './client.js';
-import {
-  ensureDatabaseDirectory,
-  isInMemoryDatabase,
-  resolveDatabasePath,
-  resolveDatabaseUrl,
-  resolveDbClient,
-} from './config.js';
+import { ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
 import { createMigrationSource } from './migrations/index.js';
 import { KnexDescriptionRepository } from './repositories/description.repository.js';
 import { KnexEpisodeRepository } from './repositories/episode.repository.js';
@@ -130,17 +124,8 @@ export const createDatabaseContext = (db: Knex): DatabaseContext => ({
  */
 export const openDatabase = async (options: OpenDatabaseOptions = {}): Promise<DatabaseContext> => {
   const dbPath = resolveDatabasePath(options.path);
-  const dbClient = options.client ?? resolveDbClient();
-  const url = options.url ?? resolveDatabaseUrl();
-  if (
-    dbClient !== 'libsql' ||
-    (!url && !isInMemoryDatabase(dbPath) && !dbPath.startsWith('file:'))
-  ) {
-    if (options.ensureDirectory !== false) ensureDatabaseDirectory(dbPath);
-  } else if (options.ensureDirectory !== false && !url) {
-    ensureDatabaseDirectory(dbPath);
-  }
-  const db = createKnexClient(dbPath, { client: dbClient, url });
+  if (options.ensureDirectory !== false) ensureDatabaseDirectory(dbPath);
+  const db = createKnexClient(dbPath, { client: options.client, url: options.url });
   if (options.migrate === true) await runMigrations(db);
   return createDatabaseContext(db);
 };
