@@ -488,9 +488,15 @@
   background: rgb(255 255 255 / 10%);
 }
 
-/* A1/A4: while a cancellation is on the wire, the card blocks play activation. */
-.tv-series-item[data-card-cancel-busy='true'] {
+/* A1/A4: while cancel is in flight or being confirmed, the card blocks play activation. */
+.tv-series-item[data-card-cancel-busy='true'],
+.tv-series-item[data-card-cancel-confirming='true'] {
   pointer-events: none;
+}
+
+/* The confirming click must still reach the cancel button (2nd click confirms). */
+.tv-series-item[data-card-cancel-confirming='true'] .tv-series-cancel {
+  pointer-events: auto;
 }
 
 /* --- the circle: what replaced the state text (S2, pedido 5) ---------------- */
@@ -940,6 +946,22 @@
   opacity: 1;
 }
 
+/* Confirming must not look like "green loading": the ring/progress stays danger-toned. */
+.tv-series-cancel[data-cancel-confirm='true'] .tv-series-cancel-progress {
+  background: conic-gradient(
+    var(--danger, #ff6b6b) calc(var(--download-progress) * 1%),
+    rgb(255 255 255 / 14%) 0
+  );
+}
+
+.tv-series-cancel[data-cancel-confirm='true'] .tv-series-cancel-ring {
+  background: conic-gradient(
+    from 0turn,
+    var(--danger, #ff6b6b) 0turn 0.32turn,
+    rgb(255 255 255 / 14%) 0.32turn 1turn
+  );
+}
+
 /*
  * The episode's `Excluir` (T54): the same round shape as the `Baixar` icon, because it is the same
  * kind of control — a verb that belongs to the still and never a word on the row. No red: the press
@@ -1085,17 +1107,15 @@
 
 /*
  * The one status word of a still (lane tv-status-tags): the owner's badge, back on the pixels after
- * T87 took every caption away. It is absolutely positioned over the bottom-left of the artwork, so
- * it costs the row no height and the grid keeps the geometry the visual contract pinned. Every
- * colour is a theme token and the only motion (a colour cross-fade when the tone changes) stops in
- * `prefers-reduced-motion`.
+ * T87 took every caption away. It sits below the episode name in the body so the viewer reads
+ * code → title → status in order. Every colour is a theme token and the only motion (a colour
+ * cross-fade when the tone changes) stops in `prefers-reduced-motion`.
  */
 .tv-series-status-tag {
-  position: absolute;
-  left: 14px;
-  bottom: 20px;
-  z-index: 1;
-  max-width: 168px;
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 4px;
   padding: 1px 10px;
   overflow: hidden;
   border: 1px solid var(--muted, #9fb4cd);

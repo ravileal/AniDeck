@@ -960,7 +960,11 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
   });
 
   it('cancel in flight: the button is busy, reachable and carries the ring', () => {
-    const node = renderStill(MOVING_CARD, {}, { pending: 'queuing', pendingAction: 'cancel' });
+    const node = renderStill(
+      MOVING_CARD,
+      { tag: { text: 'cancelando', tone: 'progress' } },
+      { pending: 'queuing', pendingAction: 'cancel' },
+    );
     const cancel = corner(node, 'cancel') as HTMLButtonElement;
     expect(cancel.getAttribute('data-cancel-busy')).toBe('true');
     expect(cancel.getAttribute('aria-busy')).toBe('true');
@@ -970,6 +974,7 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     // A1/A2: while cancel is in flight the card blocks play activation.
     expect(node.getAttribute('data-card-cancel-busy')).toBe('true');
     expect(node.getAttribute('aria-disabled')).toBe('true');
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('cancelando');
   });
 
   it('cancel confirmation: blocks card play activation but keeps cancel button clickable (A1)', () => {
@@ -977,7 +982,7 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     let cardClicks = 0;
     const node = renderStill(
       MOVING_CARD,
-      { note: 'Baixando 42%', ringPercent: 42 },
+      { note: 'Baixando 42%', ringPercent: 42, tag: { text: 'cancelando', tone: 'progress' } },
       { confirming: true, subfocus: 'cancel' },
       on,
       () => {
@@ -990,6 +995,9 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(cardClicks).toBe(0);
     expect(on.play).not.toHaveBeenCalled();
     expect(node.getAttribute('data-card-cancel-confirming')).toBe('true');
+    expect(node.getAttribute('aria-disabled')).toBe('true');
+    // Status must say "cancelando" during confirmation (not "baixando/processando").
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('cancelando');
     // The cancel button is still clickable so the second click can confirm.
     fireEvent.click(corner(node, 'cancel') as HTMLButtonElement);
     expect(on.cancel).toHaveBeenCalledTimes(1);
@@ -1087,6 +1095,20 @@ describe('the still skin — one status tag (lane tv-status-tags)', () => {
     expect(tagOf(node)?.textContent).toBe('baixado');
     expect(tagOf(node)?.getAttribute('data-tone')).toBe('success');
     expect(tagOf(node)?.getAttribute('data-status-tag')).toBe('baixado');
+  });
+
+  it('renders the tag inside the body, after the episode title', () => {
+    const node = renderStill(state('downloaded'), {
+      tag: { text: 'baixado', tone: 'success' },
+    });
+    const body = node.querySelector('.tv-series-item-body');
+    const title = body?.querySelector('.tv-series-item-title');
+    const tag = body?.querySelector('.tv-series-status-tag');
+    expect(body).not.toBeNull();
+    expect(title).not.toBeNull();
+    expect(tag).not.toBeNull();
+    const children = Array.from(body?.children ?? []);
+    expect(children.indexOf(title as Element)).toBeLessThan(children.indexOf(tag as Element));
   });
 
   it('is the only visible status text: the old captions stay off the pixels (A3)', () => {

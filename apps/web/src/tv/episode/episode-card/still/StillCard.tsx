@@ -106,11 +106,11 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         aria-label={display.label}
       >
         <EpisodeThumb display={display} />
-        <StatusTag display={display} />
 
         <span className="tv-series-item-body">
           <span className="tv-series-item-code">{display.code}</span>
           <span className="tv-series-item-title">{display.title}</span>
+          <StatusTag display={display} />
         </span>
 
         <EpisodeOrbView

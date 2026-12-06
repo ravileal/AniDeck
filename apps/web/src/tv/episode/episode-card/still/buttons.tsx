@@ -98,14 +98,15 @@ function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElem
 /** The cancel corner: the first press asks; the wait (T87) rides the button that started it. */
 function CancelCorner({ options }: { options: StillButtonOptions }): ReactElement {
   const { state, display, focus, handlers } = options;
+  const confirming = focus.confirming === true;
   const busy = busyFor({ focus, action: 'cancel' });
-  const ring = cancelRingOf({ state, busy });
+  const ring = cancelRingOf({ state, busy, confirming });
   return (
     <button
       type="button"
       className="tv-series-cancel"
       data-cancel-id={display.key}
-      data-cancel-confirm={focus.confirming === true ? 'true' : 'false'}
+      data-cancel-confirm={confirming ? 'true' : 'false'}
       data-cancel-focused={focus.subfocus === 'cancel' ? 'true' : 'false'}
       data-cancel-busy={flag(busy)}
       data-download-busy={flag(ring.indeterminate)}
