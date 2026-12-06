@@ -151,3 +151,12 @@ push/merge de branches.
 | 4 | 5 execuções do recorte + 2 suítes completas | done | A3: `5/5` (`A3-five-runs.log`) e `20/20` (`A3-stress20-after.log`) sob `--cpus=2`; A4: 2 suítes `138 files / 1750 passed` (`A4-suite-1.log` host, `A4-suite-2.log` `node:22 --cpus=2`) |
 | 5 | Gate | done | A5: `GATE: PASS` (8/10) em `/tmp/opencode/cancel-ci-flake/gate.log` com `PLAYER_REPO` no tag `v0.6.11`; deriva preexistente do checkout padrão (0.6.12) registrada no Resultado |
 | 6 | Reviewer read-only por critério de aceite | pending | motivo: reviewer é run separado do escritor; aguarda o gestor despachar com spec + `git diff` |
+
+# TODO — tv-watched-minutes
+
+Spec: `docs/tasks/lane-tv-watched-minutes.md` (branch `lane/tv-watched-minutes`).
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Spec | done | `docs/tasks/lane-tv-watched-minutes.md` |
+| 2 | Implementar e testar A1–A6 | pending | spec Resultado |
