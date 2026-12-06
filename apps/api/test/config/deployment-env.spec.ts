@@ -373,6 +373,7 @@ const CONFIG_KEYS = configKeys();
 
 /** Read outside `loadConfig`, at the site that needs them. */
 const USE_SITE_KEYS = [
+  'APP_VERSION',
   'SEASON_CACHE_PATH',
   'TRANSMISSION_PASS',
   'TRANSMISSION_USER',
@@ -846,8 +847,8 @@ describe('the census', () => {
         'TORRENT_WATCHDOG_PROBE_TIMEOUT_MS',
       ]),
     );
-    // …and four at their use site.
-    expect(USE_SITE_KEYS).toHaveLength(4);
+    // …and five at their use site.
+    expect(USE_SITE_KEYS).toHaveLength(5);
     for (const key of USE_SITE_KEYS) expect(CONFIG_KEYS).not.toContain(key);
   });
 
