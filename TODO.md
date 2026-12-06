@@ -170,3 +170,13 @@ Spec: `docs/tasks/lane-tv-watched-minutes.md` (branch `lane/tv-watched-minutes`)
 | 1 | Spec | done | `docs/tasks/lane-tv-watched-minutes.md` |
 | 2 | Implementar e testar A1–A6 | done | `display.ts` + `buttons.tsx`; `nx test web` 1750 passed; `nx test api` 1914 passed; `node scripts/gate.sh` → `GATE: PASS` |
 | 3 | Regressão pinada: testes que falham sem o fix (helper `downloading`) | done | `display.test.ts:347` (red: `downloadingOrb` expected false received true); `EpisodeCard.test.tsx` (novo caso still skin); Resultado A1/A2/A4 atualizados |
+
+# TODO — tv-cancel-flow
+
+Spec: `docs/tasks/tv-cancel-flow.md` (branch `fix/tv-cancel-flow`).
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Spec | done | `docs/tasks/tv-cancel-flow.md` |
+| 2 | Implementar A1–A7 com testes (TDD) | done | A4 `buttons.tsx:76`; A1/A5 guards `useEpisodeActions.ts:102/196`, `useStartWatch.ts:32`, `useSeriesActivate.ts:69`, `StillCard.tsx:83`; A6 play corner `buttons.tsx:196` + subfocus; CSS danger `tvSeries.css:913`. `EpisodeCard` 90 pass; `TvSeriesPage+display` 194 pass; hooks 18 pass; `nx test web` 1754 pass |
+| 3 | Gate + review | blocked | `node scripts/gate.sh` falhou em API pré-existente (`test/config/deployment-env.spec.ts`, DB_CLIENT/DB_URL já no base a3091e2). lint/format/typecheck/quality/web verdes após correções; sem push/merge |
