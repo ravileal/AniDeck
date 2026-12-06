@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { allows } from '../episode/actions';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
+import type { PendingState } from './pending';
 import type { TvChip } from '../tvSeriesScreen';
 import { BACK_ROW, CHIP_ROW, REMOVE_ROW } from '../tvSeriesScreen';
 import type { SeriesSituation } from '../seriesNavigation';
@@ -20,6 +21,8 @@ export interface SeriesActivateOptions {
   chips: readonly TvChip[];
   /** Every row of the season, in display order — the season is the last row of the ring. */
   rows: readonly TvEpisodeRow[];
+  /** The row's own wait, when a write is on the wire. */
+  pending?: PendingState | null;
   /** The row the removal owns (T70), if any: it answers nothing while the notice is up (T85). */
   removalKey: string | null;
   /** The entered corner, read through the ref so a key that lands late sees the live entry. */
@@ -56,6 +59,13 @@ function runRow(
   verbs: StopVerbs,
   options: SeriesActivateOptions,
 ): void {
+  // A4: while a cancellation is on the wire, the row blocks play activation.
+  if (
+    options.pending?.key === row.key &&
+    (options.pending.phase === 'queuing' || options.pending.phase === 'waiting') &&
+    options.pending.action === 'cancel'
+  )
+    return;
   if (verbs.removalAnswers(row)) return;
   // A failed row has nothing to play: its own OK is the retry the failure offers. The info corner
   // (its only small control) is what opens the explanation.

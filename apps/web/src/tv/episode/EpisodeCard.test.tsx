@@ -698,7 +698,7 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
   });
 
   it.each(['queuing', 'waiting'] as const)(
-    'play pending (%s): the circle spins with no text and the download corner stays asleep',
+    'play pending (%s): the circle spins and the download corner also wears the wait ring',
     (phase) => {
       const node = renderStill(
         state('missing'),
@@ -709,8 +709,8 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
       expect(orb.getAttribute('data-play-busy')).toBe('true');
       expect(orb.getAttribute('aria-busy')).toBe('true');
       expect(orb.querySelector('.tv-series-orb-busy')).toBeTruthy();
-      expect(corner(node, 'download')?.hasAttribute('data-download-busy')).toBe(false);
-      expect(corner(node, 'download')?.querySelector('.tv-series-download-ring')).toBeNull();
+      expect(corner(node, 'download')?.getAttribute('data-download-busy')).toBe('true');
+      expect(corner(node, 'download')?.querySelector('.tv-series-download-ring')).toBeTruthy();
       expect(node.textContent).not.toContain('Preparando');
     },
   );

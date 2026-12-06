@@ -5090,7 +5090,7 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
 });
 
 describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', () => {
-  it('play pending: the circle spins, the download corner stays quiet, and the player ends it', async () => {
+  it('play pending: the circle and the download corner both spin, and the player ends it', async () => {
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
     });
@@ -5112,6 +5112,7 @@ describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', ()
     // ANTES: no wait anywhere.
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
     expect(document.querySelector('[data-play-busy="true"]')).toBeNull();
+    // ANTES: no wait, so the download corner is quiet.
     expect(nodeOf('[data-download-id="4:1"]').hasAttribute('data-download-busy')).toBe(false);
 
     press('Enter');
@@ -5121,7 +5122,7 @@ describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', ()
     const orb = nodeOf('[data-tv-orb]');
     expect(orb.getAttribute('aria-busy')).toBe('true');
     expect(orb.querySelector('.tv-series-orb-busy')).toBeTruthy();
-    expect(nodeOf('[data-download-id="4:1"]').hasAttribute('data-download-busy')).toBe(false);
+    expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-busy')).toBe('true');
     expect(document.querySelector('[data-card-id="4:1"]')?.textContent).not.toContain('Preparando');
 
     // DEPOIS: the player opened, and the border left with the card.
@@ -5236,6 +5237,8 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     expect(card().getAttribute('data-subfocus')).toBe('false');
     expect(cancel().getAttribute('data-cancel-confirm')).toBe('false');
     expect(cancel().hasAttribute('data-cancel-busy')).toBe(false);
+    expect(card().getAttribute('data-card-cancel-busy')).toBe('false');
+    expect(card().hasAttribute('aria-disabled')).toBe(false);
     expect(deletes).toHaveLength(0);
 
     // The first press arms the question; the second sends the DELETE, which the test holds open.
@@ -5253,6 +5256,8 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     expect(cancel().querySelector('.tv-series-cancel-ring')).toBeTruthy();
     expect((cancel() as HTMLButtonElement).disabled).toBe(false);
     expect(cancel().getAttribute('tabindex')).toBe('-1');
+    expect(card().getAttribute('data-card-cancel-busy')).toBe('true');
+    expect(card().getAttribute('aria-disabled')).toBe('true');
 
     // A second OK while the DELETE is on the wire writes nothing.
     fireEvent.click(cancel());
@@ -5267,6 +5272,7 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     await waitFor(() => expect(card().getAttribute('data-episode-state')).toBe('missing'));
     expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
     expect(document.querySelector('[data-cancel-busy="true"]')).toBeNull();
+    expect(document.querySelector('[data-card-cancel-busy="true"]')).toBeNull();
   });
 });
 

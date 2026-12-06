@@ -151,3 +151,12 @@ push/merge de branches.
 | 4 | 5 execuções do recorte + 2 suítes completas | done | A3: `5/5` (`A3-five-runs.log`) e `20/20` (`A3-stress20-after.log`) sob `--cpus=2`; A4: 2 suítes `138 files / 1750 passed` (`A4-suite-1.log` host, `A4-suite-2.log` `node:22 --cpus=2`) |
 | 5 | Gate | done | A5: `GATE: PASS` (8/10) em `/tmp/opencode/cancel-ci-flake/gate.log` com `PLAYER_REPO` no tag `v0.6.11`; deriva preexistente do checkout padrão (0.6.12) registrada no Resultado |
 | 6 | Reviewer read-only por critério de aceite | pending | motivo: reviewer é run separado do escritor; aguarda o gestor despachar com spec + `git diff` |
+
+# TODO — tv-card-loading
+
+Spec: `docs/tasks/lane-tv-card-loading.md` (branch `lane/tv-card-loading`).
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Spec | done | `docs/tasks/lane-tv-card-loading.md` |
+| 2 | Implementar e testar A1–A9 | done | spec `docs/tasks/lane-tv-card-loading.md` Resultado A1–A9 PASS; `EpisodeCard.test.tsx` 87 passed; `TvSeriesPage.test.tsx` 160 passed; cancel recorte 5/5; `node scripts/gate.sh` → `GATE: PASS` (8/10) |
