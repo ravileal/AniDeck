@@ -56,7 +56,7 @@ inalterada: o estado some por transição legítima, não por bug de `pending`.
 | # | Veredito | Prova |
 | --- | --- | --- |
 | A1 | PASS | `node:22-slim --cpus=2`, recorte repetido: 1 falha em 20 em `:5231`, `expected 'false' to be 'true'` (`/tmp/opencode/cancel-ci-flake/stress-fail-12.log`); traço instrumentado em `/tmp/opencode/cancel-ci-flake/diag-fail2-7.log` |
-| A2 | PASS | `:5230-5269`: espera `data-focused='true'` antes de armar (`:5230-5233`), `deletes.length === 1` antes da UI (`:5248`), timeouts de 5 s, asserções ANTES/DURANTE/DEPOIS positivas e negativas; `git diff` só em teste + docs |
+| A2 | PASS | `:5230-5269`: espera `data-focused='true'` antes de armar (`:5230-5233`), `deletes.length === 1` antes da UI (`:5248`), timeouts compatíveis com CI (orçamento global do `setup.ts`), asserções ANTES/DURANTE/DEPOIS positivas e negativas; `git diff` só em teste + docs |
 | A3 | PASS | recorte `5/5` (`A3-five-runs.log`) e `20/20` sob `--cpus=2` (`A3-stress20-after.log`) |
 | A4 | PASS | 2 suítes completas, `138 files / 1750 passed` cada (`A4-suite-1.log` host, `A4-suite-2.log` `node:22 --cpus=2`) |
 | A5 | PASS | `GATE: PASS` (`gate.log`), 8/10 passos. O checkout padrão do player está em 0.6.12 enquanto o repo embute 0.6.11 — deriva preexistente, fora do escopo; o gate foi rodado com `PLAYER_REPO` no tag `v0.6.11` exportado de `~/projects/torrent-play-poc`, que é a versão que este branch realmente vendoriza. Sem checkout (`PLAYER_REPO` vazio) o gate falha em `conformance`, que exige os arquivos do player. |
