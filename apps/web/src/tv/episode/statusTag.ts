@@ -67,13 +67,13 @@ const settledTag = (row: TvEpisodeRow, state: EpisodeCardState): EpisodeStatusTa
  */
 export function statusTagOf(
   row: TvEpisodeRow,
-  removal: StatusTagRemoval,
-  pending: StatusTagPending | null,
-  confirming = false,
+  context: { removal: StatusTagRemoval; pending: StatusTagPending | null; confirming?: boolean },
 ): EpisodeStatusTag {
-  if (removal.active) return { text: 'removendo', tone: 'danger' };
+  if (context.removal.active) return { text: 'removendo', tone: 'danger' };
+  const pending = context.pending;
   const canceling =
-    confirming || (pending !== null && pending.action === 'cancel' && pending.phase !== 'error');
+    context.confirming === true ||
+    (pending !== null && pending.action === 'cancel' && pending.phase !== 'error');
   if (canceling) return { text: 'cancelando', tone: 'progress' };
   return inFlightTag(row.card) ?? settledTag(row, row.card);
 }

@@ -6738,7 +6738,7 @@
       "cognitive": 2,
       "depth": 1,
       "params": 5,
-      "statements": 20
+      "statements": 16
     },
     "apps/web/src/tv/episode/EpisodeCard.tsx": {
       "lines": 49,
@@ -6825,8 +6825,8 @@
       "statements": 9
     },
     "apps/web/src/tv/episode/display.ts": {
-      "lines": 172,
-      "functionLines": 28,
+      "lines": 176,
+      "functionLines": 32,
       "complexity": 6,
       "cognitive": 4,
       "depth": 1,
@@ -6861,11 +6861,11 @@
       "statements": 9
     },
     "apps/web/src/tv/episode/episode-card/still/buttons.tsx": {
-      "lines": 241,
-      "functionLines": 29,
+      "lines": 215,
+      "functionLines": 30,
       "complexity": 11,
       "cognitive": 10,
-      "depth": 2,
+      "depth": 1,
       "params": 1,
       "statements": 6
     },
@@ -6879,13 +6879,13 @@
       "statements": 0
     },
     "apps/web/src/tv/episode/episode-card/still/info.tsx": {
-      "lines": 191,
+      "lines": 203,
       "functionLines": 30,
       "complexity": 8,
-      "cognitive": 5,
+      "cognitive": 8,
       "depth": 1,
       "params": 1,
-      "statements": 6
+      "statements": 7
     },
     "apps/web/src/tv/episode/episode-card/still/orb.tsx": {
       "lines": 30,
@@ -6998,13 +6998,20 @@
       "params": 1,
       "statements": 0
     },
+    "apps/web/src/tv/episode/statusTag.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 3
+    },
     "apps/web/src/tv/episode/statusTag.ts": {
-      "lines": 96,
+      "lines": 98,
       "functionLines": 17,
       "complexity": 7,
       "cognitive": 6,
       "depth": 2,
-      "params": 3,
+      "params": 2,
       "statements": 5
     },
     "apps/web/src/tv/episode/stillNote.ts": {
@@ -7673,7 +7680,7 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 9
+      "statements": 10
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
       "lines": 313,
@@ -9028,8 +9035,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 81730,
-    "tokens": 426805,
+    "lines": 81726,
+    "tokens": 426862,
     "blocks": []
   }
 }

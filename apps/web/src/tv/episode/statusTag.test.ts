@@ -15,14 +15,26 @@ const downloading = {
 
 describe('statusTagOf', () => {
   it('shows cancelando when confirming (1st click), even without a pending cancel action', () => {
-    expect(statusTagOf(row(downloading), { active: false }, null, true)).toEqual({
+    expect(
+      statusTagOf(row(downloading), {
+        removal: { active: false },
+        pending: null,
+        confirming: true,
+      }),
+    ).toEqual({
       text: 'cancelando',
       tone: 'progress',
     });
   });
 
   it('keeps in-flight state when not confirming and no cancel pending', () => {
-    expect(statusTagOf(row(downloading), { active: false }, null, false)).toEqual({
+    expect(
+      statusTagOf(row(downloading), {
+        removal: { active: false },
+        pending: null,
+        confirming: false,
+      }),
+    ).toEqual({
       text: 'baixando 42%',
       tone: 'progress',
     });
@@ -30,14 +42,10 @@ describe('statusTagOf', () => {
 
   it('shows cancelando when a cancel is pending (not error)', () => {
     expect(
-      statusTagOf(
-        row({ kind: 'preparing', playable: false }),
-        { active: false },
-        {
-          phase: 'queuing',
-          action: 'cancel',
-        },
-      ),
+      statusTagOf(row({ kind: 'preparing', playable: false }), {
+        removal: { active: false },
+        pending: { phase: 'queuing', action: 'cancel' },
+      }),
     ).toEqual({ text: 'cancelando', tone: 'progress' });
   });
 });

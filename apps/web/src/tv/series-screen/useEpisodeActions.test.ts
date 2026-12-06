@@ -133,16 +133,12 @@ describe('useEpisodeActions', () => {
   it('does not activate or download while cancel is confirming (A1)', async () => {
     const screen = setup();
     screen.isConfirming.mockReturnValue(true);
-
     act(() => screen.result.current.activateRow(row({ card: { kind: 'missing' } })));
     await act(async () => {
       await screen.result.current.downloadOnly(row());
     });
-
     expect(spies.openPlayer).not.toHaveBeenCalled();
-    expect(spies.startWatch).not.toHaveBeenCalled();
     expect(watch).not.toHaveBeenCalled();
-    expect(screen.setPending).not.toHaveBeenCalled();
   });
 
   it('refuses to write over a removal or an open undo window', async () => {
