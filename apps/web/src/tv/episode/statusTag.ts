@@ -20,19 +20,17 @@ export interface StatusTagPending {
 /**
  * The words of a row whose bytes are (or will be) on the way.
  *
- * `baixando N%` is printed only when the download client's own sample proves bytes are moving;
- * every other in-flight shape (the api's `queued`/`preparing` hand-over, a torrent with no sample,
- * a stalled torrent, the importer holding a finished torrent) reads `processando`, so the badge
- * never claims a transfer nobody proved. The front's sample has no peers/speed field, so the badge
- * cannot carry them; the percentage is the one number the sample really has.
+ * `baixando N%` is printed when the download client's own sample proves bytes are moving, or when
+ * a real percent is known; every other in-flight shape (queued/preparing hand-over, a torrent with
+ * no sample, a stalled torrent, the importer holding a finished torrent) reads `processando`, so
+ * the badge never claims a transfer nobody proved.
  */
 const inFlightTag = (state: EpisodeCardState): EpisodeStatusTag | null => {
   if (state.kind === 'downloading') {
-    if (state.transfer.kind !== 'moving') return { text: 'processando', tone: 'progress' };
-    return {
-      text: state.transfer.percent === null ? 'baixando' : `baixando ${state.transfer.percent}%`,
-      tone: 'progress',
-    };
+    const percent = state.transfer.percent;
+    const hasEvidence = state.transfer.kind === 'moving' || (percent !== null && percent > 0);
+    if (!hasEvidence) return { text: 'processando', tone: 'progress' };
+    return { text: percent === null ? 'baixando' : `baixando ${percent}%`, tone: 'progress' };
   }
   if (state.kind === 'preparing') return { text: 'processando', tone: 'progress' };
   return null;
@@ -75,7 +73,17 @@ export function statusTagOf(
     context.confirming === true ||
     (pending !== null && pending.action === 'cancel' && pending.phase !== 'error');
   if (canceling) return { text: 'cancelando', tone: 'progress' };
-  return inFlightTag(row.card) ?? settledTag(row, row.card);
+
+  const inFlight = inFlightTag(row.card);
+  // Real transfer evidence (baixando) wins over a starting-download "processando".
+  if (inFlight?.text.startsWith('baixando')) return inFlight;
+
+  // Starting a download (queuing/waiting) must leave "pronto para baixar" immediately.
+  const downloadPending =
+    pending !== null && pending.action === 'download' && pending.phase !== 'error';
+  if (downloadPending) return { text: 'processando', tone: 'progress' };
+
+  return inFlight ?? settledTag(row, row.card);
 }
 
 /** The removal's own two words: after the delete the row is `removido`, while it runs, `removendo`. */
