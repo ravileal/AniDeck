@@ -742,13 +742,7 @@
     var(--accent, #63a4ff) 0turn 0.32turn,
     rgb(255 255 255 / 14%) 0.32turn 1turn
   );
-  animation: tv-series-monitor-spin 900ms linear infinite;
-}
-
-@keyframes tv-series-monitor-spin {
-  to {
-    transform: rotate(1turn);
-  }
+  animation: tv-series-ring-spin 900ms linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -828,10 +822,10 @@
     var(--accent, #63a4ff) 0turn 0.32turn,
     rgb(255 255 255 / 14%) 0.32turn 1turn
   );
-  animation: tv-series-download-spin 900ms linear infinite;
+  animation: tv-series-ring-spin 900ms linear infinite;
 }
 
-@keyframes tv-series-download-spin {
+@keyframes tv-series-ring-spin {
   to {
     transform: rotate(1turn);
   }
@@ -897,7 +891,7 @@
     var(--accent, #63a4ff) 0turn 0.32turn,
     rgb(255 255 255 / 14%) 0.32turn 1turn
   );
-  animation: tv-series-cancel-spin 900ms linear infinite;
+  animation: tv-series-ring-spin 900ms linear infinite;
 }
 
 /* A5/bug 4: cancel confirm/in-flight uses the delete-danger ring, not the accent one. */
@@ -908,12 +902,6 @@
     var(--danger, #ff6b6b) 0turn 0.32turn,
     rgb(255 255 255 / 14%) 0.32turn 1turn
   );
-}
-
-@keyframes tv-series-cancel-spin {
-  to {
-    transform: rotate(1turn);
-  }
 }
 
 .tv-series-cancel-progress {
@@ -1029,13 +1017,7 @@
     var(--danger, #ff6b6b) 0turn 0.32turn,
     rgb(255 255 255 / 14%) 0.32turn 1turn
   );
-  animation: tv-series-delete-spin 900ms linear infinite;
-}
-
-@keyframes tv-series-delete-spin {
-  to {
-    transform: rotate(1turn);
-  }
+  animation: tv-series-ring-spin 900ms linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react';
 import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardFocus } from '../types';
+import { ActionButton, flag } from './ActionButton';
+import { ConfirmActionButton } from './ConfirmActionButton';
 import {
   ConfirmGlyph,
   DeleteGlyph,
@@ -9,7 +11,7 @@ import {
   MonitorOnGlyph,
   StopGlyph,
 } from './glyphs';
-import { CancelRing, cancelRingOf, flag, InfoCorner, progressAttr, progressStyle } from './info';
+import { CancelRing, cancelRingOf, InfoCorner, progressAttr, progressStyle } from './info';
 import type { StillButtonOptions } from './types';
 
 export type { StillButtonOptions };
@@ -49,23 +51,26 @@ export function RemovalCorner({
   focus: EpisodeCardFocus;
 }): ReactElement {
   return (
-    <button
-      type="button"
+    <ActionButton
       className="tv-series-delete"
-      data-delete-id={display.key}
-      data-delete-focused={focus.subfocus === 'delete' ? 'true' : 'false'}
-      data-delete-armed="false"
-      data-delete-busy="true"
+      ariaLabel={`Excluindo o arquivo de ${display.code}…`}
+      onPress={undefined}
+      icon={
+        <span className="tv-series-delete-glyph-icon">
+          <DeleteGlyph />
+        </span>
+      }
+      decoration={{ kind: 'spinner', className: 'tv-series-delete-ring' }}
       disabled
-      aria-busy="true"
-      tabIndex={-1}
-      aria-label={`Excluindo o arquivo de ${display.code}…`}
-    >
-      <span className="tv-series-delete-glyph-icon">
-        <DeleteGlyph />
-      </span>
-      <span className="tv-series-delete-ring" aria-hidden="true" />
-    </button>
+      ariaBusy="true"
+      data={{
+        'data-tone': 'danger',
+        'data-delete-id': display.key,
+        'data-delete-focused': focus.subfocus === 'delete' ? 'true' : 'false',
+        'data-delete-armed': 'false',
+        'data-delete-busy': 'true',
+      }}
+    />
   );
 }
 
@@ -75,23 +80,22 @@ function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElem
   // A4/bug 3: the download corner wears the wait ring only for the download it started; play waits on the orb.
   const busy = waiting(focus) && focus.pendingAction === 'download';
   return (
-    <button
-      type="button"
+    <ActionButton
       className="tv-series-download"
-      data-download-id={display.key}
-      data-download-focused={focus.subfocus === 'download' ? 'true' : 'false'}
-      data-download-busy={flag(busy)}
-      aria-busy={flag(busy)}
-      tabIndex={-1}
-      onClick={(event) => {
-        event.stopPropagation();
-        handlers.download?.();
+      ariaLabel={`Baixar ${display.code}`}
+      onPress={handlers.download}
+      icon={<DownloadGlyph />}
+      decoration={
+        busy ? { kind: 'spinner', className: 'tv-series-download-ring' } : { kind: 'none' }
+      }
+      ariaBusy={flag(busy)}
+      data={{
+        'data-tone': 'default',
+        'data-download-id': display.key,
+        'data-download-focused': focus.subfocus === 'download' ? 'true' : 'false',
+        'data-download-busy': flag(busy),
       }}
-      aria-label={`Baixar ${display.code}`}
-    >
-      <DownloadGlyph />
-      {busy ? <span className="tv-series-download-ring" aria-hidden="true" /> : null}
-    </button>
+    />
   );
 }
 
@@ -101,29 +105,34 @@ function CancelCorner({ options }: { options: StillButtonOptions }): ReactElemen
   const confirming = focus.confirming === true;
   const busy = busyFor({ focus, action: 'cancel' });
   const ring = cancelRingOf({ state, busy, confirming });
+  const label = `Cancelar o download de ${display.code}${ring.progress === null ? '' : ` · ${ring.progress}%`}`;
+  const data = {
+    'data-tone': confirming || busy ? 'danger' : 'default',
+    'data-cancel-id': display.key,
+    'data-cancel-confirm': confirming ? 'true' : 'false',
+    'data-cancel-focused': focus.subfocus === 'cancel' ? 'true' : 'false',
+    'data-cancel-busy': flag(busy),
+    'data-download-busy': flag(ring.indeterminate),
+    'data-download-progress': progressAttr(ring.progress),
+  };
+  const shared = {
+    className: 'tv-series-cancel',
+    ariaLabel: label,
+    title: label,
+    onPress: handlers.cancel,
+    icon: <StopGlyph />,
+    decoration: <CancelRing ring={ring} />,
+    ariaBusy: flag(ring.indeterminate),
+    style: progressStyle(ring.progress),
+    data,
+  };
   return (
-    <button
-      type="button"
-      className="tv-series-cancel"
-      data-cancel-id={display.key}
-      data-cancel-confirm={confirming ? 'true' : 'false'}
-      data-cancel-focused={focus.subfocus === 'cancel' ? 'true' : 'false'}
-      data-cancel-busy={flag(busy)}
-      data-download-busy={flag(ring.indeterminate)}
-      data-download-progress={progressAttr(ring.progress)}
-      style={progressStyle(ring.progress)}
-      aria-busy={flag(ring.indeterminate)}
-      tabIndex={-1}
-      onClick={(event) => {
-        event.stopPropagation();
-        handlers.cancel?.();
-      }}
-      aria-label={`Cancelar o download de ${display.code}${ring.progress === null ? '' : ` · ${ring.progress}%`}`}
-      title={`Cancelar o download de ${display.code}${ring.progress === null ? '' : ` · ${ring.progress}%`}`}
-    >
-      <StopGlyph />
-      <CancelRing ring={ring} />
-    </button>
+    <ConfirmActionButton
+      phase={busy ? 'pending' : confirming ? 'armed' : 'idle'}
+      idle={shared}
+      armed={shared}
+      pending={shared}
+    />
   );
 }
 
@@ -132,28 +141,44 @@ function DeleteCorner({ options }: { options: StillButtonOptions }): ReactElemen
   const { display, focus, handlers } = options;
   const armed = focus.armed === true;
   const series = seriesSuffix(options.seriesTitle);
+  const data = {
+    'data-tone': armed ? 'danger' : 'default',
+    'data-delete-id': display.key,
+    'data-delete-focused': focus.subfocus === 'delete' ? 'true' : 'false',
+    'data-delete-armed': armed ? 'true' : 'false',
+    'data-delete-busy': 'false',
+  };
   return (
-    <button
-      type="button"
-      className="tv-series-delete"
-      data-delete-id={display.key}
-      data-delete-focused={focus.subfocus === 'delete' ? 'true' : 'false'}
-      data-delete-armed={armed ? 'true' : 'false'}
-      data-delete-busy="false"
-      tabIndex={-1}
-      onClick={(event) => {
-        event.stopPropagation();
-        handlers.delete?.();
+    <ConfirmActionButton
+      phase={armed ? 'armed' : 'idle'}
+      idle={{
+        className: 'tv-series-delete',
+        ariaLabel: `Excluir o arquivo de ${display.code} · ${display.title}${series}`,
+        title: `Excluir o arquivo de ${display.code}${series}`,
+        onPress: handlers.delete,
+        icon: <DeleteGlyph />,
+        data,
       }}
-      aria-label={
-        armed
-          ? `Confirmar a exclusão do arquivo de ${display.code} · ${display.title}${series}`
-          : `Excluir o arquivo de ${display.code} · ${display.title}${series}`
-      }
-      title={`Excluir o arquivo de ${display.code}${series}`}
-    >
-      {armed ? <ConfirmGlyph /> : <DeleteGlyph />}
-    </button>
+      armed={{
+        className: 'tv-series-delete',
+        ariaLabel: `Confirmar a exclusão do arquivo de ${display.code} · ${display.title}${series}`,
+        title: `Excluir o arquivo de ${display.code}${series}`,
+        onPress: handlers.delete,
+        icon: <ConfirmGlyph />,
+        data,
+      }}
+      pending={{
+        className: 'tv-series-delete',
+        ariaLabel: `Excluindo o arquivo de ${display.code}…`,
+        title: `Excluir o arquivo de ${display.code}${series}`,
+        onPress: undefined,
+        icon: <DeleteGlyph />,
+        decoration: { kind: 'spinner', className: 'tv-series-delete-ring' },
+        disabled: true,
+        ariaBusy: 'true',
+        data: { ...data, 'data-delete-busy': 'true' },
+      }}
+    />
   );
 }
 
@@ -169,26 +194,25 @@ function MonitorCorner({ options }: { options: StillButtonOptions }): ReactEleme
   const failed = focus.pending === 'error' && focus.pendingAction === 'monitor';
   const label = monitored ? `Parar de monitorar ${display.code}` : `Monitorar ${display.code}`;
   return (
-    <button
-      type="button"
+    <ActionButton
       className="tv-series-monitor"
-      data-monitor-id={display.key}
-      data-monitor-value={monitored ? 'on' : 'off'}
-      data-monitor-focused={focus.subfocus === 'monitor' ? 'true' : 'false'}
-      data-monitor-busy={busy ? 'true' : 'false'}
-      data-monitor-error={failed ? 'true' : undefined}
-      aria-busy={busy ? 'true' : 'false'}
-      tabIndex={-1}
-      onClick={(event) => {
-        event.stopPropagation();
-        handlers.monitor?.();
-      }}
-      aria-label={label}
+      ariaLabel={label}
       title={label}
-    >
-      {monitored ? <MonitorOffGlyph /> : <MonitorOnGlyph />}
-      {busy ? <span className="tv-series-monitor-ring" aria-hidden="true" /> : null}
-    </button>
+      onPress={handlers.monitor}
+      icon={monitored ? <MonitorOffGlyph /> : <MonitorOnGlyph />}
+      decoration={
+        busy ? { kind: 'spinner', className: 'tv-series-monitor-ring' } : { kind: 'none' }
+      }
+      ariaBusy={busy ? 'true' : 'false'}
+      data={{
+        'data-tone': failed ? 'danger' : 'default',
+        'data-monitor-id': display.key,
+        'data-monitor-value': monitored ? 'on' : 'off',
+        'data-monitor-focused': focus.subfocus === 'monitor' ? 'true' : 'false',
+        'data-monitor-busy': busy ? 'true' : 'false',
+        'data-monitor-error': failed ? 'true' : undefined,
+      }}
+    />
   );
 }
 
