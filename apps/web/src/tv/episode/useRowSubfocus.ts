@@ -40,6 +40,8 @@ export interface RowSubfocusOptions {
   onMonitor: (row: TvEpisodeRow) => void;
   /** The failure's info corner: the only way to the dialog from the row itself. */
   onInfo: (row: TvEpisodeRow) => void;
+  /** The explicit play corner (downloaded rows): same as card play. */
+  onPlay: (row: TvEpisodeRow) => void;
 }
 
 export interface RowSubfocus {
@@ -75,6 +77,10 @@ const swallow = (event: KeyboardEvent): void => {
 const pressCorner = (ctx: SubfocusKeyContext, row: TvEpisodeRow): void => {
   if (ctx.verb === 'download') {
     ctx.onDownload(row);
+    return;
+  }
+  if (ctx.verb === 'play') {
+    ctx.onPlay(row);
     return;
   }
   if (ctx.verb === 'monitor') {
@@ -114,7 +120,14 @@ const cornerKeys = (event: KeyboardEvent, ctx: SubfocusKeyContext): void => {
   if (event.key === 'ArrowRight') swallow(event);
 };
 
-const FIRST_CORNER: readonly EpisodeVerb[] = ['delete', 'cancel', 'download', 'info', 'monitor'];
+const FIRST_CORNER: readonly EpisodeVerb[] = [
+  'delete',
+  'cancel',
+  'download',
+  'info',
+  'monitor',
+  'play',
+];
 
 /**
  * `→` on the still: enter the row's corner, reading the verbs it is **really** painting from the same
@@ -160,6 +173,7 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     onDelete,
     onMonitor,
     onInfo,
+    onPlay,
   } = options;
 
   const [entry, setEntry] = useState<SubfocusEntry | null>(null);
@@ -268,6 +282,7 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
       onDelete,
       onMonitor,
       onInfo,
+      onPlay,
     };
     const onKeyDown = unlessDialog((event: KeyboardEvent) => handleSubfocusKey(event, ctx));
     window.addEventListener('keydown', onKeyDown, true);
@@ -286,6 +301,7 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     noticeKey,
     onMonitor,
     onInfo,
+    onPlay,
   ]);
 
   const current = useCallback((): SubfocusEntry | null => entryRef.current, []);

@@ -43,4 +43,5 @@ export interface SubfocusKeyContext extends SubfocusPress {
   onDelete: (row: TvEpisodeRow) => void;
   onMonitor: (row: TvEpisodeRow) => void;
   onInfo: (row: TvEpisodeRow) => void;
+  onPlay: (row: TvEpisodeRow) => void;
 }

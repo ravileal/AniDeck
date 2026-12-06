@@ -402,10 +402,28 @@ describe('the still skin', () => {
     expect(node.getAttribute('data-playable')).toBe('false');
   });
 
-  it('downloaded: play on the row, the trash in the corner', () => {
-    const node = renderStill(state('downloaded'));
+  it('downloaded: explicit Play and Remover arquivo corners, card still playable (A6)', () => {
+    const on = handlers();
+    let cardClicks = 0;
+    const node = renderStill(state('downloaded'), {}, {}, on, () => {
+      cardClicks += 1;
+    });
     expect(node.getAttribute('data-playable')).toBe('true');
-    expect(corner(node, 'delete')).not.toBeNull();
+    const play = corner(node, 'play') as HTMLButtonElement | null;
+    const del = corner(node, 'delete') as HTMLButtonElement | null;
+    expect(play).not.toBeNull();
+    expect(del).not.toBeNull();
+    expect(play?.getAttribute('aria-label')).toBe('Assistir S01E01');
+    expect(del?.getAttribute('aria-label')).toContain('Excluir o arquivo de S01E01');
+    fireEvent.click(play as HTMLButtonElement);
+    expect(on.play).toHaveBeenCalledTimes(1);
+    expect(on.delete).not.toHaveBeenCalled();
+    fireEvent.click(del as HTMLButtonElement);
+    expect(on.delete).toHaveBeenCalledTimes(1);
+    // card itself still activates play (no double dispatch from corner)
+    fireEvent.click(node);
+    expect(cardClicks).toBe(1);
+    expect(on.play).toHaveBeenCalledTimes(1); // corner click was 1; card click goes to onClick which only bumps cardClicks
     expect(corner(node, 'download')).toBeNull();
     expect(corner(node, 'cancel')).toBeNull();
   });
@@ -761,7 +779,7 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
   });
 
   it.each(['queuing', 'waiting'] as const)(
-    'play pending (%s): the circle spins and the download corner also wears the wait ring',
+    'play pending (%s): the circle spins and the download corner stays idle (A4/bug 3)',
     (phase) => {
       const node = renderStill(
         state('missing'),
@@ -772,8 +790,11 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
       expect(orb.getAttribute('data-play-busy')).toBe('true');
       expect(orb.getAttribute('aria-busy')).toBe('true');
       expect(orb.querySelector('.tv-series-orb-busy')).toBeTruthy();
-      expect(corner(node, 'download')?.getAttribute('data-download-busy')).toBe('true');
-      expect(corner(node, 'download')?.querySelector('.tv-series-download-ring')).toBeTruthy();
+      // Bug 3: play wait must not animate the download corner.
+      const download = corner(node, 'download');
+      expect(download?.getAttribute('data-download-busy')).not.toBe('true');
+      expect(download?.getAttribute('aria-busy')).not.toBe('true');
+      expect(download?.querySelector('.tv-series-download-ring')).toBeNull();
       expect(node.textContent).not.toContain('Preparando');
     },
   );
@@ -865,6 +886,30 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(node.textContent).not.toContain('42%');
   });
 
+  it('play pending during a real download: cancel keeps determinate progress and download stays idle (A3/A4)', () => {
+    const node = renderStill(
+      MOVING_CARD,
+      { note: 'Baixando 42%', ringPercent: 42 },
+      { pending: 'waiting', pendingAction: 'watch' },
+    );
+    const cancel = corner(node, 'cancel') as HTMLButtonElement;
+    expect(cancel.getAttribute('data-download-progress')).toBe('42');
+    expect(cancel.style.getPropertyValue('--download-progress')).toBe('42');
+    expect(cancel.hasAttribute('data-download-busy')).toBe(false);
+    expect(cancel.querySelector('.tv-series-cancel-progress')).toBeTruthy();
+    expect(cancel.querySelector('.tv-series-cancel-ring')).toBeNull();
+    // play wait lives on the orb, never on the download corner
+    expect(busyOrb(node).getAttribute('data-play-busy')).toBe('true');
+    const download = corner(node, 'download');
+    if (download) {
+      expect(download.getAttribute('data-download-busy')).not.toBe('true');
+      expect(download.querySelector('.tv-series-download-ring')).toBeNull();
+    } else {
+      // downloading row shows cancel corner, not download corner
+      expect(node.querySelector('.tv-series-download-ring')).toBeNull();
+    }
+  });
+
   it('importing: no Cancel corner and no download ring — the state is arrived at 100 (M4)', () => {
     const importing: TvEpisode = {
       id: 14,
@@ -926,6 +971,32 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(cancel.querySelector('.tv-series-cancel-ring')).toBeTruthy();
     expect(cancel.disabled).toBe(false);
     expect(cancel.getAttribute('tabindex')).toBe('-1');
+    // A1/A2: while cancel is in flight the card blocks play activation.
+    expect(node.getAttribute('data-card-cancel-busy')).toBe('true');
+    expect(node.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('cancel confirmation: blocks card play activation but keeps cancel button clickable (A1)', () => {
+    const on = handlers();
+    let cardClicks = 0;
+    const node = renderStill(
+      MOVING_CARD,
+      { note: 'Baixando 42%', ringPercent: 42 },
+      { confirming: true, subfocus: 'cancel' },
+      on,
+      () => {
+        cardClicks += 1;
+        on.play?.();
+      },
+    );
+    // First click already happened (confirmation open) — play must not start.
+    fireEvent.click(node);
+    expect(cardClicks).toBe(0);
+    expect(on.play).not.toHaveBeenCalled();
+    expect(node.getAttribute('data-card-cancel-confirming')).toBe('true');
+    // The cancel button is still clickable so the second click can confirm.
+    fireEvent.click(corner(node, 'cancel') as HTMLButtonElement);
+    expect(on.cancel).toHaveBeenCalledTimes(1);
   });
 
   const BANNED = [

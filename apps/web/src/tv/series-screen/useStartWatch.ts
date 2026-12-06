@@ -29,6 +29,11 @@ export interface StartWatchOptions {
   openPlayer: (row: TvEpisodeRow) => void;
   /** The row the removal owns (T67): an OK there is ignored, never a download of a dying file. */
   removingRef: RefObject<string | null>;
+  /** A1/A5: cancel owns the row — stale watch continuations must not write after it. */
+  blocked?: (key: string) => boolean;
+  /** A1/A5: token captured at start; a mismatch means a newer action (cancel) took over. */
+  captureToken?: (key: string) => number;
+  tokenIs?: (key: string, token: number) => boolean;
 }
 
 /** The one sentence both halves of the wait speak — and nothing on the pixel (T87). */
@@ -36,39 +41,60 @@ const WAITING = 'Preparando o player…';
 
 export function useStartWatch(options: StartWatchOptions): (row: TvEpisodeRow) => Promise<void> {
   const { seriesId, alive, stopPolling, beginWait, setPending, openPlayer, removingRef } = options;
+  const blocked = options.blocked ?? (() => false);
+  const captureToken = options.captureToken ?? (() => 0);
+  const tokenIs = options.tokenIs ?? (() => true);
 
   /** Starts the wait for one row, opening the player on the answer that finally mounts. */
   const beginWatch = useCallback(
-    (row: TvEpisodeRow): void => {
+    (row: TvEpisodeRow, token: number): void => {
       if (row.episodeId === null) return;
+      if (blocked(row.key) || !tokenIs(row.key, token)) return;
       const episodeId: number = row.episodeId;
-      beginWait({ key: row.key, episodeId, season: row.season, number: row.number }, (playback) =>
-        openPlayer({ ...row, answer: playback }),
-      );
+      beginWait({ key: row.key, episodeId, season: row.season, number: row.number }, (playback) => {
+        if (blocked(row.key) || !tokenIs(row.key, token) || !alive.current) return;
+        openPlayer({ ...row, answer: playback });
+      });
     },
-    [beginWait, openPlayer],
+    [alive, beginWait, blocked, openPlayer, tokenIs],
   );
 
   return useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.episodeId === null) return;
       if (removingRef.current === row.key) return;
+      if (blocked(row.key)) return;
+      const token = captureToken(row.key);
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', action: 'watch', message: WAITING });
       try {
         const answer = await watchEpisode(seriesId, row.season, row.number);
         if (!alive.current) return;
+        if (blocked(row.key) || !tokenIs(row.key, token)) return;
         if (isPlayablePlayback(answer.playback)) {
           openPlayer({ ...row, answer: answer.playback });
           return;
         }
+        if (blocked(row.key) || !tokenIs(row.key, token)) return;
         setPending({ key: row.key, phase: 'waiting', action: 'watch', message: WAITING });
-        beginWatch(row);
+        beginWatch(row, token);
       } catch (reason: unknown) {
         if (!alive.current) return;
+        if (blocked(row.key) || !tokenIs(row.key, token)) return;
         setPending(watchFailureLine(row.key, reason));
       }
     },
-    [alive, beginWatch, openPlayer, removingRef, seriesId, setPending, stopPolling],
+    [
+      alive,
+      beginWatch,
+      blocked,
+      captureToken,
+      openPlayer,
+      removingRef,
+      seriesId,
+      setPending,
+      stopPolling,
+      tokenIs,
+    ],
   );
 }

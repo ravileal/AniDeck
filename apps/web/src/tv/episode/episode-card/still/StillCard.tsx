@@ -78,6 +78,9 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
     const cancelBusy =
       (focus.pending === 'queuing' || focus.pending === 'waiting') &&
       focus.pendingAction === 'cancel';
+    // A1: confirmation blocks play but must keep the cancel button clickable (no pointer-events:none).
+    const cancelConfirming = focus.confirming === true;
+    const cancelOwnsCard = cancelBusy || cancelConfirming;
 
     return (
       <div
@@ -91,14 +94,15 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         data-playable={flag(actions.includes('play'))}
         data-pending={focus.pending ?? 'none'}
         data-card-cancel-busy={cancelBusy ? 'true' : 'false'}
+        data-card-cancel-confirming={cancelConfirming ? 'true' : 'false'}
         /* The failure's own code, for the log and for a test — never for the viewer (T83 §4). */
         data-reason={state.kind === 'failed' ? state.reason : undefined}
         aria-busy={removing || busy ? true : undefined}
-        aria-disabled={cancelBusy ? true : undefined}
+        aria-disabled={cancelOwnsCard ? true : undefined}
         tabIndex={-1}
         ref={ref}
         onPointerDown={onPointerDown}
-        onClick={onClick}
+        onClick={cancelOwnsCard ? undefined : onClick}
         aria-label={display.label}
       >
         <EpisodeThumb display={display} />

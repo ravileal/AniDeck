@@ -59,13 +59,14 @@ function runRow(
   verbs: StopVerbs,
   options: SeriesActivateOptions,
 ): void {
-  // A4: while a cancellation is on the wire, the row blocks play activation.
-  if (
+  // A1/A4: cancel confirmation or in-flight cancel owns the row — play/download must not start.
+  const cancelPending =
     options.pending?.key === row.key &&
     (options.pending.phase === 'queuing' || options.pending.phase === 'waiting') &&
-    options.pending.action === 'cancel'
-  )
-    return;
+    options.pending.action === 'cancel';
+  const sub = options.subfocusRef.current as { isConfirming?: (key: string) => boolean } | null;
+  const confirming = typeof sub?.isConfirming === 'function' ? sub.isConfirming(row.key) : false;
+  if (cancelPending || confirming) return;
   if (verbs.removalAnswers(row)) return;
   // A failed row has nothing to play: its own OK is the retry the failure offers. The info corner
   // (its only small control) is what opens the explanation.

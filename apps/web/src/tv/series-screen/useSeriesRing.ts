@@ -55,6 +55,8 @@ export interface SeriesRingOptions {
   monitorRow: (row: TvEpisodeRow) => Promise<void>;
   /** The failed row's info corner: opens the dialog that explains the reason. */
   openFailure: (key: string) => void;
+  /** The explicit play corner (downloaded rows): same as card play. */
+  activateRow: (row: TvEpisodeRow) => void;
 }
 
 /** What the screen paints and what its pointer calls, all of it the ring's answer. */
@@ -101,6 +103,7 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     deleteRow,
     monitorRow,
     openFailure,
+    activateRow,
   } = options;
 
   /** The stop the viewer left, read once per screen: `remember()` is what the player wrote. */
@@ -218,6 +221,7 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
     onDelete: (row: TvEpisodeRow) => void deleteRow(row),
     onMonitor: (row: TvEpisodeRow) => void monitorRow(row),
     onInfo: (row: TvEpisodeRow) => openFailure(row.key),
+    onPlay: (row: TvEpisodeRow) => activateRow(row),
   });
   subfocusRef.current = subfocus;
 

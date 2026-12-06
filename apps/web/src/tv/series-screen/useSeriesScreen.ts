@@ -164,6 +164,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     deleteRow,
     monitorRow: actions.monitorRow,
     openFailure,
+    activateRow: actions.activateRow,
   });
 
   return {

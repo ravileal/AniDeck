@@ -98,9 +98,40 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   const retryInFlight = useRef<Set<string>>(new Set());
   /** The monitoring PATCH is one write per row: a double press must not flip it twice. */
   const monitorInFlight = useRef<Set<string>>(new Set());
+  /**
+   * A1/A5: cancel owns the row. Any play/download continuation started before cancel must not
+   * reopen the player, clear the cancel pending, or overwrite the row after cancel begins.
+   * Bumped when cancel starts; checked after every awaited play/download step.
+   */
+  const actionToken = useRef<Map<string, number>>(new Map());
+  const bumpToken = useCallback((key: string): number => {
+    const next = (actionToken.current.get(key) ?? 0) + 1;
+    actionToken.current.set(key, next);
+    return next;
+  }, []);
+  const tokenIs = useCallback(
+    (key: string, token: number): boolean => (actionToken.current.get(key) ?? 0) === token,
+    [],
+  );
+  const cancelOwns = useCallback(
+    (key: string): boolean => {
+      const sub = subfocusRef.current as { isConfirming?: (k: string) => boolean } | null;
+      const confirming = typeof sub?.isConfirming === 'function' ? sub.isConfirming(key) : false;
+      return cancelInFlight.current.has(key) || confirming;
+    },
+    [subfocusRef],
+  );
   const { stop: stopPolling, begin: beginWait } = wait;
 
-  const openPlayer = useOpenPlayer({ seriesId, navigate, series, stopPolling, setPending });
+  const rawOpenPlayer = useOpenPlayer({ seriesId, navigate, series, stopPolling, setPending });
+  // A1/A5: a stale play continuation must not open the player after cancel took the row.
+  const openPlayer = useCallback(
+    (row: TvEpisodeRow): void => {
+      if (cancelOwns(row.key)) return;
+      rawOpenPlayer(row);
+    },
+    [cancelOwns, rawOpenPlayer],
+  );
   const startWatch = useStartWatch({
     seriesId,
     alive,
@@ -109,6 +140,9 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     setPending,
     openPlayer,
     removingRef,
+    blocked: cancelOwns,
+    captureToken: (key) => actionToken.current.get(key) ?? 0,
+    tokenIs,
   });
 
   /**
@@ -121,16 +155,21 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       if (removingRef.current === row.key) return;
       // T68: the row is on its way out — the undo window takes no new write from it.
       if (noticeKeyRef.current === row.key) return;
+      // A1/A5: cancel owns the row — do not start or finish a download under it.
+      if (cancelOwns(row.key)) return;
+      const token = actionToken.current.get(row.key) ?? 0;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', action: 'download', message: 'Enfileirando…' });
       try {
         await watchEpisode(seriesId, row.season, row.number);
         if (!alive.current) return;
+        if (cancelOwns(row.key) || !tokenIs(row.key, token)) return;
         setPending(null);
         invalidate(row.episodeId);
         reload();
       } catch (reason: unknown) {
         if (!alive.current) return;
+        if (cancelOwns(row.key) || !tokenIs(row.key, token)) return;
         setPending(watchFailureLine(row.key, reason));
       }
     },
@@ -151,18 +190,22 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.cancelItemId === null || cancelBlocked(row)) return;
       cancelInFlight.current.add(row.key);
+      // A1/A5: invalidate any in-flight watch/download continuation before stopping it.
+      bumpToken(row.key);
+      subfocusRef.current?.answerCancel();
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', action: 'cancel', message: 'Cancelando…' });
       try {
         await cancelDownload(row.cancelItemId);
         if (!alive.current) return;
-        setPending(null);
-        subfocusRef.current?.answerCancel();
-        setFlash('Download cancelado');
         invalidate(row.episodeId);
         reload();
+        // Clear only after reload was requested; the row's real state comes from the server.
+        setPending(null);
+        setFlash('Download cancelado');
       } catch (reason: unknown) {
         if (!alive.current) return;
+        // A2: keep the error visible and do not clear cancel ownership silently.
         setPending({
           key: row.key,
           phase: 'error',
@@ -207,13 +250,15 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   /** The OK of a row (T83 §1, T87): play through the answer it has, else ask the api for it. */
   const activateRow = useCallback(
     (row: TvEpisodeRow): void => {
+      // A1: cancel confirmation/in-flight owns the row — play must not start.
+      if (cancelOwns(row.key)) return;
       if (allows(row.card, 'play') && row.answer !== null) {
         openPlayer(row);
         return;
       }
       void startWatch(row);
     },
-    [openPlayer, startWatch],
+    [cancelOwns, openPlayer, startWatch],
   );
 
   /**

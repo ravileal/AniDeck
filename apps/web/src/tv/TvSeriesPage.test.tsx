@@ -4617,7 +4617,9 @@ describe('followSubfocus — uma regra para toda troca de controle (T81)', () =>
     expect(subfocusVerbs({ controls: ['play', 'cancel'], hasFile: false }, false)).toEqual([
       'cancel',
     ]);
+    // A6: downloaded rows expose an explicit Play corner plus the trash.
     expect(subfocusVerbs({ controls: ['play', 'delete'], hasFile: true }, false)).toEqual([
+      'play',
       'delete',
     ]);
     // The failure paints exactly one corner: the info. The retry is the card's own OK, not a corner.
@@ -5090,7 +5092,7 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
 });
 
 describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', () => {
-  it('play pending: the circle and the download corner both spin, and the player ends it', async () => {
+  it('play pending: the circle spins, the download corner stays idle, and the player ends it (A4)', async () => {
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
     });
@@ -5122,7 +5124,9 @@ describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', ()
     const orb = nodeOf('[data-tv-orb]');
     expect(orb.getAttribute('aria-busy')).toBe('true');
     expect(orb.querySelector('.tv-series-orb-busy')).toBeTruthy();
-    expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-busy')).toBe('true');
+    // A4/bug 3: play wait must not animate the download corner.
+    expect(nodeOf('[data-download-id="4:1"]').getAttribute('data-download-busy')).not.toBe('true');
+    expect(nodeOf('[data-download-id="4:1"]').querySelector('.tv-series-download-ring')).toBeNull();
     expect(document.querySelector('[data-card-id="4:1"]')?.textContent).not.toContain('Preparando');
 
     // DEPOIS: the player opened, and the border left with the card.

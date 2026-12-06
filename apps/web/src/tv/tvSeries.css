@@ -653,7 +653,8 @@
 .tv-series-delete,
 .tv-series-download,
 .tv-series-info-button,
-.tv-series-monitor {
+.tv-series-monitor,
+.tv-series-play-corner {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -674,7 +675,8 @@
 
 /* 46px is the still's own measure for a trailing action: the target size belongs to the control. */
 .tv-series-download,
-.tv-series-info-button {
+.tv-series-info-button,
+.tv-series-play-corner {
   width: 46px;
   height: 46px;
   opacity: 0.72;
@@ -687,6 +689,20 @@
 }
 
 .tv-series-info-button[data-info-focused='true'] {
+  border-color: var(--accent, #63a4ff);
+  background: rgb(255 255 255 / 18%);
+  opacity: 1;
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
+  outline: none;
+}
+
+/* A6: explicit play corner for downloaded rows — same box, accent focus ring. */
+.tv-series-play-corner svg {
+  width: 24px;
+  height: 24px;
+}
+
+.tv-series-play-corner[data-play-focused='true'] {
   border-color: var(--accent, #63a4ff);
   background: rgb(255 255 255 / 18%);
   opacity: 1;
@@ -892,6 +908,15 @@
     rgb(255 255 255 / 14%) 0.32turn 1turn
   );
   animation: tv-series-cancel-spin 900ms linear infinite;
+}
+
+/* A5/bug 4: cancel in flight uses the delete-danger ring, not the accent one. */
+.tv-series-cancel[data-cancel-busy='true'] .tv-series-cancel-ring {
+  background: conic-gradient(
+    from 0turn,
+    var(--danger, #ff6b6b) 0turn 0.32turn,
+    rgb(255 255 255 / 14%) 0.32turn 1turn
+  );
 }
 
 @keyframes tv-series-cancel-spin {

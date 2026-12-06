@@ -7,6 +7,7 @@ import {
   DownloadGlyph,
   MonitorOffGlyph,
   MonitorOnGlyph,
+  PlayGlyph,
   StopGlyph,
 } from './glyphs';
 import { CancelRing, cancelRingOf, flag, InfoCorner, progressAttr, progressStyle } from './info';
@@ -72,9 +73,8 @@ export function RemovalCorner({
 /** The download corner, `Baixar`: the retry lives on the card's own OK, not in a second button. */
 function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElement {
   const { display, focus, handlers } = options;
-  // A1: while the wait is play OR download, the Baixar corner wears the indeterminate ring.
-  const busy =
-    waiting(focus) && (focus.pendingAction === 'watch' || focus.pendingAction === 'download');
+  // A4/bug 3: the download corner wears the wait ring only for the download it started; play waits on the orb.
+  const busy = waiting(focus) && focus.pendingAction === 'download';
   return (
     <button
       type="button"
@@ -192,7 +192,30 @@ function MonitorCorner({ options }: { options: StillButtonOptions }): ReactEleme
   );
 }
 
-/** One corner, as the row paints it. `play` is the still's own OK, so it adds no button. */
+/** The explicit play corner (A6): downloaded rows show Play and Delete as two buttons. */
+function PlayCorner({ options }: { options: StillButtonOptions }): ReactElement {
+  const { display, focus, handlers } = options;
+  const label = `Assistir ${display.code}`;
+  return (
+    <button
+      type="button"
+      className="tv-series-play-corner"
+      data-play-id={display.key}
+      data-play-focused={focus.subfocus === 'play' ? 'true' : 'false'}
+      tabIndex={-1}
+      onClick={(event) => {
+        event.stopPropagation();
+        handlers.play?.();
+      }}
+      aria-label={label}
+      title={label}
+    >
+      <PlayGlyph />
+    </button>
+  );
+}
+
+/** One corner, as the row paints it. */
 export function StillButton(options: StillButtonOptions): ReactElement | null {
   switch (options.action) {
     case 'download':
@@ -209,7 +232,10 @@ export function StillButton(options: StillButtonOptions): ReactElement | null {
     case 'monitor':
       return <MonitorCorner options={options} />;
     case 'play':
-      // The still itself is the play control (T40 §1): a second button would be two targets.
+      // A6: explicit play button only for file-on-disk rows (play+delete); in-flight keeps card as play.
+      if (options.state.kind === 'downloaded' || options.state.kind === 'unanswered') {
+        return <PlayCorner options={options} />;
+      }
       return null;
   }
 }
