@@ -80,19 +80,11 @@ export function cancelRingOf({
   busy: boolean;
   confirming?: boolean;
 }): CancelRingView {
-  // Confirmation is a question, not a loading state: no spinner.
-  if (busy) return { indeterminate: true, progress: null };
-  if (state.kind === 'preparing') {
-    return confirming
-      ? { indeterminate: false, progress: null }
-      : { indeterminate: true, progress: null };
-  }
+  // Busy or confirming: show the cancel spinner (danger-colored by CSS).
+  if (busy || confirming) return { indeterminate: true, progress: null };
+  if (state.kind === 'preparing') return { indeterminate: true, progress: null };
   if (state.kind !== 'downloading') return { indeterminate: false, progress: null };
-  if (NO_SAMPLE.has(state.transfer.kind)) {
-    return confirming
-      ? { indeterminate: false, progress: null }
-      : { indeterminate: true, progress: null };
-  }
+  if (NO_SAMPLE.has(state.transfer.kind)) return { indeterminate: true, progress: null };
   return { indeterminate: false, progress: state.percent };
 }
 

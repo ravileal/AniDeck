@@ -900,8 +900,9 @@
   animation: tv-series-cancel-spin 900ms linear infinite;
 }
 
-/* A5/bug 4: cancel in flight uses the delete-danger ring, not the accent one. */
-.tv-series-cancel[data-cancel-busy='true'] .tv-series-cancel-ring {
+/* A5/bug 4: cancel confirm/in-flight uses the delete-danger ring, not the accent one. */
+.tv-series-cancel[data-cancel-busy='true'] .tv-series-cancel-ring,
+.tv-series-cancel[data-cancel-confirm='true'] .tv-series-cancel-ring {
   background: conic-gradient(
     from 0turn,
     var(--danger, #ff6b6b) 0turn 0.32turn,
