@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { FALLBACK_VERSION, readApiVersion } from './version.js';
+import { readApiVersion } from './version.js';
 
 describe('readApiVersion', () => {
   const original = process.env.APP_VERSION;
