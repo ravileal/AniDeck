@@ -19,8 +19,8 @@ Plano: `docs/tasks/tv-button-components-plan.md`
   - Prova: `pnpm -s exec nx test web --skip-nx-cache -- --run src/tv/episode/EpisodeCard.test.tsx src/tv/episode/statusTag.test.ts` verde (2 files, 99 tests passed).
   - Status: done
 
-- [ ] **T3 — Revisão final / gate / merge main**
-  - Rodar review read-only por item de aceite.
-  - Rodar gate do gestor (testes focados). `git status` limpo.
+- [x] **T3 — Revisão final / gate / merge main**
+  - Rodar review read-only por item de aceite. (T1: CHANGES_REQUESTED só processo/nits; T2: CHANGES_REQUESTED só item 6 não reexecutado pelo reviewer)
+  - Rodar gate do gestor (testes focados + build). `git status` limpo. (gestor: 99/99 PASS, build PASS)
   - Merge em `main` e push, acompanhar CI.
-  - Status: pending
+  - Status: in progress (merge/push)
