@@ -1,3 +1,12 @@
+## [1.12.2](https://github.com/ravileal/anime-tracker/compare/v1.12.1...v1.12.2) (2026-12-06)
+
+### Bug Fixes
+
+* **tv:** block confirming clicks and move status tag below title ([f5341c1](https://github.com/ravileal/anime-tracker/commit/f5341c18f5a615baa70f21a44dc44a83e7ccf845))
+* **tv:** keep cancel tag API within quality baseline ([fbb44c1](https://github.com/ravileal/anime-tracker/commit/fbb44c1229078ed6ba934ecedcf49ecc3998f688))
+* **tv:** keep cancel tag API within quality baseline ([ac94e8c](https://github.com/ravileal/anime-tracker/commit/ac94e8ca75f5fe9324cca196a886b4c62b3d399c))
+* **tv:** mark cancel confirmation as canceling ([363e1e5](https://github.com/ravileal/anime-tracker/commit/363e1e5886fcd119fd77c9935a45f52b2a36ef06))
+
 ## [1.12.1](https://github.com/ravileal/anime-tracker/compare/v1.12.0...v1.12.1) (2026-12-06)
 
 ### Bug Fixes
