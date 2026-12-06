@@ -463,23 +463,66 @@ describe('the still skin', () => {
   });
 
   it('downloading with assisted progress: no download orb, shows the minutes, cancel keeps 42', () => {
-    const node = renderStill(MOVING_CARD, {
-      downloadingOrb: false,
-      ringPercent: 25,
-      orb: {
-        variant: 'progress',
-        percent: 25,
-        minutes: 6,
-        partial: false,
-        label: '6 de 24 min assistidos',
+    const NOW = Date.parse('2026-11-21T20:00:00.000Z');
+    const ep: TvEpisode = {
+      id: 14,
+      seriesId: 2,
+      season: 1,
+      number: 1,
+      title: null,
+      airDate: '2026-10-02T16:53:00.000Z',
+      monitored: true,
+      hasFile: false,
+      watched: false,
+      aired: true,
+      file: null,
+      status: 'downloading',
+      download: {
+        queueItemId: 'q-1',
+        state: 'downloading',
+        phase: 'downloading',
+        infoHash: null,
+        prepareError: null,
+        lastError: null,
+        jumpedAt: null,
       },
+      pack: null,
+      synthetic: false,
+      progress: { positionSeconds: 360, durationSeconds: 1440, watched: false },
+      thumbUrl: null,
+    };
+    const playback = {
+      enabled: true,
+      mode: 'live',
+      hash: '0123456789abcdef0123456789abcdef01234567',
+      file_index: 0,
+      title: 'E01',
+      hls_url: null,
+      playerBaseUrl: '',
+      playerToken: '',
+      subtitle: { state: 'ptbr', source: 'embedded', translated: false, track: null },
+      playerUrl: 'http://player.local:8482/watch',
+    } as unknown as import('../../api/types').PlaybackDTO;
+    const row = episodeRow(ep, playback, NOW, {
+      downloadPercent: 42,
+      transfer: { kind: 'moving', percent: 42 },
+    });
+    const realDisplay = episodeDisplay(row);
+    const node = renderStill(MOVING_CARD, {
+      downloadingOrb: realDisplay.downloadingOrb,
+      ringPercent: realDisplay.ringPercent,
+      orb: realDisplay.orb,
     });
     const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
+    // A4: o orb não fala o % de download quando há progresso assistido.
+    expect(orb?.getAttribute('aria-label')).toBeNull();
     expect(orb?.getAttribute('data-tv-orb')).not.toBe('download');
     expect(orb?.querySelector('.tv-series-orb-busy')).toBeNull();
     expect(orb?.querySelector('.tv-series-orb-minutes')?.textContent).toBe('6');
     const cancel = corner(node, 'cancel');
     expect(cancel?.getAttribute('data-download-progress')).toBe('42');
+    // e o title do orb carrega os minutos assistidos.
+    expect(orb?.getAttribute('title')).toContain('6');
   });
 
   it('removing: the trash stays as the wait, with its ring, and nothing else answers', () => {
