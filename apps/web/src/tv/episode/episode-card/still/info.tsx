@@ -1,7 +1,10 @@
 import type { CSSProperties, ReactElement } from 'react';
 import type { EpisodeDisplay } from '../../display';
+import { ActionButton, flag } from './ActionButton';
 import { PlayGlyph, SoonGlyph, WatchedGlyph } from './glyphs';
 import type { StillButtonOptions } from './types';
+
+export { flag };
 
 /**
  * The failure's corner (T85) — the `i` that opens the dialog with the api's reason — and, since T87,
@@ -41,26 +44,20 @@ export function InfoCorner({ options }: { options: StillButtonOptions }): ReactE
   const { display, focus, handlers } = options;
   const label = `Por que ${display.code} falhou`;
   return (
-    <button
-      type="button"
+    <ActionButton
       className="tv-series-info-button"
-      data-info-id={display.key}
-      data-info-focused={focus.subfocus === 'info' ? 'true' : 'false'}
-      tabIndex={-1}
-      onClick={(event) => {
-        event.stopPropagation();
-        handlers.info?.();
-      }}
-      aria-label={label}
+      ariaLabel={label}
       title={label}
-    >
-      <InfoGlyph />
-    </button>
+      onPress={handlers.info}
+      icon={<InfoGlyph />}
+      data={{
+        'data-tone': 'default',
+        'data-info-id': display.key,
+        'data-info-focused': focus.subfocus === 'info' ? 'true' : 'false',
+      }}
+    />
   );
 }
-
-/** A boolean as the data attribute the sheet and the specs read (`undefined` when false). */
-export const flag = (value: boolean): 'true' | undefined => (value ? 'true' : undefined);
 
 /** Transfer kinds with no usable sample: the client's queue or an unproven row is a wait, not a bar. */
 const NO_SAMPLE = new Set(['queued', 'not_started', 'undetermined', 'absent']);
