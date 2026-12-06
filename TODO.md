@@ -159,4 +159,4 @@ Spec: `docs/tasks/lane-tv-watched-minutes.md` (branch `lane/tv-watched-minutes`)
 | # | Step | Status | Proof |
 | --- | --- | --- | --- |
 | 1 | Spec | done | `docs/tasks/lane-tv-watched-minutes.md` |
-| 2 | Implementar e testar A1–A6 | pending | spec Resultado |
+| 2 | Implementar e testar A1–A6 | done | `display.ts` + `buttons.tsx`; `nx test web` 1750 passed; `nx test api` 1914 passed; `node scripts/gate.sh` → `GATE: PASS` |

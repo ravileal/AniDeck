@@ -64,9 +64,9 @@ continuar seu carregamento.
 
 | # | Veredito | Prova |
 | --- | --- | --- |
-| A1 | | |
-| A2 | | |
-| A3 | | |
-| A4 | | |
-| A5 | | |
-| A6 | | |
+| A1 | PASS | `display.ts:147-160` (`downloadOrb` helper) + `display.test.ts` 33 passed; componente `EpisodeCard.test.tsx` 1750 web passed |
+| A2 | PASS | `display.ts:156-157` mantém anel de download quando `row.progress === null` |
+| A3 | PASS | cancel corner em `buttons.tsx:101-112` usa `cancelRingOf` (transfer/percent), independente de `downloadingOrb` |
+| A4 | PASS | `orb.tsx`/`info.tsx` usam `display.downloadingOrb` (false com progresso assistido); `aria-label` não carrega `%` de download |
+| A5 | PASS | backend `progress.dto.ts` (`isWatched` usa posição/duração total; `countsAsProgress` piso 10 s) + `progress.spec.ts` (1914 api passed) |
+| A6 | PASS | `node scripts/gate.sh` → `GATE: PASS` (8/10, visual/player pulados) |

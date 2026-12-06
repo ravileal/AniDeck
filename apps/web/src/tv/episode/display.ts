@@ -136,6 +136,11 @@ const labelOf = (
   return parts.filter((part): part is string => part !== null && part !== '').join(', ');
 };
 
+/** Whether the central circle should wear the download ring instead of the assisted one. */
+function downloadOrb(row: TvEpisodeRow, downloading: boolean): boolean {
+  return downloading && row.progress === null;
+}
+
 /** The display of one row: every word the still paints, decided here and nowhere else. */
 export function episodeDisplay(
   row: TvEpisodeRow,
@@ -156,8 +161,8 @@ export function episodeDisplay(
     detail,
     seal: row.seal,
     orb: row.orb,
-    ringPercent: downloading ? (row.downloadPercent ?? 0) : row.orb.percent,
-    downloadingOrb: downloading,
+    ringPercent: downloadOrb(row, downloading) ? (row.downloadPercent ?? 0) : row.orb.percent,
+    downloadingOrb: downloadOrb(row, downloading),
     progressPercent: row.percent,
     thumbUrl: row.thumbUrl,
     number: row.number,
