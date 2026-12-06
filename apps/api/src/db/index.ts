@@ -2,7 +2,13 @@ import type { Knex } from 'knex';
 import { validateScoreProfile } from '@ravileal/anime-tracker-indexers';
 import type { SeriesScoreProfile } from '@ravileal/anime-tracker-indexers';
 import { createKnexClient } from './client.js';
-import { ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
+import {
+  ensureDatabaseDirectory,
+  isInMemoryDatabase,
+  resolveDatabasePath,
+  resolveDatabaseUrl,
+  resolveDbClient,
+} from './config.js';
 import { createMigrationSource } from './migrations/index.js';
 import { KnexDescriptionRepository } from './repositories/description.repository.js';
 import { KnexEpisodeRepository } from './repositories/episode.repository.js';
@@ -65,6 +71,10 @@ export interface OpenDatabaseOptions {
   migrate?: boolean;
   /** Create the parent directory (default true, requirement of T1.1). */
   ensureDirectory?: boolean;
+  /** DB driver: better-sqlite3 (default) or libsql (sqld/server). */
+  client?: import('./config.js').DbClientKind;
+  /** libsql server URL (libsql://, http(s)://, ws(s)://, file:). */
+  url?: string;
 }
 
 export interface MigrationResult {
@@ -120,15 +130,31 @@ export const createDatabaseContext = (db: Knex): DatabaseContext => ({
  */
 export const openDatabase = async (options: OpenDatabaseOptions = {}): Promise<DatabaseContext> => {
   const dbPath = resolveDatabasePath(options.path);
-  if (options.ensureDirectory !== false) ensureDatabaseDirectory(dbPath);
-  const db = createKnexClient(dbPath);
+  const dbClient = options.client ?? resolveDbClient();
+  const url = options.url ?? resolveDatabaseUrl();
+  if (
+    dbClient !== 'libsql' ||
+    (!url && !isInMemoryDatabase(dbPath) && !dbPath.startsWith('file:'))
+  ) {
+    if (options.ensureDirectory !== false) ensureDatabaseDirectory(dbPath);
+  } else if (options.ensureDirectory !== false && !url) {
+    ensureDatabaseDirectory(dbPath);
+  }
+  const db = createKnexClient(dbPath, { client: dbClient, url });
   if (options.migrate === true) await runMigrations(db);
   return createDatabaseContext(db);
 };
 
 export { createKnexClient, DEFAULT_BUSY_TIMEOUT_MS, DEFAULT_FILE_POOL_MAX } from './client.js';
 export type { KnexClientOptions } from './client.js';
-export { DEFAULT_DB_PATH, ensureDatabaseDirectory, resolveDatabasePath } from './config.js';
+export {
+  DEFAULT_DB_PATH,
+  ensureDatabaseDirectory,
+  resolveDatabasePath,
+  resolveDbClient,
+  resolveDatabaseUrl,
+} from './config.js';
+export type { DbClientKind } from './config.js';
 export { DuplicateAnilistIdError, InvalidQueueStateError } from './errors.js';
 export { migrations, createMigrationSource } from './migrations/index.js';
 export type { MigrationModule, NamedMigration } from './migrations/index.js';

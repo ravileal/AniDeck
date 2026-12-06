@@ -1,6 +1,8 @@
 import knexFactory from 'knex';
 import type { Knex } from 'knex';
-import { isInMemoryDatabase } from './config.js';
+import { createLibsqlKnex } from 'knex-libsql-client';
+import { isInMemoryDatabase, resolveDbClient } from './config.js';
+import type { DbClientKind } from './config.js';
 
 /**
  * The raw SQLite client: one knex instance, its pool and its per-connection pragmas.
@@ -43,20 +45,20 @@ export interface KnexClientOptions {
   poolMax?: number;
   /** Overrides the 30 s wait for a free connection. */
   acquireTimeoutMs?: number;
+  /** Selects the DB driver. Default: better-sqlite3. */
+  client?: DbClientKind;
+  /** For libsql server mode: URL (libsql://, http(s)://, ws(s)://, file:). */
+  url?: string;
 }
 
-/** better-sqlite3 client with the pragmas the schema relies on (FKs for the cascades). */
-export const createKnexClient = (dbPath: string, options: KnexClientOptions = {}): Knex => {
-  const memory = isInMemoryDatabase(dbPath);
-  const busyTimeoutMs =
-    options.busyTimeoutMs ?? intFromEnv('SQLITE_BUSY_TIMEOUT_MS', DEFAULT_BUSY_TIMEOUT_MS, 0);
-  // `:memory:` is per connection: a second connection would be a second empty database with no
-  // migrations, so this one project cannot be widened without breaking every in-memory spec.
-  const poolMax = memory
-    ? 1
-    : (options.poolMax ?? intFromEnv('SQLITE_POOL_MAX', DEFAULT_FILE_POOL_MAX, 1));
-
-  return knexFactory({
+const createBetterSqliteClient = (
+  dbPath: string,
+  options: KnexClientOptions,
+  memory: boolean,
+  poolMax: number,
+  busyTimeoutMs: number,
+): Knex =>
+  knexFactory({
     client: 'better-sqlite3',
     connection: { filename: dbPath },
     useNullAsDefault: true,
@@ -82,4 +84,48 @@ export const createKnexClient = (dbPath: string, options: KnexClientOptions = {}
       },
     },
   });
+
+const createLibsqlClient = (
+  dbPath: string,
+  options: KnexClientOptions,
+  memory: boolean,
+  poolMax: number,
+  busyTimeoutMs: number,
+): Knex => {
+  const url =
+    options.url ?? (memory ? ':memory:' : dbPath.startsWith('file:') ? dbPath : `file:${dbPath}`);
+  return createLibsqlKnex({
+    connection: {
+      url,
+      initCommands: [
+        'PRAGMA foreign_keys = ON',
+        'PRAGMA journal_mode = WAL',
+        `PRAGMA busy_timeout = ${busyTimeoutMs}`,
+      ],
+    },
+    useNullAsDefault: true,
+    pool: {
+      min: 1,
+      max: poolMax,
+      acquireTimeoutMillis: options.acquireTimeoutMs ?? 30_000,
+    },
+  }) as unknown as Knex;
+};
+
+/** SQLite client (better-sqlite3 by default, libsql/sqld when configured). */
+export const createKnexClient = (dbPath: string, options: KnexClientOptions = {}): Knex => {
+  const memory = isInMemoryDatabase(dbPath);
+  const busyTimeoutMs =
+    options.busyTimeoutMs ?? intFromEnv('SQLITE_BUSY_TIMEOUT_MS', DEFAULT_BUSY_TIMEOUT_MS, 0);
+  // `:memory:` is per connection: a second connection would be a second empty database with no
+  // migrations, so this one project cannot be widened without breaking every in-memory spec.
+  const poolMax = memory
+    ? 1
+    : (options.poolMax ?? intFromEnv('SQLITE_POOL_MAX', DEFAULT_FILE_POOL_MAX, 1));
+  const client = options.client ?? resolveDbClient();
+
+  if (client === 'libsql') {
+    return createLibsqlClient(dbPath, options, memory, poolMax, busyTimeoutMs);
+  }
+  return createBetterSqliteClient(dbPath, options, memory, poolMax, busyTimeoutMs);
 };
