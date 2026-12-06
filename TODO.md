@@ -159,4 +159,4 @@ Spec: `docs/tasks/lane-tv-card-loading.md` (branch `lane/tv-card-loading`).
 | # | Step | Status | Proof |
 | --- | --- | --- | --- |
 | 1 | Spec | done | `docs/tasks/lane-tv-card-loading.md` |
-| 2 | Implementar e testar A1–A9 | done | spec `docs/tasks/lane-tv-card-loading.md` Resultado A1–A9 PASS; `nx test web` 1750 passed; cancel recorte 5/5; `node scripts/gate.sh` → `GATE: PASS` |
+| 2 | Implementar e testar A1–A9 | done | spec `docs/tasks/lane-tv-card-loading.md` Resultado A1–A9 PASS; `EpisodeCard.test.tsx` 87 passed; `TvSeriesPage.test.tsx` 160 passed; cancel recorte 5/5; `node scripts/gate.sh` → `GATE: PASS` (8/10) |

@@ -78,12 +78,12 @@ clicar em cancelar e o card deve bloquear assim que entrarmos em cancelar (loadi
 
 | # | Veredito | Prova |
 | --- | --- | --- |
-| A1 | PASS | `EpisodeCard.test.tsx` play pending: `data-download-busy="true"` + `.tv-series-download-ring` no DownloadCorner; orb `data-play-busy` só em pendingAction watch; `TvSeriesPage.test.tsx` 136+ passed |
-| A2 | PASS | CancelCorner `data-download-progress`/`--download-progress` no sample (já existente), transição indeterminado→aro; `EpisodeCard.test.tsx` downloading 42% |
+| A1 | PASS | `EpisodeCard.test.tsx` 87 passed (play pending: `data-download-busy="true"` + `.tv-series-download-ring` no DownloadCorner; orb `data-play-busy` só em pendingAction watch); `TvSeriesPage.test.tsx` 160 passed |
+| A2 | PASS | CancelCorner `data-download-progress`/`--download-progress` no sample, transição indeterminado→aro; `EpisodeCard.test.tsx` downloading 42% |
 | A3 | PASS | orb `data-play-busy` só em processamento do player; download corner carrega progress/busy; `TvSeriesPage.test.tsx` play pending mantém download corner busy mas orb busy apenas watch |
 | A4 | PASS | cancel: `data-cancel-busy` + `.tv-series-cancel-ring` até sinal; botão não disabled; segundo OK não dispara outro POST (`deletes` em 1); card raiz `data-card-cancel-busy`/`aria-disabled`/CSS `pointer-events: none`; `TvSeriesPage.test.tsx` cancelling in flight |
 | A5 | PASS | `POST /api/v1/queue/q-1/cancel` chamado e linha vira `missing`; falha desbloqueia + erro (cancelRow catch/finally); jornada `TvSeriesPage.test.tsx` |
-| A6 | PASS | recorte do cancelamento: 5/5 verdes (`vitest src/tv/TvSeriesPage.test.tsx -t "cancelling in flight"`) |
+| A6 | PASS | recorte do cancelamento: 5/5 verdes (`vitest src/tv/TvSeriesPage.test.tsx -t "cancelling in flight"`, runs 1–5, 1 passed each) |
 | A7 | PASS | papéis/nomes/foco: card `role="button"` + `aria-label`, botões com `aria-label`, `tabindex=-1`, foco visível; `EpisodeCard.test.tsx` a11y |
 | A8 | PASS | `prefers-reduced-motion: reduce` para `.tv-series-download-ring`, `.tv-series-cancel-ring`, `.tv-series-orb-busy` em `tvSeries.css` |
-| A9 | PASS | `node scripts/gate.sh` → `GATE: PASS` (8/10; player-contract e visual pulados) com `PLAYER_REPO` v0.6.11 |
+| A9 | PASS | `node scripts/gate.sh` → `GATE: PASS` (8/10; player-contract e visual pulados), web 1750 passed |
