@@ -1,10 +1,8 @@
 import { forwardRef } from 'react';
 import type { ReactElement } from 'react';
 import { actionsFor } from '../../actions';
-import type { EpisodeDisplay } from '../../display';
-import type { EpisodeCardState } from '../../state';
-import type { EpisodeCardFocus, EpisodeCardHandlers, EpisodeCardProps } from '../types';
-import { RemovalCorner, StillButton } from './buttons';
+import type { EpisodeCardFocus, EpisodeCardProps } from '../types';
+import { EpisodeMediaAction } from './EpisodeMediaAction';
 import { EpisodeOrbView } from './orb';
 import { StatusTag } from './StatusTag';
 import { EpisodeThumb } from './thumb';
@@ -18,40 +16,6 @@ import { EpisodeThumb } from './thumb';
  * from `display.ts` (the words, the tones, the seal, the ring's fill); the only things the screen adds
  * on top are the ring's own markers, and they arrive as `focus`, never as copy.
  */
-
-/** The corners of one row: the removal's own marker while it owns the row, the table's otherwise. */
-function Corners({
-  state,
-  display,
-  seriesTitle,
-  focus,
-  handlers,
-}: {
-  state: EpisodeCardState;
-  display: EpisodeDisplay;
-  seriesTitle: string | undefined;
-  focus: EpisodeCardFocus;
-  handlers: EpisodeCardHandlers;
-}): ReactElement[] {
-  /*
-   * The removal owns the trash for its whole length (T74): the file is already gone from the read
-   * halfway through, so the control that carries the wait cannot come from the action table — it is
-   * the removal's own marker, non-interactive, with the ring in its border.
-   */
-  if (state.kind === 'removing')
-    return [<RemovalCorner key="removal" display={display} focus={focus} />];
-  return actionsFor(state).map((action) => (
-    <StillButton
-      key={action}
-      action={action}
-      state={state}
-      display={display}
-      focus={focus}
-      handlers={handlers}
-      seriesTitle={seriesTitle}
-    />
-  ));
-}
 
 /** A boolean as the attribute the stylesheet and the specs read: `'true'` or `'false'`. */
 const flag = (value: boolean): 'true' | 'false' => (value ? 'true' : 'false');
@@ -119,12 +83,12 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
           retry={state.kind === 'failed'}
         />
 
-        <Corners
+        <EpisodeMediaAction
           state={state}
           display={display}
-          seriesTitle={seriesTitle}
           focus={focus}
           handlers={handlers}
+          seriesTitle={seriesTitle}
         />
       </div>
     );

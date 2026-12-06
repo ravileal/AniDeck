@@ -11,13 +11,13 @@ Plano: `docs/tasks/tv-button-components-plan.md`
   - Prova: `pnpm -s exec nx test web --skip-nx-cache -- --run src/tv/episode/EpisodeCard.test.tsx src/tv/episode/statusTag.test.ts` verde; `git diff --stat` só nos arquivos do canto/CSS/spec.
   - Status: done (testes focados verdes; 2 files, 99 tests passed)
 
-- [ ] **T2 — EpisodeMediaAction (camada 7)**
+- [x] **T2 — EpisodeMediaAction (camada 7)** (`done`)
   - Criar `EpisodeMediaAction` que recebe `{ state, display, focus, handlers, seriesTitle }` e seleciona preset por `actionsFor(state)`.
   - `removing` curto-circuita para `RemovalCorner`.
   - `StillCard.Corners` substituído por `EpisodeMediaAction`.
   - Não criar `DoubleButton` de 2 slots (sem caso real).
-  - Prova: mesmos testes verdes + `EpisodeCard.test.tsx` continua passando sem mudança de semântica.
-  - Status: pending
+  - Prova: `pnpm -s exec nx test web --skip-nx-cache -- --run src/tv/episode/EpisodeCard.test.tsx src/tv/episode/statusTag.test.ts` verde (2 files, 99 tests passed).
+  - Status: done
 
 - [ ] **T3 — Revisão final / gate / merge main**
   - Rodar review read-only por item de aceite.
