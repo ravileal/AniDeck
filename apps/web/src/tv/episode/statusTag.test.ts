@@ -23,7 +23,7 @@ describe('statusTagOf', () => {
       }),
     ).toEqual({
       text: 'cancelando',
-      tone: 'progress',
+      tone: 'danger',
     });
   });
 
@@ -46,7 +46,7 @@ describe('statusTagOf', () => {
         removal: { active: false },
         pending: { phase: 'queuing', action: 'cancel' },
       }),
-    ).toEqual({ text: 'cancelando', tone: 'progress' });
+    ).toEqual({ text: 'cancelando', tone: 'danger' });
   });
 
   it('shows baixando over processando when there is real transfer evidence', () => {
@@ -129,7 +129,7 @@ describe('statusTagOf', () => {
         removal: { active: false },
         pending: { phase: 'waiting', action: 'cancel' },
       }),
-    ).toEqual({ text: 'cancelando', tone: 'progress' });
+    ).toEqual({ text: 'cancelando', tone: 'danger' });
 
     // a failed download pending must not be painted as processando
     expect(

@@ -72,7 +72,7 @@ export function statusTagOf(
   const canceling =
     context.confirming === true ||
     (pending !== null && pending.action === 'cancel' && pending.phase !== 'error');
-  if (canceling) return { text: 'cancelando', tone: 'progress' };
+  if (canceling) return { text: 'cancelando', tone: 'danger' };
 
   const inFlight = inFlightTag(row.card);
   // Real transfer evidence (baixando) wins over a starting-download "processando".
