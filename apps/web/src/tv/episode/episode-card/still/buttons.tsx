@@ -74,11 +74,7 @@ function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElem
   const { display, focus, handlers } = options;
   // A1: while the wait is play OR download, the Baixar corner wears the indeterminate ring.
   const busy =
-    waiting(focus) &&
-    (focus.pendingAction === 'watch' ||
-      focus.pendingAction === 'download' ||
-      focus.pendingAction === null ||
-      focus.pendingAction === undefined);
+    waiting(focus) && (focus.pendingAction === 'watch' || focus.pendingAction === 'download');
   return (
     <button
       type="button"
