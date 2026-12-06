@@ -1,3 +1,10 @@
+## [1.12.3](https://github.com/ravileal/anime-tracker/compare/v1.12.2...v1.12.3) (2026-12-06)
+
+### Bug Fixes
+
+* **tv:** prioritize real download progress in episode status tag ([2b418d1](https://github.com/ravileal/anime-tracker/commit/2b418d1fdf665f357302e664fcfe854c5935b98a))
+* **tv:** remove finished episode when cancel loses race ([b591fd8](https://github.com/ravileal/anime-tracker/commit/b591fd8340f527205d1525e846efabee1b5f20cc))
+
 ## [1.12.2](https://github.com/ravileal/anime-tracker/compare/v1.12.1...v1.12.2) (2026-12-06)
 
 ### Bug Fixes
