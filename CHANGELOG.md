@@ -1,3 +1,14 @@
+## [1.11.0](https://github.com/ravileal/anime-tracker/compare/v1.10.0...v1.11.0) (2026-12-06)
+
+### Features
+
+* **tv:** play loading on download, cancel blocking (lane tv-card-loading) ([ca87cda](https://github.com/ravileal/anime-tracker/commit/ca87cda7294c23d9d26c40bd845d100476ff1573))
+* **tv:** watched minutes on play orb while downloading (lane tv-watched-minutes) ([ce07cec](https://github.com/ravileal/anime-tracker/commit/ce07cec4ab455921d69ef75840982a544ab9b08e))
+
+### Bug Fixes
+
+* **tv:** drop null/undefined pendingAction from DownloadCorner busy (contract A1) ([2147cac](https://github.com/ravileal/anime-tracker/commit/2147cac1a7e4045837bbd90d0f74bc9714455232))
+
 ## [1.10.0](https://github.com/ravileal/anime-tracker/compare/v1.9.0...v1.10.0) (2026-12-05)
 
 ### Features
