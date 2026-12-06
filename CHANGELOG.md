@@ -1,3 +1,9 @@
+## [1.12.4](https://github.com/ravileal/anime-tracker/compare/v1.12.3...v1.12.4) (2026-12-06)
+
+### Bug Fixes
+
+* **tv:** show danger spinner during cancel confirmation ([28cdba2](https://github.com/ravileal/anime-tracker/commit/28cdba2816528666234734495cead264d359d54e))
+
 ## [1.12.3](https://github.com/ravileal/anime-tracker/compare/v1.12.2...v1.12.3) (2026-12-06)
 
 ### Bug Fixes
