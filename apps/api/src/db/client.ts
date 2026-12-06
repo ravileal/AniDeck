@@ -1,7 +1,7 @@
 import knexFactory from 'knex';
 import type { Knex } from 'knex';
 import { createLibsqlKnex } from 'knex-libsql-client';
-import { isInMemoryDatabase, resolveDbClient } from './config.js';
+import { isInMemoryDatabase, resolveDatabaseUrl, resolveDbClient } from './config.js';
 import type { DbClientKind } from './config.js';
 
 /**
