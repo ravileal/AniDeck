@@ -69,10 +69,12 @@ export function statusTagOf(
   row: TvEpisodeRow,
   removal: StatusTagRemoval,
   pending: StatusTagPending | null,
+  confirming = false,
 ): EpisodeStatusTag {
   if (removal.active) return { text: 'removendo', tone: 'danger' };
-  if (pending !== null && pending.action === 'cancel' && pending.phase !== 'error')
-    return { text: 'cancelando', tone: 'progress' };
+  const canceling =
+    confirming || (pending !== null && pending.action === 'cancel' && pending.phase !== 'error');
+  if (canceling) return { text: 'cancelando', tone: 'progress' };
   return inFlightTag(row.card) ?? settledTag(row, row.card);
 }
 

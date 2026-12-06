@@ -49,6 +49,7 @@ const setup = () => {
   const invalidate = vi.fn();
   const reload = vi.fn();
   const answerCancel = vi.fn();
+  const isConfirming = vi.fn(() => false);
   const removingRef = { current: null as string | null };
   const noticeKeyRef = { current: null as string | null };
   const hook = renderHook(() =>
@@ -57,7 +58,7 @@ const setup = () => {
       alive: { current: true },
       navigate: vi.fn(),
       series: null,
-      subfocusRef: { current: { answerCancel } as never },
+      subfocusRef: { current: { answerCancel, isConfirming } as never },
       removingRef,
       noticeKeyRef,
       invalidate,
@@ -73,6 +74,7 @@ const setup = () => {
     invalidate,
     reload,
     answerCancel,
+    isConfirming,
     removingRef,
     noticeKeyRef,
   };
@@ -128,6 +130,21 @@ describe('useEpisodeActions', () => {
     expect(screen.setPending).not.toHaveBeenCalled();
   });
 
+  it('does not activate or download while cancel is confirming (A1)', async () => {
+    const screen = setup();
+    screen.isConfirming.mockReturnValue(true);
+
+    act(() => screen.result.current.activateRow(row({ card: { kind: 'missing' } })));
+    await act(async () => {
+      await screen.result.current.downloadOnly(row());
+    });
+
+    expect(spies.openPlayer).not.toHaveBeenCalled();
+    expect(spies.startWatch).not.toHaveBeenCalled();
+    expect(watch).not.toHaveBeenCalled();
+    expect(screen.setPending).not.toHaveBeenCalled();
+  });
+
   it('refuses to write over a removal or an open undo window', async () => {
     const screen = setup();
     screen.removingRef.current = 'S01E01';
@@ -156,6 +173,14 @@ describe('useEpisodeActions', () => {
     });
 
     expect(cancel).toHaveBeenCalledWith('queue-1');
+    expect(screen.setPending).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'S01E01',
+        phase: 'queuing',
+        action: 'cancel',
+        message: 'Cancelando…',
+      }),
+    );
     expect(screen.answerCancel).toHaveBeenCalledTimes(1);
     expect(screen.setFlash).toHaveBeenCalledWith('Download cancelado');
     expect(screen.invalidate).toHaveBeenCalledWith(14);

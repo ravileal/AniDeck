@@ -148,7 +148,7 @@ export function episodeDisplay(
 ): EpisodeDisplay {
   const removal: EpisodeRemovalView = context.removal ?? NO_REMOVAL;
   const { note, noteTone, detail } = sentenceOf(row, context);
-  const tag = statusTagOf(row, removal, context.pending ?? null);
+  const tag = statusTagOf(row, removal, context.pending ?? null, context.confirming === true);
   const downloading = row.downloadPercent !== null;
   return {
     key: row.key,
