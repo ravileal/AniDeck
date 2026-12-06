@@ -494,11 +494,6 @@
   pointer-events: none;
 }
 
-/* The confirming click must still reach the cancel button (2nd click confirms). */
-.tv-series-item[data-card-cancel-confirming='true'] .tv-series-cancel {
-  pointer-events: auto;
-}
-
 /* --- the circle: what replaced the state text (S2, pedido 5) ---------------- */
 
 /*
@@ -860,6 +855,11 @@
   height: 46px;
   align-self: center;
   opacity: 0.78;
+}
+
+/* The confirming click must still reach the cancel button (2nd click confirms). */
+.tv-series-item[data-card-cancel-confirming='true'] .tv-series-cancel {
+  pointer-events: auto;
 }
 
 .tv-series-cancel-glyph {
