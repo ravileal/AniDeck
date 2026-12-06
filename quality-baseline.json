@@ -7676,8 +7676,8 @@
       "statements": 9
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 312,
-      "functionLines": 243,
+      "lines": 313,
+      "functionLines": 244,
       "complexity": 13,
       "cognitive": 11,
       "depth": 2,
@@ -7742,13 +7742,13 @@
       "statements": 9
     },
     "apps/web/src/tv/series-screen/useSeriesActivate.ts": {
-      "lines": 127,
+      "lines": 128,
       "functionLines": 40,
       "complexity": 15,
-      "cognitive": 9,
+      "cognitive": 10,
       "depth": 2,
       "params": 4,
-      "statements": 14
+      "statements": 15
     },
     "apps/web/src/tv/series-screen/useSeriesRemoval.test.ts": {
       "complexity": 2,
@@ -9028,8 +9028,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 81576,
-    "tokens": 425569,
+    "lines": 81730,
+    "tokens": 426805,
     "blocks": []
   }
 }
