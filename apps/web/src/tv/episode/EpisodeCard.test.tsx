@@ -402,28 +402,24 @@ describe('the still skin', () => {
     expect(node.getAttribute('data-playable')).toBe('false');
   });
 
-  it('downloaded: explicit Play and Remover arquivo corners, card still playable (A6)', () => {
+  it('downloaded: delete corner stays and the still remains the play control', () => {
     const on = handlers();
     let cardClicks = 0;
     const node = renderStill(state('downloaded'), {}, {}, on, () => {
       cardClicks += 1;
     });
     expect(node.getAttribute('data-playable')).toBe('true');
-    const play = corner(node, 'play') as HTMLButtonElement | null;
     const del = corner(node, 'delete') as HTMLButtonElement | null;
-    expect(play).not.toBeNull();
     expect(del).not.toBeNull();
-    expect(play?.getAttribute('aria-label')).toBe('Assistir S01E01');
     expect(del?.getAttribute('aria-label')).toContain('Excluir o arquivo de S01E01');
-    fireEvent.click(play as HTMLButtonElement);
-    expect(on.play).toHaveBeenCalledTimes(1);
-    expect(on.delete).not.toHaveBeenCalled();
     fireEvent.click(del as HTMLButtonElement);
     expect(on.delete).toHaveBeenCalledTimes(1);
-    // card itself still activates play (no double dispatch from corner)
+    expect(on.play).not.toHaveBeenCalled();
+    // The still itself is the play control: no explicit play corner/button.
+    expect(corner(node, 'play')).toBeNull();
+    expect(node.querySelectorAll('[data-play-id]').length).toBe(0);
     fireEvent.click(node);
     expect(cardClicks).toBe(1);
-    expect(on.play).toHaveBeenCalledTimes(1); // corner click was 1; card click goes to onClick which only bumps cardClicks
     expect(corner(node, 'download')).toBeNull();
     expect(corner(node, 'cancel')).toBeNull();
   });

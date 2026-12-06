@@ -7,7 +7,6 @@ import {
   DownloadGlyph,
   MonitorOffGlyph,
   MonitorOnGlyph,
-  PlayGlyph,
   StopGlyph,
 } from './glyphs';
 import { CancelRing, cancelRingOf, flag, InfoCorner, progressAttr, progressStyle } from './info';
@@ -192,29 +191,6 @@ function MonitorCorner({ options }: { options: StillButtonOptions }): ReactEleme
   );
 }
 
-/** The explicit play corner (A6): downloaded rows show Play and Delete as two buttons. */
-function PlayCorner({ options }: { options: StillButtonOptions }): ReactElement {
-  const { display, focus, handlers } = options;
-  const label = `Assistir ${display.code}`;
-  return (
-    <button
-      type="button"
-      className="tv-series-play-corner"
-      data-play-id={display.key}
-      data-play-focused={focus.subfocus === 'play' ? 'true' : 'false'}
-      tabIndex={-1}
-      onClick={(event) => {
-        event.stopPropagation();
-        handlers.play?.();
-      }}
-      aria-label={label}
-      title={label}
-    >
-      <PlayGlyph />
-    </button>
-  );
-}
-
 /** One corner, as the row paints it. */
 export function StillButton(options: StillButtonOptions): ReactElement | null {
   switch (options.action) {
@@ -232,10 +208,7 @@ export function StillButton(options: StillButtonOptions): ReactElement | null {
     case 'monitor':
       return <MonitorCorner options={options} />;
     case 'play':
-      // A6: explicit play button only for file-on-disk rows (play+delete); in-flight keeps card as play.
-      if (options.state.kind === 'downloaded' || options.state.kind === 'unanswered') {
-        return <PlayCorner options={options} />;
-      }
+      // The still itself is the play control (T40 §1): a second button would be two targets.
       return null;
   }
 }
