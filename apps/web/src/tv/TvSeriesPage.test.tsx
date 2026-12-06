@@ -5090,7 +5090,7 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
 });
 
 describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', () => {
-  it('play pending: the circle spins, the download corner stays quiet, and the player ends it', async () => {
+  it('play pending: the circle and the download corner both spin, and the player ends it', async () => {
     const series = detail({
       episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
     });
