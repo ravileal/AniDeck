@@ -63,13 +63,16 @@ RUN pnpm --filter @ravileal/anime-tracker-api deploy --prod --legacy /deploy
 
 FROM node:26-slim AS runtime
 
+ARG APP_VERSION=0.0.0
+
 ENV NODE_ENV=production \
     API_PORT=8481 \
     API_HOST=0.0.0.0 \
     DB_PATH=/data/anime-tracker.db \
     WEB_DIST=/web \
     LIBRARY_PATH=/animes \
-    DOWNLOADS_PATH=/downloads
+    DOWNLOADS_PATH=/downloads \
+    APP_VERSION=${APP_VERSION}
 
 WORKDIR /app
 

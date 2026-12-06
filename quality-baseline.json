@@ -269,12 +269,12 @@
       "statements": 0
     },
     "apps/api/src/config/version.ts": {
-      "lines": 26,
-      "functionLines": 13,
+      "lines": 45,
+      "functionLines": 17,
       "complexity": 7,
       "cognitive": 6,
       "depth": 3,
-      "params": 0,
+      "params": 1,
       "statements": 8
     },
     "apps/api/src/db/codec.ts": {

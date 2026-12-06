@@ -49,9 +49,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Derive the short sha tag
+      - name: Derive image version and tags
         id: tag
-        run: echo "sha=${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
+        run: |
+          git fetch --tags --force --quiet
+          version=$(git tag --points-at HEAD --sort=-v:refname | head -n1)
+          sha="${GITHUB_SHA::7}"
+          if [ -z "$version" ]; then version="$sha"; fi
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "version=$version sha=$sha"
 
       - name: Build and push
         uses: docker/build-push-action@v6
@@ -60,6 +67,8 @@ jobs:
           file: apps/api/Dockerfile
           platforms: linux/amd64
           push: true
+          build-args: |
+            APP_VERSION=${{ steps.tag.outputs.version }}
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ steps.tag.outputs.sha }}
