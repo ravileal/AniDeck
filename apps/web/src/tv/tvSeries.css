@@ -985,6 +985,7 @@
  * a check, which is the whole confirmation — no sentence, no second control, and a window of
  * `DELETE_ARM_MS` before it puts the plain trash back.
  */
+.tv-series-cancel[data-cancel-confirm='true'],
 .tv-series-delete[data-delete-armed='true'] {
   border-color: var(--danger, #ff6b6b);
   background: rgb(255 107 107 / 20%);
