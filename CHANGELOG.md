@@ -1,3 +1,18 @@
+## [1.12.0](https://github.com/ravileal/anime-tracker/compare/v1.11.1...v1.12.0) (2026-12-06)
+
+### Features
+
+* **db:** add libsql server driver option ([e73446b](https://github.com/ravileal/anime-tracker/commit/e73446b92915084860080253901390d5c7bf54f8))
+
+### Bug Fixes
+
+* **api:** remove unused db url import ([48ec4dc](https://github.com/ravileal/anime-tracker/commit/48ec4dc61b26c5e45423e1b3e160f85f431c83a0))
+* **db:** compact libsql client to keep quality gate green ([59dd988](https://github.com/ravileal/anime-tracker/commit/59dd988a171733157c2cf50a20961e234372022f))
+* **db:** restore resolveDatabaseUrl import ([739c234](https://github.com/ravileal/anime-tracker/commit/739c234c0a4c21407d0e8524bc015f152379cac7))
+* **db:** simplify libsql wiring to satisfy quality gate ([a3091e2](https://github.com/ravileal/anime-tracker/commit/a3091e21bf8f6b350f437a987c3e9d6fa67e26cf))
+* **db:** skip unsupported pragmas on remote libsql ([76ff8d7](https://github.com/ravileal/anime-tracker/commit/76ff8d73e10c4f86e61aa7d8931851a6fb1c79ca))
+* **tv:** stabilize cancel flow and episode action feedback ([4067ddd](https://github.com/ravileal/anime-tracker/commit/4067dddd974d821afaf3c2bce63bf2d29cd9d0a3))
+
 ## [1.11.1](https://github.com/ravileal/anime-tracker/compare/v1.11.0...v1.11.1) (2026-12-06)
 
 ### Bug Fixes
