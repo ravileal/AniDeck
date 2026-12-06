@@ -342,6 +342,37 @@ describe('the artwork and the ring', () => {
     expect(display.downloadingOrb).toBe(true);
     expect(display.ringPercent).toBe(43);
   });
+
+  it('wears the watched share when the episode was played while downloading', () => {
+    const row = episodeRow(
+      episode({
+        hasFile: false,
+        download: {
+          queueItemId: 'q-1',
+          state: 'downloading',
+          infoHash: null,
+          phase: 'downloading',
+          prepareError: null,
+          lastError: null,
+          jumpedAt: null,
+        },
+        progress: { positionSeconds: 360, durationSeconds: 1440, watched: false },
+      }),
+      playing({ mode: 'live' }),
+      NOW,
+      { downloadPercent: 43 },
+    );
+    const display = episodeDisplay(row);
+    // positive
+    expect(display.downloadingOrb).toBe(false);
+    expect(display.ringPercent).toBe(25);
+    expect(display.orb.label).toContain('assistidos');
+    expect(display.label).toContain('assistidos');
+    expect(display.label).toContain(display.tag.text);
+    // negative
+    expect(display.orb.label).not.toContain('Assistir enquanto baixa');
+    expect(display.label).not.toContain('Assistir enquanto baixa · 42%');
+  });
 });
 
 describe('the one status tag of the card (lane tv-status-tags)', () => {

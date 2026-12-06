@@ -159,4 +159,14 @@ Spec: `docs/tasks/lane-tv-card-loading.md` (branch `lane/tv-card-loading`).
 | # | Step | Status | Proof |
 | --- | --- | --- | --- |
 | 1 | Spec | done | `docs/tasks/lane-tv-card-loading.md` |
-| 2 | Implementar e testar A1–A9 | done | spec `docs/tasks/lane-tv-card-loading.md` Resultado A1–A9 PASS; `EpisodeCard.test.tsx` 87 passed; `TvSeriesPage.test.tsx` 160 passed; cancel recorte 5/5; `node scripts/gate.sh` → `GATE: PASS` (8/10) |
+| 2 | Implementar e testar A1–A9 | done | spec `lane-tv-card-loading.md` Resultado A1–A9 PASS; `EpisodeCard.test.tsx` 87 passed; `TvSeriesPage.test.tsx` 160 passed; cancel recorte 5/5; `node scripts/gate.sh` → `GATE: PASS` (8/10) |
+
+# TODO — tv-watched-minutes
+
+Spec: `docs/tasks/lane-tv-watched-minutes.md` (branch `lane/tv-watched-minutes`).
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Spec | done | `docs/tasks/lane-tv-watched-minutes.md` |
+| 2 | Implementar e testar A1–A6 | done | `display.ts` + `buttons.tsx`; `nx test web` 1750 passed; `nx test api` 1914 passed; `node scripts/gate.sh` → `GATE: PASS` |
+| 3 | Regressão pinada: testes que falham sem o fix (helper `downloading`) | done | `display.test.ts:347` (red: `downloadingOrb` expected false received true); `EpisodeCard.test.tsx` (novo caso still skin); Resultado A1/A2/A4 atualizados |

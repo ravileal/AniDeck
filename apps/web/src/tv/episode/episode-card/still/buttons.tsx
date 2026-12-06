@@ -118,8 +118,8 @@ function CancelCorner({ options }: { options: StillButtonOptions }): ReactElemen
         event.stopPropagation();
         handlers.cancel?.();
       }}
-      aria-label={`Cancelar o download de ${display.code}`}
-      title={`Cancelar o download de ${display.code}`}
+      aria-label={`Cancelar o download de ${display.code}${ring.progress === null ? '' : ` · ${ring.progress}%`}`}
+      title={`Cancelar o download de ${display.code}${ring.progress === null ? '' : ` · ${ring.progress}%`}`}
     >
       <StopGlyph />
       <CancelRing ring={ring} />
