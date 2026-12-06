@@ -462,6 +462,26 @@ describe('the still skin', () => {
     expect(orb?.getAttribute('aria-label') ?? orb?.getAttribute('title')).toContain('42');
   });
 
+  it('downloading with assisted progress: no download orb, shows the minutes, cancel keeps 42', () => {
+    const node = renderStill(MOVING_CARD, {
+      downloadingOrb: false,
+      ringPercent: 25,
+      orb: {
+        variant: 'progress',
+        percent: 25,
+        minutes: 6,
+        partial: false,
+        label: '6 de 24 min assistidos',
+      },
+    });
+    const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
+    expect(orb?.getAttribute('data-tv-orb')).not.toBe('download');
+    expect(orb?.querySelector('.tv-series-orb-busy')).toBeNull();
+    expect(orb?.querySelector('.tv-series-orb-minutes')?.textContent).toBe('6');
+    const cancel = corner(node, 'cancel');
+    expect(cancel?.getAttribute('data-download-progress')).toBe('42');
+  });
+
   it('removing: the trash stays as the wait, with its ring, and nothing else answers', () => {
     const busy = renderStill({ kind: 'removing', undoOpen: false, busy: true });
     const trash = corner(busy, 'delete');

@@ -160,3 +160,4 @@ Spec: `docs/tasks/lane-tv-watched-minutes.md` (branch `lane/tv-watched-minutes`)
 | --- | --- | --- | --- |
 | 1 | Spec | done | `docs/tasks/lane-tv-watched-minutes.md` |
 | 2 | Implementar e testar A1–A6 | done | `display.ts` + `buttons.tsx`; `nx test web` 1750 passed; `nx test api` 1914 passed; `node scripts/gate.sh` → `GATE: PASS` |
+| 3 | Regressão pinada: testes que falham sem o fix (helper `downloading`) | done | `display.test.ts:347` (red: `downloadingOrb` expected false received true); `EpisodeCard.test.tsx` (novo caso still skin); Resultado A1/A2/A4 atualizados |
