@@ -1,7 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
 import type { TvEpisodeRow } from '../episode/row';
-import { cancelDownload, watchEpisode } from '../tvSeriesApi';
+import { cancelDownload, deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
 import { useEpisodeActions } from './useEpisodeActions';
 
 /**
@@ -19,7 +20,7 @@ const spies = vi.hoisted(() => ({
 
 vi.mock('../tvSeriesApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../tvSeriesApi')>();
-  return { ...actual, watchEpisode: vi.fn(), cancelDownload: vi.fn() };
+  return { ...actual, watchEpisode: vi.fn(), cancelDownload: vi.fn(), deleteEpisodeFile: vi.fn() };
 });
 
 vi.mock('./useOpenPlayer', () => ({ useOpenPlayer: () => spies.openPlayer }));
@@ -30,6 +31,7 @@ vi.mock('../episode/useWatchWait', () => ({
 
 const watch = vi.mocked(watchEpisode);
 const cancel = vi.mocked(cancelDownload);
+const deleteFile = vi.mocked(deleteEpisodeFile);
 
 const row = (overrides: Partial<TvEpisodeRow> = {}): TvEpisodeRow =>
   ({
@@ -83,6 +85,7 @@ const setup = () => {
 beforeEach(() => {
   watch.mockReset();
   cancel.mockReset();
+  deleteFile.mockReset();
   spies.openPlayer.mockReset();
   spies.startWatch.mockReset();
   spies.stopPolling.mockReset();
@@ -195,6 +198,29 @@ describe('useEpisodeActions', () => {
       expect.objectContaining({ phase: 'error', message: expect.stringContaining('já terminou') }),
     );
     expect(screen.reload).not.toHaveBeenCalled();
+    expect(deleteFile).not.toHaveBeenCalled();
+  });
+
+  it('when cancel loses the race (not_cancellable), deletes the finished file and reloads without error', async () => {
+    cancel.mockRejectedValueOnce(new ApiError(409, 'not_cancellable', 'Item is not cancellable'));
+    deleteFile.mockResolvedValueOnce(undefined);
+    const screen = setup();
+
+    await act(async () => {
+      await screen.result.current.cancelRow(
+        row({ cancelItemId: 'queue-1', season: 2, number: 7, episodeId: 99 }),
+      );
+    });
+
+    expect(cancel).toHaveBeenCalledWith('queue-1');
+    expect(deleteFile).toHaveBeenCalledWith(7, 2, 7);
+    expect(screen.invalidate).toHaveBeenCalledWith(99);
+    expect(screen.reload).toHaveBeenCalledTimes(1);
+    expect(screen.setPending).toHaveBeenLastCalledWith(null);
+    expect(screen.setFlash).toHaveBeenCalledWith('Download cancelado');
+    expect(screen.setPending).not.toHaveBeenCalledWith(
+      expect.objectContaining({ phase: 'error', action: 'cancel' }),
+    );
   });
 
   it('forgets the answer on a retry of a refused file, and does nothing while the row is leaving', () => {

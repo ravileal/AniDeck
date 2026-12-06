@@ -6,7 +6,7 @@ import type { RowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
 import { useWatchWait } from '../episode/useWatchWait';
 import { allows } from '../episode/actions';
-import { cancelDownload, watchEpisode } from '../tvSeriesApi';
+import { cancelDownload, deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
 import type { TvSeriesDetail } from '../tvSeriesApi';
 import { patchEpisodeMonitored } from '../../api/series/episodes';
 import type { PendingState } from './pending';
@@ -186,6 +186,16 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       cancelInFlight.current.has(row.key),
     [noticeKeyRef, removingRef],
   );
+  const finishCancel = useCallback(
+    (row: TvEpisodeRow): void => {
+      invalidate(row.episodeId);
+      reload();
+      setPending(null);
+      setFlash('Download cancelado');
+    },
+    [invalidate, reload, setFlash, setPending],
+  );
+
   const cancelRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.cancelItemId === null || cancelBlocked(row)) return;
@@ -198,36 +208,40 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       try {
         await cancelDownload(row.cancelItemId);
         if (!alive.current) return;
-        invalidate(row.episodeId);
-        reload();
-        // Clear only after reload was requested; the row's real state comes from the server.
-        setPending(null);
-        setFlash('Download cancelado');
+        finishCancel(row);
       } catch (reason: unknown) {
         if (!alive.current) return;
-        // A2: keep the error visible and do not clear cancel ownership silently.
-        setPending({
-          key: row.key,
-          phase: 'error',
-          action: 'cancel',
-          message: `não foi possível cancelar: ${toApiError(reason).message}`,
-        });
+        const apiError = toApiError(reason);
+        const lostRace =
+          (apiError.code === 'not_cancellable' || apiError.code === 'wrong_state') &&
+          row.episodeId !== null;
+        if (!lostRace) {
+          setPending({
+            key: row.key,
+            phase: 'error',
+            action: 'cancel',
+            message: `não foi possível cancelar: ${apiError.message}`,
+          });
+          return;
+        }
+        try {
+          await deleteEpisodeFile(seriesId, row.season, row.number);
+          if (!alive.current) return;
+          finishCancel(row);
+        } catch (deleteReason: unknown) {
+          if (!alive.current) return;
+          setPending({
+            key: row.key,
+            phase: 'error',
+            action: 'cancel',
+            message: `não foi possível remover o arquivo: ${toApiError(deleteReason).message}`,
+          });
+        }
       } finally {
         cancelInFlight.current.delete(row.key);
       }
     },
-    [
-      alive,
-      cancelBlocked,
-      invalidate,
-      reload,
-      removingRef,
-      setFlash,
-      setPending,
-      stopPolling,
-      subfocusRef,
-      noticeKeyRef,
-    ],
+    [alive, bumpToken, cancelBlocked, finishCancel, seriesId, setPending, stopPolling, subfocusRef],
   );
   /** `Tentar de novo`: a failed download refaz o `POST …/watch`; um arquivo recusado só relê. */
   const retryRow = useCallback(

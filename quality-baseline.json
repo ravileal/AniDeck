@@ -7003,16 +7003,16 @@
       "cognitive": 0,
       "depth": 0,
       "params": 2,
-      "statements": 3
+      "statements": 8
     },
     "apps/web/src/tv/episode/statusTag.ts": {
-      "lines": 98,
-      "functionLines": 17,
-      "complexity": 7,
-      "cognitive": 6,
+      "lines": 106,
+      "functionLines": 22,
+      "complexity": 12,
+      "cognitive": 7,
       "depth": 2,
       "params": 2,
-      "statements": 5
+      "statements": 9
     },
     "apps/web/src/tv/episode/stillNote.ts": {
       "lines": 70,
@@ -7680,16 +7680,16 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 10
+      "statements": 11
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 313,
-      "functionLines": 244,
+      "lines": 327,
+      "functionLines": 258,
       "complexity": 13,
-      "cognitive": 11,
-      "depth": 2,
+      "cognitive": 15,
+      "depth": 3,
       "params": 2,
-      "statements": 20
+      "statements": 23
     },
     "apps/web/src/tv/series-screen/useOpenPlayer.ts": {
       "lines": 54,
@@ -9035,8 +9035,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 81726,
-    "tokens": 426862,
+    "lines": 81748,
+    "tokens": 427077,
     "blocks": []
   }
 }
