@@ -301,10 +301,10 @@
       "statements": 4
     },
     "apps/api/src/db/client.ts": {
-      "lines": 131,
+      "lines": 130,
       "functionLines": 33,
       "complexity": 7,
-      "cognitive": 3,
+      "cognitive": 4,
       "depth": 1,
       "params": 5,
       "statements": 7
@@ -9028,8 +9028,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 81577,
-    "tokens": 425548,
+    "lines": 81576,
+    "tokens": 425569,
     "blocks": []
   }
 }

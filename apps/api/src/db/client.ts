@@ -85,8 +85,6 @@ const createBetterSqliteClient = (
     },
   });
 
-const isRemoteLibsqlUrl = (url: string): boolean => /^(libsql|https?|wss?):/.test(url);
-
 const createLibsqlClient = (
   dbPath: string,
   options: KnexClientOptions,
@@ -98,7 +96,8 @@ const createLibsqlClient = (
     options.url ??
     resolveDatabaseUrl() ??
     (memory ? ':memory:' : dbPath.startsWith('file:') ? dbPath : `file:${dbPath}`);
-  const initCommands = isRemoteLibsqlUrl(url)
+  const remote = /^(libsql|https?|wss?):/.test(url);
+  const initCommands = remote
     ? ['PRAGMA foreign_keys = ON']
     : [
         'PRAGMA foreign_keys = ON',
@@ -108,11 +107,7 @@ const createLibsqlClient = (
   return createLibsqlKnex({
     connection: { url, initCommands },
     useNullAsDefault: true,
-    pool: {
-      min: 1,
-      max: poolMax,
-      acquireTimeoutMillis: options.acquireTimeoutMs ?? 30_000,
-    },
+    pool: { min: 1, max: poolMax, acquireTimeoutMillis: options.acquireTimeoutMs ?? 30_000 },
   }) as unknown as Knex;
 };
 
