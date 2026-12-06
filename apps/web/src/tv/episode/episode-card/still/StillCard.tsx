@@ -75,6 +75,9 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
     const actions = actionsFor(state);
     const removing = state.kind === 'removing';
     const busy = waiting(focus);
+    const cancelBusy =
+      (focus.pending === 'queuing' || focus.pending === 'waiting') &&
+      focus.pendingAction === 'cancel';
 
     return (
       <div
@@ -87,9 +90,11 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         data-subfocus={flag(focus.subfocus !== null && focus.subfocus !== undefined)}
         data-playable={flag(actions.includes('play'))}
         data-pending={focus.pending ?? 'none'}
+        data-card-cancel-busy={cancelBusy ? 'true' : 'false'}
         /* The failure's own code, for the log and for a test — never for the viewer (T83 §4). */
         data-reason={state.kind === 'failed' ? state.reason : undefined}
         aria-busy={removing || busy ? true : undefined}
+        aria-disabled={cancelBusy ? true : undefined}
         tabIndex={-1}
         ref={ref}
         onPointerDown={onPointerDown}

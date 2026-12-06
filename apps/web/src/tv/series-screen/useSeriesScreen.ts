@@ -19,6 +19,7 @@ import { useSeriesActivate } from './useSeriesActivate';
 import { useSeriesRing } from './useSeriesRing';
 import type { SeriesRing } from './useSeriesRing';
 import type { SeriesSituationState } from './useSeriesSituation';
+import type { PendingState } from './pending';
 
 /** The season as the ring paints it, plus the failure dialog's open row (T87) — all readings. */
 export interface SeriesScreenOptions {
@@ -38,6 +39,8 @@ export interface SeriesScreenOptions {
   subfocusRef: MutableRefObject<RowSubfocus | null>;
   /** The section that scrolls. */
   pageRef: RefObject<HTMLElement>;
+  /** The row's own wait, when a write is on the wire. */
+  pending?: PendingState | null;
   leaveToLibrary: () => void;
 }
 
@@ -69,6 +72,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     removal,
     subfocusRef,
     pageRef,
+    pending,
     leaveToLibrary,
   } = options;
   const anyDownloading = useMemo(
@@ -116,6 +120,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     chips,
     rows,
     removalKey,
+    pending: pending ?? null,
     subfocusRef,
     leaveToLibrary,
     applySituation: situation.applySituation,

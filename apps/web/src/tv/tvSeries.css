@@ -488,6 +488,11 @@
   background: rgb(255 255 255 / 10%);
 }
 
+/* A1/A4: while a cancellation is on the wire, the card blocks play activation. */
+.tv-series-item[data-card-cancel-busy='true'] {
+  pointer-events: none;
+}
+
 /* --- the circle: what replaced the state text (S2, pedido 5) ---------------- */
 
 /*

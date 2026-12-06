@@ -72,7 +72,13 @@ export function RemovalCorner({
 /** The download corner, `Baixar`: the retry lives on the card's own OK, not in a second button. */
 function DownloadCorner({ options }: { options: StillButtonOptions }): ReactElement {
   const { display, focus, handlers } = options;
-  const busy = busyFor({ focus, action: 'download' });
+  // A1: while the wait is play OR download, the Baixar corner wears the indeterminate ring.
+  const busy =
+    waiting(focus) &&
+    (focus.pendingAction === 'watch' ||
+      focus.pendingAction === 'download' ||
+      focus.pendingAction === null ||
+      focus.pendingAction === undefined);
   return (
     <button
       type="button"

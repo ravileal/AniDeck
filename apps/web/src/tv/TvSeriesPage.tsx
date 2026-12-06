@@ -136,6 +136,7 @@ export function TvSeriesPage(): ReactElement {
     removal,
     subfocusRef,
     pageRef,
+    pending,
     leaveToLibrary,
   });
 

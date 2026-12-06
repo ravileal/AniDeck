@@ -5899,7 +5899,7 @@
       "cognitive": 9,
       "depth": 3,
       "params": 3,
-      "statements": 32
+      "statements": 37
     },
     "apps/web/src/tv/TvSeriesPage.tsx": {
       "lines": 183,
@@ -6106,14 +6106,14 @@
     "apps/web/src/tv/episode/episode-card/still/StillCard.tsx": {
       "lines": 171,
       "functionLines": 75,
-      "complexity": 12,
+      "complexity": 14,
       "cognitive": 8,
       "depth": 1,
       "params": 2,
       "statements": 7
     },
     "apps/web/src/tv/episode/episode-card/still/buttons.tsx": {
-      "lines": 213,
+      "lines": 219,
       "functionLines": 29,
       "complexity": 11,
       "cognitive": 10,
@@ -6917,10 +6917,10 @@
       "statements": 9
     },
     "apps/web/src/tv/series-screen/useSeriesActivate.ts": {
-      "lines": 126,
+      "lines": 127,
       "functionLines": 52,
-      "complexity": 7,
-      "cognitive": 6,
+      "complexity": 12,
+      "cognitive": 9,
       "depth": 2,
       "params": 4,
       "statements": 12
@@ -6965,8 +6965,8 @@
       "statements": 5
     },
     "apps/web/src/tv/series-screen/useSeriesScreen.ts": {
-      "lines": 173,
-      "functionLines": 116,
+      "lines": 178,
+      "functionLines": 118,
       "complexity": 7,
       "cognitive": 4,
       "depth": 2,
