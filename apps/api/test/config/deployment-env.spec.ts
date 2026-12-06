@@ -374,6 +374,8 @@ const CONFIG_KEYS = configKeys();
 /** Read outside `loadConfig`, at the site that needs them. */
 const USE_SITE_KEYS = [
   'APP_VERSION',
+  'DB_CLIENT',
+  'DB_URL',
   'SEASON_CACHE_PATH',
   'TRANSMISSION_PASS',
   'TRANSMISSION_USER',
@@ -521,6 +523,8 @@ const ALIASES: Record<DeploymentId, Readonly<Record<string, string>>> = {
     PLAYER_URL: 'PLAYER_PUBLIC_URL',
   },
   production: {
+    DB_CLIENT: 'ANIME_DB_CLIENT',
+    DB_URL: 'ANIME_DB_URL',
     HUB_URL: 'ANIME_HUB_URL',
     IMPORT_MODE: 'ANIME_IMPORT_MODE',
     LOG_LEVEL: 'ANIME_LOG_LEVEL',
@@ -847,8 +851,8 @@ describe('the census', () => {
         'TORRENT_WATCHDOG_PROBE_TIMEOUT_MS',
       ]),
     );
-    // …and five at their use site.
-    expect(USE_SITE_KEYS).toHaveLength(5);
+    // …and seven at their use site.
+    expect(USE_SITE_KEYS).toHaveLength(7);
     for (const key of USE_SITE_KEYS) expect(CONFIG_KEYS).not.toContain(key);
   });
 
