@@ -1,3 +1,12 @@
+## [1.11.1](https://github.com/ravileal/anime-tracker/compare/v1.11.0...v1.11.1) (2026-12-06)
+
+### Bug Fixes
+
+* **api:** classify APP_VERSION in deployment env census ([3bb45da](https://github.com/ravileal/anime-tracker/commit/3bb45daa3a159a411d69eb392b1951b14588be24))
+* **api:** remove unused import in version test ([cabdbdf](https://github.com/ravileal/anime-tracker/commit/cabdbdf5ffebf002494808e0d223c6c93f99221e))
+* **api:** report release version in health ([2120f5d](https://github.com/ravileal/anime-tracker/commit/2120f5da2d1ab10005cd53f76b016abf79ace704))
+* **api:** report release version in health ([4df97f7](https://github.com/ravileal/anime-tracker/commit/4df97f738e8d5fbefbaf0160676a6f2e5fb0b000))
+
 ## [1.11.0](https://github.com/ravileal/anime-tracker/compare/v1.10.0...v1.11.0) (2026-12-06)
 
 ### Features
