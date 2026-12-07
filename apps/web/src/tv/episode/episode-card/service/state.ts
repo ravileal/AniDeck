@@ -1,0 +1,171 @@
+import type { TransferKind } from '../../../../api/transfer';
+import type { EpisodeCardState } from '../../state';
+import type { EpisodeCardFocus } from '../types';
+
+/**
+ * The one flattened action state of an episode card (T1, tv-action-service plan).
+ *
+ * The card used to be read as kind × focus (confirming, armed, pending per verb), and every screen
+ * re-derived the same combination. This object is that combination, already resolved: one
+ * discriminating `state` plus the episode's own data, so the fixed table in
+ * `still/double-button/stateActionConfig.ts` can answer "what may be pressed here" by lookup
+ * instead of by a fresh predicate per screen.
+ *
+ * `playable`/`cancelable`/`monitored`/`percent`/`transferKind` describe the underlying
+ * `EpisodeCardState` (they are facts about the episode); whether a slot may be pressed is the
+ * table's business, not these fields'. Pure: no React, no fetch, no clock.
+ */
+export const EPISODE_ACTION_STATES = [
+  'upcoming',
+  'unavailable',
+  'missing',
+  'download-pending',
+  'preparing',
+  'downloading',
+  'cancel-confirming',
+  'cancel-pending',
+  'downloaded',
+  'unanswered',
+  'delete-armed',
+  'failed',
+  'removing',
+  'monitor-pending',
+  'watch-pending',
+] as const;
+
+export type EpisodeActionStateName = (typeof EPISODE_ACTION_STATES)[number];
+
+export interface EpisodeActionState {
+  state: EpisodeActionStateName;
+  key: string;
+  code: string;
+  title: string;
+  seriesTitle?: string;
+  /** 0–100 of the download, or `null` where there is no download share to speak of. */
+  percent: number | null;
+  transferKind?: TransferKind;
+  /**
+   * The download client's own share (`transfer.percent`), kept apart from the queue `percent`
+   * because the status tag's evidence is judged from the sample alone (`statusTag.ts`): a queue
+   * percent with no sample never prints `baixando N%`.
+   */
+  transferPercent?: number | null;
+  playable: boolean;
+  cancelable: boolean;
+  monitored: boolean;
+  /** The failure code (`failed`) or the absence code (`unavailable`), when the kind carries one. */
+  reason?: string;
+  /**
+   * The kind the state was derived from, kept so a derived state can still speak for its origin
+   * (a `watch-pending` row wears its origin's tag and orb). Absent on hand-built states.
+   */
+  origin?: EpisodeCardState['kind'];
+  /** Where the ring stands, as the screen resolved it — paints the `data-*-focused` markers. */
+  focused?: boolean;
+  subfocus?: EpisodeCardFocus['subfocus'];
+}
+
+export interface DeriveActionStateInput {
+  card: EpisodeCardState;
+  focus?: EpisodeCardFocus;
+  key: string;
+  code: string;
+  title: string;
+  seriesTitle?: string;
+}
+
+/** The episode's own facts, read off the card kind once, before any focus overlay is applied. */
+function dataOf(
+  card: EpisodeCardState,
+): Omit<
+  EpisodeActionState,
+  'state' | 'key' | 'code' | 'title' | 'seriesTitle' | 'origin' | 'focused' | 'subfocus'
+> {
+  switch (card.kind) {
+    case 'upcoming':
+      return {
+        percent: null,
+        playable: false,
+        cancelable: false,
+        monitored: card.monitored === true,
+      };
+    case 'unavailable':
+      return {
+        percent: null,
+        playable: false,
+        cancelable: false,
+        monitored: false,
+        reason: card.reason,
+      };
+    case 'missing':
+      return { percent: null, playable: false, cancelable: false, monitored: false };
+    case 'unanswered':
+      return { percent: null, playable: true, cancelable: false, monitored: false };
+    case 'preparing':
+      return {
+        percent: null,
+        playable: card.playable === true,
+        cancelable: true,
+        monitored: false,
+      };
+    case 'downloading':
+      return {
+        percent: card.percent,
+        transferKind: card.transfer.kind,
+        transferPercent: card.transfer.percent,
+        playable: card.playable === true,
+        cancelable: card.cancelable === true,
+        monitored: false,
+      };
+    case 'downloaded':
+      return { percent: null, playable: true, cancelable: false, monitored: false };
+    case 'removing':
+      return { percent: null, playable: false, cancelable: false, monitored: false };
+    case 'failed':
+      return {
+        percent: null,
+        playable: false,
+        cancelable: false,
+        monitored: false,
+        reason: card.reason,
+      };
+  }
+}
+
+/**
+ * Folds `EpisodeCardState` + `EpisodeCardFocus` into the single action state.
+ *
+ * Precedence, in the plan's order: the removal owns the card; a failure speaks for itself; a watch
+ * already in flight outranks the question a cancel is asking; the confirming question outranks the
+ * waits it can race with; then each verb's own wait; the armed trash; and finally the kind itself.
+ * A wait only counts while it is actually waiting (`queuing`/`waiting`) — an `error` or `none`
+ * pending is the past press settling, not a row in flight, so it falls through to the kind.
+ */
+export function deriveActionState(input: DeriveActionStateInput): EpisodeActionState {
+  const { card, focus = {}, key, code, title, seriesTitle } = input;
+  const waiting = focus.pending === 'queuing' || focus.pending === 'waiting';
+
+  let state: EpisodeActionStateName;
+  if (card.kind === 'removing') state = 'removing';
+  else if (card.kind === 'failed') state = 'failed';
+  else if (waiting && focus.pendingAction === 'watch') state = 'watch-pending';
+  else if (focus.confirming === true) state = 'cancel-confirming';
+  else if (waiting && focus.pendingAction === 'cancel') state = 'cancel-pending';
+  else if (waiting && focus.pendingAction === 'download') state = 'download-pending';
+  else if (waiting && focus.pendingAction === 'monitor') state = 'monitor-pending';
+  else if (focus.armed === true) state = 'delete-armed';
+  else state = card.kind;
+
+  const derived: EpisodeActionState = {
+    state,
+    key,
+    code,
+    title,
+    ...(seriesTitle === undefined ? {} : { seriesTitle }),
+    ...dataOf(card),
+    origin: card.kind,
+    focused: focus.focused === true,
+    subfocus: focus.subfocus ?? null,
+  };
+  return derived;
+}
