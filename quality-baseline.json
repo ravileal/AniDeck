@@ -6759,8 +6759,8 @@
       "statements": 4
     },
     "apps/web/src/tv/episode/EpisodeListItem.tsx": {
-      "lines": 92,
-      "functionLines": 46,
+      "lines": 93,
+      "functionLines": 47,
       "complexity": 14,
       "cognitive": 8,
       "depth": 0,
@@ -7029,7 +7029,7 @@
       "statements": 1
     },
     "apps/web/src/tv/episode/episode-card/service/slotSpec.ts": {
-      "lines": 287,
+      "lines": 286,
       "functionLines": 66,
       "complexity": 14,
       "cognitive": 14,
@@ -7042,12 +7042,12 @@
       "cognitive": 0,
       "depth": 0,
       "params": 2,
-      "statements": 7
+      "statements": 8
     },
     "apps/web/src/tv/episode/episode-card/service/state.ts": {
       "lines": 198,
       "functionLines": 56,
-      "complexity": 11,
+      "complexity": 12,
       "cognitive": 9,
       "depth": 1,
       "params": 1,
@@ -7063,7 +7063,7 @@
       "statements": 4
     },
     "apps/web/src/tv/episode/episode-card/types.ts": {
-      "lines": 45,
+      "lines": 47,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -9190,8 +9190,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 82989,
-    "tokens": 432813,
+    "lines": 82991,
+    "tokens": 432828,
     "blocks": []
   }
 }

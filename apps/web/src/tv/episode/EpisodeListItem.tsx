@@ -72,6 +72,7 @@ export function EpisodeListItem(props: EpisodeListItemProps): ReactElement {
           subfocus: subfocus.verbOf(row, owned),
           armed,
           confirming: subfocus.isConfirming(row.key),
+          removing: owned,
           pending: here?.phase ?? 'none',
           pendingAction: here?.action ?? null,
         }}

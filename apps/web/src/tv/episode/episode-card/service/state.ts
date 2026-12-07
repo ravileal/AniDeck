@@ -175,7 +175,7 @@ export function deriveActionState(input: DeriveActionStateInput): EpisodeActionS
   const verbPending = verbPendingState(focus);
 
   let state: EpisodeActionStateName;
-  if (card.kind === 'removing') state = 'removing';
+  if (card.kind === 'removing' || focus.removing === true) state = 'removing';
   else if (card.kind === 'failed') state = 'failed';
   else if (watchPending !== null) state = watchPending;
   else if (verbPending !== null) state = verbPending;

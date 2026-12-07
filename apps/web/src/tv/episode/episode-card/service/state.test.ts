@@ -67,6 +67,10 @@ describe('deriveActionState — precedência das sobreposições', () => {
     expect(derive(removing, focus).state).toBe('removing');
   });
 
+  it('removal ativo no focus vence card stale que voltou para downloaded', () => {
+    expect(derive(downloaded, { removing: true }).state).toBe('removing');
+  });
+
   it('failed vence watch pendente', () => {
     expect(derive(failed, { pending: 'queuing', pendingAction: 'watch' }).state).toBe('failed');
   });

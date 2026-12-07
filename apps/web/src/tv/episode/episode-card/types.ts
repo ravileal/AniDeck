@@ -21,6 +21,8 @@ export interface EpisodeCardFocus {
   armed?: boolean;
   /** The cancellation asks first: the row prints the question instead of its own sentence. */
   confirming?: boolean;
+  /** The row is being removed / owned by the removal window; keep removal state dominant. */
+  removing?: boolean;
   /** What the screen is doing to this row right now (its own spinner and tone). */
   pending?: 'none' | 'queuing' | 'waiting' | 'error';
   /** The verb that produced the wait, so each control paints only its own action (T87). */
