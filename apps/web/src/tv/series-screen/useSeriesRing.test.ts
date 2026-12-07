@@ -93,4 +93,49 @@ describe('useSeriesRing', () => {
 
     expect(screen.disarmDelete).toHaveBeenCalled();
   });
+
+  it('keeps cancel confirmation when pointer lands on the already-focused row', async () => {
+    const rows = [row('S01E1'), row('S01E2')].map((r) => ({
+      ...r,
+      cancelItemId: 99,
+      controls: ['cancel'],
+    })) as unknown as TvEpisodeRow[];
+    const hook = renderHook(
+      ({ currentRows }: { currentRows: TvEpisodeRow[] }) =>
+        useSeriesRing({
+          seriesId: 7,
+          series: {} as never,
+          rows: currentRows,
+          chips: [],
+          removalKey: null,
+          noticeKey: null,
+          disarmDelete: vi.fn(),
+          activate: vi.fn(),
+          handleBack: vi.fn(),
+          subfocusRef: { current: null },
+          pageRef: { current: null },
+          downloadOnly: vi.fn().mockResolvedValue(undefined),
+          retryRow: vi.fn(),
+          cancelRow: vi.fn().mockResolvedValue(undefined),
+          deleteRow: vi.fn().mockResolvedValue(undefined),
+          monitorRow: vi.fn().mockResolvedValue(undefined),
+          openFailure: vi.fn(),
+          activateRow: vi.fn(),
+        }),
+      { initialProps: { currentRows: rows } },
+    );
+    await waitFor(() => expect(hook.result.current.ringKey).toBe('S01E1'));
+
+    const target = rows[0]!;
+    act(() => hook.result.current.subfocus.pressCancel(target));
+    await waitFor(() => expect(hook.result.current.subfocus.isConfirming('S01E1')).toBe(true));
+
+    // Same row pointerdown (e.g. clicking cancel) must not clear the armed confirmation.
+    act(() => hook.result.current.focusByPointer({ row: EPISODE_ROW, index: 0 }));
+    expect(hook.result.current.subfocus.isConfirming('S01E1')).toBe(true);
+
+    // Moving to another row still clears subfocus.
+    act(() => hook.result.current.focusByPointer({ row: EPISODE_ROW, index: 1 }));
+    await waitFor(() => expect(hook.result.current.subfocus.isConfirming('S01E1')).toBe(false));
+  });
 });

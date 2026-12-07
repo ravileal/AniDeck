@@ -163,19 +163,23 @@ export function useSeriesRing(options: SeriesRingOptions): SeriesRing {
   const focusCard = ring.focusOn;
   const focusByPointer = useCallback(
     (focus: TvFocus): void => {
-      subfocusRef.current?.clear();
+      const current = ring.focused;
+      if (current?.row !== focus.row || current?.index !== focus.index) {
+        subfocusRef.current?.clear();
+      }
       focusCard(focus.row, focus.index);
     },
-    [focusCard, subfocusRef],
+    [focusCard, ring.focused, subfocusRef],
   );
   const activateByPointer = useCallback(
     (focus: TvFocus): void => {
       // A pointer is never "inside" a sub-control: it lands on the row, and on the row it activates
-      // the row.
-      focusByPointer(focus);
+      // the row. The body click also leaves the corners, even when the row was already focused.
+      subfocusRef.current?.clear();
+      focusCard(focus.row, focus.index);
       activate(focus, 'pointer');
     },
-    [activate, focusByPointer],
+    [activate, focusCard, subfocusRef],
   );
 
   /**

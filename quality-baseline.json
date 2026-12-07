@@ -7933,11 +7933,11 @@
       "cognitive": 1,
       "depth": 0,
       "params": 2,
-      "statements": 7
+      "statements": 10
     },
     "apps/web/src/tv/series-screen/useSeriesRing.ts": {
-      "lines": 289,
-      "functionLines": 159,
+      "lines": 293,
+      "functionLines": 163,
       "complexity": 10,
       "cognitive": 4,
       "depth": 2,
@@ -9190,8 +9190,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 82996,
-    "tokens": 432900,
+    "lines": 83000,
+    "tokens": 432947,
     "blocks": []
   }
 }
