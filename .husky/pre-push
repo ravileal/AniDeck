@@ -2,4 +2,37 @@
 # Quality before the push: metric ratchet + cross-file duplication. The full gate (lint,
 # typecheck, quality, contracts — the script meters and the drift baseline —, test, player
 # contract) still runs on CI.
-pnpm -s quality
+pnpm -s quality || exit 1
+
+# Deploy trigger: on push to the trigger branch (default develop), queue the hub pipeline
+# (default anime-tracker-local, which deploys the newest image already on the local Docker
+# daemon — build it before push). Best-effort: a missing/unreachable hub only warns and
+# never blocks the push. Config comes from the process env or the local (gitignored) .env:
+# EVENT_HUB_URL, EVENT_HUB_TRIGGER_PIPELINE, EVENT_HUB_TRIGGER_BRANCH.
+hub_url="${EVENT_HUB_URL:-}"
+trigger_pipeline="${EVENT_HUB_TRIGGER_PIPELINE:-anime-tracker-local}"
+trigger_branch="${EVENT_HUB_TRIGGER_BRANCH:-develop}"
+if [ -f .env ]; then
+  v=$(sed -n 's/^EVENT_HUB_URL=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  [ -n "$v" ] && hub_url="$v"
+  v=$(sed -n 's/^EVENT_HUB_TRIGGER_PIPELINE=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  [ -n "$v" ] && trigger_pipeline="$v"
+  v=$(sed -n 's/^EVENT_HUB_TRIGGER_BRANCH=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  [ -n "$v" ] && trigger_branch="$v"
+fi
+
+push_refs=$(cat)
+if ! printf '%s\n' "$push_refs" | grep -Eq "(^| )refs/heads/${trigger_branch} "; then
+  exit 0
+fi
+if [ -z "$hub_url" ]; then
+  echo "hub trigger: EVENT_HUB_URL unset; skipping deploy trigger" >&2
+  exit 0
+fi
+if curl -fsS --max-time 10 -X POST "${hub_url%/}/pipelines/${trigger_pipeline}/run" \
+     -H 'Content-Type: application/json' -d '{}' >/dev/null; then
+  echo "hub trigger: pipeline ${trigger_pipeline} queued (push to ${trigger_branch})"
+else
+  echo "hub trigger: warning: could not reach hub at ${hub_url}; push continues" >&2
+fi
+exit 0
