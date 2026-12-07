@@ -8,11 +8,8 @@ describe('intent registry', () => {
   it('builds the 9 user intents with injected system actions', async () => {
     const calls: string[] = [];
     const registry = buildEpisodeIntentRegistry({
-      registerPlayback: async () => {
-        calls.push('registerPlayback');
-      },
-      openPlayback: async () => {
-        calls.push('openPlayback');
+      performWatch: async () => {
+        calls.push('performWatch');
       },
       requestDownloadStart: async () => {
         calls.push('requestDownloadStart');
@@ -54,7 +51,7 @@ describe('intent registry', () => {
 
     calls.length = 0;
     await runAction(registry.watch, ctx(), undefined as never);
-    expect(calls).toEqual(['registerPlayback', 'openPlayback', 'syncList']);
+    expect(calls).toEqual(['performWatch']);
 
     calls.length = 0;
     await runAction(registry['cancel-download'], ctx(), undefined as never);

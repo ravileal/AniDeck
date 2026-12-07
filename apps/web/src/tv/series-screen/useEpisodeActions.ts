@@ -11,8 +11,10 @@ import type { TvSeriesDetail } from '../tvSeriesApi';
 import { patchEpisodeMonitored } from '../../api/series/episodes';
 import { runAction } from '../episode/episode-card/service/actionRunner';
 import {
+  createCancelDownloadAction,
   createDownloadAction,
   createMonitorAction,
+  createRetryAction,
   createUnmonitorAction,
 } from '../episode/episode-card/service/intentFactories';
 import type { PendingState } from './pending';
@@ -218,74 +220,96 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       cancelInFlight.current.has(row.key),
     [noticeKeyRef, removingRef],
   );
-  const finishCancel = useCallback(
-    (row: TvEpisodeRow): void => {
-      invalidate(row.episodeId);
-      reload();
-      setPending(null);
-      setFlash('Download cancelado');
-    },
-    [invalidate, reload, setFlash, setPending],
-  );
-
   const cancelRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
       if (row.cancelItemId === null || cancelBlocked(row)) return;
+      const cancelItemId = row.cancelItemId;
       cancelInFlight.current.add(row.key);
       // A1/A5: invalidate any in-flight watch/download continuation before stopping it.
       bumpToken(row.key);
       subfocusRef.current?.answerCancel();
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', action: 'cancel', message: 'Cancelando…' });
+
+      const action = createCancelDownloadAction({
+        requestDownloadCancel: async () => {
+          try {
+            await cancelDownload(cancelItemId);
+          } catch (reason: unknown) {
+            const apiError = toApiError(reason);
+            const lostRace =
+              (apiError.code === 'not_cancellable' || apiError.code === 'wrong_state') &&
+              row.episodeId !== null;
+            if (!lostRace) throw new Error(`não foi possível cancelar: ${apiError.message}`);
+            try {
+              await deleteEpisodeFile(seriesId, row.season, row.number);
+            } catch (deleteReason: unknown) {
+              throw new Error(
+                `não foi possível remover o arquivo: ${toApiError(deleteReason).message}`,
+              );
+            }
+          }
+        },
+        syncList: async () => {
+          invalidate(row.episodeId);
+          reload();
+        },
+      });
+
       try {
-        await cancelDownload(row.cancelItemId);
+        const result = await runAction(
+          action,
+          { signal: new AbortController().signal },
+          undefined as never,
+        );
         if (!alive.current) return;
-        finishCancel(row);
+        if (result.status === 'error') throw result.error;
+        setPending(null);
+        setFlash('Download cancelado');
       } catch (reason: unknown) {
         if (!alive.current) return;
-        const apiError = toApiError(reason);
-        const lostRace =
-          (apiError.code === 'not_cancellable' || apiError.code === 'wrong_state') &&
-          row.episodeId !== null;
-        if (!lostRace) {
-          setPending({
-            key: row.key,
-            phase: 'error',
-            action: 'cancel',
-            message: `não foi possível cancelar: ${apiError.message}`,
-          });
-          return;
-        }
-        try {
-          await deleteEpisodeFile(seriesId, row.season, row.number);
-          if (!alive.current) return;
-          finishCancel(row);
-        } catch (deleteReason: unknown) {
-          if (!alive.current) return;
-          setPending({
-            key: row.key,
-            phase: 'error',
-            action: 'cancel',
-            message: `não foi possível remover o arquivo: ${toApiError(deleteReason).message}`,
-          });
-        }
+        const message =
+          reason instanceof Error
+            ? reason.message
+            : `não foi possível cancelar: ${toApiError(reason).message}`;
+        setPending({ key: row.key, phase: 'error', action: 'cancel', message });
       } finally {
         cancelInFlight.current.delete(row.key);
       }
     },
-    [alive, bumpToken, cancelBlocked, finishCancel, seriesId, setPending, stopPolling, subfocusRef],
+    [
+      alive,
+      bumpToken,
+      cancelBlocked,
+      invalidate,
+      reload,
+      seriesId,
+      setFlash,
+      setPending,
+      stopPolling,
+      subfocusRef,
+    ],
   );
+
   /** `Tentar de novo`: a failed download refaz o `POST …/watch`; um arquivo recusado só relê. */
   const retryRow = useCallback(
     (row: TvEpisodeRow): void => {
       if (removingRef.current === row.key) return;
-      // B1: retry queues the episode again without leaving the screen; it is not the play path.
       if (row.card.kind === 'failed' && row.card.retryable === true) {
-        // One retry per row on the wire: the big circle is a button, and two quick OKs must not
-        // enqueue the same episode twice.
         if (retryInFlight.current.has(row.key)) return;
         retryInFlight.current.add(row.key);
-        void downloadOnly(row).finally(() => retryInFlight.current.delete(row.key));
+        const action = createRetryAction({
+          performWatch: async () => {
+            await downloadOnly(row);
+          },
+        });
+        void runAction(
+          action,
+          { signal: new AbortController().signal },
+          undefined as never,
+        ).finally(() => {
+          retryInFlight.current.delete(row.key);
+        });
         return;
       }
       setPending(null);
@@ -296,7 +320,6 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   /** The OK of a row (T83 §1, T87): play through the answer it has, else ask the api for it. */
   const activateRow = useCallback(
     (row: TvEpisodeRow): void => {
-      // A1: cancel confirmation/in-flight owns the row — play must not start.
       if (cancelOwns(row.key)) return;
       if (allows(row.card, 'play') && row.answer !== null) {
         openPlayer(row);

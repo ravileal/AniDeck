@@ -15,41 +15,29 @@ import {
 const ctx = () => ({ signal: new AbortController().signal });
 
 describe('intent factories', () => {
-  it('watch: registers playback, opens playback, syncs list', async () => {
+  it('watch: performs the watch system action', async () => {
     const calls: string[] = [];
     const action = createWatchAction({
-      registerPlayback: async () => {
-        calls.push('register');
-      },
-      openPlayback: async () => {
-        calls.push('open');
-      },
-      syncList: async () => {
-        calls.push('sync');
+      performWatch: async () => {
+        calls.push('watch');
       },
     });
     const events: unknown[] = [];
     const result = await runAction(action, ctx(), undefined as never, (e) => events.push(e.status));
-    expect(calls).toEqual(['register', 'open', 'sync']);
+    expect(calls).toEqual(['watch']);
     expect(events).toContain('pending');
     expect(result.status).toBe('success');
   });
 
-  it('retry: reuses the same system sequence as watch', async () => {
+  it('retry: performs the same watch system action', async () => {
     const calls: string[] = [];
     const action = createRetryAction({
-      registerPlayback: async () => {
-        calls.push('register');
-      },
-      openPlayback: async () => {
-        calls.push('open');
-      },
-      syncList: async () => {
-        calls.push('sync');
+      performWatch: async () => {
+        calls.push('watch');
       },
     });
     const result = await runAction(action, ctx(), undefined as never);
-    expect(calls).toEqual(['register', 'open', 'sync']);
+    expect(calls).toEqual(['watch']);
     expect(result.status).toBe('success');
   });
 

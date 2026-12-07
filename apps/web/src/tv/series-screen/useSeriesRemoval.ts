@@ -169,49 +169,38 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
       setRemovingDelete(row.key);
       stopPolling();
       clearMessages();
-      // A second removal while the first window is open: the season is read again first, so the
-      // earlier row does not come back as "downloaded" the moment its mark is replaced.
       if (notice.notice !== null) void reload();
 
-      try {
-        await deleteEpisodeFile(seriesId, row.season, row.number);
-        if (!alive.current) return;
-        const proof = await confirmEpisodeRemoval({
-          seriesId,
-          season: row.season,
-          number: row.number,
-          episodeId,
-        });
-        if (!alive.current) return;
+      const system = {
+        deleteDownloadedFile: () => deleteEpisodeFile(seriesId, row.season, row.number),
+        confirmRemoval: () =>
+          confirmEpisodeRemoval({ seriesId, season: row.season, number: row.number, episodeId }),
+        refreshAfterRemoval: () =>
+          awaitEpisodeAction(refreshDetail, {
+            season: row.season,
+            number: row.number,
+            playbackFor: (episode) => playbackOf(episode),
+          }),
+      };
 
+      try {
+        await system.deleteDownloadedFile();
+        if (!alive.current) return;
+        const proof = await system.confirmRemoval();
+        if (!alive.current) return;
         if (!proof.removed) {
-          // Not over: the card goes back to what it was, with the reason. No undo, no leaving.
           setRemovingDelete(null);
           setNotice(removalNotice(proof.reason));
           return;
         }
-
-        // The proof is the only thing that invalidates the answer the screen held: without this the
-        // stale "playable" read before the DELETE kept opening the file it had just lost (onda 3).
         invalidate(episodeId);
-
-        // T67: the removal indicator ends on the read that makes the card usable, not on the write.
-        const settlement = await awaitEpisodeAction(refreshDetail, {
-          season: row.season,
-          number: row.number,
-          // The read's own episode, so the answer has to describe the file the api just reported.
-          playbackFor: (episode) => playbackOf(episode),
-        });
+        const settlement = await system.refreshAfterRemoval();
         if (!alive.current) return;
-
         if (settlement.action === null) {
           setRemovingDelete(null);
           setNotice(removalNotice(settlement.reason ?? 'unanswered'));
           return;
         }
-
-        // The read landed: the card paints the episode as re-grabbable. T70: the undo window takes
-        // the removal over in this same commit.
         setRemovingDelete(null);
         removed.current = row;
         notice.open({
@@ -221,7 +210,6 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
         });
       } catch (reason: unknown) {
         if (!alive.current) return;
-        // The write failed: nothing left, nothing to undo — put the row back and say why.
         setRemovingDelete(null);
         notice.close();
         removed.current = null;

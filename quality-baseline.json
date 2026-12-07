@@ -7004,7 +7004,7 @@
       "statements": 9
     },
     "apps/web/src/tv/episode/episode-card/service/intentFactories.ts": {
-      "lines": 150,
+      "lines": 145,
       "functionLines": 13,
       "complexity": 1,
       "cognitive": 0,
@@ -7838,13 +7838,13 @@
       "statements": 11
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 374,
-      "functionLines": 299,
+      "lines": 397,
+      "functionLines": 320,
       "complexity": 14,
-      "cognitive": 15,
-      "depth": 3,
+      "cognitive": 12,
+      "depth": 2,
       "params": 2,
-      "statements": 23
+      "statements": 20
     },
     "apps/web/src/tv/series-screen/useOpenPlayer.ts": {
       "lines": 54,
@@ -7920,13 +7920,13 @@
       "statements": 14
     },
     "apps/web/src/tv/series-screen/useSeriesRemoval.ts": {
-      "lines": 269,
-      "functionLines": 181,
+      "lines": 257,
+      "functionLines": 169,
       "complexity": 15,
       "cognitive": 12,
       "depth": 2,
       "params": 1,
-      "statements": 36
+      "statements": 37
     },
     "apps/web/src/tv/series-screen/useSeriesRing.test.ts": {
       "complexity": 3,
@@ -9190,8 +9190,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 82983,
-    "tokens": 432743,
+    "lines": 82989,
+    "tokens": 432813,
     "blocks": []
   }
 }

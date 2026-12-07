@@ -3,9 +3,7 @@ import type { ActionContext, ActionResult, UserIntentAction } from './actionCont
 type Void = void;
 
 export interface WatchDeps {
-  registerPlayback: (ctx: ActionContext) => Promise<void>;
-  openPlayback: (ctx: ActionContext) => Promise<void>;
-  syncList: (ctx: ActionContext) => Promise<void>;
+  performWatch: (ctx: ActionContext) => Promise<void>;
 }
 
 export interface DownloadDeps {
@@ -40,15 +38,12 @@ export interface ShowReasonDeps {
 
 const ok = (): ActionResult<Void> => ({ status: 'success' });
 
-function makeWatchLike(id: 'watch' | 'retry', deps: WatchDeps): UserIntentAction<WatchDeps> {
+function makeWatchLike(id: 'watch' | 'retry', _deps: WatchDeps): UserIntentAction<WatchDeps> {
   return {
     id,
     async *run(ctx) {
       yield { status: 'pending' };
-      await deps.registerPlayback(ctx);
-      yield { status: 'running' };
-      await deps.openPlayback(ctx);
-      await deps.syncList(ctx);
+      await _deps.performWatch(ctx);
       return ok();
     },
   };

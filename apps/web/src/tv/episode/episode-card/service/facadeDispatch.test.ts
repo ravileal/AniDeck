@@ -21,11 +21,8 @@ const deps = () => {
   return {
     calls,
     deps: {
-      registerPlayback: async () => {
-        calls.push('registerPlayback');
-      },
-      openPlayback: async () => {
-        calls.push('openPlayback');
+      performWatch: async () => {
+        calls.push('performWatch');
       },
       requestDownloadStart: async () => {
         calls.push('requestDownloadStart');
