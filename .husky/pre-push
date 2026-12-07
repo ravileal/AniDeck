@@ -4,14 +4,16 @@
 # contract) still runs on CI.
 pnpm -s quality || exit 1
 
-# Deploy trigger: on push to the trigger branch (default develop), queue the hub pipeline
-# (default anime-tracker-local, which deploys the newest image already on the local Docker
-# daemon — build it before push). Best-effort: a missing/unreachable hub only warns and
-# never blocks the push. Config comes from the process env or the local (gitignored) .env:
-# EVENT_HUB_URL, EVENT_HUB_TRIGGER_PIPELINE, EVENT_HUB_TRIGGER_BRANCH.
+# Deploy trigger: only on push to origin/<trigger branch> (default origin/develop),
+# queue the hub pipeline (default anime-tracker-local, which deploys the newest image
+# already on the local Docker daemon — build it before push). Best-effort: a
+# missing/unreachable hub only warns and never blocks the push. Config comes from the
+# process env or the local (gitignored) .env: EVENT_HUB_URL,
+# EVENT_HUB_TRIGGER_PIPELINE, EVENT_HUB_TRIGGER_BRANCH, EVENT_HUB_TRIGGER_REMOTE.
 hub_url="${EVENT_HUB_URL:-}"
 trigger_pipeline="${EVENT_HUB_TRIGGER_PIPELINE:-anime-tracker-local}"
 trigger_branch="${EVENT_HUB_TRIGGER_BRANCH:-develop}"
+trigger_remote="${EVENT_HUB_TRIGGER_REMOTE:-origin}"
 if [ -f .env ]; then
   v=$(sed -n 's/^EVENT_HUB_URL=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
   [ -n "$v" ] && hub_url="$v"
@@ -19,10 +21,18 @@ if [ -f .env ]; then
   [ -n "$v" ] && trigger_pipeline="$v"
   v=$(sed -n 's/^EVENT_HUB_TRIGGER_BRANCH=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
   [ -n "$v" ] && trigger_branch="$v"
+  v=$(sed -n 's/^EVENT_HUB_TRIGGER_REMOTE=//p' .env | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  [ -n "$v" ] && trigger_remote="$v"
 fi
 
+# Pre-push receives "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin
+# and "<remote name> <remote url>" as arguments. Only an update whose REMOTE ref is the
+# trigger branch on the trigger remote counts — a local develop pushed elsewhere does not.
 push_refs=$(cat)
-if ! printf '%s\n' "$push_refs" | grep -Eq "(^| )refs/heads/${trigger_branch} "; then
+if [ "${1:-origin}" != "$trigger_remote" ]; then
+  exit 0
+fi
+if ! printf '%s\n' "$push_refs" | awk -v b="refs/heads/${trigger_branch}" '$3 == b {found=1} END {exit !found}'; then
   exit 0
 fi
 if [ -z "$hub_url" ]; then
@@ -31,7 +41,7 @@ if [ -z "$hub_url" ]; then
 fi
 if curl -fsS --max-time 10 -X POST "${hub_url%/}/pipelines/${trigger_pipeline}/run" \
      -H 'Content-Type: application/json' -d '{}' >/dev/null; then
-  echo "hub trigger: pipeline ${trigger_pipeline} queued (push to ${trigger_branch})"
+  echo "hub trigger: pipeline ${trigger_pipeline} queued (push to ${trigger_remote}/${trigger_branch})"
 else
   echo "hub trigger: warning: could not reach hub at ${hub_url}; push continues" >&2
 fi
