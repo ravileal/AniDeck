@@ -63,6 +63,14 @@ describe('STATE_ACTION_CONFIG', () => {
     }
   });
 
+  it('cancel-pending: o secundário é cancel bloqueado em fase pending, como o marcador de remoção', () => {
+    expect(STATE_ACTION_CONFIG['cancel-pending'].secondary).toEqual({
+      action: 'cancel',
+      mode: 'bloqueado',
+      phase: 'pending',
+    });
+  });
+
   it('downloaded e unanswered não compartilham o mesmo objeto', () => {
     expect(STATE_ACTION_CONFIG.downloaded).not.toBe(STATE_ACTION_CONFIG.unanswered);
     expect(STATE_ACTION_CONFIG.downloaded.primary).not.toBe(STATE_ACTION_CONFIG.unanswered.primary);
@@ -129,13 +137,14 @@ describe('evaluate — matriz estado × slot', () => {
   });
 
   it('slot pending nomeia a fase na reason', () => {
-    expect(mustThrow('cancel-pending', 'secondary').reason).toBe('slot is pending');
     expect(mustThrow('watch-pending', 'primary').reason).toBe('slot is pending');
   });
 
   it('slot bloqueado/visual nomeia o modo na reason', () => {
     expect(mustThrow('upcoming', 'primary').reason).toBe('slot is visual');
     expect(mustThrow('cancel-confirming', 'primary').reason).toBe('slot is bloqueado');
+    // cancel-pending mudou de liberado/pending para bloqueado/pending: o modo recusa primeiro.
+    expect(mustThrow('cancel-pending', 'secondary').reason).toBe('slot is bloqueado');
   });
 });
 

@@ -6833,6 +6833,87 @@
       "params": 3,
       "statements": 5
     },
+    "apps/web/src/tv/episode/episode-card/media-item/ActionButton.tsx": {
+      "lines": 92,
+      "functionLines": 33,
+      "complexity": 6,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 1,
+      "statements": 6
+    },
+    "apps/web/src/tv/episode/episode-card/media-item/MediaItemCard.tsx": {
+      "lines": 131,
+      "functionLines": 65,
+      "complexity": 10,
+      "cognitive": 5,
+      "depth": 1,
+      "params": 2,
+      "statements": 7
+    },
+    "apps/web/src/tv/episode/episode-card/media-item/StatusTag.tsx": {
+      "lines": 19,
+      "functionLines": 8,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 2
+    },
+    "apps/web/src/tv/episode/episode-card/media-item/double-button/DoubleButton.tsx": {
+      "lines": 150,
+      "functionLines": 41,
+      "complexity": 9,
+      "cognitive": 7,
+      "depth": 2,
+      "params": 2,
+      "statements": 5
+    },
+    "apps/web/src/tv/episode/episode-card/media-item/double-button/stateActionConfig.ts": {
+      "lines": 157,
+      "functionLines": 6,
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 3,
+      "statements": 3
+    },
+    "apps/web/src/tv/episode/episode-card/media-item/glyphs.tsx": {
+      "lines": 137,
+      "functionLines": 19,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
+    "apps/web/src/tv/episode/episode-card/media-item/info.tsx": {
+      "lines": 128,
+      "functionLines": 30,
+      "complexity": 8,
+      "cognitive": 5,
+      "depth": 1,
+      "params": 1,
+      "statements": 6
+    },
+    "apps/web/src/tv/episode/episode-card/media-item/orb.tsx": {
+      "lines": 30,
+      "functionLines": 22,
+      "complexity": 4,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 1,
+      "statements": 2
+    },
+    "apps/web/src/tv/episode/episode-card/media-item/thumb.tsx": {
+      "lines": 30,
+      "functionLines": 26,
+      "complexity": 3,
+      "cognitive": 2,
+      "depth": 0,
+      "params": 1,
+      "statements": 1
+    },
     "apps/web/src/tv/episode/episode-card/plain.tsx": {
       "lines": 177,
       "functionLines": 33,
@@ -6842,77 +6923,71 @@
       "params": 3,
       "statements": 6
     },
-    "apps/web/src/tv/episode/episode-card/still/StatusTag.tsx": {
-      "lines": 19,
-      "functionLines": 8,
-      "complexity": 1,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 1,
-      "statements": 2
+    "apps/web/src/tv/episode/episode-card/service/evaluator.test.ts": {
+      "complexity": 5,
+      "cognitive": 3,
+      "depth": 2,
+      "params": 3,
+      "statements": 12
     },
-    "apps/web/src/tv/episode/episode-card/still/StillCard.tsx": {
-      "lines": 132,
-      "functionLines": 68,
-      "complexity": 17,
-      "cognitive": 9,
-      "depth": 1,
-      "params": 2,
-      "statements": 9
-    },
-    "apps/web/src/tv/episode/episode-card/still/buttons.tsx": {
-      "lines": 215,
+    "apps/web/src/tv/episode/episode-card/service/evaluator.ts": {
+      "lines": 92,
       "functionLines": 30,
-      "complexity": 11,
+      "complexity": 10,
       "cognitive": 10,
       "depth": 1,
-      "params": 1,
-      "statements": 6
+      "params": 3,
+      "statements": 14
     },
-    "apps/web/src/tv/episode/episode-card/still/glyphs.tsx": {
-      "lines": 137,
-      "functionLines": 19,
-      "complexity": 1,
+    "apps/web/src/tv/episode/episode-card/service/facade.test.ts": {
+      "complexity": 3,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 2,
+      "statements": 16
+    },
+    "apps/web/src/tv/episode/episode-card/service/facade.ts": {
+      "lines": 76,
+      "functionLines": 20,
+      "complexity": 4,
+      "cognitive": 4,
+      "depth": 2,
+      "params": 3,
+      "statements": 11
+    },
+    "apps/web/src/tv/episode/episode-card/service/slotSpec.ts": {
+      "lines": 287,
+      "functionLines": 66,
+      "complexity": 14,
+      "cognitive": 14,
+      "depth": 1,
+      "params": 4,
+      "statements": 9
+    },
+    "apps/web/src/tv/episode/episode-card/service/state.test.ts": {
+      "complexity": 2,
       "cognitive": 0,
       "depth": 0,
-      "params": 0,
-      "statements": 0
+      "params": 2,
+      "statements": 7
     },
-    "apps/web/src/tv/episode/episode-card/still/info.tsx": {
-      "lines": 203,
-      "functionLines": 30,
-      "complexity": 8,
-      "cognitive": 8,
+    "apps/web/src/tv/episode/episode-card/service/state.ts": {
+      "lines": 198,
+      "functionLines": 56,
+      "complexity": 11,
+      "cognitive": 9,
       "depth": 1,
       "params": 1,
       "statements": 7
     },
-    "apps/web/src/tv/episode/episode-card/still/orb.tsx": {
-      "lines": 30,
+    "apps/web/src/tv/episode/episode-card/service/tagOrb.ts": {
+      "lines": 82,
       "functionLines": 22,
-      "complexity": 4,
-      "cognitive": 1,
-      "depth": 0,
+      "complexity": 10,
+      "cognitive": 4,
+      "depth": 2,
       "params": 1,
-      "statements": 2
-    },
-    "apps/web/src/tv/episode/episode-card/still/thumb.tsx": {
-      "lines": 30,
-      "functionLines": 26,
-      "complexity": 3,
-      "cognitive": 2,
-      "depth": 0,
-      "params": 1,
-      "statements": 1
-    },
-    "apps/web/src/tv/episode/episode-card/still/types.ts": {
-      "lines": 19,
-      "functionLines": 0,
-      "complexity": 0,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 0,
-      "statements": 0
+      "statements": 4
     },
     "apps/web/src/tv/episode/episode-card/types.ts": {
       "lines": 45,
@@ -7057,14 +7132,21 @@
       "params": 3,
       "statements": 11
     },
+    "apps/web/src/tv/episode/useRowSubfocus.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 13
+    },
     "apps/web/src/tv/episode/useRowSubfocus.ts": {
-      "lines": 310,
-      "functionLines": 149,
+      "lines": 353,
+      "functionLines": 191,
       "complexity": 8,
       "cognitive": 9,
       "depth": 2,
       "params": 2,
-      "statements": 21
+      "statements": 26
     },
     "apps/web/src/tv/episode/useWatchWait.ts": {
       "lines": 248,
@@ -9035,8 +9117,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 81748,
-    "tokens": 427077,
+    "lines": 82603,
+    "tokens": 430733,
     "blocks": []
   }
 }

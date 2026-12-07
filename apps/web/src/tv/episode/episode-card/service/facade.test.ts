@@ -105,10 +105,16 @@ describe('getCardConfig — labels, rings e data-*', () => {
     expect(config.tag).toEqual({ text: 'cancelando', tone: 'danger' });
   });
 
-  it('cancel pendente: spinner, busy, tag cancelando', () => {
+  it('cancel pendente: spinner, busy, tag cancelando, bloqueado como a remoção', () => {
     const config = service.getCardConfig(
       derive(downloading, { pending: 'waiting', pendingAction: 'cancel' }),
     );
+    expect(config.secondary).toMatchObject({
+      action: 'cancel',
+      mode: 'bloqueado',
+      phase: 'pending',
+      blocked: true,
+    });
     expect(config.secondary.ring).toEqual({ kind: 'spinner', className: 'tv-series-cancel-ring' });
     expect(config.secondary.ariaBusy).toBe('true');
     expect(config.secondary.data).toMatchObject({

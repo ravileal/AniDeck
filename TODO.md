@@ -191,3 +191,16 @@ Plano: `docs/tasks/media-item-card-plan.md` (branch `feat/media-item-card`).
 | 1 | T1 — rename mecânico `StillCard.tsx` → `MediaItemCard.tsx`, pasta `still/` → `media-item/` via `git mv`, imports e comentários da skin atualizados, sem mudar comportamento/DOM/classes nem lógica de testes | done | `nx test web --skip-nx-cache -- --run src/tv/episode/episode-card/service src/tv/episode/EpisodeCard.test.tsx src/tv/episode/statusTag.test.ts` → 5 files / 193 passed; `nx run web:typecheck --skip-nx-cache` verde; `grep -rn "StillCard\|episode-card/still" apps/web/src` sem resultados |
 | 2 | T2 — bloqueio a nível de botão (`SlotSpec.blocked`, `DoubleButton` disabled, clique do primary pela fachada, CSS sem `pointer-events: none`) | pending | aguarda spec T2 em `docs/tasks/media-item-card-plan.md` |
 | 3 | T3 — review/gate e push `feat/media-item-card:develop` | pending | sem push nesta etapa, por instrução do spec T1 |
+
+# TODO — cancel-parity (T1)
+
+Paridade cancelar ≈ remover: `cancel-pending` bloqueado+disabled, ícone check no armed, timer
+`DELETE_ARM_MS` na confirmação e remoção dos `pointer-events` residuais do CSS. Spec:
+`docs/tasks/specs/t1-cancel-parity.md`, plano: `docs/tasks/cancel-parity-plan.md` (branch
+`feat/cancel-parity`, sem push).
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | Testes vermelhos primeiro: config/facade (mode bloqueado, blocked, ícone armed), timer do `useRowSubfocus` (expira sem executar; executa antes), CSS invertido em TvSeriesPage | done | rodada focada: `10 failed \| 353 passed (363)` — só as asserções novas (mode, blocked/disabled, glifo, timer, CSS); o teste de teclado confirmou o disparo (`isConfirming` abriu, só não expirou) |
+| 2 | Implementar config, ícone, timer e CSS conforme o contrato 1–4 do spec | done | focados verdes (ver passo 3); `disabled` pinado em EpisodeCard e nas duas jornadas de TvSeriesPage |
+| 3 | Prova do spec: testes focados + typecheck + `pnpm quality` nos tocados, commit com paths explícitos | done | `nx test web --skip-nx-cache` nos paths do spec + `useRowSubfocus.test.ts`: 7 files / 363 passed (evaluator 46, facade 24, state 25, EpisodeCard 95, statusTag 8, TvSeriesPage 161, useRowSubfocus 4); vizinhos TvSeasonPage/useSeriesRing/useEpisodeActions/failureDialogFlow: 37 passed; `nx run web:typecheck` verde; eslint nos tocados limpo; `QUALITY: PASS` com a exceção do `useRowSubfocus.ts` registrada via `pnpm quality --update --force` (o update também poda entradas `still/` podres do baseline); sem push |

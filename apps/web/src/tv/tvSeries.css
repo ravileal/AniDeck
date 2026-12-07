@@ -484,12 +484,6 @@
   background: rgb(255 255 255 / 10%);
 }
 
-/* A1/A4: while cancel is in flight or being confirmed, the card blocks play activation. */
-.tv-series-item[data-card-cancel-busy='true'],
-.tv-series-item[data-card-cancel-confirming='true'] {
-  pointer-events: none;
-}
-
 /* --- the circle: what replaced the state text (S2, pedido 5) ---------------- */
 
 /*
@@ -847,11 +841,6 @@
   opacity: 0.78;
 }
 
-/* The confirming click must still reach the cancel button (2nd click confirms). */
-.tv-series-item[data-card-cancel-confirming='true'] .tv-series-cancel {
-  pointer-events: auto;
-}
-
 .tv-series-cancel-glyph {
   width: 24px;
   height: 24px;
@@ -862,8 +851,8 @@
  *
  * Before the queue answers, or while the client still queues / has no usable sample, the ring is
  * indeterminate and turns. Once the share is known the ring becomes a determinate arc at
- * `--download-progress`, with no motion. The button stays enabled and keeps its glyph: the spatial
- * navigation cannot lose the control while the DELETE is on the wire.
+ * `--download-progress`, with no motion. While the DELETE is on the wire the corner keeps its
+ * glyph, and once it lands the cancel is blocked at button level, like the removal marker.
  */
 .tv-series-cancel[data-cancel-busy='true'],
 .tv-series-cancel[data-download-busy='true'],

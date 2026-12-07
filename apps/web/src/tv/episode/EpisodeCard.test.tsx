@@ -959,7 +959,7 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(orb?.getAttribute('data-ring-percent')).not.toBe('100');
   });
 
-  it('cancel in flight: the button is busy, reachable and carries the ring', () => {
+  it('cancel in flight: the button is busy, blocked and carries the ring', () => {
     const node = renderStill(
       MOVING_CARD,
       { tag: { text: 'cancelando', tone: 'progress' } },
@@ -969,7 +969,8 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(cancel.getAttribute('data-cancel-busy')).toBe('true');
     expect(cancel.getAttribute('aria-busy')).toBe('true');
     expect(cancel.querySelector('.tv-series-cancel-ring')).toBeTruthy();
-    expect(cancel.disabled).toBe(false);
+    // Paridade com a remoção: pendente é bloqueado no botão, não um clique recusado na fachada.
+    expect(cancel.disabled).toBe(true);
     expect(cancel.getAttribute('tabindex')).toBe('-1');
     // A1/A2: while cancel is in flight the card blocks play activation.
     expect(node.getAttribute('data-card-cancel-busy')).toBe('true');
@@ -998,8 +999,13 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(node.getAttribute('aria-disabled')).toBe('true');
     // Status must say "cancelando" during confirmation (not "baixando/processando").
     expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('cancelando');
+    // Armed como o delete: o glifo vira o check da confirmação — o stop não está mais no botão.
+    const armedCancel = corner(node, 'cancel') as HTMLButtonElement;
+    expect(armedCancel.disabled).toBe(false);
+    expect(armedCancel.querySelector('.tv-series-delete-glyph')).toBeTruthy();
+    expect(armedCancel.querySelector('.tv-series-cancel-glyph')).toBeNull();
     // The cancel button is still clickable so the second click can confirm.
-    fireEvent.click(corner(node, 'cancel') as HTMLButtonElement);
+    fireEvent.click(armedCancel);
     expect(on.cancel).toHaveBeenCalledTimes(1);
   });
 

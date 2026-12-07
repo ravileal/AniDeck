@@ -2172,8 +2172,8 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
    * A3 — the wait lives on the corner that started it, measured at the three points of the press:
    *
    * ANTES: the corner asks (`data-cancel-confirm`), nothing is on the wire.
-   * DURANTE: the `POST …/queue/:id/cancel` is held open; the corner is busy with the turning ring,
-   * still reachable from the remote, and a second OK sends nothing.
+   * DURANTE: the `POST …/queue/:id/cancel` is held open; the corner is busy with the turning ring
+   * and blocked at button level, and a second OK sends nothing.
    * DEPOIS: the api answered `cancelled`; the ring is gone and the screen says so.
    */
   it('spins the Cancelar corner until the api answers, and one confirmation is one POST', async () => {
@@ -2212,14 +2212,14 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     );
     expect(cancels).toHaveLength(0);
 
-    // DURANTE: the request is held; the corner carries the wait and stays focusable.
+    // DURANTE: the request is held; the corner carries the wait and is blocked at button level.
     press('Enter');
     await waitFor(() => expect(cancels).toHaveLength(1), { timeout: 5000 });
     const during = nodeOf('[data-cancel-id="4:1"]');
     expect(during.getAttribute('data-cancel-busy')).toBe('true');
     expect(during.getAttribute('aria-busy')).toBe('true');
     expect(during.querySelector('.tv-series-cancel-ring')).not.toBeNull();
-    expect(during.hasAttribute('disabled')).toBe(false);
+    expect(during.hasAttribute('disabled')).toBe(true);
     expect(during.getAttribute('tabindex')).toBe('-1');
     // The sub-focus does not leave the corner while the DELETE is on the wire.
     expect(during.getAttribute('data-cancel-focused')).toBe('true');
@@ -5256,11 +5256,11 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     // The write is the ground truth: wait for it before reading the wait it paints on the button.
     await waitFor(() => expect(deletes).toHaveLength(1), { timeout: 5_000 });
 
-    // DURANTE: the button carries the wait and stays reachable from the remote.
+    // DURANTE: the button carries the wait and is blocked at button level, like the removal marker.
     await waitFor(() => expect(cancel().getAttribute('data-cancel-busy')).toBe('true'));
     expect(cancel().getAttribute('aria-busy')).toBe('true');
     expect(cancel().querySelector('.tv-series-cancel-ring')).toBeTruthy();
-    expect((cancel() as HTMLButtonElement).disabled).toBe(false);
+    expect((cancel() as HTMLButtonElement).disabled).toBe(true);
     expect(cancel().getAttribute('tabindex')).toBe('-1');
     expect(card().getAttribute('data-card-cancel-busy')).toBe('true');
     expect(card().getAttribute('aria-disabled')).toBe('true');
@@ -5279,6 +5279,17 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
     expect(document.querySelector('[data-cancel-busy="true"]')).toBeNull();
     expect(document.querySelector('[data-card-cancel-busy="true"]')).toBeNull();
+  });
+
+  it('sem pointer-events residual do cancel: nem o bloqueio do card nem a exceção do botão', () => {
+    expect(cssRule(".tv-series-item[data-card-cancel-busy='true']")).toBe('');
+    expect(cssRule(".tv-series-item[data-card-cancel-confirming='true']")).toBe('');
+    expect(cssRule(".tv-series-item[data-card-cancel-confirming='true'] .tv-series-cancel")).toBe(
+      '',
+    );
+    expect(seriesCss()).not.toMatch(
+      /\[data-card-cancel-(?:busy|confirming)='true'\][^{]*\{[^}]*pointer-events/,
+    );
   });
 });
 

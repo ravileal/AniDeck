@@ -115,7 +115,8 @@ export const STATE_ACTION_CONFIG: Readonly<
   },
   'cancel-pending': {
     primary: slot('play', 'bloqueado', 'idle'),
-    secondary: liberado('cancel', 'pending'),
+    // Blocked like the removal marker: the wait paints disabled, not a refused click.
+    secondary: slot('cancel', 'bloqueado', 'pending'),
     tag: tag('cancelando', 'danger'),
     orb: 'download',
   },

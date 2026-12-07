@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { DELETE_ARM_MS } from '../../components/undo';
 import type { EpisodeVerb } from '../seriesNavigation';
 import { followSubfocus, subfocusVerbs } from '../seriesNavigation';
 import type { TvFocus } from '../useTvFocus';
@@ -184,10 +185,45 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
   const questionRef = useRef<string | null>(question);
   questionRef.current = question;
 
+  /**
+   * The cancel question's window: the same clock as the armed delete ({@link DELETE_ARM_MS}).
+   * One timer only, replaced on every arm — as in `useArmedDelete`, nothing stacks.
+   */
+  const questionTimerRef = useRef<number | null>(null);
+
+  const clearQuestionTimer = useCallback((): void => {
+    if (questionTimerRef.current !== null) {
+      window.clearTimeout(questionTimerRef.current);
+      questionTimerRef.current = null;
+    }
+  }, []);
+
+  /** Closes the question and its window together: no path clears one without the other. */
+  const clearQuestion = useCallback((): void => {
+    clearQuestionTimer();
+    setQuestion(null);
+  }, [clearQuestionTimer]);
+
+  /** Opens (or reopens) the question; on expiry it returns to idle without running anything. */
+  const askQuestion = useCallback(
+    (key: string): void => {
+      clearQuestionTimer();
+      setQuestion(key);
+      questionTimerRef.current = window.setTimeout(() => {
+        questionTimerRef.current = null;
+        setQuestion((current) => (current === key ? null : current));
+      }, DELETE_ARM_MS);
+    },
+    [clearQuestionTimer],
+  );
+
+  // The window never outlives the hook: no timer fires on state that is already gone.
+  useEffect(() => () => clearQuestionTimer(), [clearQuestionTimer]);
+
   const clear = useCallback((): void => {
     setEntry(null);
-    setQuestion(null);
-  }, []);
+    clearQuestion();
+  }, [clearQuestion]);
 
   /**
    * T81: the sub-focus follows the control, whatever the swap.
@@ -204,8 +240,8 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     if (next === entry.verb) return;
     setEntry(next === null ? null : { key: entry.key, verb: next });
     // The question belongs to the cancellation: an entry that left it takes the question with it.
-    if (next !== 'cancel') setQuestion(null);
-  }, [entry, removalKey, rows]);
+    if (next !== 'cancel') clearQuestion();
+  }, [clearQuestion, entry, removalKey, rows]);
 
   const verbOf = (row: TvEpisodeRow, removal: boolean): EpisodeVerb | null => {
     if (entry === null || entry.key !== row.key) return null;
@@ -214,40 +250,45 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
 
   const isConfirming = (key: string): boolean => question === key;
 
-  const enter = useCallback((key: string, verb: EpisodeVerb): void => {
-    setEntry({ key, verb });
-    if (verb !== 'cancel') setQuestion(null);
-  }, []);
+  const enter = useCallback(
+    (key: string, verb: EpisodeVerb): void => {
+      setEntry({ key, verb });
+      if (verb !== 'cancel') clearQuestion();
+    },
+    [clearQuestion],
+  );
 
   const leave = useCallback((): void => {
     setEntry(null);
-    setQuestion(null);
-  }, []);
+    clearQuestion();
+  }, [clearQuestion]);
 
   const pressCancel = useCallback(
     (row: TvEpisodeRow): void => {
       if (row.cancelItemId === null) return;
       if (questionRef.current === row.key) {
+        // Executing inside the window ends the window; the screen still answers with answerCancel.
+        clearQuestionTimer();
         onCancel(row);
         return;
       }
       setEntry({ key: row.key, verb: 'cancel' });
-      setQuestion(row.key);
+      askQuestion(row.key);
     },
-    [onCancel],
+    [askQuestion, clearQuestionTimer, onCancel],
   );
 
   const answerCancel = useCallback((): void => {
-    setQuestion(null);
-  }, []);
+    clearQuestion();
+  }, [clearQuestion]);
 
   /** The ring moving elsewhere leaves the corners: the states must never disagree on screen. */
   const ringKey = focused === null ? null : (rowAt(focused.index)?.key ?? null);
   const ringRow = focused?.row ?? -1;
   useEffect(() => {
     setEntry(null);
-    setQuestion(null);
-  }, [ringKey, ringRow]);
+    clearQuestion();
+  }, [clearQuestion, ringKey, ringRow]);
 
   /**
    * The keys the ring cannot own (S2, pedido 6; T40 §5), captured on the window **before** it.
@@ -264,10 +305,10 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
       verb: null,
       entry: () => entryRef.current,
       question: () => questionRef.current,
-      ask: setQuestion,
+      ask: askQuestion,
       enterRow: (key, verb) => {
         setEntry({ key, verb });
-        if (verb !== 'cancel') setQuestion(null);
+        if (verb !== 'cancel') clearQuestion();
       },
       leave,
       rows,
@@ -288,7 +329,9 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
+    askQuestion,
     claim,
+    clearQuestion,
     episodeRow,
     focused,
     leave,

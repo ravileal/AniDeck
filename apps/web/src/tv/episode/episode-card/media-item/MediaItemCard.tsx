@@ -33,7 +33,7 @@ const waiting = (focus: EpisodeCardFocus): boolean =>
 function cardFlags(state: EpisodeCardState, focus: EpisodeCardFocus) {
   const busy = waiting(focus);
   const cancelBusy = busy && focus.pendingAction === 'cancel';
-  // A1: confirmation blocks play but must keep the cancel button clickable (no pointer-events:none).
+  // A1: confirmation blocks play at button level; the cancel corner stays clickable.
   const cancelConfirming = focus.confirming === true;
   return {
     removing: state.kind === 'removing',
