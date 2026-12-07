@@ -180,3 +180,14 @@ Spec: `docs/tasks/tv-cancel-flow.md` (branch `fix/tv-cancel-flow`).
 | 1 | Spec | done | `docs/tasks/tv-cancel-flow.md` |
 | 2 | Implementar A1–A7 com testes (TDD) | done | A4 `buttons.tsx:76`; A1/A5 guards `useEpisodeActions.ts:102/196`, `useStartWatch.ts:32`, `useSeriesActivate.ts:69`, `StillCard.tsx:83`; A6 play corner `buttons.tsx:196` + subfocus; CSS danger `tvSeries.css:913`. `EpisodeCard` 90 pass; `TvSeriesPage+display` 194 pass; hooks 18 pass; `nx test web` 1754 pass |
 | 3 | Gate + review | blocked | `node scripts/gate.sh` falhou em API pré-existente (`test/config/deployment-env.spec.ts`, DB_CLIENT/DB_URL já no base a3091e2). lint/format/typecheck/quality/web verdes após correções; sem push/merge |
+
+# TODO — media-item-card
+
+Rename `StillCard` → `MediaItemCard` (pasta `still/` → `media-item/`) e bloqueio a nível de botão.
+Plano: `docs/tasks/media-item-card-plan.md` (branch `feat/media-item-card`).
+
+| # | Step | Status | Proof |
+| --- | --- | --- | --- |
+| 1 | T1 — rename mecânico `StillCard.tsx` → `MediaItemCard.tsx`, pasta `still/` → `media-item/` via `git mv`, imports e comentários da skin atualizados, sem mudar comportamento/DOM/classes nem lógica de testes | done | `nx test web --skip-nx-cache -- --run src/tv/episode/episode-card/service src/tv/episode/EpisodeCard.test.tsx src/tv/episode/statusTag.test.ts` → 5 files / 193 passed; `nx run web:typecheck --skip-nx-cache` verde; `grep -rn "StillCard\|episode-card/still" apps/web/src` sem resultados |
+| 2 | T2 — bloqueio a nível de botão (`SlotSpec.blocked`, `DoubleButton` disabled, clique do primary pela fachada, CSS sem `pointer-events: none`) | pending | aguarda spec T2 em `docs/tasks/media-item-card-plan.md` |
+| 3 | T3 — review/gate e push `feat/media-item-card:develop` | pending | sem push nesta etapa, por instrução do spec T1 |

@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import type { EpisodeDisplay } from '../../display';
 
 /**
- * The one visible status word of a still (lane tv-status-tags).
+ * The one visible status word of a media item (lane tv-status-tags).
  *
  * Since T87 the card paints no state caption; the owner asked for one badge back. It is a painter
  * only: the word and its tone come from `episodeDisplay`'s `tag`, which already applied the priority

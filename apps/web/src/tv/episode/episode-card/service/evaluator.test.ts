@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { actionsFor } from '../../actions';
 import type { EpisodeCardState } from '../../state';
-import { STATE_ACTION_CONFIG } from '../still/double-button/stateActionConfig';
+import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
 import { evaluate, InvalidTransitionError } from './evaluator';
 import type { EpisodeActionDecision, EpisodeActionSlotName } from './evaluator';
 import { deriveActionState, EPISODE_ACTION_STATES } from './state';

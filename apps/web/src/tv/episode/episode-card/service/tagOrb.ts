@@ -1,5 +1,5 @@
 import type { EpisodeStatusTag } from '../../statusTag';
-import { STATE_ACTION_CONFIG } from '../still/double-button/stateActionConfig';
+import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
 import type { EpisodeActionState } from './state';
 
 /**

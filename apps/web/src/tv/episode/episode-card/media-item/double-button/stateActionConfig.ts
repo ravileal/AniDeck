@@ -4,7 +4,7 @@ import type { EpisodeActionStateName } from '../../service/state';
 
 /**
  * The fixed table of the double-button card: one entry per flattened action state, granting (or
- * refusing) each slot as data. This is the still skin's source of permission from T2 on; the
+ * refusing) each slot as data. This is the media-item skin's source of permission from T2 on; the
  * evaluator in `service/evaluator.ts` is the only reader allowed to turn an entry into a press.
  *
  * Modes are the plan's vocabulary: `liberado` (pressable), `bloqueado` (painted, refuses),

@@ -12,7 +12,7 @@ import { StatusTag } from './StatusTag';
 import { EpisodeThumb } from './thumb';
 
 /**
- * The still: the season list as a viewer on a sofa reads it — a still, a circle, the code, the title
+ * The media item: the season list as a viewer on a sofa reads it — a still, a circle, the code, the title
  * and the action corners. The state captions left the pixels in T87; the whole sentence lives in the
  * card's `aria-label` (`display.label`), and the circle keeps only its functional number.
  *
@@ -45,8 +45,8 @@ function toActionState(input: {
   });
 }
 
-export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
-  function StillCard(props, ref): ReactElement | null {
+export const MediaItemCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
+  function MediaItemCard(props, ref): ReactElement | null {
     const {
       state,
       display,

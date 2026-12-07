@@ -8,7 +8,7 @@ import type { EpisodeCardFocus } from '../types';
  * The card used to be read as kind × focus (confirming, armed, pending per verb), and every screen
  * re-derived the same combination. This object is that combination, already resolved: one
  * discriminating `state` plus the episode's own data, so the fixed table in
- * `still/double-button/stateActionConfig.ts` can answer "what may be pressed here" by lookup
+ * `media-item/double-button/stateActionConfig.ts` can answer "what may be pressed here" by lookup
  * instead of by a fresh predicate per screen.
  *
  * `playable`/`cancelable`/`monitored`/`percent`/`transferKind` describe the underlying

@@ -15,13 +15,13 @@ import {
 import { InfoGlyph } from '../info';
 
 /**
- * The double-button pair of the still, painted from the facade (`service/facade.ts`): the primary
+ * The double-button pair of the media item, painted from the facade (`service/facade.ts`): the primary
  * slot is the card itself — the orb and the row's own click are the play/retry control, so no
  * second play button is ever painted here — and the secondary slot is the one corner button.
  *
  * This component paints only what `getCardConfig` hands it (label, title, ring, `data-*`, class)
  * and presses only through `facade.press('secondary', …)`: no permission, phase, ring or label is
- * decided here. Two paint translations keep the historical still DOM intact under the facade's
+ * decided here. Two paint translations keep the historical media-item DOM intact under the facade's
  * explicit values: the download/cancel busy markers omit the attribute while idle (the facade
  * spells them `'false'`; the monitor and delete corners always carried the explicit flag), and
  * the removal marker carries no `title`, exactly as the removal corner before the facade did.
@@ -35,7 +35,7 @@ export interface DoubleButtonProps {
   handlers: EpisodeCardHandlers;
 }
 
-/** Busy markers the still DOM omits while idle on the download and cancel corners. */
+/** Busy markers the media-item DOM omits while idle on the download and cancel corners. */
 const IDLE_OMITTED_BUSY: ReadonlySet<string> = new Set(['data-download-busy', 'data-cancel-busy']);
 
 /** The `data-*` of the historical corner DOM: idle download/cancel busy markers stay absent. */
@@ -136,7 +136,7 @@ function SecondarySlot({
   );
 }
 
-/** The two slots of the still row: the card is the primary; the secondary corner paints here. */
+/** The two slots of the media-item row: the card is the primary; the secondary corner paints here. */
 export function DoubleButton({ state, handlers }: DoubleButtonProps): ReactElement {
   const config = episodeActionService.getCardConfig(state);
   return (

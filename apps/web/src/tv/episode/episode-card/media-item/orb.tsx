@@ -3,7 +3,7 @@ import type { EpisodeDisplay } from '../../display';
 import { orbKind, orbLabel, OrbSurface } from './info';
 
 /**
- * The circle on a still (S2, pedido 5): the view only. Its face, its spoken sentence and the ring
+ * The circle on a media item (S2, pedido 5): the view only. Its face, its spoken sentence and the ring
  * elements live in `info.tsx` (T87), which is also where the failure's retry arrow is.
  */
 export function EpisodeOrbView({

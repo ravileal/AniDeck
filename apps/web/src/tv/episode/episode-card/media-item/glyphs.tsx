@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 
 /**
- * The still skin's glyphs — the shapes the TV already ships (T40 §5, T44, T70).
+ * The media-item skin's glyphs — the shapes the TV already ships (T40 §5, T44, T70).
  *
  * They are icons, not decisions: which verb carries which glyph was answered by `actionsFor` and by
  * the corner table in `buttons.tsx`.

@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 
 /**
- * The generic action button (layer 1): one place for the button frame every still corner shares —
+ * The generic action button (layer 1): one place for the button frame every media-item corner shares —
  * `type="button"`, `tabIndex=-1`, stop-propagation, `aria-*`/`data-*` wiring, the icon and the
  * optional decoration (a spinning ring or a determinate progress arc). It paints; it never decides
  * which verb exists (`actionsFor` does) and never owns the handler's meaning.

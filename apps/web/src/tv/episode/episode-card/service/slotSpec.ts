@@ -4,7 +4,7 @@ import type {
   EpisodeActionSlotConfig,
   EpisodeActionSlotMode,
   EpisodeActionSlotPhase,
-} from '../still/double-button/stateActionConfig';
+} from '../media-item/double-button/stateActionConfig';
 import type { EpisodeActionSlotName } from './evaluator';
 import type { EpisodeActionState } from './state';
 
