@@ -39,6 +39,27 @@ export class InvalidTransitionError extends Error {
 /** Verbs that ask before they act: the first press arms the question, the second executes. */
 const TWO_PRESS: ReadonlySet<EpisodeCardAction> = new Set(['cancel', 'delete']);
 
+/**
+ * The episode-data gate behind the granting table, mirroring `actionsFor`: an in-flight row may
+ * only be watched while it is playable and cancelled while the queue still allows it. Returns the
+ * refusal reason, or `null` when the data lets the verb through.
+ */
+function dataGateReason(state: EpisodeActionState, action: EpisodeCardAction): string | null {
+  if (
+    action === 'play' &&
+    (state.state === 'preparing' || state.state === 'downloading') &&
+    state.playable !== true
+  )
+    return 'not playable';
+  if (
+    action === 'cancel' &&
+    (state.state === 'downloading' || state.state === 'cancel-confirming') &&
+    state.cancelable !== true
+  )
+    return 'not cancelable';
+  return null;
+}
+
 export function evaluate(
   state: EpisodeActionState,
   slot: EpisodeActionSlotName,
@@ -60,19 +81,9 @@ export function evaluate(
     throw new InvalidTransitionError(state.state, slot, 'slot is pending');
   }
   // The table grants the slot; the episode's own facts can still refuse the verb, as actionsFor does.
-  if (
-    spec.action === 'play' &&
-    (state.state === 'preparing' || state.state === 'downloading') &&
-    state.playable !== true
-  ) {
-    throw new InvalidTransitionError(state.state, slot, 'not playable');
-  }
-  if (
-    spec.action === 'cancel' &&
-    (state.state === 'downloading' || state.state === 'cancel-confirming') &&
-    state.cancelable !== true
-  ) {
-    throw new InvalidTransitionError(state.state, slot, 'not cancelable');
+  const gateReason = dataGateReason(state, spec.action);
+  if (gateReason !== null) {
+    throw new InvalidTransitionError(state.state, slot, gateReason);
   }
   if (spec.phase === 'idle' && TWO_PRESS.has(spec.action)) {
     return { kind: 'arm', action: spec.action };

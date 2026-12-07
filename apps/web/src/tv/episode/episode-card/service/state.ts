@@ -145,18 +145,41 @@ function dataOf(
  * A wait only counts while it is actually waiting (`queuing`/`waiting`) — an `error` or `none`
  * pending is the past press settling, not a row in flight, so it falls through to the kind.
  */
+/** Whether a press is still in flight — an `error`/`none` pending is a settled press, not a wait. */
+const isWaiting = (focus: EpisodeCardFocus): boolean =>
+  focus.pending === 'queuing' || focus.pending === 'waiting';
+
+/** A watch already in flight outranks every other overlay except removal and failure. */
+function watchPendingState(focus: EpisodeCardFocus): EpisodeActionStateName | null {
+  return isWaiting(focus) && focus.pendingAction === 'watch' ? 'watch-pending' : null;
+}
+
+/** Each verb's own wait, named by the verb that produced it. */
+function verbPendingState(focus: EpisodeCardFocus): EpisodeActionStateName | null {
+  if (!isWaiting(focus)) return null;
+  switch (focus.pendingAction) {
+    case 'cancel':
+      return 'cancel-pending';
+    case 'download':
+      return 'download-pending';
+    case 'monitor':
+      return 'monitor-pending';
+    default:
+      return null;
+  }
+}
+
 export function deriveActionState(input: DeriveActionStateInput): EpisodeActionState {
   const { card, focus = {}, key, code, title, seriesTitle } = input;
-  const waiting = focus.pending === 'queuing' || focus.pending === 'waiting';
+  const watchPending = watchPendingState(focus);
+  const verbPending = verbPendingState(focus);
 
   let state: EpisodeActionStateName;
   if (card.kind === 'removing') state = 'removing';
   else if (card.kind === 'failed') state = 'failed';
-  else if (waiting && focus.pendingAction === 'watch') state = 'watch-pending';
+  else if (watchPending !== null) state = watchPending;
   else if (focus.confirming === true) state = 'cancel-confirming';
-  else if (waiting && focus.pendingAction === 'cancel') state = 'cancel-pending';
-  else if (waiting && focus.pendingAction === 'download') state = 'download-pending';
-  else if (waiting && focus.pendingAction === 'monitor') state = 'monitor-pending';
+  else if (verbPending !== null) state = verbPending;
   else if (focus.armed === true) state = 'delete-armed';
   else state = card.kind;
 
