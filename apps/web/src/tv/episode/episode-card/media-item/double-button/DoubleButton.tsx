@@ -65,9 +65,11 @@ function iconFor(spec: EpisodeActionSlotSpec): ReactNode {
   switch (spec.action) {
     case 'download':
       return <DownloadGlyph />;
-    case 'cancel':
-      // Armed like delete: the check is the confirmation; the stop is the verb at idle/pending.
-      return spec.phase === 'armed' ? <ConfirmGlyph /> : <StopGlyph />;
+    case 'cancel': {
+      // Armed confirms; pending keeps stop; idle keeps download identity during transfer.
+      const icons = { armed: <ConfirmGlyph />, pending: <StopGlyph />, idle: <DownloadGlyph /> };
+      return icons[spec.phase];
+    }
     case 'delete':
       return spec.phase === 'armed' ? <ConfirmGlyph /> : <DeleteGlyph />;
     case 'info':

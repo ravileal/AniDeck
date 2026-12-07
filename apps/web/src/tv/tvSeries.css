@@ -894,22 +894,35 @@
     var(--accent, #63a4ff) calc(var(--download-progress) * 1%),
     rgb(255 255 255 / 14%) 0
   );
+  animation: tv-series-ring-spin 900ms linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tv-series-cancel-ring {
+  .tv-series-cancel-ring,
+  .tv-series-cancel-progress {
     animation: none;
   }
 }
 
 /* The ring entered the action: accent, never a white frame (same rule as every control here). */
-.tv-series-cancel[data-cancel-focused='true'],
+.tv-series-cancel[data-cancel-focused='true']:not([data-download-progress]):not(
+    [data-download-busy='true']
+  ):not([data-cancel-busy='true']),
 .tv-series-delete[data-delete-focused='true'] {
   border-color: var(--accent, #63a4ff);
   background: rgb(255 255 255 / 18%);
   opacity: 1;
   transform: scale(1.06);
   box-shadow: 0 0 0 3px rgb(255 255 255 / 14%);
+  outline: none;
+}
+
+/* During download the ring is the only border; keep focus as a gentle scale without a second ring. */
+.tv-series-cancel[data-cancel-focused='true'][data-download-progress],
+.tv-series-cancel[data-cancel-focused='true'][data-download-busy='true'],
+.tv-series-cancel[data-cancel-focused='true'][data-cancel-busy='true'] {
+  transform: scale(1.06);
+  box-shadow: none;
   outline: none;
 }
 

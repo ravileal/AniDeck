@@ -3131,13 +3131,16 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
   /** A7: every wait ring this lane paints stops on reduced motion, not only the download's. */
   it('desliga os anéis de download, cancelar e monitorar em movimento reduzido', () => {
     const source = seriesCss();
-    for (const ring of ['download', 'cancel', 'monitor']) {
+    for (const ring of ['download', 'monitor']) {
       expect(source).toMatch(
         new RegExp(
           `@media \\(prefers-reduced-motion: reduce\\) \\{\\s*\\.tv-series-${ring}-ring \\{\\s*animation: none;`,
         ),
       );
     }
+    expect(source).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring,\s*\.tv-series-cancel-progress \{\s*animation: none;/,
+    );
   });
 
   it('desenha o anel do ícone com conic-gradient na porcentagem recebida', () => {
@@ -5310,18 +5313,18 @@ describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
       /animation:\s*tv-series-ring-spin 900ms linear infinite/,
     );
     expect(seriesCss()).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring \{\s*animation: none;/,
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring,\s*\.tv-series-cancel-progress \{\s*animation: none;/,
     );
   });
 
-  it('o aro determinado do progresso lê a custom property e não gira', () => {
+  it('o aro determinado do progresso lê a custom property e continua girando', () => {
     const blocks = [...seriesCss().matchAll(/\.tv-series-cancel-progress \{([^}]*)\}/g)].map(
       (match) => match[1] ?? '',
     );
     const progress = blocks.find((block) => block.includes('--download-progress')) ?? '';
     expect(progress).toMatch(/conic-gradient\(/);
     expect(progress).toMatch(/var\(--download-progress\)/);
-    expect(progress).not.toMatch(/animation:/);
+    expect(progress).toMatch(/animation:\s*tv-series-ring-spin 900ms linear infinite/);
   });
 });
 
