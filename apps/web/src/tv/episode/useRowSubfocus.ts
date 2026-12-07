@@ -285,7 +285,12 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
   /** The ring moving elsewhere leaves the corners: the states must never disagree on screen. */
   const ringKey = focused === null ? null : (rowAt(focused.index)?.key ?? null);
   const ringRow = focused?.row ?? -1;
+  const prevRingRef = useRef<{ key: string | null; row: number } | null>(null);
   useEffect(() => {
+    const prev = prevRingRef.current;
+    prevRingRef.current = { key: ringKey, row: ringRow };
+    if (prev !== null && prev.key === ringKey && prev.row === ringRow) return;
+    if (prev === null) return;
     setEntry(null);
     clearQuestion();
   }, [clearQuestion, ringKey, ringRow]);
