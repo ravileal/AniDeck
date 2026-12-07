@@ -1,6 +1,8 @@
 import type { EpisodeStatusTag } from '../../statusTag';
 import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
 import type { EpisodeCardHandlers } from '../types';
+import { dispatchPress as runDispatchPress } from './dispatch';
+import type { DispatchPressInput, DispatchPressResult } from './dispatch';
 import { evaluate, InvalidTransitionError } from './evaluator';
 import type { EpisodeActionSlotName } from './evaluator';
 import { slotSpecFor } from './slotSpec';
@@ -9,17 +11,8 @@ import type { EpisodeActionState } from './state';
 import { orbOf, tagOf } from './tagOrb';
 
 export type { EpisodeActionRing, EpisodeActionSlotSpec } from './slotSpec';
-
-/**
- * The facade: the only contact the card components have with the action rules.
- *
- * `getCardConfig` reads the fixed table and interpolates the episode's own data — the spoken
- * labels, the ring each corner wears, and the `data-*` markers the stylesheet and the specs read
- * (built in `slotSpec.ts`, with the status word and orb in `tagOrb.ts`). `press` validates through
- * the evaluator first and only then delegates to the screen's handler: an invalid press is caught
- * at this border, kept in `lastError`, and never reaches a handler. Components paint what this
- * facade hands them; they never call the API and never decide a permission.
- */
+export type { DispatchPressInput, DispatchPressResult } from './dispatch';
+export { intentFor } from './dispatch';
 
 export interface EpisodeCardActionConfig {
   primary: EpisodeActionSlotSpec;
@@ -31,7 +24,6 @@ export interface EpisodeCardActionConfig {
 export type EpisodePressResult = { ok: true } | { ok: false; error: InvalidTransitionError };
 
 export class EpisodeActionService {
-  /** The last refused press, kept at this border so the screen can show why nothing happened. */
   lastError: InvalidTransitionError | null = null;
 
   getCardConfig(state: EpisodeActionState): EpisodeCardActionConfig {
@@ -44,12 +36,6 @@ export class EpisodeActionService {
     };
   }
 
-  /**
-   * Validates the press before delegating: a refused transition returns `{ ok: false, error }`
-   * without touching any handler; a valid one calls its handler exactly once. A valid press whose
-   * handler the screen has not wired yet is a successful no-op — validation passed, there is
-   * simply nobody to call.
-   */
   press(
     slot: EpisodeActionSlotName,
     state: EpisodeActionState,
@@ -70,7 +56,12 @@ export class EpisodeActionService {
     this.lastError = null;
     return { ok: true };
   }
+
+  async dispatchPress(input: DispatchPressInput): Promise<DispatchPressResult> {
+    const result = await runDispatchPress(input);
+    this.lastError = result.ok ? null : result.error;
+    return result;
+  }
 }
 
-/** The shared facade instance the screens paint from. */
 export const episodeActionService = new EpisodeActionService();

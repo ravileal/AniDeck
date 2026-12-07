@@ -9,6 +9,12 @@ import { allows } from '../episode/actions';
 import { cancelDownload, deleteEpisodeFile, watchEpisode } from '../tvSeriesApi';
 import type { TvSeriesDetail } from '../tvSeriesApi';
 import { patchEpisodeMonitored } from '../../api/series/episodes';
+import { runAction } from '../episode/episode-card/service/actionRunner';
+import {
+  createDownloadAction,
+  createMonitorAction,
+  createUnmonitorAction,
+} from '../episode/episode-card/service/intentFactories';
 import type { PendingState } from './pending';
 import { useOpenPlayer } from './useOpenPlayer';
 import { watchFailureLine } from './watchFailure';
@@ -148,33 +154,59 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
   /**
    * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen** — the same `POST …/watch`,
    * minus the trip; the season is re-read before the wait clears (T53).
+  /**
+   * `Baixar` (S2, pedido 6): queue the episode and **stay on the screen** — the same `POST …/watch`,
+   * minus the trip; the season is re-read before the wait clears (T53).
    */
   const downloadOnly = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
-      if (row.episodeId === null) return;
-      if (removingRef.current === row.key) return;
-      // T68: the row is on its way out — the undo window takes no new write from it.
-      if (noticeKeyRef.current === row.key) return;
-      // A1/A5: cancel owns the row — do not start or finish a download under it.
+      if (
+        row.episodeId === null ||
+        removingRef.current === row.key ||
+        noticeKeyRef.current === row.key
+      )
+        return;
       if (cancelOwns(row.key)) return;
       const token = actionToken.current.get(row.key) ?? 0;
       stopPolling();
       setPending({ key: row.key, phase: 'queuing', action: 'download', message: 'Enfileirando…' });
+      const action = createDownloadAction({
+        requestDownloadStart: async () => {
+          await watchEpisode(seriesId, row.season, row.number);
+        },
+        syncList: async () => {
+          invalidate(row.episodeId);
+          reload();
+        },
+      });
       try {
-        await watchEpisode(seriesId, row.season, row.number);
-        if (!alive.current) return;
-        if (cancelOwns(row.key) || !tokenIs(row.key, token)) return;
+        const result = await runAction(
+          action,
+          { signal: new AbortController().signal },
+          undefined as never,
+        );
+        if (!alive.current || cancelOwns(row.key) || !tokenIs(row.key, token)) return;
+        if (result.status === 'error') throw result.error;
         setPending(null);
-        invalidate(row.episodeId);
-        reload();
       } catch (reason: unknown) {
-        if (!alive.current) return;
-        if (cancelOwns(row.key) || !tokenIs(row.key, token)) return;
+        if (!alive.current || cancelOwns(row.key) || !tokenIs(row.key, token)) return;
         setPending(watchFailureLine(row.key, reason));
       }
     },
-    [alive, invalidate, reload, removingRef, seriesId, setPending, stopPolling, noticeKeyRef],
+    [
+      alive,
+      cancelOwns,
+      invalidate,
+      reload,
+      removingRef,
+      seriesId,
+      setPending,
+      stopPolling,
+      tokenIs,
+      noticeKeyRef,
+    ],
   );
+
   /**
    * `Cancelar` (T40 §5): the queue screen's action, from the sofa, behind the same `canCancel`
    * predicate the queue page uses — destructive, so it asks before it runs.
@@ -293,12 +325,27 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
         action: 'monitor',
         message: monitored ? 'Monitorando…' : 'Parando de monitorar…',
       });
+      const systemDeps = {
+        setMonitoring: async (on: boolean) => {
+          await patchEpisodeMonitored(seriesId, row.season, row.number, on);
+        },
+        syncList: async () => {
+          invalidate(row.episodeId);
+          reload();
+        },
+      };
+      const action = monitored
+        ? createMonitorAction(systemDeps)
+        : createUnmonitorAction(systemDeps);
       try {
-        await patchEpisodeMonitored(seriesId, row.season, row.number, monitored);
+        const result = await runAction(
+          action,
+          { signal: new AbortController().signal },
+          undefined as never,
+        );
         if (!alive.current) return;
+        if (result.status === 'error') throw result.error;
         setPending(null);
-        invalidate(row.episodeId);
-        reload();
       } catch (reason: unknown) {
         if (!alive.current) return;
         setPending({

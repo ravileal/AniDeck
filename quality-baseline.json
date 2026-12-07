@@ -6923,6 +6923,40 @@
       "params": 3,
       "statements": 6
     },
+    "apps/web/src/tv/episode/episode-card/service/actionContract.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 7
+    },
+    "apps/web/src/tv/episode/episode-card/service/actionContract.ts": {
+      "lines": 34,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
+    "apps/web/src/tv/episode/episode-card/service/actionRunner.ts": {
+      "lines": 41,
+      "functionLines": 23,
+      "complexity": 8,
+      "cognitive": 7,
+      "depth": 3,
+      "params": 5,
+      "statements": 11
+    },
+    "apps/web/src/tv/episode/episode-card/service/dispatch.ts": {
+      "lines": 60,
+      "functionLines": 22,
+      "complexity": 9,
+      "cognitive": 3,
+      "depth": 2,
+      "params": 2,
+      "statements": 10
+    },
     "apps/web/src/tv/episode/episode-card/service/evaluator.test.ts": {
       "complexity": 5,
       "cognitive": 3,
@@ -6947,13 +6981,52 @@
       "statements": 16
     },
     "apps/web/src/tv/episode/episode-card/service/facade.ts": {
-      "lines": 76,
+      "lines": 67,
       "functionLines": 20,
       "complexity": 4,
       "cognitive": 4,
       "depth": 2,
       "params": 3,
       "statements": 11
+    },
+    "apps/web/src/tv/episode/episode-card/service/facadeDispatch.test.ts": {
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 10
+    },
+    "apps/web/src/tv/episode/episode-card/service/intentFactories.test.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 9
+    },
+    "apps/web/src/tv/episode/episode-card/service/intentFactories.ts": {
+      "lines": 150,
+      "functionLines": 13,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 6
+    },
+    "apps/web/src/tv/episode/episode-card/service/intentRegistry.test.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 9
+    },
+    "apps/web/src/tv/episode/episode-card/service/intentRegistry.ts": {
+      "lines": 57,
+      "functionLines": 13,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 1
     },
     "apps/web/src/tv/episode/episode-card/service/slotSpec.ts": {
       "lines": 287,
@@ -7765,9 +7838,9 @@
       "statements": 11
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 327,
-      "functionLines": 258,
-      "complexity": 13,
+      "lines": 374,
+      "functionLines": 299,
+      "complexity": 14,
       "cognitive": 15,
       "depth": 3,
       "params": 2,
@@ -9117,8 +9190,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 82603,
-    "tokens": 430733,
+    "lines": 82983,
+    "tokens": 432743,
     "blocks": []
   }
 }
