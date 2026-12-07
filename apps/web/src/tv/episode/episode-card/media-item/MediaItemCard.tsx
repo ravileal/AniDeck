@@ -28,6 +28,23 @@ const flag = (value: boolean): 'true' | 'false' => (value ? 'true' : 'false');
 const waiting = (focus: EpisodeCardFocus): boolean =>
   focus.pending === 'queuing' || focus.pending === 'waiting';
 
+/** The card's derived flags: what the row's state and the ring's markers resolve to, before paint. */
+function cardFlags(state: EpisodeCardState, focus: EpisodeCardFocus) {
+  const busy = waiting(focus);
+  const cancelBusy = busy && focus.pendingAction === 'cancel';
+  // A1: confirmation blocks play but must keep the cancel button clickable (no pointer-events:none).
+  const cancelConfirming = focus.confirming === true;
+  return {
+    removing: state.kind === 'removing',
+    busy,
+    cancelBusy,
+    cancelConfirming,
+    cancelOwnsCard: cancelBusy || cancelConfirming,
+    hasSubfocus: focus.subfocus !== null && focus.subfocus !== undefined,
+    playBusy: busy && focus.pendingAction === 'watch',
+  };
+}
+
 /** The row's single action state for the facade, from its card, ring markers and display words. */
 function toActionState(input: {
   state: EpisodeCardState;
@@ -58,14 +75,8 @@ export const MediaItemCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
     } = props;
     if (display === undefined) return null;
     const actions = actionsFor(state);
-    const removing = state.kind === 'removing';
-    const busy = waiting(focus);
-    const cancelBusy =
-      (focus.pending === 'queuing' || focus.pending === 'waiting') &&
-      focus.pendingAction === 'cancel';
-    // A1: confirmation blocks play but must keep the cancel button clickable (no pointer-events:none).
-    const cancelConfirming = focus.confirming === true;
-    const cancelOwnsCard = cancelBusy || cancelConfirming;
+    const { removing, busy, cancelBusy, cancelConfirming, cancelOwnsCard, hasSubfocus, playBusy } =
+      cardFlags(state, focus);
 
     return (
       <div
@@ -75,11 +86,11 @@ export const MediaItemCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         data-card-id={display.key}
         data-episode-state={state.kind}
         data-focused={flag(focus.focused === true)}
-        data-subfocus={flag(focus.subfocus !== null && focus.subfocus !== undefined)}
+        data-subfocus={flag(hasSubfocus)}
         data-playable={flag(actions.includes('play'))}
         data-pending={focus.pending ?? 'none'}
-        data-card-cancel-busy={cancelBusy ? 'true' : 'false'}
-        data-card-cancel-confirming={cancelConfirming ? 'true' : 'false'}
+        data-card-cancel-busy={flag(cancelBusy)}
+        data-card-cancel-confirming={flag(cancelConfirming)}
         /* The failure's own code, for the log and for a test — never for the viewer (T83 §4). */
         data-reason={state.kind === 'failed' ? state.reason : undefined}
         aria-busy={removing || busy ? true : undefined}
@@ -98,11 +109,7 @@ export const MediaItemCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
           <StatusTag display={display} />
         </span>
 
-        <EpisodeOrbView
-          display={display}
-          playBusy={busy && focus.pendingAction === 'watch'}
-          retry={state.kind === 'failed'}
-        />
+        <EpisodeOrbView display={display} playBusy={playBusy} retry={state.kind === 'failed'} />
 
         <DoubleButton
           state={toActionState({ state, focus, display, seriesTitle })}
