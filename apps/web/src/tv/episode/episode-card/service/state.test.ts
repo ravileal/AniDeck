@@ -125,6 +125,19 @@ describe('deriveActionState — o que NÃO é pendência', () => {
     expect(derive(upcoming, { pending: 'error', pendingAction: 'monitor' }).state).toBe('upcoming');
   });
 
+  it('erro de monitor marca monitorError sem virar monitor-pending', () => {
+    const errored = derive(upcoming, { pending: 'error', pendingAction: 'monitor' });
+    expect(errored.state).toBe('upcoming');
+    expect(errored.monitorError).toBe(true);
+    expect(derive(upcoming, { pending: 'waiting', pendingAction: 'monitor' }).monitorError).toBe(
+      false,
+    );
+    expect(derive(upcoming, { pending: 'error', pendingAction: 'download' }).monitorError).toBe(
+      false,
+    );
+    expect(derive(upcoming).monitorError).toBe(false);
+  });
+
   it('pending none/nomeado sem verbo cai para o kind', () => {
     expect(derive(missing, { pending: 'none', pendingAction: 'download' }).state).toBe('missing');
     expect(derive(missing, { pending: 'waiting' }).state).toBe('missing');
@@ -134,13 +147,12 @@ describe('deriveActionState — o que NÃO é pendência', () => {
 
 describe('deriveActionState — dados', () => {
   it('carrega identidade e marcadores de foco', () => {
-    const state = deriveActionState(withIdentity({ focus: { focused: true, subfocus: 'delete' } }));
+    const state = deriveActionState(withIdentity({ focus: { subfocus: 'delete' } }));
     expect(state).toMatchObject({
       key: 'k1',
       code: 'S01E01',
       title: 'Episódio um',
       seriesTitle: 'Série X',
-      focused: true,
       subfocus: 'delete',
       origin: 'downloaded',
     });

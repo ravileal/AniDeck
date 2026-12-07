@@ -13,9 +13,10 @@ const stateOf = (state: EpisodeActionStateName): EpisodeActionState => ({
   code: 'S01E01',
   title: 'Episódio um',
   percent: null,
-  playable: false,
-  cancelable: false,
+  playable: true,
+  cancelable: true,
   monitored: false,
+  monitorError: false,
 });
 
 const mustThrow = (
@@ -51,8 +52,21 @@ describe('STATE_ACTION_CONFIG', () => {
     }
   });
 
-  it('está congelada', () => {
+  it('está congelada em profundidade: tabela, entradas, slots e tags', () => {
     expect(Object.isFrozen(STATE_ACTION_CONFIG)).toBe(true);
+    for (const name of EPISODE_ACTION_STATES) {
+      const entry = STATE_ACTION_CONFIG[name];
+      expect(Object.isFrozen(entry)).toBe(true);
+      expect(Object.isFrozen(entry.primary)).toBe(true);
+      expect(Object.isFrozen(entry.secondary)).toBe(true);
+      if (entry.tag !== null) expect(Object.isFrozen(entry.tag)).toBe(true);
+    }
+  });
+
+  it('downloaded e unanswered não compartilham o mesmo objeto', () => {
+    expect(STATE_ACTION_CONFIG.downloaded).not.toBe(STATE_ACTION_CONFIG.unanswered);
+    expect(STATE_ACTION_CONFIG.downloaded.primary).not.toBe(STATE_ACTION_CONFIG.unanswered.primary);
+    expect(STATE_ACTION_CONFIG.downloaded).toEqual(STATE_ACTION_CONFIG.unanswered);
   });
 });
 
@@ -125,7 +139,21 @@ describe('evaluate — matriz estado × slot', () => {
   });
 });
 
-describe('evaluate × actionsFor — divergências pinadas', () => {
+describe('evaluate × actionsFor — condicionamento por dados', () => {
+  const derive = (card: EpisodeCardState) =>
+    deriveActionState({ card, key: 'k1', code: 'S01E01', title: 'Episódio um' });
+  /** The verbs evaluate actually lets through on this state, slot by slot. */
+  const evaluateable = (state: EpisodeActionState): string[] => {
+    const actions: string[] = [];
+    for (const slot of ['primary', 'secondary'] as const) {
+      try {
+        actions.push(evaluate(state, slot).action);
+      } catch {
+        // refused transition: contributes no verb
+      }
+    }
+    return actions.sort();
+  };
   const pressable = (state: EpisodeActionStateName): string[] => {
     const entry = STATE_ACTION_CONFIG[state];
     return [entry.primary, entry.secondary]
@@ -158,23 +186,80 @@ describe('evaluate × actionsFor — divergências pinadas', () => {
     expect(STATE_ACTION_CONFIG.upcoming.primary).toMatchObject({ action: 'play', mode: 'visual' });
   });
 
-  it('missing/preparing/downloading: a tabela nova sempre expõe play (+cancel), actionsFor condiciona', () => {
-    // Pinned divergence (spec T1 §3): the fixed table grants play on missing unconditionally,
-    // and cancel on downloading even when the queue row is no longer cancelable.
+  it('missing: play liberado é decisão explícita do dono do design (exceção pinada)', () => {
     expect(pressable('missing')).toEqual(['download', 'play']);
     expect(actionsFor({ kind: 'missing' })).toEqual(['download']);
-    expect(pressable('preparing')).toEqual(['cancel', 'play']);
-    expect(actionsFor({ kind: 'preparing', playable: false })).toEqual(['cancel']);
-    expect(pressable('downloading')).toEqual(['cancel', 'play']);
-    expect(
-      actionsFor({
-        kind: 'downloading',
-        percent: 100,
-        cancelable: false,
-        playable: false,
-        transfer: { kind: 'arrived', percent: 100 },
-      }),
-    ).toEqual([]);
+    expect(evaluate(derive({ kind: 'missing' }), 'primary')).toEqual({
+      kind: 'execute',
+      action: 'play',
+    });
+  });
+
+  it('preparing: play só passa com playable, igual actionsFor', () => {
+    const unplayable: EpisodeCardState = { kind: 'preparing', playable: false };
+    expect(evaluateable(derive(unplayable))).toEqual([...actionsFor(unplayable)].sort());
+    expect(() => evaluate(derive(unplayable), 'primary')).toThrowError(InvalidTransitionError);
+    const playable: EpisodeCardState = { kind: 'preparing', playable: true };
+    expect(evaluateable(derive(playable))).toEqual([...actionsFor(playable)].sort());
+    expect(evaluate(derive(playable), 'primary')).toEqual({ kind: 'execute', action: 'play' });
+  });
+
+  it('downloading: play/cancel só passam com playable/cancelable, igual actionsFor', () => {
+    const transfer = { kind: 'moving', percent: 10 } as const;
+    const locked: EpisodeCardState = {
+      kind: 'downloading',
+      percent: 100,
+      cancelable: false,
+      playable: false,
+      transfer: { kind: 'arrived', percent: 100 },
+    };
+    expect(evaluateable(derive(locked))).toEqual([...actionsFor(locked)].sort());
+    const watchable: EpisodeCardState = {
+      kind: 'downloading',
+      percent: 10,
+      cancelable: false,
+      playable: true,
+      transfer,
+    };
+    expect(evaluateable(derive(watchable))).toEqual([...actionsFor(watchable)].sort());
+    const cancelableOnly: EpisodeCardState = {
+      kind: 'downloading',
+      percent: 10,
+      cancelable: true,
+      playable: false,
+      transfer,
+    };
+    expect(evaluateable(derive(cancelableOnly))).toEqual([...actionsFor(cancelableOnly)].sort());
+    const both: EpisodeCardState = {
+      kind: 'downloading',
+      percent: 10,
+      cancelable: true,
+      playable: true,
+      transfer,
+    };
+    expect(evaluateable(derive(both))).toEqual([...actionsFor(both)].sort());
+  });
+
+  it('o gate nomeia a razão: not playable / not cancelable', () => {
+    const reasonOf = (state: EpisodeActionState, slot: EpisodeActionSlotName): string => {
+      try {
+        evaluate(state, slot);
+      } catch (error) {
+        expect(error).toBeInstanceOf(InvalidTransitionError);
+        return (error as InvalidTransitionError).reason;
+      }
+      throw new Error('expected evaluate to throw');
+    };
+    const preparing = derive({ kind: 'preparing', playable: false });
+    expect(reasonOf(preparing, 'primary')).toBe('not playable');
+    const downloading = derive({
+      kind: 'downloading',
+      percent: 10,
+      cancelable: false,
+      playable: true,
+      transfer: { kind: 'stalled', percent: 10 },
+    });
+    expect(reasonOf(downloading, 'secondary')).toBe('not cancelable');
   });
 
   it('removing: nenhum slot é pressionável, como actionsFor', () => {

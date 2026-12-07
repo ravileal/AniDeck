@@ -33,6 +33,7 @@ const handState = (overrides: Partial<EpisodeActionState>): EpisodeActionState =
   playable: true,
   cancelable: false,
   monitored: false,
+  monitorError: false,
   ...overrides,
 });
 
@@ -242,6 +243,48 @@ describe('getCardConfig — labels, rings e data-*', () => {
     expect(fromDownloading.orb).toBe('download');
   });
 
+  it('moving com sample 0% imprime baixando 0% (vocabulário do statusTag)', () => {
+    const zero = service.getCardConfig(
+      derive({
+        kind: 'downloading',
+        percent: 0,
+        cancelable: true,
+        playable: false,
+        transfer: { kind: 'moving', percent: 0 },
+      }),
+    );
+    expect(zero.tag).toEqual({ text: 'baixando 0%', tone: 'progress' });
+    const unsampled = service.getCardConfig(
+      derive({
+        kind: 'downloading',
+        percent: 0,
+        cancelable: true,
+        playable: false,
+        transfer: { kind: 'moving', percent: null },
+      }),
+    );
+    expect(unsampled.tag).toEqual({ text: 'baixando', tone: 'progress' });
+  });
+
+  it('erro de monitor: tone danger e data-monitor-error, como corners.tsx', () => {
+    const config = service.getCardConfig(
+      derive(
+        { kind: 'upcoming', airDate: '2027-01-01', note: 'Em breve', monitored: true },
+        { pending: 'error', pendingAction: 'monitor' },
+      ),
+    );
+    expect(config.secondary.data).toMatchObject({
+      'data-tone': 'danger',
+      'data-monitor-error': 'true',
+      'data-monitor-busy': 'false',
+    });
+    const clean = service.getCardConfig(
+      derive({ kind: 'upcoming', airDate: '2027-01-01', note: 'Em breve', monitored: true }),
+    );
+    expect(clean.secondary.data).toMatchObject({ 'data-tone': 'default' });
+    expect(clean.secondary.data['data-monitor-error']).toBeUndefined();
+  });
+
   it('unavailable: slots ausentes, sem labels', () => {
     const config = service.getCardConfig(derive({ kind: 'unavailable', reason: 'no_release' }));
     expect(config.primary).toMatchObject({ action: null, mode: 'ausente', label: null });
@@ -280,6 +323,48 @@ describe('press — valida antes, delega uma vez', () => {
       expect(service.lastError).toBe(result.error);
     }
     expect(play).not.toHaveBeenCalled();
+  });
+
+  it('press play em preparing não-playable não chama handler', () => {
+    const service = new EpisodeActionService();
+    const play = vi.fn();
+    const result = service.press('primary', derive({ kind: 'preparing', playable: false }), {
+      play,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.reason).toBe('not playable');
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('press cancel/play em downloading travado não chama handler', () => {
+    const service = new EpisodeActionService();
+    const cancel = vi.fn();
+    const play = vi.fn();
+    const locked = derive({
+      kind: 'downloading',
+      percent: 100,
+      cancelable: false,
+      playable: false,
+      transfer: { kind: 'arrived', percent: 100 },
+    });
+    const cancelResult = service.press('secondary', locked, { cancel });
+    expect(cancelResult.ok).toBe(false);
+    if (!cancelResult.ok) expect(cancelResult.error.reason).toBe('not cancelable');
+    const playResult = service.press('primary', locked, { play });
+    expect(playResult.ok).toBe(false);
+    if (!playResult.ok) expect(playResult.error.reason).toBe('not playable');
+    expect(cancel).not.toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('preparing playable continua válido e chama o handler', () => {
+    const service = new EpisodeActionService();
+    const play = vi.fn();
+    const result = service.press('primary', derive({ kind: 'preparing', playable: true }), {
+      play,
+    });
+    expect(result).toEqual({ ok: true });
+    expect(play).toHaveBeenCalledTimes(1);
   });
 
   it('press em slot pending não chama o handler de novo', () => {

@@ -53,16 +53,23 @@ const liberado = (action: EpisodeCardAction, phase: EpisodeActionSlotPhase = 'id
 const tag = (text: string, tone: EpisodeStatusTag['tone']): EpisodeStatusTag => ({ text, tone });
 
 /** `baixado` row: open it, or delete it in two presses (the armed entry below is its second press). */
-const downloadedEntry: EpisodeActionStateConfig = {
+const downloadedEntry = (): EpisodeActionStateConfig => ({
   primary: liberado('play'),
   secondary: liberado('delete'),
   tag: tag('baixado', 'success'),
   orb: 'play',
-};
+});
+
+/** Freezes the table, its entries, their slots and their tags — shared data nobody may rewrite. */
+function deepFreeze<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
 
 export const STATE_ACTION_CONFIG: Readonly<
   Record<EpisodeActionStateName, EpisodeActionStateConfig>
-> = Object.freeze({
+> = deepFreeze({
   upcoming: {
     primary: slot('play', 'visual', 'idle'),
     secondary: liberado('monitor'),
@@ -76,6 +83,7 @@ export const STATE_ACTION_CONFIG: Readonly<
     orb: 'pending',
   },
   missing: {
+    // Play stays liberado with no file: explicit design-owner decision (actionsFor diverges here on purpose).
     primary: liberado('play'),
     secondary: liberado('download'),
     tag: tag('pronto para baixar', 'neutral'),
@@ -111,8 +119,8 @@ export const STATE_ACTION_CONFIG: Readonly<
     tag: tag('cancelando', 'danger'),
     orb: 'download',
   },
-  downloaded: downloadedEntry,
-  unanswered: downloadedEntry,
+  downloaded: downloadedEntry(),
+  unanswered: downloadedEntry(),
   'delete-armed': {
     primary: liberado('play'),
     secondary: liberado('delete', 'armed'),

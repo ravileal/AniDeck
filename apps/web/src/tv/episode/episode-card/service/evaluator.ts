@@ -6,8 +6,10 @@ import type { EpisodeActionState, EpisodeActionStateName } from './state';
  * The transition check of the action service: given the flattened state and a slot, decide whether
  * pressing it means anything.
  *
- * A press is valid only when the table grants the slot (`liberado`) and the slot is not already
- * waiting (`pending`). Two-press verbs (`cancel`, `delete`) answer `arm` on their first press —
+ * A press is valid only when the table grants the slot (`liberado`), the slot is not already
+ * waiting (`pending`), and — in `preparing`/`downloading`, as in `actionsFor` — the episode data
+ * allows the verb (`play` needs `playable`, `cancel` needs `cancelable`). Two-press verbs
+ * (`cancel`, `delete`) answer `arm` on their first press —
  * the screen's own confirmation machine (`useRowSubfocus`/`useRowDeleteArm`) owns the question from
  * there — and `execute` once the phase is `armed`. Every other valid press is an `execute`.
  * Anything else throws `InvalidTransitionError` with the state, slot and reason attached, so the
@@ -44,6 +46,9 @@ export function evaluate(
   const entry = STATE_ACTION_CONFIG[state.state];
   const spec = slot === 'primary' ? entry.primary : entry.secondary;
 
+  if (spec.mode !== 'liberado') {
+    throw new InvalidTransitionError(state.state, slot, `slot is ${spec.mode}`);
+  }
   if (spec.action === null) {
     throw new InvalidTransitionError(
       state.state,
@@ -51,11 +56,23 @@ export function evaluate(
       slot === 'secondary' && state.state === 'removing' ? 'removal marker' : 'no action',
     );
   }
-  if (spec.mode !== 'liberado') {
-    throw new InvalidTransitionError(state.state, slot, `slot is ${spec.mode}`);
-  }
   if (spec.phase === 'pending') {
     throw new InvalidTransitionError(state.state, slot, 'slot is pending');
+  }
+  // The table grants the slot; the episode's own facts can still refuse the verb, as actionsFor does.
+  if (
+    spec.action === 'play' &&
+    (state.state === 'preparing' || state.state === 'downloading') &&
+    state.playable !== true
+  ) {
+    throw new InvalidTransitionError(state.state, slot, 'not playable');
+  }
+  if (
+    spec.action === 'cancel' &&
+    (state.state === 'downloading' || state.state === 'cancel-confirming') &&
+    state.cancelable !== true
+  ) {
+    throw new InvalidTransitionError(state.state, slot, 'not cancelable');
   }
   if (spec.phase === 'idle' && TWO_PRESS.has(spec.action)) {
     return { kind: 'arm', action: spec.action };

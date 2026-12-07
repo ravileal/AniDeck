@@ -13,7 +13,8 @@ import type { EpisodeCardFocus } from '../types';
  *
  * `playable`/`cancelable`/`monitored`/`percent`/`transferKind` describe the underlying
  * `EpisodeCardState` (they are facts about the episode); whether a slot may be pressed is the
- * table's business, not these fields'. Pure: no React, no fetch, no clock.
+ * table's business — narrowed in `preparing`/`downloading` by `playable`/`cancelable`, exactly as
+ * `actionsFor` already narrowed them. Pure: no React, no fetch, no clock.
  */
 export const EPISODE_ACTION_STATES = [
   'upcoming',
@@ -53,15 +54,18 @@ export interface EpisodeActionState {
   playable: boolean;
   cancelable: boolean;
   monitored: boolean;
+  /** The last monitor press failed — the monitor corner wears the danger tone (`corners.tsx`). */
+  monitorError: boolean;
   /** The failure code (`failed`) or the absence code (`unavailable`), when the kind carries one. */
   reason?: string;
   /**
    * The kind the state was derived from, kept so a derived state can still speak for its origin
-   * (a `watch-pending` row wears its origin's tag and orb). Absent on hand-built states.
+   * (a `watch-pending` row wears its origin's tag and orb). Contract: `watch-pending` is only
+   * valid when built via `deriveActionState`, which always fills `origin`; a hand-built
+   * `watch-pending` without one falls back to the table's base tag/orb in `getCardConfig`.
    */
   origin?: EpisodeCardState['kind'];
   /** Where the ring stands, as the screen resolved it — paints the `data-*-focused` markers. */
-  focused?: boolean;
   subfocus?: EpisodeCardFocus['subfocus'];
 }
 
@@ -79,7 +83,7 @@ function dataOf(
   card: EpisodeCardState,
 ): Omit<
   EpisodeActionState,
-  'state' | 'key' | 'code' | 'title' | 'seriesTitle' | 'origin' | 'focused' | 'subfocus'
+  'state' | 'key' | 'code' | 'title' | 'seriesTitle' | 'origin' | 'monitorError' | 'subfocus'
 > {
   switch (card.kind) {
     case 'upcoming':
@@ -164,7 +168,7 @@ export function deriveActionState(input: DeriveActionStateInput): EpisodeActionS
     ...(seriesTitle === undefined ? {} : { seriesTitle }),
     ...dataOf(card),
     origin: card.kind,
-    focused: focus.focused === true,
+    monitorError: focus.pending === 'error' && focus.pendingAction === 'monitor',
     subfocus: focus.subfocus ?? null,
   };
   return derived;

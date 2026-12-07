@@ -161,13 +161,12 @@ function dataFor(
   spec: EpisodeActionSlotConfig,
   ring: EpisodeActionRing,
 ): Readonly<Record<string, string | undefined>> {
-  const focused = (action: EpisodeCardAction): string =>
-    flag(state.subfocus === action || (action === 'play' && state.subfocus === 'play'));
+  const subfocusFlag = (action: EpisodeCardAction): string => flag(state.subfocus === action);
   if (isRemovingMarker(state, slot)) {
     return {
       'data-tone': 'danger',
       'data-delete-id': state.key,
-      'data-delete-focused': focused('delete'),
+      'data-delete-focused': subfocusFlag('delete'),
       'data-delete-armed': 'false',
       'data-delete-busy': 'true',
     };
@@ -177,7 +176,7 @@ function dataFor(
       return {
         'data-tone': 'default',
         'data-download-id': state.key,
-        'data-download-focused': focused('download'),
+        'data-download-focused': subfocusFlag('download'),
         'data-download-busy': flag(spec.phase === 'pending'),
       };
     case 'cancel': {
@@ -187,7 +186,7 @@ function dataFor(
         'data-tone': confirming || busy ? 'danger' : 'default',
         'data-cancel-id': state.key,
         'data-cancel-confirm': flag(confirming),
-        'data-cancel-focused': focused('cancel'),
+        'data-cancel-focused': subfocusFlag('cancel'),
         'data-cancel-busy': flag(busy),
         'data-download-busy': flag(ring.kind === 'spinner'),
         'data-download-progress': ring.kind === 'progress' ? String(ring.percent) : undefined,
@@ -198,25 +197,25 @@ function dataFor(
       return {
         'data-tone': armed === 'armed' ? 'danger' : 'default',
         'data-delete-id': state.key,
-        'data-delete-focused': focused('delete'),
+        'data-delete-focused': subfocusFlag('delete'),
         'data-delete-armed': flag(armed === 'armed'),
         'data-delete-busy': 'false',
       };
     }
     case 'monitor':
       return {
-        'data-tone': 'default',
+        'data-tone': state.monitorError ? 'danger' : 'default',
         'data-monitor-id': state.key,
         'data-monitor-value': state.monitored ? 'on' : 'off',
-        'data-monitor-focused': focused('monitor'),
+        'data-monitor-focused': subfocusFlag('monitor'),
         'data-monitor-busy': flag(spec.phase === 'pending'),
-        'data-monitor-error': undefined,
+        'data-monitor-error': state.monitorError ? 'true' : undefined,
       };
     case 'info':
       return {
         'data-tone': 'default',
         'data-info-id': state.key,
-        'data-info-focused': focused('info'),
+        'data-info-focused': subfocusFlag('info'),
       };
     default:
       return {};
@@ -269,7 +268,7 @@ function downloadingTag(state: EpisodeActionState): EpisodeStatusTag {
   const hasEvidence = state.transferKind === 'moving' || (percent !== null && percent > 0);
   if (!hasEvidence) return { text: 'processando', tone: 'progress' };
   return {
-    text: percent === null || percent <= 0 ? 'baixando' : `baixando ${percent}%`,
+    text: percent === null ? 'baixando' : `baixando ${percent}%`,
     tone: 'progress',
   };
 }
