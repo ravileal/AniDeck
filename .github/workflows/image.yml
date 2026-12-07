@@ -10,8 +10,6 @@ name: Image
 # No local dist/ is required, and .dockerignore keeps one from being copied in.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
