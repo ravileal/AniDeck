@@ -140,10 +140,10 @@ function dataOf(
  * Folds `EpisodeCardState` + `EpisodeCardFocus` into the single action state.
  *
  * Precedence, in the plan's order: the removal owns the card; a failure speaks for itself; a watch
- * already in flight outranks the question a cancel is asking; the confirming question outranks the
- * waits it can race with; then each verb's own wait; the armed trash; and finally the kind itself.
- * A wait only counts while it is actually waiting (`queuing`/`waiting`) — an `error` or `none`
- * pending is the past press settling, not a row in flight, so it falls through to the kind.
+ * already in flight outranks the question a cancel is asking; an in-flight verb wait outranks a
+ * stale confirming question; then the confirming question; the armed trash; and finally the kind
+ * itself. A wait only counts while it is actually waiting (`queuing`/`waiting`) — an `error` or
+ * `none` pending is the past press settling, not a row in flight, so it falls through to the kind.
  */
 /** Whether a press is still in flight — an `error`/`none` pending is a settled press, not a wait. */
 const isWaiting = (focus: EpisodeCardFocus): boolean =>
@@ -178,8 +178,8 @@ export function deriveActionState(input: DeriveActionStateInput): EpisodeActionS
   if (card.kind === 'removing') state = 'removing';
   else if (card.kind === 'failed') state = 'failed';
   else if (watchPending !== null) state = watchPending;
-  else if (focus.confirming === true) state = 'cancel-confirming';
   else if (verbPending !== null) state = verbPending;
+  else if (focus.confirming === true) state = 'cancel-confirming';
   else if (focus.armed === true) state = 'delete-armed';
   else state = card.kind;
 

@@ -81,13 +81,13 @@ describe('deriveActionState — precedência das sobreposições', () => {
     expect(derive(downloaded, focus).state).toBe('watch-pending');
   });
 
-  it('confirmação vence o wait de cancelamento', () => {
+  it('wait de cancelamento vence confirmação residual', () => {
     const focus: EpisodeCardFocus = {
       confirming: true,
       pending: 'waiting',
       pendingAction: 'cancel',
     };
-    expect(derive(downloading, focus).state).toBe('cancel-confirming');
+    expect(derive(downloading, focus).state).toBe('cancel-pending');
   });
 
   it('cada wait nomeia o seu estado', () => {
