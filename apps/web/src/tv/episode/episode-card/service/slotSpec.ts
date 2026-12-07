@@ -237,10 +237,9 @@ function ariaBusyFor(
 }
 
 /**
- * The cancel the episode data refuses paints nothing — `ausente`, not a painted corner: before the
- * facade, `actionsFor` never drew a cancel corner on a locked downloading row (still importing), and
- * the evaluator's data gate (`evaluator.ts`) keeps refusing its press. The spec is where the still
- * reads that from, so no component re-derives it.
+ * The cancel the episode data refuses stays visible but blocked: downloading/confirming/pending
+ * rows keep the cancel button on screen, and the evaluator still refuses the press when the queue
+ * marks the row as not cancelable.
  */
 function cancelGateMode(
   state: EpisodeActionState,
@@ -251,7 +250,7 @@ function cancelGateMode(
     state.state === 'cancel-confirming' ||
     state.state === 'cancel-pending';
   return spec.action === 'cancel' && gatedState && state.cancelable !== true
-    ? 'ausente'
+    ? 'bloqueado'
     : undefined;
 }
 
