@@ -11,11 +11,11 @@ Plano: `docs/tasks/tv-action-service-plan.md`
   - Prova: testes novos + `EpisodeCard.test.tsx` + `statusTag.test.ts` verdes (183 testes).
   - Status: done
 
-- [ ] **T2 — DoubleButton na UI**
+- [x] **T2 — DoubleButton na UI**
   - `still/double-button/DoubleButton.tsx` renderiza primary+secondary a partir da fachada; `StillCard` usa no lugar de `EpisodeMediaAction`.
   - DOM/`data-*`/aria-labels idênticos aos atuais (sem mudar testes).
-  - Prova: `EpisodeCard.test.tsx` verde.
-  - Status: pending
+  - Prova: `EpisodeCard.test.tsx` verde sem alteração (focados: 193 testes; typecheck e `pnpm quality` verdes).
+  - Status: done
 
 - [ ] **T3 — Review + gate + push develop**
   - Review read-only por tarefa; gate do gestor (testes focados + quality).

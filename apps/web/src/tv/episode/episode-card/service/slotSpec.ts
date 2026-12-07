@@ -2,6 +2,7 @@ import type { TransferKind } from '../../../../api/transfer';
 import type { EpisodeCardAction } from '../../actions';
 import type {
   EpisodeActionSlotConfig,
+  EpisodeActionSlotMode,
   EpisodeActionSlotPhase,
 } from '../still/double-button/stateActionConfig';
 import type { EpisodeActionSlotName } from './evaluator';
@@ -228,6 +229,25 @@ function ariaBusyFor(
   }
 }
 
+/**
+ * The cancel the episode data refuses paints nothing — `ausente`, not a painted corner: before the
+ * facade, `actionsFor` never drew a cancel corner on a locked downloading row (still importing), and
+ * the evaluator's data gate (`evaluator.ts`) keeps refusing its press. The spec is where the still
+ * reads that from, so no component re-derives it.
+ */
+function cancelGateMode(
+  state: EpisodeActionState,
+  spec: EpisodeActionSlotConfig,
+): EpisodeActionSlotMode | undefined {
+  const gatedState =
+    state.state === 'downloading' ||
+    state.state === 'cancel-confirming' ||
+    state.state === 'cancel-pending';
+  return spec.action === 'cancel' && gatedState && state.cancelable !== true
+    ? 'ausente'
+    : undefined;
+}
+
 /** Builds the paintable spec of one slot from its table entry and the episode's data. */
 export function slotSpecFor(
   state: EpisodeActionState,
@@ -238,6 +258,7 @@ export function slotSpecFor(
   const label = labelFor(state, slot, spec, ring);
   return {
     ...spec,
+    mode: cancelGateMode(state, spec) ?? spec.mode,
     label,
     title: titleFor(state, slot, spec, label),
     ring,

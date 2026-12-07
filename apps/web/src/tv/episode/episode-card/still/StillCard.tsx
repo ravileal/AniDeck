@@ -1,8 +1,12 @@
 import { forwardRef } from 'react';
 import type { ReactElement } from 'react';
 import { actionsFor } from '../../actions';
+import type { EpisodeDisplay } from '../../display';
+import type { EpisodeCardState } from '../../state';
+import { deriveActionState } from '../service/state';
+import type { EpisodeActionState } from '../service/state';
 import type { EpisodeCardFocus, EpisodeCardProps } from '../types';
-import { EpisodeMediaAction } from './EpisodeMediaAction';
+import { DoubleButton } from './double-button/DoubleButton';
 import { EpisodeOrbView } from './orb';
 import { StatusTag } from './StatusTag';
 import { EpisodeThumb } from './thumb';
@@ -23,6 +27,23 @@ const flag = (value: boolean): 'true' | 'false' => (value ? 'true' : 'false');
 /** The two in-flight phases; the action that produced them decides which control wears the wait. */
 const waiting = (focus: EpisodeCardFocus): boolean =>
   focus.pending === 'queuing' || focus.pending === 'waiting';
+
+/** The row's single action state for the facade, from its card, ring markers and display words. */
+function toActionState(input: {
+  state: EpisodeCardState;
+  focus: EpisodeCardFocus;
+  display: EpisodeDisplay;
+  seriesTitle: string | undefined;
+}): EpisodeActionState {
+  return deriveActionState({
+    card: input.state,
+    focus: input.focus,
+    key: input.display.key,
+    code: input.display.code,
+    title: input.display.title,
+    seriesTitle: input.seriesTitle,
+  });
+}
 
 export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
   function StillCard(props, ref): ReactElement | null {
@@ -83,12 +104,9 @@ export const StillCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
           retry={state.kind === 'failed'}
         />
 
-        <EpisodeMediaAction
-          state={state}
-          display={display}
-          focus={focus}
+        <DoubleButton
+          state={toActionState({ state, focus, display, seriesTitle })}
           handlers={handlers}
-          seriesTitle={seriesTitle}
         />
       </div>
     );

@@ -1,15 +1,13 @@
 import type { CSSProperties, ReactElement } from 'react';
 import type { EpisodeDisplay } from '../../display';
-import { ActionButton, flag } from './ActionButton';
+import { flag } from './ActionButton';
 import { PlayGlyph, SoonGlyph, WatchedGlyph } from './glyphs';
-import type { StillButtonOptions } from './types';
-
-export { flag };
 
 /**
- * The failure's corner (T85) — the `i` that opens the dialog with the api's reason — and, since T87,
- * the small paint pieces the failure and the waits share: the retry glyph, the rings, and the circle
- * that turns the row's state into one shape. `buttons.tsx` and `orb.tsx` only dispatch to these.
+ * The small paint pieces the failure and the orb share: the `i` glyph of the failure corner
+ * (painted by `double-button/DoubleButton.tsx` from the facade's spec), the retry glyph and the
+ * circle that turns the row's state into one shape. The corner dispatch and the ring derivations
+ * that used to live here now come from the action service's slot spec.
  */
 
 /** The `i` a failed row wears where the player used to be. */
@@ -39,69 +37,6 @@ export const RetryGlyph = (): ReactElement => (
     />
   </svg>
 );
-
-export function InfoCorner({ options }: { options: StillButtonOptions }): ReactElement {
-  const { display, focus, handlers } = options;
-  const label = `Por que ${display.code} falhou`;
-  return (
-    <ActionButton
-      className="tv-series-info-button"
-      ariaLabel={label}
-      title={label}
-      onPress={handlers.info}
-      icon={<InfoGlyph />}
-      data={{
-        'data-tone': 'default',
-        'data-info-id': display.key,
-        'data-info-focused': focus.subfocus === 'info' ? 'true' : 'false',
-      }}
-    />
-  );
-}
-
-/** Transfer kinds with no usable sample: the client's queue or an unproven row is a wait, not a bar. */
-const NO_SAMPLE = new Set(['queued', 'not_started', 'undetermined', 'absent']);
-
-export interface CancelRingView {
-  indeterminate: boolean;
-  progress: number | null;
-}
-
-/** The cancel corner's ring, as one value: indeterminate while waiting, otherwise the known share. */
-export function cancelRingOf({
-  state,
-  busy,
-  confirming = false,
-}: {
-  state: StillButtonOptions['state'];
-  busy: boolean;
-  confirming?: boolean;
-}): CancelRingView {
-  // Busy: spinner. Confirming: armed red state (no spinner) like delete confirmation.
-  if (busy) return { indeterminate: true, progress: null };
-  if (confirming) return { indeterminate: false, progress: null };
-  if (state.kind === 'preparing') return { indeterminate: true, progress: null };
-  if (state.kind !== 'downloading') return { indeterminate: false, progress: null };
-  if (NO_SAMPLE.has(state.transfer.kind)) return { indeterminate: true, progress: null };
-  return { indeterminate: false, progress: state.percent };
-}
-
-export function progressAttr(progress: number | null): string | undefined {
-  return progress === null ? undefined : String(progress);
-}
-
-export function progressStyle(progress: number | null): CSSProperties | undefined {
-  return progress === null
-    ? undefined
-    : ({ ['--download-progress']: String(progress) } as CSSProperties);
-}
-
-/** One ring element per cancel state: spinning while indeterminate, a full arc when it knows. */
-export function CancelRing({ ring }: { ring: CancelRingView }): ReactElement | null {
-  if (ring.indeterminate) return <span className="tv-series-cancel-ring" aria-hidden="true" />;
-  if (ring.progress === null) return null;
-  return <span className="tv-series-cancel-progress" aria-hidden="true" />;
-}
 
 /** The face inside the ring: one shape per answer, in the orb's own vocabulary. */
 function OrbFace({ display, retry }: { display: EpisodeDisplay; retry: boolean }): ReactElement {
