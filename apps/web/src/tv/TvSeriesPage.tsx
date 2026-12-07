@@ -100,6 +100,8 @@ export function TvSeriesPage(): ReactElement {
     noticeKeyRef,
     invalidate,
     reload,
+    refreshDetail,
+    playbackOf,
     setPending,
     setFlash: situation.setFlash,
   });

@@ -2,6 +2,8 @@ import { useCallback, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { toApiError } from '../../api/client';
+import { awaitEpisodeAction } from '../../api/series';
+import type { PlaybackDTO } from '../../api/types';
 import type { RowSubfocus } from '../episode/useRowSubfocus';
 import type { TvEpisodeRow } from '../episode/row';
 import { useWatchWait } from '../episode/useWatchWait';
@@ -49,6 +51,10 @@ export interface EpisodeActionOptions {
   invalidate: (episodeId: number | null) => void;
   /** Re-reads the season: the row then paints the download that really exists. */
   reload: () => void;
+  /** The same read, answered: the answer a cancel waits for before it unblocks. */
+  refreshDetail: () => Promise<TvSeriesDetail | null>;
+  /** The answer the screen holds for one episode, identity included. */
+  playbackOf: (episode: TvSeriesDetail['episodes'][number]) => PlaybackDTO | null;
   /** What the screen just did, in the accent tone. */
   setFlash: (value: string | null) => void;
   /** The row's own line: shared with the removal, which fails in the same place. */
@@ -86,6 +92,8 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     noticeKeyRef,
     invalidate,
     reload,
+    refreshDetail,
+    playbackOf,
     setFlash,
     setPending,
   } = options;
@@ -264,6 +272,34 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
         );
         if (!alive.current) return;
         if (result.status === 'error') throw result.error;
+        // Keep the row blocked until the season read proves the cancel settled,
+        // the same way removal waits before it releases the row.
+        let settlement = await awaitEpisodeAction(refreshDetail, {
+          season: row.season,
+          number: row.number,
+          playbackFor: (episode) => playbackOf(episode),
+        });
+        if (!alive.current) return;
+        if (settlement.action === null && row.episodeId !== null) {
+          // Cancel won but the file landed in the race: remove it and re-read.
+          try {
+            await deleteEpisodeFile(seriesId, row.season, row.number);
+          } catch {
+            // Fall through to reload: the next read will show the real state.
+          }
+          invalidate(row.episodeId);
+          settlement = await awaitEpisodeAction(refreshDetail, {
+            season: row.season,
+            number: row.number,
+            playbackFor: (episode) => playbackOf(episode),
+          });
+          if (!alive.current) return;
+        }
+        if (settlement.action === null) {
+          setPending(null);
+          reload();
+          return;
+        }
         setPending(null);
         setFlash('Download cancelado');
       } catch (reason: unknown) {
@@ -282,6 +318,8 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
       bumpToken,
       cancelBlocked,
       invalidate,
+      playbackOf,
+      refreshDetail,
       reload,
       seriesId,
       setFlash,

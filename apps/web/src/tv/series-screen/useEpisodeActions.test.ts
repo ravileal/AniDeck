@@ -50,6 +50,8 @@ const setup = () => {
   const setFlash = vi.fn();
   const invalidate = vi.fn();
   const reload = vi.fn();
+  const refreshDetail = vi.fn().mockResolvedValue(null);
+  const playbackOf = vi.fn().mockReturnValue(null);
   const answerCancel = vi.fn();
   const isConfirming = vi.fn(() => false);
   const removingRef = { current: null as string | null };
@@ -65,6 +67,8 @@ const setup = () => {
       noticeKeyRef,
       invalidate,
       reload,
+      refreshDetail,
+      playbackOf,
       setFlash,
       setPending,
     }),
@@ -75,6 +79,8 @@ const setup = () => {
     setFlash,
     invalidate,
     reload,
+    refreshDetail,
+    playbackOf,
     answerCancel,
     isConfirming,
     removingRef,
@@ -166,6 +172,9 @@ describe('useEpisodeActions', () => {
   it('cancels the download and leaves the cancel question answered', async () => {
     cancel.mockResolvedValueOnce('cancelled');
     const screen = setup();
+    screen.refreshDetail.mockResolvedValueOnce({
+      episodes: [{ season: 1, number: 1, hasFile: false, progress: null }],
+    } as never);
 
     await act(async () => {
       await screen.result.current.cancelRow(row({ cancelItemId: 'queue-1' }));
@@ -184,6 +193,43 @@ describe('useEpisodeActions', () => {
     expect(screen.setFlash).toHaveBeenCalledWith('Download cancelado');
     expect(screen.invalidate).toHaveBeenCalledWith(14);
     expect(screen.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps cancel pending blocked until the season read settles', async () => {
+    cancel.mockResolvedValueOnce('cancelled');
+    const screen = setup();
+    let settleRead!: (value: unknown) => void;
+    screen.refreshDetail.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settleRead = resolve;
+        }),
+    );
+
+    let done = false;
+    await act(async () => {
+      const p = screen.result.current.cancelRow(row({ cancelItemId: 'queue-1' }));
+      void p.then(() => {
+        done = true;
+      });
+    });
+
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: 'S01E01',
+        phase: 'queuing',
+        action: 'cancel',
+        message: 'Cancelando…',
+      }),
+    );
+    expect(done).toBe(false);
+
+    await act(async () => {
+      settleRead({ episodes: [{ season: 1, number: 1, hasFile: false, progress: null }] });
+    });
+
+    expect(screen.setFlash).toHaveBeenCalledWith('Download cancelado');
+    expect(screen.setPending).toHaveBeenLastCalledWith(null);
   });
 
   it('keeps the row and names a failed cancel', async () => {
@@ -205,6 +251,9 @@ describe('useEpisodeActions', () => {
     cancel.mockRejectedValueOnce(new ApiError(409, 'not_cancellable', 'Item is not cancellable'));
     deleteFile.mockResolvedValueOnce(undefined);
     const screen = setup();
+    screen.refreshDetail.mockResolvedValueOnce({
+      episodes: [{ season: 2, number: 7, hasFile: false, progress: null }],
+    } as never);
 
     await act(async () => {
       await screen.result.current.cancelRow(

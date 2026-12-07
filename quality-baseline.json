@@ -6614,8 +6614,8 @@
       "statements": 37
     },
     "apps/web/src/tv/TvSeriesPage.tsx": {
-      "lines": 183,
-      "functionLines": 123,
+      "lines": 185,
+      "functionLines": 125,
       "complexity": 3,
       "cognitive": 2,
       "depth": 0,
@@ -7835,16 +7835,16 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 11
+      "statements": 12
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 397,
-      "functionLines": 320,
-      "complexity": 14,
-      "cognitive": 12,
-      "depth": 2,
+      "lines": 435,
+      "functionLines": 352,
+      "complexity": 15,
+      "cognitive": 16,
+      "depth": 3,
       "params": 2,
-      "statements": 20
+      "statements": 30
     },
     "apps/web/src/tv/series-screen/useOpenPlayer.ts": {
       "lines": 54,
@@ -9190,8 +9190,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 83000,
-    "tokens": 432947,
+    "lines": 83040,
+    "tokens": 433155,
     "blocks": []
   }
 }
