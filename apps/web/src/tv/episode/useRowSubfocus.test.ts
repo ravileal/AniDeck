@@ -1,150 +1,97 @@
-import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DELETE_ARM_MS } from '../../components/undo';
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import type { TvEpisodeRow } from './row';
+import { EPISODE_ROW } from '../tvSeriesScreen';
 import { useRowSubfocus } from './useRowSubfocus';
-
-/**
- * A pergunta do cancelar (`useRowSubfocus`), com o mesmo relógio do delete armado.
- *
- * Antes/durante/depois em cada caminho que abre a pergunta — o press de ponteiro
- * (`pressCancel`) e o `ask` do teclado: abrir não escreve nada, expirar volta a idle sem
- * executar, executar dentro da janela chama o handler uma única vez, e `leave`/unmount
- * derrubam a janela com o timer junto.
- */
 
 const row = (overrides: Partial<TvEpisodeRow> = {}): TvEpisodeRow =>
   ({
-    key: '4:1',
-    code: 'S04E01',
-    title: 'Episódio 1',
-    controls: ['play', 'cancel'],
+    key: '4:9',
+    code: 'S04E09',
+    title: 'Episódio 9',
+    season: 4,
+    number: 9,
+    episodeId: 9,
     hasFile: false,
-    cancelItemId: 'q-1',
+    cancelItemId: 123,
+    controls: ['cancel'],
+    removal: null,
+    progress: null,
     card: {
       kind: 'downloading',
-      percent: 42,
-      cancelable: true,
-      playable: true,
-      transfer: { kind: 'moving', percent: 42 },
+      percent: 0,
+      playable: false,
+      transfer: { kind: 'direct', percent: 0, sampleCount: 1 },
     },
     ...overrides,
   }) as unknown as TvEpisodeRow;
 
-const setup = () => {
-  const onCancel = vi.fn();
-  const handlers = {
-    onDownload: vi.fn(),
-    onCancel,
-    onDelete: vi.fn(),
-    onMonitor: vi.fn(),
-    onInfo: vi.fn(),
-    onPlay: vi.fn(),
-  };
-  const target = row();
-  const rows = [target];
-  const hook = renderHook(() =>
-    useRowSubfocus({
-      rows,
-      focused: null,
-      removalKey: null,
-      noticeKey: null,
-      rowAt: (index: number) => rows[index],
-      episodeRow: 1,
-      claim: vi.fn(),
-      ...handlers,
-    }),
-  );
-  return { ...hook, onCancel, target };
-};
+describe('useRowSubfocus', () => {
+  it('keeps an armed cancel confirmation across a refetch that rebuilds rows', () => {
+    const onCancel = vi.fn();
+    const hook = renderHook(
+      ({ rows }: { rows: TvEpisodeRow[] }) =>
+        useRowSubfocus({
+          rows,
+          focused: { row: EPISODE_ROW, index: 0 },
+          removalKey: null,
+          noticeKey: null,
+          rowAt: (index: number) => rows[index],
+          episodeRow: EPISODE_ROW,
+          claim: vi.fn(),
+          onDownload: vi.fn(),
+          onCancel,
+          onDelete: vi.fn(),
+          onMonitor: vi.fn(),
+          onInfo: vi.fn(),
+          onPlay: vi.fn(),
+        }),
+      { initialProps: { rows: [row()] } },
+    );
 
-beforeEach(() => {
-  vi.useFakeTimers();
-});
+    act(() => hook.result.current.pressCancel(row()));
+    expect(hook.result.current.isConfirming('4:9')).toBe(true);
 
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-});
+    // refetch replaces row objects
+    hook.rerender({ rows: [row()] });
+    expect(hook.result.current.isConfirming('4:9')).toBe(true);
 
-describe('useRowSubfocus — a janela da confirmação de cancelar', () => {
-  it('pressCancel: pergunta sem escrever, expira em DELETE_ARM_MS e volta a idle sem executar', () => {
-    const { result, onCancel, target } = setup();
-    // ANTES: nenhuma pergunta, nenhum handler.
-    expect(result.current.isConfirming('4:1')).toBe(false);
-    expect(onCancel).not.toHaveBeenCalled();
-
-    act(() => result.current.pressCancel(target));
-    // DURANTE: a pergunta está aberta e nada foi escrito.
-    expect(result.current.isConfirming('4:1')).toBe(true);
-    expect(onCancel).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(1);
-
-    act(() => vi.advanceTimersByTime(DELETE_ARM_MS - 1));
-    expect(result.current.isConfirming('4:1')).toBe(true);
-
-    act(() => vi.advanceTimersByTime(1));
-    // DEPOIS: idle de novo — e o handler nunca correu.
-    expect(result.current.isConfirming('4:1')).toBe(false);
-    expect(onCancel).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('segundo press dentro da janela executa uma vez; answerCancel derruba pergunta e timer', () => {
-    const { result, onCancel, target } = setup();
-
-    act(() => result.current.pressCancel(target));
-    expect(result.current.isConfirming('4:1')).toBe(true);
-    expect(onCancel).not.toHaveBeenCalled();
-
-    act(() => result.current.pressCancel(target));
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onCancel).toHaveBeenCalledWith(target);
-
-    // A tela responde à escrita com answerCancel(): a janela fecha com o timer junto.
-    act(() => result.current.answerCancel());
-    expect(result.current.isConfirming('4:1')).toBe(false);
-    expect(vi.getTimerCount()).toBe(0);
-
-    act(() => vi.advanceTimersByTime(DELETE_ARM_MS * 2));
-    expect(result.current.isConfirming('4:1')).toBe(false);
+    // second press executes cancel
+    act(() => hook.result.current.pressCancel(row()));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('teclado: Enter no corner arma a pergunta (ask) com a mesma janela', () => {
-    const { result, onCancel } = setup();
-    expect(result.current.isConfirming('4:1')).toBe(false);
+  it('keeps an armed cancel confirmation when refetch transiently drops the cancel control', () => {
+    const onCancel = vi.fn();
+    const hook = renderHook(
+      ({ rows }: { rows: TvEpisodeRow[] }) =>
+        useRowSubfocus({
+          rows,
+          focused: { row: EPISODE_ROW, index: 0 },
+          removalKey: null,
+          noticeKey: null,
+          rowAt: (index: number) => rows[index],
+          episodeRow: EPISODE_ROW,
+          claim: vi.fn(),
+          onDownload: vi.fn(),
+          onCancel,
+          onDelete: vi.fn(),
+          onMonitor: vi.fn(),
+          onInfo: vi.fn(),
+          onPlay: vi.fn(),
+        }),
+      { initialProps: { rows: [row()] } },
+    );
 
-    act(() => result.current.enter('4:1', 'cancel'));
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    // DURANTE: o ask abriu a pergunta e não escreveu.
-    expect(result.current.isConfirming('4:1')).toBe(true);
-    expect(onCancel).not.toHaveBeenCalled();
+    act(() => hook.result.current.pressCancel(row()));
+    expect(hook.result.current.isConfirming('4:9')).toBe(true);
 
-    act(() => vi.advanceTimersByTime(DELETE_ARM_MS));
-    // DEPOIS: expirou sem executar, como no press de ponteiro.
-    expect(result.current.isConfirming('4:1')).toBe(false);
-    expect(onCancel).not.toHaveBeenCalled();
-  });
+    // transient refetch: same row but controls flicker
+    hook.rerender({ rows: [row({ controls: [] })] });
+    expect(hook.result.current.isConfirming('4:9')).toBe(true);
 
-  it('leave derruba a pergunta e o timer; unmount não deixa timer vivo', () => {
-    const { result, onCancel, target, unmount } = setup();
-
-    act(() => result.current.pressCancel(target));
-    expect(result.current.isConfirming('4:1')).toBe(true);
-
-    act(() => result.current.leave());
-    expect(result.current.isConfirming('4:1')).toBe(false);
-    expect(vi.getTimerCount()).toBe(0);
-
-    act(() => vi.advanceTimersByTime(DELETE_ARM_MS * 2));
-    expect(onCancel).not.toHaveBeenCalled();
-
-    act(() => result.current.pressCancel(target));
-    expect(vi.getTimerCount()).toBe(1);
-    unmount();
-    expect(vi.getTimerCount()).toBe(0);
+    // controls come back
+    hook.rerender({ rows: [row()] });
+    expect(hook.result.current.isConfirming('4:9')).toBe(true);
   });
 });

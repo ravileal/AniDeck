@@ -7210,12 +7210,12 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 13
+      "statements": 8
     },
     "apps/web/src/tv/episode/useRowSubfocus.ts": {
-      "lines": 358,
-      "functionLines": 196,
-      "complexity": 8,
+      "lines": 373,
+      "functionLines": 211,
+      "complexity": 9,
       "cognitive": 9,
       "depth": 2,
       "params": 2,
@@ -9190,8 +9190,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 83040,
-    "tokens": 433155,
+    "lines": 83055,
+    "tokens": 433198,
     "blocks": []
   }
 }

@@ -236,8 +236,20 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
   useLayoutEffect(() => {
     if (entry === null) return;
     const row = rows.find((candidate) => candidate.key === entry.key);
-    const next = followSubfocus(entry.verb, subfocusVerbs(row, removalKey === entry.key));
+    const offered = subfocusVerbs(row, removalKey === entry.key);
+    const next = followSubfocus(entry.verb, offered);
     if (next === entry.verb) return;
+    // An active cancel confirmation owns its 3s window: a refetch may transiently
+    // rebuild the row without the cancel control, but the question/timer is the source
+    // of truth until the row is gone or removal takes over.
+    if (
+      entry.verb === 'cancel' &&
+      questionRef.current === entry.key &&
+      row &&
+      removalKey !== entry.key
+    ) {
+      return;
+    }
     setEntry(next === null ? null : { key: entry.key, verb: next });
     // The question belongs to the cancellation: an entry that left it takes the question with it.
     if (next !== 'cancel') clearQuestion();
@@ -291,6 +303,9 @@ export function useRowSubfocus(options: RowSubfocusOptions): RowSubfocus {
     prevRingRef.current = { key: ringKey, row: ringRow };
     if (prev !== null && prev.key === ringKey && prev.row === ringRow) return;
     if (prev === null) return;
+    // The confirm window is owned by the 3s timer; refetch-driven ring changes must not
+    // steal it. A real navigation away still disarms via the timer.
+    if (questionRef.current !== null) return;
     setEntry(null);
     clearQuestion();
   }, [clearQuestion, ringKey, ringRow]);
