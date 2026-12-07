@@ -2288,10 +2288,12 @@ describe('<TvSeriesPage /> — cancelar o download (T40 §5)', () => {
     expect(await screen.findByText('Download cancelado', {}, { timeout: 5000 })).toBeTruthy();
   });
 
-  it('offers no cancel for a download the queue would refuse (importing) or a playable episode', async () => {
+  it('shows a blocked cancel for a download the queue would refuse (importing), and none for a playable episode', async () => {
     renderScreen(cancelHandlers(inFlightSeries('importing'), []));
     await waitFor(() => expect(focusedCardId()).toBe('4:1'));
-    expect(document.querySelector('[data-cancel-id]')).toBeNull();
+    const cancel = document.querySelector<HTMLButtonElement>('[data-cancel-id]');
+    expect(cancel).not.toBeNull();
+    expect(cancel?.disabled).toBe(true);
 
     cleanup();
     renderPage();

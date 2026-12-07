@@ -951,9 +951,9 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     );
     const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
     if (node === null) throw new Error('the importing card did not render');
-    expect(corner(node, 'cancel')).toBeNull();
-    expect(node.querySelector('[data-download-progress]')).toBeNull();
-    expect(node.querySelector('[data-download-busy]')).toBeNull();
+    const cancel = corner(node, 'cancel') as HTMLButtonElement | null;
+    expect(cancel).not.toBeNull();
+    expect(cancel?.disabled).toBe(true);
     const orb = node.querySelector<HTMLElement>('[data-tv-orb]');
     expect(orb?.getAttribute('data-tv-orb')).not.toBe('download');
     expect(orb?.getAttribute('data-ring-percent')).not.toBe('100');
