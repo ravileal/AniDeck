@@ -21,6 +21,13 @@ export type EpisodeActionRing =
   | { kind: 'progress'; percent: number; className: string };
 
 export interface EpisodeActionSlotSpec extends EpisodeActionSlotConfig {
+  /**
+   * Button-level blocking, derived from the effective mode: every mode but `liberado` paints the
+   * button disabled (`bloqueado`/`visual`/`ausente`), and so does the removal marker, whose mode
+   * stays `liberado` only because it paints as a live-looking corner. A `liberado` slot in phase
+   * `pending` is not blocked — it stays visually enabled and the press is refused by the evaluator.
+   */
+  blocked: boolean;
   /** The accessible name, interpolated from code/title/series; `null` where the slot has no verb. */
   label: string | null;
   title?: string;
@@ -248,6 +255,15 @@ function cancelGateMode(
     : undefined;
 }
 
+/** Button-level blocking of a slot: any effective mode but `liberado`, plus the removal marker. */
+function blockedFor(
+  state: EpisodeActionState,
+  slot: EpisodeActionSlotName,
+  mode: EpisodeActionSlotMode,
+): boolean {
+  return mode !== 'liberado' || isRemovingMarker(state, slot);
+}
+
 /** Builds the paintable spec of one slot from its table entry and the episode's data. */
 export function slotSpecFor(
   state: EpisodeActionState,
@@ -256,9 +272,11 @@ export function slotSpecFor(
 ): EpisodeActionSlotSpec {
   const ring = ringFor(state, slot, spec);
   const label = labelFor(state, slot, spec, ring);
+  const mode = cancelGateMode(state, spec) ?? spec.mode;
   return {
     ...spec,
-    mode: cancelGateMode(state, spec) ?? spec.mode,
+    mode,
+    blocked: blockedFor(state, slot, mode),
     label,
     title: titleFor(state, slot, spec, label),
     ring,

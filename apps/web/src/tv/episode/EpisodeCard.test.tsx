@@ -1155,3 +1155,33 @@ describe('the still skin — one status tag (lane tv-status-tags)', () => {
     expect(node.getAttribute('aria-label')).toContain(expected);
   });
 });
+
+describe('button-level blocking — o clique do card passa pela fachada (T2)', () => {
+  it('removing: clicar no card não chama o onClick da tela', () => {
+    const onClick = vi.fn();
+    const node = renderStill(state('removing'), {}, {}, handlers(), onClick);
+    fireEvent.click(node);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('downloading com confirmação de cancelamento: clicar no card não chama o onClick', () => {
+    const onClick = vi.fn();
+    const node = renderStill(MOVING_CARD, {}, { confirming: true }, handlers(), onClick);
+    fireEvent.click(node);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('downloaded: clicar no card chama o onClick da tela uma única vez', () => {
+    const onClick = vi.fn();
+    const node = renderStill(state('downloaded'), {}, {}, handlers(), onClick);
+    fireEvent.click(node);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('removing: o marcador de remoção (secondary bloqueado) está disabled', () => {
+    const node = renderStill(state('removing'));
+    const marker = corner(node, 'delete') as HTMLButtonElement | null;
+    expect(marker).not.toBeNull();
+    expect(marker?.disabled).toBe(true);
+  });
+});

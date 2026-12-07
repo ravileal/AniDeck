@@ -435,10 +435,6 @@
  * T74: and nothing of the removal is drawn *on the card* either. No ring, no spin, no dimming — the
  * wait lives inside the trash, on its own border (see `.tv-series-delete-ring` below).
  */
-.tv-series-item-wrap[data-removing='true'] {
-  pointer-events: none;
-}
-
 /* --- one episode ------------------------------------------------------------ */
 
 .tv-series-item {

@@ -3477,8 +3477,10 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
     expect(wrapOf('4:2').getAttribute('data-removal')).toBe('false');
     expect(wrapOf('4:2').getAttribute('aria-busy')).toBe('true');
     expectRemovalGovernsDownload('4:2');
-    // Nothing inside a removal takes a pointer.
-    expect(cssRule(".tv-series-item-wrap[data-removing='true']")).toMatch(/pointer-events:\s*none/);
+    // T2: the wrapper no longer takes the pointer away — blocking lives on the buttons.
+    expect(cssRule(".tv-series-item-wrap[data-removing='true']")).not.toMatch(
+      /pointer-events:\s*none/,
+    );
 
     view.releaseDelete();
     await waitFor(() => expect(wrapOf('4:2').getAttribute('data-removal')).toBe('true'));
@@ -3566,7 +3568,7 @@ describe('<TvSeriesPage /> — excluir o episódio (T64)', () => {
       wrapOf('4:2'),
     );
     const rule = cssRule(".tv-series-item-wrap[data-removing='true']");
-    expect(rule).toMatch(/pointer-events:\s*none/);
+    expect(rule).not.toMatch(/pointer-events:\s*none/);
     expect(rule).not.toMatch(/max-height/);
     expect(rule).not.toMatch(/(^|[^-])opacity:\s*0(\.0*)?\s*;/);
 

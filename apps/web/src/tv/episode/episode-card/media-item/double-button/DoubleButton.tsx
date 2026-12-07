@@ -128,7 +128,7 @@ function SecondarySlot({
         )
       }
       decoration={spec.ring}
-      disabled={marker ? true : undefined}
+      disabled={marker || spec.blocked ? true : undefined}
       ariaBusy={paintAriaBusy(spec)}
       data={paintData(spec)}
       style={paintStyle(spec)}

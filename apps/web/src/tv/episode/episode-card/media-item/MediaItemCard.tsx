@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { actionsFor } from '../../actions';
 import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardState } from '../../state';
+import { episodeActionService } from '../service/facade';
 import { deriveActionState } from '../service/state';
 import type { EpisodeActionState } from '../service/state';
 import type { EpisodeCardFocus, EpisodeCardProps } from '../types';
@@ -39,7 +40,6 @@ function cardFlags(state: EpisodeCardState, focus: EpisodeCardFocus) {
     busy,
     cancelBusy,
     cancelConfirming,
-    cancelOwnsCard: cancelBusy || cancelConfirming,
     hasSubfocus: focus.subfocus !== null && focus.subfocus !== undefined,
     playBusy: busy && focus.pendingAction === 'watch',
   };
@@ -75,8 +75,12 @@ export const MediaItemCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
     } = props;
     if (display === undefined) return null;
     const actions = actionsFor(state);
-    const { removing, busy, cancelBusy, cancelConfirming, cancelOwnsCard, hasSubfocus, playBusy } =
-      cardFlags(state, focus);
+    const { removing, busy, cancelBusy, cancelConfirming, hasSubfocus, playBusy } = cardFlags(
+      state,
+      focus,
+    );
+    const actionState = toActionState({ state, focus, display, seriesTitle });
+    const primaryBlocked = episodeActionService.getCardConfig(actionState).primary.blocked;
 
     return (
       <div
@@ -94,11 +98,20 @@ export const MediaItemCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
         /* The failure's own code, for the log and for a test — never for the viewer (T83 §4). */
         data-reason={state.kind === 'failed' ? state.reason : undefined}
         aria-busy={removing || busy ? true : undefined}
-        aria-disabled={cancelOwnsCard ? true : undefined}
+        aria-disabled={primaryBlocked ? true : undefined}
         tabIndex={-1}
         ref={ref}
         onPointerDown={onPointerDown}
-        onClick={cancelOwnsCard ? undefined : onClick}
+        onClick={
+          onClick === undefined
+            ? undefined
+            : () => {
+                episodeActionService.press('primary', actionState, {
+                  play: onClick,
+                  retry: onClick,
+                });
+              }
+        }
         aria-label={display.label}
       >
         <EpisodeThumb display={display} />
@@ -111,10 +124,7 @@ export const MediaItemCard = forwardRef<HTMLDivElement, EpisodeCardProps>(
 
         <EpisodeOrbView display={display} playBusy={playBusy} retry={state.kind === 'failed'} />
 
-        <DoubleButton
-          state={toActionState({ state, focus, display, seriesTitle })}
-          handlers={handlers}
-        />
+        <DoubleButton state={actionState} handlers={handlers} />
       </div>
     );
   },
