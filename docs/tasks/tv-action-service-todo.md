@@ -17,10 +17,10 @@ Plano: `docs/tasks/tv-action-service-plan.md`
   - Prova: `EpisodeCard.test.tsx` verde sem alteração (focados: 193 testes; typecheck e `pnpm quality` verdes).
   - Status: done
 
-- [ ] **T3 — Review + gate + push develop**
+- [x] **T3 — Review + gate + push develop**
   - Review read-only por tarefa; gate do gestor (testes focados + quality).
   - Push incremental na `develop` ao fim de T1 e T2.
-  - Status: pending
+  - Status: done (T1 pushado; T2 pushado ao fim desta tarefa)
 
 ## Regra de branch (definida pelo usuário)
 - Toda branch de trabalho nasce da `develop`.
