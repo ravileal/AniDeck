@@ -36,13 +36,14 @@ fi
 if ! printf '%s\n' "$push_refs" | awk -v b="refs/heads/${trigger_branch}" '$3 == b {found=1} END {exit !found}'; then
   exit 0
 fi
+local_sha=$(printf '%s\n' "$push_refs" | awk -v b="refs/heads/${trigger_branch}" '$3 == b {print $2; exit}')
 if [ -z "$hub_url" ]; then
   echo "hub trigger: EVENT_HUB_URL unset; skipping deploy trigger" >&2
   exit 0
 fi
 if curl -fsS --max-time 10 -X POST "${hub_url%/}/pipelines/${trigger_pipeline}/run" \
      -H 'Content-Type: application/json' \
-     -d "{\"mode\":\"gated\",\"ref\":\"${trigger_branch}\"}" >/dev/null; then
+     -d "{\"mode\":\"gated\",\"ref\":\"${trigger_branch}\",\"commit\":\"${local_sha}\"}" >/dev/null; then
   echo "hub trigger: pipeline ${trigger_pipeline} queued (push to ${trigger_remote}/${trigger_branch})"
 else
   echo "hub trigger: warning: could not reach hub at ${hub_url}; push continues" >&2
