@@ -3115,11 +3115,11 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
     const ring = cssRule('.tv-series-download-ring');
     expect(ring).toMatch(/conic-gradient\(/);
     expect(ring).toMatch(/var\(--accent\b/);
-    expect(ring).toMatch(/animation:\s*tv-series-download-spin 900ms linear infinite/);
+    expect(ring).toMatch(/animation:\s*tv-series-ring-spin 900ms linear infinite/);
 
     const source = seriesCss();
     expect(source).toMatch(
-      /@keyframes tv-series-download-spin \{\s*to \{\s*transform: rotate\(1turn\)/,
+      /@keyframes tv-series-ring-spin \{\s*to \{\s*transform: rotate\(1turn\)/,
     );
     expect(source).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-download-ring \{\s*animation: none;/,
@@ -5292,7 +5292,7 @@ describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
 
   it('o anel do cancelar gira e para em movimento reduzido', () => {
     expect(cssRule('.tv-series-cancel-ring')).toMatch(
-      /animation:\s*tv-series-cancel-spin 900ms linear infinite/,
+      /animation:\s*tv-series-ring-spin 900ms linear infinite/,
     );
     expect(seriesCss()).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring \{\s*animation: none;/,
