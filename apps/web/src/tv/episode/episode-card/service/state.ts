@@ -146,7 +146,7 @@ function dataOf(
  * `none` pending is the past press settling, not a row in flight, so it falls through to the kind.
  */
 /** Whether a press is still in flight — an `error`/`none` pending is a settled press, not a wait. */
-const isWaiting = (focus: EpisodeCardFocus): boolean =>
+export const isWaiting = (focus: EpisodeCardFocus): boolean =>
   focus.pending === 'queuing' || focus.pending === 'waiting';
 
 /** A watch already in flight outranks every other overlay except removal and failure. */

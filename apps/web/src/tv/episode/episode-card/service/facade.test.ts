@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { actionsFor } from '../../actions';
+import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardState } from '../../state';
+import { orbLabel } from '../media-item/info';
 import type { EpisodeCardFocus } from '../types';
+import { PREPARING_PLAYER_COPY } from './copy';
 import { InvalidTransitionError } from './evaluator';
 import { EpisodeActionService, episodeActionService } from './facade';
 import { deriveActionState } from './state';
@@ -234,8 +238,23 @@ describe('getCardConfig — labels, rings e data-*', () => {
     );
     expect(fromDownloaded.primary).toMatchObject({
       phase: 'pending',
-      label: 'Preparando o player…',
+      label: PREPARING_PLAYER_COPY,
     });
+    // A mesma constante alimenta o orb: uma fonte, dois leitores, nenhuma cópia da frase.
+    const display = {
+      code: 'S01E01',
+      ringPercent: 0,
+      orb: { label: 'Assistir', variant: 'play', minutes: 45, partial: false },
+    } as unknown as EpisodeDisplay;
+    expect(orbLabel({ display, retry: false, playBusy: true, downloading: false })).toBe(
+      PREPARING_PLAYER_COPY,
+    );
+    expect(orbLabel({ display, retry: false, playBusy: false, downloading: false })).toBe(
+      'Assistir',
+    );
+    expect(orbLabel({ display, retry: false, playBusy: false, downloading: false })).not.toBe(
+      PREPARING_PLAYER_COPY,
+    );
     expect(fromDownloaded.secondary).toMatchObject({ action: null, mode: 'visual', label: null });
     expect(fromDownloaded).toMatchObject({
       orb: 'play',
@@ -388,6 +407,20 @@ describe('press — valida antes, delega uma vez', () => {
   it('press válido sem handler ligado é sucesso sem chamar ninguém', () => {
     const service = new EpisodeActionService();
     expect(service.press('primary', handState({ state: 'missing' }), {})).toEqual({ ok: true });
+    expect(service.lastError).toBeNull();
+  });
+
+  it('missing: a mesma exceção de play vale para o OK e para o clique', () => {
+    const service = new EpisodeActionService();
+    const play = vi.fn();
+    // ANTES: actionsFor só concede download; a exceção é a única diferença.
+    expect(actionsFor({ kind: 'missing' })).toEqual(['download']);
+    expect(actionsFor({ kind: 'missing' })).not.toContain('play');
+    // DURANTE: o serviço lê a tabela uma vez — a pressão executa play sem erro.
+    const result = service.press('primary', derive({ kind: 'missing' }), { play });
+    expect(result).toEqual({ ok: true });
+    // DEPOIS: o handler foi chamado uma vez e o serviço não ficou com erro.
+    expect(play).toHaveBeenCalledTimes(1);
     expect(service.lastError).toBeNull();
   });
 

@@ -5,6 +5,7 @@ import type {
   EpisodeActionSlotMode,
   EpisodeActionSlotPhase,
 } from '../media-item/double-button/stateActionConfig';
+import { PREPARING_PLAYER_COPY } from './copy';
 import type { EpisodeActionSlotName } from './evaluator';
 import type { EpisodeActionState } from './state';
 
@@ -79,7 +80,7 @@ function ringFor(
 
 /** The play label: the player being prepared, the live download, or the plain open. */
 function playLabel(state: EpisodeActionState): string {
-  if (state.state === 'watch-pending') return 'Preparando o player…';
+  if (state.state === 'watch-pending') return PREPARING_PLAYER_COPY;
   return state.transferKind === 'moving' && state.percent !== null
     ? `Assistir enquanto baixa ${state.title} · ${state.percent}%`
     : `Assistir ${state.title}`;

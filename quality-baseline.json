@@ -6843,7 +6843,7 @@
       "statements": 6
     },
     "apps/web/src/tv/episode/episode-card/media-item/MediaItemCard.tsx": {
-      "lines": 131,
+      "lines": 127,
       "functionLines": 65,
       "complexity": 10,
       "cognitive": 5,
@@ -6870,7 +6870,7 @@
       "statements": 5
     },
     "apps/web/src/tv/episode/episode-card/media-item/double-button/stateActionConfig.ts": {
-      "lines": 157,
+      "lines": 168,
       "functionLines": 6,
       "complexity": 4,
       "cognitive": 2,
@@ -6888,7 +6888,7 @@
       "statements": 0
     },
     "apps/web/src/tv/episode/episode-card/media-item/info.tsx": {
-      "lines": 128,
+      "lines": 129,
       "functionLines": 30,
       "complexity": 8,
       "cognitive": 5,
@@ -6948,6 +6948,15 @@
       "params": 5,
       "statements": 11
     },
+    "apps/web/src/tv/episode/episode-card/service/copy.ts": {
+      "lines": 8,
+      "functionLines": 0,
+      "complexity": 0,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 0
+    },
     "apps/web/src/tv/episode/episode-card/service/dispatch.ts": {
       "lines": 60,
       "functionLines": 22,
@@ -6962,10 +6971,10 @@
       "cognitive": 3,
       "depth": 2,
       "params": 3,
-      "statements": 12
+      "statements": 13
     },
     "apps/web/src/tv/episode/episode-card/service/evaluator.ts": {
-      "lines": 92,
+      "lines": 116,
       "functionLines": 30,
       "complexity": 10,
       "cognitive": 10,
@@ -7029,7 +7038,7 @@
       "statements": 1
     },
     "apps/web/src/tv/episode/episode-card/service/slotSpec.ts": {
-      "lines": 286,
+      "lines": 287,
       "functionLines": 66,
       "complexity": 14,
       "cognitive": 14,
@@ -7042,7 +7051,7 @@
       "cognitive": 0,
       "depth": 0,
       "params": 2,
-      "statements": 8
+      "statements": 10
     },
     "apps/web/src/tv/episode/episode-card/service/state.ts": {
       "lines": 198,
@@ -7977,7 +7986,7 @@
       "statements": 9
     },
     "apps/web/src/tv/series-screen/useStartWatch.ts": {
-      "lines": 100,
+      "lines": 101,
       "functionLines": 59,
       "complexity": 14,
       "cognitive": 12,
@@ -8281,15 +8290,6 @@
       "depth": 1,
       "params": 1,
       "statements": 6
-    },
-    "apps/web/src/tv/tvNavigation.ts": {
-      "lines": 28,
-      "functionLines": 3,
-      "complexity": 1,
-      "cognitive": 0,
-      "depth": 0,
-      "params": 1,
-      "statements": 1
     },
     "apps/web/src/tv/tvPlayState.ts": {
       "lines": 96,
@@ -9190,8 +9190,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 83070,
-    "tokens": 433468,
+    "lines": 83104,
+    "tokens": 433626,
     "blocks": []
   }
 }

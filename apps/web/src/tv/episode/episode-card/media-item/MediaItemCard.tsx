@@ -4,7 +4,7 @@ import { actionsFor } from '../../actions';
 import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardState } from '../../state';
 import { episodeActionService } from '../service/facade';
-import { deriveActionState } from '../service/state';
+import { deriveActionState, isWaiting } from '../service/state';
 import type { EpisodeActionState } from '../service/state';
 import type { EpisodeCardFocus, EpisodeCardProps } from '../types';
 import { DoubleButton } from './double-button/DoubleButton';
@@ -25,13 +25,9 @@ import { EpisodeThumb } from './thumb';
 /** A boolean as the attribute the stylesheet and the specs read: `'true'` or `'false'`. */
 const flag = (value: boolean): 'true' | 'false' => (value ? 'true' : 'false');
 
-/** The two in-flight phases; the action that produced them decides which control wears the wait. */
-const waiting = (focus: EpisodeCardFocus): boolean =>
-  focus.pending === 'queuing' || focus.pending === 'waiting';
-
 /** The card's derived flags: what the row's state and the ring's markers resolve to, before paint. */
 function cardFlags(state: EpisodeCardState, focus: EpisodeCardFocus) {
-  const busy = waiting(focus);
+  const busy = isWaiting(focus);
   const cancelBusy = busy && focus.pendingAction === 'cancel';
   // A1: confirmation blocks play at button level; the cancel corner stays clickable.
   const cancelConfirming = focus.confirming === true;

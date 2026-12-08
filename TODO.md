@@ -20,10 +20,10 @@ Plano externalizado antes de tocar em código. Três frentes independentes, uma 
 - [done] S7.1.6: corrigir a prova TDD reprovada pelo reviewer — prova: `apps/web/src/player/playbackTarget.test.ts:43-50` usa só imports pré-existentes; contra `cbd804a` em `/tmp/opencode/red-behavior-01`: `Tests 1 failed | 10 passed (11)`, `AssertionError` `"ABCDEF0123"` ≠ `"abcdef0123"`; na árvore atual `Tests 11 passed (11)`; `node scripts/gate.sh` → `GATE: PASS` (`8/10 steps green`); commit adicional com `git add` de caminhos explícitos.
 
 ### Frente 02 — action rules (`hygiene/action-rules`)
-- [pending] S7.2.1: uma fonte de permissão para play/cancel entre avaliador, `actionsFor` e tabela — prova: teste de `missing`/`downloading` falha antes, passa depois
-- [pending] S7.2.2: constante única de `Preparando o player…` e helper de `queuing||waiting` — prova: teste de literal/helper falha antes, passa depois
-- [pending] S7.2.3: corrigir `docs/contracts.md:992` e remover `tvNavigation.ts` morto — prova: grep sem chamadas + diff revisado
-- [pending] S7.2.4: gate + commit + review por item de aceite (com print da tela afetada)
+- [done] S7.2.1: uma fonte de permissão para play/cancel entre avaliador, `actionsFor` e tabela — prova: evaluator.test.ts:214 (exceção `missing` declarada e pinada, vermelho antes/verde depois), evaluator.test.ts:279 (transição proibida `imported`), facade.test.ts:413 (OK e clique iguais); 261 testes verdes nos 4 arquivos-alvo
+- [done] S7.2.2: constante única de `Preparando o player…` e helper de `queuing||waiting` — prova: copy.ts:8, facade.test.ts:241/251 (identidade da constante nos dois leitores), state.test.ts:220 (vermelho antes, verde depois)
+- [done] S7.2.3: corrigir `docs/contracts.md:992` e remover `tvNavigation.ts` morto — prova: docs/contracts.md:992; grep de `tvNavigation` em `apps/` e `tests/` sem resultados
+- [done] S7.2.4: gate + commit + review por item de aceite — prova: `node scripts/gate.sh` → `GATE: PASS`, 8/10 etapas verdes, 1890 testes (147 arquivos); `TvSeriesPage.test.tsx` (ban-list) intacto e verde; commit convencional `refactor(web): unify action permission and wait copy` nesta branch (hash final em `git log -1`)
 
 ### Frente 03 — play async (`hygiene/play-async`)
 - [pending] S7.3.1: testar corrida cancel/remover vs. continuação do play (ANTES/DURANTE/DEPOIS) — prova: teste falha antes, passa depois

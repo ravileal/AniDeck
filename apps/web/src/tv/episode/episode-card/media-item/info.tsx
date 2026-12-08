@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactElement } from 'react';
 import type { EpisodeDisplay } from '../../display';
+import { PREPARING_PLAYER_COPY } from '../service/copy';
 import { flag } from './ActionButton';
 import { PlayGlyph, SoonGlyph, WatchedGlyph } from './glyphs';
 
@@ -81,7 +82,7 @@ export function orbLabel({
   downloading: boolean;
 }): string {
   if (retry) return `Tentar de novo ${display.code}`;
-  if (playBusy) return 'Preparando o player…';
+  if (playBusy) return PREPARING_PLAYER_COPY;
   if (downloading) return `Assistir enquanto baixa · ${display.ringPercent}%`;
   return display.orb.label;
 }

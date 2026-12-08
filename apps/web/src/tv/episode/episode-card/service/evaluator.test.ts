@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { actionsFor } from '../../actions';
 import type { EpisodeCardState } from '../../state';
-import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
+import {
+  MISSING_PLAY_EXCEPTION,
+  STATE_ACTION_CONFIG,
+} from '../media-item/double-button/stateActionConfig';
 import { evaluate, InvalidTransitionError } from './evaluator';
 import type { EpisodeActionDecision, EpisodeActionSlotName } from './evaluator';
 import { deriveActionState, EPISODE_ACTION_STATES } from './state';
@@ -30,6 +33,19 @@ const mustThrow = (
     return error as InvalidTransitionError;
   }
   throw new Error(`expected evaluate(${state}, ${slot}) to throw`);
+};
+
+const mustThrowState = (
+  state: EpisodeActionState,
+  slot: EpisodeActionSlotName,
+): InvalidTransitionError => {
+  try {
+    evaluate(state, slot);
+  } catch (error) {
+    expect(error).toBeInstanceOf(InvalidTransitionError);
+    return error as InvalidTransitionError;
+  }
+  throw new Error(`expected evaluate(${state.state}, ${slot}) to throw`);
 };
 
 describe('STATE_ACTION_CONFIG', () => {
@@ -195,13 +211,24 @@ describe('evaluate × actionsFor — condicionamento por dados', () => {
     expect(STATE_ACTION_CONFIG.upcoming.primary).toMatchObject({ action: 'play', mode: 'visual' });
   });
 
-  it('missing: play liberado é decisão explícita do dono do design (exceção pinada)', () => {
+  it('missing: a exceção de play é declarada em um lugar e pinada nos dois leitores', () => {
+    const card: EpisodeCardState = { kind: 'missing' };
+    const derived = derive(card);
+    // ANTES: actionsFor não concede play sem arquivo; a exceção vive na tabela, não aqui.
+    expect(MISSING_PLAY_EXCEPTION).toEqual({ state: 'missing', action: 'play' });
+    expect(actionsFor(card)).toEqual(['download']);
+    expect(actionsFor(card)).not.toContain('play');
+    // DURANTE: o avaliador lê a mesma tabela — OK e clique executam play, sem gate próprio.
     expect(pressable('missing')).toEqual(['download', 'play']);
-    expect(actionsFor({ kind: 'missing' })).toEqual(['download']);
-    expect(evaluate(derive({ kind: 'missing' }), 'primary')).toEqual({
-      kind: 'execute',
-      action: 'play',
-    });
+    expect(pressable('missing')).not.toContain('cancel');
+    expect(evaluate(derived, 'primary')).toEqual({ kind: 'execute', action: 'play' });
+    expect(evaluateable(derived)).toEqual(['download', 'play']);
+    // DEPOIS: o download permanece e a única divergência é a exceção declarada.
+    expect(evaluate(derived, 'secondary')).toEqual({ kind: 'execute', action: 'download' });
+    const extra = pressable('missing').filter(
+      (action) => !actionsFor(card).some((granted) => granted === action),
+    );
+    expect(extra).toEqual([MISSING_PLAY_EXCEPTION.action]);
   });
 
   it('preparing: play só passa com playable, igual actionsFor', () => {
@@ -247,6 +274,31 @@ describe('evaluate × actionsFor — condicionamento por dados', () => {
       transfer,
     };
     expect(evaluateable(derive(both))).toEqual([...actionsFor(both)].sort());
+  });
+
+  it('imported sem arquivo: cancel é recusado antes, durante e depois', () => {
+    // ANTES: a fase `importing` chega como downloading arrived — sem arquivo e sem cancelamento.
+    const card: EpisodeCardState = {
+      kind: 'downloading',
+      percent: 100,
+      cancelable: false,
+      playable: false,
+      transfer: { kind: 'arrived', percent: 100 },
+    };
+    const derived = derive(card);
+    expect(derived.state).toBe('downloading');
+    expect(derived.cancelable).toBe(false);
+    expect(derived.playable).toBe(false);
+    expect(actionsFor(card)).not.toContain('cancel');
+    // DURANTE: a pressão no secundário é recusada com a razão da tabela, não com a do play.
+    const error = mustThrowState(derived, 'secondary');
+    expect(error).toBeInstanceOf(InvalidTransitionError);
+    expect(error.reason).toBe('not cancelable');
+    expect(error.reason).not.toBe('not playable');
+    // DEPOIS: nenhum dos dois verbos é concedido e o estado permanece o mesmo.
+    expect(evaluateable(derived)).toEqual([]);
+    expect(actionsFor(card)).toEqual([]);
+    expect(derived.state).toBe('downloading');
   });
 
   it('o gate nomeia a razão: not playable / not cancelable', () => {

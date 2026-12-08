@@ -996,7 +996,7 @@ the preference it stored.
 routed by `usePlayerKeys`) and the desktop `PlayerModal` (the same mount inside a 16:9 box; the
 modal's own `playerModal.css` re-anchors `.lp-root .pl` with a higher-specificity rule, which is the
 only place the library's CSS is overridden). Both build the target with the same pure helper,
-`playerTarget.ts`, so they cannot disagree about what is playing.
+`apps/web/src/player/playbackTarget.ts`, so they cannot disagree about what is playing.
 
 **What the api must keep true for that mount:** `playerBaseUrl` without a query (the library appends
 `?token=` itself), `playerToken` verbatim (`""` allowed), `hash`+`file_index` for a torrent and

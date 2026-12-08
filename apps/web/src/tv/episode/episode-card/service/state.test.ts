@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EpisodeCardState } from '../../state';
 import type { EpisodeCardFocus } from '../types';
-import { deriveActionState } from './state';
+import { deriveActionState, isWaiting } from './state';
 import type { DeriveActionStateInput } from './state';
 
 const upcoming: EpisodeCardState = {
@@ -214,5 +214,34 @@ describe('deriveActionState — dados', () => {
       playable: true,
       origin: 'downloaded',
     });
+  });
+});
+
+describe('isWaiting — o único predicado de espera', () => {
+  it('queuing e waiting são espera; none, error e ausência não são', () => {
+    // ANTES: nenhuma pressão em voo.
+    expect(isWaiting({})).toBe(false);
+    expect(isWaiting({ pending: undefined })).toBe(false);
+    expect(isWaiting({ pending: 'none' })).toBe(false);
+    expect(isWaiting({ pending: 'none', pendingAction: 'watch' })).toBe(false);
+    // DURANTE: as duas fases de espera contam, qualquer que seja o verbo.
+    expect(isWaiting({ pending: 'queuing' })).toBe(true);
+    expect(isWaiting({ pending: 'waiting' })).toBe(true);
+    expect(isWaiting({ pending: 'queuing', pendingAction: 'watch' })).toBe(true);
+    expect(isWaiting({ pending: 'waiting', pendingAction: 'download' })).toBe(true);
+    // DEPOIS: um erro assentado não é espera, mesmo com a ação antiga ainda no foco.
+    expect(isWaiting({ pending: 'error', pendingAction: 'watch' })).toBe(false);
+    expect(isWaiting({ pending: 'none', pendingAction: 'download' })).toBe(false);
+  });
+
+  it('a derivação usa o mesmo predicado: error/none não viram watch-pending', () => {
+    const watch = { pendingAction: 'watch' } as const;
+    // ANTES/DURANTE: só queuing e waiting produzem o overlay.
+    expect(derive(downloaded, { ...watch, pending: 'queuing' }).state).toBe('watch-pending');
+    expect(derive(downloaded, { ...watch, pending: 'waiting' }).state).toBe('watch-pending');
+    // DEPOIS: as fases assentadas caem no kind e não pintam a espera.
+    expect(derive(downloaded, { ...watch, pending: 'error' }).state).toBe('downloaded');
+    expect(derive(downloaded, { ...watch, pending: 'none' }).state).toBe('downloaded');
+    expect(derive(downloaded, { ...watch, pending: 'error' }).state).not.toBe('watch-pending');
   });
 });

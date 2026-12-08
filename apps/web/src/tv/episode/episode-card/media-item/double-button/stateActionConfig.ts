@@ -67,6 +67,17 @@ function deepFreeze<T>(value: T): T {
   return Object.freeze(value);
 }
 
+/**
+ * The single documented exception to `actionsFor`: a `missing` row's still is the play control for
+ * both the pointer click and the OK key, while `actionsFor` grants only `download` (its `playable`
+ * marker describes a file on disk). Declared here, next to the table entry that grants it, and
+ * pinned by `evaluator.test.ts`; no other module may restate the rule.
+ */
+export const MISSING_PLAY_EXCEPTION = Object.freeze({
+  state: 'missing',
+  action: 'play',
+} as const);
+
 export const STATE_ACTION_CONFIG: Readonly<
   Record<EpisodeActionStateName, EpisodeActionStateConfig>
 > = deepFreeze({
@@ -83,7 +94,7 @@ export const STATE_ACTION_CONFIG: Readonly<
     orb: 'pending',
   },
   missing: {
-    // Play stays liberado with no file: explicit design-owner decision (actionsFor diverges here on purpose).
+    // The still is the play control by pointer and by OK: see MISSING_PLAY_EXCEPTION above.
     primary: liberado('play'),
     secondary: liberado('download'),
     tag: tag('pronto para baixar', 'neutral'),

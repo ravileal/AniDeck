@@ -1,4 +1,6 @@
+import { allows } from '../../actions';
 import type { EpisodeCardAction } from '../../actions';
+import type { EpisodeCardKind, EpisodeCardState } from '../../state';
 import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
 import type { EpisodeActionState, EpisodeActionStateName } from './state';
 
@@ -40,24 +42,46 @@ export class InvalidTransitionError extends Error {
 const TWO_PRESS: ReadonlySet<EpisodeCardAction> = new Set(['cancel', 'delete']);
 
 /**
- * The episode-data gate behind the granting table, mirroring `actionsFor`: an in-flight row may
- * only be watched while it is playable and cancelled while the queue still allows it. Returns the
- * refusal reason, or `null` when the data lets the verb through.
+ * Overlay states whose permission question is still the origin card's: a cancel confirmation and
+ * its pending wait are both a `downloading` row asking for the same verb.
+ */
+const GATE_KIND: Partial<Record<EpisodeActionStateName, EpisodeCardKind>> = Object.freeze({
+  'cancel-confirming': 'downloading',
+  'cancel-pending': 'downloading',
+});
+
+/**
+ * Rebuilds the card facts an in-flight row came from. `deriveActionState` always fills `origin`, so
+ * a real row reads its own kind; the map covers hand-built overlay states. A row outside the two
+ * gated kinds has no data question — its slot table entry already decided the press.
+ */
+function gatedCardOf(state: EpisodeActionState): EpisodeCardState | null {
+  const kind = state.origin ?? GATE_KIND[state.state] ?? state.state;
+  if (kind === 'preparing') return { kind, playable: state.playable };
+  if (kind === 'downloading')
+    return {
+      kind,
+      percent: state.percent ?? 0,
+      cancelable: state.cancelable,
+      playable: state.playable,
+      transfer: {
+        kind: state.transferKind ?? 'undetermined',
+        percent: state.transferPercent ?? null,
+      },
+    };
+  return null;
+}
+
+/**
+ * The episode-data gate behind the granting table. It asks `allows` — the same permission table
+ * `actionsFor` reads — instead of restating the playable/cancelable rules here. Returns the refusal
+ * reason, or `null` when the data lets the verb through.
  */
 function dataGateReason(state: EpisodeActionState, action: EpisodeCardAction): string | null {
-  if (
-    action === 'play' &&
-    (state.state === 'preparing' || state.state === 'downloading') &&
-    state.playable !== true
-  )
-    return 'not playable';
-  if (
-    action === 'cancel' &&
-    (state.state === 'downloading' || state.state === 'cancel-confirming') &&
-    state.cancelable !== true
-  )
-    return 'not cancelable';
-  return null;
+  if (action !== 'play' && action !== 'cancel') return null;
+  const card = gatedCardOf(state);
+  if (card === null || allows(card, action)) return null;
+  return action === 'play' ? 'not playable' : 'not cancelable';
 }
 
 export function evaluate(

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { RefObject } from 'react';
 import { isPlayablePlayback } from '../seriesNavigation';
+import { PREPARING_PLAYER_COPY } from '../episode/episode-card/service/copy';
 import type { TvEpisodeRow } from '../episode/row';
 import type { WatchWait } from '../episode/useWatchWait';
 import { watchEpisode } from '../tvSeriesApi';
@@ -37,7 +38,7 @@ export interface StartWatchOptions {
 }
 
 /** The one sentence both halves of the wait speak — and nothing on the pixel (T87). */
-const WAITING = 'Preparando o player…';
+const WAITING = PREPARING_PLAYER_COPY;
 
 export function useStartWatch(options: StartWatchOptions): (row: TvEpisodeRow) => Promise<void> {
   const { seriesId, alive, stopPolling, beginWait, setPending, openPlayer, removingRef } = options;
