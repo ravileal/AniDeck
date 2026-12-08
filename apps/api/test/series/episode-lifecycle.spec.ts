@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isGrabActiveState } from '@ravileal/anime-tracker-domain';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ParsedReleaseData } from '../../src/db/types.js';
+import { reconcileMissingTorrents, TORRENT_MISSING } from '../../src/queue/queue.reconcile.js';
 import type { SeriesTestApp } from './helpers.js';
 import { YAGATE, createSeriesTestApp } from './helpers.js';
 
@@ -75,12 +77,17 @@ const seedImportedRow = async (
 };
 
 /** A release the re-grab can point at, so `POST /api/v1/queue` is the real route. */
-const seedRelease = async (app: SeriesTestApp, seriesId: number, infoHash: string) => {
+const seedRelease = async (
+  app: SeriesTestApp,
+  seriesId: number,
+  infoHash: string,
+  title = '[SubsPlease] Yagate Kimi ni Haru - 01 (1080p) [REGRAB].mkv',
+) => {
   const [release] = await app.db.releases.insertMany([
     {
       seriesId,
       indexer: 'nyaa',
-      title: '[SubsPlease] Yagate Kimi ni Haru - 01 (1080p) [REGRAB].mkv',
+      title,
       guid: 'https://nyaa.si/view/2000001',
       infoHash,
       size: 1_234_567_890,
@@ -257,7 +264,7 @@ describe('DELETE episode file clears every fact of the episode', () => {
     }
   });
 
-  it('keeps a live row of the same episode: purge is for settled history only (A2)', async () => {
+  it('retires a live row when the delete takes its torrent away (A2)', async () => {
     for (const state of ['queued', 'published', 'downloading', 'importing'] as const) {
       const app = await boot();
       const { seriesId } = await seedEpisodeWithFile(app);
@@ -270,19 +277,119 @@ describe('DELETE episode file clears every fact of the episode', () => {
         state,
       });
 
+      // ANTES: the episode reads the live row as its download, with no removal stamp.
+      const before = await episodeRow(app, seriesId);
+      expect(before?.download).toMatchObject({ queueItemId: live.id, state });
+      expect(await app.db.queue.findById(live.id)).toMatchObject({
+        state,
+        downloadRemovedAt: null,
+      });
+
       await request(app.app.getHttpServer())
         .delete(`/api/v1/series/${seriesId}/episodes/1/1/file`)
         .expect(204);
 
-      // The settled row that owned the deleted file goes...
+      // DURANTE: the event tells the executor to drop that torrent and names its row.
+      const removed = app.publisher.events.filter((event) => event.topic === 'file.removed');
+      expect(removed).toHaveLength(1);
+      expect(removed[0]?.payload).toMatchObject({
+        torrent_action: 'remove',
+        info_hash: OTHER_HASH,
+        download_id: live.id,
+      });
+
+      // DEPOIS: the row is history — stamped and terminal — no longer an active download.
+      const afterRow = await app.db.queue.findById(live.id);
+      expect(afterRow).toMatchObject({ state: 'cancelled', lastError: 'torrent_removed' });
+      expect(afterRow?.downloadRemovedAt).not.toBeNull();
+      expect(isGrabActiveState(afterRow?.state)).toBe(false);
+      expect((await app.db.queue.listTransitions(live.id)).at(-1)).toMatchObject({
+        from: state,
+        to: 'cancelled',
+      });
+      const after = await episodeRow(app, seriesId);
+      expect(after?.download).toMatchObject({ queueItemId: live.id, state: 'cancelled' });
+      expect(isGrabActiveState((after?.download as { state?: string } | undefined)?.state)).toBe(
+        false,
+      );
+      // The settled row that owned the deleted file is still purged with it.
       expect(await app.db.queue.findById(imported)).toBeNull();
-      // ...while the download in flight is not the delete's to cancel.
-      expect(
-        await app.db.queue.findById(live.id),
-        `a live ${state} row must survive the episode-file delete`,
-      ).toMatchObject({ state, episodes: [1], removedEpisodes: [] });
-      expect(await app.db.queue.listTransitions(live.id)).toHaveLength(1);
     }
+  });
+
+  it('re-grabs on /watch after the torrent was removed, leaving the old row untouched', async () => {
+    const app = await boot();
+    const { seriesId } = await seedEpisodeWithFile(app);
+    const old = await app.db.queue.create({
+      seriesId,
+      season: 1,
+      episodes: [1],
+      infoHash: OTHER_HASH,
+      state: 'published',
+    });
+    // The watch route selects from served releases, so this row must name the actual series.
+    const release = await seedRelease(
+      app,
+      seriesId,
+      HASH,
+      `[SubsPlease] ${YAGATE.titleRomaji} - 01 (1080p) [REGRAB].mkv`,
+    );
+    expect(release.id).toBeGreaterThan(0);
+
+    // ANTES: the episode points at the live row and no download was queued in this app.
+    const before = await episodeRow(app, seriesId);
+    expect(before?.download).toMatchObject({ queueItemId: old.id, state: 'published' });
+    expect(app.publisher.events.filter((event) => event.topic === 'download.queued')).toHaveLength(
+      0,
+    );
+
+    await request(app.app.getHttpServer())
+      .delete(`/api/v1/series/${seriesId}/episodes/1/1/file`)
+      .expect(204);
+
+    // DURANTE: the row is retired by the delete, before any watchdog could call it missing.
+    const retired = await app.db.queue.findById(old.id);
+    expect(retired).toMatchObject({ state: 'cancelled', lastError: 'torrent_removed' });
+    expect(retired?.downloadRemovedAt).not.toBeNull();
+    expect(app.publisher.events.at(-1)?.payload).toMatchObject({
+      torrent_action: 'remove',
+      download_id: old.id,
+    });
+    const transitionsAfterDelete = await app.db.queue.listTransitions(old.id);
+
+    // DEPOIS: watch answers 202 with a fresh row, not a preparation of the retired one.
+    const watched = await request(app.app.getHttpServer())
+      .post(`/api/v1/series/${seriesId}/episodes/1/1/watch`)
+      .expect(202);
+    expect(watched.body).toMatchObject({ state: 'preparing', playback: null });
+    expect(typeof watched.body.queueItemId).toBe('string');
+    expect(watched.body.queueItemId).not.toBe(old.id);
+
+    const queued = app.publisher.events.filter((event) => event.topic === 'download.queued');
+    expect(queued).toHaveLength(1);
+    expect(queued[0]?.payload).toMatchObject({
+      download_id: watched.body.queueItemId,
+      episodes: [1],
+    });
+    expect(app.publisher.events.some((event) => event.topic === 'episode.grabbed')).toBe(true);
+    expect(await app.db.queue.findById(watched.body.queueItemId as string)).toMatchObject({
+      episodes: [1],
+    });
+    // Negative: the retired row kept its stamp and received no preparation or new transition.
+    expect(await app.db.queue.findById(old.id)).toMatchObject({
+      state: 'cancelled',
+      lastError: 'torrent_removed',
+    });
+    expect((await app.db.queue.findById(old.id))?.downloadRemovedAt).toBe(
+      retired?.downloadRemovedAt,
+    );
+    expect(await app.db.queue.listTransitions(old.id)).toEqual(transitionsAfterDelete);
+    expect(
+      queued.some(
+        (event) =>
+          event.payload && (event.payload as { download_id?: string }).download_id === old.id,
+      ),
+    ).toBe(false);
   });
 
   it('starts the new download from zero, without the previous row stamps or errors (A3)', async () => {
@@ -337,5 +444,46 @@ describe('DELETE episode file clears every fact of the episode', () => {
       watched: false,
       progress: null,
     });
+  });
+});
+
+describe('torrent_missing is still the verdict without a DELETE', () => {
+  it('fails an in-flight row whose hash the client does not hold (A2)', async () => {
+    const app = await boot();
+    const created = await request(app.app.getHttpServer())
+      .post('/api/v1/series')
+      .send({ anilistId: YAGATE.anilistId })
+      .expect(201);
+    const seriesId = created.body.id as number;
+    const row = await app.db.queue.create({
+      seriesId,
+      season: 1,
+      episodes: [1],
+      infoHash: HASH,
+      state: 'published',
+    });
+
+    // ANTES: the row is in flight and no delete ever touched it.
+    expect(await app.db.queue.findById(row.id)).toMatchObject({
+      state: 'published',
+      lastError: null,
+      downloadRemovedAt: null,
+    });
+    expect(app.publisher.events.filter((event) => event.topic === 'file.removed')).toHaveLength(0);
+
+    // DURANTE: the client answers with no torrents at all; that is a verdict, not an outage.
+    const report = await reconcileMissingTorrents(
+      { queue: app.db.queue, transmission: app.transmission, config: app.config },
+      new Date(Date.now() + 3_600_000),
+    );
+
+    // DEPOIS: the honest verdict is torrent_missing, not a delete-driven retirement.
+    expect(report).toMatchObject({ ok: true, failed: 1 });
+    expect(await app.db.queue.findById(row.id)).toMatchObject({
+      state: 'failed',
+      lastError: TORRENT_MISSING,
+    });
+    expect((await app.db.queue.findById(row.id))?.downloadRemovedAt).toBeNull();
+    expect(app.publisher.events.filter((event) => event.topic === 'file.removed')).toHaveLength(0);
   });
 });

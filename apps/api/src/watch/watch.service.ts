@@ -1,12 +1,12 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { isGrabActiveState } from '@ravileal/anime-tracker-domain';
+import type { QueueItem } from '../db/types.js';
 import type { PlaybackDto } from '../player/dto/playback.dto.js';
 import { isPackRelease } from '../series/series.selection.js';
 import type { EpisodeDto } from '../series/series.dto.js';
 import type { WatchDeps } from './watch.deps.js';
 import type { WatchEpisodeDto } from './watch.dto.js';
 import { magnetForRelease, torrentUrlOf } from './watch.magnet.js';
-import { resumeFactsOf } from './watch.resume.js';
+import { isResumableDownload, resumeFactsOf } from './watch.resume.js';
 import type { WatchReleaseSelector } from './watch.select.js';
 
 /**
@@ -79,12 +79,9 @@ export class WatchService {
       };
     }
 
-    // T53: an explicit download is the user's decision, so the stopwatch follows it instead of
-    // refusing the action. The flag exists to say "the tracker follows this on its own", not "the
-    // user may not ask for it"; a synthetic row has no id to write (T45).
-    if (isGrabActiveState(episode.download?.state) && queueItemId !== null) {
-      return this.resume(episode, queueItemId, origin);
-    }
+    // The removal stamp lives on the row, not the DTO: read it before deciding to resume.
+    const row = queueItemId === null ? null : await this.deps.queue.findById(queueItemId);
+    if (isResumableDownload(episode, row)) return this.resume(episode, row, row.id, origin);
 
     return this.grab(episode, seriesId, season, number, origin);
   }
@@ -100,10 +97,10 @@ export class WatchService {
    */
   private async resume(
     episode: EpisodeDto,
+    row: QueueItem | null,
     queueItemId: string,
     origin?: string,
   ): Promise<{ status: 200; body: WatchEpisodeDto }> {
-    const row = await this.deps.queue.findById(queueItemId);
     const facts = resumeFactsOf(episode, row);
     if (facts.magnet === null) {
       this.logger.warn(

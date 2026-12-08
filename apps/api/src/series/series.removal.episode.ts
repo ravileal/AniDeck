@@ -13,24 +13,19 @@ import {
 import { packTorrentAction, stillHasFile, torrentForEpisode } from './series.torrent.js';
 
 /**
- * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1, hardened by T47, T52, T64).
+ * `DELETE /api/v1/series/:id/episodes/:season/:number/file` (T20.1, T47, T52, T64).
  *
- * Unlinks only a path inside `LIBRARY_PATH` (the same guard the series delete uses), then removes
- * the `episode_files` row **and** clears `episodes.has_file`/`episodes.watched` in one transaction,
- * drops the player verdict of the paths that just disappeared, purges the settled queue row, its
- * history and the blocklist refusals of that torrent, and publishes `file.removed` with the key of
- * the file row that just disappeared. A missing file on disk (ENOENT) still means "removed"; a
- * non-ENOENT failure leaves the row intact instead of pretending the file went away.
- *
- * The resolved path and the `unlink` outcome are logged: "nada foi realmente deletado" is only
- * diagnosable with the exact path. T25.3 re-reads the siblings so a pack verdict says `keep` while
- * any of them still has a file.
+ * Unlinks a path inside `LIBRARY_PATH`, removes the file row and clears `has_file`/`watched` in one
+ * transaction, drops the player verdicts, purges the queue facts and publishes `file.removed`. ENOENT
+ * still means removed; any other failure leaves the row intact. The pack verdict comes from the row's
+ * own sibling roster, so a `remove` also retires the live row whose torrent the executor drops.
  */
 
 /** The row being deleted, with the file the guard just proved is there. */
 interface FileEpisode {
   readonly episode: Episode;
   readonly file: EpisodeFile;
+  readonly episodes: readonly Episode[];
 }
 
 /** The row named by `(season, number)` with a file, or the 404 the route answers. */
@@ -45,16 +40,10 @@ const requireFileEpisode = async (
   if (episode === undefined || episode.file === null) {
     throw new NotFoundException({ error: 'not_found' });
   }
-  return { episode, file: episode.file };
+  return { episode, file: episode.file, episodes };
 };
 
-/**
- * Unlink the episode's library copy and, when the row names one, its torrent payload (T96).
- *
- * The library unlink keeps its contract — a non-ENOENT failure throws, so the row is never cleared
- * for a file that stayed — while the payload copy is best effort: the episode was deleted, so
- * keeping it seeding in the download tree is exactly the orphan the owner reported.
- */
+/** Unlink the library copy; a non-ENOENT failure throws, so a file that stayed is never cleared. */
 const unlinkEpisodeFile = async (
   deps: RemovalDeps,
   file: EpisodeFile,
@@ -63,12 +52,7 @@ const unlinkEpisodeFile = async (
 ): Promise<void> =>
   unlinkEpisodeCopies(deps, file, `series ${series.id} S${episode.season}E${episode.number}`);
 
-/**
- * T64: the golden rule of the episode controls, enforced where it can be. The screens ask "is it
- * over?" after every removal and only take the card out on a yes, so a `204` may never describe a
- * row that still has a file — that contradiction is exactly the "deleted episode still plays" the
- * user reported. A write that did not clear the row is a 500, not a success.
- */
+/** T64: a `204` may never describe a row that still has a file — that is a 500, not a success. */
 const assertFileGone = async (
   logger: Logger,
   remaining: readonly Episode[],
@@ -93,18 +77,22 @@ export const deleteEpisodeFile = async (
   season: number,
   number: number,
 ): Promise<void> => {
-  const { episode, file } = await requireFileEpisode(deps, series.id, season, number);
+  const { episode, file, episodes } = await requireFileEpisode(deps, series.id, season, number);
   if (!isInsideLibrary(deps.config.libraryPath, file.path)) {
     throw new ConflictException({ error: 'outside_library' });
   }
 
-  // Resolve the torrent before the row goes away: `file.removed` carries it so the executor can
-  // remove the torrent from the client and the next grab of the same release downloads again.
+  // Read the pack verdict before the purge: the same decision says whether to retire a live row.
   const downloads = await deps.queueRepo.listBySeriesWithContext(series.id);
   const torrent = torrentForEpisode(downloads, episode.season, episode.number);
+  const torrentAction = packTorrentAction(episodes, torrent, episode.season, episode.number);
 
-  // S8.3: purge first — a failed unblock leaves the file, row and event intact (no false 204).
-  await purgeEpisodeDownloads(deps, series.id, episode.season, episode.number, downloads);
+  await purgeEpisodeDownloads(deps, series.id, downloads, {
+    season: episode.season,
+    number: episode.number,
+    removeTorrent: torrentAction === 'remove',
+    at: new Date().toISOString(),
+  });
   await unlinkEpisodeFile(deps, file, series, episode);
 
   // T47: one transaction — the file row, `has_file` and the progress row are one fact.
@@ -114,11 +102,8 @@ export const deleteEpisodeFile = async (
   // T52: the player also kept its own copy; an unreachable player never fails the delete.
   await releasePlayerSessions(deps, [file.path, file.sourcePath], `episode ${episode.id}`);
 
-  // Re-read after the writes above: the sibling verdict has to see the row that just lost its
-  // file, so a pack of two that lost both episodes answers `remove`, not `keep` (T25.3).
   const remaining = await deps.episodeRepo.listBySeries(series.id);
   await assertFileGone(deps.logger, remaining, series, episode, file.path);
-  const torrentAction = packTorrentAction(remaining, torrent, episode.season, episode.number);
 
   await publishFileRemoved(deps.publisher, deps.logger, {
     seriesId: series.id,
