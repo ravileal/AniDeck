@@ -30,24 +30,13 @@ function soonTag(state: EpisodeActionState): EpisodeStatusTag {
     : { text: 'pronto para agendar', tone: 'soon' };
 }
 
-/**
- * A watch started over a download keeps the download's share, but the row is waiting on the
- * player now: the badge says so and carries the same percent the download ring paints.
- */
-function watchPendingTag(state: EpisodeActionState): EpisodeStatusTag {
-  const percent = state.transferPercent === undefined ? state.percent : state.transferPercent;
-  return {
-    text: percent === null ? 'carregando player' : `carregando player ${percent}%`,
-    tone: 'progress',
-  };
-}
-
 /** A `watch-pending` row wears its origin's badge; without an origin it carries the table's `null`. */
 function inheritedTag(state: EpisodeActionState): EpisodeStatusTag | null {
   switch (state.origin) {
     case 'downloading':
+      return downloadingTag(state);
     case 'preparing':
-      return watchPendingTag(state);
+      return { text: 'processando', tone: 'progress' };
     case 'downloaded':
     case 'unanswered':
       return { text: 'baixado', tone: 'success' };
