@@ -45,6 +45,7 @@ const config = (overrides: Partial<AppConfig> = {}): AppConfig =>
     torrentWatchdogMaxSwaps: 2,
     torrentWatchdogProbeTimeoutMs: 20_000,
     torrentReconcileMinAgeSeconds: 180,
+    downloadsPath: '/downloads/anime',
     ...overrides,
   }) as unknown as AppConfig;
 
@@ -121,6 +122,7 @@ interface Harness {
   publish: ReturnType<typeof vi.fn>;
   transmission: {
     listTorrentHashes: ReturnType<typeof vi.fn>;
+    listFiles: ReturnType<typeof vi.fn>;
     removeTorrent: ReturnType<typeof vi.fn>;
   };
 }
@@ -212,6 +214,16 @@ const build = (
     listTorrentHashes: vi.fn(async () =>
       stateRows.map((item) => item.infoHash).filter((hash) => hash !== null),
     ),
+    // The done hook reports dir/name; the watchdog has to reconstruct them from the client.
+    listFiles: vi.fn(async (_hash: string) => [
+      {
+        name: '[Judas] Pack/[Judas] Yanisuu - S01E11v2.mkv',
+        size: 1_000_000,
+        bytesCompleted: 1_000_000,
+        wanted: true,
+        index: 0,
+      },
+    ]),
     removeTorrent: vi.fn(async () => undefined),
   };
   Object.assign(service, { transmission, events });
@@ -564,9 +576,15 @@ describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', 
     // DURANTE: the importer received the row after `published → importing`.
     expect(during).toEqual({ state: 'importing', strikes: 0 });
     // DEPOIS: one import through the idempotent domain seam, no hub event, no strike, no swap.
+    expect(harness.transmission.listFiles).toHaveBeenCalledWith(HASH);
     expect(completeSpy).toHaveBeenCalledTimes(1);
     expect(completeSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ download_id: 'queue-1', hash: HASH }),
+      expect.objectContaining({
+        download_id: 'queue-1',
+        hash: HASH,
+        name: '[Judas] Pack',
+        dir: '/downloads/anime',
+      }),
     );
     expect(harness.importer.import).toHaveBeenCalledTimes(1);
     expect(harness.rows[0]).toMatchObject({ state: 'imported', strikes: 0, lastError: null });
@@ -598,6 +616,21 @@ describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', 
     expect(tick).toMatchObject({ ok: true, inFlight: 0, probed: 0 });
   });
 
+  it('leaves name absent when the client holds no files, keeping the release fallback', async () => {
+    const harness = build([row()], { healths: complete() });
+    harness.transmission.listFiles.mockResolvedValue([]);
+    const completeSpy = vi.spyOn(harness.events, 'complete');
+
+    await harness.service.runOnce(NOW);
+
+    expect(completeSpy).toHaveBeenCalledTimes(1);
+    const payload = completeSpy.mock.calls[0]?.[0];
+    expect(payload).toMatchObject({ download_id: 'queue-1', hash: HASH, dir: '/downloads/anime' });
+    expect(payload?.name).toBeUndefined();
+    expect(harness.importer.import).toHaveBeenCalledTimes(1);
+    expect(harness.publish).not.toHaveBeenCalled();
+  });
+
   it('fails a missing hash with torrent_missing, without importing, deleting or striking', async () => {
     const harness = build([row({ strikes: 1 })], { healths: complete() });
     harness.transmission.listTorrentHashes.mockResolvedValue([]);
@@ -614,6 +647,7 @@ describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', 
     });
     expect(harness.transition).not.toHaveBeenCalledWith('queue-1', 'importing', expect.anything());
     expect(harness.probe).not.toHaveBeenCalled();
+    expect(harness.transmission.listFiles).not.toHaveBeenCalled();
     expect(harness.importer.import).not.toHaveBeenCalled();
     expect(harness.swap).not.toHaveBeenCalled();
     expect(harness.transmission.removeTorrent).not.toHaveBeenCalled();

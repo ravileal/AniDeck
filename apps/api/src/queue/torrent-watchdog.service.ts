@@ -236,10 +236,10 @@ export class TorrentWatchdogService implements OnModuleInit {
 
     // The probe is the only witness for a torrent already at 100%: domain work, no hub event.
     if (isFinished(current, health)) {
-      await this.events.complete({
-        download_id: current.id,
-        hash: (current.infoHash ?? '').trim(),
-      });
+      const hash = (current.infoHash ?? '').trim();
+      const name = (await this.transmission.listFiles(hash))[0]?.name.split('/')[0];
+      const dir = this.config.downloadsPath;
+      await this.events.complete({ download_id: current.id, hash, name, dir });
       return 'probed';
     }
 
