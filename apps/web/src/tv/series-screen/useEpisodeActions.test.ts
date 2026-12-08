@@ -16,6 +16,7 @@ const spies = vi.hoisted(() => ({
   startWatch: vi.fn(),
   stopPolling: vi.fn(),
   beginWait: vi.fn(),
+  onFailure: vi.fn(),
 }));
 
 vi.mock('../tvSeriesApi', async (importOriginal) => {
@@ -26,7 +27,10 @@ vi.mock('../tvSeriesApi', async (importOriginal) => {
 vi.mock('./useOpenPlayer', () => ({ useOpenPlayer: () => spies.openPlayer }));
 vi.mock('./useStartWatch', () => ({ useStartWatch: () => spies.startWatch }));
 vi.mock('../episode/useWatchWait', () => ({
-  useWatchWait: () => ({ stop: spies.stopPolling, begin: spies.beginWait }),
+  useWatchWait: (options: { onFailure: unknown }) => {
+    spies.onFailure = options.onFailure as typeof spies.onFailure;
+    return { stop: spies.stopPolling, begin: spies.beginWait };
+  },
 }));
 
 const watch = vi.mocked(watchEpisode);
@@ -331,5 +335,87 @@ describe('useEpisodeActions', () => {
 
     act(() => screen.result.current.activateRow(row({ card: { kind: 'missing' } })));
     expect(spies.startWatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useEpisodeActions — A1/A5 guards and the wait failure shape', () => {
+  it('A1/A5: a cancel that took the row also blocks the open of an answer already granted', () => {
+    const screen = setup();
+
+    // ANTES: the row has a playable answer and the OK opens it.
+    const playable = row({ card: { kind: 'downloaded' }, answer: {} as never });
+    act(() => screen.result.current.activateRow(playable));
+    expect(spies.openPlayer).toHaveBeenCalledTimes(1);
+
+    // DURANTE: the cancel is confirming — `cancelOwns` closes the gate.
+    screen.isConfirming.mockReturnValue(true);
+    act(() => screen.result.current.activateRow(playable));
+    expect(spies.openPlayer).toHaveBeenCalledTimes(1);
+
+    // DEPOIS: even with a playable answer carried by a stale continuation, nothing opens.
+    act(() => screen.result.current.activateRow(playable));
+    expect(spies.openPlayer).toHaveBeenCalledTimes(1);
+    expect(screen.setPending).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'watch' }),
+    );
+  });
+
+  it('A5: a download answer landing after cancel took the row writes nothing over the cancel line', async () => {
+    let answerPost!: () => void;
+    watch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerPost = () => resolve({ status: 202 });
+        }) as never,
+    );
+    cancel.mockRejectedValueOnce(new Error('já terminou'));
+    const screen = setup();
+
+    // ANTES: the download owns the row, its POST is still on the wire.
+    let writing!: Promise<void>;
+    act(() => {
+      writing = screen.result.current.downloadOnly(row());
+    });
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({ phase: 'queuing', action: 'download' }),
+    );
+
+    // DURANTE: cancel bumps the token and fails; the download has not answered yet.
+    await act(async () => {
+      await screen.result.current.cancelRow(row({ cancelItemId: 'queue-1' }));
+    });
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({ phase: 'error', action: 'cancel' }),
+    );
+
+    // DEPOIS: the old POST lands, but the stale continuation may neither clear nor replace the line.
+    await act(async () => {
+      answerPost();
+      await writing;
+    });
+    // The download's queuing and the cancel's queuing + error; no continuation write was added.
+    expect(screen.setPending).toHaveBeenCalledTimes(3);
+    expect(screen.setPending).not.toHaveBeenCalledWith(null);
+  });
+
+  it('the wait failure writes the same pending shape as the POST failure, with detail', () => {
+    // ANTES: no line for the row.
+    const screen = setup();
+    expect(screen.setPending).not.toHaveBeenCalled();
+
+    // DURANTE: the wait ends in failure; the sentence must survive in `message` and gain `detail`.
+    act(() => spies.onFailure('S01E01', 'o download não avançou por 2 minutos'));
+    expect(screen.setPending).toHaveBeenLastCalledWith({
+      key: 'S01E01',
+      phase: 'error',
+      action: 'watch',
+      message: 'o download não avançou por 2 minutos',
+      detail: expect.any(String),
+    });
+
+    // DEPOIS: a missing detail never passes as the same shape.
+    expect(screen.setPending).not.toHaveBeenCalledWith(
+      expect.objectContaining({ phase: 'error', detail: undefined }),
+    );
   });
 });

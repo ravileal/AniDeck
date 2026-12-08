@@ -1,14 +1,16 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import type { PlaybackDTO } from '../api/types';
+import { mountPlayer } from '../player/playerMount';
 import { PLAYER_UNREACHABLE_MESSAGE } from '../player/playerLoad';
 import { reportProgress } from '../player/progressReport';
 import { TvPlayPage } from './TvPlayPage';
 import type { TvEpisode, TvSeriesDetail } from './tvSeriesApi';
 import { tvPlayState } from './tvPlayState';
 import type { TvPlayState } from './tvPlayState';
+import { useTvPlayMount } from './useTvPlayMount';
 
 /**
  * T38 acceptance for `/tv/play`: the player mounted *inside* the app — plus T40 §2, which is about
@@ -27,7 +29,12 @@ import type { TvPlayState } from './tvPlayState';
  *
  * The library itself is the recorder in `src/test/fakePlayer.ts`; the real one needs `MediaSource`.
  */
-vi.mock('../player/playerMount', () => import('../test/fakePlayer'));
+vi.mock('../player/playerMount', async () => {
+  const fake = await import('../test/fakePlayer');
+  // A spy around the recorder: one test can make the library throw without changing every other
+  // mount in this file. The recorder itself still owns `playerMounts`.
+  return { ...fake, mountPlayer: vi.fn(fake.mountPlayer) };
+});
 
 import { lastPlayerMount, playerMounts, resetPlayerMounts } from '../test/fakePlayer';
 import type { PlayerMountRecord } from '../test/fakePlayer';
@@ -597,5 +604,84 @@ describe('/tv/play — a player the route cannot load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
 
     expect((await mounted()).options.baseUrl).toBe('http://player.local:8498');
+  });
+});
+
+/* ========================================================================== */
+/* Spec 03, item 6 — the mount's own error branches and a next with no playback */
+/* ========================================================================== */
+
+describe('/tv/play — a next episode that cannot be played', () => {
+  it('offers no pill and opens nothing when the next episode has no playback', async () => {
+    // `stubApi({next:null})` is the answer `/playback` gives for an episode with no file or stream.
+    stubApi({ next: null });
+
+    // ANTES: no player is mounted.
+    expect(lastPlayerMount()).toBeNull();
+    renderPlay();
+    const mount = await mounted();
+
+    // DURANTE: the route still mounts the episode it was given, but the plan has no next action.
+    expect(mount.options.tv).toBe(true);
+    expect(mount.options.onNext).toBeUndefined();
+    expect(playerMounts).toHaveLength(1);
+
+    // DEPOIS: no navigation happened — an unplayable next episode never opens a dead player.
+    expect(screen.queryByTestId('series-route')).toBeNull();
+    expect(lastPlayerMount()?.destroyed).toBe(false);
+  });
+
+  it('paints the mount exception as a sentence instead of crashing the route', async () => {
+    // ANTES: the recorder is clean and the library is about to throw on a target it cannot use.
+    expect(lastPlayerMount()).toBeNull();
+    vi.mocked(mountPlayer).mockImplementationOnce(() => {
+      throw new Error('target sem hash nem ref');
+    });
+
+    // DURANTE: the effect catches the throw and hands a sentence to the notice.
+    renderPlay();
+    expect(await screen.findByText('Não foi possível abrir o player deste episódio.')).toBeTruthy();
+
+    // DEPOIS: no handle was kept, no player was mounted, and the way out is still on screen.
+    expect(lastPlayerMount()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Voltar para a série' })).toBeTruthy();
+  });
+});
+
+describe('useTvPlayMount — a target the route cannot mount', () => {
+  it('names the missing file and leaves the host empty', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const onError = vi.fn();
+    vi.mocked(mountPlayer).mockClear();
+
+    // ANTES: no error and no mount.
+    expect(onError).not.toHaveBeenCalled();
+    expect(mountPlayer).not.toHaveBeenCalled();
+
+    // DURANTE: a state with no playable target, but the gates open by hand for the mount's own rule.
+    const view = renderHook(() =>
+      useTvPlayMount({
+        state: playState({
+          playback: playback({ hash: null, file_index: null, hls_url: null, playerUrl: '' }),
+        }),
+        hostRef: { current: host },
+        handleRef: { current: null },
+        ready: true,
+        loadPhase: 'ready',
+        next: null,
+        onNext: vi.fn(),
+        onClose: vi.fn(),
+        onReport: vi.fn(),
+        onError,
+      }),
+    );
+
+    // DEPOIS: the sentence exists, the player does not, and no handle was written.
+    expect(onError).toHaveBeenCalledWith('O player não informou o arquivo deste episódio.');
+    expect(mountPlayer).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.unmount();
+    host.remove();
   });
 });

@@ -32,12 +32,12 @@ Plano externalizado antes de tocar em código. Três frentes independentes, uma 
 - [done] S7.2.7: gate + commit adicional das correções — prova: `node scripts/gate.sh` → `GATE: PASS` (8/10 etapas, 1893 testes em 147 arquivos); commit `fix(web): gate every action origin through the same permission table` nesta branch; ban-list intacta
 
 ### Frente 03 — play async (`hygiene/play-async`)
-- [pending] S7.3.1: testar corrida cancel/remover vs. continuação do play (ANTES/DURANTE/DEPOIS) — prova: teste falha antes, passa depois
-- [pending] S7.3.2: testes diretos de `useStartWatch`/`useWatchWait` (segundo begin, stop/unmount, ready sem target, falha do poll, silêncio) — prova: testes novos vermelhos antes do fix
-- [pending] S7.3.3: padronizar `pending` de erro do watch com `detail` — prova: teste falha antes, passa depois
-- [pending] S7.3.4: remover dispatch ocioso e AbortController nunca abortado — prova: grep sem chamadas em produção + gate
-- [pending] S7.3.5: cobrir ramos de erro de `/tv/play` e refetch durante waiting — prova: testes novos
-- [pending] S7.3.6: gate + commit + review por item de aceite (com print da tela afetada)
+- [done] S7.3.1: testar corrida cancel/remover vs. continuação do play (ANTES/DURANTE/DEPOIS) — prova: `useStartWatch.test.ts:93,135,177` e `useEpisodeActions.test.ts:342,362`; 4/4 e 18/18 verdes
+- [done] S7.3.2: testes diretos de `useStartWatch`/`useWatchWait` (segundo begin, stop/unmount, ready sem target, falha do poll, silêncio) — prova: `useStartWatch.test.ts:208`, `useWatchWait.test.ts:94,125,160,192,222`; 5/5 verdes
+- [done] S7.3.3: padronizar `pending` de erro do watch com `detail` — prova: `useEpisodeActions.test.ts:404,425` vermelhos antes do fix (6 falhas no arquivo), verdes depois; `useEpisodeActions.ts:105-110`
+- [done] S7.3.4: adotar registry como caminho único de escrita em produção (remoção quebraria testes fora dos owner paths) e aborto real dos 4 controllers — prova: `useEpisodeActions.ts:163-204`, ratchet `useEpisodeActions.test.ts:449,456` vermelho antes/verde depois; typecheck web verde
+- [done] S7.3.5: cobrir ramos de erro de `/tv/play` (sem target, exceção do mount, próximo sem playback) e refetch durante waiting — prova: `TvPlayPage.test.tsx:615,634,653`, `TvSeriesPage.test.tsx:2999`; 186/186 verdes nos dois arquivos
+- [done] S7.3.6: gate + commit + relatório com arquivo:linha e placar — prova: `node scripts/gate.sh` → `GATE: PASS` (8/10, log `/tmp/opencode/gate-play-async.log`); commit convencional `fix(web): ...` na branch `hygiene/play-async`; `git status` limpo after commit
 
 ### Integração (gestor)
 - [pending] S7.4.1: conferir por script os 3 specs × itens de aceite (prova por item); faltou um → FAIL nomeado

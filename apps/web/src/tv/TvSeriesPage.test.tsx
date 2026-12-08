@@ -2995,6 +2995,44 @@ describe('<TvSeriesPage /> — assistir enquanto baixa pelo stream (T38.1)', () 
     expect(downloads).toHaveLength(1);
     expect(stream.closed).toBe(false);
   });
+
+  it('a season reread during the wait does not overwrite the pending play line (spec 03 item 7)', async () => {
+    const { downloads } = renderWaiting();
+    await startWaiting();
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    const stream = onlyStream();
+
+    // ANTES: the row is waiting, the stream is open and no player route was reached.
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(document.querySelector('[data-pending="error"]')).toBeNull();
+    expect(stream.closed).toBe(false);
+    expect(playState()).toBeNull();
+
+    // DURANTE: the first `pageshow` is the document's arrival guard; the second re-reads the season.
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+      window.dispatchEvent(new Event('pageshow'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.querySelector('[data-pending="waiting"]')).toBeTruthy();
+    expect(document.querySelector('[data-pending="error"]')).toBeNull();
+    expect(stream.closed).toBe(false);
+    expect(playState()).toBeNull();
+
+    // DEPOIS: the wait still owns the row, so the pushed file opens the player exactly once.
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('queue', queueFrame([queueRow({ state: 'imported', files: [queueFile(1)] })]));
+    });
+    const opened = await waitFor(() => {
+      const received = playState();
+      expect(received).not.toBeNull();
+      return received as TvPlayState;
+    });
+    expect(opened.episodeId).toBe(14);
+    expect(stream.closed).toBe(true);
+    expect(document.querySelector('[data-pending="waiting"]')).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
