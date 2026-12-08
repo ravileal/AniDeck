@@ -424,6 +424,23 @@ describe('press — valida antes, delega uma vez', () => {
     expect(service.lastError).toBeNull();
   });
 
+  it('download-pending de missing não-playable não chama play (regressão real)', () => {
+    const service = new EpisodeActionService();
+    const play = vi.fn();
+    const pending = derive({ kind: 'missing' }, { pending: 'queuing', pendingAction: 'download' });
+    // ANTES: o overlay pertence a missing, que não concede play sem arquivo.
+    expect(pending.state).toBe('download-pending');
+    expect(pending.playable).toBe(false);
+    expect(actionsFor({ kind: 'missing' })).not.toContain('play');
+    // DURANTE: a pressão no still é recusada com razão explícita.
+    const result = service.press('primary', pending, { play });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.reason).toBe('not playable');
+    // DEPOIS: nenhum handler é chamado e o erro fica registrado no serviço.
+    expect(play).not.toHaveBeenCalled();
+    expect(service.lastError).not.toBeNull();
+  });
+
   it('a instância compartilhada existe e começa sem erro', () => {
     expect(episodeActionService).toBeInstanceOf(EpisodeActionService);
     expect(episodeActionService.lastError).toBeNull();

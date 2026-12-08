@@ -25,6 +25,12 @@ Plano externalizado antes de tocar em código. Três frentes independentes, uma 
 - [done] S7.2.3: corrigir `docs/contracts.md:992` e remover `tvNavigation.ts` morto — prova: docs/contracts.md:992; grep de `tvNavigation` em `apps/` e `tests/` sem resultados
 - [done] S7.2.4: gate + commit + review por item de aceite — prova: `node scripts/gate.sh` → `GATE: PASS`, 8/10 etapas verdes, 1890 testes (147 arquivos); `TvSeriesPage.test.tsx` (ban-list) intacto e verde; commit convencional `refactor(web): unify action permission and wait copy` nesta branch (hash final em `git log -1`)
 
+### Correções do review (frente 02)
+
+- [done] S7.2.5: gate de play/cancel vale para TODAS as origens, não só preparing/downloading — prova: evaluator.ts:52/74/112 (CARD_KIND + cardOf sem null + exceção declarada), evaluator.test.ts:280 (downloaded/missing/unanswered com confirming recusam cancel, reason 'not cancelable' e não 'not playable'; vermelho antes, verde depois)
+- [done] S7.2.6: regressão com comportamento real (não só símbolo novo) — prova: evaluator.test.ts:303 e facade.test.ts:427 (`download-pending` de missing não-playable recusa play); log vermelho com avaliador antigo revertido: 3 falhas/72 verdes; com a lógica quebrada: 4 falhas/71 verdes; verde após o fix: 198 testes em 4 arquivos
+- [done] S7.2.7: gate + commit adicional das correções — prova: `node scripts/gate.sh` → `GATE: PASS` (8/10 etapas, 1893 testes em 147 arquivos); commit `fix(web): gate every action origin through the same permission table` nesta branch; ban-list intacta
+
 ### Frente 03 — play async (`hygiene/play-async`)
 - [pending] S7.3.1: testar corrida cancel/remover vs. continuação do play (ANTES/DURANTE/DEPOIS) — prova: teste falha antes, passa depois
 - [pending] S7.3.2: testes diretos de `useStartWatch`/`useWatchWait` (segundo begin, stop/unmount, ready sem target, falha do poll, silêncio) — prova: testes novos vermelhos antes do fix

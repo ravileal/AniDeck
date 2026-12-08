@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { actionsFor } from '../../actions';
 import type { EpisodeCardState } from '../../state';
+import type { EpisodeCardFocus } from '../types';
 import {
   MISSING_PLAY_EXCEPTION,
   STATE_ACTION_CONFIG,
@@ -99,7 +100,6 @@ describe('evaluate — matriz estado × slot', () => {
     ['upcoming', 'secondary', { kind: 'execute', action: 'monitor' }],
     ['missing', 'primary', { kind: 'execute', action: 'play' }],
     ['missing', 'secondary', { kind: 'execute', action: 'download' }],
-    ['download-pending', 'primary', { kind: 'execute', action: 'play' }],
     ['preparing', 'primary', { kind: 'execute', action: 'play' }],
     ['preparing', 'secondary', { kind: 'arm', action: 'cancel' }],
     ['downloading', 'primary', { kind: 'execute', action: 'play' }],
@@ -123,6 +123,7 @@ describe('evaluate — matriz estado × slot', () => {
     ['upcoming', 'primary'], // visual: pinta, nunca executa
     ['unavailable', 'primary'],
     ['unavailable', 'secondary'],
+    ['download-pending', 'primary'], // origem missing não concede play
     ['download-pending', 'secondary'], // pending
     ['cancel-confirming', 'primary'], // bloqueado
     ['cancel-pending', 'primary'],
@@ -165,8 +166,8 @@ describe('evaluate — matriz estado × slot', () => {
 });
 
 describe('evaluate × actionsFor — condicionamento por dados', () => {
-  const derive = (card: EpisodeCardState) =>
-    deriveActionState({ card, key: 'k1', code: 'S01E01', title: 'Episódio um' });
+  const derive = (card: EpisodeCardState, focus: EpisodeCardFocus = {}) =>
+    deriveActionState({ card, focus, key: 'k1', code: 'S01E01', title: 'Episódio um' });
   /** The verbs evaluate actually lets through on this state, slot by slot. */
   const evaluateable = (state: EpisodeActionState): string[] => {
     const actions: string[] = [];
@@ -274,6 +275,49 @@ describe('evaluate × actionsFor — condicionamento por dados', () => {
       transfer,
     };
     expect(evaluateable(derive(both))).toEqual([...actionsFor(both)].sort());
+  });
+
+  it('cancel-confirming em origem sem cancel recusa o verbo em qualquer origem', () => {
+    const origins: Array<{ name: EpisodeCardState['kind']; card: EpisodeCardState }> = [
+      { name: 'downloaded', card: { kind: 'downloaded' } },
+      { name: 'missing', card: { kind: 'missing' } },
+      { name: 'unanswered', card: { kind: 'unanswered' } },
+    ];
+    for (const { name, card } of origins) {
+      const derived = derive(card, { confirming: true });
+      // ANTES: o overlay nomeia cancel, mas a origem nunca concedeu cancel.
+      expect(derived.state).toBe('cancel-confirming');
+      expect(derived.origin).toBe(name);
+      expect(actionsFor(card)).not.toContain('cancel');
+      // DURANTE: a pressão é recusada com razão explícita, não silenciada.
+      const error = mustThrowState(derived, 'secondary');
+      expect(error).toBeInstanceOf(InvalidTransitionError);
+      expect(error.reason).toBe('not cancelable');
+      expect(error.reason).not.toBe('not playable');
+      // DEPOIS: nenhum cancel é executado e nenhum verbo novo aparece.
+      expect(evaluateable(derived)).not.toContain('cancel');
+      expect(evaluateable(derived)).toEqual([]);
+    }
+  });
+
+  it('download-pending de missing não-playable não concede play (regressão real)', () => {
+    const card: EpisodeCardState = { kind: 'missing' };
+    const derived = derive(card, { pending: 'queuing', pendingAction: 'download' });
+    // ANTES: o overlay é download-pending sobre missing — sem arquivo e sem playable.
+    expect(derived.state).toBe('download-pending');
+    expect(derived.origin).toBe('missing');
+    expect(derived.playable).toBe(false);
+    expect(actionsFor(card)).not.toContain('play');
+    // DURANTE: o gate consulta a tabela da origem e recusa com razão explícita.
+    const error = mustThrowState(derived, 'primary');
+    expect(error).toBeInstanceOf(InvalidTransitionError);
+    expect(error.reason).toBe('not playable');
+    expect(error.reason).not.toBe('not cancelable');
+    expect(error.reason).not.toBe('slot is pending');
+    // DEPOIS: nenhum verbo novo aparece; a exceção vale só para o missing assentado.
+    expect(evaluateable(derived)).toEqual([]);
+    expect(evaluateable(derived)).not.toContain('play');
+    expect(evaluate(derive(card), 'primary')).toEqual({ kind: 'execute', action: 'play' });
   });
 
   it('imported sem arquivo: cancel é recusado antes, durante e depois', () => {

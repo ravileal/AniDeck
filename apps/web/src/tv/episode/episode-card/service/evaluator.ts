@@ -1,7 +1,10 @@
 import { allows } from '../../actions';
 import type { EpisodeCardAction } from '../../actions';
 import type { EpisodeCardKind, EpisodeCardState } from '../../state';
-import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
+import {
+  MISSING_PLAY_EXCEPTION,
+  STATE_ACTION_CONFIG,
+} from '../media-item/double-button/stateActionConfig';
 import type { EpisodeActionState, EpisodeActionStateName } from './state';
 
 /**
@@ -42,45 +45,75 @@ export class InvalidTransitionError extends Error {
 const TWO_PRESS: ReadonlySet<EpisodeCardAction> = new Set(['cancel', 'delete']);
 
 /**
- * Overlay states whose permission question is still the origin card's: a cancel confirmation and
- * its pending wait are both a `downloading` row asking for the same verb.
+ * The card kind behind every flattened state. `deriveActionState` always fills `origin`, so a real
+ * row reads its own kind; this map covers hand-built overlay states. No state is exempt: a
+ * `cancel-confirming` row built from a `downloaded` card is still asking that card's permission.
  */
-const GATE_KIND: Partial<Record<EpisodeActionStateName, EpisodeCardKind>> = Object.freeze({
+const CARD_KIND: Readonly<Record<EpisodeActionStateName, EpisodeCardKind>> = Object.freeze({
+  upcoming: 'upcoming',
+  unavailable: 'unavailable',
+  missing: 'missing',
+  'download-pending': 'missing',
+  preparing: 'preparing',
+  downloading: 'downloading',
   'cancel-confirming': 'downloading',
   'cancel-pending': 'downloading',
+  downloaded: 'downloaded',
+  unanswered: 'unanswered',
+  'delete-armed': 'downloaded',
+  failed: 'failed',
+  removing: 'removing',
+  'monitor-pending': 'upcoming',
+  'watch-pending': 'downloaded',
 });
 
 /**
- * Rebuilds the card facts an in-flight row came from. `deriveActionState` always fills `origin`, so
- * a real row reads its own kind; the map covers hand-built overlay states. A row outside the two
- * gated kinds has no data question — its slot table entry already decided the press.
+ * Rebuilds the whole card a flattened state came from — never `null`. The permission table is read
+ * through `allows` for every origin, so a slot cannot grant a verb the origin card never owned.
  */
-function gatedCardOf(state: EpisodeActionState): EpisodeCardState | null {
-  const kind = state.origin ?? GATE_KIND[state.state] ?? state.state;
-  if (kind === 'preparing') return { kind, playable: state.playable };
-  if (kind === 'downloading')
-    return {
-      kind,
-      percent: state.percent ?? 0,
-      cancelable: state.cancelable,
-      playable: state.playable,
-      transfer: {
-        kind: state.transferKind ?? 'undetermined',
-        percent: state.transferPercent ?? null,
-      },
-    };
-  return null;
+function cardOf(state: EpisodeActionState): EpisodeCardState {
+  const kind = state.origin ?? CARD_KIND[state.state];
+  switch (kind) {
+    case 'upcoming':
+      return { kind, airDate: null, note: '', monitored: state.monitored };
+    case 'unavailable':
+      return { kind, reason: 'no_release' };
+    case 'preparing':
+      return { kind, playable: state.playable };
+    case 'downloading':
+      return {
+        kind,
+        percent: state.percent ?? 0,
+        cancelable: state.cancelable,
+        playable: state.playable,
+        transfer: {
+          kind: state.transferKind ?? 'undetermined',
+          percent: state.transferPercent ?? null,
+        },
+      };
+    case 'failed':
+      return { kind, reason: state.reason ?? 'download_failed', retryable: true };
+    case 'removing':
+      return { kind, undoOpen: false, busy: true };
+    default:
+      return { kind };
+  }
 }
 
 /**
- * The episode-data gate behind the granting table. It asks `allows` — the same permission table
- * `actionsFor` reads — instead of restating the playable/cancelable rules here. Returns the refusal
- * reason, or `null` when the data lets the verb through.
+ * The episode-data gate behind the granting table. It asks `allows` — the same table `actionsFor`
+ * reads — instead of restating the playable/cancelable rules here. The only bypass is the declared
+ * `MISSING_PLAY_EXCEPTION` for the still of a settled `missing` row; an overlay over that row does
+ * not inherit it. Returns the refusal reason, or `null` when the data lets the verb through.
  */
 function dataGateReason(state: EpisodeActionState, action: EpisodeCardAction): string | null {
   if (action !== 'play' && action !== 'cancel') return null;
-  const card = gatedCardOf(state);
-  if (card === null || allows(card, action)) return null;
+  const card = cardOf(state);
+  const declaredException =
+    state.state === MISSING_PLAY_EXCEPTION.state &&
+    card.kind === MISSING_PLAY_EXCEPTION.state &&
+    action === MISSING_PLAY_EXCEPTION.action;
+  if (declaredException || allows(card, action)) return null;
   return action === 'play' ? 'not playable' : 'not cancelable';
 }
 
