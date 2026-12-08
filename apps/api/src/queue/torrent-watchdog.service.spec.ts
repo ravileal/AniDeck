@@ -1,12 +1,22 @@
 import 'reflect-metadata';
+import { Test } from '@nestjs/testing';
+import { EVENT_PUBLISHER } from '@ravileal/anime-tracker-event-hub';
+import type { EventPublisherPort } from '@ravileal/anime-tracker-event-hub';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
+import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
 import type { QueueRepository } from '../db/ports.js';
 import type { QueueHealthUpdate, QueueItem } from '../db/types.js';
+import type { DownloadCompletedPayload, ImporterPort } from './importer.port.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
-import { NO_HEALTHY_PEERS } from './torrent-swap.service.js';
+import { QueueEventService } from './queue.events.js';
+import { TORRENT_MISSING } from './queue.reconcile.js';
+import { TORRENT_HEALTH_PORT } from './torrent-health.port.js';
+import { NO_HEALTHY_PEERS, TorrentSwapService } from './torrent-swap.service.js';
 import type { TorrentHealthPort } from './torrent-health.port.js';
-import type { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
+import { TorrentWatchdogClock } from './torrent-watchdog.clock.js';
+import { TRANSMISSION_PORT } from './transmission.port.js';
 import { JUDGEMENT_TALLY, TorrentWatchdogService } from './torrent-watchdog.service.js';
 
 /**
@@ -34,6 +44,7 @@ const config = (overrides: Partial<AppConfig> = {}): AppConfig =>
     torrentWatchdogStrikes: 2,
     torrentWatchdogMaxSwaps: 2,
     torrentWatchdogProbeTimeoutMs: 20_000,
+    torrentReconcileMinAgeSeconds: 180,
     ...overrides,
   }) as unknown as AppConfig;
 
@@ -51,6 +62,21 @@ const health = (overrides: Partial<TorrentHealth> = {}): TorrentHealth => ({
   reason: '0 peers connected',
   ...overrides,
 });
+
+/** The live EP 11 case: the torrent finished before the watch, so the hook never fires again. */
+const complete = (overrides: Partial<TorrentHealth> = {}): TorrentHealth =>
+  health({
+    verdict: 'complete',
+    found: true,
+    percent: 100,
+    status: 6,
+    statusName: 'seeding',
+    rateDownload: 0,
+    idleSeconds: 640,
+    trackers: [],
+    reason: 'download complete, seeding',
+    ...overrides,
+  });
 
 const row = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   id: 'queue-1',
@@ -81,6 +107,7 @@ const row = (overrides: Partial<QueueItem> = {}): QueueItem => ({
 interface Harness {
   service: TorrentWatchdogService;
   rows: QueueItem[];
+  queue: QueueRepository;
   probe: ReturnType<typeof vi.fn>;
   swap: ReturnType<typeof vi.fn>;
   updateHealth: ReturnType<typeof vi.fn>;
@@ -89,6 +116,13 @@ interface Harness {
   list: ReturnType<typeof vi.fn>;
   wake: ReturnType<typeof vi.fn>;
   sleep: ReturnType<typeof vi.fn>;
+  events: QueueEventService;
+  importer: { import: ReturnType<typeof vi.fn> };
+  publish: ReturnType<typeof vi.fn>;
+  transmission: {
+    listTorrentHashes: ReturnType<typeof vi.fn>;
+    removeTorrent: ReturnType<typeof vi.fn>;
+  };
 }
 
 const build = (
@@ -118,12 +152,15 @@ const build = (
     return stateRows[index];
   });
   const countSwaps = vi.fn(async () => 0);
+  const findById = vi.fn(async (id: string) => stateRows.find((item) => item.id === id) ?? null);
 
   const queue = {
     list,
     updateHealth,
     transition,
     countSwapsInChain: countSwaps,
+    // `QueueEventService.complete()` resolves a synthesized payload by `download_id`.
+    findById,
     // T-orphan: the reconcile reads the audit trail to date the row's current state.
     listTransitionsFor: async (ids: string[]) =>
       new Map(
@@ -142,11 +179,24 @@ const build = (
     };
   });
   const swap = vi.fn(async () => ({ id: 'swap-1' }));
-  const swaps = { swap } as unknown as import('./torrent-swap.service.js').TorrentSwapService;
+  const swaps = { swap } as unknown as TorrentSwapService;
 
   const wake = vi.fn(async () => undefined);
   const sleep = vi.fn(async () => undefined);
   const clock = { wake, sleep } as unknown as TorrentWatchdogClock;
+
+  const importer = {
+    import: vi.fn(async (_item: QueueItem, _payload: DownloadCompletedPayload) => ({
+      imported: true,
+      files: [] as string[],
+    })),
+  };
+  const events = new QueueEventService({
+    queue,
+    importer: importer as unknown as ImporterPort,
+    config: {} as AppConfig,
+  });
+  const publish = vi.fn(async () => ({ eventId: null }));
 
   const service = new TorrentWatchdogService(
     queue,
@@ -156,16 +206,19 @@ const build = (
     options.config ?? config(),
   );
   // T-orphan: the reconcile asks the client which torrents it holds. Here the client holds every
-  // row this spec lists, so no case below is about a missing torrent by accident.
-  Object.assign(service, {
-    transmission: {
-      listTorrentHashes: async () =>
-        stateRows.map((item) => item.infoHash).filter((hash) => hash !== null),
-    },
-  });
+  // row this spec lists, so no case below is about a missing torrent by accident. The events seam
+  // is property-injected on the real class, exactly like the client.
+  const transmission = {
+    listTorrentHashes: vi.fn(async () =>
+      stateRows.map((item) => item.infoHash).filter((hash) => hash !== null),
+    ),
+    removeTorrent: vi.fn(async () => undefined),
+  };
+  Object.assign(service, { transmission, events });
   return {
     service,
     rows: stateRows,
+    queue,
     probe,
     swap,
     updateHealth,
@@ -174,6 +227,10 @@ const build = (
     list,
     wake,
     sleep,
+    events,
+    importer,
+    publish,
+    transmission,
   };
 };
 
@@ -260,7 +317,7 @@ describe('TorrentWatchdogService.runOnce', () => {
     expect(tick).toMatchObject({ probed: 1, swaps: 0 });
   });
 
-  it('does not accuse a stopped torrent whose download completed (T39)', async () => {
+  it('does not accuse a stopped torrent whose download completed — and imports it (T39)', async () => {
     const harness = build([row({ strikes: 1 })], { healths: stopped({ percent: 100 }) });
 
     await harness.service.runOnce(NOW);
@@ -269,6 +326,8 @@ describe('TorrentWatchdogService.runOnce', () => {
       'queue-1',
       expect.objectContaining({ verdict: 'stopped', strikes: 0 }),
     );
+    expect(harness.importer.import).toHaveBeenCalledTimes(1);
+    expect(harness.rows[0]).toMatchObject({ state: 'imported', strikes: 0 });
     expect(harness.swap).not.toHaveBeenCalled();
   });
 
@@ -484,6 +543,85 @@ describe('TorrentWatchdogService.runOnce', () => {
   });
 });
 
+describe('TorrentWatchdogService.runOnce — a torrent already complete (S11)', () => {
+  it('imports a published row whose torrent already completed, without a strike, swap or republication', async () => {
+    const harness = build([row()], { healths: complete() });
+    const completeSpy = vi.spyOn(harness.events, 'complete');
+    let during: { state: QueueItem['state']; strikes: number | null } | null = null;
+    harness.importer.import.mockImplementationOnce(async (item: QueueItem) => {
+      during = { state: item.state, strikes: item.strikes ?? null };
+      return { imported: true, files: [] };
+    });
+
+    // ANTES: the only observable is the stuck `published` row; nothing has been imported.
+    expect(harness.rows[0]).toMatchObject({ state: 'published', strikes: 0 });
+    expect(completeSpy).not.toHaveBeenCalled();
+    expect(harness.importer.import).not.toHaveBeenCalled();
+    expect(harness.publish).not.toHaveBeenCalled();
+
+    const tick = await harness.service.runOnce(NOW);
+
+    // DURANTE: the importer received the row after `published → importing`.
+    expect(during).toEqual({ state: 'importing', strikes: 0 });
+    // DEPOIS: one import through the idempotent domain seam, no hub event, no strike, no swap.
+    expect(completeSpy).toHaveBeenCalledTimes(1);
+    expect(completeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ download_id: 'queue-1', hash: HASH }),
+    );
+    expect(harness.importer.import).toHaveBeenCalledTimes(1);
+    expect(harness.rows[0]).toMatchObject({ state: 'imported', strikes: 0, lastError: null });
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'importing', { lastError: null });
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'imported', { lastError: null });
+    expect(harness.updateHealth).toHaveBeenCalledWith(
+      'queue-1',
+      expect.objectContaining({ verdict: 'complete', strikes: 0 }),
+    );
+    expect(harness.swap).not.toHaveBeenCalled();
+    expect(harness.publish).not.toHaveBeenCalled();
+    expect(tick).toMatchObject({ ok: true, inFlight: 1, probed: 1, swaps: 0 });
+  });
+
+  it('does not import again when a second delivery finds the row already imported', async () => {
+    const harness = build([row()], { healths: complete() });
+
+    await harness.service.runOnce(NOW);
+    expect(harness.importer.import).toHaveBeenCalledTimes(1);
+
+    const again = await harness.events.complete({ download_id: 'queue-1', hash: HASH });
+    const tick = await harness.service.runOnce(NOW);
+
+    expect(again).toEqual({ ok: true, imported: true, reason: 'already_imported' });
+    expect(harness.importer.import).toHaveBeenCalledTimes(1);
+    expect(harness.rows[0]).toMatchObject({ state: 'imported', strikes: 0 });
+    expect(harness.probe).toHaveBeenCalledTimes(1);
+    expect(harness.publish).not.toHaveBeenCalled();
+    expect(tick).toMatchObject({ ok: true, inFlight: 0, probed: 0 });
+  });
+
+  it('fails a missing hash with torrent_missing, without importing, deleting or striking', async () => {
+    const harness = build([row({ strikes: 1 })], { healths: complete() });
+    harness.transmission.listTorrentHashes.mockResolvedValue([]);
+
+    // ANTES: a published row with one old strike and a torrent the client does not hold.
+    expect(harness.rows[0]).toMatchObject({ state: 'published', strikes: 1 });
+
+    const tick = await harness.service.runOnce(NOW);
+
+    // DEPOIS: failed for the honest reason; no import, no strike, no delete, no event.
+    expect(harness.rows[0]).toMatchObject({ state: 'failed', strikes: 1 });
+    expect(harness.transition).toHaveBeenCalledWith('queue-1', 'failed', {
+      lastError: TORRENT_MISSING,
+    });
+    expect(harness.transition).not.toHaveBeenCalledWith('queue-1', 'importing', expect.anything());
+    expect(harness.probe).not.toHaveBeenCalled();
+    expect(harness.importer.import).not.toHaveBeenCalled();
+    expect(harness.swap).not.toHaveBeenCalled();
+    expect(harness.transmission.removeTorrent).not.toHaveBeenCalled();
+    expect(harness.publish).not.toHaveBeenCalled();
+    expect(tick).toMatchObject({ ok: true, inFlight: 0, probed: 0, swaps: 0 });
+  });
+});
+
 describe('TorrentWatchdogService clock (T28.5)', () => {
   it('wakes the hub activity on boot when the queue has a row in flight', async () => {
     const harness = build([row({ state: 'queued' })]);
@@ -587,5 +725,48 @@ describe('JUDGEMENT_TALLY — the table the pass counts through', () => {
 
   it('has a row for every judgement the pass can answer', () => {
     expect(Object.keys(JUDGEMENT_TALLY).sort()).toEqual(['fail', 'none', 'probed', 'swap']);
+  });
+});
+
+describe('TorrentWatchdogService module wiring', () => {
+  it('resolves completion through the injected QueueEventService and never republishes download.completed', async () => {
+    const harness = build([row()], { healths: complete() });
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        TorrentWatchdogService,
+        { provide: QUEUE_REPOSITORY, useValue: harness.queue },
+        { provide: TORRENT_HEALTH_PORT, useValue: { probe: harness.probe } },
+        { provide: TorrentSwapService, useValue: { swap: harness.swap } },
+        { provide: TorrentWatchdogClock, useValue: { wake: harness.wake, sleep: harness.sleep } },
+        { provide: APP_CONFIG, useValue: config() },
+        { provide: TRANSMISSION_PORT, useValue: harness.transmission },
+        {
+          provide: QueueEventService,
+          useFactory: () =>
+            new QueueEventService({
+              queue: harness.queue,
+              importer: harness.importer as unknown as ImporterPort,
+              config: {} as AppConfig,
+            }),
+        },
+        {
+          provide: EVENT_PUBLISHER,
+          useValue: { publish: harness.publish } as unknown as EventPublisherPort,
+        },
+      ],
+    }).compile();
+    const service = moduleRef.get(TorrentWatchdogService);
+
+    // ANTES: a `published` row the client holds, whose torrent the probe says is complete.
+    expect(harness.rows[0]).toMatchObject({ state: 'published', strikes: 0 });
+    expect(harness.importer.import).not.toHaveBeenCalled();
+
+    await service.runOnce(NOW);
+
+    // DEPOIS: the DI graph actually called the domain seam; the hub saw no new event.
+    expect(harness.importer.import).toHaveBeenCalledTimes(1);
+    expect(harness.rows[0]).toMatchObject({ state: 'imported' });
+    expect(harness.publish).not.toHaveBeenCalled();
+    await moduleRef.close();
   });
 });
