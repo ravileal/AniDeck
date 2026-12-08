@@ -1130,7 +1130,7 @@
       "statements": 9
     },
     "apps/api/src/importer/copy.place.ts": {
-      "lines": 112,
+      "lines": 130,
       "functionLines": 19,
       "complexity": 5,
       "cognitive": 3,
@@ -1139,13 +1139,13 @@
       "statements": 9
     },
     "apps/api/src/importer/copy.ts": {
-      "lines": 45,
-      "functionLines": 18,
-      "complexity": 3,
-      "cognitive": 1,
-      "depth": 1,
+      "lines": 55,
+      "functionLines": 25,
+      "complexity": 6,
+      "cognitive": 5,
+      "depth": 2,
       "params": 2,
-      "statements": 4
+      "statements": 9
     },
     "apps/api/src/importer/copy.types.ts": {
       "lines": 33,
@@ -1374,16 +1374,16 @@
       "statements": 22
     },
     "apps/api/src/importer/map.plan.ts": {
-      "lines": 212,
-      "functionLines": 42,
+      "lines": 233,
+      "functionLines": 48,
       "complexity": 8,
-      "cognitive": 5,
+      "cognitive": 6,
       "depth": 2,
       "params": 5,
-      "statements": 15
+      "statements": 18
     },
     "apps/api/src/importer/map.samples.spec.ts": {
-      "complexity": 2,
+      "complexity": 3,
       "cognitive": 0,
       "depth": 0,
       "params": 2,

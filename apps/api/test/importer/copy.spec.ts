@@ -212,6 +212,56 @@ describe('placeFile — idempotency and conflicts', () => {
     expect(await readFile(source, 'utf8')).toBe('the real episode');
     expect(existsSync(source)).toBe(true);
   });
+
+  it('writes nothing when a later episode of the plan clashes with an existing target', async () => {
+    const root = await makeTempRoot();
+    const firstSource = await writeSource(
+      path.join(root, 'downloads'),
+      '[Group] Yagate Kimi ni Naru - 01 [1080p].mkv',
+      'first episode payload',
+    );
+    const secondSource = await writeSource(
+      path.join(root, 'downloads'),
+      '[Group] Yagate Kimi ni Naru - 02 [1080p].mkv',
+      'second episode payload',
+    );
+    const library = path.join(root, 'library');
+    const sources = [firstSource, secondSource];
+    const plan = planImport({
+      files: await Promise.all(
+        sources.map(async (sourcePath) => ({
+          path: sourcePath,
+          size: (await stat(sourcePath)).size,
+        })),
+      ),
+      seriesTitleRomaji: 'Yagate Kimi ni Naru',
+      season: 1,
+      isSeasonPack: false,
+      libraryRoot: library,
+    });
+    const firstTarget = plan.episodes.find((episode) => episode.episodeNumber === 1)!.targetPath;
+    const secondTarget = plan.episodes.find((episode) => episode.episodeNumber === 2)!.targetPath;
+    await mkdir(path.dirname(secondTarget), { recursive: true });
+    await writeFile(secondTarget, 'a different E02 already in the library');
+
+    // ANTES: only the conflicting target exists; the writable episode has no file yet.
+    expect(plan.episodes.map((episode) => episode.episodeNumber)).toEqual([1, 2]);
+    expect(existsSync(firstTarget)).toBe(false);
+    expect(await readFile(secondTarget, 'utf8')).toBe('a different E02 already in the library');
+
+    const result = await placeFile(plan, { mode: 'copy' });
+
+    // DEPOIS: the clash is reported, but the first episode was never written at all.
+    expect(result.conflicts).toEqual([{ path: secondTarget, reason: 'target_exists' }]);
+    expect(result.placed).toEqual([]);
+    expect(result.skipped).toEqual([]);
+    expect(existsSync(firstTarget)).toBe(false);
+    const libraryEntries = await readdir(path.dirname(firstTarget));
+    expect(libraryEntries).not.toContain(path.basename(firstTarget));
+    expect(libraryEntries.filter((name) => name.endsWith('.part'))).toEqual([]);
+    expect(await readFile(secondTarget, 'utf8')).toBe('a different E02 already in the library');
+    expect(plan.episodes.every((episode) => existsSync(episode.sourcePath))).toBe(true);
+  });
 });
 
 describe('placeFile — hardlink modes', () => {

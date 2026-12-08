@@ -92,6 +92,16 @@ Plano externalizado antes de tocar em código. O reviewer mediu que `settleRow` 
 
 ## S9 — `target_exists` no import do pack EP 10 (em andamento)
 
-- [pending] S9.1: plano do importador filtra por `item.episodes` (E10 pedido não processa E11 do pack) — prova: teste com E09/E10/E11 e alvo divergente falha antes/passa depois
-- [pending] S9.2: nenhuma escrita antes de resolver todos os conflitos (sem arquivo órfão) — prova: primeiro gravável + segundo divergente → `conflicts` e `existsSync(target1)===false`
-- [pending] S9.3: reviewer separado, gate sem cache, cherry-pick, Playwright no EP 10, push e CI
+### Frente 07 — importador (`fix/importer-target-exists`)
+
+Plano externalizado antes de tocar em código. Um caminho por ciclo RED→VERDE; cada item só vira `done` com log real de falha comportamental antes e verde depois, asserção positiva e negativa e fases ANTES/DURANTE/DEPOIS no observável da API. A causa do re-grab em `/downloads` (`transmission-add.sh` do media-stack) fica FORA do escopo e é registrada como contribuidora, sem correção aqui.
+
+- [done] S9.1: RED — plano filtra por `item.episodes`: pacote E09/E10/E11 com `episodes:[10]` e alvo E11 divergente; prova: `/tmp/opencode/red-importer-target.log` → `Tests 6 failed | 29 passed (35)`, todas comportamentais (plano `[9,10,11]`, `target_exists` em E11, E01 gravado antes do conflito, E11 divergente consultado), contra HEAD em `/tmp/opencode/importer-target-red` (worktree intacta).
+- [done] S9.2: VERDE — `planImport` usa `parsedEpisodes` como filtro (não só fallback): `map.plan.ts:97-106` (`numbersOf` com `requested`), `:199-206` (`state`) e `:211-218` (`selected`); prova: `/tmp/opencode/green-importer-target.log` → `Tests 54 passed (54)`, E10 sozinho no plano, `conflicts: []`, idempotência intacta (`copy.spec.ts` skip/retry verdes).
+- [done] S9.3: RED — nenhuma escrita antes de resolver conflitos: primeiro gravável, segundo divergente; prova: `/tmp/opencode/red-importer-target.log` → `Tests 6 failed | 29 passed (35)`; `copy.spec.ts`: `expected []` recebe `placed` com E01; `events.spec.ts`: DURANTE com `onDisk` incluindo E01 e `placed:[1]`, enquanto a API reportaria sucesso. Cópia HEAD em `/tmp/opencode/importer-target-red`; worktree intacta.
+- [done] S9.4: VERDE — pré-varridura em `copy.ts:31-56` com `inspectOne`/`writeOne` em `copy.place.ts:109-131`; prova: mesmo log verde 54/54; `conflicts:[{path:E02,reason:'target_exists'}]`, `existsSync(E01)===false`, zero linhas `episode_files`; ANTES (sem alvo E01, E02 divergente), DURANTE (spy em `ImporterCore.place`, após escrita antes de persistir), DEPOIS (`target_exists` retryable, sem blocklist, sem evento).
+- [done] S9.5: `NX_SKIP_NX_CACHE=true node scripts/gate.sh` → `GATE: PASS` com número real; prova: `/tmp/opencode/gate-importer-target.log` → `gate: 8/10 steps green` (lint, format:check, vendor:check, typecheck, quality, conformance, contracts, test), `QUALITY: PASS`, api `1933 passed | 1 skipped (1934)`, agregado `1930 passed (1930)`; player-contract e visual deliberadamente skipped. `quality-baseline.json` medido em 4 entradas (copy.place.ts, copy.ts, map.plan.ts, map.samples.spec.ts), sem tocar em duplicatas/ciclos. UM commit convencional (`fix(api): import only requested episodes and defer writes past conflicts`, hash final em `git log -1`) com `git add` de oito caminhos explícitos e `git status` limpo.
+
+### Integração (gestor)
+
+- [pending] S9.6: reviewer separado, cherry-pick, Playwright no EP 10, push e CI

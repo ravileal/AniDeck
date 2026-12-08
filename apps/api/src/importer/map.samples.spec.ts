@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { planImport } from './map.plan.js';
 import { SAMPLE_MIN_BYTES, isVideoFile, rejectNonVideos, samplePathsOf } from './map.samples.js';
 import type { ImportFile, UnmatchedFile } from './map.types.js';
 
@@ -56,5 +57,53 @@ describe('rejectNonVideos', () => {
       { path: '/x/sample.mkv', reason: 'sample' },
     ]);
     expect(warnings).toEqual(['ignored sample file: /x/sample.mkv']);
+  });
+});
+
+describe('planImport — episodes requested by the queue item', () => {
+  const pack = [
+    file('/pack/Series - 09 [1080p].mkv'),
+    file('/pack/Series - 10 [1080p].mkv'),
+    file('/pack/Series - 11 [1080p].mkv'),
+  ];
+
+  it('plans only E10 when the item asks for E10, leaving E09/E11 of the pack out', () => {
+    const plan = planImport({
+      files: pack,
+      seriesTitleRomaji: 'Series',
+      season: 1,
+      parsedEpisodes: [10],
+      isSeasonPack: true,
+      libraryRoot: '/library',
+    });
+
+    expect(plan.episodes.map((episode) => episode.episodeNumber)).toEqual([10]);
+    expect(plan.episodes[0]?.sourcePath).toBe('/pack/Series - 10 [1080p].mkv');
+    expect(plan.episodes[0]?.targetPath).toContain('S01E10');
+  });
+
+  it('keeps every file of the pack when the item names no episodes', () => {
+    const plan = planImport({
+      files: pack,
+      seriesTitleRomaji: 'Series',
+      season: 1,
+      isSeasonPack: true,
+      libraryRoot: '/library',
+    });
+
+    expect(plan.episodes.map((episode) => episode.episodeNumber)).toEqual([9, 10, 11]);
+  });
+
+  it('plans the requested number of a multi-episode file instead of its first number', () => {
+    const plan = planImport({
+      files: [file('/pack/Series - S01E01-E02 [1080p].mkv')],
+      seriesTitleRomaji: 'Series',
+      season: 1,
+      parsedEpisodes: [2],
+      isSeasonPack: false,
+      libraryRoot: '/library',
+    });
+
+    expect(plan.episodes.map((episode) => episode.episodeNumber)).toEqual([2]);
   });
 });
