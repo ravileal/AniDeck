@@ -1,9 +1,8 @@
+import { GRAB_ACTIVE_STATES } from '../../../../../packages/domain/src/playback-rules.js';
 /**
- * The state vocabularies of the persistence layer (T1.1).
- *
- * Repositories speak these types only — never database rows. `packages/domain` (T1.2) builds the
- * queue state machine on top of the same vocabulary, so the state list is declared once, here,
- * matching docs/contracts.md `QueueItemDTO.state`.
+ * The state vocabularies of the persistence layer (T1.1). Repositories speak these types only —
+ * never database rows. `packages/domain` owns the derived playback rules; this module names the
+ * persistence view of them, matching docs/contracts.md `QueueItemDTO.state`.
  */
 
 /**
@@ -25,8 +24,8 @@ export const QUEUE_STATES = [
 
 export type QueueState = (typeof QUEUE_STATES)[number];
 
-/** States that still occupy the release: `POST /api/v1/queue` is idempotent over these. */
-export const ACTIVE_QUEUE_STATES = ['queued', 'published', 'downloading'] as const;
+/** Grab idempotency only: the canonical list is in the domain; `importing` is not part of it. */
+export const ACTIVE_QUEUE_STATES = GRAB_ACTIVE_STATES;
 
 /**
  * States a queue item never leaves. `failed` climbs back only through an explicit retry

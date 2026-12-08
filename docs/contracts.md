@@ -802,6 +802,13 @@ configured" (no `PLAYER_URL`) or "no token" — and both are present on **every*
 mount before anything is playable. `playerUrl` stays for the old consumers and for a manual
 `curl`; nothing in this repo navigates with it any more.
 
+Two fields are deliberately **derived and kept**, not removed: `playerUrl` is the old single-string
+form of `playerBaseUrl` + `playerToken`, and `subtitle.source` repeats `subtitle.track.source`
+(`"none"` when there is no track). Both remain on every answer so an older web bundle or a manual
+consumer keeps working; the in-repo web reads the apart pair and the track's own source, and never
+recomputes either field. Removing them would break the frozen HTTP shape, so any future removal is
+a contract change that has to be versioned here first.
+
 **The row behind an episode.** `GET …/episodes/:id/playback` resolves the episode to the queue row
 that produced it with the same rule `GET …/download` and the `subtitle.status` subscriber use: the
 rows of that `(series, season)` that name the episode, an `imported` row winning over a newer re-grab.

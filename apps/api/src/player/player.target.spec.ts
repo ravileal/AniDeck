@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { isLiveDownloadState, normaliseInfoHashOrNull } from '@ravileal/anime-tracker-domain';
 import type { Episode, QueueItemWithContext } from '../db/types.js';
 import {
   deletedFromLibrary,
-  isDownloadInFlight,
   isLive,
   libraryCandidates,
-  normalizeHash,
   pickProducingRow,
   playbackTargetOf,
 } from './player.target.js';
@@ -49,21 +48,19 @@ const row = (overrides: Partial<QueueItemWithContext> = {}): QueueItemWithContex
   ...overrides,
 });
 
-describe('normalizeHash', () => {
+describe('the shared normaliser and live-state list', () => {
   it('trims and lower-cases, and answers null for nothing', () => {
-    expect(normalizeHash(' ABCDEF0123 ')).toBe('abcdef0123');
-    expect(normalizeHash('   ')).toBeNull();
-    expect(normalizeHash(null)).toBeNull();
+    expect(normaliseInfoHashOrNull(' ABCDEF0123 ')).toBe('abcdef0123');
+    expect(normaliseInfoHashOrNull('   ')).toBeNull();
+    expect(normaliseInfoHashOrNull(null)).toBeNull();
   });
-});
 
-describe('isDownloadInFlight', () => {
   it('covers the four states that legitimately have no library file yet', () => {
     for (const state of ['queued', 'published', 'downloading', 'importing'] as const) {
-      expect(isDownloadInFlight(state)).toBe(true);
+      expect(isLiveDownloadState(state)).toBe(true);
     }
     for (const state of ['imported', 'failed'] as const) {
-      expect(isDownloadInFlight(state)).toBe(false);
+      expect(isLiveDownloadState(state)).toBe(false);
     }
   });
 });

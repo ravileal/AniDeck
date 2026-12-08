@@ -1,4 +1,5 @@
 import { BadGatewayException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { normaliseInfoHashOrNull } from '@ravileal/anime-tracker-domain';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { EPISODE_REPOSITORY, QUEUE_REPOSITORY } from '../db/nest.providers.js';
@@ -21,7 +22,6 @@ import { PlayerProbes } from './player.probes.js';
 import { PlaybackResolver } from './player.resolver.js';
 import { PlayerSessions } from './player.sessions.js';
 import { SubtitleDecision } from './player.subtitle-decision.js';
-import { normalizeHash } from './player.target.js';
 import type { PreparePlaybackInput, PreparedPlayback } from './player.target.js';
 import { PlayerUrls } from './player.urls.js';
 
@@ -144,7 +144,7 @@ export class PlayerService implements PlayerFileVerdictPort, PlayerSessionPort {
   async preparePlayback(input: PreparePlaybackInput): Promise<PreparedPlayback> {
     this.requireEnabled();
 
-    const hash = normalizeHash(input.hash);
+    const hash = normaliseInfoHashOrNull(input.hash);
     if (hash === null) return this.magnetUnavailable(input.title, input.origin);
 
     const prepared = await this.ensureTorrent(hash, input);

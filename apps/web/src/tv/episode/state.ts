@@ -1,3 +1,7 @@
+import {
+  isPlayableAnswer,
+  isWatchableNow,
+} from '../../../../../packages/domain/src/playback-rules.js';
 import type { TransferVerdict } from '../../api/transfer';
 import type { QueuePhase, QueueState } from '../../api/types';
 import { upcomingNote } from './copy';
@@ -156,22 +160,6 @@ const isAheadOf = (airDate: string | null, now: number): boolean => {
   return Number.isFinite(at) && at > now;
 };
 
-/** The answer, when it is an answer at all: `enabled` and a mode that serves something. */
-const playableAnswer = (playback: EpisodePlaybackAnswer | null): EpisodePlaybackAnswer | null => {
-  if (playback === null || playback.enabled !== true) return null;
-  return playback.mode === 'none' ? null : playback;
-};
-
-/**
- * Whether an episode with **no file yet** can be watched while it lands (T64).
- *
- * Only a `live` answer counts there: `file` describes a file on disk, so a `file` answer read before
- * a deletion is exactly the stale answer the union exists to refuse. The fileless rows that answer
- * `live` (translation pending import) are the ones the viewer can really stream.
- */
-const watchableInFlight = (hasFile: boolean, answer: EpisodePlaybackAnswer | null): boolean =>
-  answer !== null && (hasFile || answer.mode === 'live');
-
 const phaseOf = (download: EpisodeDownloadRef): QueuePhase =>
   download.phase ?? LEGACY_PHASE[download.state];
 
@@ -303,13 +291,14 @@ const nothingToGrabStep = (
  */
 export function deriveEpisodeCardState(input: EpisodeCardInput): EpisodeCardState {
   const { episode, playback } = input;
-  const answer = playableAnswer(playback);
+  // The fileless-row rule lives in the shared helper: a stale `file` answer never wins here.
+  const answer = isPlayableAnswer(playback) ? playback : null;
 
   return (
     removalStep(input.removal) ??
     calendarStep(episode, input.now) ??
     fileStep(input, answer) ??
-    queueStep(input, watchableInFlight(episode.hasFile === true, answer)) ??
+    queueStep(input, isWatchableNow(episode.hasFile === true, answer)) ??
     nothingToGrabStep(episode, playback) ?? { kind: 'missing' }
   );
 }

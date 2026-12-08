@@ -1,4 +1,5 @@
 import { NotFoundException, type Logger } from '@nestjs/common';
+import { isLiveDownloadState, normaliseInfoHashOrNull } from '@ravileal/anime-tracker-domain';
 import type { AppConfig } from '../config/config.js';
 import type { EpisodeRepository, QueueRepository } from '../db/ports.js';
 import type { Episode, QueueItem, QueueItemWithContext } from '../db/types.js';
@@ -15,14 +16,7 @@ import type { PlayerPort, PlayerTorrent } from './player.port.js';
 import type { PlayerProbes } from './player.probes.js';
 import type { PlayerSessions } from './player.sessions.js';
 import type { SubtitleDecision } from './player.subtitle-decision.js';
-import {
-  deletedFromLibrary,
-  isDownloadInFlight,
-  isLive,
-  normalizeHash,
-  playbackTargetOf,
-  pickProducingRow,
-} from './player.target.js';
+import { deletedFromLibrary, isLive, playbackTargetOf, pickProducingRow } from './player.target.js';
 import type { PlaybackTarget } from './player.target.js';
 import type { PlayerUrls } from './player.urls.js';
 import { pickVideoIndex } from './thumb.js';
@@ -85,7 +79,7 @@ export class PlaybackResolver {
     // T45/T47: `has_file` is the only authority on whether there is a library file to play; a
     // download still in flight keeps `assistir enquanto baixa` exactly as before.
     const fileRemoved = deletedFromLibrary(row, episode.number);
-    if (!episode.hasFile && !isDownloadInFlight(row.state)) {
+    if (!episode.hasFile && !isLiveDownloadState(row.state)) {
       if (fileRemoved) this.logRemovedFile(row, `episode ${episode.id}`);
       return this.deps.answers.unplayable('no_file', episode.title, origin);
     }
@@ -131,7 +125,7 @@ export class PlaybackResolver {
    */
   private async playbackOf(target: PlaybackTarget, origin?: string): Promise<PlaybackDto> {
     const notes: string[] = [];
-    const hash = normalizeHash(target.row.infoHash);
+    const hash = normaliseInfoHashOrNull(target.row.infoHash);
     const title = target.episode?.title ?? '';
 
     // T73: the library file answers first, before the torrent is even looked at (see `LibraryPlayback`).
@@ -197,7 +191,7 @@ export class PlaybackResolver {
     } catch (error) {
       throw playerUnreachable(this.deps.logger, 'listTorrents', error);
     }
-    return torrents.find((candidate) => candidate.hash === hash) ?? null;
+    return torrents.find((candidate) => normaliseInfoHashOrNull(candidate.hash) === hash) ?? null;
   }
 
   /** `live`/`file` answer for a torrent the player carries at a known video index. */

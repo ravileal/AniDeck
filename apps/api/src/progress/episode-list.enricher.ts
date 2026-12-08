@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { normaliseInfoHashOrNull } from '../../../../packages/domain/src/hash.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { resolveWatchedRemainingRatio } from '../db/config.js';
@@ -79,7 +80,9 @@ export class EpisodeListEnricher {
 
   /** The player's torrent list by infohash; `{}` when the feature is off, unset or unreachable. */
   private async torrents(episodes: readonly EpisodeDto[]): Promise<Map<string, PlayerTorrent>> {
-    const wanted = episodes.some((episode) => normaliseHash(episode.download?.infoHash) !== null);
+    const wanted = episodes.some(
+      (episode) => normaliseInfoHashOrNull(episode.download?.infoHash) !== null,
+    );
     // No public player, no player feature, or no episode with a torrent: nothing to ask about.
     if (!wanted || !this.config.playerEnabled || this.config.playerUrl === '') return new Map();
 
@@ -119,7 +122,7 @@ interface ThumbRequest {
  */
 const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string | null)[] = [
   (config, { episode, progress, sourcePath, torrents, origin }) => {
-    const hash = normaliseHash(episode.download?.infoHash);
+    const hash = normaliseInfoHashOrNull(episode.download?.infoHash);
     const torrent = hash === null ? undefined : torrents.get(hash);
     if (torrent === undefined || hash === null) return null;
     const index = pickVideoIndex(torrent, sourcePath);
@@ -136,12 +139,6 @@ const THUMB_SOURCES: readonly ((config: AppConfig, row: ThumbRequest) => string 
     return localThumbUrl(config, libraryRef(file), seconds, origin);
   },
 ];
-
-/** `PLAYER` keys everything by the lower-case infohash; an empty one is "no torrent". */
-const normaliseHash = (infoHash: string | null | undefined): string | null => {
-  const hash = (infoHash ?? '').trim().toLowerCase();
-  return hash === '' ? null : hash;
-};
 
 const describe = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);

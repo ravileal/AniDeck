@@ -12,11 +12,11 @@
 Plano externalizado antes de tocar em código. Três frentes independentes, uma worktree e um executor por frente; reviewer separado e read-only por frente; gestor mede por fora e integra por cherry-pick (sem merge).
 
 ### Frente 01 — API/front rules (`hygiene/api-rules`)
-- [pending] S7.1.1: unificar estados vivos e nomes (`ACTIVE_QUEUE_STATES` vs `DOWNLOAD_IN_FLIGHT_STATES` vs `LIVE_DOWNLOAD_STATES`) — prova: teste com `importing` falha antes, passa depois
-- [pending] S7.1.2: centralizar regra `playable` preservando `imported`-sem-arquivo — prova: teste com answer obsoleto falha antes, passa depois
-- [pending] S7.1.3: unificar normalização de hash e derivação de `phase`; remover `phaseOfState` — prova: teste com hash maiúsculo/SPACE falha antes, passa depois
-- [pending] S7.1.4: corrigir comentário de `watch.service.ts` e contratos DTO/doc — prova: diff revisado pelo reviewer
-- [pending] S7.1.5: gate + commit + review por item de aceite
+- [done] S7.1.1: unificar estados vivos e nomes — prova: lista canônica em `packages/domain/src/playback-rules.ts:16,28` e predicates em `:25,36`; consumidores em `apps/api/src/db/types/states.ts:28`, `apps/api/src/watch/watch.service.ts:85`, `apps/web/src/tv/episodePlayback.ts:39`. Cópia temporária do HEAD falhou (`playback-rules.spec.ts`: `Cannot find module './hash.js'`; api: `expected [Array(3)] to deeply equal undefined`); árvore atual 3/3 + 4/4 verdes, com `importing` vivo para tocar e ausente do grab (`playback-rules.spec.ts:23-26,38-39`).
+- [done] S7.1.2: centralizar regra `playable` preservando `imported`-sem-arquivo — prova: helper puro em `packages/domain/src/playback-rules.ts:46,55`; consumidores em `apps/web/src/player/playbackTarget.ts:64`, `apps/web/src/tv/focus/series/episode.ts:65`, `apps/web/src/tv/episode/state.ts:295,301`. `playbackRules.test.ts:62-63` prova asserção positiva e negativa: answer `file` obsoleto sem arquivo não é watchable, com arquivo é; ANTES/DURANTE/DEPOIS em `playback-rules.spec.ts:32-47`.
+- [done] S7.1.3: unificar hash e derivação de `phase`; remover `phaseOfState` — prova: único helper em `packages/domain/src/hash.ts:7,13`, usado em `player.resolver.ts:128,194`, `player.service.ts:147`, `episode-list.enricher.ts:84,125`, `playbackTarget.ts:66`. Hash `ABCDEF0123` com espaços → `abcdef0123` em `playbackRules.test.ts:48` e `playback-rules.spec.ts:53` (vermelho no HEAD, verde agora). `phase` do DTO primeiro em `watch.resume.ts:30` e `state.ts:163`, fallback único em `states.ts:92`; `phaseOfState` ausente — `playback-rules.spec.ts:30` verde.
+- [done] S7.1.4: corrigir comentário e DTO/doc — prova: `apps/api/src/watch/watch.service.ts:16-22` agora nomeia o ramo `hasFile` que chama `forEpisode`/`forQueue`; `docs/contracts.md:805-811` documenta `playerUrl` e `subtitle.source` como derivados e mantidos, sem alterar o contrato HTTP (contract-drift 0 novos).
+- [done] S7.1.5: gate + commit + verificação por item — prova: `node scripts/gate.sh` → `GATE: PASS`, `8/10 steps green`, 1890 testes web verdes; `pnpm -s format:check` limpo; um commit convencional com `git add` de caminhos explícitos e `git status` limpo.
 
 ### Frente 02 — action rules (`hygiene/action-rules`)
 - [pending] S7.2.1: uma fonte de permissão para play/cancel entre avaliador, `actionsFor` e tabela — prova: teste de `missing`/`downloading` falha antes, passa depois

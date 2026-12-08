@@ -1,18 +1,18 @@
 import type { PlayerTarget } from '@ravileal/liveplay-player';
+import { normaliseInfoHashOrNull } from '../../../../packages/domain/src/hash.js';
+import { isPlayableAnswer } from '../../../../packages/domain/src/playback-rules.js';
 import { playerBaseUrl as legacyPlayerUrl, playerToken as bundleToken } from '../api/playback';
 import type { PlaybackDTO } from '../api/types';
 
 /**
- * What the player UI library opens, derived from the api's `/playback` answer (T38).
+ * What the player UI library opens, derived from the api's `/playback` answer (T38). Pure on
+ * purpose: both screens mount the same library from the same answer, so they cannot disagree.
  *
- * Pure on purpose: every rule here is a unit test, and the two screens (the TV's `/tv/play` and the
- * desktop's modal) mount the same library from the same answer, so they cannot disagree about what
- * is being played.
+ * The api hands `playerBaseUrl` (public origin, no `?token=`) and `playerToken` apart; the library
+ * appends the token itself. `playerUrl` stays for legacy iframe/deep-link consumers.
  *
- * The api hands the library two things — `playerBaseUrl` (public player origin, **no** `?token=`)
- * and `playerToken` (the credential, empty when the player runs without one) — because the library
- * takes `mount(el, {baseUrl, token, target})` and appends the token itself. `playerUrl` stays in the
- * contract for the old iframe/deep-link consumers and is only read as a fallback here.
+ * The verdict and hash rules come from the pure domain source: the web bundle has no alias for the
+ * domain root, so these two modules are bundled straight from `packages/domain/src`.
  */
 
 /** Public origin of the player, without any query string, or `null` when nothing is configured. */
@@ -61,10 +61,10 @@ export function playerCredential(playback: PlaybackDTO | null): string {
  * torrent branch needs both halves, because index `0` on the wrong file plays the wrong thing.
  */
 export function playbackTarget(playback: PlaybackDTO | null): PlayerTarget | null {
-  if (playback === null || playback.enabled !== true || playback.mode === 'none') return null;
+  if (!isPlayableAnswer(playback)) return null;
 
-  const hash = (playback.hash ?? '').trim();
-  if (hash !== '' && playback.file_index !== null) {
+  const hash = normaliseInfoHashOrNull(playback.hash);
+  if (hash !== null && playback.file_index !== null) {
     return { kind: 'torrent', hash, index: playback.file_index };
   }
 

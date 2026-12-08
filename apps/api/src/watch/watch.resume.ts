@@ -26,7 +26,7 @@ export interface ResumeFacts {
 const infoHashOf = (episode: EpisodeDto, row: QueueItem | null): string | null =>
   episode.download?.infoHash ?? row?.infoHash ?? null;
 
-/** The phase the answer carries: the row's own when known, else derived from state and preparation. */
+/** The DTO's phase wins; only an api that predates it derives one from state and preparation. */
 const phaseOf = (episode: EpisodeDto, row: QueueItem | null): QueuePhase =>
   episode.download?.phase ??
   queuePhaseOf(episode.download?.state ?? 'queued', row?.prepareState ?? null);
