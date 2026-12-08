@@ -897,6 +897,30 @@
   animation: tv-series-ring-spin 900ms linear infinite;
 }
 
+/* The share paints the button's edge too: one filled border on top of the turning inner ring. */
+.tv-series-cancel[data-download-progress]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+    var(--accent, #63a4ff) calc(var(--download-progress) * 1%),
+    rgb(255 255 255 / 14%) 0
+  );
+  -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, #0000 calc(100% - 3px), #000 calc(100% - 2px));
+  pointer-events: none;
+}
+
+/* A cancel already asking or on the wire is danger-toned, never green loading. */
+.tv-series-cancel[data-cancel-confirm='true'][data-download-progress]::before,
+.tv-series-cancel[data-cancel-busy='true'][data-download-progress]::before {
+  background: conic-gradient(
+    var(--danger, #ff6b6b) calc(var(--download-progress) * 1%),
+    rgb(255 255 255 / 14%) 0
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tv-series-cancel-ring,
   .tv-series-cancel-progress {

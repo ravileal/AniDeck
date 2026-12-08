@@ -7054,8 +7054,8 @@
       "statements": 7
     },
     "apps/web/src/tv/episode/episode-card/service/tagOrb.ts": {
-      "lines": 82,
-      "functionLines": 22,
+      "lines": 93,
+      "functionLines": 21,
       "complexity": 10,
       "cognitive": 4,
       "depth": 2,
@@ -9190,8 +9190,8 @@
     "keyVersion": 2,
     "percentage": 0,
     "clones": 0,
-    "lines": 83070,
-    "tokens": 433468,
+    "lines": 83105,
+    "tokens": 433929,
     "blocks": []
   }
 }

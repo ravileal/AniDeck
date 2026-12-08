@@ -245,8 +245,16 @@ describe('getCardConfig — labels, rings e data-*', () => {
     const fromDownloading = service.getCardConfig(
       derive(downloading, { pending: 'waiting', pendingAction: 'watch' }),
     );
-    expect(fromDownloading.tag).toEqual({ text: 'baixando 42%', tone: 'progress' });
+    expect(fromDownloading.tag).toEqual({ text: 'carregando player 42%', tone: 'progress' });
     expect(fromDownloading.orb).toBe('download');
+
+    const fromPreparing = service.getCardConfig(
+      derive(
+        { kind: 'preparing', playable: false },
+        { pending: 'waiting', pendingAction: 'watch' },
+      ),
+    );
+    expect(fromPreparing.tag).toEqual({ text: 'carregando player', tone: 'progress' });
   });
 
   it('moving com sample 0% imprime baixando 0% (vocabulário do statusTag)', () => {

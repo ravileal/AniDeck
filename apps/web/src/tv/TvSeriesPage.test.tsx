@@ -5317,6 +5317,13 @@ describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
     );
   });
 
+  it('preenche a borda do cancelar com a porcentagem do download, além do anel', () => {
+    const border = cssRule('.tv-series-cancel[data-download-progress]::before');
+    expect(border).toMatch(/conic-gradient\(/);
+    expect(border).toMatch(/var\(--download-progress\)/);
+    expect(border).toMatch(/mask:\s*radial-gradient/);
+  });
+
   it('o aro determinado do progresso lê a custom property e continua girando', () => {
     const blocks = [...seriesCss().matchAll(/\.tv-series-cancel-progress \{([^}]*)\}/g)].map(
       (match) => match[1] ?? '',
