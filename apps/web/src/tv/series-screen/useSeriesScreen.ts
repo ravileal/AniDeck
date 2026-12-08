@@ -21,6 +21,9 @@ import type { SeriesRing } from './useSeriesRing';
 import type { SeriesSituationState } from './useSeriesSituation';
 import type { PendingState } from './pending';
 
+/** A screen built by a unit test needs no season read; only the live screen has one to re-run. */
+const noop = (): void => {};
+
 /** The season as the ring paints it, plus the failure dialog's open row (T87) — all readings. */
 export interface SeriesScreenOptions {
   seriesId: number;
@@ -32,6 +35,8 @@ export interface SeriesScreenOptions {
   error: ApiError | null;
   /** `true` once every identity of the season has an answer — an empty season needs it to speak. */
   answered: boolean;
+  /** Re-reads the season: the terminal queue frame asks for it, once per transition. */
+  reload?: () => void;
   situation: SeriesSituationState;
   actions: EpisodeActions;
   removal: SeriesRemoval;
@@ -67,6 +72,7 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
     loading,
     error,
     answered,
+    reload,
     situation,
     actions,
     removal,
@@ -85,8 +91,9 @@ export function useSeriesScreen(options: SeriesScreenOptions): SeriesScreenState
       ),
     [episodes],
   );
-  // The client's own verdict per row: the only evidence that may say a row is downloading.
-  const transfers = useEpisodeTransfers(seriesId, episodes, anyDownloading);
+  // The client's own verdict per row: the only evidence that may say a row is downloading. The same
+  // stream also says when the import ended, and that is the one moment the stale season is re-read.
+  const transfers = useEpisodeTransfers(seriesId, episodes, anyDownloading, reload ?? noop);
   const { removalKey, removingDelete, noticeKey, disarmDelete, deleteRow } = removal;
   /** T87: the failure's dialog is screen state now, because the ring's OK and the corner share it. */
   const [failureKey, setFailureKey] = useState<string | null>(null);

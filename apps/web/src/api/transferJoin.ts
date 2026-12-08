@@ -25,22 +25,35 @@ export const transferForEpisode = (
     state: QueueState;
     phase?: QueuePhase | null;
     source?: { infoHash?: string | null } | null;
+    /** The importer's placed files; one of them for this episode proves the row finished. */
+    files?: readonly { episode: number }[] | null;
   }[],
   torrents: ReadonlyMap<string, TorrentProgressDTO>,
   target: { seriesId: number; season: number; number: number },
   clientKnown: boolean,
 ): TransferVerdict | null => {
-  for (const row of rows) {
-    if (row.series?.id !== target.seriesId) continue;
-    if (row.season !== target.season) continue;
-    if (!Array.isArray(row.episodes) || !row.episodes.includes(target.number)) continue;
-    const hash = row.source?.infoHash?.toLowerCase() ?? '';
-    return transferOf({
-      state: row.state,
-      phase: row.phase ?? null,
-      sample: hash === '' ? null : (torrents.get(hash) ?? null),
-      clientKnown,
-    });
-  }
-  return null;
+  const covers = (row: (typeof rows)[number]): boolean =>
+    row.series?.id === target.seriesId &&
+    row.season === target.season &&
+    Array.isArray(row.episodes) &&
+    row.episodes.includes(target.number);
+  /**
+   * The order `watchReadiness.ts` uses: a row that already placed the file, then a row still in
+   * flight (a retry next to a failed attempt), only then a terminal row. Picking the first covering
+   * row let a stale torrent keep the percent ring alive over an imported episode (spec 10, item 3).
+   */
+  const terminal: ReadonlySet<QueueState> = new Set(['imported', 'failed', 'cancelled', 'swapped']);
+  const chosen =
+    rows.find((row) => covers(row) && row.files?.some((file) => file.episode === target.number)) ??
+    rows.find((row) => covers(row) && !terminal.has(row.state)) ??
+    rows.find(covers);
+  if (chosen === undefined) return null;
+
+  const hash = chosen.source?.infoHash?.toLowerCase() ?? '';
+  return transferOf({
+    state: chosen.state,
+    phase: chosen.phase ?? null,
+    sample: hash === '' ? null : (torrents.get(hash) ?? null),
+    clientKnown,
+  });
 };

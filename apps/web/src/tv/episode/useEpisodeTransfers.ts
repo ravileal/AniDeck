@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isStale, indexProgress, openQueueStream } from '../../api/queueStream';
 import { transferForEpisode } from '../../api/transferJoin';
 import type { TransferVerdict } from '../../api/transfer';
-import type { QueueItemDTO, TorrentProgressDTO } from '../../api/types';
+import type { QueueItemDTO, QueueState, TorrentProgressDTO } from '../../api/types';
 import { episodeKey } from '../seriesNavigation';
 import type { TvEpisode } from '../tvSeriesApi';
 
@@ -27,10 +27,41 @@ type VerdictMap = ReadonlyMap<string, TransferVerdict>;
 
 const NONE: VerdictMap = new Map();
 
+/** Rows after which the queue will not move again by itself (plus the import_failed reason). */
+const TERMINAL_STATES: ReadonlySet<QueueState> = new Set<QueueState>([
+  'imported',
+  'failed',
+  'cancelled',
+  'swapped',
+]);
+
+/** The terminal transitions a frame asks the caller to re-read the season for, deduped by key. */
+export const terminalKeysOf = (
+  items: readonly QueueItemDTO[],
+  seriesId: number,
+  episodes: readonly TvEpisode[],
+): string[] => {
+  const seasonKeys = new Set(episodes.map((episode) => `${episode.season}:${episode.number}`));
+  const keys: string[] = [];
+  for (const row of items) {
+    if (row.series?.id !== seriesId || !Array.isArray(row.episodes)) continue;
+    const covered = row.episodes.filter((number) => seasonKeys.has(`${row.season}:${number}`));
+    if (covered.length === 0) continue;
+    const hasFile =
+      Array.isArray(row.files) &&
+      row.files.some((file) => file.episode !== null && covered.includes(file.episode));
+    if (!hasFile && !TERMINAL_STATES.has(row.state)) continue;
+    keys.push(`${row.id}|${row.state}|${hasFile ? 'file' : 'no-file'}`);
+  }
+  return keys;
+};
+
 export function useEpisodeTransfers(
   seriesId: number,
   episodes: readonly TvEpisode[],
   enabled: boolean,
+  /** Called once per terminal transition observed on a row covering this season. */
+  onTerminal?: () => void,
 ): VerdictMap {
   const [verdicts, setVerdicts] = useState<VerdictMap>(NONE);
 
@@ -41,6 +72,13 @@ export function useEpisodeTransfers(
   const torrentsRef = useRef<ReadonlyMap<string, TorrentProgressDTO>>(new Map());
   const sampledAtRef = useRef<string | null>(null);
   const hubLiveRef = useRef(false);
+  // `event: queue` frames arrive in order on the wire but not necessarily in revision order: a late
+  // frame describes the past and must never replace a newer verdict (api/queueStream.ts:34-37).
+  const revisionRef = useRef<number | null>(null);
+  /** One re-read per id+state+file transition, never one per frame (spec 10, item 1). */
+  const seenTransitionsRef = useRef<ReadonlySet<string>>(new Set());
+  const onTerminalRef = useRef(onTerminal);
+  onTerminalRef.current = onTerminal;
 
   const recompute = useCallback(
     (alive: () => boolean): void => {
@@ -79,6 +117,7 @@ export function useEpisodeTransfers(
       torrentsRef.current = new Map();
       sampledAtRef.current = null;
       hubLiveRef.current = false;
+      revisionRef.current = null;
       setVerdicts(NONE);
       return;
     }
@@ -88,8 +127,17 @@ export function useEpisodeTransfers(
     const close = openQueueStream({
       onQueue: (snapshot) => {
         if (!mounted) return;
+        if (revisionRef.current !== null && snapshot.revision <= revisionRef.current) return;
+        revisionRef.current = snapshot.revision;
         queueRef.current = snapshot.items;
         recompute(alive);
+        // The season is re-read once when the import lands — no page event, no per-frame poll. The
+        // set survives the stream's close so a re-subscription cannot ask the same answer twice.
+        for (const key of terminalKeysOf(snapshot.items, seriesId, episodesRef.current)) {
+          if (seenTransitionsRef.current.has(key)) continue;
+          seenTransitionsRef.current = new Set([...seenTransitionsRef.current, key]);
+          onTerminalRef.current?.();
+        }
       },
       onProgress: (envelope) => {
         if (!mounted) return;
@@ -108,7 +156,7 @@ export function useEpisodeTransfers(
       mounted = false;
       close();
     };
-  }, [enabled, recompute]);
+  }, [enabled, recompute, seriesId]);
 
   // A row that starts downloading after the subscription is up has no frame of its own yet.
   useEffect(() => {

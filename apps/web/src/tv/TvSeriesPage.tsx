@@ -133,6 +133,7 @@ export function TvSeriesPage(): ReactElement {
     loading: data.loading,
     error: data.error,
     answered: data.answered,
+    reload,
     situation,
     actions,
     removal,

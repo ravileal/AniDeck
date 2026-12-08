@@ -4187,13 +4187,13 @@
       "statements": 13
     },
     "apps/web/src/api/transferJoin.ts": {
-      "lines": 46,
-      "functionLines": 27,
-      "complexity": 13,
-      "cognitive": 9,
-      "depth": 2,
+      "lines": 59,
+      "functionLines": 40,
+      "complexity": 10,
+      "cognitive": 2,
+      "depth": 1,
       "params": 4,
-      "statements": 7
+      "statements": 6
     },
     "apps/web/src/api/tv/calls.ts": {
       "lines": 262,
@@ -6611,11 +6611,11 @@
       "cognitive": 9,
       "depth": 3,
       "params": 3,
-      "statements": 37
+      "statements": 39
     },
     "apps/web/src/tv/TvSeriesPage.tsx": {
-      "lines": 185,
-      "functionLines": 125,
+      "lines": 186,
+      "functionLines": 126,
       "complexity": 3,
       "cognitive": 2,
       "depth": 0,
@@ -7206,13 +7206,13 @@
       "statements": 21
     },
     "apps/web/src/tv/episode/useEpisodeTransfers.ts": {
-      "lines": 119,
-      "functionLines": 90,
-      "complexity": 5,
-      "cognitive": 5,
+      "lines": 167,
+      "functionLines": 109,
+      "complexity": 10,
+      "cognitive": 11,
       "depth": 2,
-      "params": 3,
-      "statements": 11
+      "params": 4,
+      "statements": 15
     },
     "apps/web/src/tv/episode/useRowSubfocus.test.ts": {
       "complexity": 2,
@@ -7961,8 +7961,8 @@
       "statements": 5
     },
     "apps/web/src/tv/series-screen/useSeriesScreen.ts": {
-      "lines": 179,
-      "functionLines": 119,
+      "lines": 186,
+      "functionLines": 121,
       "complexity": 7,
       "cognitive": 4,
       "depth": 2,

@@ -5652,3 +5652,185 @@ describe('<TvSeriesPage /> — badge de status e dado fresco (lane tv-status-tag
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// spec 10 — a temporada é re-lida no frame terminal, sem pageshow e sem polling
+// ---------------------------------------------------------------------------
+
+describe('<TvSeriesPage /> — re-leitura da temporada no fim do download', () => {
+  it('rele a temporada uma vez por transição terminal, sem pageshow nem visibilitychange', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+
+    const downloading = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          progress: null,
+          thumbUrl: null,
+          status: 'downloading',
+          download: {
+            queueItemId: 'q-1',
+            state: 'downloading',
+            phase: 'downloading',
+            infoHash: HASH.toLowerCase(),
+            prepareError: null,
+            lastError: null,
+            jumpedAt: null,
+          },
+        }),
+        episode({
+          id: 15,
+          number: 2,
+          hasFile: false,
+          progress: null,
+          thumbUrl: null,
+          download: null,
+        }),
+      ],
+    });
+    const imported = (): TvSeriesDetail => ({
+      ...downloading,
+      episodes: downloading.episodes.map((row) =>
+        row.number !== 1
+          ? row
+          : {
+              ...row,
+              hasFile: true,
+              status: 'imported',
+              download: {
+                ...(row.download as NonNullable<TvEpisode['download']>),
+                state: 'imported',
+                phase: 'imported',
+              },
+            },
+      ),
+    });
+
+    let reads = 0;
+    let watches = 0;
+    let switched = false;
+    let resolveRead: (() => void) | null = null;
+    stubFetch({
+      '/api/v1/series/2': () => {
+        reads += 1;
+        if (switched)
+          return new Promise<Response>((resolve) => {
+            resolveRead = () => resolve(jsonResponse({ body: imported() }));
+          });
+        return Promise.resolve(jsonResponse({ body: downloading }));
+      },
+      '/api/v1/episodes/14/playback': () =>
+        jsonResponse({
+          body: switched
+            ? playable()
+            : { ...playable(), mode: 'none', hash: null, file_index: null, reason: 'no_download' },
+        }),
+      'POST /api/v1/series/2/episodes/4/2/watch': () => {
+        watches += 1;
+        return jsonResponse({ status: 202, body: { queueItemId: 'q-2', playback: null } });
+      },
+      '/api/v1/series/2/episodes/4/2/download': () =>
+        jsonResponse({ status: 404, body: { error: 'no_download' } }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/tv/series/2']}>
+        <Routes>
+          <Route path="/tv/series/:id" element={<TvSeriesPage />} />
+          <Route path="/tv/play" element={<PlayProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // ANTES: the first read is the stale one, and the card really shows a cancelable download.
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    await waitFor(() => expect(reads).toBe(1));
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-playable')).toBe('false');
+    expect(document.querySelector('[data-cancel-id="4:1"]')).not.toBeNull();
+
+    // The POST is accepted; the screen's own sync list re-read happens before we switch the answer.
+    fireEvent.click(nodeOf('[data-download-id="4:2"]'));
+    await waitFor(() => expect(watches).toBe(1));
+    await waitFor(() => expect(reads).toBe(2));
+    switched = true;
+
+    const stream = onlyStream();
+    expect(stream.url).toBe('/api/v1/queue/stream');
+    await act(async () => {
+      stream.emit('hub', { state: 'live', attempts: 0 });
+      stream.emit('progress', progressFrame(42, 600));
+      stream.emit(
+        'queue',
+        queueFrame([
+          queueRow({
+            id: 'q-1',
+            state: 'downloading',
+            source: { infoHash: HASH.toLowerCase() } as QueueItemDTO['source'],
+          }),
+        ]),
+      );
+    });
+    // DURANTE: the ring is really up, and the api would already answer `imported` — but nothing has
+    // asked it again, and no page event has been dispatched.
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"] [data-tv-orb]').getAttribute('data-ring-percent')).toBe(
+        '42',
+      ),
+    );
+    expect(reads).toBe(2);
+    expect(document.querySelector('[data-cancel-id="4:1"]')).not.toBeNull();
+
+    const terminalFrame = (revision: number) =>
+      queueFrame(
+        [
+          queueRow({
+            id: 'q-1',
+            state: 'imported',
+            files: [queueFile(1)],
+            source: { infoHash: HASH.toLowerCase() } as QueueItemDTO['source'],
+          }),
+        ],
+        revision,
+      );
+
+    await act(async () => {
+      stream.emit('queue', terminalFrame(2));
+    });
+    await waitFor(() => expect(reads).toBe(3));
+
+    // Repeating the same transition (and a stale revision) must not become a poll: the extra read is
+    // owed once per id+state, not once per frame. The deferred read keeps the stream mounted so the
+    // assertion measures dedupe, not an unsubscription.
+    await act(async () => {
+      stream.emit('queue', terminalFrame(2));
+      stream.emit('queue', terminalFrame(3));
+      stream.emit('queue', terminalFrame(4));
+      stream.emit('queue', terminalFrame(1));
+    });
+    expect(reads).toBe(3);
+    expect(document.querySelector('[data-cancel-id="4:1"]')).not.toBeNull();
+
+    await act(async () => {
+      resolveRead?.();
+    });
+    // DEPOIS: the fresh DTO paints the card; the cancel corner and the percent ring are gone.
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-playable')).toBe('true'),
+    );
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
+    // No download orb and no 42% share: a plain progress orb may still paint the watched ring.
+    const afterOrb = nodeOf('[data-card-id="4:1"] [data-tv-orb]');
+    expect(afterOrb.getAttribute('data-tv-orb')).not.toBe('download');
+    expect(afterOrb.getAttribute('data-ring-percent')).not.toBe('42');
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('aria-label') ?? '').not.toMatch(
+      /baixando 42%/,
+    );
+    expect(reads).toBe(3);
+    expect(watches).toBe(1);
+  }, 20000);
+});
