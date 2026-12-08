@@ -40,6 +40,16 @@ describe('playbackTarget', () => {
     expect(playbackTarget(playback())).toEqual({ kind: 'torrent', hash: HASH, index: 3 });
   });
 
+  it('normalises an uppercase, padded hash before handing it to the player', () => {
+    // Behavioural regression: the old target only trimmed the hash, so the player looked up a
+    // mixed-case identity and never found the torrent the api had just answered.
+    expect(playbackTarget(playback({ hash: '  ABCDEF0123  ' }))).toEqual({
+      kind: 'torrent',
+      hash: 'abcdef0123',
+      index: 3,
+    });
+  });
+
   it('builds a local target from the deep link first', () => {
     const answer = playback({
       hash: null,
