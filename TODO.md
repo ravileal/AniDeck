@@ -146,3 +146,9 @@ Plano da frente 08 ( executor ), externalizado antes de qualquer edição em có
 - [done] S12.4: UM commit adicional convencional com `git add` de caminhos explícitos e `git status` limpo — prova: mensagem `fix(api): pass torrent name and download dir when completing a finished download`, exatamente 3 caminhos adicionados (`TODO.md`, `apps/api/src/queue/torrent-watchdog.service.ts`, `apps/api/src/queue/torrent-watchdog.service.spec.ts`), nenhum caminho da ban-list tocado, `git status --short` vazio após o commit; hash final em `git log -1`
 
 - [done] S11.4: follow-up do review — o `complete()` sem `name`/`dir` falhava com `download_dir_missing` no import ao vivo; `torrent-watchdog.service.ts:239-242` passa a derivar `name` de `listFiles(hash)[0].name.split('/')[0]` e `dir` de `config.downloadsPath`. Cherry-pick `d6ec2c7` + `b5f06a1`; checklist literal PASS; gate sem cache `GATE: PASS`, 8/10 etapas. Playwright em `/tv/series/3` S01E11: retry gerou id novo (`f80ce6c2`), watchdog completou após a idade mínima de 180 s, import terminou `imported`/`hasFile=true` sem `lastError`, card final mostra "baixado", lixeira e thumb 320 px sem `data-reason`.
+
+## S12 — Card preso em "baixando" com a tela aberta (em andamento)
+
+- [pending] S12.1 (fix/season-refetch-on-terminal): refetch da temporada ao ver estado terminal da queue; guarda de revision; escolha do row mais recente — prova: teste em TvSeriesPage.test.tsx sem pageshow
+- [pending] S12.2 (fix/season-read-retry): retry da leitura da temporada após falha — prova: teste em useApi.test.tsx com 3 respostas
+- [pending] S12.3: reviewers separados, gate, cherry-pick, Playwright, push e CI
