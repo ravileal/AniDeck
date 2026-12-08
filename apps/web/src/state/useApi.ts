@@ -7,7 +7,9 @@ import type { ApiError } from '../api/client';
  *
  * The contract with the caller is:
  * - the loader receives the effect's `AbortSignal`, so fetch is cancelled on unmount/reload;
- * - a rejected loader becomes an `ApiError` (never a raw throw) in `error`;
+ * - a rejected loader becomes an `ApiError` (never a raw throw) in `error`, and that failure stays
+ *   observable until a read succeeds — the previous data is kept on screen while a retry runs, and
+ *   without the error that stale value would look like a fresh success;
  * - `reload()` re-runs the same loader, keeping the previous data visible while it loads (that is
  *   what makes "Tentar novamente" feel instant instead of blanking the screen), and returns a promise
  *   that settles with the fresh value — the screens that must paint a write's answer (T67) need to
@@ -59,12 +61,17 @@ export function useApi<T>(loader: ApiLoader<T>, deps: readonly unknown[] = []): 
     let active = true;
 
     setLoading(true);
-    setError(null);
+    /*
+     * A failure from an earlier read is not cleared here: `data` deliberately survives the read,
+     * so the caller needs the error to tell a stale value from a fresh answer while a retry runs.
+     * The success branch below is the only place that clears it.
+     */
 
     loaderRef.current(controller.signal).then(
       (result) => {
         if (!active) return;
         setData(result);
+        setError(null);
         setLoading(false);
         settle(result);
       },

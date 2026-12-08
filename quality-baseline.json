@@ -6469,12 +6469,12 @@
       "complexity": 2,
       "cognitive": 0,
       "depth": 0,
-      "params": 1,
-      "statements": 8
+      "params": 2,
+      "statements": 33
     },
     "apps/web/src/state/useApi.ts": {
-      "lines": 104,
-      "functionLines": 68,
+      "lines": 111,
+      "functionLines": 73,
       "complexity": 3,
       "cognitive": 1,
       "depth": 1,
@@ -7190,15 +7190,15 @@
       "statements": 0
     },
     "apps/web/src/tv/episode/useEpisodeData.test.ts": {
-      "complexity": 4,
+      "complexity": 11,
       "cognitive": 4,
       "depth": 2,
       "params": 2,
-      "statements": 14
+      "statements": 38
     },
     "apps/web/src/tv/episode/useEpisodeData.ts": {
-      "lines": 243,
-      "functionLines": 122,
+      "lines": 249,
+      "functionLines": 127,
       "complexity": 5,
       "cognitive": 3,
       "depth": 2,
