@@ -89,3 +89,9 @@ Plano externalizado antes de tocar em código. O reviewer mediu que `settleRow` 
 ### Integração (gestor)
 - [done] S8.4: reviewers separados por frente — 04 aprovado após correção de prova (`e906870`), 05 aprovado (`02e95bb`), 06 aprovado após reordenar o purge (`67197f7` + `286c116`); cherry-pick dos 4 commits em `develop` sem conflitos de código (só TODO.md, resolvido mantendo as duas seções).
 - [done] S8.5: checklist literal `PASS: todos os itens do checklist`; gate do gestor `NX_SKIP_NX_CACHE=true node scripts/gate.sh` → `GATE: PASS`, 8/10 etapas; Playwright em `/tv/series/3` S01E02: delete em dois cliques removeu o arquivo do disco (API `hasFile=false`, `find` sem resultado), re-download entrou em `preparing` sem `data-reason`, e o log do anime2 não registrou novo `target_exists`.
+
+## S9 — `target_exists` no import do pack EP 10 (em andamento)
+
+- [pending] S9.1: plano do importador filtra por `item.episodes` (E10 pedido não processa E11 do pack) — prova: teste com E09/E10/E11 e alvo divergente falha antes/passa depois
+- [pending] S9.2: nenhuma escrita antes de resolver todos os conflitos (sem arquivo órfão) — prova: primeiro gravável + segundo divergente → `conflicts` e `existsSync(target1)===false`
+- [pending] S9.3: reviewer separado, gate sem cache, cherry-pick, Playwright no EP 10, push e CI
