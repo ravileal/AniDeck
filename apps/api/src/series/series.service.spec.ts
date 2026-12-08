@@ -1301,12 +1301,26 @@ describe('SeriesService — target_exists must not survive a delete (S8.3)', () 
     expect(created).toEqual([]);
   };
 
-  /** No 204 may be backed by a row with a file, a dirty blocklist or a published removal. */
+  /** The queue rows that a rejected unblock must never have deleted or trimmed. */
+  const expectRowsIntact = async (queue: FakeQueueRepository, ids: readonly string[]) => {
+    expect((await queue.listBySeriesWithContext()).map((item) => item.id)).toEqual([...ids]);
+    expect(queue.deleted).toEqual([]);
+    expect(queue.trimmed).toEqual([]);
+  };
+
+  /** No 204 may be backed by a dirty blocklist, a trimmed row, a file or a published removal. */
   const expectUntouched = async (
     episodes: FakeEpisodeRepository,
     published: unknown[],
     path: string,
+    queue: FakeQueueRepository,
+    ids: readonly string[],
   ): Promise<void> => {
+    expect(queue.unblocked).toEqual([{ seriesId: 1, reason: 'target_exists' }]);
+    expect(queue.blocked).toEqual([blockedRow]);
+    expect(queue.unblockedHashes).toHaveLength(1);
+    await expectRowsIntact(queue, ids);
+    expect(episodes.removedFiles).toEqual([]);
     expect(episodes.rows[0]).toMatchObject({ hasFile: true });
     expect(await fileExists(path)).toBe(true);
     expect(published).toEqual([]);
@@ -1342,7 +1356,10 @@ describe('SeriesService — target_exists must not survive a delete (S8.3)', () 
     const path = join(directory, 'E01.mkv');
     await writeFile(path, 'video');
     try {
-      const queue = new FakeQueueRepository();
+      const queue = new FakeQueueRepository([
+        queueItem({ id: 'queue-single', episodes: [1], state: 'imported' }),
+        queueItem({ id: 'queue-pack', episodes: [1, 2], state: 'imported' }),
+      ]);
       queue.blocked = [{ ...blockedRow }];
       queue.unblockFails = new Error('blocklist write failed');
       const { service, episodes, published } = buildEpisodeHarness(
@@ -1352,19 +1369,17 @@ describe('SeriesService — target_exists must not survive a delete (S8.3)', () 
         queue,
       );
 
-      // ANTES: the refusal and the episode's file are both visible.
+      // ANTES: the refusal, both queue rows and the episode's file are all still visible.
       expect(queue.blocked).toHaveLength(1);
       expect(await fileExists(path)).toBe(true);
       expect(episodes.rows[0]).toMatchObject({ hasFile: true });
+      await expectRowsIntact(queue, ['queue-single', 'queue-pack']);
 
       await expect(service.deleteEpisodeFile(1, 1, 1)).rejects.toThrow('blocklist write failed');
 
-      // DEPOIS: the required unblock failed, so nothing destructive may be reported as done:
-      // the blocklist keeps the row, the row keeps the file and no event claims a removal.
-      expect(queue.unblocked).toEqual([{ seriesId: 1, reason: 'target_exists' }]);
-      expect(queue.blocked).toEqual([blockedRow]);
-      expect(episodes.removedFiles).toEqual([]);
-      await expectUntouched(episodes, published, path);
+      // DEPOIS: the required unblock failed before any row was settled, so the blocklist keeps
+      // its refusal, both rows are intact, the file stays and no event claims a removal.
+      await expectUntouched(episodes, published, path, queue, ['queue-single', 'queue-pack']);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

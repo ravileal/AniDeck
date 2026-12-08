@@ -64,9 +64,10 @@ const settleRow = async (
  * answer the next grab `409 release_blocked`. The episode's removal stamp is cleared everywhere in
  * the same pass, so a re-grab is born without it.
  *
- * Required, not best effort (S8.3): these writes are part of the delete the user asked for. A
- * failure here propagates and the caller does not touch the file or the episode row, so no 204 can
- * describe a release that is still blocked — and a retry starts from an intact state.
+ * Required, not best effort (S8.3): a rejected blocklist write propagates, so no 204 can describe a
+ * release that is still blocked. The blocklist writes run FIRST: if either rejects, no queue row
+ * was deleted or trimmed and the caller has not touched the file or the episode row — that part of
+ * the state is intact for a retry. The row writes that follow are not transactional with it.
  */
 export const purgeEpisodeDownloads = async (
   deps: RemovalDeps,
@@ -75,6 +76,9 @@ export const purgeEpisodeDownloads = async (
   number: number,
   downloads: readonly QueueItemWithContext[],
 ): Promise<void> => {
+  const unblocked = await deps.queueRepo.unblockInfoHashes(hashesOf(downloads, season, number));
+  const targetExists = await deps.queueRepo.unblockSeries(seriesId, 'target_exists');
+
   const outcomes: RowOutcome[] = [];
   for (const item of downloads) {
     outcomes.push(await settleRow(deps, item, season, number));
@@ -85,8 +89,6 @@ export const purgeEpisodeDownloads = async (
   if (deleted > 0 || trimmed > 0) {
     await deps.queueRepo.clearEpisodeRemoved(seriesId, season, number);
   }
-  const unblocked = await deps.queueRepo.unblockInfoHashes(hashesOf(downloads, season, number));
-  const targetExists = await deps.queueRepo.unblockSeries(seriesId, 'target_exists');
   deps.logger.log(
     `episode file removed: series ${seriesId} S${season}E${number} — ${deleted} queue row(s) deleted, ${trimmed} trimmed, ${unblocked} hash(es) and ${targetExists} target_exists refusal(s) unblocked`,
   );
