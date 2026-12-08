@@ -145,6 +145,23 @@ export const STATE_ACTION_CONFIG: Readonly<
     tag: tag('falhou', 'danger'),
     orb: 'retry',
   },
+  /**
+   * S8.1: the same failure, but the episode really has a file. The card's OK still re-reads the
+   * playback answer (the retry that makes sense here), and the only corner is the trash — the file's
+   * own verb, armed on the first press and executed on the second, exactly like `downloaded`.
+   */
+  'failed-with-file': {
+    primary: liberado('retry'),
+    secondary: liberado('delete'),
+    tag: tag('falhou', 'danger'),
+    orb: 'retry',
+  },
+  'failed-delete-armed': {
+    primary: liberado('retry'),
+    secondary: liberado('delete', 'armed'),
+    tag: tag('falhou', 'danger'),
+    orb: 'retry',
+  },
   removing: {
     primary: slot('play', 'bloqueado', 'idle'),
     // Removal marker, not a verb: no action, and `pending` so it never validates.

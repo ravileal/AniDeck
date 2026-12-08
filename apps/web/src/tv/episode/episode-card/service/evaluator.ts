@@ -62,6 +62,8 @@ const CARD_KIND: Readonly<Record<EpisodeActionStateName, EpisodeCardKind>> = Obj
   unanswered: 'unanswered',
   'delete-armed': 'downloaded',
   failed: 'failed',
+  'failed-with-file': 'failed',
+  'failed-delete-armed': 'failed',
   removing: 'removing',
   'monitor-pending': 'upcoming',
   'watch-pending': 'downloaded',
@@ -92,7 +94,12 @@ function cardOf(state: EpisodeActionState): EpisodeCardState {
         },
       };
     case 'failed':
-      return { kind, reason: state.reason ?? 'download_failed', retryable: true };
+      return {
+        kind,
+        reason: state.reason ?? 'download_failed',
+        retryable: true,
+        hasFile: state.hasFile === true,
+      };
     case 'removing':
       return { kind, undoOpen: false, busy: true };
     default:
@@ -102,19 +109,23 @@ function cardOf(state: EpisodeActionState): EpisodeCardState {
 
 /**
  * The episode-data gate behind the granting table. It asks `allows` — the same table `actionsFor`
- * reads — instead of restating the playable/cancelable rules here. The only bypass is the declared
- * `MISSING_PLAY_EXCEPTION` for the still of a settled `missing` row; an overlay over that row does
- * not inherit it. Returns the refusal reason, or `null` when the data lets the verb through.
+ * reads — for **every** verb, including the trash a failed row with a file now owns (S8.1), instead
+ * of restating a permission here. The only bypass is the declared `MISSING_PLAY_EXCEPTION` for the
+ * still of a settled `missing` row; an overlay over that row does not inherit it. Returns the refusal
+ * reason, or `null` when the data lets the verb through.
  */
 function dataGateReason(state: EpisodeActionState, action: EpisodeCardAction): string | null {
-  if (action !== 'play' && action !== 'cancel') return null;
   const card = cardOf(state);
   const declaredException =
     state.state === MISSING_PLAY_EXCEPTION.state &&
     card.kind === MISSING_PLAY_EXCEPTION.state &&
     action === MISSING_PLAY_EXCEPTION.action;
   if (declaredException || allows(card, action)) return null;
-  return action === 'play' ? 'not playable' : 'not cancelable';
+  return action === 'play'
+    ? 'not playable'
+    : action === 'cancel'
+      ? 'not cancelable'
+      : 'not allowed';
 }
 
 export function evaluate(

@@ -72,8 +72,15 @@ export type EpisodeCardState =
   | { kind: 'downloaded'; progress?: EpisodeProgress }
   /** The removal owns the card for its whole length (T70): write, proof, read and undo window. */
   | { kind: 'removing'; undoOpen: boolean; busy: boolean }
-  /** Something broke. `retryable` says whether another download can change the outcome. */
-  | { kind: 'failed'; reason: string; retryable: boolean };
+  /**
+   * Something broke. `retryable` says whether another download can change the outcome.
+   *
+   * `hasFile` is the episode's own file presence, carried here so a failure can offer the file's
+   * verbs (the trash) without the card re-reading the episode. `true` is only set by `fileStep`,
+   * where a file on disk met an explicit negative playback answer; a queue failure sets `false`.
+   * Optional so a hand-built state from an older caller stays a valid fileless failure.
+   */
+  | { kind: 'failed'; reason: string; retryable: boolean; hasFile?: boolean };
 
 /** The episode fields this derivation reads: a structural subset of `EpisodeDTO`/`TvEpisode`. */
 export interface EpisodeCardEpisode {
@@ -225,6 +232,8 @@ const fileStep = (
     kind: 'failed',
     reason: reason === undefined || reason === '' ? 'player_unavailable' : reason,
     retryable: false,
+    // The file is on disk: this failure is the one that can offer the trash (S8.1).
+    hasFile: true,
   };
 };
 
@@ -241,7 +250,7 @@ const queueStep = (input: EpisodeCardInput, playable: boolean): EpisodeCardState
   if (download === null) return null;
   const phase = phaseOf(download);
   if (phase === 'failed')
-    return { kind: 'failed', reason: failureReasonOf(download), retryable: true };
+    return { kind: 'failed', reason: failureReasonOf(download), retryable: true, hasFile: false };
   if (phase === 'downloading') {
     return {
       kind: 'downloading',

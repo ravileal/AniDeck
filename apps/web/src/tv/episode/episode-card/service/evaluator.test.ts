@@ -50,9 +50,9 @@ const mustThrowState = (
 };
 
 describe('STATE_ACTION_CONFIG', () => {
-  it('é exaustiva: exatamente as 15 chaves do estado único', () => {
+  it('é exaustiva: exatamente as 17 chaves do estado único', () => {
     expect(Object.keys(STATE_ACTION_CONFIG).sort()).toEqual([...EPISODE_ACTION_STATES].sort());
-    expect(EPISODE_ACTION_STATES).toHaveLength(15);
+    expect(EPISODE_ACTION_STATES).toHaveLength(17);
   });
 
   it('cada entrada declara os dois slots com action/mode/phase, tag e orb', () => {
@@ -380,5 +380,79 @@ describe('evaluate × actionsFor — condicionamento por dados', () => {
       title: 'Episódio um',
     });
     expect(evaluate(state, 'secondary')).toEqual({ kind: 'arm', action: 'delete' });
+  });
+});
+
+/**
+ * S8.1 — a recusa de playback com arquivo é a única falha que tem um arquivo real para remover. A
+ * lixeira é o mesmo verbo de duas pressões do card baixado, lido pela mesma tabela `allows`; a falha
+ * de fila sem arquivo continua com info + retry. ANTES / DURANTE / DEPOIS da pressão de delete, com
+ * asserção positiva e negativa em cada ponto.
+ */
+describe('failed com arquivo — a lixeira pela mesma tabela de permissão (S8.1)', () => {
+  const refusedFile: EpisodeCardState = {
+    kind: 'failed',
+    reason: 'player_refused',
+    retryable: false,
+    hasFile: true,
+  };
+  const filelessFailure: EpisodeCardState = {
+    kind: 'failed',
+    reason: 'download_failed',
+    retryable: true,
+    hasFile: false,
+  };
+  const deriveOf = (card: EpisodeCardState, focus: EpisodeCardFocus = {}) =>
+    deriveActionState({ card, focus, key: 'k1', code: 'S01E01', title: 'Episódio um' });
+  /** Os verbos que o avaliador realmente deixa passar, um slot por vez. */
+  const evaluateable = (state: EpisodeActionState): string[] => {
+    const actions: string[] = [];
+    for (const slot of ['primary', 'secondary'] as const) {
+      try {
+        actions.push(evaluate(state, slot).action);
+      } catch {
+        // transição recusada: não contribui com verbo
+      }
+    }
+    return actions.sort();
+  };
+
+  it('ANTES: o card com arquivo deriva failed-with-file e o secundário arma a exclusão', () => {
+    const derived = deriveOf(refusedFile);
+    expect(derived.state).toBe('failed-with-file');
+    expect(derived.hasFile).toBe(true);
+    expect(derived.origin).toBe('failed');
+    expect(STATE_ACTION_CONFIG['failed-with-file'].secondary).toEqual({
+      action: 'delete',
+      mode: 'liberado',
+      phase: 'idle',
+    });
+    expect(evaluate(derived, 'secondary')).toEqual({ kind: 'arm', action: 'delete' });
+    expect(evaluate(derived, 'primary')).toEqual({ kind: 'execute', action: 'retry' });
+    // Lado negativo: nunca download, e a lixeira aparece só porque o arquivo existe.
+    expect(actionsFor(refusedFile)).toContain('delete');
+    expect(actionsFor(refusedFile)).not.toContain('download');
+    expect(evaluateable(derived)).not.toContain('download');
+  });
+
+  it('DURANTE: o segundo clique executa a exclusão armada, uma vez', () => {
+    const derived = deriveOf(refusedFile, { armed: true, subfocus: 'delete' });
+    expect(derived.state).toBe('failed-delete-armed');
+    expect(STATE_ACTION_CONFIG['failed-delete-armed'].secondary.phase).toBe('armed');
+    expect(evaluate(derived, 'secondary')).toEqual({ kind: 'execute', action: 'delete' });
+    expect(evaluate(derived, 'secondary').kind).not.toBe('arm');
+  });
+
+  it('DEPOIS: um failed sem arquivo segue com info/retry e recusa a lixeira pelo allows', () => {
+    const derived = deriveOf(filelessFailure);
+    expect(derived.state).toBe('failed');
+    expect(derived.hasFile).toBe(false);
+    expect(actionsFor(filelessFailure)).not.toContain('delete');
+    expect(evaluate(derived, 'secondary')).toEqual({ kind: 'execute', action: 'info' });
+    expect(evaluateable(derived)).toEqual(['info', 'retry']);
+    expect(evaluateable(derived)).not.toContain('delete');
+    // Um focus armado não inventa uma lixeira onde não há arquivo.
+    expect(deriveOf(filelessFailure, { armed: true }).state).toBe('failed');
+    expect(actionsFor(filelessFailure)).not.toContain('delete');
   });
 });

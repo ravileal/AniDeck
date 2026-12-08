@@ -1089,6 +1089,77 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
   });
 });
 
+/**
+ * S8.1 — a file the player refused must not be a dead end. The still paints the trash for a real
+ * file and keeps the retry; a fileless failure keeps its info + retry and never grows a trash.
+ */
+describe('the still skin — a refused file offers the trash (S8.1)', () => {
+  const refusedFile: EpisodeCardState = {
+    kind: 'failed',
+    reason: 'player_refused',
+    retryable: false,
+    hasFile: true,
+  };
+  const filelessFailure: EpisodeCardState = {
+    kind: 'failed',
+    reason: 'download_failed',
+    retryable: true,
+    hasFile: false,
+  };
+  const orbOf = (node: HTMLElement): HTMLElement =>
+    node.querySelector<HTMLElement>('[data-tv-orb]') as HTMLElement;
+
+  it('with a file: a delete corner, never a download corner', () => {
+    const node = renderStill(refusedFile, {
+      label: 'S01E01, Episódio 1, Por que S01E01 falhou',
+    });
+    expect(node.getAttribute('data-episode-state')).toBe('failed');
+    expect(node.querySelector('[data-delete-id="1:1"]')).not.toBeNull();
+    expect(node.querySelector('[data-download-id="1:1"]')).toBeNull();
+    expect(node.querySelector('[data-cancel-id="1:1"]')).toBeNull();
+    expect(corner(node, 'delete')?.getAttribute('aria-label')).toContain('Excluir o arquivo');
+    // The retry is still the card itself — the explanation lives in the spoken label.
+    expect(node.getAttribute('aria-label')).toContain('Por que S01E01 falhou');
+  });
+
+  it('without a file: no trash and no download, the card still retries', () => {
+    const node = renderStill(filelessFailure);
+    expect(node.getAttribute('data-episode-state')).toBe('failed');
+    expect(node.querySelector('[data-delete-id="1:1"]')).toBeNull();
+    expect(node.querySelector('[data-download-id="1:1"]')).toBeNull();
+    expect(orbOf(node).getAttribute('data-tv-orb')).toBe('retry');
+  });
+
+  it('the trash is the usual two-press removal: idle, armed, pressed again', () => {
+    const on = handlers();
+
+    // ANTES: a plain trash. The first press reaches the screen's delete handler, whose own armed
+    // window (not this component) decides that it is only a question.
+    const idle = renderStill(refusedFile, {}, { subfocus: 'delete' }, on);
+    const trash = corner(idle, 'delete') as HTMLButtonElement;
+    expect(trash.getAttribute('data-delete-id')).toBe('1:1');
+    expect(trash.getAttribute('data-delete-armed')).toBe('false');
+    expect(trash.getAttribute('aria-label')).toContain('Excluir o arquivo');
+    fireEvent.click(trash);
+    expect(on.delete).toHaveBeenCalledTimes(1);
+    expect(on.retry).toHaveBeenCalledTimes(0);
+
+    // DURANTE: the screen's armed window paints the confirmation; no second press happened yet.
+    cleanup();
+    const armed = renderStill(refusedFile, {}, { armed: true, subfocus: 'delete' }, on);
+    const confirming = corner(armed, 'delete') as HTMLButtonElement;
+    expect(confirming.getAttribute('data-delete-armed')).toBe('true');
+    expect(confirming.getAttribute('aria-label')).toContain('Confirmar a exclusão');
+    expect(on.delete).toHaveBeenCalledTimes(1);
+
+    // DEPOIS: the second press reaches the same handler again (now a delete); no other verb fires.
+    fireEvent.click(confirming);
+    expect(on.delete).toHaveBeenCalledTimes(2);
+    expect(on.retry).toHaveBeenCalledTimes(0);
+    expect(on.download).toHaveBeenCalledTimes(0);
+  });
+});
+
 describe('the still skin — one status tag (lane tv-status-tags)', () => {
   const tagOf = (node: HTMLElement): HTMLElement | null =>
     node.querySelector<HTMLElement>('.tv-series-status-tag');

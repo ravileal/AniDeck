@@ -29,6 +29,10 @@ export const EPISODE_ACTION_STATES = [
   'unanswered',
   'delete-armed',
   'failed',
+  /** A failure with a real file on disk: the corner is the trash, not the info (S8.1). */
+  'failed-with-file',
+  /** The same row while the trash's second press is armed. */
+  'failed-delete-armed',
   'removing',
   'monitor-pending',
   'watch-pending',
@@ -58,6 +62,11 @@ export interface EpisodeActionState {
   monitorError: boolean;
   /** The failure code (`failed`) or the absence code (`unavailable`), when the kind carries one. */
   reason?: string;
+  /**
+   * Whether the failed episode really has a file on disk (S8.1). Read from the card's own `hasFile`
+   * in `dataOf` and used by the evaluator through `allows` — never a second permission predicate.
+   */
+  hasFile?: boolean;
   /**
    * The kind the state was derived from, kept so a derived state can still speak for its origin
    * (a `watch-pending` row wears its origin's tag and orb). Contract: `watch-pending` is only
@@ -132,6 +141,7 @@ function dataOf(
         cancelable: false,
         monitored: false,
         reason: card.reason,
+        hasFile: card.hasFile === true,
       };
   }
 }
@@ -176,8 +186,13 @@ export function deriveActionState(input: DeriveActionStateInput): EpisodeActionS
 
   let state: EpisodeActionStateName;
   if (card.kind === 'removing' || focus.removing === true) state = 'removing';
-  else if (card.kind === 'failed') state = 'failed';
-  else if (watchPending !== null) state = watchPending;
+  // A failure speaks for itself, but a failure with a file still honours the trash's armed window —
+  // otherwise the second press could never reach the delete handler (S8.1).
+  else if (card.kind === 'failed') {
+    if (card.hasFile === true)
+      state = focus.armed === true ? 'failed-delete-armed' : 'failed-with-file';
+    else state = 'failed';
+  } else if (watchPending !== null) state = watchPending;
   else if (verbPending !== null) state = verbPending;
   else if (focus.confirming === true) state = 'cancel-confirming';
   else if (focus.armed === true) state = 'delete-armed';

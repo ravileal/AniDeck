@@ -5134,6 +5134,47 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
     expect(watch).toHaveLength(0);
     expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed');
   });
+
+  /**
+   * S8.1 — the same refused episode, but now the file on disk is the source of the trash. The
+   * fileless failure above keeps its retry orb and its info corner; this one grows a delete corner
+   * and never a download one. Both sides of each assertion are pinned.
+   */
+  it('a refused file paints the delete corner and no download; the fileless failure does not (S8.1)', async () => {
+    const withFile = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: true, status: 'imported' })],
+    });
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: withFile }),
+      '/api/v1/episodes/14/playback': () =>
+        jsonResponse({
+          body: playable({
+            enabled: false,
+            mode: 'none',
+            hash: null,
+            file_index: null,
+            reason: 'player_refused',
+          }),
+        }),
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('failed'),
+    );
+    expect(document.querySelector('[data-delete-id="4:1"]')).not.toBeNull();
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
+
+    cleanup();
+
+    // A queue failure carries no file: the old two controls, and no trash.
+    renderFailed();
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(document.querySelector('[data-delete-id="4:1"]')).toBeNull();
+    expect(document.querySelector('[data-info-id="4:1"]')).not.toBeNull();
+    const retryOrb = nodeOf('[data-card-id="4:1"]').querySelector('[data-tv-orb]');
+    expect(retryOrb?.getAttribute('data-tv-orb')).toBe('retry');
+  });
 });
 
 describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', () => {

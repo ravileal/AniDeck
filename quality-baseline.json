@@ -6738,7 +6738,7 @@
       "cognitive": 2,
       "depth": 1,
       "params": 5,
-      "statements": 16
+      "statements": 19
     },
     "apps/web/src/tv/episode/EpisodeCard.tsx": {
       "lines": 49,
@@ -6781,10 +6781,10 @@
       "cognitive": 3,
       "depth": 2,
       "params": 2,
-      "statements": 8
+      "statements": 9
     },
     "apps/web/src/tv/episode/actions.ts": {
-      "lines": 95,
+      "lines": 105,
       "functionLines": 6,
       "complexity": 5,
       "cognitive": 5,
@@ -6870,7 +6870,7 @@
       "statements": 5
     },
     "apps/web/src/tv/episode/episode-card/media-item/double-button/stateActionConfig.ts": {
-      "lines": 168,
+      "lines": 185,
       "functionLines": 6,
       "complexity": 4,
       "cognitive": 2,
@@ -6974,8 +6974,8 @@
       "statements": 15
     },
     "apps/web/src/tv/episode/episode-card/service/evaluator.ts": {
-      "lines": 149,
-      "functionLines": 30,
+      "lines": 160,
+      "functionLines": 33,
       "complexity": 12,
       "cognitive": 10,
       "depth": 1,
@@ -7054,13 +7054,13 @@
       "statements": 10
     },
     "apps/web/src/tv/episode/episode-card/service/state.ts": {
-      "lines": 198,
-      "functionLines": 56,
-      "complexity": 12,
-      "cognitive": 9,
-      "depth": 1,
+      "lines": 213,
+      "functionLines": 57,
+      "complexity": 14,
+      "cognitive": 15,
+      "depth": 2,
       "params": 1,
-      "statements": 7
+      "statements": 8
     },
     "apps/web/src/tv/episode/episode-card/service/tagOrb.ts": {
       "lines": 82,
