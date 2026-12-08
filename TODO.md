@@ -90,7 +90,7 @@ Plano externalizado antes de tocar em código. O reviewer mediu que `settleRow` 
 - [done] S8.4: reviewers separados por frente — 04 aprovado após correção de prova (`e906870`), 05 aprovado (`02e95bb`), 06 aprovado após reordenar o purge (`67197f7` + `286c116`); cherry-pick dos 4 commits em `develop` sem conflitos de código (só TODO.md, resolvido mantendo as duas seções).
 - [done] S8.5: checklist literal `PASS: todos os itens do checklist`; gate do gestor `NX_SKIP_NX_CACHE=true node scripts/gate.sh` → `GATE: PASS`, 8/10 etapas; Playwright em `/tv/series/3` S01E02: delete em dois cliques removeu o arquivo do disco (API `hasFile=false`, `find` sem resultado), re-download entrou em `preparing` sem `data-reason`, e o log do anime2 não registrou novo `target_exists`.
 
-## S9 — `target_exists` no import do pack EP 10 (em andamento)
+## S9 — `target_exists` no import do pack EP 10 (concluído)
 
 ### Frente 07 — importador (`fix/importer-target-exists`)
 
@@ -105,3 +105,5 @@ Plano externalizado antes de tocar em código. Um caminho por ciclo RED→VERDE;
 ### Integração (gestor)
 
 - [pending] S9.6: reviewer separado, cherry-pick, Playwright no EP 10, push e CI
+
+- [done] S9.4: integração — cherry-pick `9bbd870` → `434e020`; checklist literal `PASS: todos os itens`; gate sem cache `GATE: PASS`, 8/10 etapas; rebuild/restart anime2. Validação Playwright no EP 10: delete em dois cliques removeu o arquivo, re-download entrou em `downloading` e o import **não** registrou `target_exists` (log limpo, blocklist vazio). Achado novo: o mesmo ciclo termina em `failed/torrent_missing` — o DELETE remove o torrent do cliente e a reconciliação marca a queue row antiga (`449fc9e4`) como failed; fora do escopo S9, reportado ao operador.
