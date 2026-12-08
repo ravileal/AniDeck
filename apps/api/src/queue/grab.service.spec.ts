@@ -354,9 +354,15 @@ class FakeQueue implements QueueRepository {
   }
 }
 
-const database = {
-  knex: () => ({ where: () => ({ first: async () => undefined }) }),
-} as unknown as DatabaseContext;
+/** S8.3: the blocklist as the grab sees it — one row, read through the knex port. */
+const databaseFor = (blocked: { infoHash: string; reason: string } | null): DatabaseContext =>
+  ({
+    knex: () => ({
+      where: (_column: string, value: string) => ({
+        first: async () => (blocked?.infoHash === value ? { reason: blocked.reason } : undefined),
+      }),
+    }),
+  }) as unknown as DatabaseContext;
 
 const createHarness = (
   options: {
@@ -366,6 +372,8 @@ const createHarness = (
     release?: Release;
     publish?: PublishResult | Error;
     config?: AppConfig;
+    /** S8.3: one `blocklist` row the real `rejectBlocked` must find. */
+    blocked?: { infoHash: string; reason: string } | null;
   } = {},
 ) => {
   const release = options.release ?? releaseRow();
@@ -376,8 +384,9 @@ const createHarness = (
   const publisher = new FakePublisher(options.publish);
   // In-place is the shipped default; a test that cares passes `ANIME_INPLACE=0` explicitly.
   const config = options.config ?? loadConfig({ LIBRARY_PATH: '/animes', ANIME_INPLACE: '1' });
+  const blocklist = databaseFor(options.blocked ?? null);
   const service = new GrabService({
-    database: { knex: database.knex, releases, series, queue } as unknown as DatabaseContext,
+    database: { ...blocklist, releases, series, queue } as unknown as DatabaseContext,
     publisher,
     clock: noClock,
     config,
@@ -587,5 +596,29 @@ describe('GrabService — in-place destination (ANIME_INPLACE)', () => {
     await fake.service.grab({ releaseId: 5 });
 
     expect(queuedPayload(fake.publisher)).not.toHaveProperty('dir');
+  });
+});
+
+describe('GrabService — a refused release stays refused while its row exists (S8.3)', () => {
+  const HASH = 'abcdef0123456789abcdef0123456789abcdef01';
+
+  it('answers 409 release_blocked: target_exists only while the blocklist row is there', async () => {
+    // ANTES: the stored reason is the message, not a generic quality-refusal text.
+    const blocked = createHarness({
+      blocked: { infoHash: HASH, reason: 'target_exists' },
+      release: releaseRow({ infoHash: HASH }),
+    });
+    await expect(blocked.service.grab({ releaseId: 5 })).rejects.toMatchObject({
+      response: { error: 'release_blocked', message: 'release_blocked: target_exists' },
+    });
+    expect(blocked.queue.created).toEqual([]);
+    expect(blocked.publisher.calls).toEqual([]);
+
+    // DEPOIS: with the row gone (the DELETE's unblock succeeded), the same release is grabbable.
+    const unblocked = createHarness({ release: releaseRow({ infoHash: HASH }) });
+    const outcome = await unblocked.service.grab({ releaseId: 5 });
+    expect(outcome.created).toBe(true);
+    expect(outcome.item.lastError).toBeNull();
+    expect(unblocked.queue.created).toHaveLength(1);
   });
 });

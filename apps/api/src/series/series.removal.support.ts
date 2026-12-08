@@ -53,7 +53,8 @@ export const releasePlayerSessions = async (
  * - the series' `target_exists` refusals are dropped. That blocklist reason means "a *different*
  *   file already sits on the target path", which is exactly what the delete just resolved; keeping
  *   the row made the next grab answer `409 release_blocked` and the re-download impossible from
- *   the screen. A failure here never fails the 204: the file is already gone.
+ *   the screen. A failure here propagates (S8.3): a cancel/removal must never be reported as done
+ *   while the blocklist still refuses the release it just resolved.
  */
 export const afterFileRemoved = async (
   deps: RemovalDeps,
@@ -61,24 +62,17 @@ export const afterFileRemoved = async (
   season: number,
   number: number,
 ): Promise<void> => {
-  try {
-    const items = await deps.queueRepo.listBySeriesWithContext(seriesId);
-    for (const item of items) {
-      if (item.season !== season || !item.episodes.includes(number)) continue;
-      if (item.state !== 'imported' && item.state !== 'failed') continue;
-      await deps.queueRepo.markEpisodeRemoved(item.id, number);
-    }
+  const items = await deps.queueRepo.listBySeriesWithContext(seriesId);
+  for (const item of items) {
+    if (item.season !== season || !item.episodes.includes(number)) continue;
+    if (item.state !== 'imported' && item.state !== 'failed') continue;
+    await deps.queueRepo.markEpisodeRemoved(item.id, number);
+  }
 
-    const dropped = await deps.queueRepo.unblockSeries(seriesId, 'target_exists');
-    if (dropped > 0) {
-      deps.logger.log(
-        `episode file removed: dropped ${dropped} target_exists refusal(s) of series ${seriesId}`,
-      );
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    deps.logger.error(
-      `could not record the removal of series ${seriesId} episode ${number}: ${message}`,
+  const dropped = await deps.queueRepo.unblockSeries(seriesId, 'target_exists');
+  if (dropped > 0) {
+    deps.logger.log(
+      `episode file removed: dropped ${dropped} target_exists refusal(s) of series ${seriesId}`,
     );
   }
 };

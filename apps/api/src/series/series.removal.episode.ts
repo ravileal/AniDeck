@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { ConflictException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import type { Logger } from '@nestjs/common';
 import type { Episode, EpisodeFile, Series } from '../db/types.js';
@@ -21,13 +22,9 @@ import { packTorrentAction, stillHasFile, torrentForEpisode } from './series.tor
  * the file row that just disappeared. A missing file on disk (ENOENT) still means "removed"; a
  * non-ENOENT failure leaves the row intact instead of pretending the file went away.
  *
- * The resolved path and the `unlink` outcome are logged at info level: the measured complaint
- * ("nada foi realmente deletado") is only diagnosable if the log names the exact path the delete
- * touched.
- *
- * T25.3 adds the pack verdict: a file from a multi-episode torrent must not take the whole pack
- * down, so the siblings are re-read *after* the writes and the event says `keep` while any of them
- * still has a file.
+ * The resolved path and the `unlink` outcome are logged: "nada foi realmente deletado" is only
+ * diagnosable with the exact path. T25.3 re-reads the siblings so a pack verdict says `keep` while
+ * any of them still has a file.
  */
 
 /** The row being deleted, with the file the guard just proved is there. */
@@ -72,16 +69,20 @@ const unlinkEpisodeFile = async (
  * row that still has a file — that contradiction is exactly the "deleted episode still plays" the
  * user reported. A write that did not clear the row is a 500, not a success.
  */
-const assertFileGone = (
+const assertFileGone = async (
   logger: Logger,
   remaining: readonly Episode[],
   series: Series,
   episode: Episode,
   path: string,
-): void => {
-  if (!stillHasFile(remaining, episode.season, episode.number)) return;
+): Promise<void> => {
+  const inDatabase = stillHasFile(remaining, episode.season, episode.number);
+  // S8.3: `has_file=0` is only a claim; the disk is what a re-import checks. ENOENT means gone.
+  const onDisk = existsSync(path);
+  const remains = [inDatabase, onDisk].some(Boolean);
+  if (!remains) return;
   logger.error(
-    `episode file delete: ${path} is gone but episode ${episode.id} still reports a file (series ${series.id} S${episode.season}E${episode.number})`,
+    `episode file delete: ${path} — database file=${inDatabase}, disk file=${onDisk} (series ${series.id} S${episode.season}E${episode.number}, episode ${episode.id})`,
   );
   throw new InternalServerErrorException({ error: 'file_not_removed' });
 };
@@ -102,22 +103,21 @@ export const deleteEpisodeFile = async (
   const downloads = await deps.queueRepo.listBySeriesWithContext(series.id);
   const torrent = torrentForEpisode(downloads, episode.season, episode.number);
 
+  // S8.3: purge first — a failed unblock leaves the file, row and event intact (no false 204).
+  await purgeEpisodeDownloads(deps, series.id, episode.season, episode.number, downloads);
   await unlinkEpisodeFile(deps, file, series, episode);
 
-  // T47: one transaction — the file row, `has_file` and the progress row are one fact, and a
-  // failure between them would leave the database claiming a file the user just deleted.
+  // T47: one transaction — the file row, `has_file` and the progress row are one fact.
   await deps.episodeRepo.removeFile(episode.id, { clearWatched: true });
   // The player's verdict about a file that no longer exists must not survive the removal.
   deps.playerVerdicts?.forgetFiles([file.path, file.sourcePath]);
-  // T52: the player also kept its own copy — session and cached HLS. It is told to drop it in the
-  // same flow; an unreachable player leaves the stop pending and never fails the delete.
+  // T52: the player also kept its own copy; an unreachable player never fails the delete.
   await releasePlayerSessions(deps, [file.path, file.sourcePath], `episode ${episode.id}`);
-  await purgeEpisodeDownloads(deps, series.id, episode.season, episode.number, downloads);
 
   // Re-read after the writes above: the sibling verdict has to see the row that just lost its
   // file, so a pack of two that lost both episodes answers `remove`, not `keep` (T25.3).
   const remaining = await deps.episodeRepo.listBySeries(series.id);
-  assertFileGone(deps.logger, remaining, series, episode, file.path);
+  await assertFileGone(deps.logger, remaining, series, episode, file.path);
   const torrentAction = packTorrentAction(remaining, torrent, episode.season, episode.number);
 
   await publishFileRemoved(deps.publisher, deps.logger, {

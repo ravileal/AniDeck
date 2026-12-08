@@ -64,8 +64,9 @@ const settleRow = async (
  * answer the next grab `409 release_blocked`. The episode's removal stamp is cleared everywhere in
  * the same pass, so a re-grab is born without it.
  *
- * Best effort, like `afterFileRemoved`: the file is already gone, so a queue write that fails is a
- * log line, never a 5xx that would tell the screen the delete did not happen.
+ * Required, not best effort (S8.3): these writes are part of the delete the user asked for. A
+ * failure here propagates and the caller does not touch the file or the episode row, so no 204 can
+ * describe a release that is still blocked — and a retry starts from an intact state.
  */
 export const purgeEpisodeDownloads = async (
   deps: RemovalDeps,
@@ -74,26 +75,19 @@ export const purgeEpisodeDownloads = async (
   number: number,
   downloads: readonly QueueItemWithContext[],
 ): Promise<void> => {
-  try {
-    const outcomes: RowOutcome[] = [];
-    for (const item of downloads) {
-      outcomes.push(await settleRow(deps, item, season, number));
-    }
-    const deleted = outcomes.filter((outcome) => outcome === 'deleted').length;
-    const trimmed = outcomes.filter((outcome) => outcome === 'trimmed').length;
-
-    if (deleted > 0 || trimmed > 0) {
-      await deps.queueRepo.clearEpisodeRemoved(seriesId, season, number);
-    }
-    const unblocked = await deps.queueRepo.unblockInfoHashes(hashesOf(downloads, season, number));
-    const targetExists = await deps.queueRepo.unblockSeries(seriesId, 'target_exists');
-    deps.logger.log(
-      `episode file removed: series ${seriesId} S${season}E${number} — ${deleted} queue row(s) deleted, ${trimmed} trimmed, ${unblocked} hash(es) and ${targetExists} target_exists refusal(s) unblocked`,
-    );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    deps.logger.error(
-      `could not purge the queue data of series ${seriesId} episode ${number}: ${message}`,
-    );
+  const outcomes: RowOutcome[] = [];
+  for (const item of downloads) {
+    outcomes.push(await settleRow(deps, item, season, number));
   }
+  const deleted = outcomes.filter((outcome) => outcome === 'deleted').length;
+  const trimmed = outcomes.filter((outcome) => outcome === 'trimmed').length;
+
+  if (deleted > 0 || trimmed > 0) {
+    await deps.queueRepo.clearEpisodeRemoved(seriesId, season, number);
+  }
+  const unblocked = await deps.queueRepo.unblockInfoHashes(hashesOf(downloads, season, number));
+  const targetExists = await deps.queueRepo.unblockSeries(seriesId, 'target_exists');
+  deps.logger.log(
+    `episode file removed: series ${seriesId} S${season}E${number} — ${deleted} queue row(s) deleted, ${trimmed} trimmed, ${unblocked} hash(es) and ${targetExists} target_exists refusal(s) unblocked`,
+  );
 };
