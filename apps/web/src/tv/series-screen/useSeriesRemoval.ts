@@ -156,8 +156,26 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
    */
   const deleteRow = useCallback(
     async (row: TvEpisodeRow): Promise<void> => {
-      if (row.episodeId === null || !row.hasFile) return;
-      if (removingDelete !== null) return;
+      if (row.episodeId === null || !row.hasFile) {
+        // A stale control must not leave its question armed or its row busy: say why instead.
+        disarmDelete();
+        setPending({
+          key: row.key,
+          phase: 'error',
+          message: 'Nada foi excluído: este episódio não tem arquivo no disco.',
+        });
+        return;
+      }
+      if (removingDelete !== null) {
+        // The other row's write is still in flight; only this press is refused.
+        disarmDelete();
+        setPending({
+          key: row.key,
+          phase: 'error',
+          message: 'Nada foi excluído: já existe uma remoção em andamento.',
+        });
+        return;
+      }
       if (armedDelete !== row.key) {
         armDelete(row);
         return;
@@ -189,16 +207,25 @@ export function useSeriesRemoval(options: SeriesRemovalOptions): SeriesRemoval {
         const proof = await system.confirmRemoval();
         if (!alive.current) return;
         if (!proof.removed) {
+          // The file is still on the disk: the card must be painted from a fresh read, not from the
+          // answer the screen held when the DELETE started. The notice explains, it does not repair.
+          invalidate(episodeId);
           setRemovingDelete(null);
+          disarmDelete();
           setNotice(removalNotice(proof.reason));
+          reload();
           return;
         }
         invalidate(episodeId);
         const settlement = await system.refreshAfterRemoval();
         if (!alive.current) return;
         if (settlement.action === null) {
+          // The cached answer is already gone (the invalidate above); the season still has to be
+          // read again, otherwise the card keeps the file the DELETE never really removed.
           setRemovingDelete(null);
+          disarmDelete();
           setNotice(removalNotice(settlement.reason ?? 'unanswered'));
+          reload();
           return;
         }
         setRemovingDelete(null);

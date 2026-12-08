@@ -53,3 +53,16 @@ Plano externalizado antes de tocar em código. Três frentes independentes, uma 
 - [pending] S8.2 (fix/removal-reload): DELETE que falha rele a temporada e limpa removing em todos os caminhos — prova: testes de proof.removed=false e settlement.action=null
 - [pending] S8.3 (fix/target-exists): blocklist `target_exists` limpo na transação do DELETE e asserção do arquivo no disco — prova: teste com unblockSeries rejeitando
 - [pending] S8.4: reviewer separado por frente + gate + cherry-pick + CI
+
+### Frente 05 — DELETE que falha precisa releer a temporada (`fix/removal-reload`)
+
+Plano externalizado antes de tocar em código. Um caminho por ciclo RED→VERDE; cada item só vira `done` com log real de falha antes e verde depois, asserção positiva e negativa e fases ANTES/DURANTE/DEPOIS.
+
+- [done] S8.2.1: RED — `confirmRemoval → {removed:false, reason:'file_still_there'}`: provar que hoje não há `reload`/`invalidate`; prova: `/tmp/opencode/red-05-proof.log` → `Tests 1 failed | 8 passed (9)`, `AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times` em `useSeriesRemoval.test.ts:291` (`reload`), antes de tocar em `useSeriesRemoval.ts`.
+- [done] S8.2.2: VERDE — mesmo caminho: `invalidate` + `reload`, `removingDelete` limpo, notice aberta, sem undo/remoção; prova: `/tmp/opencode/green-05-proof.log` → `Tests 9 passed (9)`, fix em `useSeriesRemoval.ts:209-217`.
+- [done] S8.2.3: RED — `refreshAfterRemoval → {action:null, reason:'unanswered'}`: provar que hoje não há `reload`; prova: `/tmp/opencode/red-05-settlement.log` → `Tests 1 failed | 9 passed (10)`, `AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times` em `useSeriesRemoval.test.ts:340` (`reload`), antes do fix deste caminho.
+- [done] S8.2.4: VERDE — assentamento sem ação: `reload` após o `invalidate` já feito, `removingDelete` limpo, notice aberta; prova: `/tmp/opencode/green-05-settlement.log` → `Tests 10 passed (10)`, fix em `useSeriesRemoval.ts:222-229`.
+- [done] S8.2.5: RED — guardas (sem arquivo / outra remoção em andamento): provar que hoje não há motivo observável; prova: `/tmp/opencode/red-05-guards.log` → `Tests 2 failed | 10 passed (12)`; `expected 'S01E01' to be null` em `:365` (armed preso) e `setPending … Number of calls: 0` em `:425` (sem motivo).
+- [done] S8.2.6: VERDE — guardas: zero POST/reload/invalidate, nenhum estado preso, `setPending` com o motivo, removendo da outra linha intacto; prova: `/tmp/opencode/green-05-guards.log` → `Tests 12 passed (12)`, fix em `useSeriesRemoval.ts:159-179`.
+- [done] S8.2.7: `node scripts/gate.sh` → `GATE: PASS` com número real; UM commit em `fix/removal-reload` com `git add` de caminhos explícitos e `git status` limpo; prova: `/tmp/opencode/gate-05-final.log:1024` → `GATE: PASS`, `8/10 steps green`, web `1920 passed (1920)` e suíte agregada `1921 passed | 1 skipped`; quatro caminhos explícitos no `git add`; ban-list intacta.
+- [done] S8.2.8: ratchet de qualidade medido, não adivinhado: primeiro gate → `GATE: FAIL quality`, 4 violações (`useSeriesRemoval.test.ts` statements 14→30; `useSeriesRemoval.ts` lines 257→284, functionLines 169→196, statements 37→48); prova: `/tmp/opencode/gate-05.log:131-134`, `/tmp/opencode/green-05-*.log`, `quality-baseline.json` com só essas duas entradas alteradas (`git diff -- quality-baseline.json`).

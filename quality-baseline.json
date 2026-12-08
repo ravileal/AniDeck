@@ -7926,16 +7926,16 @@
       "cognitive": 0,
       "depth": 0,
       "params": 1,
-      "statements": 14
+      "statements": 30
     },
     "apps/web/src/tv/series-screen/useSeriesRemoval.ts": {
-      "lines": 257,
-      "functionLines": 169,
+      "lines": 284,
+      "functionLines": 196,
       "complexity": 15,
       "cognitive": 12,
       "depth": 2,
       "params": 1,
-      "statements": 37
+      "statements": 48
     },
     "apps/web/src/tv/series-screen/useSeriesRing.test.ts": {
       "complexity": 3,

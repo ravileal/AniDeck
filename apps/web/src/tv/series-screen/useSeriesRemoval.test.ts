@@ -27,6 +27,15 @@ const confirm = vi.mocked(confirmEpisodeRemoval);
 const settle = vi.mocked(awaitEpisodeAction);
 const downloadAgain = vi.mocked(watchEpisode);
 
+/** An api answer whose delivery the test controls, so DURANTE is a real observed state. */
+const deferred = <T>(answer: T): { promise: Promise<T>; answer: () => void } => {
+  let deliver!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => {
+    deliver = resolve;
+  });
+  return { promise, answer: () => deliver(answer) };
+};
+
 const row = (overrides: Partial<TvEpisodeRow> = {}): TvEpisodeRow =>
   ({
     key: 'S01E01',
@@ -240,5 +249,196 @@ describe('useSeriesRemoval', () => {
     // Nothing in the window can ask the api for the episode again.
     expect('undo' in screen.result.current.notice).toBe(false);
     expect(downloadAgain).not.toHaveBeenCalled();
+  });
+
+  it('re-reads the season after a negative proof, leaving no row stuck in removing', async () => {
+    remove.mockResolvedValueOnce(undefined);
+    const proof = deferred({ removed: false, reason: 'file_still_there' } as const);
+    confirm.mockReturnValueOnce(proof.promise as never);
+    const screen = setup();
+
+    // ANTES: the first OK arms; nothing is written and no row is busy.
+    await act(async () => {
+      await screen.result.current.deleteRow(row());
+    });
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.result.current.armedDelete).toBe('S01E01');
+    expect(screen.result.current.removingDelete).toBeNull();
+    expect(screen.reload).not.toHaveBeenCalled();
+    expect(screen.invalidate).not.toHaveBeenCalled();
+    expect(screen.setNotice).not.toHaveBeenCalled();
+
+    // DURANTE: the DELETE landed, the proof is pending; the row is busy with no answer painted.
+    let writing!: Promise<void>;
+    act(() => {
+      writing = screen.result.current.deleteRow(row());
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(remove).toHaveBeenCalledWith(7, 1, 1);
+    expect(screen.result.current.removingDelete).toBe('S01E01');
+    expect(screen.result.current.armedDelete).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
+    expect(screen.reload).not.toHaveBeenCalled();
+    expect(screen.invalidate).not.toHaveBeenCalled();
+
+    // DEPOIS: the server still reports the file; the screen reads again and says why.
+    await act(async () => {
+      proof.answer();
+      await writing;
+    });
+    expect(screen.reload).toHaveBeenCalledTimes(1);
+    expect(screen.invalidate).toHaveBeenCalledWith(14);
+    expect(screen.result.current.removingDelete).toBeNull();
+    expect(screen.result.current.removalKey).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
+    expect(screen.setNotice).toHaveBeenCalledWith(
+      'A remoção não terminou: o servidor ainda reporta o arquivo deste episódio.',
+    );
+    expect(screen.setPending).not.toHaveBeenCalled();
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  it('re-reads the season when the screen read never answers coherently', async () => {
+    remove.mockResolvedValueOnce(undefined);
+    confirm.mockResolvedValueOnce({ removed: true });
+    const answer = deferred({ action: null, reason: 'unanswered', detail: null });
+    settle.mockReturnValueOnce(answer.promise as never);
+    const screen = setup();
+
+    // ANTES: the first OK arms; nothing is written and no row is busy.
+    await act(async () => {
+      await screen.result.current.deleteRow(row());
+    });
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.result.current.armedDelete).toBe('S01E01');
+    expect(screen.result.current.removingDelete).toBeNull();
+    expect(screen.reload).not.toHaveBeenCalled();
+    expect(screen.invalidate).not.toHaveBeenCalled();
+
+    // DURANTE: the proof passed and the cached answer was dropped, but no coherent action yet.
+    let writing!: Promise<void>;
+    act(() => {
+      writing = screen.result.current.deleteRow(row());
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(remove).toHaveBeenCalledWith(7, 1, 1);
+    expect(screen.invalidate).toHaveBeenCalledWith(14);
+    expect(screen.result.current.removingDelete).toBe('S01E01');
+    expect(screen.result.current.notice.notice).toBeNull();
+    expect(screen.reload).not.toHaveBeenCalled();
+    expect(screen.setNotice).not.toHaveBeenCalled();
+
+    // DEPOIS: the read answered nothing actionable; the season is re-read and the row is free.
+    await act(async () => {
+      answer.answer();
+      await writing;
+    });
+    expect(screen.reload).toHaveBeenCalledTimes(1);
+    expect(screen.invalidate).toHaveBeenCalledWith(14);
+    expect(screen.result.current.removingDelete).toBeNull();
+    expect(screen.result.current.removalKey).toBeNull();
+    expect(screen.result.current.notice.notice).toBeNull();
+    expect(screen.setNotice).toHaveBeenCalledWith(
+      'Não foi possível confirmar a remoção: o servidor não respondeu.',
+    );
+    expect(screen.setPending).not.toHaveBeenCalled();
+  });
+
+  it('disarms and records why when the row has no file or no api row', () => {
+    const screen = setup();
+
+    // ANTES: a normal row is armed by the first OK; no write, no reason yet.
+    act(() => void screen.result.current.deleteRow(row()));
+    expect(screen.result.current.armedDelete).toBe('S01E01');
+    expect(screen.result.current.removingDelete).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.setPending).not.toHaveBeenCalled();
+
+    // DURANTE: the armed row loses its file before the second OK; the guard must not write.
+    act(() => void screen.result.current.deleteRow(row({ hasFile: false })));
+    expect(remove).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.result.current.armedDelete).toBeNull();
+    expect(screen.result.current.removingDelete).toBeNull();
+    expect(screen.setPending).toHaveBeenCalledWith({
+      key: 'S01E01',
+      phase: 'error',
+      message: 'Nada foi excluído: este episódio não tem arquivo no disco.',
+    });
+    expect(screen.setNotice).not.toHaveBeenCalled();
+    expect(screen.reload).not.toHaveBeenCalled();
+    expect(screen.invalidate).not.toHaveBeenCalled();
+
+    // DEPOIS: a row with no api id is refused the same way; no state is left armed or busy.
+    act(() => void screen.result.current.deleteRow(row({ key: 'S01E03', episodeId: null })));
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.result.current.armedDelete).toBeNull();
+    expect(screen.result.current.removingDelete).toBeNull();
+    expect(screen.setPending).toHaveBeenCalledWith({
+      key: 'S01E03',
+      phase: 'error',
+      message: 'Nada foi excluído: este episódio não tem arquivo no disco.',
+    });
+    expect(screen.reload).not.toHaveBeenCalled();
+    expect(screen.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a second DELETE while another row is being removed, without disturbing it', async () => {
+    remove.mockResolvedValueOnce(undefined);
+    const proof = deferred({ removed: true } as const);
+    confirm.mockReturnValueOnce(proof.promise as never);
+    settle.mockResolvedValueOnce({ action: 'download', reason: null, detail: null });
+    const screen = setup();
+
+    // ANTES: the first row is armed, nothing written.
+    await act(async () => {
+      await screen.result.current.deleteRow(row());
+    });
+    expect(screen.result.current.armedDelete).toBe('S01E01');
+    expect(remove).not.toHaveBeenCalled();
+
+    // DURANTE: the first DELETE is in flight; a second OK on another row is refused.
+    let writing!: Promise<void>;
+    act(() => {
+      writing = screen.result.current.deleteRow(row());
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.result.current.removingDelete).toBe('S01E01');
+    expect(screen.result.current.armedDelete).toBeNull();
+    expect(remove).toHaveBeenCalledTimes(1);
+
+    const other = row({ key: 'S02E03', code: 'S02E03', season: 2, number: 3, episodeId: 55 });
+    await act(async () => {
+      await screen.result.current.deleteRow(other);
+    });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).not.toHaveBeenCalledWith(7, 2, 3);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.result.current.removingDelete).toBe('S01E01');
+    expect(screen.result.current.armedDelete).toBeNull();
+    expect(screen.setPending).toHaveBeenCalledWith({
+      key: 'S02E03',
+      phase: 'error',
+      message: 'Nada foi excluído: já existe uma remoção em andamento.',
+    });
+    expect(screen.setNotice).not.toHaveBeenCalled();
+    expect(screen.reload).not.toHaveBeenCalled();
+    expect(screen.invalidate).not.toHaveBeenCalled();
+
+    // DEPOIS: the first removal finishes; nothing is stuck and no second DELETE was sent.
+    await act(async () => {
+      proof.answer();
+      await writing;
+    });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(screen.result.current.removingDelete).toBeNull();
+    expect(screen.result.current.notice.notice?.key).toBe('S01E01');
+    expect(screen.setPending).toHaveBeenCalledTimes(1);
   });
 });
