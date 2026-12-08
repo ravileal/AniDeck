@@ -190,19 +190,25 @@ describe('useStartWatch — cancel/removal against a late POST answer (A1/A5)', 
       await screen.hook.result.current(row());
     });
     expect(removingRef.current).toBeNull();
+    expect(screen.beginWait).toHaveBeenCalledTimes(1);
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({ phase: 'waiting' }),
+    );
     expect(screen.openPlayer).not.toHaveBeenCalled();
 
-    // DURANTE: the removal takes the row; the screen's own guard now closes the play path.
+    // DURANTE: the removal takes the row; the guard is consulted and the player stays shut.
     removingRef.current = 'S01E01';
     vi.mocked(screen.blocked).mockImplementation(() => true);
     act(() => onPlayable(playable()));
+    expect(screen.blocked).toHaveBeenCalledWith('S01E01');
     expect(screen.openPlayer).not.toHaveBeenCalled();
     expect(screen.setPending).not.toHaveBeenCalledWith(null);
 
-    // DEPOIS: a late callback still cannot open the player on a row that is leaving.
+    // DEPOIS: a late callback still cannot open or write over a row that is leaving.
     act(() => onPlayable(playable()));
-    expect(screen.openPlayer).not.toHaveBeenCalled();
     expect(screen.beginWait).toHaveBeenCalledTimes(1);
+    expect(screen.setPending).toHaveBeenCalledTimes(2);
+    expect(screen.openPlayer).not.toHaveBeenCalled();
   });
 });
 
@@ -211,7 +217,14 @@ describe('useStartWatch — failure and identity guards', () => {
     watch.mockRejectedValueOnce(new Error('api fora'));
     const screen = setup();
 
-    // ANTES: nothing painted.
+    // ANTES: the row is ready, with no pending line and no player.
+    expect({
+      pending: screen.setPending.mock.calls.length,
+      opened: screen.openPlayer.mock.calls.length,
+    }).toEqual({
+      pending: 0,
+      opened: 0,
+    });
     expect(screen.setPending).not.toHaveBeenCalled();
 
     // DURANTE: the API failed and the row was not taken.
@@ -224,8 +237,10 @@ describe('useStartWatch — failure and identity guards', () => {
     expect(screen.openPlayer).not.toHaveBeenCalled();
     expect(screen.beginWait).not.toHaveBeenCalled();
 
-    // DEPOIS: nothing else is written by the same call.
+    // DEPOIS: only the queuing and error lines; no player and no wait were started.
     expect(screen.setPending).toHaveBeenCalledTimes(2);
+    expect(screen.openPlayer).not.toHaveBeenCalled();
+    expect(screen.beginWait).not.toHaveBeenCalled();
   });
 });
 

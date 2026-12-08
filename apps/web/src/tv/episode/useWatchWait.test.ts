@@ -199,21 +199,26 @@ describe('useWatchWait — readiness, fallback failures and the silence budget',
     await act(async () => {});
     expect(spies.fetchDownloadSnapshot).toHaveBeenCalledTimes(1);
     expect(streams[0]?.closed).toBe(false);
+    expect(screen.onFailure).not.toHaveBeenCalled();
+    expect(onPlayable).not.toHaveBeenCalled();
 
-    // DURANTE: the fallback read fails; the wait stays open and re-arms the same clock.
+    // DURANTE: the fallback read fails; the poll ran, but the wait stays open and re-arms.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(WATCH_FALLBACK_POLL_MS);
     });
+    expect(spies.fetchDownloadSnapshot).toHaveBeenCalledTimes(2);
+    expect(streams[0]?.closed).toBe(false);
     expect(screen.onFailure).not.toHaveBeenCalled();
     expect(onPlayable).not.toHaveBeenCalled();
-    expect(streams[0]?.closed).toBe(false);
 
-    // DEPOIS: the next fallback read succeeds and opens the player once.
+    // DEPOIS: the next fallback read succeeds and opens the player once, without a failure.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(WATCH_FALLBACK_POLL_MS);
     });
     expect(onPlayable).toHaveBeenCalledTimes(1);
+    expect(spies.fetchEpisodePlayback).toHaveBeenCalledTimes(1);
     expect(streams[0]?.closed).toBe(true);
+    expect(screen.onFailure).not.toHaveBeenCalled();
   });
 
   it('two minutes of silence ends the wait with the stall sentence and no extra read', async () => {
@@ -226,7 +231,9 @@ describe('useWatchWait — readiness, fallback failures and the silence budget',
     await act(async () => {});
     act(() => streams[0]?.handlers.onState?.('live'));
     expect(streams[0]?.closed).toBe(false);
+    expect(spies.fetchDownloadSnapshot).toHaveBeenCalledTimes(1);
     expect(screen.onFailure).not.toHaveBeenCalled();
+    expect(onPlayable).not.toHaveBeenCalled();
 
     // DURANTE: one millisecond before the budget there is still no verdict.
     await act(async () => {
@@ -246,5 +253,6 @@ describe('useWatchWait — readiness, fallback failures and the silence budget',
     expect(streams[0]?.closed).toBe(true);
     expect(spies.fetchDownloadSnapshot).toHaveBeenCalledTimes(reads);
     expect(spies.fetchEpisodePlayback).not.toHaveBeenCalled();
+    expect(onPlayable).not.toHaveBeenCalled();
   });
 });

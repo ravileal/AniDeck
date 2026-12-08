@@ -342,19 +342,25 @@ describe('useEpisodeActions — A1/A5 guards and the wait failure shape', () => 
   it('A1/A5: a cancel that took the row also blocks the open of an answer already granted', () => {
     const screen = setup();
 
-    // ANTES: the row has a playable answer and the OK opens it.
     const playable = row({ card: { kind: 'downloaded' }, answer: {} as never });
-    act(() => screen.result.current.activateRow(playable));
-    expect(spies.openPlayer).toHaveBeenCalledTimes(1);
 
-    // DURANTE: the cancel is confirming — `cancelOwns` closes the gate.
+    // ANTES: idle row with a granted answer — the OK opens it and no watch request is sent.
+    act(() => screen.result.current.activateRow(playable));
+    expect({
+      opened: spies.openPlayer.mock.calls.length,
+      watch: spies.startWatch.mock.calls.length,
+    }).toEqual({ opened: 1, watch: 0 });
+
+    // DURANTE: the cancel is confirming — the guard is consulted and the player stays shut.
     screen.isConfirming.mockReturnValue(true);
     act(() => screen.result.current.activateRow(playable));
+    expect(screen.isConfirming).toHaveBeenCalledWith('S01E01');
     expect(spies.openPlayer).toHaveBeenCalledTimes(1);
 
-    // DEPOIS: even with a playable answer carried by a stale continuation, nothing opens.
+    // DEPOIS: the confirmation ended; the row answers again, without becoming a watch write.
+    screen.isConfirming.mockReturnValue(false);
     act(() => screen.result.current.activateRow(playable));
-    expect(spies.openPlayer).toHaveBeenCalledTimes(1);
+    expect(spies.openPlayer).toHaveBeenCalledTimes(2);
     expect(screen.setPending).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: 'watch' }),
     );
@@ -371,39 +377,44 @@ describe('useEpisodeActions — A1/A5 guards and the wait failure shape', () => 
     cancel.mockRejectedValueOnce(new Error('já terminou'));
     const screen = setup();
 
-    // ANTES: the download owns the row, its POST is still on the wire.
+    // ANTES: the download owns the row, its POST is in flight; no error and no clear.
     let writing!: Promise<void>;
     act(() => {
       writing = screen.result.current.downloadOnly(row());
     });
-    expect(screen.setPending).toHaveBeenLastCalledWith(
-      expect.objectContaining({ phase: 'queuing', action: 'download' }),
-    );
+    expect(screen.setPending.mock.calls).toEqual([
+      [expect.objectContaining({ phase: 'queuing', action: 'download' })],
+    ]);
 
     // DURANTE: cancel bumps the token and fails; the download has not answered yet.
     await act(async () => {
       await screen.result.current.cancelRow(row({ cancelItemId: 'queue-1' }));
     });
-    expect(screen.setPending).toHaveBeenLastCalledWith(
-      expect.objectContaining({ phase: 'error', action: 'cancel' }),
-    );
+    expect(screen.setPending.mock.calls).toEqual([
+      [expect.objectContaining({ phase: 'queuing', action: 'download' })],
+      [expect.objectContaining({ phase: 'queuing', action: 'cancel' })],
+      [expect.objectContaining({ phase: 'error', action: 'cancel' })],
+    ]);
 
-    // DEPOIS: the old POST lands, but the stale continuation may neither clear nor replace the line.
+    // DEPOIS: the old POST lands; the stale continuation adds no write and clears no line.
     await act(async () => {
       answerPost();
       await writing;
     });
-    // The download's queuing and the cancel's queuing + error; no continuation write was added.
-    expect(screen.setPending).toHaveBeenCalledTimes(3);
-    expect(screen.setPending).not.toHaveBeenCalledWith(null);
+    expect({
+      writes: screen.setPending.mock.calls.length,
+      cleared: screen.setPending.mock.calls.some(([state]) => state === null),
+    }).toEqual({ writes: 3, cleared: false });
   });
 
   it('the wait failure writes the same pending shape as the POST failure, with detail', () => {
-    // ANTES: no line for the row.
     const screen = setup();
+
+    // ANTES: the row has no line at all.
+    expect(screen.setPending.mock.calls).toEqual([]);
     expect(screen.setPending).not.toHaveBeenCalled();
 
-    // DURANTE: the wait ends in failure; the sentence must survive in `message` and gain `detail`.
+    // DURANTE: the wait ends in failure; the sentence survives and gains a detail.
     act(() => spies.onFailure('S01E01', 'o download não avançou por 2 minutos'));
     expect(screen.setPending).toHaveBeenLastCalledWith({
       key: 'S01E01',
@@ -412,10 +423,14 @@ describe('useEpisodeActions — A1/A5 guards and the wait failure shape', () => 
       message: 'o download não avançou por 2 minutos',
       detail: expect.any(String),
     });
-
-    // DEPOIS: a missing detail never passes as the same shape.
     expect(screen.setPending).not.toHaveBeenCalledWith(
       expect.objectContaining({ phase: 'error', detail: undefined }),
+    );
+
+    // DEPOIS: exactly one error line, never a queuing one.
+    expect(screen.setPending).toHaveBeenCalledTimes(1);
+    expect(screen.setPending).not.toHaveBeenCalledWith(
+      expect.objectContaining({ phase: 'queuing' }),
     );
   });
 });
