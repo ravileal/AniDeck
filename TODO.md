@@ -107,3 +107,9 @@ Plano externalizado antes de tocar em código. Um caminho por ciclo RED→VERDE;
 - [pending] S9.6: reviewer separado, cherry-pick, Playwright no EP 10, push e CI
 
 - [done] S9.4: integração — cherry-pick `9bbd870` → `434e020`; checklist literal `PASS: todos os itens`; gate sem cache `GATE: PASS`, 8/10 etapas; rebuild/restart anime2. Validação Playwright no EP 10: delete em dois cliques removeu o arquivo, re-download entrou em `downloading` e o import **não** registrou `target_exists` (log limpo, blocklist vazio). Achado novo: o mesmo ciclo termina em `failed/torrent_missing` — o DELETE remove o torrent do cliente e a reconciliação marca a queue row antiga (`449fc9e4`) como failed; fora do escopo S9, reportado ao operador.
+
+## S10 — `torrent_missing` no re-download (em andamento)
+
+- [pending] S10.1: DELETE com `torrent_action:remove` retira a row do estado ativo — prova: teste em episode-lifecycle.spec.ts falha antes/passa depois
+- [pending] S10.2: `POST /watch` após remoção re-graba com novo id e publica `download.queued` — prova: teste em watch.service.spec.ts falha antes/passa depois
+- [pending] S10.3: reconciler continua honesto (`torrent_missing` sem DELETE) + gate + reviewer + integração + Playwright no EP 10
