@@ -46,3 +46,10 @@ Plano externalizado antes de tocar em código. Três frentes independentes, uma 
 - [done] S7.4.2: cherry-pick dos 7 commits das 3 branches em `develop`, sem conflitos e sem merge commit — api `c4be9b2/ae0aa15`, rules `6d23d9e/70c05f9`, play `f0a18a0/acad557/a9f4b64` → `b4e10c7`, `6494157`, `2ae9dba`, `5197c37`
 - [done] S7.4.3: gate do gestor com `NX_SKIP_NX_CACHE=true node scripts/gate.sh` → `GATE: PASS`, 8/10 etapas; rebuild/restart anime2 com health `ok`; Playwright em `/tv/series/1`: 18 cards, 10 jogáveis, clique em play → `/tv/play`, retorno → 18 cards
 - [done] S7.4.4: push `5b35e2f..5197c37` em `develop`; pipeline run 358 `succeeded` (checkout/gates/build/deploy, todos exit 0, `deploy: recreated 2fb67c429122`); URL `anime2.ravipc-cachy.local/tv/series/1` → 200 após estabilização; 3 worktrees temporárias removidas
+
+## S8 — Delete/re-download preso (em andamento)
+
+- [pending] S8.1 (fix/failed-card-delete): card `failed` com arquivo oferece delete — prova: teste com hasFile+playback recusado falha antes/passa depois
+- [pending] S8.2 (fix/removal-reload): DELETE que falha rele a temporada e limpa removing em todos os caminhos — prova: testes de proof.removed=false e settlement.action=null
+- [pending] S8.3 (fix/target-exists): blocklist `target_exists` limpo na transação do DELETE e asserção do arquivo no disco — prova: teste com unblockSeries rejeitando
+- [pending] S8.4: reviewer separado por frente + gate + cherry-pick + CI
