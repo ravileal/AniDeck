@@ -126,3 +126,9 @@ Plano da frente 08 ( executor ), externalizado antes de qualquer edição em có
 
 
 - [done] S10.4: integração e validação real — cherry-pick `faa0ef3`; checklist literal `PASS: todos os itens`; gate sem cache `GATE: PASS` na reexecução (a primeira falhou por timeout transitório em `boot.spec.ts`/`db/lifecycle.spec.ts`, 1935/1937 verdes); rebuild anime2. Playwright em `/tv/series/3` S01E10: retry gerou id novo (`3e563684`, depois `6b57d24d`) com 202/`preparing`, sem retomar a row antiga; import terminou `imported`/`hasFile=true`, sem `target_exists` nem `torrent_missing`; card final mostra "baixado", lixeira e thumb 320 px sem `data-reason`. Infraestrutura corrigida no caminho: disco cheio (buildkit limpo, 45 GB liberados), `hub-executor:local` reconstruído após prune, DNS do hub restaurado com restart de `anime2-hub`.
+
+## S11 — EP 11 preso com torrent já 100% (em andamento)
+
+- [pending] S11.1: watchdog detecta torrent completo em linha `published` e chama `QueueEventService.complete()` sem republicar `download.completed` — prova: teste com health complete/100/found falha antes/passa depois
+- [pending] S11.2: idempotência (segunda chamada não importa de novo) e `torrent_missing` preservado — prova: testes no spec do watchdog
+- [pending] S11.3: reviewer separado, gate, cherry-pick, Playwright no EP 11, push e CI
