@@ -155,7 +155,8 @@ describe('useWatchWait — one wait at a time', () => {
 
 describe('useWatchWait — readiness, fallback failures and the silence budget', () => {
   it('a ready answer with no player target keeps waiting on the fallback', async () => {
-    spies.fetchDownloadSnapshot.mockResolvedValue(snapshot('imported', true));
+    const ready = snapshot('imported', true);
+    spies.fetchDownloadSnapshot.mockResolvedValue(ready);
     spies.fetchEpisodePlayback.mockResolvedValue({
       ...playable(),
       mode: 'none',
@@ -165,7 +166,8 @@ describe('useWatchWait — readiness, fallback failures and the silence budget',
     const onPlayable = vi.fn();
     const screen = setup();
 
-    // ANTES: no wait, no read, no stream.
+    // ANTES: the fixture really is a row with its file, and no wait/read/stream exists yet.
+    expect(ready).toMatchObject({ state: 'imported', hasFile: true });
     expect(streams).toHaveLength(0);
     act(() => screen.result.current.begin(target, onPlayable));
     await act(async () => {});
@@ -225,6 +227,7 @@ describe('useWatchWait — readiness, fallback failures and the silence budget',
     spies.fetchDownloadSnapshot.mockRejectedValue(new Error('offline'));
     const onPlayable = vi.fn();
     const screen = setup();
+    const startedAt = Date.now();
 
     // ANTES: the wait is open; a live stream keeps the slow fallback out of the way.
     act(() => screen.result.current.begin(target, onPlayable));
@@ -235,10 +238,11 @@ describe('useWatchWait — readiness, fallback failures and the silence budget',
     expect(screen.onFailure).not.toHaveBeenCalled();
     expect(onPlayable).not.toHaveBeenCalled();
 
-    // DURANTE: one millisecond before the budget there is still no verdict.
+    // DURANTE: the clock is one millisecond short of the budget and still has no verdict.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(WATCH_POLL_TIMEOUT_MS - 1);
     });
+    expect(Date.now() - startedAt).toBe(WATCH_POLL_TIMEOUT_MS - 1);
     expect(screen.onFailure).not.toHaveBeenCalled();
     expect(onPlayable).not.toHaveBeenCalled();
     expect(streams[0]?.closed).toBe(false);

@@ -617,7 +617,8 @@ describe('/tv/play — a next episode that cannot be played', () => {
     // `stubApi({next:null})` is the answer `/playback` gives for an episode with no file or stream.
     stubApi({ next: null });
 
-    // ANTES: the recorder is empty and the player route has not rendered.
+    // ANTES: the "no playback" fetch stub is armed, the recorder is empty, no route rendered.
+    expect(vi.isMockFunction(fetch)).toBe(true);
     expect(playerMounts).toHaveLength(0);
     expect(lastPlayerMount()).toBeNull();
     renderPlay();
@@ -639,12 +640,14 @@ describe('/tv/play — a next episode that cannot be played', () => {
   });
 
   it('paints the mount exception as a sentence instead of crashing the route', async () => {
-    // ANTES: the recorder is clean and the library is about to throw on a target it cannot use.
+    // ANTES: the throw fixture exists verbatim, the recorder is clean, no player was mounted.
+    const boom = new Error('target sem hash nem ref');
+    expect(boom.message).toBe('target sem hash nem ref');
     vi.mocked(mountPlayer).mockClear();
     expect(playerMounts).toHaveLength(0);
     expect(lastPlayerMount()).toBeNull();
     vi.mocked(mountPlayer).mockImplementationOnce(() => {
-      throw new Error('target sem hash nem ref');
+      throw boom;
     });
 
     // DURANTE: the mount was attempted, the throw was caught and the notice got the sentence.

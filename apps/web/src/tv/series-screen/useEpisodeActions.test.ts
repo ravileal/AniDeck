@@ -355,7 +355,11 @@ describe('useEpisodeActions — A1/A5 guards and the wait failure shape', () => 
     screen.isConfirming.mockReturnValue(true);
     act(() => screen.result.current.activateRow(playable));
     expect(screen.isConfirming).toHaveBeenCalledWith('S01E01');
-    expect(spies.openPlayer).toHaveBeenCalledTimes(1);
+    expect({
+      guard: screen.isConfirming.mock.results.map((result) => result.value),
+      opened: spies.openPlayer.mock.calls.length,
+      watch: spies.startWatch.mock.calls.length,
+    }).toEqual({ guard: [false, false, true], opened: 1, watch: 0 });
 
     // DEPOIS: the confirmation ended; the row answers again, without becoming a watch write.
     screen.isConfirming.mockReturnValue(false);
