@@ -7,12 +7,12 @@ import { episodeKey } from '../seriesNavigation';
 import type { TvEpisode } from '../tvSeriesApi';
 
 type VerdictMap = ReadonlyMap<string, TransferVerdict>;
-/** The last frame that proved a transfer, kept across the terminal frame (spec 36). */
+/** The last frame that proved a transfer (moving/stalled/arrived), kept past the terminal one (S36/S39). */
 type RetainedTransfer = { readonly queueItemId: string; verdict: TransferVerdict };
 const NONE: VerdictMap = new Map();
 const TERMINAL_STATES = new Set(['imported', 'failed', 'cancelled', 'swapped']);
 const ABANDONED_STATES = new Set(['failed', 'cancelled']);
-const EVIDENCE_KINDS = new Set(['moving', 'stalled']);
+const EVIDENCE_KINDS = new Set(['moving', 'stalled', 'arrived']);
 
 const isEvidence = (verdict: TransferVerdict | null): boolean =>
   verdict !== null && EVIDENCE_KINDS.has(verdict.kind) && verdict.percent !== null;

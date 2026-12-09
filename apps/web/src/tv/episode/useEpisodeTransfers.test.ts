@@ -74,7 +74,7 @@ const frame = (items: QueueItemDTO[], revision: number) => ({
   items,
 });
 
-const progress = (percent: number): ProgressEnvelopeDTO => ({
+const progress = (percent: number, leftBytes = 800): ProgressEnvelopeDTO => ({
   topic: 'download.progress',
   seq: 1,
   receivedAt: new Date().toISOString(),
@@ -91,9 +91,9 @@ const progress = (percent: number): ProgressEnvelopeDTO => ({
         rateUpload: 0,
         etaSeconds: 30,
         status: 4,
-        leftBytes: 800,
+        leftBytes,
         totalBytes: 1400,
-        downloadedBytes: 600,
+        downloadedBytes: 1400 - leftBytes,
         downloadDir: '/downloads/anime',
         error: 0,
         errorString: '',
@@ -381,6 +381,191 @@ describe('useEpisodeTransfers — the terminal transition keeps the last proven 
       expect(view.result.current.get('4:1')).not.toEqual({ kind: 'moving', percent: 99 });
       expect(view.tag()).not.toBe('baixando 99%');
       expect(view.row().downloadPercent).toBeNull();
+      view.unmount();
+    },
+  );
+});
+
+/**
+ * Spec 39: the last frame before the terminal one can be `arrived` (percent 100, `leftBytes<=0`)
+ * instead of `moving`. That proof was not in `EVIDENCE_KINDS`, so the terminal frame — or the row
+ * leaving the snapshot — dropped the card back to `downloading` with no transfer and the tag printed
+ * "Iniciando download" over a download that had already reached the last byte.
+ */
+describe('useEpisodeTransfers — the arrived frame keeps the terminal proof (S39)', () => {
+  const NOW = Date.parse('2026-11-14T12:00:00.000Z');
+
+  const downloadRef = (
+    queueItemId = 'q-1',
+    state: QueueState = 'downloading',
+    phase: QueuePhase = 'downloading',
+  ): NonNullable<TvEpisode['download']> => ({
+    queueItemId,
+    state,
+    phase,
+    infoHash: HASH.toLowerCase(),
+    prepareError: null,
+    lastError: null,
+    jumpedAt: null,
+  });
+
+  const inFlight = (overrides: Partial<TvEpisode> = {}): TvEpisode => ({
+    ...episode,
+    status: 'downloading',
+    download: downloadRef(),
+    ...overrides,
+  });
+
+  const file = (number: number) => ({
+    episode: number,
+    name: `S04E0${number}.mkv`,
+    size: 1400,
+    path: `/animes/S04E0${number}.mkv`,
+  });
+
+  const playable: PlaybackDTO = {
+    enabled: true,
+    mode: 'file',
+    hash: null,
+    file_index: null,
+    title: 'Tokyo Revengers',
+    hls_url: null,
+    subtitle: { state: 'none', source: 'none', translated: false, track: null },
+    playerUrl: null,
+    playerBaseUrl: '',
+    playerToken: '',
+  };
+
+  const open = (
+    read: () => readonly TvEpisode[],
+    playback: () => PlaybackDTO | null = () => null,
+  ) => {
+    const hook = renderHook(() => useEpisodeTransfers(2, read(), true));
+    const stream = streams[0]?.handlers;
+    if (stream === undefined) throw new Error('the hook did not open the queue stream');
+    const row = () => {
+      const verdict = hook.result.current.get('4:1') ?? null;
+      return episodeRow(read()[0]!, playback(), NOW, {
+        downloadPercent: verdict?.percent ?? null,
+        transfer: verdict,
+      });
+    };
+    const tag = () => statusTagOf(row(), { removal: { active: false }, pending: null }).text;
+    return { ...hook, stream, row, tag };
+  };
+
+  /** The real sequence until the line is still `downloading` with every byte in the client. */
+  const arrived = async (view: ReturnType<typeof open>) => {
+    // ANTES: the client's own sample proves a moving transfer at 99%.
+    await act(async () => {
+      view.stream.onState?.('live');
+      view.stream.onProgress?.(progress(99), 'progress');
+      view.stream.onQueue?.(frame([row({ state: 'downloading' })], 1));
+    });
+    expect(view.result.current.get('4:1')).toEqual({ kind: 'moving', percent: 99 });
+
+    // The last frame before the terminal one: no bytes left, still on a `downloading` line.
+    await act(async () => {
+      view.stream.onProgress?.(progress(100, 0), 'progress');
+    });
+    expect(view.result.current.get('4:1')).toEqual({ kind: 'arrived', percent: 100 });
+    expect(view.tag()).toBe('baixando 100%');
+    expect(view.tag()).not.toBe('Iniciando download');
+  };
+
+  it.each([
+    {
+      name: 'settles',
+      next: () => frame([row({ state: 'imported', files: [file(1)] })], 2),
+    },
+    { name: 'leaves the snapshot', next: () => frame([], 2) },
+  ])('keeps baixando 100% when the row $name before the re-read', async ({ next }) => {
+    let read: readonly TvEpisode[] = [inFlight()];
+    let playback: PlaybackDTO | null = null;
+    const view = open(
+      () => read,
+      () => playback,
+    );
+    await arrived(view);
+
+    // DURANTE: the row settles/leaves but the season has not been re-read — the episode still
+    // points at the same row and has no file. The arrived proof must hold the card at 100%, and the
+    // `percent` it keeps is what the cancel corner's ring reads (`service/state.ts`).
+    await act(async () => {
+      view.stream.onQueue?.(next());
+    });
+    expect(view.result.current.get('4:1')).toEqual({ kind: 'arrived', percent: 100 });
+    expect(view.row().card).toMatchObject({ kind: 'downloading', percent: 100 });
+    expect(view.row().card).not.toMatchObject({ kind: 'preparing' });
+    expect(view.tag()).toBe('baixando 100%');
+    expect(view.tag()).not.toBe('Iniciando download');
+
+    // DEPOIS: the re-read lands with the file; no percent, no ring, no second retention.
+    playback = playable;
+    read = [
+      inFlight({
+        status: 'imported',
+        hasFile: true,
+        download: downloadRef('q-1', 'imported', 'imported'),
+      }),
+    ];
+    view.rerender();
+    expect(view.row().card).toMatchObject({ kind: 'downloaded' });
+    expect(view.row().downloadPercent).toBeNull();
+    expect(view.tag()).toBe('baixado');
+    expect(view.result.current.get('4:1') ?? null).not.toEqual({ kind: 'arrived', percent: 100 });
+    view.unmount();
+  });
+
+  it('does not carry the arrived proof into a new download that has no sample yet', async () => {
+    const NEW_HASH = 'fedcba9876543210fedcba9876543210fedcba98';
+    let read: readonly TvEpisode[] = [inFlight()];
+    const view = open(() => read);
+    await arrived(view);
+
+    await act(async () => {
+      view.stream.onQueue?.(frame([row({ state: 'imported', files: [file(1)] })], 2));
+    });
+    expect(view.result.current.get('4:1')).toEqual({ kind: 'arrived', percent: 100 });
+
+    // A new attempt (new id) with nothing sampled yet must start at the honest wait, never at 100.
+    read = [inFlight({ download: downloadRef('q-2', 'queued', 'preparing') })];
+    view.rerender();
+    await act(async () => {
+      view.stream.onQueue?.(
+        frame(
+          [
+            row({
+              id: 'q-2',
+              state: 'queued',
+              source: { infoHash: NEW_HASH } as QueueItemDTO['source'],
+            }),
+          ],
+          3,
+        ),
+      );
+    });
+    expect(view.result.current.get('4:1')).toEqual({ kind: 'not_started', percent: null });
+    expect(view.row().card).toMatchObject({ kind: 'preparing' });
+    expect(view.row().downloadPercent).toBeNull();
+    expect(view.tag()).toBe('Iniciando download');
+    expect(view.tag()).not.toContain('100');
+    view.unmount();
+  });
+
+  it.each(['cancelled', 'failed'] as const)(
+    'drops the arrived proof when the row ends %s instead of finishing',
+    async (state) => {
+      const read: readonly TvEpisode[] = [inFlight()];
+      const view = open(() => read);
+      await arrived(view);
+
+      await act(async () => {
+        view.stream.onQueue?.(frame([row({ state })], 2));
+      });
+      expect(view.result.current.get('4:1') ?? null).not.toEqual({ kind: 'arrived', percent: 100 });
+      expect(view.row().downloadPercent).toBeNull();
+      expect(view.tag()).not.toBe('baixando 100%');
       view.unmount();
     },
   );
