@@ -10,10 +10,8 @@ import type { EpisodeActionSlotName } from './evaluator';
 import type { EpisodeActionState } from './state';
 
 /**
- * One slot of the double-button card, as paintable data: the table entry (`action`/`mode`/`phase`)
- * plus everything the corners interpolate from the episode itself — the spoken label, the ring the
- * corner wears (the derivation `cancelRingOf` already made in the still), and the `data-*`
- * markers the stylesheet and the specs read. Pure builders; the facade assembles them.
+ * One slot of the double-button card as paintable data: the table entry, the spoken label, the ring
+ * the corner wears and the `data-*` markers the stylesheet and the specs read. Pure builders.
  */
 
 export type EpisodeActionRing =
@@ -53,14 +51,16 @@ const seriesSuffix = (state: EpisodeActionState): string =>
 const isRemovingMarker = (state: EpisodeActionState, slot: EpisodeActionSlotName): boolean =>
   state.state === 'removing' && slot === 'secondary';
 
-/** The cancel corner's ring: spinner while waiting or unsampled, the known share otherwise. */
+/** The cancel corner's ring: spinner while waiting, starting or unsampled; the share otherwise. */
 function cancelRing(state: EpisodeActionState): EpisodeActionRing {
   const spinner: EpisodeActionRing = { kind: 'spinner', className: 'tv-series-cancel-ring' };
   if (state.state === 'cancel-pending') return spinner;
   if (state.state === 'cancel-confirming') return { kind: 'none' };
   if (state.state === 'preparing' || state.origin === 'preparing') return spinner;
   if (state.transferKind === undefined || NO_SAMPLE.has(state.transferKind)) return spinner;
+  // S37: no proven byte means no arc — "Iniciando download" only ever wears the spinner.
   if (state.percent === null) return spinner;
+  if (state.percent === 0 && state.transferKind !== 'moving') return spinner;
   return { kind: 'progress', percent: state.percent, className: 'tv-series-cancel-progress' };
 }
 

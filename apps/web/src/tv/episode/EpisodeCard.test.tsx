@@ -962,6 +962,22 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(cancel.disabled).toBe(false);
   });
 
+  it('stalled at 0%: the start tag and the indeterminate ring, never a 0% arc (S37)', () => {
+    // A linha real: a fixture gravada passa pelo mesmo DTO e o mesmo `episodeRow`/`episodeDisplay`.
+    const { card } = renderProgressRow(progressFixture(), { kind: 'stalled', percent: 0 });
+    // ANTES: um torrent parado em 0 não prova byte nenhum — a tag é a de começo.
+    expect(card.querySelector('.tv-series-status-tag')?.textContent).toBe('Iniciando download');
+    const cancel = cancelOf(card) as HTMLButtonElement;
+    // DURANTE: o cancel gira como loading indeterminado e o controle está busy.
+    expect(cancel.getAttribute('data-download-busy')).toBe('true');
+    expect(cancel.getAttribute('aria-busy')).toBe('true');
+    expect(cancel.querySelector('.tv-series-cancel-ring')).toBeTruthy();
+    // DEPOIS: nenhum arco determinístico de 0% pintado.
+    expect(cancel.querySelector('.tv-series-cancel-progress')).toBeNull();
+    expectNoProgress(cancel);
+    expect(cancel.getAttribute('data-download-progress')).toBeNull();
+  });
+
   it('downloading at 42%: the Cancelar corner paints the determinate arc, with no text', () => {
     const node = renderStill(MOVING_CARD, { note: 'Baixando 42%', ringPercent: 42 });
     const cancel = corner(node, 'cancel') as HTMLButtonElement;

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { TransferVerdict } from '../../../../api/transfer';
 import { actionsFor } from '../../actions';
 import { INICIANDO_DOWNLOAD_COPY } from '../../statusTag';
 import type { EpisodeDisplay } from '../../display';
@@ -448,6 +449,98 @@ describe('press — valida antes, delega uma vez', () => {
   it('a instância compartilhada existe e começa sem erro', () => {
     expect(episodeActionService).toBeInstanceOf(EpisodeActionService);
     expect(episodeActionService.lastError).toBeNull();
+  });
+});
+
+describe('Iniciando download sempre com o loading no anel do cancel (S37)', () => {
+  const service = new EpisodeActionService();
+
+  const card = (verdict: TransferVerdict): EpisodeCardState => ({
+    kind: 'downloading',
+    percent: verdict.percent ?? 0,
+    cancelable: true,
+    playable: false,
+    transfer: verdict,
+  });
+
+  it.each<[string, TransferVerdict]>([
+    ['stalled com percent 0', { kind: 'stalled', percent: 0 }],
+    ['stalled sem percent', { kind: 'stalled', percent: null }],
+    ['absent', { kind: 'absent', percent: null }],
+    ['undetermined', { kind: 'undetermined', percent: null }],
+  ])('%s: tag de início e spinner no cancel, sem arco', (_label, verdict) => {
+    const config = service.getCardConfig(derive(card(verdict)));
+    // ANTES: a tag só fala em começo porque não há evidência de bytes.
+    expect(config.tag).toEqual({ text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' });
+    // DURANTE: o canto do cancel gira, sem percentual nenhum pintado.
+    expect(config.secondary.ring).toEqual({ kind: 'spinner', className: 'tv-series-cancel-ring' });
+    expect(config.secondary.data['data-download-progress']).toBeUndefined();
+    expect(config.secondary.data['data-download-busy']).toBe('true');
+    expect(config.secondary.ariaBusy).toBe('true');
+    expect(config.secondary.label).toBe('Cancelar o download de S01E01');
+    expect(config.secondary.label).not.toContain('%');
+    // DEPOIS: nada de arco determinístico escondido no slot.
+    expect(config.secondary.ring.kind).not.toBe('progress');
+  });
+
+  it.each<[string, TransferVerdict]>([
+    ['moving com percent 42', { kind: 'moving', percent: 42 }],
+    ['stalled com percent 12', { kind: 'stalled', percent: 12 }],
+    ['moving com percent 0', { kind: 'moving', percent: 0 }],
+    ['moving com percent 99', { kind: 'moving', percent: 99 }],
+    ['arrived com percent 100', { kind: 'arrived', percent: 100 }],
+  ])('%s: evidência real mantém o arco no percentual', (_label, verdict) => {
+    const percent = verdict.percent;
+    const config = service.getCardConfig(derive(card(verdict)));
+    expect(config.secondary.ring).toEqual({
+      kind: 'progress',
+      percent,
+      className: 'tv-series-cancel-progress',
+    });
+    expect(config.secondary.data['data-download-progress']).toBe(String(percent));
+    expect(config.secondary.data['data-download-busy']).toBe('false');
+    expect(config.secondary.ariaBusy).toBe('false');
+    expect(config.tag?.text.startsWith('baixando')).toBe(true);
+    expect(config.tag?.text).not.toBe(INICIANDO_DOWNLOAD_COPY);
+  });
+
+  it('99% em andamento e 100% só no fim: a tag nunca regride para o começo', () => {
+    const at99 = service.getCardConfig(derive(card({ kind: 'moving', percent: 99 })));
+    expect(at99.tag).toEqual({ text: 'baixando 99%', tone: 'progress' });
+    expect(at99.secondary.ring).toEqual({
+      kind: 'progress',
+      percent: 99,
+      className: 'tv-series-cancel-progress',
+    });
+    expect(at99.tag?.text).not.toBe(INICIANDO_DOWNLOAD_COPY);
+
+    const at100 = service.getCardConfig(derive(card({ kind: 'arrived', percent: 100 })));
+    expect(at100.tag).toEqual({ text: 'baixando 100%', tone: 'progress' });
+    expect(at100.secondary.ring).toEqual({
+      kind: 'progress',
+      percent: 100,
+      className: 'tv-series-cancel-progress',
+    });
+  });
+
+  it('preparing e missing com download pendente: spinner de início preservado', () => {
+    const preparing = service.getCardConfig(derive({ kind: 'preparing', playable: false }));
+    expect(preparing.secondary.ring).toEqual({
+      kind: 'spinner',
+      className: 'tv-series-cancel-ring',
+    });
+    expect(preparing.secondary.data['data-download-progress']).toBeUndefined();
+    expect(preparing.tag).toEqual({ text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' });
+
+    const pending = service.getCardConfig(
+      derive({ kind: 'missing' }, { pending: 'queuing', pendingAction: 'download' }),
+    );
+    expect(pending.secondary.ring).toEqual({
+      kind: 'spinner',
+      className: 'tv-series-download-ring',
+    });
+    expect(pending.secondary.data['data-download-busy']).toBe('true');
+    expect(pending.tag).toEqual({ text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' });
   });
 });
 
