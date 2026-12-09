@@ -1,6 +1,6 @@
 // Where the TV app finds the anime-tracker server.
 // Override at runtime with ?server=http://other-host:port on the app URL.
-window.ANIME_TRACKER_SERVER = 'http://192.168.1.12:8481';
+window.ANIME_TRACKER_SERVER = 'http://192.168.1.12:8482';
 
 // Which page of that server the shell hands the TV over to.
 // "/tv" is the 10-foot shelf route (T37 F1+F2). While that route does not exist
