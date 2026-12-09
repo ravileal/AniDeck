@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { TvEpisodeRow } from '../episode/row';
@@ -92,6 +92,36 @@ const setup = () => {
   };
 };
 
+/**
+ * Spec 35: a `Baixar` whose POST and whose paint read are both held, so a test can look at the
+ * start line before each half answers. `accept` resolves the write, `paint` answers the read.
+ */
+const heldDownload = (screen: ReturnType<typeof setup>) => {
+  let answerPost!: () => void;
+  let answerRead!: (value: unknown) => void;
+  watch.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answerPost = () => resolve({ status: 202 });
+      }) as never,
+  );
+  screen.refreshDetail.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answerRead = resolve;
+      }),
+  );
+  let writing!: Promise<void>;
+  act(() => {
+    writing = screen.result.current.downloadOnly(row());
+  });
+  return {
+    accept: (): void => answerPost(),
+    paint: (value: unknown): void => answerRead(value),
+    settle: (): Promise<void> => writing,
+  };
+};
+
 beforeEach(() => {
   watch.mockReset();
   cancel.mockReset();
@@ -103,18 +133,31 @@ beforeEach(() => {
 });
 
 describe('useEpisodeActions', () => {
-  it('queues the episode, clears the row and re-reads on success', async () => {
-    watch.mockResolvedValueOnce({ status: 202 } as never);
+  it('queues the episode, keeps the start line until the season read lands (spec 35)', async () => {
     const screen = setup();
+    const held = heldDownload(screen);
+    await waitFor(() => expect(watch).toHaveBeenCalledTimes(1));
 
+    // ANTES: the POST is on the wire; no read asked yet, and the line is the click's.
+    expect(screen.refreshDetail).not.toHaveBeenCalled();
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({ key: 'S01E01', phase: 'queuing', action: 'download' }),
+    );
+    expect(screen.setPending).not.toHaveBeenCalledWith(null);
+
+    // DURANTE: the POST was accepted, so the read that paints the queue row is what runs now.
+    // The 202 alone is not the row: the line stays until that read answers.
+    act(() => held.accept());
+    await waitFor(() => expect(screen.refreshDetail).toHaveBeenCalledTimes(1));
+    expect([watch.mock.calls[0], screen.invalidate.mock.calls[0]]).toEqual([[7, 1, 1], [14]]);
+    expect(screen.setPending).not.toHaveBeenCalledWith(null);
+
+    // DEPOIS: the read painted the row; the line ends, and only then.
     await act(async () => {
-      await screen.result.current.downloadOnly(row());
+      held.paint({ episodes: [] });
+      await held.settle();
     });
-
-    expect(watch).toHaveBeenCalledWith(7, 1, 1);
     expect(screen.setPending).toHaveBeenLastCalledWith(null);
-    expect(screen.invalidate).toHaveBeenCalledWith(14);
-    expect(screen.reload).toHaveBeenCalledTimes(1);
   });
 
   it('names the reason on the row when the queue write fails', async () => {
@@ -335,6 +378,57 @@ describe('useEpisodeActions', () => {
 
     act(() => screen.result.current.activateRow(row({ card: { kind: 'missing' } })));
     expect(spies.startWatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Spec 35: the start line outlives the POST and ends on the read that paints the queue row. These
+ * tests pin the ending: it clears on that answer (even a failed one) and never over a cancellation
+ * that took the line while the read was on the wire.
+ */
+describe('useEpisodeActions — the download start line (spec 35)', () => {
+  it('ends the line when the read that should paint the queue fails, without an endless wait', async () => {
+    watch.mockResolvedValueOnce({ status: 202 } as never);
+    const screen = setup();
+
+    await act(async () => {
+      // `refreshDetail` defaults to an unanswered read (`null`): the app did not paint the queue.
+      await screen.result.current.downloadOnly(row());
+    });
+
+    expect(screen.refreshDetail).toHaveBeenCalledTimes(1);
+    // DEPOIS: no line is better than a line nobody will ever take down; the season's own error
+    // banner is what speaks for a failed read, so no download error line is written either.
+    expect(screen.setPending).toHaveBeenLastCalledWith(null);
+    expect(screen.setPending).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'error' }));
+  });
+
+  it('never lets the awaited read clear a cancellation that took the line (A5)', async () => {
+    cancel.mockRejectedValueOnce(new Error('já terminou'));
+    const screen = setup();
+    const held = heldDownload(screen);
+    await waitFor(() => expect(watch).toHaveBeenCalledTimes(1));
+    act(() => held.accept());
+    await waitFor(() => expect(screen.refreshDetail).toHaveBeenCalledTimes(1));
+
+    // DURANTE: the cancel took the row while the paint read was still on the wire.
+    await act(async () => {
+      await screen.result.current.cancelRow(row({ cancelItemId: 'queue-1' }));
+    });
+    expect(screen.setPending).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: 'cancel', phase: 'error' }),
+    );
+    const writes = screen.setPending.mock.calls.length;
+
+    // DEPOIS: the old read lands; the stale continuation writes nothing over the cancel.
+    await act(async () => {
+      held.paint({ episodes: [] });
+      await held.settle();
+    });
+    expect({
+      writes: screen.setPending.mock.calls.length,
+      cleared: screen.setPending.mock.calls.some(([state]) => state === null),
+    }).toEqual({ writes, cleared: false });
   });
 });
 

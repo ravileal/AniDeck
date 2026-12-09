@@ -5181,6 +5181,58 @@ describe('<TvSeriesPage /> — a failure is the retry and the info (A1/A2)', () 
   });
 });
 
+/** The api's queue row behind a download that just started, as `GET /series/:id` carries it. */
+const startedDownload = (
+  state: 'queued' | 'downloading',
+  phase: 'preparing' | 'downloading',
+): NonNullable<TvEpisode['download']> => ({
+  queueItemId: 'q-1',
+  state,
+  infoHash: state === 'downloading' ? HASH : null,
+  phase,
+  prepareError: null,
+  lastError: null,
+  jumpedAt: null,
+});
+
+/**
+ * Spec 35 — a series screen whose read after `POST …/watch` is held, so the test owns the moment
+ * the queue row lands: `reads` counts the season reads, `land` paints the late answer.
+ */
+const renderLateQueue = (
+  idle: TvSeriesDetail,
+  late: TvSeriesDetail,
+): { reads: () => number; land: () => void } => {
+  let answer = idle;
+  let reads = 0;
+  let releaseRead = (): void => {};
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  renderScreen({
+    '/api/v1/series/2': async () => {
+      reads += 1;
+      if (reads > 1) await readGate;
+      return jsonResponse({ body: answer });
+    },
+    'POST /api/v1/series/2/episodes/4/1/watch': () =>
+      jsonResponse({
+        status: 202,
+        body: {
+          queueItemId: 'q-1',
+          playback: { ...playable(), mode: 'none', hash: null, file_index: null },
+        },
+      }),
+  });
+  return {
+    reads: () => reads,
+    land: () => {
+      answer = late;
+      releaseRead();
+    },
+  };
+};
+
 describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', () => {
   it('play pending: the circle spins, the download corner stays idle, and the player ends it (A4)', async () => {
     const series = detail({
@@ -5283,6 +5335,139 @@ describe('<TvSeriesPage /> — the waits live on their controls (T87 A4/A5)', ()
     await waitFor(() => expect(document.querySelector('[data-download-id="4:1"]')).toBeNull());
     expect(document.querySelector('[data-cancel-id="4:1"]')).toBeTruthy();
     expect(nodeOf('[data-tv-orb]').hasAttribute('data-play-busy')).toBe(false);
+  });
+
+  /**
+   * Spec 35 — the measured live gap: the `202` of `POST …/watch` is acceptance, not proof, and the
+   * season read that follows it lands only once the queue row exists. The start feedback must hold
+   * from the click until that read paints the row's real state — never a window of `missing` with
+   * "pronto para baixar" while the download is already on its way.
+   */
+  it('holds the start feedback through a queue that lands after the POST (spec 35)', async () => {
+    const idle = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const preparing = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          thumbUrl: null,
+          download: startedDownload('queued', 'preparing'),
+        }),
+      ],
+    });
+    const screen = renderLateQueue(idle, preparing);
+    const cardOf = (): HTMLElement => nodeOf('[data-card-id="4:1"]');
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+
+    // ANTES: nothing in flight — the row is missing, the corner quiet, the tag the ready one.
+    expect(cardOf().getAttribute('data-episode-state')).toBe('missing');
+    expect(cardOf().getAttribute('data-pending')).toBe('none');
+    expect(cardOf().getAttribute('aria-busy')).toBeNull();
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('pronto para baixar');
+
+    // Records every state the row paints, so a flicker back to `missing` cannot pass unnoticed.
+    const states: string[] = [cardOf().getAttribute('data-episode-state') ?? ''];
+    const observer = new MutationObserver(() => {
+      const next = cardOf().getAttribute('data-episode-state') ?? '';
+      if (states[states.length - 1] !== next) states.push(next);
+    });
+    observer.observe(cardOf(), { attributes: true, attributeFilter: ['data-episode-state'] });
+
+    fireEvent.click(nodeOf('[data-download-id="4:1"]'));
+
+    // DURANTE: the POST was accepted (the read is on the wire) and the queue row is not there yet.
+    await waitFor(() => expect(screen.reads()).toBeGreaterThanOrEqual(2));
+    expect(cardOf().getAttribute('data-episode-state')).toBe('missing');
+    expect(cardOf().getAttribute('data-pending')).toBe('queuing');
+    expect(cardOf().getAttribute('aria-busy')).toBe('true');
+    const during = nodeOf('[data-download-id="4:1"]');
+    expect(during.getAttribute('data-download-busy')).toBe('true');
+    expect(during.querySelector('.tv-series-download-ring')).toBeTruthy();
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('Iniciando download');
+    expect(cardOf().textContent).not.toContain('pronto para baixar');
+
+    // DEPOIS: the queue row landed; the row paints the download it really has, one ring, no blink.
+    screen.land();
+    await waitFor(() => expect(cardOf().getAttribute('data-episode-state')).toBe('preparing'));
+    await waitFor(() => expect(cardOf().getAttribute('data-pending')).toBe('none'));
+    observer.disconnect();
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+    expect(nodeOf('[data-cancel-id="4:1"]').querySelector('.tv-series-cancel-ring')).toBeTruthy();
+    expect(
+      document.querySelectorAll('.tv-series-download-ring, .tv-series-cancel-ring'),
+    ).toHaveLength(1);
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('Iniciando download');
+    expect(cardOf().textContent).not.toContain('pronto para baixar');
+    // The row went missing → preparing in one step; it never fell back to ready after the click.
+    expect(states).toEqual(['missing', 'preparing']);
+  });
+
+  it('hands the start feedback to the transfer sample, with no regression to ready (spec 35)', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const idle = detail({
+      episodes: [episode({ id: 14, number: 1, hasFile: false, download: null, thumbUrl: null })],
+    });
+    const downloading = detail({
+      episodes: [
+        episode({
+          id: 14,
+          number: 1,
+          hasFile: false,
+          thumbUrl: null,
+          status: 'downloading',
+          download: startedDownload('downloading', 'downloading'),
+        }),
+      ],
+    });
+    const screen = renderLateQueue(idle, downloading);
+    await waitFor(() => expect(focusedCardId()).toBe('4:1'));
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('pronto para baixar');
+
+    fireEvent.click(nodeOf('[data-download-id="4:1"]'));
+
+    // DURANTE: the POST landed and the season read is still the old one.
+    await waitFor(() => expect(screen.reads()).toBeGreaterThanOrEqual(2));
+    expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-pending')).toBe('queuing');
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('Iniciando download');
+    expect(nodeOf('[data-card-id="4:1"]').textContent).not.toContain('pronto para baixar');
+
+    // DEPOIS: the read paints the download; the line is released and the badge never says ready.
+    screen.land();
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-pending')).toBe('none'),
+    );
+    expect(document.querySelector('[data-download-id="4:1"]')).toBeNull();
+    expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('Iniciando download');
+
+    // The first real sample replaces the start copy with the measured share.
+    await waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThan(0));
+    const stream = FakeEventSource.instances[0] as FakeEventSource;
+    await act(async () => {
+      stream.emit(
+        'queue',
+        queueFrame([
+          queueRow({
+            id: 'q-1',
+            episodes: [1],
+            state: 'downloading',
+            phase: 'downloading',
+            source: { infoHash: HASH.toLowerCase() } as QueueItemDTO['source'],
+          }),
+        ]),
+      );
+      stream.emit('progress', progressFrame(42, 588));
+    });
+    await waitFor(() =>
+      expect(nodeOf('[data-status-tag]').getAttribute('data-status-tag')).toBe('baixando 42%'),
+    );
+    expect(nodeOf('[data-card-id="4:1"]').textContent).not.toContain('Iniciando download');
   });
 });
 

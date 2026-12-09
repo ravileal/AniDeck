@@ -141,6 +141,12 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
     },
     [subfocusRef],
   );
+  /** Spec 35: every continuation after an await re-checks the row is still this call's to finish. */
+  const stillOwns = useCallback(
+    (key: string, token: number): boolean =>
+      alive.current === true && !cancelOwns(key) && tokenIs(key, token),
+    [alive, cancelOwns, tokenIs],
+  );
   const { stop: stopPolling, begin: beginWait } = wait;
 
   const rawOpenPlayer = useOpenPlayer({ seriesId, navigate, series, stopPolling, setPending });
@@ -187,33 +193,39 @@ export function useEpisodeActions(options: EpisodeActionOptions): EpisodeActions
         requestDownloadStart: async () => {
           await watchEpisode(seriesId, row.season, row.number);
         },
+        // The read that paints the queue row is the awaited `refreshDetail` below, not a fire-and-
+        // forget reload: the start line has to outlive the write and end on that answer.
         syncList: async () => {
           invalidate(row.episodeId);
-          reload();
         },
       };
       const action = registryFor(deps).download;
       try {
         const result = await runAction(action, context(), deps);
-        if (!alive.current || cancelOwns(row.key) || !tokenIs(row.key, token)) return;
+        if (!stillOwns(row.key, token)) return;
         if (result.status === 'error') throw result.error;
+        /*
+         * Spec 35: the `202` accepts the write, but the queue row is created behind it. The start
+         * line stays up until the read that paints that row has landed — clearing on the `202` is
+         * exactly what left the card on "pronto para baixar" while the download was on its way.
+         */
+        await refreshDetail();
+        if (!stillOwns(row.key, token)) return;
         setPending(null);
       } catch (reason: unknown) {
-        if (!alive.current || cancelOwns(row.key) || !tokenIs(row.key, token)) return;
+        if (!stillOwns(row.key, token)) return;
         setPending(watchFailureLine(row.key, reason));
       }
     },
     [
-      alive,
-      cancelOwns,
       context,
       invalidate,
-      reload,
+      refreshDetail,
       removingRef,
       seriesId,
       setPending,
+      stillOwns,
       stopPolling,
-      tokenIs,
       noticeKeyRef,
     ],
   );
