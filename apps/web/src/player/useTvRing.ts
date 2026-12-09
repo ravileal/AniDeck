@@ -5,7 +5,7 @@ import type { PlayerKeyVerdict } from './usePlayerKeys';
 
 /**
  * The TV route's ring: opening focus, the two seek-row movements the library gets wrong, and the
- * OSD's willingness to stay up while the ring is inside it.
+ * OSD's activity signal.
  *
  * The library's TV chrome is the screen; this hook only owns the parts a viewer reads as broken
  * (`tvRing.ts` states the rules and why). Three pieces:
@@ -14,17 +14,16 @@ import type { PlayerKeyVerdict } from './usePlayerKeys';
  *    ring at all, so the first arrow did the revealing. The first painted frame now lands on the
  *    play/pause button, which is a stop every TV player teaches. The attempt repeats on mutations
  *    until the library removes its `hidden` (it paints before the manifest is read).
- * 2. **The keep-alive.** The library hides its OSD and blurs the ring after 5 s of playback
+ * 2. **The activity signal.** The library hides its OSD and blurs the ring after 5 s of playback
  *    (`scheduleIdle`). Focus is a fact the library does not read, so the host resets its activity
- *    timer while the ring is on one of the stops: `pointermove` on the stage is the library's own
- *    "viewer is here" signal, and there is no public hold call. A ring the viewer can see never
- *    sits on chrome that just faded.
+ *    timer when the viewer is actually there: `pointermove` on the stage is the library's own
+ *    "viewer is here" signal, and there is no public hold call. The wake is only sent on real
+ *    activity — the opening focus, a `focusin` inside the host, a key the policy consumes. It is
+ *    never sent on a timer: a periodic wake would reset the idle deadline forever and the OSD
+ *    would never fade, which is exactly the regression this hook must not reintroduce.
  * 3. **The policy.** `usePlayerKeys` runs `beforeKey` before the library sees the press; the
  *    movements in `tvRingAction` are the host's, everything else keeps flowing to `handleKey`.
  */
-
-/** Comfortably inside the library's 5 s idle deadline, with room for a slow frame. */
-const KEEPALIVE_MS = 3_000;
 
 /**
  * The identity of one player mount, for the ring.
@@ -80,16 +79,10 @@ export function useTvRing(
     };
     document.addEventListener('focusin', onFocusIn);
 
-    const keepAlive = window.setInterval(() => {
-      const active = document.activeElement;
-      if (active !== null && host.contains(active)) wake();
-    }, KEEPALIVE_MS);
-
     return () => {
       live = false;
       observer.disconnect();
       document.removeEventListener('focusin', onFocusIn);
-      window.clearInterval(keepAlive);
     };
   }, [hostRef, session]);
 
