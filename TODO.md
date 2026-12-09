@@ -180,3 +180,21 @@ Plano da frente 12 (executor), externalizado antes de qualquer edição de códi
 - [done] S13.2: reviewer separado, cherry-pick, Playwright de integração, push e CI — responsabilidade do gestor, fora do escopo deste executor
 
 - [done] S13.3: integração — cherry-pick `fe11de6`; gate sem cache `GATE: PASS`, 8/10 etapas; rebuild anime2. Reviewer confirmou no navegador `/tv/series/3` com 42%: `getComputedStyle(button,'::before')` = conic-gradient com 42%, mask radial, radius 50%, `box-shadow:none`/`outline:none` sob foco, danger em confirm/busy e `animation:none` em reduced-motion. Na validação do gestor o episódio disparado ainda estava em `data-download-busy` (sem percentual do cliente), então a borda preenchida não se aplicava ainda — coerente com o contrato.
+
+## S14 — progresso de download no botão do item de EP (branch `fix/ep-download-progress`)
+
+Worktree `~/projects/.worktrees/anime-tracker-ep-download-progress`. Regra: `~/AGENTS-DEVELOPMENT.md` é a régua. Gestor decompõe/despacha/audita; subagentes executam. Sem push e sem merge (instrução explícita do operador).
+
+- [done] Coordenar com o outro agente no canal `anime-tracker` — prova: ele respondeu com os arquivos da tentativa anterior (`tvSeries.css`, `TvSeriesPage.test.tsx`, `fe11de6`), admitiu validar com stub 42% e mediu ao vivo `phase=preparing` sem `data-download-progress` no botão.
+- [done] Descobrir o componente do botão de download do item de EP e como o progresso deixa de aparecer — `spec/01-componente-botao-ep.md`. Prova: botão TV em `DoubleButton.tsx:100-139`; `data-download-progress` só é escrito quando `cancelRing` vê `moving`/`stalled` com percent; único teste de 42% injeta estado à mão.
+- [done] Rastrear o fluxo de dados de progresso da fila/API até o componente — `spec/02-fluxo-progresso.md`. Prova: dado chega ao front (`transferJoin.test.ts:91-97`), mas a fase `queued`/`preparing` derrubava o número antes do botão.
+- [done] Analisar mudanças recentes e a tentativa anterior que "achou que resolveu" — `spec/03-historico-tentativas.md`. Prova: S13/`798f8ed` reintroduziu CSS idêntico ao revertido `0c1647b`; `5d3bc38` validou só com stub 42%; teste `cssRule` lê texto da CSS, não progresso real.
+- [done] Formar UMA hipótese de causa raiz e testá-la com a menor mudança possível. Prova: teste RED executou com veredito real `moving`/43 e `downloadPercent=43`, e o DOM perdeu o valor em `state.ts:274`; `row.ts:227` não descartou.
+- [done] Escrever teste de regressão que falha antes e passa depois, com ANTES/DURANTE/DEPOIS e asserção positiva e negativa — TDD. RED: `expected null to be '43'`; GREEN: 1 passed, 98 skipped.
+- [done] Implementar a correção da causa raiz em um único despacho de executor. Prova: `sampledDownloadStep.ts` consome `ringPercent` e `state.ts` delega quando há amostra; suíte web 1941/1941 em 49,96 s.
+- [done] Eliminar a regressão de quality sem alterar baseline — `spec/07-qualidade.md`. Prova: nove violações zeradas por extração de helpers, sem enfraquecer o teste.
+- [done] Revisão por subagent separado e read-only, com prints dos estados afetados, veredito por item de aceite citando `arquivo:linha`. Prova: 7/7 PASS, prints em `/tmp/opencode/review-no-sample.png` e `review-with-sample.png`, suíte web 1941/1941 em 50,69 s.
+- [done] Executar `node scripts/gate.sh` até `GATE: PASS`. Prova do gestor: `GATE: PASS`, 8/10 etapas verdes; player-contract e visual skipped por config, substituídos pelos prints do revisor.
+- [done] Commit único com caminhos explícitos, mensagem Conventional Commit; sem push e sem merge. Prova: 12 arquivos em um commit nesta branch, `git status --short` limpo após o commit.
+
+Passo novo descoberto entra aqui antes de ser executado; status atualizado na mesma ação que o produziu.

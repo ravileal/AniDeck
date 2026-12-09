@@ -1,5 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { indexProgress, parseProgressEnvelope } from '../../api/queueStream';
+import type { TransferVerdict } from '../../api/transfer';
+import { transferForEpisode } from '../../api/transferJoin';
+import { progressFixture } from './episodeProgressFixture';
+import type { ProgressFixture } from './episodeProgressFixture';
 import { EpisodeCard } from './EpisodeCard';
 import type { EpisodeCardFocus, EpisodeCardHandlers } from './EpisodeCard';
 import type { EpisodeCardAction } from './actions';
@@ -384,6 +389,62 @@ const renderStill = (
 const corner = (node: HTMLElement, verb: string): HTMLElement | null =>
   node.querySelector<HTMLElement>(`[data-${verb}-id="1:1"]`);
 
+/**
+ * The recorded sample travels through the same DTO parse and the same `episodeRow`/`EpisodeCard`
+ * pair the screen uses. Kept out of the `it` body so the regression reads as ANTES/DURANTE/DEPOIS.
+ */
+const progressTorrents = (frame: string): ReturnType<typeof indexProgress> => {
+  const envelope = parseProgressEnvelope(frame);
+  if (envelope === null) throw new Error('a amostra gravada não passou no DTO real do web');
+  return indexProgress(envelope.payload.torrents);
+};
+
+const renderProgressRow = (
+  fixture: ProgressFixture,
+  verdict: TransferVerdict | null,
+): { card: HTMLElement; built: ReturnType<typeof episodeRow> } => {
+  const built = episodeRow(fixture.episode, null, fixture.now, {
+    downloadPercent: verdict?.percent ?? null,
+    transfer: verdict,
+  });
+  const { container } = render(
+    <EpisodeCard
+      state={built.card}
+      display={episodeDisplay(built)}
+      seriesTitle="Yagate Kimi ni Naru"
+      handlers={handlers()}
+    />,
+  );
+  const card = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
+  if (card === null) throw new Error('a linha da TV não renderizou');
+  return { card, built };
+};
+
+const cancelOf = (card: HTMLElement): HTMLElement | null =>
+  card.querySelector<HTMLElement>('[data-cancel-id="1:1"]');
+
+/** The verb is there, but no percentage and no arc: the indeterminate wait. */
+const expectNoProgress = (cancel: HTMLElement | null): void => {
+  expect(cancel).not.toBeNull();
+  expect(cancel?.getAttribute('data-download-progress')).toBeNull();
+  expect(cancel?.style.getPropertyValue('--download-progress')).toBe('');
+};
+
+/** The same corner carrying the recorded share, in the attribute and in the arc. */
+const expectProgress = (cancel: HTMLElement | null, percent: string): void => {
+  expect(cancel).not.toBeNull();
+  expect(cancel?.getAttribute('data-download-progress')).toBe(percent);
+  expect(cancel?.style.getPropertyValue('--download-progress')).toBe(percent);
+};
+
+/** `row.ts` kept the share and `state.ts` turned the wait into a real download. */
+const expectSampledCard = (built: ReturnType<typeof episodeRow>): void => {
+  expect(built.downloadPercent).toBe(43);
+  expect(built.card).toMatchObject({ kind: 'downloading', cancelable: true, playable: false });
+  expect(built.card).toHaveProperty('percent', 43);
+  expect(built.card).toHaveProperty('transfer', { kind: 'moving', percent: 43 });
+};
+
 describe('the still skin', () => {
   it('missing: one corner — the download — and no play button at all', () => {
     const node = renderStill(state('missing'), {
@@ -474,6 +535,37 @@ describe('the still skin', () => {
     expect(orb?.getAttribute('data-ring-percent')).toBe('42');
     expect(orb?.style.getPropertyValue('--tv-ring')).toBe('42');
     expect(orb?.getAttribute('aria-label') ?? orb?.getAttribute('title')).toContain('42');
+  });
+
+  it('progresso visível no botão de cancelar do item de EP durante transferência ativa (amostra real de download.progress)', () => {
+    // A amostra vem de apps/api/test/contract/fixtures/payloads/download.progress.json — o teste não
+    // inventa percentual: torrents[0].percent = 42.7, status = 4, rate_download = 1250000,
+    // left_bytes = 500000000 e info_hash = 1111… (todos lidos do arquivo gravado pelo helper).
+    const fixture = progressFixture();
+    expect(fixture.event).toBe('download.progress');
+    const torrents = progressTorrents(fixture.frame);
+
+    // ANTES: sem amostra, o cancelar existe mas não tem atributo de progresso nem arco.
+    const before = renderProgressRow(
+      fixture,
+      transferForEpisode([fixture.queueRow], new Map(), fixture.target, true),
+    );
+    expectNoProgress(cancelOf(before.card));
+
+    // DURANTE: o join e o veredito reais leem a amostra gravada.
+    const verdict = transferForEpisode([fixture.queueRow], torrents, fixture.target, true);
+    expect(verdict).toEqual({ kind: 'moving', percent: 43 });
+    const during = renderProgressRow(fixture, verdict);
+    expectSampledCard(during.built);
+    expectProgress(cancelOf(during.card), '43');
+
+    // DEPOIS: a amostra saiu; o botão volta a não ter progresso nem arco.
+    cleanup();
+    const after = renderProgressRow(
+      fixture,
+      transferForEpisode([fixture.queueRow], new Map(), fixture.target, true),
+    );
+    expectNoProgress(cancelOf(after.card));
   });
 
   it('downloading with assisted progress: no download orb, shows the minutes, cancel keeps 42', () => {

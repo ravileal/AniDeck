@@ -5,6 +5,7 @@ import {
 import type { TransferVerdict } from '../../api/transfer';
 import type { QueuePhase, QueueState } from '../../api/types';
 import { upcomingNote } from './copy';
+import { sampledDownloadStep } from './sampledDownloadStep';
 
 /**
  * The one state union the episode card renders (`docs/plans/episode-item-refactor.md` §2.1).
@@ -272,10 +273,8 @@ const queueStep = (input: EpisodeCardInput, playable: boolean): EpisodeCardState
       transfer: { kind: 'arrived', percent: 100 },
     };
   if (phase !== 'queued' && phase !== 'preparing') return null;
-  const note = input.note?.trim();
-  return note === undefined || note === ''
-    ? { kind: 'preparing', playable }
-    : { kind: 'preparing', note, playable };
+  // The client's own verdict decides this phase; the helper owns the wait when there is no sample.
+  return sampledDownloadStep(input.transfer, input.note, playable);
 };
 
 /**
