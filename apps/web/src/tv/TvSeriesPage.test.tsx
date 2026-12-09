@@ -2461,7 +2461,11 @@ class FakeEventSource {
 }
 
 const onlyStream = (): FakeEventSource => {
-  const source = FakeEventSource.instances[0];
+  // Since spec 14 the series screen keeps its own transfer subscription from mount, so a wait opens
+  // a second EventSource when OK starts it. These wait tests mean the one `useWatchWait` just opened,
+  // which is always the last; the screen's transfer stream is the first and must not receive these
+  // frames (the two consumers judge different things).
+  const source = FakeEventSource.instances[FakeEventSource.instances.length - 1];
   if (source === undefined) throw new Error('the wait did not open the queue stream');
   return source;
 };
