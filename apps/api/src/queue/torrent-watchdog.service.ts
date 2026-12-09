@@ -1,6 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
-import { IMPORT_ELIGIBLE_STATES } from '@ravileal/anime-tracker-domain';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
 import { QUEUE_REPOSITORY } from '../db/nest.providers.js';
@@ -8,6 +7,7 @@ import type { QueueRepository } from '../db/ports.js';
 import type { QueueItem } from '../db/types.js';
 import { isBadHealth } from './dto/torrent-health.dto.js';
 import type { TorrentHealth } from './dto/torrent-health.dto.js';
+import { isFinished } from './queue.completion-recovery.js';
 import { QueueEventService } from './queue.events.js';
 import { reconcileMissingTorrents } from './queue.reconcile.js';
 import { dueRows, describe, isPaused } from './torrent-watchdog.rows.js';
@@ -43,11 +43,6 @@ export const JUDGEMENT_TALLY: Readonly<Record<Judgement, { probed: number; swaps
   fail: { probed: 1, swaps: 1 },
 };
 
-/** A finished torrent never repeats the done hook; `isBadHealth` owns the `stopped` threshold. */
-const isFinished = (item: QueueItem, health: TorrentHealth): boolean =>
-  health.found &&
-  (health.verdict === 'complete' || (health.verdict === 'stopped' && !isBadHealth(health))) &&
-  IMPORT_ELIGIBLE_STATES.includes(item.state);
 const nextStrikes = (bad: boolean, row: QueueItem): number => (bad ? (row.strikes ?? 0) + 1 : 0);
 
 /**
