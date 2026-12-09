@@ -242,7 +242,7 @@ describe('useSeriesScreen — assinatura com o download começando depois do mou
     expect(row().downloadPercent).toBe(42);
     expect(streams).toHaveLength(1);
 
-    // DEPOIS: a linha terminal chega; a temporada volta com o arquivo e o anel determinado some.
+    // DURANTE: a linha terminal chega antes da releitura; o anel segue até a temporada responder.
     await act(async () => {
       handlers.onQueue?.(
         queueFrame(
@@ -256,9 +256,12 @@ describe('useSeriesScreen — assinatura com o download começando depois do mou
         ),
       );
     });
-    expect(row().downloadPercent).toBeNull();
+    // Spec 36: the terminal frame lands before the re-read, and the last proven share stays on the
+    // row until the season answers — the card must not flash "Iniciando download" in that window.
+    expect(row().downloadPercent).toBe(42);
     expect(reload).toHaveBeenCalledTimes(1);
 
+    // DEPOIS: a temporada volta com o arquivo e o anel determinado some.
     read = [episode(1, { hasFile: true, download: null })];
     screen.rerender(() => useSeriesScreen(options(read)));
     expect(row().card).not.toMatchObject({ kind: 'downloading' });
