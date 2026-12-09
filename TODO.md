@@ -166,3 +166,8 @@ Plano externalizado antes de qualquer edição de código. Contrato `spec/10-sea
 - [done] S12.1.6: UM commit convencional, `git add` de caminhos explícitos, `git status` limpo e relatório com arquivo:linha, logs e hash; prova: mensagem `fix(web): reread the season when a queue row reaches a terminal state`, nove caminhos adicionados explicitamente, nenhum caminho da ban-list tocado, `git status --short` vazio após o amend, hash final em `git log -1`; corpo do commit explica o ratchet de qualidade (só 5 arquivos tocados)
 
 - [done] S12.4: integração e validação real — cherry-pick `388da22` (retry da leitura) e `912d152` (refetch ao terminal), conflito só no TODO.md resolvido mantendo as duas seções; checklist literal `PASS: todos os itens` (2 critérios corrigidos: callback `onTerminal` e diff individual da frente 10); gate sem cache `GATE: PASS`, 8/10 etapas; rebuild anime2. Playwright em `/tv/series/3` S01E10 com a tela aberta o tempo todo (URL inalterada): `downloaded` → `removing` → `missing` → `preparing` → `downloaded` após o import, sem `pageshow`/recarga; observer com 686 amostras registrou a transição final e a lixeira de volta.
+
+## S13 — Feedback visual da borda de download (em andamento)
+
+- [pending] S13.1: borda preenchida com progresso via ::before + máscara radial, danger em confirm/busy — prova: teste CSS falha antes/passa depois
+- [pending] S13.2: reviewer separado, gate, cherry-pick, Playwright com getComputedStyle, push e CI
