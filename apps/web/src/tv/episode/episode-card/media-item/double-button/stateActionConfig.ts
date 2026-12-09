@@ -1,5 +1,5 @@
 import type { EpisodeCardAction } from '../../../actions';
-import type { EpisodeStatusTag } from '../../../statusTag';
+import { INICIANDO_DOWNLOAD_COPY, type EpisodeStatusTag } from '../../../statusTag';
 import type { EpisodeActionStateName } from '../../service/state';
 
 /**
@@ -103,13 +103,13 @@ export const STATE_ACTION_CONFIG: Readonly<
   'download-pending': {
     primary: liberado('play'),
     secondary: liberado('download', 'pending'),
-    tag: tag('processando', 'progress'),
+    tag: tag(INICIANDO_DOWNLOAD_COPY, 'progress'),
     orb: 'download',
   },
   preparing: {
     primary: liberado('play'),
     secondary: liberado('cancel'),
-    tag: tag('processando', 'progress'),
+    tag: tag(INICIANDO_DOWNLOAD_COPY, 'progress'),
     orb: 'download',
   },
   downloading: {

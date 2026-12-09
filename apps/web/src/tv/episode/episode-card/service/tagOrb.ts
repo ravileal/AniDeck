@@ -1,4 +1,4 @@
-import type { EpisodeStatusTag } from '../../statusTag';
+import { INICIANDO_DOWNLOAD_COPY, type EpisodeStatusTag } from '../../statusTag';
 import { STATE_ACTION_CONFIG } from '../media-item/double-button/stateActionConfig';
 import type { EpisodeActionState } from './state';
 
@@ -10,14 +10,14 @@ import type { EpisodeActionState } from './state';
  */
 
 /**
- * The downloading badge: the proven share when there is evidence, `processando` when there is not.
+ * The downloading badge: the proven share when there is evidence, `Iniciando download` when not.
  * Evidence is the client's sample alone (`statusTag.ts`): the `moving` kind or a known sample
  * share — never the queue percent, which the flattened state keeps for the ring.
  */
 function downloadingTag(state: EpisodeActionState): EpisodeStatusTag {
   const percent = state.transferPercent === undefined ? state.percent : state.transferPercent;
   const hasEvidence = state.transferKind === 'moving' || (percent !== null && percent > 0);
-  if (!hasEvidence) return { text: 'processando', tone: 'progress' };
+  if (!hasEvidence) return { text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' };
   return {
     text: percent === null ? 'baixando' : `baixando ${percent}%`,
     tone: 'progress',
@@ -36,7 +36,7 @@ function inheritedTag(state: EpisodeActionState): EpisodeStatusTag | null {
     case 'downloading':
       return downloadingTag(state);
     case 'preparing':
-      return { text: 'processando', tone: 'progress' };
+      return { text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' };
     case 'downloaded':
     case 'unanswered':
       return { text: 'baixado', tone: 'success' };

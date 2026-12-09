@@ -1,5 +1,7 @@
 import { fireEvent, render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { ringPercent, transferOf } from '../../api/transfer';
+import type { TorrentProgressDTO } from '../../api/types';
 import { EpisodeDownloadButton } from './EpisodeDownloadButton';
 
 /**
@@ -142,5 +144,46 @@ describe('EpisodeDownloadButton', () => {
     const button = container.querySelector<HTMLButtonElement>('.episode-download');
     expect(button?.hasAttribute('data-download-progress')).toBe(false);
     expect(button?.hasAttribute('data-moving')).toBe(false);
+  });
+
+  /**
+   * T27: the arc is painted from the same verdict the badge reads. A 99,x% sample with bytes still
+   * pending must stop at 99 — the `Math.round(99.6)` 100 used to claim a finished download here.
+   */
+  it('caps the arc at 99 while a real 99,6% sample still has bytes to fetch', () => {
+    const torrent: TorrentProgressDTO = {
+      infoHash: '7345fecf5768f2065ba59ce92f5c131345c2ea11',
+      name: 'Super no Ura de Yani Suu Futari',
+      percent: 99.6,
+      rateDownload: 500_000,
+      rateUpload: 0,
+      etaSeconds: 12,
+      status: 4,
+      leftBytes: 1_024,
+      totalBytes: 1_000_000,
+      downloadedBytes: 998_976,
+      downloadDir: '/downloads/anime',
+      error: 0,
+      errorString: '',
+    };
+    const verdict = transferOf({ state: 'published', phase: 'downloading', sample: torrent });
+    expect(verdict.kind).toBe('moving');
+    const { container } = render(
+      <EpisodeDownloadButton
+        code="E02"
+        percent={ringPercent(verdict)}
+        moving
+        disabled={false}
+        onOpen={vi.fn()}
+      />,
+    );
+    const button = container.querySelector<HTMLButtonElement>('.episode-download');
+    expect(button).not.toBeNull();
+    if (button === null) return;
+    expect(button.getAttribute('data-download-progress')).toBe('99');
+    expect(button.style.getPropertyValue('--episode-progress')).toBe('99');
+    expect(button.textContent).toBe('99%');
+    expect(button.textContent).not.toContain('100');
+    expect(button.getAttribute('aria-label')).toBe('Opções de download de E02, 99% baixado');
   });
 });

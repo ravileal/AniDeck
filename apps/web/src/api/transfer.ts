@@ -98,10 +98,10 @@ const phaseOf = (facts: TransferFacts): QueuePhase | null => {
   return LEGACY_PHASE[facts.state] ?? null;
 };
 
-/** A share the paint can use: whole, inside 0–100. */
-const shareOf = (value: number | null | undefined): number | null =>
-  typeof value === 'number' && Number.isFinite(value)
-    ? Math.min(100, Math.max(0, Math.round(value)))
+/** A share the paint may use: whole, 0–100, but at most 99 while the client still reports bytes. */
+const shareOf = (sample: TorrentProgressDTO): number | null =>
+  Number.isFinite(sample.percent)
+    ? Math.min(sample.leftBytes > 0 ? 99 : 100, Math.max(0, Math.round(sample.percent)))
     : null;
 
 /**
@@ -125,16 +125,14 @@ export function transferOf(facts: TransferFacts): TransferVerdict {
     return { kind: facts.clientKnown === true ? 'absent' : 'undetermined', percent: null };
   }
 
-  const percent = shareOf(sample.percent);
+  const percent = shareOf(sample);
   // Status 3 is the client's own word for "queued, not started". A finished torrent (nothing left)
   // is `arrived` even if the code lags at 3 — the client already has every byte.
   if (sample.status === TRANSMISSION_DOWNLOAD_WAIT && sample.leftBytes > 0) {
     return { kind: 'queued', percent };
   }
-  // The client already has every byte: the transfer is over and whatever is missing is the import.
-  if (sample.leftBytes <= 0 || (percent !== null && percent >= 100)) {
-    return { kind: 'arrived', percent: percent ?? 100 };
-  }
+  // Arrival is proved by the client's raw byte count, never by a rounded 99,x% share.
+  if (sample.leftBytes <= 0) return { kind: 'arrived', percent: percent ?? 100 };
   // A sample with nothing left to fetch is `arrived`. Below that, a stopped torrent (status 0)
   // keeps an old rate, so its rate must not make it look like a transfer; only a sample the client
   // reports as downloading may be `moving`. A peerless torrent also keeps its percent and reports 0.

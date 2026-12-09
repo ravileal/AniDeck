@@ -5369,6 +5369,92 @@ describe('<TvSeriesPage /> — cancelling in flight (T87 A8)', () => {
     expect(document.querySelector('[data-card-cancel-busy="true"]')).toBeNull();
   });
 
+  /**
+   * S30 — the badge is the row's state until the viewer confirms. The POST is held open so the
+   * confirmed state (`pending {action:'cancel'}`) can be read before the season settles.
+   *
+   * ANTES: the download badge and its accessible name; DURANTE: the question is open but the badge
+   * and the name still name the download; DEPOIS: the second press paints `cancelando`, sends one
+   * POST and a third press writes nothing.
+   */
+  it('S30: o badge só vira cancelando depois da confirmação, não ao abrir a pergunta', async () => {
+    let cancelled = false;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const series = (): TvSeriesDetail =>
+      detail({
+        episodes: [
+          episode({
+            id: 14,
+            number: 1,
+            hasFile: false,
+            download: cancelled ? null : watchingDownload,
+            thumbUrl: null,
+          }),
+        ],
+      });
+    const cancels: string[] = [];
+    renderScreen({
+      '/api/v1/series/2': () => jsonResponse({ body: series() }),
+      'POST /api/v1/queue/q-1/cancel': async () => {
+        cancels.push('cancel');
+        await gate;
+        cancelled = true;
+        return jsonResponse({ body: { id: 'q-1', state: 'cancelled' } });
+      },
+    });
+
+    await waitFor(() =>
+      expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-episode-state')).toBe('downloading'),
+    );
+    await waitFor(
+      () => expect(nodeOf('[data-card-id="4:1"]').getAttribute('data-focused')).toBe('true'),
+      { timeout: 5_000 },
+    );
+    const card = (): HTMLElement => nodeOf('[data-card-id="4:1"]');
+    const badge = (): string | null =>
+      card().querySelector('.tv-series-status-tag')?.textContent ?? null;
+    const label = (): string => (card().getAttribute('aria-label') ?? '').toLowerCase();
+    const cancel = (): HTMLElement => nodeOf('[data-cancel-id="4:1"]');
+
+    // ANTES: download sem amostra, nome acessível coerente e nada na wire.
+    expect(badge()).toBe('Iniciando download');
+    expect(label()).toContain('iniciando download');
+    expect(label()).not.toContain('cancelando');
+    expect(cancels).toHaveLength(0);
+    expect(cancel().getAttribute('data-cancel-confirm')).toBe('false');
+
+    // DURANTE: o 1º clique só abre a pergunta; o botão segue em confirmação normal.
+    fireEvent.click(cancel());
+    await waitFor(() => expect(cancel().getAttribute('data-cancel-confirm')).toBe('true'));
+    expect(badge()).toBe('Iniciando download');
+    expect(badge()).not.toBe('cancelando');
+    expect(label()).not.toContain('cancelando');
+    expect(cancels).toHaveLength(0);
+    expect(cancel().hasAttribute('data-cancel-busy')).toBe(false);
+    expect((cancel() as HTMLButtonElement).disabled).toBe(false);
+
+    // DEPOIS: o 2º clique confirma; `pending {action:'cancel'}` pinta cancelando e bloqueia o botão.
+    fireEvent.click(cancel());
+    await waitFor(() => expect(cancels).toHaveLength(1), { timeout: 5_000 });
+    expect(badge()).toBe('cancelando');
+    expect(label()).toContain('cancelando');
+    expect(cancel().getAttribute('data-cancel-busy')).toBe('true');
+
+    // Um OK extra enquanto a escrita está na wire não gera outro POST.
+    fireEvent.click(cancel());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(cancels).toHaveLength(1);
+
+    release();
+    await waitFor(() => expect(card().getAttribute('data-episode-state')).toBe('missing'));
+    expect(document.querySelector('[data-cancel-id="4:1"]')).toBeNull();
+  });
+
   it('sem pointer-events residual do cancel: nem o bloqueio do card nem a exceção do botão', () => {
     expect(cssRule(".tv-series-item[data-card-cancel-busy='true']")).toBe('');
     expect(cssRule(".tv-series-item[data-card-cancel-confirming='true']")).toBe('');
@@ -5633,13 +5719,14 @@ describe('<TvSeriesPage /> — badge de status e dado fresco (lane tv-status-tag
     expect(tagText()).toBe('pronto para baixar');
     expect(nodeOf('[data-card-id="4:2"]').querySelector('[data-tv-progress]')).toBeNull();
 
-    // O novo download: sem amostra ainda, o card é processando — nada do 25%/42% antigo.
+    // O novo download: sem amostra ainda, o card diz Iniciando download — nada do 25%/42% antigo.
     fireEvent.click(nodeOf('[data-download-id="4:2"]'));
     await waitFor(() => expect(watches).toHaveLength(1));
     await waitFor(() =>
       expect(nodeOf('[data-card-id="4:2"]').getAttribute('data-episode-state')).toBe('downloading'),
     );
-    expect(tagText()).toBe('processando');
+    expect(tagText()).toBe('Iniciando download');
+    expect(tagText()).not.toBe('processando');
     expect(nodeOf('[data-card-id="4:2"]').getAttribute('aria-label')).not.toMatch(/42%|baixado/);
 
     // O primeiro sample do torrent novo é 0%: o badge começa em 0.

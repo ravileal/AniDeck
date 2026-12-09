@@ -8,6 +8,9 @@ export interface EpisodeStatusTag {
   tone: EpisodeStatusTone;
 }
 
+/** One word for a handed-over download with no proven bytes; both tag sources read it (S28). */
+export const INICIANDO_DOWNLOAD_COPY = 'Iniciando download';
+
 /** The two facts about the screen, not the episode, that outrank the row's own state. */
 export interface StatusTagRemoval {
   active: boolean;
@@ -18,21 +21,18 @@ export interface StatusTagPending {
 }
 
 /**
- * The words of a row whose bytes are (or will be) on the way.
- *
- * `baixando N%` is printed when the download client's own sample proves bytes are moving, or when
- * a real percent is known; every other in-flight shape (queued/preparing hand-over, a torrent with
- * no sample, a stalled torrent, the importer holding a finished torrent) reads `processando`, so
- * the badge never claims a transfer nobody proved.
+ * The words of a row whose bytes are (or will be) on the way: a proven share prints `baixando N%`,
+ * while the hand-over shapes (queued/preparing, no sample) read `Iniciando download` — the badge
+ * never claims a transfer nobody proved.
  */
 const inFlightTag = (state: EpisodeCardState): EpisodeStatusTag | null => {
   if (state.kind === 'downloading') {
     const percent = state.transfer.percent;
     const hasEvidence = state.transfer.kind === 'moving' || (percent !== null && percent > 0);
-    if (!hasEvidence) return { text: 'processando', tone: 'progress' };
+    if (!hasEvidence) return { text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' };
     return { text: percent === null ? 'baixando' : `baixando ${percent}%`, tone: 'progress' };
   }
-  if (state.kind === 'preparing') return { text: 'processando', tone: 'progress' };
+  if (state.kind === 'preparing') return { text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' };
   return null;
 };
 
@@ -58,9 +58,10 @@ const settledTag = (row: TvEpisodeRow, state: EpisodeCardState): EpisodeStatusTa
 /**
  * The one visible status word of a row, in the owner's vocabulary.
  *
- * The union is exclusive, so only the removal and a cancellation in flight can compete with the
- * state itself — and they own the row while they run. Priority: `removendo` > `cancelando` >
- * `falhou` > `baixando`/`processando` > `aguardando lançamento`/`pronto para agendar` > `baixado` >
+ * The union is exclusive, so only the removal and a confirmed cancellation in flight can compete
+ * with the state itself — and they own the row while they run. An open confirmation question
+ * (`confirming`) only arms the button; it is not a cancellation. Priority: `removendo` > `cancelando` >
+ * `falhou` > `baixando`/`Iniciando download` > `aguardando lançamento`/`pronto para agendar` > `baixado` >
  * `pronto para baixar`.
  */
 export function statusTagOf(
@@ -69,19 +70,17 @@ export function statusTagOf(
 ): EpisodeStatusTag {
   if (context.removal.active) return { text: 'removendo', tone: 'danger' };
   const pending = context.pending;
-  const canceling =
-    context.confirming === true ||
-    (pending !== null && pending.action === 'cancel' && pending.phase !== 'error');
+  const canceling = pending !== null && pending.action === 'cancel' && pending.phase !== 'error';
   if (canceling) return { text: 'cancelando', tone: 'danger' };
 
   const inFlight = inFlightTag(row.card);
-  // Real transfer evidence (baixando) wins over a starting-download "processando".
+  // Real transfer evidence (baixando) wins over the start copy.
   if (inFlight?.text.startsWith('baixando')) return inFlight;
 
   // Starting a download (queuing/waiting) must leave "pronto para baixar" immediately.
   const downloadPending =
     pending !== null && pending.action === 'download' && pending.phase !== 'error';
-  if (downloadPending) return { text: 'processando', tone: 'progress' };
+  if (downloadPending) return { text: INICIANDO_DOWNLOAD_COPY, tone: 'progress' };
 
   return inFlight ?? settledTag(row, row.card);
 }

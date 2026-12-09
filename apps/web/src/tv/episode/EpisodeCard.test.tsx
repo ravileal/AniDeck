@@ -1075,7 +1075,14 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     let cardClicks = 0;
     const node = renderStill(
       MOVING_CARD,
-      { note: 'Baixando 42%', ringPercent: 42, tag: { text: 'cancelando', tone: 'progress' } },
+      // S30: the open question does not repaint the badge; the download word stays until the
+      // second click creates the pending cancel. The card's aria-label follows the same tag.
+      {
+        note: 'Baixando 42%',
+        ringPercent: 42,
+        label: 'S01E01, Episódio 1, baixando 42%',
+        tag: { text: 'baixando 42%', tone: 'progress' },
+      },
       { confirming: true, subfocus: 'cancel' },
       on,
       () => {
@@ -1089,8 +1096,12 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     expect(on.play).not.toHaveBeenCalled();
     expect(node.getAttribute('data-card-cancel-confirming')).toBe('true');
     expect(node.getAttribute('aria-disabled')).toBe('true');
-    // Status must say "cancelando" during confirmation (not "baixando/processando").
-    expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('cancelando');
+    // S30: the badge still says what the row is while the question is open; "cancelando" belongs
+    // to the confirmed cancellation only. The accessible name must carry no cancellation either.
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('baixando 42%');
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).not.toBe('cancelando');
+    expect(node.getAttribute('aria-label')).toContain('baixando 42%');
+    expect(node.getAttribute('aria-label')).not.toContain('cancelando');
     // Armed como o delete: o glifo vira o check da confirmação — o stop não está mais no botão.
     const armedCancel = corner(node, 'cancel') as HTMLButtonElement;
     expect(armedCancel.disabled).toBe(false);
@@ -1099,6 +1110,32 @@ describe('the still skin — failure, waits and no captions (T87)', () => {
     // The cancel button is still clickable so the second click can confirm.
     fireEvent.click(armedCancel);
     expect(on.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  /** S30: the real display built from a recorded 42% sample, with the question open, is still a download. */
+  it('S30: a pergunta aberta não repinta o badge nem o nome acessível da amostra real', () => {
+    const fixture = progressFixture();
+    const built = episodeRow(fixture.episode, null, fixture.now, {
+      downloadPercent: 42,
+      transfer: { kind: 'moving', percent: 42 },
+    });
+    const display = episodeDisplay(built, { confirming: true });
+    const { container } = render(
+      <EpisodeCard
+        state={built.card}
+        display={display}
+        seriesTitle="Yagate Kimi ni Naru"
+        handlers={handlers()}
+      />,
+    );
+    const node = container.querySelector<HTMLElement>('[data-card-id="1:1"]');
+    if (node === null) throw new Error('a linha da TV não renderizou');
+    expect(display.tag).toEqual({ text: 'baixando 42%', tone: 'progress' });
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).toBe('baixando 42%');
+    expect(node.querySelector('.tv-series-status-tag')?.textContent).not.toBe('cancelando');
+    const spoken = (node.getAttribute('aria-label') ?? '').toLowerCase();
+    expect(spoken).toContain('baixando 42%');
+    expect(spoken).not.toContain('cancelando');
   });
 
   const BANNED = [
@@ -1308,7 +1345,7 @@ describe('the still skin — one status tag (lane tv-status-tags)', () => {
     ['cancelando', 'cancelando', 'progress'],
     ['falhou', 'falhou', 'danger'],
     ['baixando 42%', 'baixando 42%', 'progress'],
-    ['processando', 'processando', 'progress'],
+    ['Iniciando download', 'Iniciando download', 'progress'],
     ['aguardando lançamento', 'aguardando lançamento', 'soon'],
     ['pronto para agendar', 'pronto para agendar', 'soon'],
     ['baixado', 'baixado', 'success'],

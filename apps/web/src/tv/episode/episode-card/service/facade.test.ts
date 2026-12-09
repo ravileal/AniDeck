@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { actionsFor } from '../../actions';
+import { INICIANDO_DOWNLOAD_COPY } from '../../statusTag';
 import type { EpisodeDisplay } from '../../display';
 import type { EpisodeCardState } from '../../state';
 import { orbLabel } from '../media-item/info';
@@ -66,7 +67,7 @@ describe('getCardConfig — labels, rings e data-*', () => {
     expect(config.orb).toBe('download');
   });
 
-  it('downloading sem amostra: cancel vira spinner e a tag é processando', () => {
+  it('downloading sem amostra: cancel vira spinner e a tag é Iniciando download', () => {
     const state = derive({
       kind: 'downloading',
       percent: 10,
@@ -81,13 +82,15 @@ describe('getCardConfig — labels, rings e data-*', () => {
       'data-download-progress': undefined,
     });
     expect(config.secondary.label).toBe('Cancelar o download de S01E01');
-    expect(config.tag).toEqual({ text: 'processando', tone: 'progress' });
+    expect(config.tag).toEqual({ text: 'Iniciando download', tone: 'progress' });
+    expect(config.tag?.text).not.toBe('processando');
   });
 
-  it('preparing: cancel sem amostra é spinner, tag processando', () => {
+  it('preparing: cancel sem amostra é spinner, tag Iniciando download', () => {
     const config = service.getCardConfig(derive({ kind: 'preparing', playable: false }));
     expect(config.secondary.ring).toEqual({ kind: 'spinner', className: 'tv-series-cancel-ring' });
-    expect(config.tag).toEqual({ text: 'processando', tone: 'progress' });
+    expect(config.tag).toEqual({ text: 'Iniciando download', tone: 'progress' });
+    expect(config.tag?.text).not.toBe('processando');
   });
 
   it('cancel confirmando: sem ring, tom danger, play bloqueado', () => {
@@ -144,7 +147,8 @@ describe('getCardConfig — labels, rings e data-*', () => {
       'data-download-busy': 'true',
       'data-download-focused': 'false',
     });
-    expect(config.tag).toEqual({ text: 'processando', tone: 'progress' });
+    expect(config.tag).toEqual({ text: 'Iniciando download', tone: 'progress' });
+    expect(config.tag?.text).not.toBe('processando');
   });
 
   it('delete armado: label de confirmação, sem ring, tone danger', () => {
@@ -444,5 +448,19 @@ describe('press — valida antes, delega uma vez', () => {
   it('a instância compartilhada existe e começa sem erro', () => {
     expect(episodeActionService).toBeInstanceOf(EpisodeActionService);
     expect(episodeActionService.lastError).toBeNull();
+  });
+});
+
+describe('the card reads the canonical start copy of statusTag.ts', () => {
+  it('for a hand-over, a preparing row and a pending download', () => {
+    const service = new EpisodeActionService();
+    expect(service.getCardConfig(derive({ kind: 'preparing', playable: false })).tag?.text).toBe(
+      INICIANDO_DOWNLOAD_COPY,
+    );
+    expect(
+      service.getCardConfig(
+        derive({ kind: 'missing' }, { pending: 'queuing', pendingAction: 'download' }),
+      ).tag?.text,
+    ).toBe(INICIANDO_DOWNLOAD_COPY);
   });
 });

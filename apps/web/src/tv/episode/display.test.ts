@@ -385,7 +385,7 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     'cancelando',
     'falhou',
     'baixando',
-    'processando',
+    'Iniciando download',
     'aguardando lançamento',
     'pronto para agendar',
     'baixado',
@@ -449,7 +449,7 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
         },
         { transfer: { kind: 'not_started', percent: null } },
       ),
-      'processando',
+      'Iniciando download',
     ],
     [
       'baixando com percentual',
@@ -459,7 +459,7 @@ describe('the one status tag of the card (lane tv-status-tags)', () => {
     [
       'baixando sem amostra',
       inflight({}, { transfer: { kind: 'undetermined', percent: null } }),
-      'processando',
+      'Iniciando download',
     ],
     ['downloaded', displayOf(), 'baixado'],
     ['unanswered', displayOf({}, null), 'baixado'],
