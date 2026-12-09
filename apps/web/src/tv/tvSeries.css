@@ -897,6 +897,35 @@
   animation: tv-series-ring-spin 900ms linear infinite;
 }
 
+/*
+ * Frente 12: the button's own edge now carries the same share as the inner arc. A pseudo-element with
+ * the determinate gradient, cut into a band by a radial mask and rounded by `inherit`, is a frame
+ * that follows the 46px circle; `border-image` cannot do that. The spinning arc stays on top — this
+ * is an extra border, not a replacement — and the decorative layer must never steal the click.
+ */
+.tv-series-cancel[data-download-progress]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+    var(--accent, #63a4ff) calc(var(--download-progress) * 1%),
+    rgb(255 255 255 / 14%) 0
+  );
+  -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, #0000 calc(100% - 3px), #000 calc(100% - 2px));
+  pointer-events: none;
+}
+
+/* Armed or on the wire: the frame turns danger like both rings, never green "loading". */
+.tv-series-cancel[data-cancel-confirm='true'][data-download-progress]::before,
+.tv-series-cancel[data-cancel-busy='true'][data-download-progress]::before {
+  background: conic-gradient(
+    var(--danger, #ff6b6b) calc(var(--download-progress) * 1%),
+    rgb(255 255 255 / 14%) 0
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tv-series-cancel-ring,
   .tv-series-cancel-progress {

@@ -5407,6 +5407,50 @@ describe('<TvSeriesPage /> — os três anéis novos (T87 A11)', () => {
   });
 });
 
+describe('<TvSeriesPage /> — borda do download preenchida (frente 12)', () => {
+  it('pinta a borda do cancelar com o mesmo progresso do anel, em volta arredondada', () => {
+    const border = cssRule('.tv-series-cancel[data-download-progress]::before');
+    expect(border).toMatch(/content:\s*''/);
+    expect(border).toMatch(/position:\s*absolute/);
+    expect(border).toMatch(/inset:\s*0/);
+    expect(border).toMatch(/border-radius:\s*inherit/);
+    expect(border).toMatch(/conic-gradient\(/);
+    expect(border).toMatch(/var\(--accent\b/);
+    expect(border).toMatch(/var\(--download-progress\)/);
+    expect(border).toMatch(/mask:\s*radial-gradient/);
+    // `border-image` não arredonda: a moldura é um elemento pseudo com máscara, nunca uma imagem.
+    expect(seriesCss()).not.toMatch(/border-image\s*:/);
+  });
+
+  it('mantém o anel girando, o movimento reduzido e a borda única sob foco', () => {
+    expect(cssRule('.tv-series-cancel-progress')).toMatch(
+      /animation:\s*tv-series-ring-spin 900ms linear infinite/,
+    );
+    expect(seriesCss()).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tv-series-cancel-ring,\s*\.tv-series-cancel-progress \{\s*animation: none;/,
+    );
+    const focused = cssRule(
+      ".tv-series-cancel[data-cancel-focused='true'][data-download-progress],\n.tv-series-cancel[data-cancel-focused='true'][data-download-busy='true'],\n.tv-series-cancel[data-cancel-focused='true'][data-cancel-busy='true']",
+    );
+    expect(focused).toMatch(/transform:\s*scale\(1\.06\)/);
+    expect(focused).toMatch(/box-shadow:\s*none/);
+    expect(focused).toMatch(/outline:\s*none/);
+    // A moldura é decorativa: nunca rouba o clique do próprio botão.
+    expect(cssRule('.tv-series-cancel[data-download-progress]::before')).toMatch(
+      /pointer-events:\s*none/,
+    );
+  });
+
+  it('troca a borda para danger ao armar ou colocar o cancelamento em voo', () => {
+    const danger = cssRule(
+      ".tv-series-cancel[data-cancel-confirm='true'][data-download-progress]::before,\n.tv-series-cancel[data-cancel-busy='true'][data-download-progress]::before",
+    );
+    expect(danger).toMatch(/conic-gradient\(/);
+    expect(danger).toMatch(/var\(--danger\b/);
+    expect(danger).not.toMatch(/var\(--accent\b/);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // o badge de status e o dado fresco depois de excluir (lane tv-status-tags)
 // ---------------------------------------------------------------------------
