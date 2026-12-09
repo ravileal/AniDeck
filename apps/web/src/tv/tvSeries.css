@@ -936,7 +936,7 @@
 /* The ring entered the action: accent, never a white frame (same rule as every control here). */
 .tv-series-cancel[data-cancel-focused='true']:not([data-download-progress]):not(
     [data-download-busy='true']
-  ):not([data-cancel-busy='true']),
+  ):not([data-cancel-busy='true']):not([data-cancel-confirm='true']),
 .tv-series-delete[data-delete-focused='true'] {
   border-color: var(--accent, #63a4ff);
   background: rgb(255 255 255 / 18%);
