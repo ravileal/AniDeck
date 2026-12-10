@@ -1,4 +1,4 @@
-# Anime Tracker — pacote webOS (TV)
+# AniDeck — pacote webOS (TV)
 
 App webOS fino que **não tem front próprio**: só resolve o endereço do tracker, testa se o host
 responde e entrega a tela do navegador da TV para a rota do modo TV (`/?tv=1` hoje, `/tv` quando ela
@@ -6,7 +6,7 @@ existir). É o mesmo arranjo já validado na TV pelo liveplay — mesma ideia, i
 
 ```
 webos/
-  appinfo.json      # manifesto webOS, id com.ravileal.animetracker, título "Anime Tracker"
+  appinfo.json      # manifesto webOS, id com.ravileal.animetracker, título "AniDeck"
   index.html        # shell: ?server= > config.js, splash sem texto, probe no-cors, beacon /__tvdiag, location.replace
   config.js         # ANIME_TRACKER_SERVER + ANIME_TRACKER_TV_ROUTE
   icon-0.1.4.png    # 80x80
@@ -33,7 +33,7 @@ instalação é decisão de quem está na frente do aparelho.
 O `.ipk` é um pacote **Debian (`ar`)**, não um zip: `unzip -l` não serve. Para ver o conteúdo:
 
 ```bash
-ar p webos/dist/com.ravileal.animetracker_0.1.4_all.ipk data.tar.gz | tar -tzf -
+ar p webos/dist/com.ravileal.animetracker_0.1.10_all.ipk data.tar.gz | tar -tzf -
 ```
 
 O `install.sh` copia só os arquivos do app (sem `install.sh`, `README.md`, `.toolchain/` e `dist/`)

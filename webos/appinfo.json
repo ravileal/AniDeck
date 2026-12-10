@@ -1,10 +1,10 @@
 {
   "id": "com.ravileal.animetracker",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "vendor": "Ravi Leal",
   "type": "web",
   "main": "index.html",
-  "title": "Anime Tracker",
+  "title": "AniDeck",
   "icon": "icon-0.1.4.png",
   "largeIcon": "largeIcon-0.1.4.png",
   "resolution": "1920x1080",
