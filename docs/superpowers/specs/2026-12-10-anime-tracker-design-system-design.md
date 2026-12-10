@@ -8,7 +8,7 @@ Converter o front do anime-tracker em um design system documentado e rastreável
 
 1. Mapear o que já existe — tokens, componentes, padrões e imports — com fatos provados contra o código.
 2. Produzir uma proposta de melhoria e evolução que elimine duplicação de decisão sem quebrar as telas atuais.
-3. Estabelecer `DESIGN.md` como fonte de verdade legível por humanos e agentes, com página viva para revisão visual.
+3. Estabelecer `DESIGN.md` como contrato legível por humanos e agentes e um documento FigCraft versionado (`docs/design-system/design-system.figcraft`) como fonte visual do design system, com print PNG para revisão.
 4. Evoluir o sistema com mudanças incrementais, cada uma com regressão pinada e gate verde.
 
 ## Non-goals
@@ -48,16 +48,16 @@ Descartadas: `albertzhangz10` (só docs estáticos), `ItamarZand88` (não toca n
 1. **Setup.** Instalar as duas skills em `~/.config/opencode/skills/`; criar worktree em `~/projects/.worktrees/anime-tracker-ds` a partir de `develop`, com `OPENCODE_DB` isolado.
 2. **Mapear.** Inventariar tokens, componentes, variantes, estados e imports; medir contagens e provar cada afirmação com `arquivo:linha`. Saída: inventário verificado.
 3. **Propor.** Escrever proposta de melhoria: dono único para cada decisão visual, mapeamento tokens app ↔ `--ui-*`, plano de migração dos CSS grandes, riscos e critérios de aceite. Saída: `docs/design-system/proposta.md`.
-4. **Documentar.** Gerar `DESIGN.md` como fonte de verdade, `design-tokens.json` e página viva `/design` em modo **dev-only**, fora do build e do gate, servindo só para revisão do design system.
+4. **Documentar.** Gerar `DESIGN.md` como contrato, `design-tokens.json` e um documento FigCraft versionado com os 6 tokens e as 32 primitivas, mais print PNG. O `.figcraft` é a fonte visual; nada entra em `routes.tsx`, build ou gate.
 5. **Evoluir.** Aplicar melhorias prioritárias com teste de regressão antes do fix, prints dos estados afetados e reviewer separado. Regravação da baseline visual só nesta fase, com diff revisado e aprovação explícita.
 6. **Validar e convergir.** `node scripts/gate.sh` verde, 256 testes, `VISUAL=1` passando com a baseline **intocada** na conversão, diff revisado, merge em `develop`, worktree removida.
 
 ## Decisões já tomadas
 
 - Dono único da decisão visual: `theme.css` para tokens de app; kit para primitivas; `DESIGN.md` para documentação.
-- Nenhuma cor nova entra sem token; nenhum componente novo entra sem especificação na página viva.
+- Nenhuma cor nova entra sem token; nenhum componente novo entra sem especificação no documento FigCraft.
 - Baseline visual `tests/visual/baseline.json` fica **intocada** na conversão; `VISUAL=1` é evidência de gate verde. Regravação apenas na evolução, com aprovação do diff.
-- `/design` é **dev-only**: fora do build, do `routes.tsx`, do `README.md`/docs e do baseline visual.
+- O documento FigCraft é **dev-only**: fora do build, do `routes.tsx`, do `README.md`/docs e do baseline visual. Não há rota `/design` no bundle.
 - Cada fase com 2+ passos ganha `TODO.md` com status explícito e prova por item.
 
 ## Fica para o builder

@@ -4,7 +4,7 @@
 
 **Goal:** Consolidar o design system híbrido do anime-tracker em uma fonte de verdade documentada e rastreável, evoluí-lo sem alterar a baseline visual e fechar com gate verde.
 
-**Architecture:** Extrair fatos verificados do código com a pipeline da Vercel, documentar em `DESIGN.md` + tokens JSON, manter um preview dev-only fora do build, e aplicar a primeira melhoria (eliminar cor hardcoded em `tv.css`/`tvSeries.css`) com teste de regressão e `VISUAL=1` passando na baseline intocada.
+**Architecture:** Extrair fatos verificados do código com a pipeline da Vercel, documentar em `DESIGN.md` + tokens JSON, materializar o design system em um documento FigCraft versionado com print PNG, e aplicar a primeira melhoria (eliminar cor hardcoded em `tv.css`/`tvSeries.css`) com teste de regressão e `VISUAL=1` passando na baseline intocada.
 
 **Tech Stack:** Nx 22.7.12, pnpm 10.33.2, React 18, Vite 6.4.5, TypeScript 5.9, Vitest 4.1.12, Node scripts, `@ravileal/ui@1.6.5`.
 
@@ -16,11 +16,11 @@
 - Nunca commitar em `main`; um branch por tarefa; convergir em `develop` e fazer push.
 - Gate obrigatório: `node scripts/gate.sh` — 10 etapas, 256 testes, tolerância zero para cor fora da paleta e piso de 12px.
 - `tests/visual/baseline.json` fica **intocada** na conversão; `VISUAL=1` é evidência de gate verde.
-- `/design` é **dev-only**: fora do build, do `routes.tsx`, do `README.md`/docs e do baseline visual.
+- Design system visual em `docs/design-system/design-system.figcraft`, fora do build, do `routes.tsx`, do `README.md`/docs e do baseline visual. Sem rota `/design` no bundle.
 - Dono único da decisão visual: `theme.css` para tokens de app; `@ravileal/ui` para primitivas; `DESIGN.md` para documentação.
 - Sem Tailwind, sem Storybook e sem nova biblioteca de componentes.
 - Nenhuma mudança funcional fora do escopo visual acordado.
-- Nenhuma cor nova sem token; nenhum componente novo sem especificação no preview.
+- Nenhuma cor nova sem token; nenhum componente novo sem especificação no documento FigCraft.
 - Toda frente com 2+ passos atualiza `docs/TODO.md` na mesma ação que muda o status (`pending` → `in progress` → `done`/`blocked`) com prova por item.
 
 ## Review Focus
@@ -29,7 +29,7 @@
 2. **Deriva da baseline visual** —.geometry/cores mudarem silenciosamente; teste: Task 6 e Task 7, `VISUAL=1 node scripts/gate.sh` com checksum de `baseline.json` idêntico.
 3. **Documentação inventada** — tokens/imports documentados que não existem no código; teste: Task 2, `inventory.mjs --check`.
 4. **Duplicação de decisão** — mesmo valor em `theme.css` e `--ui-*`; teste: Task 4, `check-tokens.mjs`.
-5. **Preview vazando para produção** — `/design` entrar no bundle ou no gate; teste: Task 5, `check-preview.mjs`.
+5. **Documento FigCraft ausente ou vazando** — `.figcraft`/PNG não existirem, print abaixo de 1600px ou artefato entrar no bundle/gate; teste: Task 5, `check-figcraft.mjs`.
 
 ---
 
@@ -195,39 +195,42 @@ git commit -m "docs(ds): add DESIGN.md and canonical tokens"
 
 ---
 
-### Task 5: Preview dev-only
+### Task 5: Documento FigCraft do design system
 
 **Files:**
-- Create: `docs/design-system/design-preview.html`
-- Create: `scripts/design-system/check-preview.mjs`
+- Create: `docs/design-system/design-system.figcraft`
+- Create: `docs/design-system/design-system.png`
+- Create: `scripts/design-system/build-figcraft.sh`
+- Create: `scripts/design-system/check-figcraft.mjs`
 
 **Interfaces:**
 - Consumes: `apps/web/src/design-system/design-tokens.json`, `docs/design-system/inventory.md`.
-- Produces: HTML estático fora do bundle, com amostras das primitivas em uso e os 6 tokens.
+- Produces: documento FigCraft versionado com frames para os 6 tokens e as 32 primitivas, mais print PNG; o `.figcraft` é a fonte visual do design system.
+- Ruling do operador (substitui o preview HTML desta task): o design system visual DEVE existir no FigCraft; `DESIGN.md` continua como contrato para agentes e o documento FigCraft como fonte visual.
 
 - [ ] **Step 1: Escrever o teste que falha**
 
-`check-preview.mjs` exige: arquivo existe; contém os 6 nomes de token; não contém `http://` ou `https://`; não é referenciado em `apps/web/src/routes.tsx` nem em `vite.config.*`.
+`check-figcraft.mjs` exige: `design-system.figcraft` e `design-system.png` existem e não estão vazios; o PNG tem longest side ≥ 1600px medido por PIL; nem um nem outro é referenciado em `apps/web/src/routes.tsx` nem em `vite.config.*`; o script de build usa `figcraft-cli run` e `--out`.
 
 - [ ] **Step 2: Rodar e verificar que falha**
 
-Run: `node scripts/design-system/check-preview.mjs; echo $?`
+Run: `node scripts/design-system/check-figcraft.mjs; echo $?`
 Expected: `1`.
 
-- [ ] **Step 3: Implementar o preview**
+- [ ] **Step 3: Implementar o build FigCraft**
 
-HTML com `<style>` usando as variáveis do JSON, seções para as 32 primitivas listadas no inventário e um bloco de nota “ferramenta dev-only, fora do build e do gate”.
+`build-figcraft.sh` usa `flatpak run --command=figcraft-cli ai.storyteller.figcraft` com `run` sobre um JSON de script temporário, `--out docs/design-system/design-system.figcraft`, e depois `render --out docs/design-system/design-system.png --scale 2`. O script do FigCraft cria um frame com 6 retângulos de cor nomeados com os tokens e 32 frames filhos nomeados com as primitivas do inventário. O Flatpak precisa de roots existentes; usar `~/Documents/ArtCraft/design-system` como staging e copiar os artefatos para o worktree.
 
 - [ ] **Step 4: Rodar e verificar que passa**
 
-Run: `node scripts/design-system/check-preview.mjs`
-Expected: `PREVIEW_OK`, exit 0.
+Run: `bash scripts/design-system/build-figcraft.sh && node scripts/design-system/check-figcraft.mjs`
+Expected: `FIGCRAFT_OK`, exit 0; PNG ≥ 1600px no lado maior.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add docs/design-system/design-preview.html scripts/design-system/check-preview.mjs docs/TODO.md
-git commit -m "docs(ds): add dev-only design preview"
+git add docs/design-system/design-system.figcraft docs/design-system/design-system.png scripts/design-system/build-figcraft.sh scripts/design-system/check-figcraft.mjs docs/TODO.md
+git commit -m "docs(ds): add FigCraft design system document and print"
 ```
 
 ---
