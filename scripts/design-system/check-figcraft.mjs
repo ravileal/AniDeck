@@ -124,25 +124,29 @@ function checkNoBundleReference(errors) {
 
 /** The script must call `figcraft-cli run` with an explicit `--out` destination. */
 function checkBuildScript(errors) {
-  let text;
+  let code;
   try {
-    text = readFileSync(buildPath, 'utf8');
+    // The build explains its own invocations in comments; those must never satisfy a check.
+    code = readFileSync(buildPath, 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n');
   } catch (error) {
     errors.push(
       `scripts/design-system/build-figcraft.sh: ausente (${error.code ?? error.message})`,
     );
     return;
   }
-  if (!/figcraft-cli[^\n]*\srun\b/.test(text)) {
+  if (!/^\s*figcraft-cli\s+run\b/m.test(code)) {
     errors.push('build-figcraft.sh: falta chamada `figcraft-cli run`');
   }
-  if (!/--out\b/.test(text)) {
+  if (!/--out\b/.test(code)) {
     errors.push('build-figcraft.sh: falta `--out`');
   }
-  if (!/flatpak[^\n]*--command=figcraft-cli/.test(text)) {
+  if (!/^\s*flatpak[^\n]*--command=figcraft-cli/m.test(code)) {
     errors.push('build-figcraft.sh: falta `flatpak ... --command=figcraft-cli`');
   }
-  if (!/\brender\b/.test(text)) {
+  if (!/^\s*figcraft-cli\s+render\b/m.test(code)) {
     errors.push('build-figcraft.sh: falta chamada `render` para o print');
   }
 }
