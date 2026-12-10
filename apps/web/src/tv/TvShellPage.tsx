@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { TvShelfPage } from './TvShelfPage';
+import { TvTopNav } from './components/TvTopNav';
 import { TvSplash } from './TvSplash';
 import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './components/TvRail';
 import { TvSearchProvider } from './tvSearch';
@@ -17,25 +18,25 @@ import { TvStageProvider } from './tvStageProvider';
  * and the layers. It is the **first node** of the shell (T51 §4), so whatever status text the
  * screen behind it paints — «Carregando…», an api error — comes after it in document order.
  *
- * ## The rail
+ * ## The navigation
  *
- * The rail is `components/TvRail.tsx`: icons, two widths, a search field and a «Lançamentos»
- * destination. It still owns the T46 §5 rule — nothing in it scrolls; more items than
- * `TV_SIDEBAR_MAX_ITEMS` are paged.
+ * The bar is `components/TvTopNav.tsx`: wordmark, the destinations centred, and the search field in
+ * the same line. It is the only navigation of the TV mode — the side rail is not mounted anywhere,
+ * and `TvSidebar` only survives as the module the bar's glyphs and field come from.
  *
  * ## What the shell holds, and why (T66)
  *
  * Two facts belong to neither the rail nor the screen, so they live here, in the shell that sees
  * both:
  *
- * - **the stage** (`tvStage.ts`): a grid at its leftmost column hands the ring to the rail and says
- *   which line it left from; `→` on a rail item hands it back to that line. A pair of counters, so
- *   the two subtrees never reach into each other;
- * - **the search** (`tvSearch.tsx`): the field is the rail's, the answers are the wall's, and the
+ * - **the stage** (`tvStage.ts`): a grid at its leftmost column (or its first line, on `↑`) hands
+ *   the ring to the bar and says which line it left from; `→`/`↓` on the bar hands it back. A pair
+ *   of counters, so the two subtrees never reach into each other;
+ * - **the search** (`tvSearch.tsx`): the field is the bar's, the answers are the wall's, and the
  *   query is what both read. One provider, one debounce, one set of answers.
  *
- * Neither renders anything: the flex row of `.tv-shell` is still the slot and the main area, and the
- * splash is still the first node.
+ * Neither renders anything: `.tv-shell` is a column of the bar and the main area, and the splash is
+ * still the first node.
  */
 
 /*
@@ -83,23 +84,14 @@ export function useTvReady(): () => void {
  * its first answer through `onReady`, which is the only signal the splash needs.
  *
  * `pickSection` is "go to this part of the library": from `/tv/season` the anchor does not exist, so
- * the rail's Biblioteca item first comes back to `/tv` (keeping the query string) and the shelf opens
- * at the top. It never scrolls the *rail* — that is the T46 §5 rule this task keeps. Since T62 the
- * rail only carries navigation, so this is the one section destination left.
+ * the bar's Biblioteca item first comes back to `/tv` (keeping the query string) and the shelf opens
+ * at the top.
  */
 export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
   const [ready, setReady] = useState(false);
   const markReady = useCallback((): void => setReady(true), []);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
-  /*
-   * T69: the room the rail gets. The rail owns its two widths; this is only the mirror the slot
-   * needs, so `.tv-shell-main` starts after the rail instead of under it. `setState` bails out on an
-   * unchanged value, so a rail that re-reports its state costs this screen nothing.
-   */
-  const [railExpanded, setRailExpanded] = useState(false);
-  const handleRailExpanded = useCallback((next: boolean): void => setRailExpanded(next), []);
-
   const pickSection = useCallback(
     (id: string): void => {
       const target = document.getElementById(`tv-section-${id}`);
@@ -123,26 +115,19 @@ export function TvShellPage({ children }: TvShellPageProps = {}): ReactElement {
         «conectando…»".
       */}
       <TvSplash ready={ready} />
-      {/* The stage renders no DOM: the flex row of `.tv-shell` is still slot + main. */}
+      {/* The stage renders no DOM: `.tv-shell` is a column of bar + main. */}
       <TvStageProvider>
         {/*
-          The search is the shell's, not either side's (T66 §2): the field paints in the rail and the
+          The search is the shell's, not either side's (T66 §2): the field paints in the bar and the
           answers replace the shelf, so the query has to live above both.
         */}
         <TvSearchProvider>
           {/*
-            The slot reserves the rail's **current** width (T69): the rail reports its expansion,
-            the slot animates the same 180 ms step, and the main area is simply what is left. The
-            rail inside it is still positioned against the slot, so the push costs the flex row one
-            width transition and nothing else.
+            The bar is the navigation of every screen of the mode: the wordmark, the destinations
+            centred on it and the search field. It replaces the rail outright; the stage and the
+            search provider are the same ones the rail used, so the grids did not change protocol.
           */}
-          <div
-            className="tv-rail-slot"
-            data-tv-rail-slot
-            data-expanded={railExpanded ? 'true' : 'false'}
-          >
-            <TvSidebar onPick={pickSection} onExpandedChange={handleRailExpanded} />
-          </div>
+          <TvTopNav onPick={pickSection} />
           <div className="tv-shell-main">
             <TvReadyContext.Provider value={markReady}>
               {children ?? <TvShelfPage onReady={markReady} />}

@@ -26,6 +26,8 @@ const card = (id: string): TvHomeCard => ({
   badge: null,
   progress: null,
   cover: null,
+  wide: null,
+  still: null,
   href: null,
   anilistId: null,
   seriesId: null,

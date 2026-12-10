@@ -793,13 +793,14 @@ describe('<TvSeasonPage /> — the remote', () => {
 });
 
 /**
- * T66 §1 — «Lançamentos» is a grid too, and its leftmost column belongs to the rail.
+ * T66 §1 — «Lançamentos» is a grid too, and its leftmost column belongs to the bar.
  *
- * The hand-over is the shell's: the wall says which line it was on, the rail takes the ring (and
- * expands), and `→` on a rail item lands back on that same line's first poster.
+ * The hand-over is the shell's: the wall says which line it was on, the bar takes the ring, and `↓`
+ * on a bar item hands it back to that same line's first poster. Since the operator's decision the
+ * navigation is the top bar — same stage counters, no rail.
  */
-describe('← on the wall opens the rail (T66 §1)', () => {
-  it('hands the ring to the rail and → comes back to the line it left from', async () => {
+describe('← on the wall opens the bar (T66 §1)', () => {
+  it('hands the ring to the bar and → comes back to the line it left from', async () => {
     stubApi({ pages: { '*': () => ({ entries: cour(7), hasNext: false }) } });
 
     render(
@@ -819,21 +820,20 @@ describe('← on the wall opens the rail (T66 §1)', () => {
 
     press('ArrowLeft');
 
-    const rail = document.querySelector('[data-tv-sidebar]') as HTMLElement;
+    const bar = document.querySelector('[data-tv-topnav]') as HTMLElement;
     const library = screen.getByRole('button', { name: 'Biblioteca' });
     expect(document.activeElement).toBe(library);
-    expect(rail.getAttribute('data-expanded')).toBe('true');
-    // The wall keeps its stop while the rail has the ring: coming back lands on it.
+    expect(bar).not.toBeNull();
+    // The wall keeps its stop while the bar has the ring: coming back lands on it.
     expect(focusedId()).toBe('season:1003');
 
-    fireEvent.keyDown(library, { key: 'ArrowRight' });
+    fireEvent.keyDown(library, { key: 'ArrowDown' });
 
     expect(document.activeElement).toBe(tiles()[3]);
     expect(focusedId()).toBe('season:1003');
-    expect(rail.getAttribute('data-expanded')).toBe('false');
   });
 
-  it('leaves the wall alone when the screen is rendered without a rail', async () => {
+  it('leaves the wall alone when the screen is rendered without a shell', async () => {
     stubApi({ pages: { '*': () => ({ entries: cour(7), hasNext: false }) } });
     renderSeason({ gridColumns: 3 });
     await waitFor(() => expect(tiles()).toHaveLength(7));
@@ -841,7 +841,7 @@ describe('← on the wall opens the rail (T66 §1)', () => {
 
     press('ArrowDown');
     expect(focusedId()).toBe('season:1003');
-    // No shell, no rail: the ring clamps on the left edge exactly as it always did.
+    // No shell, no bar: the ring clamps on the left edge exactly as it always did.
     press('ArrowLeft');
     expect(focusedId()).toBe('season:1003');
     expect(document.activeElement).toBe(tiles()[3]);

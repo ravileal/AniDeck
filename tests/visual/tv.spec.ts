@@ -3,10 +3,9 @@ import { visualContract } from './screen';
 /**
  * `/tv` — the 10-foot shelf.
  *
- * It has no sidebar from the desktop shell (the rail is its own `TvSidebar`), so this spec pins the
- * TV's own 88 px rail against the wall: the wall is the grid, the sections are the bands, and the
- * tile box is what makes a font-scale or padding change visible from the couch distance it is
- * designed for.
+ * Its navigation is the TV's own top bar (`TvTopNav`), not the desktop shell: this spec pins the
+ * bar against the wall, because the wall is the grid, the sections are the bands, and the tile box
+ * is what makes a font-scale or padding change visible from the couch distance it is designed for.
  */
 visualContract({
   name: 'tv',
@@ -16,7 +15,7 @@ visualContract({
   boxes: {
     shell: '.tv-shell',
     home: '.tv-home',
-    rail: '.tv-sidebar',
+    nav: '.tv-topnav',
     recent: '#tv-section-recent',
     shelf: '#tv-section-library',
     shelfTile: '#tv-section-library .tv-home-grid > *:first-child',

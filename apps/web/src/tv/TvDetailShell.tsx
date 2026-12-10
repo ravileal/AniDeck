@@ -1,9 +1,7 @@
 import { useCallback } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { TvSidebar } from './components/TvRail';
-import { TvRailEdge } from './TvRailEdge';
+import { TvTopNav } from './components/TvTopNav';
 import { TvSearchProvider } from './tvSearch';
 import { TvStageProvider } from './tvStageProvider';
 
@@ -11,15 +9,13 @@ import { TvStageProvider } from './tvStageProvider';
  * The shell of a **full-bleed** screen: `/tv/series/:id` and `/tv/anilist/:id`.
  *
  * Both pages own the whole viewport (the series screen is `position: fixed; inset: 0`, the preview
- * fills its parent), and their geometry is pinned to the pixel by the visual contract. So the rail
- * this shell paints is a **dock**, not a slot: `position: fixed` at the left edge, outside the
- * measured `main`, so the page keeps the pixels it had while the rail exists, paints its own 88px,
- * expands to 264 and hands the ring back and forth through the stage counters.
+ * fills its parent), and their geometry is pinned to the pixel by the visual contract. The bar is
+ * therefore a **row of this shell**, never an overlay: the screen's own panel starts below it, at
+ * `--tv-nav-h`, so no pixel of the page is painted under the navigation.
  *
- * The rail is portaled to `document.body` for the same reason it does not reserve a slot: a screen
- * whose layout cannot move cannot host a box that reserves room. The stage and the search still
- * wrap the page (they render nothing), so the rail and the screen share the one set of counters and
- * the one query the rest of the mode uses.
+ * That replaced the rail's dock. The dock existed because a fixed column could live in the page's
+ * gutter without moving the measured `main`; the operator's decision is a bar, so the shell pays for
+ * it once, in one inset, instead of every screen carrying its own rail offset.
  *
  * `onPick` is the shell's own rule for «Biblioteca»: these routes have no `#tv-section-library`
  * anchor, so the item is the way back to the shelf — never a scroll that cannot happen.
@@ -43,14 +39,10 @@ export function TvDetailShell({ children }: { children: ReactNode }): ReactEleme
   return (
     <TvStageProvider>
       <TvSearchProvider>
-        {createPortal(
-          <div className="tv-rail-dock" data-tv-rail-dock>
-            <TvSidebar onPick={pickSection} />
-          </div>,
-          document.body,
-        )}
-        <TvRailEdge />
-        {children}
+        <div className="tv-detail" data-tv-detail>
+          <TvTopNav onPick={pickSection} />
+          <div className="tv-detail-main">{children}</div>
+        </div>
       </TvSearchProvider>
     </TvStageProvider>
   );

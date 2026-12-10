@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useTvStage } from '../tvStage';
+import { LaunchIcon, LibraryIcon, SearchIcon } from './TvRailIcons';
+import { TvRailSearch } from './TvRailSearch';
+import { useTopNavRemote } from './useTopNavRemote';
+import '../tvNav.css';
+
+type DestinationId = 'library' | 'season';
+
+interface Destination {
+  id: DestinationId;
+  label: string;
+  icon: ReactElement;
+}
+
+const LIBRARY: Destination = { id: 'library', label: 'Biblioteca', icon: <LibraryIcon /> };
+const SEASON: Destination = { id: 'season', label: 'Lançamentos', icon: <LaunchIcon /> };
+
+/** The destinations of the bar, in painting order. */
+const DESTINATIONS: readonly Destination[] = [LIBRARY, SEASON];
+
+export interface TvTopNavProps {
+  /** A section destination was picked: the shell scrolls its anchor into view, or goes home. */
+  onPick: (id: string) => void;
+}
+
+interface TopNavItemProps {
+  id: string;
+  label: string;
+  icon: ReactElement;
+  /** `true` for the screen the viewer is on; the accent marker reads this. */
+  current?: boolean;
+  buttonRef: (element: HTMLButtonElement | null) => void;
+  onActivate: (id: string) => void;
+}
+
+/** One bar item: a glyph, a word, and the hooks the focus and the current screen key on. */
+function TopNavItem({
+  id,
+  label,
+  icon,
+  current,
+  buttonRef,
+  onActivate,
+}: TopNavItemProps): ReactElement {
+  return (
+    <button
+      type="button"
+      className="tv-topnav-item"
+      data-tv-topnav-item
+      data-item-id={id}
+      data-current={current === undefined ? undefined : current ? 'true' : 'false'}
+      ref={buttonRef}
+      onClick={() => onActivate(id)}
+    >
+      <span className="tv-topnav-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="tv-topnav-label">{label}</span>
+    </button>
+  );
+}
+
+/**
+ * The 10-foot navigation: **one bar across the top**, in every screen of the TV mode.
+ *
+ * The rail is gone. The operator's reference is the attached print — wordmark on the left, the
+ * destinations as big words with a glyph, the focused one filled as a **block of light** — with one
+ * correction of his own: the group is centred on the bar, not hugged to the left edge.
+ *
+ * ## The remote
+ *
+ * The presses live in `useTopNavRemote`: `←/→` walk the items, `↓` and `Escape` hand the ring back
+ * to the wall, `s` opens the search field from anywhere. The way **in** is the wall's: the shelf and
+ * the season screen call `stage.enterRail` on `↑`/`←` and this bar answers `railToken` by focusing
+ * its first item — the same counters the rail used, so no screen had to learn a second protocol.
+ *
+ * ## The focus
+ *
+ * Focus is a filled block: the item takes the text token as its background and the page token as its
+ * ink, with a soft halo and a small scale. «Where I am» is a different signal — an accent marker under
+ * the word — so the current screen never reads as the focused item.
+ */
+export function TvTopNav({ onPick }: TvTopNavProps): ReactElement {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const stage = useTvStage();
+  const [fieldOpen, setFieldOpen] = useState(false);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  /** The wall card the bar took the ring from, so `↓` can hand it back without a query. */
+  const lastCard = useRef<HTMLElement | null>(null);
+  /** The field was closed from inside it: the ring goes back to the first item, next render. */
+  const returnToItems = useRef(false);
+  /** The last `railToken` this bar answered, so one hand-over is one landing. */
+  const answeredRail = useRef(0);
+
+  const current: DestinationId = pathname === '/tv/season' ? 'season' : 'library';
+
+  const focusItem = useCallback((index: number): void => {
+    const count = itemRefs.current.length;
+    if (count === 0) return;
+    const target = Math.max(0, Math.min(index, count - 1));
+    itemRefs.current[target]?.focus();
+  }, []);
+
+  /** Back to the wall: the stage counter the grids answer, plus the direct focus as the fallback. */
+  const backToWall = useCallback((): void => {
+    stage.leaveRail();
+    const card =
+      lastCard.current ??
+      document.querySelector<HTMLElement>('[data-tv-card][data-focused="true"]');
+    card?.focus();
+  }, [stage]);
+
+  const openSearch = useCallback((): void => {
+    returnToItems.current = false;
+    setFieldOpen(true);
+  }, []);
+
+  const closeField = useCallback((): void => {
+    returnToItems.current = true;
+    setFieldOpen(false);
+  }, []);
+
+  /*
+   * The way in: a grid handed the ring to the rail (`stage.enterRail`), and the bar — which is the
+   * rail now — takes it on its first item. Item refs are painted after this render, hence the effect.
+   */
+  useEffect(() => {
+    if (stage.railToken === answeredRail.current) return;
+    answeredRail.current = stage.railToken;
+    if (stage.railToken === 0 || fieldOpen) return;
+    focusItem(0);
+  }, [fieldOpen, focusItem, stage.railToken]);
+
+  /*
+   * The items are unmounted while the field is open, so the ring can only be handed back after the
+   * render that brings them back — one effect, one flag, no timer.
+   */
+  useEffect(() => {
+    if (fieldOpen || !returnToItems.current) return;
+    returnToItems.current = false;
+    focusItem(0);
+  }, [fieldOpen, focusItem]);
+
+  const activate = useCallback(
+    (id: string): void => {
+      if (id === 'search') {
+        openSearch();
+        return;
+      }
+      if (id === 'season') {
+        navigate({ pathname: '/tv/season', search });
+        return;
+      }
+      onPick('library');
+    },
+    [navigate, onPick, openSearch, search],
+  );
+
+  const onNavKeyDown = useTopNavRemote({
+    itemRefs,
+    focusItem,
+    openSearch,
+    onBack: backToWall,
+  });
+
+  const searchIndex = DESTINATIONS.length;
+
+  return (
+    <nav className="tv-topnav" aria-label="Seções da TV" data-tv-topnav onKeyDown={onNavKeyDown}>
+      <span className="tv-topnav-brand" aria-hidden="true">
+        <span className="tv-topnav-dot" />
+        anime
+      </span>
+
+      {fieldOpen ? (
+        <div className="tv-topnav-field" data-tv-topnav-field>
+          <TvRailSearch autoFocus onAutoFocus={() => undefined} onDismiss={closeField} />
+        </div>
+      ) : (
+        <div className="tv-topnav-items">
+          {DESTINATIONS.map((destination, index) => (
+            <TopNavItem
+              key={destination.id}
+              id={destination.id}
+              label={destination.label}
+              icon={destination.icon}
+              current={destination.id === current}
+              buttonRef={(element) => {
+                itemRefs.current[index] = element;
+              }}
+              onActivate={activate}
+            />
+          ))}
+          <TopNavItem
+            id="search"
+            label="Buscar"
+            icon={<SearchIcon />}
+            buttonRef={(element) => {
+              itemRefs.current[searchIndex] = element;
+            }}
+            onActivate={activate}
+          />
+        </div>
+      )}
+
+      {/* The right column of the grid: it exists only so the group is centred on the bar itself. */}
+      <span className="tv-topnav-tail" aria-hidden="true" />
+    </nav>
+  );
+}

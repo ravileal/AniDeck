@@ -287,15 +287,25 @@ const cssRule = (selector: string): string => {
   return blockAt(source, source.indexOf('{', start));
 };
 
-/** The `@media (max-width: Npx)` block that carries `selector` — the sheet has more than one. */
-const mediaBlockFor = (width: number, selector: string): string => {
-  const source = tvCss();
-  const needle = `@media (max-width: ${width}px)`;
-  for (let from = source.indexOf(needle); from >= 0; from = source.indexOf(needle, from + 1)) {
-    const block = blockAt(source, source.indexOf('{', from));
-    if (block.includes(selector)) return block;
-  }
-  return '';
+/**
+ * The carousel's own sheet (`shelf-screen/shelf.css`), loaded by `TvShelfPage` after `tv.css`.
+ *
+ * The geometry of the shelf — poster width, band height, gutter, margin — lives there, so the
+ * assertions about the 1080p budget read *this* sheet and not the shared wall sheet, which the
+ * season screen still owns.
+ */
+const SHELF_CSS_PATH = ['src/tv/shelf-screen/shelf.css', 'apps/web/src/tv/shelf-screen/shelf.css']
+  .map((relative) => resolve(process.cwd(), relative))
+  .find((candidate) => existsSync(candidate));
+
+const shelfCss = (): string =>
+  SHELF_CSS_PATH === undefined ? '' : readFileSync(SHELF_CSS_PATH, 'utf8');
+
+/** The declarations of one rule, read from whichever sheet holds it. */
+const ruleIn = (source: string, selector: string): string => {
+  const start = source.indexOf(`${selector} {`);
+  if (start < 0) return '';
+  return blockAt(source, source.indexOf('{', start));
 };
 
 /** A stylesheet injected for one test, tagged so `afterEach` can take it back out. */
@@ -416,7 +426,7 @@ describe('continueEpisodeOf', () => {
 describe('buildSections', () => {
   const now = SHELF_NOW;
 
-  it('orders recent → continue → library and leaves empty sections out', () => {
+  it('orders continue → recent → library and leaves empty sections out', () => {
     const alpha = series({ id: 1, titleRomaji: 'Zeta no Uta' });
     const beta = series({ id: 2, titleRomaji: 'Alfa' });
 
@@ -435,12 +445,14 @@ describe('buildSections', () => {
       },
     });
 
-    expect(full.map((item) => item.id)).toEqual(['recent', 'continue', 'library']);
+    expect(full.map((item) => item.id)).toEqual(['continue', 'recent', 'library']);
     expect(full.map((item) => item.title)).toEqual([
-      'Lançando recentemente',
       'Continuar assistindo',
+      'Lançando recentemente',
       'Biblioteca',
     ]);
+    // The band first, the episode cards second, the posters third: the paint is chosen by this.
+    expect(full.map((item) => item.kind)).toEqual(['band', 'episode', 'row']);
 
     // Nothing recent and nothing half-watched: only the library, which is never duplicated.
     const bare = buildSections({ series: [alpha, beta], episodesById: {}, now });
@@ -610,156 +622,222 @@ describe('<TvShelfPage /> — the vertical home', () => {
     expect(seed().episodes?.[4]?.[0]?.airDate).toBe(hoursFrom(SHELF_NOW, -48));
   });
 
-  it('renders the three sections, in order, as three grids of the same wall', async () => {
+  it('renders the band, the episode row and the poster row, in that order', async () => {
     stubApi(seed());
-    renderHome(6);
-    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
 
-    const recent = cards('Lançando recentemente');
-    expect(recent).toHaveLength(1);
-    expect(within(recent[0] as HTMLElement).getByText('Yagate Kimi ni Naru')).toBeTruthy();
-    expect(within(recent[0] as HTMLElement).getByText('S01E02')).toBeTruthy();
-    expect(within(recent[0] as HTMLElement).getByText('há 2 dias')).toBeTruthy();
-
-    const watching = cards('Continuar assistindo');
-    expect(within(watching[0] as HTMLElement).getByText('S01E03')).toBeTruthy();
-    expect(within(watching[0] as HTMLElement).getByText('faltam 4 min')).toBeTruthy();
+    // «Continuar assistindo» is the wide band: one card, the HUD printed over the art.
+    const band = section('Continuar assistindo');
+    expect(band.classList.contains('tv-home-band')).toBe(true);
+    expect(cards('Continuar assistindo')).toHaveLength(1);
+    const watching = cards('Continuar assistindo')[0] as HTMLElement;
+    expect(watching.getAttribute('data-card-id')).toBe('continue:series:4');
+    expect(watching.querySelector('.tv-continue-episode')?.textContent).toBe(
+      'S01E03 · faltam 4 min',
+    );
     expect(
-      within(watching[0] as HTMLElement)
+      within(watching)
         .getByRole('progressbar', { name: 'Progresso do episódio' })
         .getAttribute('aria-valuenow'),
     ).toBe('83');
+    // The band is art across the width: the series banner, never the poster.
+    expect(watching.querySelector('.tv-continue-art img')?.getAttribute('src')).toBe(
+      'https://img.invalid/b4.jpg',
+    );
 
-    // A–Z, and every series exactly once.
+    // «Lançando recentemente» is the episode carousel: a 16:9 card, code, title and chip.
+    const recent = cards('Lançando recentemente');
+    expect(recent).toHaveLength(1);
+    expect(recent[0]?.classList.contains('tv-episode-tile')).toBe(true);
+    expect(within(recent[0] as HTMLElement).getByText('Yagate Kimi ni Naru')).toBeTruthy();
+    expect(within(recent[0] as HTMLElement).getByText('S01E02')).toBeTruthy();
+    expect(within(recent[0] as HTMLElement).getByText('há 2 dias')).toBeTruthy();
+    // No episode still in the seed, so the card falls back to the series' 16:9 art.
+    expect(recent[0]?.querySelector('img')?.getAttribute('src')).toBe('https://img.invalid/b4.jpg');
+    expect(recent[0]?.querySelector('.tv-episode-still')).not.toBeNull();
+
+    // «Biblioteca» is the poster row: A–Z, every series exactly once, and the poster.
     expect(cards('Biblioteca').map((card) => card.getAttribute('data-card-id'))).toEqual([
       'library:series:9',
       'library:series:11',
       'library:series:4',
     ]);
-    // The poster wins over the banner on the card the viewer asked for.
-    const cover = cards('Lançando recentemente')[0]?.querySelector('img');
-    expect(cover?.getAttribute('src')).toBe('https://img.invalid/cover-4.jpg');
+    const cover = cards('Biblioteca')[0]?.querySelector('img');
+    expect(cover?.getAttribute('src')).toBe('https://img.invalid/cover-9.jpg');
   });
 
   it('hides the two sections nothing feeds, so no empty heading is painted', async () => {
     stubApi({ series: [series({ id: 9, titleRomaji: 'Bloom Into You' })] });
-    renderHome(6);
+    renderHome();
+    await settled(['Biblioteca']);
 
-    await waitFor(() => expect(sectionNames()).toEqual(['Biblioteca']));
     expect(screen.queryByRole('region', { name: 'Lançando recentemente' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Continuar assistindo' })).toBeNull();
   });
 
   it('drops the title bar and the «Sua estante» heading with its subtitle', async () => {
     stubApi(seed());
-    renderHome(6);
-
-    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
 
     expect(screen.queryByText('Sua estante')).toBeNull();
     expect(screen.queryByText(/Setas para navegar/)).toBeNull();
-    // Since T51 the page owns no chrome of its own: the search is in the rail, so the first thing
-    // in the shelf is a section.
+    // The page owns no chrome of its own: the first thing in the shelf is a section.
     expect(document.querySelector('.tv-home-search')).toBeNull();
     // Any heading the page owns is a section name, never the app's name.
     expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
-      'Lançando recentemente',
       'Continuar assistindo',
+      'Lançando recentemente',
       'Biblioteca',
     ]);
   });
 
-  it('starts the ring on the first card of «Lançando recentemente»', async () => {
+  it('starts the ring on the band, the first card of the page', async () => {
     stubApi(seed());
-    renderHome(6);
-    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
     await waitFor(() => expect(focusedCard()).not.toBeNull());
-    expect(cardId()).toBe('recent:series:4');
+    expect(cardId()).toBe('continue:series:4');
     await waitFor(() => expect(document.activeElement).toBe(focusedCard()));
   });
 
-  it('walks the column with ↑/↓ and stops at the top of the page', async () => {
+  it('cycles the band with ←/→ without moving the ring to a neighbour card', async () => {
     stubApi(seed());
-    // One track per line: ↓ walks the shelves card by card, which is the crossing under test.
-    renderHome(1);
-    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
-    await waitFor(() => expect(focusedCard()).not.toBeNull());
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('continue:series:4'));
 
-    // 1 → 2 → 3 (continue) → 4,5,6 (library) and back up.
-    key('ArrowDown');
-    expect(focusedCard()?.querySelector('.tv-tile-episode')?.textContent).toBe('S01E03');
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:9');
-    key('ArrowDown');
-    expect(cardId()).toBe('library:series:11');
-    key('ArrowUp');
-    expect(cardId()).toBe('library:series:9');
-    key('ArrowUp');
-    key('ArrowUp');
-    expect(cardId()).toBe('recent:series:4');
+    const bandCard = focusedCard() as HTMLElement;
+    const activeDot = (): string | null | undefined =>
+      section('Continuar assistindo')
+        .querySelector('[data-tv-band-dot][data-active="true"]')
+        ?.getAttribute('data-active');
+    const title = (): string | null | undefined =>
+      section('Continuar assistindo').querySelector('.tv-continue-title')?.textContent;
 
-    // ↑ from the first card is the top of the page: the ring stays on the card it was on.
-    key('ArrowUp');
-    expect(cardId()).toBe('recent:series:4');
-    expect(document.activeElement).toBe(focusedCard());
+    // One entry in this seed: ←/→ have nothing to page, and the ring stays on the same card.
+    key('ArrowRight');
+    expect(focusedCard()).toBe(bandCard);
+    expect(cardId()).toBe('continue:series:4');
+    expect(title()).toBe('Yagate Kimi ni Naru');
+    expect(activeDot()).toBe('true');
 
-    // ↓ comes back down.
-    key('ArrowDown');
-    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
+    // The negative, measured at the same instant: no card of the rows below took the ring.
+    expect(section('Lançando recentemente').contains(focusedCard())).toBe(false);
+    expect(section('Biblioteca').contains(focusedCard())).toBe(false);
   });
 
-  /**
-   * The fallback of a page mounted **without** a shell (this suite, and any host that has no rail):
-   * the sections are stacked, so a `←`/`→` at the edge of a line has nowhere to go and clamps. The
-   * page used to hop sections on ←/→, which is how `→` on the only card of a one-line section fell
-   * into the library two rows below (measured on the television). Inside `/tv` the leftmost column
-   * opens the rail instead — `TvShellPage.test.tsx` measures that.
-   */
-  it('keeps the ring on its line with ←/→, and crosses sections with ↑/↓', async () => {
-    stubApi(seed());
-    // One track per line: every ←/→ is already at a line's edge.
-    tvFocusMemory.remember(TV_SHELF_FOCUS, 'library:series:4');
-    renderHome(1);
-    // Both halves have to be there before a crossing means anything: the library arrives first, the
-    // two live sections only after their episode reads answer.
-    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
-    await waitFor(() => expect(cardId()).toBe('library:series:4'));
+  it('pages a multi-entry band with ←/→, and ↑/↓ leave the card for the rows', async () => {
+    stubApi(twoContinue());
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('continue:series:4'));
 
-    // One card per line: ← and → are the ends of the line, and nothing is beside them.
-    const before = focusedCard();
-    key('ArrowLeft');
-    expect(focusedCard()).toBe(before);
+    const dots = (): string[] =>
+      Array.from(
+        section('Continuar assistindo').querySelectorAll<HTMLElement>('[data-tv-band-dot]'),
+      ).map((dot) => dot.getAttribute('data-active') ?? '');
+    const title = (): string | null | undefined =>
+      section('Continuar assistindo').querySelector('.tv-continue-title')?.textContent;
+
+    // BEFORE: four entries, the first on screen, the first dot lit.
+    expect(dots()).toEqual(['true', 'false', 'false', 'false']);
+    expect(title()).toBe('Yagate Kimi ni Naru');
+
+    // DURING: → pages in place — the new entry is the band's card, the ring never left it.
     key('ArrowRight');
-    expect(focusedCard()).toBe(before);
+    await waitFor(() => expect(title()).toBe('Bloom Into You'));
+    expect(focusedCard()?.getAttribute('data-card-id')).toMatch(/^continue:/);
+    expect(dots()).toEqual(['false', 'true', 'false', 'false']);
 
-    // The sections above are reached where they really are: ↑, card by card inside the library.
-    key('ArrowUp');
-    expect(cardId()).toBe('library:series:11');
-    key('ArrowUp');
-    expect(cardId()).toBe('library:series:9');
-    key('ArrowUp');
-    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
-    expect(focusedCard()?.querySelector('.tv-tile-episode')?.textContent).toBe('S01E03');
-    key('ArrowUp');
+    // The accessible count moves with the entry, not only the dots.
+    expect(
+      section('Continuar assistindo')
+        .querySelector('[data-tv-band-dots]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Episódio 2 de 4');
+
+    // ← wraps back to the first entry; the ring stays on the band both ways.
+    key('ArrowLeft');
+    await waitFor(() => expect(title()).toBe('Yagate Kimi ni Naru'));
+    expect(dots()).toEqual(['true', 'false', 'false', 'false']);
+
+    // ↓ leaves the band for «Lançando recentemente»: the pager is not a way down.
+    key('ArrowDown');
     expect(section('Lançando recentemente').contains(focusedCard())).toBe(true);
+    expect(section('Continuar assistindo').contains(focusedCard())).toBe(false);
+  });
 
-    // Nothing above the first section: the ring stays where it was.
-    const top = focusedCard();
-    key('ArrowUp');
-    expect(focusedCard()).toBe(top);
+  it('cycles the band from its icon arrows — the pointer path, never a navigation', async () => {
+    stubApi(twoContinue());
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('continue:series:4'));
 
-    key('ArrowDown');
-    expect(section('Continuar assistindo').contains(focusedCard())).toBe(true);
-    key('ArrowDown');
-    expect(section('Biblioteca').contains(focusedCard())).toBe(true);
-    key('ArrowDown');
-    expect(section('Biblioteca').contains(focusedCard())).toBe(true);
+    const next = section('Continuar assistindo').querySelector<HTMLElement>(
+      '[data-tv-band-step="next"]',
+    );
+    const prev = section('Continuar assistindo').querySelector<HTMLElement>(
+      '[data-tv-band-step="prev"]',
+    );
+    expect(next?.getAttribute('aria-label')).toBe('Próximo episódio');
+    expect(prev?.getAttribute('aria-label')).toBe('Episódio anterior');
+    // Icon only: a chevron, no caption.
+    expect(next?.textContent).toBe('');
+    expect(next?.querySelector('svg')).not.toBeNull();
+
+    fireEvent.click(next as HTMLElement);
+    await waitFor(() =>
+      expect(section('Continuar assistindo').querySelector('.tv-continue-title')?.textContent).toBe(
+        'Bloom Into You',
+      ),
+    );
+    // A click on the pager is not a click on the card: no route change.
+    expect(screen.getByTestId('location').textContent).toBe('/tv?tv=1');
+  });
+
+  it('walks the row with ←/→ and crosses sections with ↑/↓', async () => {
+    stubApi(plainLibrary(8));
+    renderHome();
+    await settled(['Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+
+    // One line per section: → walks the whole row, ← walks it back, and the ends clamp.
+    press('ArrowRight', 'library:series:2');
+    press('ArrowRight', 'library:series:3');
+    press('ArrowLeft', 'library:series:2');
+    press('ArrowLeft', 'library:series:1');
+    press('ArrowLeft', 'library:series:1');
+
+    press('ArrowRight', 'library:series:2');
+    // A row has no second line: ↓ from it finds nothing below (last section) and keeps the card.
+    press('ArrowDown', 'library:series:2');
+    press('ArrowUp', 'library:series:2');
+  });
+
+  it('crosses band → recent → library with ↓ and back with ↑, clamping at both ends', async () => {
+    stubApi(seed());
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('continue:series:4'));
+
+    press('ArrowDown', 'recent:series:4');
+    press('ArrowDown', 'library:series:9');
+    // Last section: ↓ has nowhere to go and the ring stays.
+    press('ArrowDown', 'library:series:9');
+
+    press('ArrowUp', 'recent:series:4');
+    press('ArrowUp', 'continue:series:4');
+    // ↑ from the first row of a page mounted without a shell is the top of the page.
+    press('ArrowUp', 'continue:series:4');
+    expect(cardId()).toBe('continue:series:4');
   });
 
   it('opens the series with OK and remembers the card for the way back', async () => {
     stubApi(seed());
-    renderHome(6);
-    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
     await waitFor(() => expect(focusedCard()).not.toBeNull());
 
     key('Enter');
@@ -767,12 +845,12 @@ describe('<TvShelfPage /> — the vertical home', () => {
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/tv/series/4?tv=1'),
     );
-    expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('recent:series:4');
+    expect(tvFocusMemory.recall(TV_SHELF_FOCUS)).toBe('continue:series:4');
   });
 
   it('a mouse click still opens the same route', async () => {
     stubApi(seed());
-    renderHome(6);
+    renderHome();
     await waitFor(() => expect(cards('Biblioteca')).toHaveLength(3));
 
     fireEvent.click(within(section('Biblioteca')).getByText('Death Note'));
@@ -824,116 +902,223 @@ const threeSections = (): ApiStub => ({
   },
 });
 
-describe('<TvShelfPage /> — as três seções em grade', () => {
+/**
+ * Four half-watched shows and one release: the band has something to page, and the three sections
+ * are all painted. The progress episodes aired a month ago, so they feed the band and never
+ * «Lançando recentemente».
+ */
+const twoContinue = (): ApiStub => {
+  const watching = (seriesId: number, id: number, days: number, position: number): EpisodeDTO =>
+    episode({
+      seriesId,
+      id,
+      number: 3,
+      airDate: hoursFrom(SHELF_NOW, -24 * days),
+      progress: { positionSeconds: position, durationSeconds: 1440, watched: false },
+    });
+  return {
+    series: [
+      series({
+        id: 4,
+        titleRomaji: 'Yagate Kimi ni Naru',
+        bannerImage: 'https://img.invalid/b4.jpg',
+      }),
+      series({ id: 9, titleRomaji: 'Bloom Into You' }),
+      series({ id: 11, titleRomaji: 'Death Note' }),
+      series({ id: 12, titleRomaji: 'Ergo Proxy' }),
+    ],
+    episodes: {
+      4: [
+        episode({ seriesId: 4, id: 40, number: 2, airDate: hoursFrom(SHELF_NOW, -48) }),
+        watching(4, 41, 30, 1200),
+      ],
+      9: [watching(9, 90, 31, 600)],
+      11: [watching(11, 110, 32, 300)],
+      12: [watching(12, 120, 33, 120)],
+    },
+  };
+};
+
+describe('<TvShelfPage /> — a banda e os dois carrosséis', () => {
   beforeEach(() => {
     pinClock();
   });
 
-  it('pinta as três seções como grade de capas, e nenhuma como lista', async () => {
+  it('pinta banda, carrossel de episódios e carrossel de capas, cada um medido pelo anel', async () => {
     stubApi(threeSections());
-    renderHome(6);
-    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
 
     expect(document.querySelectorAll('.tv-home-list')).toHaveLength(0);
 
-    for (const name of ['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']) {
+    // The two carousels register the row the ring measures; the band is one card, not a row.
+    for (const name of ['Lançando recentemente', 'Biblioteca']) {
       const live = section(name);
-      const grid = live.querySelector('.tv-home-grid');
-      expect(grid).not.toBeNull();
-      // The ring measures the tracks off this container, so every section registers one.
-      expect(grid?.hasAttribute('data-tv-grid')).toBe(true);
-      for (const tile of cards(name)) {
-        expect(tile.classList.contains('tv-tile')).toBe(true);
-        expect(tile.querySelector('.tv-tile-thumb')).not.toBeNull();
-        expect(tile.querySelector('.tv-tile-title')).not.toBeNull();
-        expect(tile.querySelector('.tv-row')).toBeNull();
-      }
+      expect(live.querySelector('[data-tv-grid]')).not.toBeNull();
+      // No vertical list survived the carousel.
+      expect(live.querySelector('.tv-row')).toBeNull();
     }
 
-    // The library is the whole shelf, the two live sections carry their episode on the tile.
-    expect(cards('Biblioteca')).toHaveLength(7);
-    expect(within(cards('Biblioteca')[0] as HTMLElement).getByText('Bloom Into You')).toBeTruthy();
+    // The band: art, HUD and pager; exactly one card on the ring.
+    const band = section('Continuar assistindo');
+    expect(band.querySelector('.tv-continue-art img')).not.toBeNull();
+    expect(band.querySelector('.tv-continue-hud')).not.toBeNull();
+    expect(band.querySelectorAll('[data-tv-band-dot]')).toHaveLength(1);
+    expect(band.querySelectorAll('[data-tv-band-step]')).toHaveLength(2);
+
+    // The episode carousel: a still and three short lines, never a 2:3 poster tile.
+    const recent = cards('Lançando recentemente');
+    expect(recent[0]?.classList.contains('tv-episode-tile')).toBe(true);
+    expect(recent[0]?.querySelector('.tv-episode-still')).not.toBeNull();
+    expect(recent[0]?.querySelector('.tv-episode-series')?.textContent).toBe('Yagate Kimi ni Naru');
+    // The third line is the episode's title or nothing: the series' «TV · ano · eps» belongs to the
+    // band's eyebrow, not to a 180px card, and the seed's episode has no title.
+    expect(recent[0]?.querySelector('.tv-tile-meta')).toBeNull();
+    // Negative: the episode card is not the poster card, which has the 2:3 thumb and title.
+    expect(recent[0]?.querySelector('.tv-tile-title')).toBeNull();
+
+    // The poster carousel: the library, the 2:3 tile and the title under it.
+    for (const tile of cards('Biblioteca')) {
+      expect(tile.classList.contains('tv-tile')).toBe(true);
+      expect(tile.querySelector('.tv-tile-thumb')).not.toBeNull();
+      expect(tile.querySelector('.tv-tile-title')).not.toBeNull();
+    }
+
     expect(cards('Lançando recentemente')[0]?.querySelector('.tv-tile-episode')?.textContent).toBe(
       'S01E02',
     );
   });
 
-  it('declara 6 colunas a 1920, 4 a 1280 e 3 a 900, com calha de 24 px e capa 2:3', () => {
-    // The ring reads the count back out of `grid-template-columns`, so the breakpoints live here
-    // and nowhere else — this is the test that says which numbers the wall was specified with.
-    const base = cssRule('.tv-home-grid');
-    expect(base).toMatch(/grid-template-columns: repeat\(6,/);
-    expect(base).toMatch(/gap: 24px/);
-    expect(mediaBlockFor(1280, '.tv-home-grid')).toMatch(/grid-template-columns: repeat\(4,/);
-    expect(mediaBlockFor(900, '.tv-home-grid')).toMatch(/grid-template-columns: repeat\(3,/);
+  it('declara a geometria do 10-foot no shelf.css: margem 64, poster 210 e banda cheia', () => {
+    const shelf = shelfCss();
 
+    expect(ruleIn(shelf, '.tv-shelf')).toMatch(/--tv-shelf-margin: 64px/);
+    expect(ruleIn(shelf, '.tv-shelf')).toMatch(/--tv-shelf-poster-w: 210px/);
+    expect(ruleIn(shelf, '.tv-shelf')).toMatch(/--tv-shelf-band-h: 380px/);
+
+    // One line, its own horizontal scroll, the safe margin as the row's padding.
+    const row = ruleIn(shelf, '.tv-shelf .tv-home-row');
+    expect(row).toMatch(/display: flex/);
+    expect(row).toMatch(/flex-wrap: nowrap/);
+    expect(row).toMatch(/overflow-x: auto/);
+    expect(row).toMatch(/padding: 14px var\(--tv-shelf-margin\) 12px/);
+
+    // The band: art covering the banner, the scrim over it, the HUD on top.
+    expect(ruleIn(shelf, '.tv-shelf .tv-continue-card')).toMatch(
+      /height: var\(--tv-shelf-band-h\)/,
+    );
+    expect(ruleIn(shelf, '.tv-shelf .tv-continue-art img')).toMatch(/object-fit: cover/);
+    expect(ruleIn(shelf, '.tv-shelf .tv-continue-scrim')).toMatch(/linear-gradient/);
+    expect(ruleIn(shelf, '.tv-shelf .tv-continue-hud')).toMatch(/position: absolute/);
+
+    // The episode card **is** a 16:9 frame; the poster card keeps the 2:3 of the artwork.
+    expect(ruleIn(shelf, '.tv-shelf .tv-episode-tile')).toMatch(/aspect-ratio: 16 \/ 9/);
+    expect(ruleIn(shelf, '.tv-shelf .tv-episode-still')).toMatch(/aspect-ratio: auto/);
     expect(cssRule('.tv-tile-thumb')).toMatch(/aspect-ratio: 2 \/ 3/);
     // The title is clamped to two lines, and reserves the height of two, so the covers line up.
     expect(cssRule('.tv-tile-title')).toMatch(/-webkit-line-clamp: 2/);
     expect(cssRule('.tv-tile-title')).toMatch(/min-height/);
   });
 
-  it('walka a linha com ←/→ e troca de linha com ↑/↓, na contagem de colunas medida', async () => {
+  it('pinta o cartão do 10-foot: poster sem borda, raio 14 e sombra em repouso', () => {
+    // The poster is the object: no card border, no card padding, round corners and a soft shadow.
+    const tile = cssRule('.tv-tile');
+    expect(tile).toMatch(/border: 0/);
+    expect(tile).toMatch(/padding: 0/);
+    expect(tile).not.toMatch(/border: [1-9]/);
+
+    expect(cssRule('.tv-tile-thumb')).toMatch(/border-radius: 14px/);
+    expect(cssRule('.tv-tile-thumb')).toMatch(/box-shadow: var\(--ui-shadow\)/);
+  });
+
+  it('dá 30px de título de seção com margem de 64px', () => {
+    const heading = cssRule('.tv-home-heading');
+    expect(heading).toMatch(/font-size: 30px/);
+    expect(heading).toMatch(/font-weight: 600/);
+    expect(heading).toMatch(/padding: 0 64px/);
+    // The shelf's own rhythm: 18px between sections, stated by the sheet the page loads.
+    expect(ruleIn(shelfCss(), '.tv-shelf')).toMatch(/gap: 18px/);
+  });
+
+  it('acende a fileira do foco e apaga as irmãs dela — antes, durante e depois', async () => {
     stubApi(plainLibrary(8));
-    // jsdom has no layout, so the count is stated: three tracks, eight covers → 3 + 3 + 2.
-    renderHome(3);
+    renderHome();
     await settled(['Biblioteca']);
     await waitFor(() => expect(focusedCard()).not.toBeNull());
 
+    const dimmed = (): (string | null)[] =>
+      cards('Biblioteca').map((card) => card.getAttribute('data-dimmed'));
+
+    // BEFORE: the ring is on the first card of the one line; every other poster steps back.
     expect(cardId()).toBe('library:series:1');
+    expect(dimmed()).toEqual(['false', 'true', 'true', 'true', 'true', 'true', 'true', 'true']);
+
+    // DURING: walking the line keeps one card lit and moves the dimmed siblings with it.
     press('ArrowRight', 'library:series:2');
+    expect(dimmed()).toEqual(['true', 'false', 'true', 'true', 'true', 'true', 'true', 'true']);
+
+    // AFTER: a card six places down is the only one at full weight.
     press('ArrowRight', 'library:series:3');
-    // ↓ keeps the column: 3rd of the line → 3rd of the next line.
-    press('ArrowDown', 'library:series:6');
-    // The last line holds two: the third column has no cover under it, so the press keeps the card
-    // it is on — clamping onto the last tile would slide the ring one column left.
-    press('ArrowDown', 'library:series:6');
-    press('ArrowLeft', 'library:series:5');
-    press('ArrowDown', 'library:series:8');
-    press('ArrowUp', 'library:series:5');
+    press('ArrowRight', 'library:series:4');
+    press('ArrowRight', 'library:series:5');
     press('ArrowRight', 'library:series:6');
-    press('ArrowLeft', 'library:series:5');
-    press('ArrowLeft', 'library:series:4');
-    // ← on the first column of a line is the edge of the line: the library is the first section
-    // here, and without a rail there is nothing to its left.
-    press('ArrowLeft', 'library:series:4');
-    press('ArrowDown', 'library:series:7');
-    press('ArrowUp', 'library:series:4');
+    press('ArrowRight', 'library:series:7');
+    expect(dimmed()).toEqual(['true', 'true', 'true', 'true', 'true', 'true', 'false', 'true']);
+
+    // Negative: the focused card is never one of the dimmed ones, in any state measured above.
+    for (const card of cards('Biblioteca')) {
+      if (card.getAttribute('data-focused') !== 'true') continue;
+      expect(card.getAttribute('data-dimmed')).toBe('false');
+    }
   });
 
-  it('nas bordas da linha a grade clampa, e ↑/↓ trocam de seção', async () => {
+  it('nas bordas da fileira clampa, e ↑/↓ trocam de seção', async () => {
     stubApi(threeSections());
-    renderHome(3);
-    await settled(['Lançando recentemente', 'Continuar assistindo', 'Biblioteca']);
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
     await waitFor(() => expect(focusedCard()).not.toBeNull());
 
-    // Down the two lists into the wall.
-    expect(cardId()).toBe('recent:series:4');
-    press('ArrowDown', 'continue:series:4');
+    // Down the band and the episode row into the poster row.
+    expect(cardId()).toBe('continue:series:4');
+    press('ArrowDown', 'recent:series:4');
     press('ArrowDown', 'library:series:9');
 
-    // ↓ changes line inside the grid: same column, next line (9, 11, 12 → 13, 14, 15).
-    press('ArrowDown', 'library:series:13');
+    // ← walks back along the row; at its first card the press clamps.
+    press('ArrowRight', 'library:series:11');
+    press('ArrowLeft', 'library:series:9');
+    press('ArrowLeft', 'library:series:9');
+    // The row has no second line: ↓ from the last section has nowhere to go.
+    press('ArrowDown', 'library:series:9');
 
-    // ← on the first column is the edge of the line: the section to the left is not beside it, it
-    // is above it, so the press keeps the card (it used to hop into «Continuar assistindo»).
-    press('ArrowLeft', 'library:series:13');
-    // → walks the line it is on, and clamps at the last column.
-    press('ArrowRight', 'library:series:14');
-    press('ArrowLeft', 'library:series:13');
-
-    // ↑ on the first line of the grid is the previous section, exactly like ↑ from a shallow grid.
-    press('ArrowUp', 'library:series:9');
+    // ↑ crosses back, section by section, and clamps at the band.
+    press('ArrowUp', 'recent:series:4');
     press('ArrowUp', 'continue:series:4');
-    press('ArrowUp', 'recent:series:4');
-    // ↑ on the first card of the page is the top of the page: no field to climb to any more.
-    press('ArrowUp', 'recent:series:4');
+    press('ArrowUp', 'continue:series:4');
 
-    // ↓ walks back in and settles on the first tile.
-    press('ArrowDown', 'continue:series:4');
-    press('ArrowUp', 'recent:series:4');
-    press('ArrowDown', 'continue:series:4');
+    press('ArrowDown', 'recent:series:4');
     press('ArrowDown', 'library:series:9');
+  });
+
+  it('monta as setas laterais nas duas fileiras — só ícone, sem legenda', async () => {
+    stubApi(threeSections());
+    renderHome();
+    await settled(['Continuar assistindo', 'Lançando recentemente', 'Biblioteca']);
+
+    for (const name of ['Lançando recentemente', 'Biblioteca']) {
+      const live = section(name);
+      const prev = live.querySelector<HTMLElement>('[data-tv-row-step="prev"]');
+      const next = live.querySelector<HTMLElement>('[data-tv-row-step="next"]');
+      expect(prev?.getAttribute('aria-label')).toBe('Ver anteriores');
+      expect(next?.getAttribute('aria-label')).toBe('Ver próximos');
+      // Icon only: the accessible name is the label, the visible content is the chevron.
+      expect(prev?.textContent).toBe('');
+      expect(prev?.querySelector('svg')).not.toBeNull();
+      expect(next?.textContent).toBe('');
+      expect(next?.querySelector('svg')).not.toBeNull();
+    }
+
+    // The band's two arrows are its pager, not the row's page buttons.
+    expect(section('Continuar assistindo').querySelectorAll('[data-tv-row-step]')).toHaveLength(0);
   });
 });
 
@@ -993,6 +1178,78 @@ describe('<TvShelfPage /> — a rolagem que não corta o primeiro cartão', () =
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
+  /**
+   * The carousel's own pass. Reduced motion is pinned so the move is one synchronous assignment
+   * (`rowScrollPlan` answers `auto`) instead of a rAF tween jsdom would never finish; the geometry is
+   * stated, because jsdom has no layout to measure.
+   */
+  const stubReducedMotion = (): void => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+  };
+
+  const box = (left: number, right: number): DOMRect =>
+    ({
+      top: 0,
+      bottom: 315,
+      height: 315,
+      left,
+      right,
+      width: right - left,
+      x: left,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+  it('desliza a fileira pelo excesso medido quando o cartão focado está cortado à direita', async () => {
+    stubReducedMotion();
+    stubApi(plainLibrary(8));
+    renderHome();
+    await settled(['Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+
+    const row = document.querySelector('#tv-section-library [data-tv-grid]') as HTMLElement;
+    row.style.paddingLeft = '64px';
+    row.style.paddingRight = '64px';
+    row.getBoundingClientRect = () => box(0, 1920);
+
+    // The row's visible window is 64…1856; the second card runs to 2110, 254px past the margin.
+    const second = cards('Biblioteca')[1] as HTMLElement;
+    second.getBoundingClientRect = () => box(1900, 2110);
+
+    key('ArrowRight');
+    await waitFor(() => expect(cardId()).toBe('library:series:2'));
+    await waitFor(() => expect(row.scrollLeft).toBe(254));
+  });
+
+  it('não desliza a fileira quando o cartão focado já está inteiro entre as margens', async () => {
+    stubReducedMotion();
+    stubApi(plainLibrary(8));
+    renderHome();
+    await settled(['Biblioteca']);
+    await waitFor(() => expect(cardId()).toBe('library:series:1'));
+
+    const row = document.querySelector('#tv-section-library [data-tv-grid]') as HTMLElement;
+    row.style.paddingLeft = '64px';
+    row.style.paddingRight = '64px';
+    row.getBoundingClientRect = () => box(0, 1920);
+
+    const second = cards('Biblioteca')[1] as HTMLElement;
+    second.getBoundingClientRect = () => box(300, 510);
+
+    key('ArrowRight');
+    await waitFor(() => expect(cardId()).toBe('library:series:2'));
+    expect(row.scrollLeft).toBe(0);
+  });
+
   it('a página é dona do próprio scroll e não carrega mais barra de busca', () => {
     // `scroll-padding` is a property of a scroll container: the page has to *be* one for the native
     // path (and for `scrollIntoView` anywhere else in the bundle) to agree with the ring's pass.
@@ -1018,7 +1275,7 @@ describe('<TvShelfPage /> — o anel de foco', () => {
   const paintBrowserFocusRing = (): void =>
     injectCss('button:focus, div:focus { outline: 3px solid #fff; }');
 
-  it('o cartão focado não tem outline branco: só o anel verde do app', async () => {
+  it('o anel é o do app — branco 3px no poster — e o retângulo do browser fica morto', async () => {
     paintBrowserFocusRing();
     injectCss(tvCss());
     stubApi({ series: [series({ id: 9 }), series({ id: 11, titleRomaji: 'Death Note' })] });
@@ -1029,12 +1286,21 @@ describe('<TvShelfPage /> — o anel de foco', () => {
     const card = focusedCard() as HTMLElement;
     await waitFor(() => expect(document.activeElement).toBe(card));
 
-    const style = getComputedStyle(card);
-    // Computed, not "the file says so": the browser's white rectangle loses against the sheet.
-    // (jsdom expands no `outline` shorthand, so the shorthand is what it answers.)
-    expect(style.outline).toBe('none');
-    expect(`${style.outline}${style.outlineColor}`).not.toMatch(/255,\s*255,\s*255|#fff|white/i);
-    expect(style.boxShadow).not.toMatch(/255,\s*255,\s*255|#fff|white/i);
+    // The browser paints its own rectangle on a focus-visible element; the sheet's `outline: none`
+    // wins, so the only ring the viewer sees is the one the sheet draws itself.
+    expect(getComputedStyle(card).outline).toBe('none');
+    expect(`${getComputedStyle(card).outline}${getComputedStyle(card).outlineColor}`).not.toMatch(
+      /255,\s*255,\s*255|#fff|white/i,
+    );
+
+    // The 10-foot ring: 3px of `--text` outside the poster, and the focused card scales up. Both
+    // are painted from `data-focused`, the engine's state, and from no other selector.
+    expect(cssRule(".tv-tile[data-focused='true'] .tv-tile-thumb")).toMatch(
+      /0 0 0 3px var\(--text\)/,
+    );
+    expect(cssRule(".tv-tile[data-focused='true']")).toMatch(/transform: scale\(1\.06\)/);
+    // Negative: the resting poster has no 3px line; only the focused rule draws the ring.
+    expect(cssRule('.tv-tile-thumb')).not.toMatch(/0 0 0 3px/);
   });
 });
 

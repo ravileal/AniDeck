@@ -20,6 +20,8 @@ export interface SeasonTileProps {
   addDisabled: boolean;
   /** The ring is on this poster. */
   focused: boolean;
+  /** The ring is on another poster of the same line, so this one steps back. */
+  dimmed: boolean;
   /** The ring stepped into this tile's action. */
   addFocused: boolean;
   cardRef: (element: HTMLButtonElement | null) => void;
@@ -29,8 +31,19 @@ export interface SeasonTileProps {
 }
 
 export function SeasonTile(props: SeasonTileProps): ReactElement {
-  const { addDisabled, addFocused, anime, busy, cardRef, focused, onAdd, onFocus, onOpen, owned } =
-    props;
+  const {
+    addDisabled,
+    addFocused,
+    anime,
+    busy,
+    cardRef,
+    dimmed,
+    focused,
+    onAdd,
+    onFocus,
+    onOpen,
+    owned,
+  } = props;
   const meta = titleMetaCardLabel({
     format: anime.format,
     year: anime.year,
@@ -38,7 +51,11 @@ export function SeasonTile(props: SeasonTileProps): ReactElement {
   });
 
   return (
-    <div className="tv-tile-slot tv-season-slot">
+    <div
+      className="tv-tile-slot tv-season-slot"
+      data-dim={dimmed ? 'true' : 'false'}
+      data-raised={focused || addFocused ? 'true' : 'false'}
+    >
       <button
         type="button"
         className="tv-tile"

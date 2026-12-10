@@ -9,8 +9,8 @@ import { visualContract } from './screen';
  * walking an endless cour — the lazy list is otherwise a screen that keeps painting while it is
  * measured.
  *
- * The rail and the head are pinned because the 10-foot layout is where an 88 px rail turning into
- * a 264 px one is a change of genre, not of spacing.
+ * The bar and the head are pinned because the 10-foot layout is where 88 px of navigation above the
+ * wall is a change of genre, not of spacing.
  */
 visualContract({
   name: 'tv-season',
@@ -19,7 +19,7 @@ visualContract({
   grid: '[data-tv-season] .tv-home-grid',
   boxes: {
     shell: '.tv-shell',
-    rail: '.tv-sidebar',
+    nav: '.tv-topnav',
     season: '[data-tv-season]',
     head: '.tv-season-head',
     wall: '[data-tv-season] .tv-home-grid',

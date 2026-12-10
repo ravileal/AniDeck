@@ -12,11 +12,23 @@ import type { TvHomeCard } from './types';
 export interface TvHomeTileProps {
   card: TvHomeCard;
   focused: boolean;
+  /**
+   * The card shares the focused card's line but is not focused: the wall paints it at 0.72 so the
+   * ring's row reads as one line instead of a grid of equal weights. Optional, so the tile can be
+   * rendered alone without the wall's arithmetic.
+   */
+  dimmed?: boolean;
   register: (element: HTMLElement | null) => void;
   onActivate: () => void;
 }
 
-export function TvHomeTile({ card, focused, register, onActivate }: TvHomeTileProps): ReactElement {
+export function TvHomeTile({
+  card,
+  focused,
+  dimmed = false,
+  register,
+  onActivate,
+}: TvHomeTileProps): ReactElement {
   const label = [card.title, card.episode, card.meta, card.badge]
     .filter((part): part is string => part !== null && part !== '')
     .join(', ');
@@ -30,6 +42,7 @@ export function TvHomeTile({ card, focused, register, onActivate }: TvHomeTilePr
         data-card-id={card.id}
         data-kind={card.kind}
         data-focused={focused ? 'true' : 'false'}
+        data-dimmed={dimmed ? 'true' : 'false'}
         tabIndex={-1}
         ref={register}
         onClick={onActivate}

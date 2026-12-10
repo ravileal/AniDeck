@@ -3,10 +3,10 @@
  *
  * Plex's grammar, measured at 1920×1080: the series' own art fills the panel, blurred and dimmed
  * behind a gradient scrim; the facts sit on the left third of the panel and the season scrolls on
- * the right. Nothing here is a web page: the screen owns the viewport (`position: fixed; inset: 0`),
- * so the shell's column, its header and its padding cannot push the layout around, and the only
- * scroller on the screen is the episode list — `scrollWidth === clientWidth` is then a property of
- * the layout rather than something to test for.
+ * the right. Nothing here is a web page: the screen owns the whole area below the top bar
+ * (`position: absolute; inset: 0` inside the shell's main box), so the shell's own padding cannot
+ * push the layout around, and the only scroller on the screen is the episode list —
+ * `scrollWidth === clientWidth` is then a property of the layout rather than something to test for.
  *
  * Two rules of the TV mode are inherited from `tv.css` and repeated here because this stylesheet is
  * loaded by the screen itself (the other subagent owns `tv.css`): no `:hover` exists on a card, and
@@ -14,7 +14,12 @@
  */
 
 .tv-series {
-  position: fixed;
+  /*
+   * The screen owns the area **below the top bar**: `tv-detail-main` is the positioned box the detail
+   * shell gives it, so the panel's own 48/64 insets are measured from under the navigation and no
+   * pixel of the screen is painted beneath it. The rail's dock is gone with the rail itself.
+   */
+  position: absolute;
   inset: 0;
   display: grid;
   grid-template-columns: minmax(0, 52fr) minmax(0, 44fr);

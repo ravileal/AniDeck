@@ -29,6 +29,14 @@ export interface SeasonGridProps {
 
 export function SeasonGrid(props: SeasonGridProps): ReactElement {
   const { adding, gridRef, gridRow, inAdd, isOwned, onAdd, onFocus, onOpen, ring, visible } = props;
+  /**
+   * The line the ring is on, when it is on the wall. The tiles outside it (there is one line of
+   * stops in the map for the whole wall) step back to 72% so the focused poster owns the picture —
+   * the sibling treatment the 10-foot direction asks for. With the ring in the header nothing is
+   * dimmed: the wall is not "losing" to a poster it cannot see.
+   */
+  const focused = ring.focused;
+  const wallFocused = focused !== null && focused.row === gridRow;
 
   return (
     <div className="tv-home-grid" data-tv-grid data-tv-season-grid ref={gridRef}>
@@ -40,6 +48,7 @@ export function SeasonGrid(props: SeasonGridProps): ReactElement {
           busy={adding === anime.anilistId}
           addDisabled={adding !== null && adding !== anime.anilistId}
           focused={ring.isFocused(gridRow, index)}
+          dimmed={wallFocused && focused?.index !== index}
           addFocused={inAdd === index}
           cardRef={ring.registerCard(gridRow, index)}
           onFocus={() => onFocus(gridRow, index)}

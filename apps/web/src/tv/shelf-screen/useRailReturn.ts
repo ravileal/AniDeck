@@ -5,41 +5,39 @@ import type { FlatStop } from './stops';
 import type { TvHomeSection } from './types';
 
 /**
- * The way back from the rail (T66 §1): `→` on a rail item lands on the leftmost card of the line
- * this grid left from.
+ * The way back from the top bar: `↓` on the bar lands on the card the page handed over.
  *
- * The hand-over is a **counter**, not a callback: the rail never holds a reference to this
- * component. `gridToken` says a hand-over happened, `handedOver` says which line it was about, and
+ * The hand-over is a **counter**, not a callback: the bar never holds a reference to this
+ * component. `gridToken` says a hand-over happened, `handedOver` says which card it was about, and
  * `answeredToken` is the last one this page already answered — without it, a data change would
  * re-run the landing and yank the ring without a press.
  *
  * The element is focused directly as well: when the landing stop is the one the ring was already on,
- * a state update is a no-op and the browser's focus would stay in the rail, which is exactly the
+ * a state update is a no-op and the browser's focus would stay in the bar, which is exactly the
  * "focus is somewhere I cannot see" the viewer reported.
  */
 export interface RailReturnOptions {
   stage: TvStage;
   view: readonly TvHomeSection[];
   flat: readonly FlatStop[];
-  columnsForSection: (sectionIndex: number) => number;
   focusCard: (id: string) => void;
   cardElements: MutableRefObject<Map<string, HTMLElement>>;
 }
 
 export interface RailReturn {
-  /** The grid is at its left edge: remember the line and ask the rail for the ring. */
-  handOver: (section: number, line: number) => void;
+  /** The grid is at its top edge: remember the card and ask the bar for the ring. */
+  handOver: (section: number, index: number) => void;
 }
 
 export function useRailReturn(options: RailReturnOptions): RailReturn {
-  const { stage, view, flat, columnsForSection, focusCard, cardElements } = options;
-  const handedOver = useRef<{ section: number; line: number } | null>(null);
+  const { stage, view, flat, focusCard, cardElements } = options;
+  const handedOver = useRef<{ section: number; index: number } | null>(null);
   const answeredToken = useRef(0);
 
   const handOver = useCallback(
-    (section: number, line: number): void => {
-      handedOver.current = { section, line };
-      stage.enterRail(line);
+    (section: number, index: number): void => {
+      handedOver.current = { section, index };
+      stage.enterRail(index);
     },
     [stage],
   );
@@ -60,8 +58,8 @@ export function useRailReturn(options: RailReturnOptions): RailReturn {
       return;
     }
 
-    const columns = columnsForSection(handed.section);
-    const card = section.cards[Math.min(handed.line * columns, section.cards.length - 1)];
+    // Since the carousel a section is one line, so the remembered position *is* the card index.
+    const card = section.cards[Math.min(handed.index, section.cards.length - 1)];
     if (card === undefined) return;
     focusCard(card.id);
     cardElements.current.get(card.id)?.focus({ preventScroll: true });

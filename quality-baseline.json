@@ -1019,7 +1019,7 @@
       "statements": 0
     },
     "apps/api/src/db/types/states.ts": {
-      "lines": 111,
+      "lines": 110,
       "functionLines": 11,
       "complexity": 6,
       "cognitive": 5,
@@ -1677,6 +1677,13 @@
       "params": 2,
       "statements": 8
     },
+    "apps/api/src/player/playback-rules.spec.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 3
+    },
     "apps/api/src/player/player-base.ts": {
       "lines": 67,
       "functionLines": 17,
@@ -1826,7 +1833,7 @@
       "statements": 19
     },
     "apps/api/src/player/player.resolver.ts": {
-      "lines": 287,
+      "lines": 281,
       "functionLines": 40,
       "complexity": 10,
       "cognitive": 8,
@@ -1892,7 +1899,7 @@
       "statements": 4
     },
     "apps/api/src/player/player.target.ts": {
-      "lines": 161,
+      "lines": 141,
       "functionLines": 20,
       "complexity": 5,
       "cognitive": 3,
@@ -1951,7 +1958,7 @@
       "statements": 9
     },
     "apps/api/src/progress/episode-list.enricher.ts": {
-      "lines": 147,
+      "lines": 144,
       "functionLines": 39,
       "complexity": 8,
       "cognitive": 3,
@@ -2208,6 +2215,22 @@
       "params": 1,
       "statements": 3
     },
+    "apps/api/src/queue/queue.completion-recovery.spec.ts": {
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 2,
+      "statements": 22
+    },
+    "apps/api/src/queue/queue.completion-recovery.ts": {
+      "lines": 96,
+      "functionLines": 16,
+      "complexity": 5,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 2,
+      "statements": 7
+    },
     "apps/api/src/queue/queue.contracts.ts": {
       "lines": 51,
       "functionLines": 0,
@@ -2320,7 +2343,7 @@
       "statements": 0
     },
     "apps/api/src/queue/queue.reads.ts": {
-      "lines": 136,
+      "lines": 133,
       "functionLines": 25,
       "complexity": 7,
       "cognitive": 3,
@@ -2498,7 +2521,7 @@
       "statements": 22
     },
     "apps/api/src/queue/torrent-watchdog.service.ts": {
-      "lines": 265,
+      "lines": 256,
       "functionLines": 51,
       "complexity": 9,
       "cognitive": 9,
@@ -3405,16 +3428,16 @@
       "statements": 0
     },
     "apps/api/src/series/series.removal.episode.queue.ts": {
-      "lines": 99,
-      "functionLines": 30,
-      "complexity": 6,
-      "cognitive": 5,
-      "depth": 2,
-      "params": 5,
-      "statements": 13
+      "lines": 96,
+      "functionLines": 26,
+      "complexity": 5,
+      "cognitive": 4,
+      "depth": 1,
+      "params": 4,
+      "statements": 11
     },
     "apps/api/src/series/series.removal.episode.ts": {
-      "lines": 132,
+      "lines": 117,
       "functionLines": 44,
       "complexity": 3,
       "cognitive": 1,
@@ -3459,13 +3482,13 @@
       "statements": 9
     },
     "apps/api/src/series/series.removal.support.ts": {
-      "lines": 84,
-      "functionLines": 27,
-      "complexity": 9,
-      "cognitive": 10,
-      "depth": 3,
+      "lines": 78,
+      "functionLines": 20,
+      "complexity": 7,
+      "cognitive": 7,
+      "depth": 2,
       "params": 4,
-      "statements": 11
+      "statements": 8
     },
     "apps/api/src/series/series.removal.torrents.ts": {
       "lines": 97,
@@ -3713,8 +3736,8 @@
       "statements": 5
     },
     "apps/api/src/watch/watch.resume.ts": {
-      "lines": 51,
-      "functionLines": 18,
+      "lines": 48,
+      "functionLines": 13,
       "complexity": 8,
       "cognitive": 0,
       "depth": 0,
@@ -3745,9 +3768,9 @@
       "statements": 16
     },
     "apps/api/src/watch/watch.service.ts": {
-      "lines": 279,
+      "lines": 252,
       "functionLines": 54,
-      "complexity": 10,
+      "complexity": 9,
       "cognitive": 5,
       "depth": 1,
       "params": 5,
@@ -4178,13 +4201,20 @@
       "statements": 12
     },
     "apps/web/src/api/transfer.ts": {
-      "lines": 223,
-      "functionLines": 26,
-      "complexity": 14,
-      "cognitive": 12,
+      "lines": 221,
+      "functionLines": 24,
+      "complexity": 13,
+      "cognitive": 11,
       "depth": 2,
       "params": 1,
-      "statements": 13
+      "statements": 12
+    },
+    "apps/web/src/api/transferJoin.test.ts": {
+      "complexity": 3,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 5
     },
     "apps/web/src/api/transferJoin.ts": {
       "lines": 59,
@@ -6331,6 +6361,13 @@
       "params": 2,
       "statements": 0
     },
+    "apps/web/src/player/playbackRules.test.ts": {
+      "complexity": 2,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 5
+    },
     "apps/web/src/player/playbackTarget.test.ts": {
       "complexity": 2,
       "cognitive": 0,
@@ -6447,14 +6484,21 @@
       "params": 1,
       "statements": 9
     },
+    "apps/web/src/player/useTvRing.test.tsx": {
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 2,
+      "statements": 23
+    },
     "apps/web/src/player/useTvRing.ts": {
-      "lines": 110,
-      "functionLines": 66,
+      "lines": 103,
+      "functionLines": 60,
       "complexity": 5,
       "cognitive": 3,
       "depth": 1,
       "params": 2,
-      "statements": 13
+      "statements": 12
     },
     "apps/web/src/routes.tsx": {
       "lines": 86,
@@ -6517,16 +6561,23 @@
       "params": 0,
       "statements": 0
     },
+    "apps/web/src/tv/TvBarSeam.test.tsx": {
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 2,
+      "statements": 21
+    },
     "apps/web/src/tv/TvDetailShell.test.tsx": {
-      "complexity": 2,
+      "complexity": 4,
       "cognitive": 0,
       "depth": 0,
       "params": 0,
-      "statements": 8
+      "statements": 15
     },
     "apps/web/src/tv/TvDetailShell.tsx": {
-      "lines": 57,
-      "functionLines": 31,
+      "lines": 49,
+      "functionLines": 27,
       "complexity": 4,
       "cognitive": 4,
       "depth": 2,
@@ -6626,33 +6677,42 @@
       "complexity": 19,
       "cognitive": 8,
       "depth": 3,
-      "params": 3,
-      "statements": 28
+      "params": 4,
+      "statements": 24
     },
     "apps/web/src/tv/TvShelfPage.tsx": {
-      "lines": 277,
-      "functionLines": 126,
+      "lines": 280,
+      "functionLines": 116,
       "complexity": 4,
       "cognitive": 3,
       "depth": 2,
-      "params": 2,
+      "params": 1,
       "statements": 28
     },
     "apps/web/src/tv/TvShellPage.test.tsx": {
-      "complexity": 9,
-      "cognitive": 5,
-      "depth": 2,
+      "complexity": 5,
+      "cognitive": 3,
+      "depth": 1,
       "params": 2,
       "statements": 23
     },
     "apps/web/src/tv/TvShellPage.tsx": {
-      "lines": 233,
-      "functionLines": 66,
+      "lines": 140,
+      "functionLines": 51,
       "complexity": 4,
       "cognitive": 4,
       "depth": 2,
       "params": 1,
-      "statements": 8
+      "statements": 6
+    },
+    "apps/web/src/tv/TvSplash.tsx": {
+      "lines": 218,
+      "functionLines": 101,
+      "complexity": 5,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 1,
+      "statements": 9
     },
     "apps/web/src/tv/components/TvRail.tsx": {
       "lines": 223,
@@ -6680,6 +6740,15 @@
       "depth": 2,
       "params": 1,
       "statements": 20
+    },
+    "apps/web/src/tv/components/TvTopNav.tsx": {
+      "lines": 214,
+      "functionLines": 129,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 2,
+      "statements": 19
     },
     "apps/web/src/tv/components/tv-rail/railItems.tsx": {
       "lines": 90,
@@ -6732,6 +6801,15 @@
       "depth": 0,
       "params": 1,
       "statements": 9
+    },
+    "apps/web/src/tv/components/useTopNavRemote.ts": {
+      "lines": 73,
+      "functionLines": 43,
+      "complexity": 10,
+      "cognitive": 8,
+      "depth": 1,
+      "params": 1,
+      "statements": 14
     },
     "apps/web/src/tv/episode/EpisodeCard.test.tsx": {
       "complexity": 10,
@@ -7096,6 +7174,15 @@
       "params": 0,
       "statements": 0
     },
+    "apps/web/src/tv/episode/episodeProgressFixture.ts": {
+      "lines": 144,
+      "functionLines": 90,
+      "complexity": 4,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 0,
+      "statements": 6
+    },
     "apps/web/src/tv/episode/failureDialogFlow.test.tsx": {
       "complexity": 3,
       "cognitive": 1,
@@ -7130,6 +7217,15 @@
       "params": 4,
       "statements": 8
     },
+    "apps/web/src/tv/episode/sampledDownloadStep.ts": {
+      "lines": 37,
+      "functionLines": 14,
+      "complexity": 7,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 3,
+      "statements": 5
+    },
     "apps/web/src/tv/episode/state.test.ts": {
       "complexity": 2,
       "cognitive": 1,
@@ -7138,13 +7234,13 @@
       "statements": 10
     },
     "apps/web/src/tv/episode/state.ts": {
-      "lines": 317,
-      "functionLines": 32,
-      "complexity": 12,
-      "cognitive": 7,
+      "lines": 314,
+      "functionLines": 30,
+      "complexity": 9,
+      "cognitive": 6,
       "depth": 1,
       "params": 2,
-      "statements": 10
+      "statements": 9
     },
     "apps/web/src/tv/episode/stateGuards.ts": {
       "lines": 27,
@@ -7163,9 +7259,9 @@
       "statements": 8
     },
     "apps/web/src/tv/episode/statusTag.ts": {
-      "lines": 106,
-      "functionLines": 22,
-      "complexity": 12,
+      "lines": 105,
+      "functionLines": 20,
+      "complexity": 11,
       "cognitive": 7,
       "depth": 2,
       "params": 2,
@@ -7205,9 +7301,16 @@
       "params": 3,
       "statements": 21
     },
+    "apps/web/src/tv/episode/useEpisodeTransfers.test.ts": {
+      "complexity": 5,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 4,
+      "statements": 26
+    },
     "apps/web/src/tv/episode/useEpisodeTransfers.ts": {
       "lines": 167,
-      "functionLines": 109,
+      "functionLines": 101,
       "complexity": 10,
       "cognitive": 11,
       "depth": 2,
@@ -7230,6 +7333,13 @@
       "params": 2,
       "statements": 27
     },
+    "apps/web/src/tv/episode/useWatchWait.test.ts": {
+      "complexity": 6,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 24
+    },
     "apps/web/src/tv/episode/useWatchWait.ts": {
       "lines": 248,
       "functionLines": 181,
@@ -7247,7 +7357,7 @@
       "statements": 6
     },
     "apps/web/src/tv/episodePlayback.ts": {
-      "lines": 136,
+      "lines": 133,
       "functionLines": 17,
       "complexity": 8,
       "cognitive": 8,
@@ -7605,13 +7715,13 @@
       "statements": 2
     },
     "apps/web/src/tv/season-screen/SeasonGrid.tsx": {
-      "lines": 52,
-      "functionLines": 23,
-      "complexity": 2,
-      "cognitive": 0,
+      "lines": 61,
+      "functionLines": 32,
+      "complexity": 4,
+      "cognitive": 1,
       "depth": 0,
       "params": 2,
-      "statements": 2
+      "statements": 4
     },
     "apps/web/src/tv/season-screen/SeasonHeader.tsx": {
       "lines": 97,
@@ -7623,10 +7733,10 @@
       "statements": 2
     },
     "apps/web/src/tv/season-screen/SeasonTile.tsx": {
-      "lines": 89,
-      "functionLines": 59,
-      "complexity": 8,
-      "cognitive": 9,
+      "lines": 106,
+      "functionLines": 74,
+      "complexity": 11,
+      "cognitive": 11,
       "depth": 0,
       "params": 1,
       "statements": 3
@@ -7847,8 +7957,8 @@
       "statements": 12
     },
     "apps/web/src/tv/series-screen/useEpisodeActions.ts": {
-      "lines": 435,
-      "functionLines": 352,
+      "lines": 429,
+      "functionLines": 336,
       "complexity": 15,
       "cognitive": 16,
       "depth": 3,
@@ -7953,6 +8063,13 @@
       "params": 3,
       "statements": 21
     },
+    "apps/web/src/tv/series-screen/useSeriesScreen.stream.test.ts": {
+      "complexity": 4,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 27
+    },
     "apps/web/src/tv/series-screen/useSeriesScreen.test.ts": {
       "complexity": 5,
       "cognitive": 0,
@@ -7961,13 +8078,13 @@
       "statements": 5
     },
     "apps/web/src/tv/series-screen/useSeriesScreen.ts": {
-      "lines": 186,
-      "functionLines": 121,
+      "lines": 177,
+      "functionLines": 113,
       "complexity": 7,
       "cognitive": 4,
       "depth": 2,
       "params": 1,
-      "statements": 13
+      "statements": 12
     },
     "apps/web/src/tv/series-screen/useSeriesSituation.test.tsx": {
       "complexity": 2,
@@ -7984,6 +8101,13 @@
       "depth": 1,
       "params": 2,
       "statements": 9
+    },
+    "apps/web/src/tv/series-screen/useStartWatch.test.ts": {
+      "complexity": 7,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 2,
+      "statements": 21
     },
     "apps/web/src/tv/series-screen/useStartWatch.ts": {
       "lines": 101,
@@ -8019,6 +8143,83 @@
       "params": 0,
       "statements": 0
     },
+    "apps/web/src/tv/shelf-screen/ContinueBand.test.tsx": {
+      "complexity": 7,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 15
+    },
+    "apps/web/src/tv/shelf-screen/ContinueBand.tsx": {
+      "lines": 163,
+      "functionLines": 104,
+      "complexity": 5,
+      "cognitive": 3,
+      "depth": 0,
+      "params": 2,
+      "statements": 3
+    },
+    "apps/web/src/tv/shelf-screen/EpisodeRow.tsx": {
+      "lines": 52,
+      "functionLines": 28,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 3
+    },
+    "apps/web/src/tv/shelf-screen/EpisodeTile.test.tsx": {
+      "complexity": 6,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 3,
+      "statements": 13
+    },
+    "apps/web/src/tv/shelf-screen/EpisodeTile.tsx": {
+      "lines": 86,
+      "functionLines": 65,
+      "complexity": 11,
+      "cognitive": 7,
+      "depth": 0,
+      "params": 1,
+      "statements": 3
+    },
+    "apps/web/src/tv/shelf-screen/SectionNode.tsx": {
+      "lines": 63,
+      "functionLines": 26,
+      "complexity": 4,
+      "cognitive": 4,
+      "depth": 2,
+      "params": 2,
+      "statements": 8
+    },
+    "apps/web/src/tv/shelf-screen/SectionShell.tsx": {
+      "lines": 44,
+      "functionLines": 26,
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 1,
+      "statements": 2
+    },
+    "apps/web/src/tv/shelf-screen/ShelfRowFrame.tsx": {
+      "lines": 110,
+      "functionLines": 73,
+      "complexity": 4,
+      "cognitive": 3,
+      "depth": 1,
+      "params": 1,
+      "statements": 4
+    },
+    "apps/web/src/tv/shelf-screen/ShelfSection.tsx": {
+      "lines": 55,
+      "functionLines": 28,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 2,
+      "statements": 3
+    },
     "apps/web/src/tv/shelf-screen/ShelfStatus.tsx": {
       "lines": 49,
       "functionLines": 30,
@@ -8029,10 +8230,10 @@
       "statements": 2
     },
     "apps/web/src/tv/shelf-screen/ShelfWall.tsx": {
-      "lines": 59,
-      "functionLines": 39,
-      "complexity": 2,
-      "cognitive": 1,
+      "lines": 49,
+      "functionLines": 21,
+      "complexity": 1,
+      "cognitive": 0,
       "depth": 0,
       "params": 2,
       "statements": 2
@@ -8041,26 +8242,42 @@
       "complexity": 3,
       "cognitive": 0,
       "depth": 0,
-      "params": 2,
-      "statements": 7
+      "params": 3,
+      "statements": 8
     },
     "apps/web/src/tv/shelf-screen/TvHomeTile.tsx": {
-      "lines": 69,
-      "functionLines": 51,
-      "complexity": 7,
-      "cognitive": 6,
+      "lines": 82,
+      "functionLines": 58,
+      "complexity": 9,
+      "cognitive": 7,
       "depth": 0,
       "params": 1,
       "statements": 2
     },
     "apps/web/src/tv/shelf-screen/cards.ts": {
-      "lines": 113,
-      "functionLines": 20,
-      "complexity": 4,
+      "lines": 133,
+      "functionLines": 22,
+      "complexity": 5,
       "cognitive": 2,
       "depth": 0,
       "params": 3,
       "statements": 2
+    },
+    "apps/web/src/tv/shelf-screen/columns.test.ts": {
+      "complexity": 5,
+      "cognitive": 4,
+      "depth": 0,
+      "params": 2,
+      "statements": 8
+    },
+    "apps/web/src/tv/shelf-screen/columns.ts": {
+      "lines": 33,
+      "functionLines": 14,
+      "complexity": 6,
+      "cognitive": 5,
+      "depth": 2,
+      "params": 1,
+      "statements": 8
     },
     "apps/web/src/tv/shelf-screen/crossing.ts": {
       "lines": 37,
@@ -8112,6 +8329,54 @@
       "params": 2,
       "statements": 5
     },
+    "apps/web/src/tv/shelf-screen/line.test.ts": {
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 2,
+      "statements": 4
+    },
+    "apps/web/src/tv/shelf-screen/line.ts": {
+      "lines": 41,
+      "functionLines": 18,
+      "complexity": 5,
+      "cognitive": 4,
+      "depth": 1,
+      "params": 3,
+      "statements": 8
+    },
+    "apps/web/src/tv/shelf-screen/pager.test.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 8
+    },
+    "apps/web/src/tv/shelf-screen/pager.ts": {
+      "lines": 32,
+      "functionLines": 7,
+      "complexity": 4,
+      "cognitive": 2,
+      "depth": 1,
+      "params": 3,
+      "statements": 5
+    },
+    "apps/web/src/tv/shelf-screen/rowScroll.test.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 6
+    },
+    "apps/web/src/tv/shelf-screen/rowScroll.ts": {
+      "lines": 64,
+      "functionLines": 9,
+      "complexity": 7,
+      "cognitive": 4,
+      "depth": 1,
+      "params": 3,
+      "statements": 7
+    },
     "apps/web/src/tv/shelf-screen/rows.test.ts": {
       "complexity": 4,
       "cognitive": 0,
@@ -8160,6 +8425,22 @@
       "params": 1,
       "statements": 4
     },
+    "apps/web/src/tv/shelf-screen/slide.test.ts": {
+      "complexity": 2,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 0,
+      "statements": 4
+    },
+    "apps/web/src/tv/shelf-screen/slide.ts": {
+      "lines": 42,
+      "functionLines": 17,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 2,
+      "statements": 8
+    },
     "apps/web/src/tv/shelf-screen/stops.test.ts": {
       "complexity": 2,
       "cognitive": 0,
@@ -8177,7 +8458,7 @@
       "statements": 6
     },
     "apps/web/src/tv/shelf-screen/types.ts": {
-      "lines": 73,
+      "lines": 86,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
@@ -8186,13 +8467,22 @@
       "statements": 0
     },
     "apps/web/src/tv/shelf-screen/useRailReturn.ts": {
-      "lines": 72,
+      "lines": 70,
       "functionLines": 39,
       "complexity": 11,
       "cognitive": 7,
       "depth": 2,
       "params": 2,
-      "statements": 17
+      "statements": 16
+    },
+    "apps/web/src/tv/shelf-screen/useShelfBand.ts": {
+      "lines": 64,
+      "functionLines": 37,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 1,
+      "statements": 9
     },
     "apps/web/src/tv/shelf-screen/useShelfCards.ts": {
       "lines": 80,
@@ -8222,7 +8512,7 @@
       "statements": 11
     },
     "apps/web/src/tv/shelf-screen/useShelfGrids.ts": {
-      "lines": 54,
+      "lines": 53,
       "functionLines": 27,
       "complexity": 4,
       "cognitive": 2,
@@ -8240,13 +8530,40 @@
       "statements": 5
     },
     "apps/web/src/tv/shelf-screen/useShelfMoves.ts": {
-      "lines": 135,
-      "functionLines": 101,
-      "complexity": 8,
-      "cognitive": 8,
+      "lines": 159,
+      "functionLines": 122,
+      "complexity": 11,
+      "cognitive": 10,
       "depth": 2,
       "params": 3,
-      "statements": 14
+      "statements": 17
+    },
+    "apps/web/src/tv/shelf-screen/useShelfRowScroll.ts": {
+      "lines": 63,
+      "functionLines": 29,
+      "complexity": 8,
+      "cognitive": 8,
+      "depth": 1,
+      "params": 1,
+      "statements": 13
+    },
+    "apps/web/src/tv/shelf-screen/useShelfScrollPasses.ts": {
+      "lines": 27,
+      "functionLines": 5,
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 1,
+      "statements": 3
+    },
+    "apps/web/src/tv/shelf-screen/useShelfVerbs.ts": {
+      "lines": 65,
+      "functionLines": 31,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 1,
+      "params": 2,
+      "statements": 5
     },
     "apps/web/src/tv/shelf-screen/useShelfView.ts": {
       "lines": 35,
@@ -8475,6 +8792,15 @@
       "params": 2,
       "statements": 5
     },
+    "packages/domain/src/hash.ts": {
+      "lines": 16,
+      "functionLines": 4,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 1,
+      "statements": 2
+    },
     "packages/domain/src/index.spec.ts": {
       "complexity": 1,
       "cognitive": 0,
@@ -8483,12 +8809,28 @@
       "statements": 6
     },
     "packages/domain/src/index.ts": {
-      "lines": 50,
+      "lines": 49,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
       "depth": 0,
       "params": 0,
+      "statements": 0
+    },
+    "packages/domain/src/playback-rules.spec.ts": {
+      "complexity": 1,
+      "cognitive": 0,
+      "depth": 0,
+      "params": 0,
+      "statements": 11
+    },
+    "packages/domain/src/playback-rules.ts": {
+      "lines": 56,
+      "functionLines": 2,
+      "complexity": 3,
+      "cognitive": 1,
+      "depth": 0,
+      "params": 2,
       "statements": 0
     },
     "packages/domain/src/queue-item.spec.ts": {
@@ -9188,10 +9530,25 @@
   },
   "duplication": {
     "keyVersion": 2,
-    "percentage": 0,
-    "clones": 0,
-    "lines": 83137,
-    "tokens": 433772,
-    "blocks": []
+    "percentage": 0.028,
+    "clones": 2,
+    "lines": 86788,
+    "tokens": 468121,
+    "blocks": [
+      {
+        "key": "019f9e6837ec0412",
+        "tokens": 72,
+        "lines": 11,
+        "instances": 2,
+        "where": "apps/web/src/tv/shelf-screen/EpisodeRow.tsx:15-25 <-> apps/web/src/tv/shelf-screen/ShelfSection.tsx:17-28"
+      },
+      {
+        "key": "a4c665bce02b5ee1",
+        "tokens": 72,
+        "lines": 13,
+        "instances": 2,
+        "where": "apps/web/src/tv/shelf-screen/EpisodeRow.tsx:40-52 <-> apps/web/src/tv/shelf-screen/ShelfSection.tsx:43-55"
+      }
+    ]
   }
 }

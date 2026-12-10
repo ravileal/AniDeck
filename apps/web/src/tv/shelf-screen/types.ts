@@ -36,17 +36,25 @@ export interface TvHomeCard {
   title: string;
   /** The episode this card is about (`S01E07`), or `null` for a plain library card. */
   episode: string | null;
-  /** The series' own summary (`TV · 2018 · 13 eps`) or, for a result, the same three facts. */
+  /**
+   * The series' own summary (`TV · 2018 · 13 eps`), the same three facts on a search result, or the
+   * episode's title on a «Lançando recentemente» card — `''` when the episode carries no title, so
+   * the small card prints no third line of series facts wearing the episode's clothes.
+   */
   meta: string;
   /** `em exibição`, `há 5 dias`, `faltam 12 min`, `Adicionar`… */
   badge: string | null;
   /** 0–100 while the card is a half-watched episode; `null` everywhere else. */
   progress: number | null;
-  /**
-   * `coverImage` only — the 2:3 poster. A banner is wide art and cropping it into the tile's ratio
-   * shows a slice of the middle, which is how a card ended up painting «only the hair» of its show.
-   */
+  /** `coverImage` only — the 2:3 poster; a banner cropped into 2:3 is the «only the hair» bug. */
   cover: string | null;
+  /** The band's art: `bannerImage` when the series has one, the poster otherwise — never a tile's. */
+  wide: string | null;
+  /**
+   * The episode card's 16:9 still (`thumbUrl`); `null` on every card that is not an episode. A
+   * missing still falls back to the series' `wide` art, which is the same 16:9 shape.
+   */
+  still: string | null;
   /** Where OK goes for a series card, and for a search result the preview route. */
   href: string | null;
   /** AniList id of a search result; `null` on a library card. */
@@ -62,6 +70,11 @@ export interface TvHomeSection {
   cards: TvHomeCard[];
   /** A line under the heading, before the cards: the search's status, when it has one. */
   note?: string;
+  /**
+   * What the section paints: `band` is the wide «Continuar assistindo» card (one entry at a time,
+   * ←/→ page it), `episode` is the 16:9 still carousel, and a missing kind is the poster carousel.
+   */
+  kind?: 'band' | 'episode' | 'row';
 }
 
 /** What `shelfRows` needs: the library, the per-series episodes and the one clock of the pass. */

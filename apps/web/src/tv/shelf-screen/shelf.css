@@ -1,0 +1,448 @@
+/*
+ * The 10-foot shelf: the full-width «Continuar assistindo» band, the episode carousel and the poster
+ * carousel.
+ *
+ * Loaded by `TvShelfPage.tsx`, after `tv.css` (which `main.tsx` loads first), and every rule is
+ * scoped to `.tv-shelf` — the page's own root. That scope is not cosmetic: `/tv/season` renders the
+ * same `.tv-home`, `.tv-home-grid` and `.tv-tile` it always did, and a carousel rule that leaked
+ * there would turn the season wall into one line.
+ *
+ * Geometry of the target frame (1920×1080, 64px safe margin), 10-foot pass:
+ * – the band and «Lançando recentemente» are whole on the first screen, and «Biblioteca» starts
+ *   below the fold — the page scrolls vertically, never horizontally;
+ * – the margin stays `64px`; the poster is 210×315 (2:3), the episode still 16:9 at 320px;
+ * – a section is **one line** that scrolls sideways (`overflow-x` on the row, never on the
+ *   document), the focused card lands whole between the margins, and the slide is 240 ms
+ *   (`ROW_SLIDE_MS`, `shelf-screen/slide.ts`) or instantaneous under reduced motion;
+ * – colours come from `theme.css` tokens, plus the mode's own black scrim for text over artwork
+ *   (`rgb(0 0 0 / …)`, the same literal `tv.css` already paints under a badge).
+ */
+
+.tv-shelf {
+  --tv-shelf-band-h: 380px;
+  --tv-shelf-margin: 64px;
+  --tv-shelf-poster-w: 210px;
+  --tv-shelf-episode-w: 320px;
+  --tv-shelf-gutter: 28px;
+  gap: 18px;
+  padding: 12px 0 32px;
+}
+
+/* The heading keeps the 10-foot voice; only the air around it is the carousel's. */
+.tv-shelf .tv-home-section {
+  gap: 8px;
+}
+
+.tv-shelf .tv-home-heading {
+  padding: 0 var(--tv-shelf-margin);
+}
+
+/* --- the carousel row ------------------------------------------------------- */
+
+/*
+ * One line per section. `flex` + `nowrap` is the whole layout: every card keeps its width, the row
+ * scrolls, and the page never does. The 64px margin lives in the row's own padding, so a card is
+ * «whole» when it sits between the padding edges — the number the horizontal pass reads back with
+ * `getComputedStyle(row).paddingLeft`.
+ *
+ * The block padding is the ring's room: `overflow-x: auto` clips vertically too, and the focused
+ * poster is drawn outside its box plus a 6% scale.
+ */
+.tv-shelf .tv-home-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--tv-shelf-gutter);
+  min-width: 0;
+  padding: 14px var(--tv-shelf-margin) 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.tv-shelf .tv-home-row::-webkit-scrollbar {
+  display: none;
+}
+
+.tv-shelf .tv-poster-row .tv-tile-slot {
+  flex: 0 0 auto;
+  width: var(--tv-shelf-poster-w);
+}
+
+/* Type for a 210px poster: two 20px lines read at three metres, and nothing goes under 12. */
+.tv-shelf .tv-tile-title {
+  font-size: 20px;
+}
+
+.tv-shelf .tv-tile-episode {
+  font-size: 18px;
+}
+
+/* The episode's own title is not a third line of a poster: at this size it pushed «Biblioteca» off
+   the first screen. It stays in the card's aria label. */
+.tv-shelf .tv-poster-row .tv-tile-meta {
+  display: none;
+}
+
+/* --- the row's lateral arrows ---------------------------------------------- */
+
+/*
+ * Pointer-only: a remote walks the row with ←/→ and never focuses these (`tabIndex -1`). They sit
+ * in the row's safe margin, not over a card, and they are the same circle as the band's.
+ */
+.tv-row-frame {
+  position: relative;
+  min-width: 0;
+}
+
+.tv-row-arrow,
+.tv-continue-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 48%);
+  color: var(--text);
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tv-row-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  transform: translateY(-50%);
+}
+
+.tv-row-arrow-prev {
+  left: 4px;
+}
+
+.tv-row-arrow-next {
+  right: 4px;
+}
+
+.tv-row-arrow:focus,
+.tv-row-arrow:focus-visible,
+.tv-continue-arrow:focus,
+.tv-continue-arrow:focus-visible {
+  outline: none;
+}
+
+/* --- the full-width band ---------------------------------------------------- */
+
+.tv-shelf .tv-home-band .tv-home-heading {
+  margin-bottom: 2px;
+}
+
+.tv-shelf .tv-home-band-row {
+  position: relative;
+  display: flex;
+  padding: 8px var(--tv-shelf-margin) 10px;
+}
+
+/*
+ * The card is the banner: art across the whole usable width, the HUD printed over it. It owns the
+ * ring (3px of `--text` plus the muted glow) and a whisper of scale — a 1792px card that grew like
+ * a poster would leave the frame.
+ */
+.tv-shelf .tv-continue-card {
+  position: relative;
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  height: var(--tv-shelf-band-h);
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--ui-shadow);
+  transform-origin: center center;
+  transition: transform 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tv-shelf .tv-continue-card:focus,
+.tv-shelf .tv-continue-card:focus-visible {
+  outline: none;
+}
+
+.tv-shelf .tv-continue-card[data-focused='true'] {
+  z-index: 2;
+  transform: scale(1.005);
+  box-shadow:
+    0 0 0 3px var(--text),
+    0 0 28px var(--muted),
+    var(--ui-shadow-lg);
+}
+
+/* The art covers the banner; the HUD sits on top of it. */
+.tv-shelf .tv-continue-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+}
+
+.tv-shelf .tv-continue-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/*
+ * The scrim: a bottom-up fade to the page's own colour for the HUD, and a left-to-right one so the
+ * title never fights a bright still. Both are the mode's black, never a new palette entry.
+ */
+.tv-shelf .tv-continue-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      to top,
+      var(--bg) 0%,
+      rgb(11 20 34 / 88%) 26%,
+      rgb(11 20 34 / 24%) 62%,
+      rgb(11 20 34 / 0%) 100%
+    ),
+    linear-gradient(
+      to right,
+      rgb(11 20 34 / 72%) 0%,
+      rgb(11 20 34 / 20%) 48%,
+      rgb(11 20 34 / 0%) 78%
+    );
+  pointer-events: none;
+}
+
+/* The HUD clears the two arrows: they are part of it, at the banner's opposite edges. */
+.tv-shelf .tv-continue-hud {
+  position: absolute;
+  right: 172px;
+  bottom: 30px;
+  left: 172px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tv-shelf .tv-continue-eyebrow {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+}
+
+.tv-shelf .tv-continue-title {
+  overflow: hidden;
+  font-size: 54px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* `S01E03 · faltam 4 min` — the episode and what is left of it, on one line. */
+.tv-shelf .tv-continue-episode {
+  overflow: hidden;
+  font-size: 24px;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The bar and the Stories dots share the HUD's last line: progress on the left, position on the
+   right, the way a player reads. */
+.tv-shelf .tv-continue-foot {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  min-width: 0;
+  margin-top: 10px;
+}
+
+.tv-shelf .tv-continue-bar {
+  flex: 1 1 auto;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 22%);
+}
+
+.tv-shelf .tv-continue-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.tv-shelf .tv-continue-dots {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Stories dots: one small circle per entry, the one on screen filled with the accent. */
+.tv-shelf .tv-continue-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 28%);
+}
+
+.tv-shelf .tv-continue-dot[data-active='true'] {
+  background: var(--accent);
+}
+
+/* The band's arrows: fixed at the banner's opposite edges, vertically centred, icon only. */
+.tv-continue-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 56px;
+  height: 56px;
+  transform: translateY(-50%);
+}
+
+.tv-shelf [data-tv-band-step='prev'] {
+  left: 92px;
+}
+
+.tv-shelf [data-tv-band-step='next'] {
+  right: 92px;
+}
+
+/* --- the episode carousel --------------------------------------------------- */
+
+.tv-shelf .tv-episode-slot {
+  flex: 0 0 auto;
+  width: var(--tv-shelf-episode-w);
+}
+
+/*
+ * The episode card **is** the 16:9 still: the text is printed over a scrim at its foot, so the card
+ * keeps the shape of the frame the episode was broadcast in — a smaller box than the poster, and
+ * never a 2:3 poster of the series.
+ */
+.tv-shelf .tv-episode-tile {
+  aspect-ratio: 16 / 9;
+  gap: 0;
+}
+
+.tv-shelf .tv-episode-still {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.tv-shelf .tv-episode-still img {
+  position: absolute;
+  inset: 0;
+}
+
+/* The scrim the three text lines sit against: the still stays visible above, dark at the foot. */
+.tv-shelf .tv-episode-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgb(11 20 34 / 97%) 0%,
+    rgb(11 20 34 / 86%) 30%,
+    rgb(11 20 34 / 32%) 60%,
+    rgb(11 20 34 / 0%) 86%
+  );
+  pointer-events: none;
+}
+
+/* The chip reads as the «when», over the art, at the opposite corner of the text. */
+.tv-shelf .tv-episode-still .tv-tile-badge {
+  top: 10px;
+  right: 10px;
+  bottom: auto;
+  left: auto;
+}
+
+.tv-shelf .tv-episode-body {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  left: 14px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* Series name (eyebrow), episode code, episode title: three short lines, one of each. */
+.tv-shelf .tv-episode-series {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tv-shelf .tv-episode-tile .tv-tile-episode {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tv-shelf .tv-episode-tile .tv-tile-meta {
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The progress bar sits on the frame's own foot, under the text block. */
+.tv-shelf .tv-episode-still .tv-tile-progress {
+  z-index: 3;
+}
+
+/* A television that asked for no motion gets the card *placed*: no slide, no scale travel. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-shelf .tv-home-row,
+  .tv-shelf .tv-tile,
+  .tv-shelf .tv-continue-card {
+    transition: none;
+    scroll-behavior: auto;
+  }
+}
+
+/* A narrow panel is a television that is not 1080p: the band shrinks instead of the margin. */
+@media (max-width: 1280px) {
+  .tv-shelf {
+    --tv-shelf-band-h: 300px;
+    --tv-shelf-poster-w: 180px;
+    --tv-shelf-episode-w: 280px;
+    --tv-shelf-gutter: 22px;
+  }
+
+  .tv-shelf .tv-continue-title {
+    font-size: 44px;
+  }
+}

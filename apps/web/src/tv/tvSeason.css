@@ -1,59 +1,284 @@
 /*
- * `/tv/season` — the pieces T63 added to the screen (lazy list + window selector).
+ * `/tv/season` — «Lançamentos» (10-foot redesign).
  *
- * `tv.css` owns the screen itself (header, tabs, wall, tiles, the add verb) and belongs to another
- * lane, so this file only carries what did not exist before: the wrapper that stacks the window
- * rows, the foot of the list (loading / "more below" / end of season), the retry verb and the
- * sentinel the scroll trigger observes. Everything reuses the tokens those rules already use, so a
- * themed install looks the same either way.
+ * `tv.css` owns the screen's baseline (the wall, the tiles, the header box) and belongs to another
+ * lane, so every rule here is scoped to `[data-tv-season]` and only restates what the redesign
+ * changes: the 10-foot spacing (64 px side margin), the poster treatment (2:3, 14 px radius, soft
+ * shadow, no visible border at rest), the focus ring (white 3 px + glow + 1.06 scale, siblings at
+ * 72%) and the season chips (48 px target, accent fill when active). Nothing paints a colour that
+ * is not a theme token or a white/black alpha; no new hex is introduced.
+ *
+ * The pieces this file already owned keep their names and their job: the window stack, the foot of
+ * the lazy list, the retry verb and the sentinel the `IntersectionObserver` watches.
  */
 
-/* The header's right side: the tab line, and — while «passadas» is on — the past-cour chips. */
-.tv-season-windows {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.5rem;
+/* --- header: title, subtitle, three season chips ---------------------------- */
+
+[data-tv-season] {
+  gap: 28px;
+  padding-top: 32px;
 }
 
-/* The past chips are the same `.tv-season-tab` button: smaller, because they are a second level. */
-.tv-season-pasts .tv-season-tab {
-  font-size: 0.9rem;
-  padding: 0.35rem 0.75rem;
+[data-tv-season] .tv-season-head {
+  align-items: center;
+  gap: 32px;
+  padding: 0 64px;
+}
+
+[data-tv-season] .tv-season-titles {
+  gap: 10px;
+}
+
+[data-tv-season] .tv-home-heading {
+  padding: 0;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+[data-tv-season] .tv-season-subtitle {
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+[data-tv-season] .tv-home-status {
+  padding: 0 64px;
+  font-size: 18px;
+}
+
+/* The header's right side: the tab line, and — while «passadas» is on — the past-cour chips. */
+[data-tv-season] .tv-season-windows {
+  gap: 12px;
+}
+
+[data-tv-season] .tv-season-tabs {
+  gap: 12px;
 }
 
 /*
- * The foot of the list. It sits right after the wall, so it *is* the end of the list on screen —
- * a spinner word while the next page is in flight, an invitation while there is more, and the one
- * line the viewer reads when the cour is over.
+ * One chip, two levels (family above, past cour below). Both are reachable with the remote, so both
+ * keep a 48 px target; the past row is only a touch quieter, never smaller than the 12 px floor.
  */
-.tv-season-foot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 4.5rem;
-  padding: 1rem 0 2rem;
-  text-align: center;
+[data-tv-season] .tv-season-tab {
+  min-height: 48px;
+  padding: 0 24px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--muted);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
 }
 
-.tv-season-loading,
-.tv-season-more,
-.tv-season-end {
-  margin: 0;
-  font-size: 1.05rem;
+[data-tv-season] .tv-season-pasts .tv-season-tab {
+  min-height: 48px;
+  padding: 0 18px;
+  font-size: 16px;
+}
+
+/* The chosen chip is the filled one: the accent is the theme's one highlight colour. */
+[data-tv-season] .tv-season-tab[data-active='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+
+/* The remote's ring: white 3 px with a soft outward glow, painted from the engine's state. */
+[data-tv-season] .tv-season-tab:focus,
+[data-tv-season] .tv-season-tab:focus-visible {
+  outline: none;
+}
+
+[data-tv-season] .tv-season-tab[data-focused='true'] {
+  border-color: rgb(255 255 255);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 20%);
+  color: var(--text);
+}
+
+[data-tv-season] .tv-season-tab[data-active='true'][data-focused='true'] {
+  color: var(--bg);
+}
+
+/* --- wall: 64 px margins, one line of 2:3 posters --------------------------- */
+
+[data-tv-season] .tv-home-grid {
+  column-gap: 24px;
+  row-gap: 40px;
+  padding: 0 64px;
+}
+
+/*
+ * One tile: the poster (2:3, 14 px radius, soft shadow at rest, no border in sight), its title and
+ * its meta line. The transparent 3 px border is the ring's reserved box, so focus never moves a
+ * single poster by a pixel.
+ */
+[data-tv-season] .tv-season-slot {
+  position: relative;
+  gap: 0;
+  transition: opacity 180ms ease;
+}
+
+/* The line the ring is on: every other poster steps back to 72%. */
+[data-tv-season] .tv-season-slot[data-dim='true'] {
+  opacity: 0.72;
+}
+
+/* The focused tile owns the picture: it paints above its neighbours when it scales up. */
+[data-tv-season] .tv-season-slot[data-raised='true'] {
+  z-index: 2;
+}
+
+[data-tv-season] .tv-tile {
+  position: relative;
+  gap: 10px;
+  padding: 6px;
+  border: 3px solid transparent;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--text);
+  transition:
+    border-color 140ms ease,
+    transform 180ms ease,
+    box-shadow 180ms ease;
+}
+
+[data-tv-season] .tv-tile:focus,
+[data-tv-season] .tv-tile:focus-visible {
+  outline: none;
+}
+
+[data-tv-season] .tv-tile[data-focused='true'] {
+  border-color: rgb(255 255 255);
+  background: transparent;
+  transform: scale(1.06);
+  box-shadow:
+    0 20px 44px -20px rgb(0 0 0 / 70%),
+    0 0 28px rgb(255 255 255 / 18%);
+}
+
+[data-tv-season] .tv-tile-thumb {
+  border-radius: 14px;
+  background: var(--ui-surface-2);
+  box-shadow: 0 14px 30px -16px rgb(0 0 0 / 55%);
+  transition: box-shadow 180ms ease;
+}
+
+[data-tv-season] .tv-tile[data-focused='true'] .tv-tile-thumb {
+  box-shadow: 0 22px 48px -18px rgb(0 0 0 / 72%);
+}
+
+[data-tv-season] .tv-tile-title {
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+[data-tv-season] .tv-tile-meta {
+  font-size: 16px;
+}
+
+/* In the library: a badge on the cover, never a colour-only difference. */
+[data-tv-season] .tv-season-owned {
+  top: 10px;
+  left: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgb(11 20 34 / 86%);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* --- the one verb inside the tile ------------------------------------------ */
+
+/*
+ * «Adicionar» is part of the tile, not a chip under it: a pill on the cover, visible at rest and a
+ * stop of its own when the ring steps into it (`data-focused`). The transparent 3 px border is the
+ * ring's reserved box, so the pill does not move when it becomes the focused control.
+ */
+[data-tv-season] .tv-season-add {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 10px 24px -10px rgb(0 0 0 / 62%);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+[data-tv-season] .tv-season-add:hover,
+[data-tv-season] .tv-season-add:focus,
+[data-tv-season] .tv-season-add:focus-visible {
+  outline: none;
+}
+
+[data-tv-season] .tv-season-add[data-focused='true'] {
+  border-color: rgb(255 255 255);
+  box-shadow:
+    0 0 0 3px rgb(255 255 255 / 20%),
+    0 0 26px rgb(255 255 255 / 26%);
+  transform: scale(1.06);
+}
+
+[data-tv-season] .tv-season-add[disabled] {
+  background: rgb(255 255 255 / 12%);
+  color: var(--muted);
+  cursor: default;
+  box-shadow: none;
+}
+
+/* --- foot of the lazy list ------------------------------------------------- */
+
+/*
+ * The foot sits right after the wall, so it *is* the end of the list on screen: a spinner word
+ * while the next page is in flight, an invitation while there is more, and the quiet line the
+ * viewer reads when the cour is over. «Fim da temporada» is deliberately discreet: it closes the
+ * picture, it does not compete with it.
+ */
+[data-tv-season] .tv-season-foot {
+  min-height: 96px;
+  padding: 24px 64px 48px;
+}
+
+[data-tv-season] .tv-season-loading,
+[data-tv-season] .tv-season-more {
+  font-size: 16px;
   letter-spacing: 0.02em;
-  color: rgb(255 255 255 / 72%);
+  color: var(--muted);
 }
 
-.tv-season-loading {
+[data-tv-season] .tv-season-loading {
   animation: tv-season-pulse 1.4s ease-in-out infinite;
 }
 
-.tv-season-end {
-  color: rgb(255 255 255 / 55%);
+[data-tv-season] .tv-season-end {
+  color: rgb(159 180 205 / 65%);
   text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 0.95rem;
+  letter-spacing: 0.16em;
+  font-size: 13px;
 }
 
 @keyframes tv-season-pulse {
@@ -68,20 +293,23 @@
 }
 
 /* Retry is pointer-only on purpose: the ring never lands on a verb that only exists after a fault. */
-.tv-season-retry {
+[data-tv-season] .tv-season-retry {
   appearance: none;
-  border: 2px solid rgb(255 255 255 / 45%);
-  border-radius: 0.5rem;
-  background: transparent;
-  color: inherit;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 10%);
+  color: var(--text);
   font: inherit;
-  padding: 0.6rem 1.2rem;
+  font-size: 16px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.tv-season-retry:hover,
-.tv-season-retry:focus-visible {
-  border-color: rgb(255 255 255 / 90%);
+[data-tv-season] .tv-season-retry:hover,
+[data-tv-season] .tv-season-retry:focus-visible {
+  border-color: rgb(255 255 255);
 }
 
 /* Watched by the `IntersectionObserver`: it has no size, it only marks "the end is on screen". */
@@ -90,8 +318,47 @@
   height: 1px;
 }
 
+/* --- narrower windows ------------------------------------------------------ */
+
+@media (max-width: 900px) {
+  [data-tv-season] .tv-season-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 0 24px;
+  }
+
+  [data-tv-season] .tv-season-windows {
+    align-items: flex-start;
+  }
+
+  [data-tv-season] .tv-home-grid {
+    gap: 24px;
+    padding: 0 24px;
+  }
+
+  [data-tv-season] .tv-home-status,
+  [data-tv-season] .tv-season-foot {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tv-season-loading {
+  [data-tv-season] .tv-season-loading {
     animation: none;
+  }
+
+  [data-tv-season] .tv-season-slot,
+  [data-tv-season] .tv-tile,
+  [data-tv-season] .tv-tile-thumb,
+  [data-tv-season] .tv-season-add,
+  [data-tv-season] .tv-season-tab {
+    transition: none;
+  }
+
+  [data-tv-season] .tv-tile[data-focused='true'],
+  [data-tv-season] .tv-season-add[data-focused='true'] {
+    transform: none;
   }
 }

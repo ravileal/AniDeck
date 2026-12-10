@@ -21,12 +21,17 @@
  * - text and cards are not selectable, and the leaves kill the webOS tap highlight (a 4px grey
  *   rectangle that would flash on every OK).
  *
- * Geometry measured for 1920×1080: 48px safe margin; three sections, all of them **the same wall** —
- * six tracks of 284px with a 24px gutter at 1920, four at 1280, three at 900 — each tile a 2:3
- * poster with a two-line title under it and, on the two live sections, one line of episode code and
- * one of text. The page is its own scrollport (`.tv-home`), which is what lets `scroll-padding-top`
- * and the ring's `getBoundingClientRect()` pass agree about where the sticky search bar ends: a card
- * that lands under the bar was the cut the viewer saw when coming back to the first item.
+ * Geometry measured for 1920×1080: 64px safe margin; three sections, all of them **the same wall** —
+ * six tracks of a 2:3 poster with a 24px gutter at 1920, four at 1280, three at 900 — each tile a
+ * 14px-radius poster with a two-line title under it and, on the two live sections, one line of
+ * episode code and one of text. The page is its own scrollport (`.tv-home`), which is what lets
+ * `scroll-padding-top` and the ring's `getBoundingClientRect()` pass agree about where the top edge
+ * ends: a card that lands under it was the cut the viewer saw when coming back to the first item.
+ *
+ * The ring (run 2026-12-09, 10-foot pass): the focused poster carries a 3px white ring, a soft glow
+ * of the muted token and a 1.06 scale, and the other cards of its line drop to 0.72 — one line
+ * lit instead of six equal weights. All colours come from `theme.css` tokens (`--text`, `--muted`,
+ * `--ui-shadow*`); the sheet adds no hex of its own.
  */
 
 /* --- shell in TV mode ------------------------------------------------------- */
@@ -65,10 +70,10 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 28px;
   min-width: 0;
   height: 100vh;
-  padding: 24px 0 64px;
+  padding: 24px 0 72px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -79,14 +84,14 @@
 }
 
 /*
- * The focus ring is the accent border, and the *only* one.
+ * The browser's rectangle, not the mode's ring.
  *
  * `outline: none` is not the `:focus:not(:focus-visible)` guard the mode started with. Chromium
  * treats a script focus (which is all a remote has — nothing here is tabbed to) as focus-visible, so
- * every focused card painted the user agent's two-tone rectangle on top of the accent border: a
- * white line hugging the green one, which is the double border the viewer saw. Killing the outline
- * in *every* focus state leaves the accent ring alone, and no `box-shadow` is used for focus at all,
- * so there is no white anywhere on the selected card.
+ * every focused card painted the user agent's two-tone rectangle on top of the card's own ring: a
+ * white line hugging the drawn one, which is the double border the viewer saw. Killing the outline
+ * in *every* focus state leaves the sheet's ring alone; the ring the viewer should see is painted
+ * from `data-focused` on the poster, in the mode's own colour (`--text`), never from `:focus`.
  */
 .tv-tile:focus,
 .tv-tile:focus-visible,
@@ -97,7 +102,7 @@
 
 .tv-home-status {
   margin: 0;
-  padding: 0 48px;
+  padding: 0 64px;
   color: var(--muted);
   font-size: 22px;
 }
@@ -105,14 +110,15 @@
 .tv-home-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
 }
 
+/* 30px/600 and 28px of air above (the page's 28px gap): the wall's own voice, not a subtitle. */
 .tv-home-heading {
   margin: 0;
-  padding: 0 48px;
-  font-size: 28px;
+  padding: 0 64px;
+  font-size: 30px;
   font-weight: 600;
   line-height: 1.2;
 }
@@ -133,7 +139,7 @@
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 24px;
   min-width: 0;
-  padding: 0 48px;
+  padding: 0 64px;
 }
 
 @media (max-width: 1280px) {
@@ -166,32 +172,45 @@
 /*
  * One tile: poster on top, title under it. The cover is 2:3 — the ratio of the artwork AniList
  * serves for covers, so nothing is letterboxed and no tile guesses a height from its content.
+ *
+ * Borderless since the 10-foot pass: the poster is the object, not a card that contains one. No
+ * padding and no background, so the artwork reaches the full track width; the focus ring is drawn
+ * outside the poster (below) and never moves a layout.
  */
 .tv-tile {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
-  padding: 8px;
-  border: 4px solid transparent;
-  border-radius: 12px;
-  background: var(--surface);
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
   /* No `:hover`: on a TV there is no pointer, and a style the remote cannot reach is a lie. */
+  transform-origin: center center;
   transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
+    transform 160ms ease,
+    opacity 160ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The one ring of the mode: the accent border, painted from the engine's state. */
+/* The ring's line: the focused poster is the loud one, its row steps back instead of competing. */
+.tv-tile[data-dimmed='true'] {
+  opacity: 0.72;
+}
+
+/* The one ring of the mode: white, 3px, outside the poster, with the muted token as its glow. */
 .tv-tile[data-focused='true'] {
   border-color: var(--accent);
   background: var(--ui-surface-2);
+  z-index: 2;
+  transform: scale(1.06);
 }
 
 .tv-tile-thumb {
@@ -202,8 +221,34 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 14px;
   background: var(--tv-light-7);
+  /* Rest shadow, from the theme's own large shadow: the poster sits on the page, not flat in it. */
+  box-shadow: var(--ui-shadow);
+}
+
+/* The ring and its glow, painted from the engine's state — never from `:focus`. */
+.tv-tile[data-focused='true'] .tv-tile-thumb {
+  box-shadow:
+    0 0 0 3px var(--text),
+    0 0 28px var(--muted),
+    var(--ui-shadow-lg);
+}
+
+/*
+ * A scrim under the badge and the progress bar so a bright poster never swallows the one fact the
+ * tile prints. Token colour only (`--bg`), no new hex.
+ */
+.tv-tile-thumb::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  height: 38%;
+  background: linear-gradient(to top, var(--bg), transparent);
+  content: '';
+  pointer-events: none;
 }
 
 .tv-tile-thumb img {
@@ -225,6 +270,7 @@
   position: absolute;
   bottom: 0;
   left: 0;
+  z-index: 1;
   height: 6px;
   background: var(--accent);
 }
@@ -234,6 +280,7 @@
   position: absolute;
   bottom: 12px;
   left: 10px;
+  z-index: 2;
   max-width: calc(100% - 20px);
   overflow: hidden;
   padding: 4px 12px;
@@ -311,15 +358,17 @@
   cursor: default;
 }
 
-/* --- the TV shell: section rail + content (T46 §5) -------------------------- */
+/* --- the TV shell: the top bar + content ------------------------------------ */
 
 /*
- * The rail is a fixed-width column and the content owns everything else. Both are flex children with
- * `min-width/min-height: 0`, which is what stops a long section list from widening the rail and
- * pushing the wall: the rail has one width, the content takes the rest.
+ * The shell is a column: the bar owns its own height (`--tv-nav-h`, in `tvNav.css`), the content
+ * owns everything below it. Both are flex children with `min-width/min-height: 0`, which is what
+ * stops a long wall from widening the column and pushing the bar: the bar spans the viewport, the
+ * content takes the rest.
  */
 .tv-shell {
   display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100vh;
   overflow: hidden;
