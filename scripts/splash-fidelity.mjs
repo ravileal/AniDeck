@@ -14,9 +14,14 @@
  * sides and the mean absolute difference. It also names the worst frame, and writes the evidence
  * the run keeps: a contact sheet of all 30 pairs and a side-by-side of the five measured beats.
  *
+ * `--shell` measures the other half of what the viewer sees: `webos/index.html`, the document that
+ * holds the frame while the shell resolves the host. It is a separate document with its own copy of
+ * the choreography, so it is proved on its own — the TV plays the shell first.
+ *
  * Usage:
- *   node scripts/splash-fidelity.mjs                     # against a dev server on 5300
+ *   node scripts/splash-fidelity.mjs                     # app, against a dev server on 5300
  *   BASE=http://localhost:5317 node scripts/splash-fidelity.mjs
+ *   node scripts/splash-fidelity.mjs --shell             # webOS shell, opened from disk
  *   node scripts/splash-fidelity.mjs --no-evidence       # don't touch apps/web/src/tv/evidence
  */
 import { spawnSync } from 'node:child_process';
@@ -30,6 +35,17 @@ const GIF = path.join(ROOT, 'design/source/splash.gif');
 const OUT_DIR = path.join(ROOT, 'apps/web/src/tv/evidence');
 const TMP = path.join(process.env.TMPDIR ?? '/tmp', 'splash-fidelity');
 const KEEP_EVIDENCE = !process.argv.includes('--no-evidence');
+const SHELL = process.argv.includes('--shell');
+/**
+ * What to open. The app is a route on a dev server (the splash is the first paint of `/tv`); the
+ * shell is the packaged document itself, opened from disk with an unreachable host so its probe
+ * fails without ever leaving the frame within the three seconds this measures.
+ */
+const TARGET = SHELL
+  ? `file://${path.join(ROOT, 'webos/index.html')}?server=http://127.0.0.1:1`
+  : `${BASE}/tv`;
+/** The shell's frame is `#splash`; the app's is `[data-tv-splash]`. */
+const FRAME = SHELL ? '#splash' : '[data-tv-splash]';
 
 const WIDTH = 640;
 const HEIGHT = 360;
@@ -207,15 +223,15 @@ async function main() {
   await page.clock.install({ time: new Date('2026-12-10T12:00:00Z') });
   await page.clock.pauseAt(new Date('2026-12-10T12:00:00Z'));
   // The splash needs no api: no data is the honest state for an opening frame.
-  await page.goto(`${BASE}/tv`, { waitUntil: 'domcontentloaded' });
-  await page.locator('[data-tv-splash]').waitFor({ state: 'visible', timeout: 20_000 });
+  await page.goto(TARGET, { waitUntil: 'domcontentloaded' });
+  await page.locator(FRAME).waitFor({ state: 'visible', timeout: 20_000 });
   /*
    * The reference's field is pure black (measured: every pixel outside the lockup is 0,0,0), while
    * the app paints the navy radial the webOS shell paints too — a contract of its own, pinned by
    * `TvShellPage.test.tsx`. For a frame comparison the field is therefore normalised to black, so
    * the numbers describe the choreography and not a known, deliberate colour difference.
    */
-  await page.addStyleTag({ content: '.tv-splash { background: #000 !important; }' });
+  await page.addStyleTag({ content: `${FRAME} { background: #000 !important; }` });
 
   const captures = [];
   for (let index = 0; index < FRAMES; index += 1) {
@@ -292,9 +308,10 @@ async function main() {
       { pairs: dataUrls, beats: BEATS.map((time) => dataUrls.findIndex((p) => p.time === time)) },
     );
 
+    const prefix = SHELL ? 'splash-gif-shell' : 'splash-gif';
     for (const [name, url] of [
-      ['splash-gif-contact.png', sheet.sheet],
-      ['splash-gif-side-by-side.png', sheet.side],
+      [`${prefix}-contact.png`, sheet.sheet],
+      [`${prefix}-side-by-side.png`, sheet.side],
     ]) {
       fs.writeFileSync(path.join(OUT_DIR, name), Buffer.from(url.split(',')[1], 'base64'));
     }
@@ -303,6 +320,7 @@ async function main() {
   await browser.close();
 
   const worst = results.reduce((a, b) => (b.ssim < a.ssim ? b : a));
+  process.stdout.write(`target ${SHELL ? 'webos/index.html (shell)' : `${BASE}/tv (app)`}\n`);
   process.stdout.write(
     `reference ${String(reference.width)}x${String(reference.height)} @ ${reference.rate} fps, ${String(reference.frames.length)} frames\n`,
   );
@@ -320,7 +338,7 @@ async function main() {
   );
   if (KEEP_EVIDENCE)
     process.stdout.write(
-      `evidence: ${path.relative(ROOT, OUT_DIR)}/splash-gif-{contact,side-by-side}.png\n`,
+      `evidence: ${path.relative(ROOT, OUT_DIR)}/splash-gif${SHELL ? '-shell' : ''}-{contact,side-by-side}.png\n`,
     );
 }
 

@@ -98,26 +98,6 @@ export function markTvSplashShown(): void {
   splashShownInDocument = true;
 }
 
-/**
- * The three windows the one asset is shown through, as `clip-path` insets of the 1600×900 frame.
- *
- * The artwork's own geometry decides the numbers: «Ani» spans x 310–629, the mark x 694–915 and
- * «eck» x 953–1291, all of it between y 321 and 578. Each window takes its slice plus the gap on
- * each side, so the cut never lands on a painted edge.
- */
-export const SPLASH_WINDOWS = {
-  ani: 'inset(39% 59.5% 38% 18.4%)',
-  eck: 'inset(39% 18.4% 38% 59.5%)',
-  mark: 'inset(32% 41% 32% 41%)',
-} as const;
-
-/** The deck behind the mark: three cards, back to front, in the order the GIF fans them. */
-export const SPLASH_CARDS = [
-  { id: 3, colour: '#31a5bc' },
-  { id: 2, colour: '#f3b242' },
-  { id: 1, colour: '#d94b77' },
-] as const;
-
 export interface TvSplashProps {
   /** The first listing has answered: the splash may leave (after the minimum display). */
   ready: boolean;
@@ -180,25 +160,19 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
         <div className="tv-splash-lockup">
           {/* The deck fans out from behind the mark in the last 0.8 s; it paints under everything. */}
           <div className="tv-splash-cards" aria-hidden="true">
-            {SPLASH_CARDS.map((card) => (
-              <span
-                key={card.id}
-                className="tv-splash-card"
-                data-card={String(card.id)}
-                style={{ background: card.colour }}
-              />
-            ))}
+            <span className="tv-splash-card" data-card="3" />
+            <span className="tv-splash-card" data-card="2" />
+            <span className="tv-splash-card" data-card="1" />
           </div>
           {/*
             One asset, three windows. The words are painted first so the mark covers them as they
-            slide under it, exactly like the GIF; each window carries its own clip so React never
-            needs to parse the SVG.
+            slide under it, exactly like the GIF; each window carries its own `clip-path` in
+            `tv.css`, which is also where the webOS shell keeps its copy of the same three strings.
           */}
           <img
             className="tv-splash-logo"
             data-splash-layer="words"
             data-splash-side="ani"
-            style={{ clipPath: SPLASH_WINDOWS.ani }}
             src={TV_SPLASH_ASSET}
             alt=""
             decoding="async"
@@ -207,7 +181,6 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
             className="tv-splash-logo"
             data-splash-layer="words"
             data-splash-side="eck"
-            style={{ clipPath: SPLASH_WINDOWS.eck }}
             src={TV_SPLASH_ASSET}
             alt=""
             decoding="async"
@@ -215,7 +188,6 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
           <img
             className="tv-splash-logo"
             data-splash-layer="mark"
-            style={{ clipPath: SPLASH_WINDOWS.mark }}
             src={TV_SPLASH_ASSET}
             alt=""
             decoding="async"

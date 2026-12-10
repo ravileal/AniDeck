@@ -1003,6 +1003,25 @@
   object-fit: contain;
 }
 
+/*
+ * The windows, as `clip-path` insets of the 1600×900 artwork. «Ani» spans x 310–629, the mark
+ * x 694–915 and «eck» x 953–1291, all of it between y 321 and 578; each window takes its slice
+ * plus the gap on each side, so no cut lands on a painted edge. The webOS shell carries the same
+ * three strings (it cannot import this file) and `TvShellPage.test.tsx` compares them literally.
+ */
+.tv-splash-logo[data-splash-side='ani'] {
+  clip-path: inset(39% 59.5% 38% 18.4%);
+}
+
+.tv-splash-logo[data-splash-side='eck'] {
+  clip-path: inset(39% 18.4% 38% 59.5%);
+}
+
+.tv-splash-logo[data-splash-layer='mark'] {
+  z-index: 2;
+  clip-path: inset(32% 41% 32% 41%);
+}
+
 .tv-splash-logo[data-splash-layer='words'] {
   z-index: 1;
   animation: tv-splash-words 2200ms linear both;
@@ -1035,20 +1054,26 @@
   animation: tv-splash-fan 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-/* Back to front, and staggered the way the GIF opens them: the far card leads. */
+/*
+ * Back to front, and staggered the way the GIF opens them: the far card leads. The colours are the
+ * ones sampled off the reference's final frame (cyan #31a5bc, amber #f3b242, magenta #d94b77).
+ */
 .tv-splash-card[data-card='3'] {
   --fan: -24deg;
   animation-delay: 1880ms;
+  background: #31a5bc;
 }
 
 .tv-splash-card[data-card='2'] {
   --fan: -12deg;
   animation-delay: 1980ms;
+  background: #f3b242;
 }
 
 .tv-splash-card[data-card='1'] {
   --fan: -2deg;
   animation-delay: 2080ms;
+  background: #d94b77;
 }
 
 /* The push: the mark grows while the frame stays put, which is what the GIF's camera does. */

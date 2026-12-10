@@ -230,14 +230,16 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
       expect(image.getAttribute('src')).toBe('/brand/splash-lockup.svg');
       expect(image.getAttribute('alt')).toBe('');
       expect(image.hasAttribute('srcset')).toBe(false);
-      // Every window carries its own slice of the artwork.
-      expect((image as HTMLElement).style.clipPath).toContain('inset(');
     }
     expect(node.querySelectorAll('[data-splash-layer="words"]')).toHaveLength(2);
     expect(node.querySelector('[data-splash-layer="mark"]')).not.toBeNull();
-    // The cropped windows overlap neither each other's letters nor the mark.
-    const slices = new Set(images.map((image) => (image as HTMLElement).style.clipPath));
-    expect(slices.size).toBe(3);
+    // Every window carries its own slice of the artwork, and the slices differ.
+    const slices = ['ani', 'eck'].map(
+      (side) => declarations(`.tv-splash-logo[data-splash-side='${side}']`)['clip-path'] ?? '',
+    );
+    slices.push(declarations(".tv-splash-logo[data-splash-layer='mark']")['clip-path'] ?? '');
+    expect(slices.every((slice) => slice.startsWith('inset('))).toBe(true);
+    expect(new Set(slices).size).toBe(3);
     // The deck behind the mark: three cards, painted under the mark's own window.
     expect(node.querySelectorAll('.tv-splash-card')).toHaveLength(3);
     // The screen is the brand: a viewer must never read a word the app itself did not write.
@@ -319,6 +321,64 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(shell).toContain('splash-lockup.svg');
     // The shell may not paint a grain, a spinner or a status line over the brand.
     expect(shell).not.toContain('splash-wordmark.webp');
+  });
+
+  /** One declaration of `tv.css`, asserted to appear in the shell's own document verbatim. */
+  const shellCarries =
+    (shell: string) =>
+    (selector: string, property: string): string => {
+      const value = declarations(selector)[property] ?? '';
+      expect(value, `${selector} declares ${property}`).not.toBe('');
+      expect(shell, `the shell carries ${selector}'s ${property}`).toContain(value);
+      return value;
+    };
+
+  it('carries the same three windows in the shell as in tv.css, literally', () => {
+    // The shell is a separate document and cannot import `tv.css`, so the two copies are compared
+    // string by string: a window that changes on one side only is a flash on the handoff.
+    const shell = repoFile('webos/index.html');
+    expect(shell).not.toBe('');
+
+    const expectInBoth = shellCarries(shell);
+    const slices = ['ani', 'eck'].map((side) =>
+      expectInBoth(`.tv-splash-logo[data-splash-side='${side}']`, 'clip-path'),
+    );
+    slices.push(expectInBoth(".tv-splash-logo[data-splash-layer='mark']", 'clip-path'));
+    expect(new Set(slices).size).toBe(3);
+  });
+
+  it('carries the same deck in the shell as in tv.css, literally', () => {
+    const shell = repoFile('webos/index.html');
+    expect(shell).not.toBe('');
+
+    const expectInBoth = shellCarries(shell);
+    for (const card of ['1', '2', '3']) {
+      const selector = `.tv-splash-card[data-card='${card}']`;
+      expectInBoth(selector, 'background');
+      expectInBoth(selector, 'animation-delay');
+      expect(shell).toContain(`--fan: ${declarations(selector)['--fan'] ?? ''}`);
+    }
+  });
+
+  it('carries the same beats in the shell as in tv.css, literally', () => {
+    const shell = repoFile('webos/index.html');
+    expect(shell).not.toBe('');
+
+    for (const name of [
+      'tv-splash-zoom',
+      'tv-splash-breathe',
+      'tv-splash-words',
+      'tv-splash-words-eck',
+      'tv-splash-fan',
+    ]) {
+      const block = keyframes(name);
+      expect(block, `tv.css declares @keyframes ${name}`).not.toBe('');
+      expect(shell, `the shell declares @keyframes ${name}`).toContain(`@keyframes ${name}`);
+      // Every stop of every beat is in the shell too.
+      for (const stop of block.match(/\d+(?:\.\d+)?%/g) ?? []) {
+        expect(shell, `the shell carries ${name}'s ${stop} stop`).toContain(stop);
+      }
+    }
   });
 
   it('pins the GIF beats the choreography was measured against', () => {
