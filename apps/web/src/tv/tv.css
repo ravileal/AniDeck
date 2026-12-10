@@ -1297,6 +1297,49 @@
 }
 
 /*
+ * The slow-shelf ring: the corner indicator the frame paints once its minimum is spent and the
+ * listing still has not answered (see `TvSplash.tsx`). Measured at 1920×1080 the ring is 96 px —
+ * big enough to read from a sofa, small enough not to duel with the mark — and it sits inside the
+ * 10-foot safe area, 4 vw in from the right and 6 vh up from the bottom.
+ *
+ * It is drawn without a filter and without a mask: a conic gradient disc in the lockup's own
+ * colours with a black disc punched over its centre by `::after`. Only the disc turns, and a turn
+ * is a `transform` — the one animation a TV GPU composites for free. The flat colour underneath is
+ * the fallback for an engine without conic gradients; the film remains a dot instead of a spinner.
+ */
+.tv-splash-loader {
+  position: absolute;
+  right: 4vw;
+  bottom: 6vh;
+  width: clamp(72px, 5vw, 96px);
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+
+.tv-splash-loader-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #54b9da;
+  background-image: conic-gradient(from 0deg, #54b9da, #ff7a17, #ff2b5e, #914288, #54b9da);
+  animation: tv-splash-turn 1200ms linear infinite;
+}
+
+.tv-splash-loader-ring::after {
+  content: '';
+  position: absolute;
+  inset: 26%;
+  border-radius: 50%;
+  background: #000;
+}
+
+@keyframes tv-splash-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/*
  * Reduced motion: the brand card stays, the movement goes — and it stays on the GIF's first frame,
  * the full lockup, because that is the image the shell paints.
  */
@@ -1322,6 +1365,11 @@
   .tv-splash-card {
     opacity: 0;
     transform: none;
+  }
+
+  /* The slow-shelf ring keeps its colours but stops turning: a static dot, not a spinner. */
+  .tv-splash-loader-ring {
+    animation: none;
   }
 }
 

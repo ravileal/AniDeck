@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
+import { TvSplashLoader } from './TvSplashLoader';
+import { useSplashWait } from './useSplashWait';
 
 /**
  * The opening frame of `/tv` (T46 §4; rebuilt by S40; choreographed against S41's GIF).
@@ -10,7 +12,7 @@ import type { ReactElement } from 'react';
  * - **once per document**, not once per route. `splashShownInDocument` lives for the page load, so
  *   walking `/tv → /tv/series/:id → /tv` does not replay it; a real reload does.
  * - **it leaves when the first listing answers**, but never before `SPLASH_MIN_MS` (a fast LAN would
- *   otherwise show a 40 ms flash) and never after `SPLASH_MAX_MS` (a remote must not be blocked by a
+ *   otherwise show a 40 ms flash) and never after `SPLASH_HARD_MS` (a remote must not be blocked by a
  *   screen that is only decoration). It has no focusable element and `pointer-events: none`, so the
  *   ring underneath keeps working from the first frame.
  * - **the entrance is composited only** (see `tv-splash-*` in `tv.css`): transform and opacity, no
@@ -41,13 +43,13 @@ export const SPLASH_MIN_MS = 3_000;
  * The shell holds the reference's three seconds and hands over on its last frame; the app opens on
  * that same frame, so a second three-second minimum would keep a still image on the screen for
  * another three. It only needs to stay until the shelf answers — the `ready` prop is that floor —
- * and `SPLASH_MAX_MS` still caps it when the api never answers. `SPLASH_LEAVE_MS` is the echo the
+ * and `SPLASH_HARD_MS` still caps it when the api never answers. `SPLASH_LEAVE_MS` is the echo the
  * fade needs, so the frame is on screen just long enough to dissolve out of it.
  */
 export const SPLASH_SETTLED_MS = 420;
 
 /** The hard ceiling: the splash never owns the screen for longer than this. */
-export const SPLASH_MAX_MS = 5_000;
+export const SPLASH_HARD_MS = 15_000;
 
 /**
  * How long the frame takes to become transparent before it unmounts.
@@ -119,9 +121,6 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
   // Pure read of the one-shot flag: no write during render, so a double-invoked initialiser answers
   // the same thing twice and the splash survives StrictMode.
   const [shown] = useState<boolean>(tvSplashPending);
-  const [visible, setVisible] = useState(shown);
-  // The last `SPLASH_LEAVE_MS` of the frame: still mounted, already transparent.
-  const [leaving, setLeaving] = useState(false);
   // `settled` skips the entrance when the webOS shell handed over mid-frame; the argument is a
   // pure read of the address, so StrictMode's double render answers the same twice.
   const [entry] = useState<'play' | 'settled'>(() =>
@@ -137,24 +136,16 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
     markTvSplashShown();
   }, []);
 
-  useEffect(() => {
-    if (!shown || !visible) return undefined;
-    const elapsed = Math.max(0, Date.now() - mountedAt.current);
-    // Handed over by the shell: the frame is already the last one, so the floor is the shelf's
-    // `ready`, not the app's own three seconds.
-    const minimum = entry === 'settled' ? SPLASH_SETTLED_MS : SPLASH_MIN_MS;
-    const budget = Math.max(0, (ready ? minimum : SPLASH_MAX_MS) - elapsed);
-    // Two timers, one window: the fade starts `fade` before the budget ends and the unmount keeps
-    // its original instant. A ceiling shorter than the fade cannot exist in practice (5 000 ms),
-    // but `Math.min` makes the arithmetic total anyway.
-    const fade = Math.min(SPLASH_LEAVE_MS, budget);
-    const fadeTimer = window.setTimeout(() => setLeaving(true), budget - fade);
-    const exitTimer = window.setTimeout(() => setVisible(false), budget);
-    return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(exitTimer);
-    };
-  }, [ready, shown, visible, entry]);
+  // The clock (minimum, hard ceiling, fade) and the slow-shelf state live in their own hook.
+  const { visible, leaving, waiting } = useSplashWait({
+    shown,
+    entry,
+    ready,
+    mountedAt,
+    minimum: entry === 'settled' ? SPLASH_SETTLED_MS : SPLASH_MIN_MS,
+    ceiling: SPLASH_HARD_MS,
+    fade: SPLASH_LEAVE_MS,
+  });
 
   if (!shown || !visible) return null;
 
@@ -213,6 +204,8 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
           />
         </div>
       </div>
+      {/* Outside the zooming stage on purpose: the corner ring keeps its measured size. */}
+      <TvSplashLoader waiting={waiting} ready={ready} />
     </div>
   );
 }

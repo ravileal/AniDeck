@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   resetTvSplashForTests,
   SPLASH_LEAVE_MS,
-  SPLASH_MAX_MS,
+  SPLASH_HARD_MS,
   SPLASH_MIN_MS,
   SPLASH_SETTLED_MS,
   TvShellPage,
@@ -106,12 +106,12 @@ describe('TvSplash (T46 §4)', () => {
     expect(document.querySelector('[data-tv-splash]')).toBeNull();
   });
 
-  it('never owns the screen for more than five seconds, even while the listing is slow', () => {
+  it('never owns the screen for more than the hard ceiling, even while the listing is slow', () => {
     vi.useFakeTimers();
     render(<TvSplash ready={false} />);
     expect(document.querySelector('[data-tv-splash]')).not.toBeNull();
     act(() => {
-      vi.advanceTimersByTime(SPLASH_MAX_MS - 1);
+      vi.advanceTimersByTime(SPLASH_HARD_MS - 1);
     });
     expect(document.querySelector('[data-tv-splash]')).not.toBeNull();
     act(() => {
@@ -232,13 +232,13 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(splash()).toBeNull();
   });
 
-  it('keeps the five-second ceiling while a slow listing holds the frame', () => {
+  it('keeps the hard ceiling while a slow listing holds the frame', () => {
     vi.useFakeTimers();
     const leaveMs = durationMs(declarations('.tv-splash').transition);
     render(<TvSplash ready={false} />);
 
     act(() => {
-      vi.advanceTimersByTime(SPLASH_MAX_MS - leaveMs - 1);
+      vi.advanceTimersByTime(SPLASH_HARD_MS - leaveMs - 1);
     });
     expect(splash()?.getAttribute('data-state')).toBe('in');
     act(() => {
@@ -441,14 +441,14 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     }
   });
 
-  it('still holds the five-second ceiling when a settled handoff never answers', () => {
+  it('still holds the hard ceiling when a settled handoff never answers', () => {
     vi.useFakeTimers();
     window.location.hash = '#splash';
     try {
       const leaveMs = durationMs(declarations('.tv-splash').transition);
       render(<TvSplash ready={false} />);
       act(() => {
-        vi.advanceTimersByTime(SPLASH_MAX_MS - leaveMs - 1);
+        vi.advanceTimersByTime(SPLASH_HARD_MS - leaveMs - 1);
       });
       expect(splash()?.getAttribute('data-state')).toBe('in');
       act(() => {
