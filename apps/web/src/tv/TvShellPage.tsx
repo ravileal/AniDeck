@@ -128,10 +128,8 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
   return (
     <div className="tv-splash" data-tv-splash aria-hidden="true">
       <div className="tv-splash-mark">
-        <span className="tv-splash-dot" />
-        {/* The wordmark is painted by `tv.css` (`content`), so the opening frame stays decoration
-            and cannot be mistaken for the app's title bar by the shell's accessible tree. */}
-        <span className="tv-splash-brand" />
+        {/* Decoration, not a title: the logo is a plain image with an empty alt. */}
+        <img className="tv-splash-logo" src="/brand/anideck-stacked.webp" alt="" />
       </div>
       <p className="tv-splash-tagline">sua biblioteca na TV</p>
     </div>
