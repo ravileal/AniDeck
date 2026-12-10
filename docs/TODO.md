@@ -10,7 +10,7 @@ Status: `pending` → `in progress` → `done` / `blocked`. Todo item só vira `
 | # | Tarefa | Status | Evidência |
 | --- | --- | --- | --- |
 | 1 | Setup do worktree e das skills | done | Worktree `ds/conversao` em `7680e8d` verificado (não recriado); skills `design-systems-to-agent-skills` e `claude-skill-design-system` instaladas em `~/.config/opencode/skills/` e registradas; `grep -l '^name:' ~/.config/opencode/skills/*/SKILL.md \| wc -l` = 17 (≥ 2); `test -s docs/TODO.md && grep -q 'Design System' docs/TODO.md` = exit 0; plano e spec commitados nesta task por decisão do controller. |
-| 2 | Inventário verificado | pending | `node scripts/design-system/inventory.mjs --check` → `INVENTORY_OK`, exit 0; pins do spec conferidos. |
+| 2 | Inventário verificado | blocked | Pin divergente: `node scripts/design-system/inventory.mjs --check` → `primitives: measured=33 pin=26`, exit 1. Outros 10 pins reproduzem (ver `docs/design-system/inventory.md`). RED: `MODULE_NOT_FOUND`, `EXIT=1` antes da implementação. Gate: `node scripts/gate.sh` → `GATE: PASS`. Aguarda ratificação do controller: 26 → 33 (ou definição que produza 26) no spec/plano/brief; sem isso `--check` não fica verde. |
 | 3 | Proposta de melhoria e evolução | pending | `node scripts/design-system/check-proposal.mjs` → `PROPOSAL_OK`, exit 0; 8 seções e `arquivo:linha` em `Problema`. |
 | 4 | DESIGN.md e tokens canônicos | pending | `node scripts/design-system/check-tokens.mjs` → `TOKENS_OK`, exit 0; 6 pares nome/valor idênticos em JSON e `theme.css`. |
 | 5 | Preview dev-only | pending | `node scripts/design-system/check-preview.mjs` → `PREVIEW_OK`, exit 0; sem URL externa e sem referência em `routes.tsx`/`vite.config.*`. |
