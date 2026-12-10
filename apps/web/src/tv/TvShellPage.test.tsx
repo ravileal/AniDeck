@@ -399,6 +399,30 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(SPLASH_MIN_MS).toBe(3_000);
   });
 
+  it('opens on the GIF last frame when the shell handed over, with no replay', () => {
+    // `#splash` means the shell already played the whole frame: the app writes the end state out
+    // and turns every animation off, so the handoff is one still image instead of a second push.
+    const rule = new RegExp("\\.tv-splash\\[data-entry='settled'\\] ([^{]+)\\{([^}]*)\\}", 'g');
+    const rules = [...css().matchAll(rule)].map((match) => [match[1], match[2]] as const);
+    const bodies = (selector: string): string =>
+      rules
+        .filter(([target]) =>
+          (target ?? '')
+            .split(',')
+            .map((name) => name.trim())
+            .some((name) => name === selector || name.endsWith(` ${selector}`)),
+        )
+        .map(([, body]) => body)
+        .join(';');
+
+    expect(bodies('.tv-splash-stage')).toMatch(/transform:\s*scale\(1\.106\)/);
+    expect(bodies(".tv-splash-logo[data-splash-layer='words']")).toMatch(/opacity:\s*0/);
+    expect(bodies('.tv-splash-card')).toMatch(/opacity:\s*1/);
+    // Every layer is switched off: the handoff paints one still frame, not a second push.
+    expect(bodies('.tv-splash-stage')).toMatch(/animation:\s*none/);
+    expect(bodies('.tv-splash-logo')).toMatch(/animation:\s*none/);
+  });
+
   it('does not replay the entrance when the app was opened by the webOS shell', () => {
     // The shell holds the same frame for three seconds and then hands the browser over. Replaying
     // the entrance would pop the wordmark back to opacity 0 for a fifth of a second — the flash the

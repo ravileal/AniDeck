@@ -1181,6 +1181,32 @@
 }
 
 /*
+ * The webOS shell handed over after playing the whole frame (`#splash`): the app opens on the GIF's
+ * last frame — the mark with its deck open, the words already gone — and does not replay a second
+ * of movement over it. Every animation is off and the end state is written out, so the handoff is
+ * one still image, like the shell's last frame.
+ */
+.tv-splash[data-entry='settled'] .tv-splash-stage,
+.tv-splash[data-entry='settled'] .tv-splash-lockup,
+.tv-splash[data-entry='settled'] .tv-splash-logo,
+.tv-splash[data-entry='settled'] .tv-splash-card {
+  animation: none;
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-stage {
+  transform: scale(1.106);
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-logo[data-splash-layer='words'] {
+  opacity: 0;
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-card {
+  opacity: 1;
+  transform: translate3d(-1%, 0, 0) rotate(var(--fan));
+}
+
+/*
  * Reduced motion: the brand card stays, the movement goes — and it stays on the GIF's first frame,
  * the full lockup, because that is the image the shell paints.
  */
