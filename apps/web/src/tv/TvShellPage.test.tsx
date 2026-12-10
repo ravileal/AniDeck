@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_TV_RAIL_ITEMS,
   resetTvSplashForTests,
+  SPLASH_LEAVE_MS,
   SPLASH_MAX_MS,
   SPLASH_MIN_MS,
   TV_SIDEBAR_MAX_ITEMS,
@@ -107,6 +108,230 @@ describe('TvSplash (T46 §4)', () => {
     );
 
     expect(document.querySelector('[data-tv-splash]')).not.toBeNull();
+  });
+});
+
+/**
+ * S40 — the opening frame is a fullscreen brand card, not a blurred still.
+ *
+ * The measured complaint was "pixelada, cores lavadas e animacao fraca". The pixelation is the
+ * asset's (own front), but the *weakness* is the stylesheet's: the entrance animated `filter:
+ * blur(6px)` — a per-frame repaint of a 1100 px image, the one thing a TV GPU cannot do at 60 fps —
+ * and the splash vanished by unmounting on the same frame the listing answered. The contract here is
+ * measurable in the repo because jsdom paints nothing: the fade window is read from `tv.css` and
+ * applied to the component's timers, and the keyframes are parsed and inspected for properties that
+ * force a repaint.
+ */
+describe('the opening frame is a fullscreen animated brand card (S40)', () => {
+  const repoFile = (candidate: string): string => {
+    const found = [candidate, `../../${candidate}`]
+      .map((path) => resolve(process.cwd(), path))
+      .find((path) => existsSync(path));
+    return found === undefined ? '' : readFileSync(found, 'utf8');
+  };
+
+  /**
+   * One `@keyframes name { … }` block. The inner blocks close on an indented `}`, so the first `}`
+   * at column 0 is the end of the outer block — no brace counting needed.
+   */
+  const keyframes = (name: string): string =>
+    new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`).exec(css())?.[0] ?? '';
+
+  /** The declarations of a rule block, comments stripped. */
+  const declarations = (selector: string): Record<string, string> => {
+    const block = ruleBlock(selector);
+    if (block === '') return {};
+    const body = block
+      .slice(block.indexOf('{') + 1, block.lastIndexOf('}'))
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    return Object.fromEntries(
+      body
+        .split(';')
+        .map((line) => line.trim())
+        .filter((line) => line !== '' && line.includes(':'))
+        .map((line) => [
+          line.slice(0, line.indexOf(':')).trim(),
+          line.slice(line.indexOf(':') + 1).trim(),
+        ]),
+    );
+  };
+
+  /** The first `NNNms` of a value (`opacity 420ms ease-in`). */
+  const durationMs = (value: string | undefined): number => {
+    const found = /(\d+)ms/.exec(value ?? '');
+    return found === null ? 0 : Number(found[1]);
+  };
+
+  const splash = (): HTMLElement | null => document.querySelector('[data-tv-splash]');
+
+  it('fades out inside the minimum window, and the fade reads the CSS duration', () => {
+    vi.useFakeTimers();
+    const leaveMs = durationMs(declarations('.tv-splash').transition);
+    // The fade has to exist, has to fit inside the minimum the shell keeps the frame up, and the
+    // component's own constant has to be the same number the stylesheet writes.
+    expect(leaveMs, '.tv-splash declares its fade-out duration').toBeGreaterThan(0);
+    expect(leaveMs).toBeLessThan(SPLASH_MIN_MS / 2);
+    expect(leaveMs).toBe(SPLASH_LEAVE_MS);
+
+    render(<TvSplash ready />);
+
+    // ANTES: the frame is on screen, fully opaque, and has not started leaving.
+    expect(splash()?.getAttribute('data-state')).toBe('in');
+
+    act(() => {
+      vi.advanceTimersByTime(SPLASH_MIN_MS - leaveMs - 1);
+    });
+    expect(splash()?.getAttribute('data-state')).toBe('in');
+
+    // DURANTE: the last `leaveMs` of the minimum is the fade — still mounted, already leaving.
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(splash()).not.toBeNull();
+    expect(splash()?.getAttribute('data-state')).toBe('out');
+
+    // DEPOIS: it unmounts exactly at the minimum, not a millisecond later.
+    act(() => {
+      vi.advanceTimersByTime(leaveMs);
+    });
+    expect(splash()).toBeNull();
+  });
+
+  it('keeps the five-second ceiling while a slow listing holds the frame', () => {
+    vi.useFakeTimers();
+    const leaveMs = durationMs(declarations('.tv-splash').transition);
+    render(<TvSplash ready={false} />);
+
+    act(() => {
+      vi.advanceTimersByTime(SPLASH_MAX_MS - leaveMs - 1);
+    });
+    expect(splash()?.getAttribute('data-state')).toBe('in');
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(splash()?.getAttribute('data-state')).toBe('out');
+    act(() => {
+      vi.advanceTimersByTime(leaveMs);
+    });
+    expect(splash()).toBeNull();
+  });
+
+  it('paints one vector lockup, no text, no alt text, no second source', () => {
+    render(<TvSplash ready={false} />);
+    const node = splash() as HTMLElement;
+    const lockup = node.querySelector('[data-tv-splash-stage]');
+    const image = node.querySelector('img');
+
+    expect(lockup).not.toBeNull();
+    expect(image).not.toBeNull();
+    expect(image?.getAttribute('src')).toBe('/brand/splash-lockup.svg');
+    expect(image?.getAttribute('alt')).toBe('');
+    // The screen is the brand: a viewer must never read a word the app itself did not write.
+    expect(node.textContent).toBe('');
+    // And a single asset: a second `srcset` source would let the TV pick a soft frame.
+    expect(node.querySelectorAll('img')).toHaveLength(1);
+    expect(image?.hasAttribute('srcset')).toBe(false);
+  });
+
+  it('animates only transform and opacity: no blur, no mask, no layout property', () => {
+    const entering = [
+      'tv-splash-stage-in',
+      'tv-splash-glow-in',
+      'tv-splash-breathe',
+      'tv-splash-sweep',
+    ]
+      .map(keyframes)
+      .join('\n');
+
+    expect(entering).not.toBe('');
+    for (const forbidden of [
+      'filter',
+      'blur(',
+      'mask',
+      'background-position',
+      'box-shadow',
+      'width:',
+      'height:',
+      'left:',
+      'top:',
+      'margin:',
+    ]) {
+      expect(entering, `keyframes must not animate ${forbidden}`).not.toContain(forbidden);
+    }
+    // Every animated frame still has a transform or an opacity — the two composited properties.
+    expect(entering).toContain('transform:');
+    expect(entering).toContain('opacity:');
+
+    // And the resting rules do not resurrect the blur the entrance no longer animates.
+    expect(declarations('.tv-splash-lockup').filter).toBeUndefined();
+    expect(declarations('.tv-splash-lockup')['will-change']).toContain('transform');
+  });
+
+  it('covers the whole viewport, keeps the frame above the wall, and honours reduced motion', () => {
+    const rule = declarations('.tv-splash');
+    expect(rule.position).toBe('fixed');
+    expect(rule.inset).toBe('0');
+    expect(rule.overflow).toBe('hidden');
+    expect(Number(rule['z-index'])).toBeGreaterThan(0);
+
+    // Reduced motion keeps the brand card, drops the movement.
+    const reduced = css().slice(css().indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(reduced).not.toBe('');
+    for (const selector of [
+      '.tv-splash-glow',
+      '.tv-splash-stage',
+      '.tv-splash-lockup',
+      '.tv-splash-sweep',
+    ]) {
+      expect(reduced).toContain(selector);
+    }
+    expect(reduced).toMatch(/animation:\s*none/);
+  });
+
+  it('paints the same dark field as the webOS shell, verbatim', () => {
+    const field = declarations('.tv-splash').background;
+    expect(field).toBeDefined();
+    expect(field).toContain('radial-gradient');
+    // The handoff from the shell to the app is a document change: a different field is a flash.
+    const strip = (value: string): string => value.replace(/\s+/g, '');
+    expect(strip(repoFile('webos/index.html'))).toContain(strip(field ?? ''));
+  });
+
+  it('gives the webOS shell the same entrance, the same field and the same three seconds', () => {
+    const shell = repoFile('webos/index.html');
+    expect(shell).not.toBe('');
+
+    expect(shell).toMatch(/SPLASH_MIN_MS\s*=\s*3000/);
+    for (const name of [
+      'tv-splash-stage-in',
+      'tv-splash-glow-in',
+      'tv-splash-breathe',
+      'tv-splash-sweep',
+    ]) {
+      expect(shell, `the shell needs @keyframes ${name}`).toContain(`@keyframes ${name}`);
+    }
+    expect(shell).toContain('prefers-reduced-motion');
+    expect(shell).toContain('splash-lockup.svg');
+    // The shell may not paint a grain, a spinner or a status line over the brand.
+    expect(shell).not.toContain('splash-wordmark.webp');
+  });
+
+  it('does not replay the entrance when the app was opened by the webOS shell', () => {
+    // The shell holds the same frame for three seconds and then hands the browser over. Replaying
+    // the entrance would pop the wordmark back to opacity 0 for a fifth of a second — the flash the
+    // shared background was supposed to remove.
+    window.location.hash = '#splash';
+    try {
+      render(<TvSplash ready={false} />);
+      expect(splash()?.getAttribute('data-entry')).toBe('settled');
+    } finally {
+      window.location.hash = '';
+      cleanup();
+      resetTvSplashForTests();
+    }
+
+    render(<TvSplash ready={false} />);
+    expect(splash()?.getAttribute('data-entry')).toBe('play');
   });
 });
 
