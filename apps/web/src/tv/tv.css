@@ -930,6 +930,19 @@
  * Decoration only: no focusable child, `pointer-events: none`, and a hard one-second ceiling in the
  * component. It sits above the wall so the first paint is the brand, then fades out of the way.
  */
+/* --- the opening frame (T46 §4, rebuilt by S40) ---------------------------- */
+
+/*
+ * The 10-foot opening frame: one dark field, one vector lockup and three composited layers.
+ *
+ * Everything that moves is `transform` or `opacity`, and nothing else: a TV's GPU composites those
+ * two for free, while `filter: blur()` (what this screen used to animate) and `mask` repaint the
+ * whole texture on every frame — the measured source of the "animacao fraca". There is no video and
+ * no raster stretched above its own size; the lockup is the SVG the brand front exports.
+ *
+ * The field below is the **canonical** one. `webos/index.html` paints exactly this value so the
+ * handoff from the shell (a document change) cannot flash a different black.
+ */
 .tv-splash {
   position: fixed;
   inset: 0;
@@ -937,77 +950,175 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: 18px;
+  overflow: hidden;
   pointer-events: none;
-  background: radial-gradient(
-    circle at 50% 45%,
-    var(--tv-glow) 0%,
-    var(--tv-slate) 62%,
-    var(--tv-abyss) 100%
-  );
-  animation: tv-splash-in 260ms ease-out both;
+  contain: layout paint;
+  background: radial-gradient(78% 68% at 50% 45%, #0b1a2b 0%, #060d16 52%, #03080d 100%);
+  opacity: 1;
+  transition: opacity 420ms ease-in;
 }
 
-.tv-splash-lockup {
+/* The fade the component starts inside its own window; it never owns the screen past it. */
+.tv-splash[data-state='out'] {
+  opacity: 0;
+}
+
+/* Ambient brand light behind the mark: cyan on one side, magenta on the other, never a lamp. */
+.tv-splash-glow {
+  position: absolute;
+  width: min(160vw, 2600px);
+  height: min(160vw, 2600px);
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgb(56 189 248 / 20%) 0%,
+    rgb(244 63 140 / 12%) 46%,
+    transparent 72%
+  );
+  animation: tv-splash-glow-in 2400ms 80ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* The lockup's entrance: a short rise and a 3 % scale, never a blur. */
+.tv-splash-stage {
   position: relative;
-  width: min(68vw, 1200px);
-  aspect-ratio: 1100 / 564;
-  animation: tv-splash-enter 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  filter: drop-shadow(0 28px 72px rgb(0 0 0 / 55%));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(100vw, 2000px);
+  animation: tv-splash-stage-in 1000ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* A 1.2 % breath for the four seconds the frame is held, so it is alive instead of a still. */
+.tv-splash-lockup {
+  width: 100%;
+  will-change: transform;
+  animation: tv-splash-breathe 4600ms 1000ms ease-in-out both;
 }
 
 .tv-splash-logo {
   display: block;
   width: 100%;
+  max-width: 100%;
   height: auto;
+  max-height: 100vh;
+  object-fit: contain;
 }
 
-.tv-splash-shine {
+/* A single diagonal band of low light crossing the field once. */
+.tv-splash-sweep {
   position: absolute;
-  inset: 0;
-  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 55%) 50%, transparent 65%);
-  -webkit-mask: url('/brand/splash-wordmark.webp') center / contain no-repeat;
-  mask: url('/brand/splash-wordmark.webp') center / contain no-repeat;
-  pointer-events: none;
-  animation: tv-splash-shine 2400ms 500ms ease-in-out both;
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 46%;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent 40%, rgb(255 255 255 / 22%) 50%, transparent 60%);
+  will-change: transform, opacity;
+  animation: tv-splash-sweep 1500ms 550ms cubic-bezier(0.33, 0, 0.2, 1) both;
 }
 
-@keyframes tv-splash-enter {
+@keyframes tv-splash-glow-in {
   from {
     opacity: 0;
-    transform: scale(0.94) translateY(12px);
-    filter: blur(6px);
+    transform: scale(0.78);
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.72;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes tv-splash-stage-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.945);
   }
   to {
     opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tv-splash-breathe {
+  from {
     transform: scale(1);
-    filter: blur(0);
+  }
+  50% {
+    transform: scale(1.012);
+  }
+  to {
+    transform: scale(1);
   }
 }
 
-@keyframes tv-splash-shine {
-  from {
-    transform: translateX(-120%);
-    opacity: 0;
-  }
-  25% {
-    opacity: 0.8;
-  }
-  to {
-    transform: translateX(120%);
-    opacity: 0;
-  }
-}
-
-@keyframes tv-splash-in {
+@keyframes tv-splash-sweep {
   from {
     opacity: 0;
-    transform: scale(1.02);
+    transform: translate3d(-120%, 0, 0) skewX(-12deg);
   }
-  to {
+  18% {
     opacity: 1;
-    transform: scale(1);
+  }
+  72% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(300%, 0, 0) skewX(-12deg);
+  }
+}
+
+/*
+ * The webOS shell handed over mid-frame (`#splash`): the app starts on the frame the shell left,
+ * with no second entrance. The breath continues; the sweep is already spent.
+ */
+.tv-splash[data-entry='settled'] .tv-splash-stage,
+.tv-splash[data-entry='settled'] .tv-splash-glow {
+  opacity: 1;
+  animation: none;
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-glow {
+  opacity: 0.72;
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-sweep {
+  opacity: 0;
+  animation: none;
+}
+
+/*
+ * Reduced motion: the brand card stays, the movement goes. The fade-out is an opacity transition,
+ * not motion, and it is the one thing that keeps the handoff from flashing.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .tv-splash-glow,
+  .tv-splash-stage,
+  .tv-splash-lockup,
+  .tv-splash-sweep {
+    animation: none;
+  }
+
+  .tv-splash-glow {
+    opacity: 0.72;
+    transform: none;
+  }
+
+  .tv-splash-stage {
+    opacity: 1;
+    transform: none;
+  }
+
+  .tv-splash-lockup {
+    transform: none;
+  }
+
+  .tv-splash-sweep {
+    opacity: 0;
   }
 }
 
@@ -1217,7 +1328,6 @@
 @media (prefers-reduced-motion: reduce) {
   .tv-splash,
   .tv-splash-lockup,
-  .tv-splash-shine,
   .tv-series[data-removing='true'] {
     animation: none;
   }

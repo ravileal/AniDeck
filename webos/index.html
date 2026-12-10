@@ -19,10 +19,13 @@
 
       /*
        * The resolving frame. While the shell resolves the URL and probes the host, the screen shows
-       * the same opening frame as the app's `/tv` splash — the high-res AniDeck wordmark
-       * with its CSS entrance/shine (`apps/web/src/tv/tv.css`, `tv-splash-*`) — and no words at all:
-       * no status line, no URL. A viewer waiting for the app must not read text that the app itself
-       * never shows.
+       * the same opening frame as the app's `/tv` splash — the AniDeck vector lockup with its CSS
+       * entrance, glow, breath and sweep (`apps/web/src/tv/tv.css`, `tv-splash-*`) — and no words
+       * at all: no status line, no URL. A viewer waiting for the app must not read text that the
+       * app itself never shows.
+       *
+       * The field below is character-for-character the `.tv-splash` background in the app: the
+       * handoff is a document change, and a different black would flash.
        */
       #splash {
         position: fixed;
@@ -30,87 +33,151 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: radial-gradient(circle at 50% 45%, #12304a 0%, #06101a 62%, #03080d 100%);
-        animation: splash-in 260ms ease-out both;
+        overflow: hidden;
         pointer-events: none;
+        background: radial-gradient(78% 68% at 50% 45%, #0b1a2b 0%, #060d16 52%, #03080d 100%);
+        opacity: 1;
+        transition: opacity 420ms ease-in;
+      }
+
+      #splash.gone {
+        display: none;
+      }
+
+      #splash .brand-glow {
+        position: absolute;
+        width: min(160vw, 2600px);
+        height: min(160vw, 2600px);
+        border-radius: 50%;
+        background: radial-gradient(
+          closest-side,
+          rgb(56 189 248 / 20%) 0%,
+          rgb(244 63 140 / 12%) 46%,
+          transparent 72%
+        );
+        animation: tv-splash-glow-in 2400ms 80ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+
+      #splash .brand-stage {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: min(100vw, 2000px);
+        animation: tv-splash-stage-in 1000ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        will-change: transform, opacity;
       }
 
       #splash .brand-lockup {
-        position: relative;
-        width: min(68vw, 1200px);
-        aspect-ratio: 1100 / 564;
-        animation: brand-enter 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-        filter: drop-shadow(0 28px 72px rgb(0 0 0 / 55%));
+        width: 100%;
+        will-change: transform;
+        animation: tv-splash-breathe 4600ms 1000ms ease-in-out both;
       }
 
       #splash .brand-logo {
         display: block;
         width: 100%;
+        max-width: 100%;
         height: auto;
+        max-height: 100vh;
+        object-fit: contain;
       }
 
-      #splash .brand-shine {
+      #splash .brand-sweep {
         position: absolute;
-        inset: 0;
+        top: -30%;
+        bottom: -30%;
+        left: 0;
+        width: 46%;
+        opacity: 0;
         background: linear-gradient(
-          105deg,
-          transparent 35%,
-          rgb(255 255 255 / 55%) 50%,
-          transparent 65%
+          90deg,
+          transparent 40%,
+          rgb(255 255 255 / 22%) 50%,
+          transparent 60%
         );
-        -webkit-mask: url('splash-wordmark.webp') center / contain no-repeat;
-        mask: url('splash-wordmark.webp') center / contain no-repeat;
-        pointer-events: none;
-        animation: brand-shine 2400ms 500ms ease-in-out both;
+        will-change: transform, opacity;
+        animation: tv-splash-sweep 1500ms 550ms cubic-bezier(0.33, 0, 0.2, 1) both;
       }
 
-      @keyframes brand-enter {
+      @keyframes tv-splash-glow-in {
         from {
           opacity: 0;
-          transform: scale(0.94) translateY(12px);
-          filter: blur(6px);
+          transform: scale(0.78);
+        }
+        55% {
+          opacity: 1;
+        }
+        to {
+          opacity: 0.72;
+          transform: scale(1.04);
+        }
+      }
+
+      @keyframes tv-splash-stage-in {
+        from {
+          opacity: 0;
+          transform: translate3d(0, 26px, 0) scale(0.945);
         }
         to {
           opacity: 1;
-          transform: scale(1);
-          filter: blur(0);
+          transform: translate3d(0, 0, 0) scale(1);
         }
       }
 
-      @keyframes brand-shine {
+      @keyframes tv-splash-breathe {
         from {
-          transform: translateX(-120%);
-          opacity: 0;
+          transform: scale(1);
         }
-        25% {
-          opacity: 0.8;
+        50% {
+          transform: scale(1.012);
         }
         to {
-          transform: translateX(120%);
+          transform: scale(1);
+        }
+      }
+
+      @keyframes tv-splash-sweep {
+        from {
           opacity: 0;
+          transform: translate3d(-120%, 0, 0) skewX(-12deg);
+        }
+        18% {
+          opacity: 1;
+        }
+        72% {
+          opacity: 1;
+        }
+        to {
+          opacity: 0;
+          transform: translate3d(300%, 0, 0) skewX(-12deg);
         }
       }
 
       @media (prefers-reduced-motion: reduce) {
+        #splash .brand-glow,
+        #splash .brand-stage,
         #splash .brand-lockup,
-        #splash .brand-shine {
+        #splash .brand-sweep {
           animation: none;
         }
-      }
 
-      /* The probe answered: the splash stays up until the browser hands over to the app. */
-      #splash.gone {
-        display: none;
-      }
-
-      @keyframes splash-in {
-        from {
-          opacity: 0;
-          transform: scale(1.02);
+        #splash .brand-glow {
+          opacity: 0.72;
+          transform: none;
         }
-        to {
+
+        #splash .brand-stage {
           opacity: 1;
-          transform: scale(1);
+          transform: none;
+        }
+
+        #splash .brand-lockup {
+          transform: none;
+        }
+
+        #splash .brand-sweep {
+          opacity: 0;
         }
       }
 
@@ -147,10 +214,13 @@
   </head>
   <body>
     <div id="splash" aria-hidden="true">
-      <div class="brand-lockup">
-        <img class="brand-logo" src="splash-wordmark.webp" alt="" />
-        <span class="brand-shine"></span>
+      <div class="brand-glow"></div>
+      <div class="brand-stage">
+        <div class="brand-lockup">
+          <img class="brand-logo" src="splash-lockup.svg" alt="" />
+        </div>
       </div>
+      <div class="brand-sweep"></div>
     </div>
     <div id="status"></div>
     <script src="config.js"></script>
@@ -176,10 +246,18 @@
           setTimeout(fn, remaining);
         }
 
+        // The `#splash` marker tells the app that this shell already held the frame: the app opens
+        // on the same image instead of replaying the entrance (see `SPLASH_CONTINUED_HASH` in
+        // TvShellPage.tsx). A hash, so no route ever sees it.
+        function appUrl() {
+          var url = base + route;
+          return url.indexOf('#') === -1 ? url + '#splash' : url;
+        }
+
         // The splash is textless by design; only a dead end replaces it, and that is the one place
         // the configured URL and the retry hint are worth showing.
         function showStatus(html) {
-          if (splash) splash.className = 'gone';
+          if (splash) splash.classList.add('gone');
           status.innerHTML = html;
           status.className = 'visible';
         }
@@ -244,7 +322,7 @@
               beacon(['stage=shell', 'app=animetracker', 'route=' + encodeURIComponent(route)]);
               reportEngine();
               afterSplash(function () {
-                location.replace(base + route);
+                location.replace(appUrl());
               });
             })
             .catch(function () {

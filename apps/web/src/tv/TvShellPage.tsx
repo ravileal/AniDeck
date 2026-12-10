@@ -1,15 +1,8 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { createContext, useCallback, useContext, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { TvShelfPage } from './TvShelfPage';
+import { TvSplash } from './TvSplash';
 import { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS } from './components/TvRail';
 import { TvSearchProvider } from './tvSearch';
 import { TvStageProvider } from './tvStageProvider';
@@ -20,19 +13,9 @@ import { TvStageProvider } from './tvStageProvider';
  *
  * ## The splash
  *
- * `/tv` is the first thing a television shows, so it gets an opening frame of its own: the brand and
- * a short scale/pulse, not a spinner for its own sake. Two rules make it behave:
- *
- * - **once per document**, not once per route. `splashShownInDocument` lives for the page load, so
- *   walking `/tv → /tv/series/:id → /tv` does not replay it; a real reload does.
- * - **it leaves when the first listing answers**, but never before `SPLASH_MIN_MS` (a fast LAN would
- *   otherwise show a 40 ms flash) and never after `SPLASH_MAX_MS` (a remote must not be blocked for
- *   more than a second by a screen that is only decoration). It has no focusable element and
- *   `pointer-events: none`, so the ring underneath keeps working from the first frame.
- *
- * It is also the **first node** of the shell (T51 §4): whatever status text the screen behind it
- * paints — «Carregando…», an api error — comes after it in document order, which is what the
- * viewer's "the splash appeared after «conectando…»" complaint was about.
+ * `TvSplash.tsx` owns the opening frame: the one-shot flag, the three timing constants, the asset
+ * and the layers. It is the **first node** of the shell (T51 §4), so whatever status text the
+ * screen behind it paints — «Carregando…», an api error — comes after it in document order.
  *
  * ## The rail
  *
@@ -55,85 +38,26 @@ import { TvStageProvider } from './tvStageProvider';
  * splash is still the first node.
  */
 
-/** How long the splash stays at minimum, so a fast api does not make it blink. */
-export const SPLASH_MIN_MS = 3_000;
-
-/** The hard ceiling: the splash never owns the screen for longer than this. */
-export const SPLASH_MAX_MS = 5_000;
+/*
+ * The opening frame lives in `TvSplash.tsx`: its own file so the shell stays the flex row it is,
+ * and so the one-shot flag and the three timing constants have one owner. The re-export keeps the
+ * import path the shell always had (`./TvShellPage`) working for the rail and the suites.
+ */
+export {
+  markTvSplashShown,
+  resetTvSplashForTests,
+  SPLASH_CONTINUED_HASH,
+  SPLASH_LEAVE_MS,
+  SPLASH_MAX_MS,
+  SPLASH_MIN_MS,
+  TV_SPLASH_ASSET,
+  tvSplashPending,
+  TvSplash,
+} from './TvSplash';
+export type { TvSplashProps } from './TvSplash';
 
 export { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS };
 export type { TvRailItem, TvSidebarProps } from './components/TvRail';
-
-/**
- * `true` once this document has already opened with the splash. A module-level value (not storage)
- * on purpose: the splash belongs to a page load, and sessionStorage would swallow it on a reload.
- *
- * Read and written by two different functions because React may call a `useState` initialiser twice
- * (StrictMode, and every concurrent render in practice). An initialiser that both reads **and**
- * writes the flag answers `true` on the first call and `false` on the second — the state React keeps
- * is the second one, so the splash was silently swallowed before the first paint. `tvSplashPending`
- * is therefore a pure read; only `markTvSplashShown`, called from an effect, flips it.
- */
-let splashShownInDocument = false;
-
-/** Test hook: a suite needs to put the document back to "not opened yet". */
-export function resetTvSplashForTests(): void {
-  splashShownInDocument = false;
-}
-
-/** Pure read: `true` while this document has not opened with the splash yet. */
-export function tvSplashPending(): boolean {
-  return !splashShownInDocument;
-}
-
-/** One-way write, called from an effect — never from render. */
-export function markTvSplashShown(): void {
-  splashShownInDocument = true;
-}
-
-export interface TvSplashProps {
-  /** The first listing has answered: the splash may leave (after the minimum display). */
-  ready: boolean;
-}
-
-/**
- * The opening frame. Mounted by `TvShellPage`; exported so its one-shot behaviour is tested without
- * a shelf fetch.
- */
-export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
-  // Pure read of the one-shot flag: no write during render, so a double-invoked initialiser answers
-  // the same thing twice and the splash survives StrictMode.
-  const [shown] = useState<boolean>(tvSplashPending);
-  const [visible, setVisible] = useState(shown);
-  const mountedAt = useRef<number>(0);
-
-  useLayoutEffect(() => {
-    mountedAt.current = Date.now();
-    // The claim happens after the frame is committed, which is the earliest moment the splash is
-    // really on screen. A remount later in the same document reads the flag back as `true` and
-    // paints nothing.
-    markTvSplashShown();
-  }, []);
-
-  useEffect(() => {
-    if (!shown || !visible) return undefined;
-    const elapsed = Math.max(0, Date.now() - mountedAt.current);
-    const budget = ready ? SPLASH_MIN_MS - elapsed : SPLASH_MAX_MS - elapsed;
-    const timer = window.setTimeout(() => setVisible(false), Math.max(0, budget));
-    return () => window.clearTimeout(timer);
-  }, [ready, shown, visible]);
-
-  if (!shown || !visible) return null;
-
-  return (
-    <div className="tv-splash" data-tv-splash aria-hidden="true">
-      <div className="tv-splash-lockup">
-        <img className="tv-splash-logo" src="/brand/splash-wordmark.webp" alt="" />
-        <span className="tv-splash-shine" />
-      </div>
-    </div>
-  );
-}
 
 export interface TvShellPageProps {
   /** The shelf, by default; a test can hand a stub and still exercise splash + rail. */
