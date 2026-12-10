@@ -39,6 +39,8 @@ interface RouteRow {
 const ROUTES: readonly RouteRow[] = [
   { method: 'GET', path: '/config', ok: [200] },
   { method: 'GET', path: '/health', ok: [200] },
+  // Front R: the TV lifecycle beacon sink logs the query and answers empty.
+  { method: 'GET', path: '/__tvdiag', ok: [204] },
   { method: 'POST', path: '/api/v1/airing/scan', ok: [200] },
   { method: 'POST', path: '/api/v1/episodes/:episodeId/progress', ok: [204] },
   { method: 'GET', path: '/api/v1/episodes/:episodeId/progress', ok: [200] },
@@ -241,7 +243,7 @@ describe('status codes — the table against the metadata', () => {
     const table = ROUTES.map(keyOf).sort();
     const registered = registeredRoutes(app).map(keyOf).sort();
 
-    expect(table).toHaveLength(54);
+    expect(table).toHaveLength(55);
     expect(registered).toEqual(table);
   });
 

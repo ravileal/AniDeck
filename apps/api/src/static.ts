@@ -25,7 +25,7 @@ import { sendDocument, setCacheHeaders } from './static-cache.js';
 export const WEB_BUILD_MISSING = Object.freeze({ error: 'web_build_missing' });
 
 /** Routes the SPA fallback must never answer: the api surface keeps its own routing and 404s. */
-export const RESERVED_PREFIXES: readonly string[] = Object.freeze(['/api', '/health', '/config']);
+export const RESERVED_PREFIXES = Object.freeze(['/api', '/health', '/config', '/__tvdiag']);
 
 export const isApiPath = (pathname: string): boolean =>
   pathname === '/api' || pathname.startsWith('/api/');

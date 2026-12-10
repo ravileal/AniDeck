@@ -39,6 +39,7 @@ import { ScoringModule } from './scoring/scoring.module.js';
 import { SeriesModule } from './series/series.module.js';
 import { WatchModule } from './watch/watch.module.js';
 import { StaticIngressMiddleware } from './static.js';
+import { TvDiagController } from './tvdiag.controller.js';
 
 /**
  * Queue controllers in the order they must reach the Express router.
@@ -52,12 +53,10 @@ import { StaticIngressMiddleware } from './static.js';
 export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] as const;
 
 /**
- * Root module (task T1.3). It wires the three things every later feature module assumes exist:
- * the typed config (`APP_CONFIG`), the persistence layer (`DatabaseModule`, from T1.1) and the two
- * operational routes the sandbox healthcheck and the web UI read (`/health`, `/config`).
- *
- * Feature modules declare their own `api/v1` segment (no global prefix, see `main.ts`), and the
- * static ingress is a `MiddlewareConsumer` middleware so it runs before the not-found handler.
+ * Root module (task T1.3): typed config, persistence and the `/health` + `/config` routes the
+ * sandbox healthcheck and the web UI read. Feature modules declare their own `api/v1` segment (no
+ * global prefix, see `main.ts`); the static ingress is a `MiddlewareConsumer` middleware so it
+ * runs before the not-found handler.
  */
 @Module({
   imports: [
@@ -84,6 +83,7 @@ export const QUEUE_HTTP_CONTROLLERS = [QueueStreamController, QueueController] a
   controllers: [
     HealthController,
     ConfigController,
+    TvDiagController,
     GrabController,
     ...QUEUE_HTTP_CONTROLLERS,
     QueueFilesController,

@@ -2,17 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installTvRelaunch } from './tvRelaunch';
 
 /**
- * webOS relaunch contract (front E).
+ * webOS relaunch contract (front E) and its TV diagnosis beacons (front R).
  *
  * `webos/appinfo.json` declares `handlesRelaunch: true`, so the platform hands the second tap on
  * the launcher icon to the running document as a `webOSRelaunch` event. The app is the remote page
- * served by the tracker, not the shell, so without a listener the tap does nothing: the TV stays on
- * whatever screen was behind. These tests pin the two states (relaunch while away from `/tv`,
- * relaunch already on `/tv`), the desktop negative (no listener firing outside TV mode), the
- * visibility path that must not reload, and the cleanup.
+ * served by the tracker, not the shell, so without a listener the tap does nothing. These tests pin
+ * the two states (relaunch while away from `/tv`, relaunch already on `/tv`), the desktop negative,
+ * the visibility path that must not reload, the cleanup, and the beacons the field diagnosis reads:
+ * `stage=app&boot=1` once and one `stage=relaunch&event=…` line per lifecycle signal, with the
+ * webOS window activation running before the route changes.
  */
 
 let cleanup: (() => void) | null = null;
+let fetchMock: ReturnType<typeof vi.fn>;
 
 function setLocation(path: string): void {
   window.history.replaceState({}, '', path);
@@ -35,10 +37,21 @@ function setVisibility(state: DocumentVisibilityState): void {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 
+/** Query of the most recent beacon, parsed for assertions. */
+function lastDiag(): URLSearchParams {
+  const call = fetchMock.mock.calls.at(-1);
+  const url = String(call?.[0] ?? '');
+  return new URLSearchParams(url.slice(url.indexOf('?') + 1));
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   document.body.innerHTML = '';
   setLocation('/');
+  fetchMock = vi.fn(() => Promise.resolve({ status: 204 }));
+  vi.stubGlobal('fetch', fetchMock);
+  // jsdom implements window.focus as a "not implemented" console error; activation calls it.
+  vi.spyOn(window, 'focus').mockImplementation(() => undefined);
   cleanup = installTvRelaunch();
 });
 
@@ -46,6 +59,7 @@ afterEach(() => {
   cleanup?.();
   cleanup = null;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   document.body.innerHTML = '';
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
@@ -77,7 +91,7 @@ describe('installTvRelaunch', () => {
     expect(document.activeElement).toBe(button);
   });
 
-  it('ignores the relaunch outside TV mode', () => {
+  it('ignores the relaunch outside TV mode, without beacons', () => {
     setLocation('/series/1');
     const button = appendFocusable();
 
@@ -86,6 +100,7 @@ describe('installTvRelaunch', () => {
 
     expect(window.location.pathname).toBe('/series/1');
     expect(document.activeElement).not.toBe(button);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('accepts the relaunch event dispatched on window instead of document', () => {
@@ -121,7 +136,7 @@ describe('installTvRelaunch', () => {
     expect(window.location.pathname).toBe('/series/1');
   });
 
-  it('removes both listeners on cleanup', () => {
+  it('removes the listeners on cleanup', () => {
     setLocation('/series/1?tv=1');
     cleanup?.();
     cleanup = null;
@@ -131,5 +146,74 @@ describe('installTvRelaunch', () => {
     vi.runAllTimers();
 
     expect(window.location.pathname).toBe('/series/1');
+  });
+});
+
+describe('lifecycle beacons', () => {
+  it('beacons stage=app&boot=1 when the TV app loads on /tv', () => {
+    cleanup?.();
+    cleanup = null;
+    setLocation('/tv?tv=1');
+
+    cleanup = installTvRelaunch();
+
+    const diag = lastDiag();
+    expect(diag.get('stage')).toBe('app');
+    expect(diag.get('boot')).toBe('1');
+    expect(diag.get('path')).toBe('/tv');
+  });
+
+  it('beacons the relaunch with the screen it came from', () => {
+    setLocation('/series/1?tv=1');
+
+    relaunch();
+    vi.runAllTimers();
+
+    const diag = lastDiag();
+    expect(diag.get('stage')).toBe('relaunch');
+    expect(diag.get('event')).toBe('webOSRelaunch');
+    expect(diag.get('path')).toBe('/series/1');
+  });
+
+  it('activates the webOS window before changing the route', () => {
+    setLocation('/series/1?tv=1');
+    const activateSystem = vi.fn();
+    const activatePalm = vi.fn();
+    const push = vi.spyOn(window.history, 'pushState');
+    Object.assign(window, {
+      webOSSystem: { activate: activateSystem },
+      PalmSystem: { activate: activatePalm },
+    });
+
+    relaunch();
+    vi.runAllTimers();
+
+    expect(activateSystem).toHaveBeenCalledTimes(1);
+    expect(activatePalm).toHaveBeenCalledTimes(1);
+    expect(window.focus).toHaveBeenCalled();
+    expect(activateSystem.mock.invocationCallOrder[0]!).toBeLessThan(
+      push.mock.invocationCallOrder[0]!,
+    );
+
+    delete (window as Window & { webOSSystem?: unknown }).webOSSystem;
+    delete (window as Window & { PalmSystem?: unknown }).PalmSystem;
+  });
+
+  it('beacons visibilitychange with the state, focus, pageshow and beforeunload', () => {
+    setLocation('/tv?tv=1');
+
+    setVisibility('hidden');
+    const diag = lastDiag();
+    expect(diag.get('event')).toBe('visibilitychange');
+    expect(diag.get('state')).toBe('hidden');
+
+    window.dispatchEvent(new Event('focus'));
+    expect(lastDiag().get('event')).toBe('focus');
+
+    window.dispatchEvent(new Event('pageshow'));
+    expect(lastDiag().get('event')).toBe('pageshow');
+
+    window.dispatchEvent(new Event('beforeunload'));
+    expect(lastDiag().get('event')).toBe('beforeunload');
   });
 });

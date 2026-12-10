@@ -1,15 +1,20 @@
 import { detectTvMode } from './tvMode';
 
 /**
- * webOS relaunch (front E).
+ * webOS relaunch (front E, instrumented in front R).
  *
  * `webos/appinfo.json` sets `handlesRelaunch: true`, which means the platform does **not** cold
  * start the app when the viewer taps the launcher icon again: it hands the event to the document
  * that is already running (`webOSRelaunch`). The document on screen is the tracker's React app, not
  * the shell, and the app had no listener — so the second tap did nothing and the TV stayed on the
- * screen that was behind. This module installs the missing listener: it brings the app back to
- * `/tv` (the 10-foot shelf) and re-focuses the first actionable element, so the remote has a
- * starting point again.
+ * screen that was behind. This module installs the listener: it activates the webOS window, brings
+ * the app back to `/tv` (the 10-foot shelf) and re-focuses the first actionable element.
+ *
+ * The field bug showed the limits of reasoning from the bundle alone: the handler ran when the
+ * event was dispatched by hand, but the TV did nothing on the real icon tap. Every lifecycle signal
+ * that can prove (or disprove) platform delivery is therefore beaconed to `GET /__tvdiag`, which
+ * logs one stdout line per event (`[tvdiag] stage=relaunch&event=…`). The beacon is fire-and-forget:
+ * it never blocks or breaks the navigation.
  *
  * `visibilitychange` covers the same transition when the TV engine resumes the page instead of
  * dispatching the relaunch event. It navigates through the SPA history (`pushState` + `popstate`)
@@ -23,9 +28,16 @@ import { detectTvMode } from './tvMode';
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+export const TVDIAG_PATH = '/__tvdiag';
+
 interface TvRelaunchEnvironment {
   doc?: Document;
   win?: Window | null;
+}
+
+interface WebOsGlobals extends Window {
+  webOSSystem?: { activate?: () => void };
+  PalmSystem?: { activate?: () => void };
 }
 
 function isTvClient(win: Window): boolean {
@@ -34,6 +46,46 @@ function isTvClient(win: Window): boolean {
     search: win.location.search,
     userAgent: win.navigator.userAgent,
   });
+}
+
+/**
+ * Fire-and-forget beacon. The response is opaque (`no-cors`), the payload is the query string and
+ * the api logs it; a missing `fetch` (jsdom, old engine) or a rejected request is silently ignored.
+ */
+export function sendTvDiag(win: Window, fields: Record<string, string>): void {
+  const fetchFn = win.fetch;
+  if (typeof fetchFn !== 'function') return;
+  try {
+    const query = new URLSearchParams(fields).toString();
+    const result = fetchFn.call(win, `${TVDIAG_PATH}?${query}`, {
+      mode: 'no-cors',
+      cache: 'no-store',
+      keepalive: true,
+    });
+    void Promise.resolve(result).catch(() => undefined);
+  } catch {
+    // A diagnostic beacon must never take the screen down.
+  }
+}
+
+/** webOS exposes window activation under two names across builds; try both, then DOM focus. */
+export function activatePlatform(win: Window): void {
+  const target = win as WebOsGlobals;
+  try {
+    target.webOSSystem?.activate?.();
+  } catch {
+    // Non-fatal: the navigation below still runs.
+  }
+  try {
+    target.PalmSystem?.activate?.();
+  } catch {
+    // Non-fatal.
+  }
+  try {
+    win.focus();
+  } catch {
+    // Non-fatal.
+  }
 }
 
 /** Prefer the rail's focused card; otherwise the first focusable element on the screen. */
@@ -50,10 +102,14 @@ export function focusFirst(doc: Document = document): void {
 }
 
 /**
- * Put the app back on `/tv` without a reload and re-focus after the route has painted. The focus is
- * deferred one task because the shelf is mounted by React in response to the history event.
+ * Activate the window, put the app back on `/tv` without a reload and re-focus after the route has
+ * painted. The focus is deferred one task because the shelf is mounted by React in response to the
+ * history event.
  */
 export function returnToTv(win: Window, doc: Document): void {
+  // Before navigating: the platform may have delivered the event without bringing the surface
+  // forward, and activate() is what actually raises the window on the webOS builds that support it.
+  activatePlatform(win);
   const { pathname, search } = win.location;
   if (pathname !== '/tv') {
     win.history.pushState({}, '', `/tv${search}`);
@@ -73,14 +129,35 @@ export function installTvRelaunch({
 }: TvRelaunchEnvironment = {}): () => void {
   if (win === null) return () => undefined;
 
+  const diag = (event: string, extra: Record<string, string> = {}): void => {
+    sendTvDiag(win, { stage: 'relaunch', event, path: win.location.pathname, ...extra });
+  };
+
   const onRelaunch = (): void => {
     if (!isTvClient(win)) return;
+    diag('webOSRelaunch');
     returnToTv(win, doc);
   };
   const onVisibility = (): void => {
-    if (doc.visibilityState !== 'visible' || !isTvClient(win)) return;
+    if (!isTvClient(win)) return;
+    diag('visibilitychange', { state: doc.visibilityState });
+    if (doc.visibilityState !== 'visible') return;
     returnToTv(win, doc);
   };
+  const onFocus = (): void => {
+    if (!isTvClient(win)) return;
+    diag('focus');
+  };
+  const onPageShow = (): void => {
+    if (!isTvClient(win)) return;
+    diag('pageshow');
+  };
+  const onBeforeUnload = (): void => {
+    if (!isTvClient(win)) return;
+    diag('beforeunload');
+  };
+
+  if (isTvClient(win)) sendTvDiag(win, { stage: 'app', boot: '1', path: win.location.pathname });
 
   doc.addEventListener('webOSRelaunch', onRelaunch);
   doc.addEventListener('visibilitychange', onVisibility);
@@ -89,10 +166,16 @@ export function installTvRelaunch({
   // targets are wired.
   win.addEventListener('webOSRelaunch', onRelaunch);
   win.addEventListener('visibilitychange', onVisibility);
+  win.addEventListener('focus', onFocus);
+  win.addEventListener('pageshow', onPageShow);
+  win.addEventListener('beforeunload', onBeforeUnload);
   return () => {
     doc.removeEventListener('webOSRelaunch', onRelaunch);
     doc.removeEventListener('visibilitychange', onVisibility);
     win.removeEventListener('webOSRelaunch', onRelaunch);
     win.removeEventListener('visibilitychange', onVisibility);
+    win.removeEventListener('focus', onFocus);
+    win.removeEventListener('pageshow', onPageShow);
+    win.removeEventListener('beforeunload', onBeforeUnload);
   };
 }

@@ -85,7 +85,7 @@ const WEB_MIRROR_DIR = 'apps/web/src/api';
 
 const HTTP_METHODS = ['Get', 'Post', 'Patch', 'Put', 'Delete', 'Head', 'Options'];
 /** Paths the meter owns: the api's own surface. `/api/local/*` and `/api/health` belong to the player. */
-const API_PATH_PREFIXES = ['/api/v1', '/health', '/config'];
+const API_PATH_PREFIXES = ['/api/v1', '/health', '/config', '/__tvdiag'];
 
 // ---------------------------------------------------------------------------------------------
 // Filesystem
@@ -882,7 +882,7 @@ function inheritedMethods(node, checker, sourceFile) {
 }
 
 const DOC_VERBS = 'GET|POST|PATCH|PUT|DELETE';
-const PATH_TOKEN = String.raw`(\/api\/v1[^\s\`|,()]*|\/health|\/config)`;
+const PATH_TOKEN = String.raw`(\/api\/v1[^\s\`|,()]*|\/health|\/config|\/__tvdiag)`;
 
 /** Strip a query string and trailing sentence punctuation the prose leaves attached. */
 const cleanDocPath = (raw) =>
