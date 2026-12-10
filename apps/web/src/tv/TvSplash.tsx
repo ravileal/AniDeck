@@ -180,25 +180,30 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
           </div>
           {/*
             One asset, three windows. The words are painted first so the mark covers them as they
-            slide under it, exactly like the GIF; each window carries its own `clip-path` in
-            `tv.css`, which is also where the webOS shell keeps its copy of the same three strings.
+            slide under it, exactly like the GIF. Each word rides inside a fixed window clipped at
+            the mark's own edge (`tv.css`): the image slides, the window does not, so a letter
+            vanishes at the D's edge instead of showing through the mark or emerging past it.
           */}
-          <img
-            className="tv-splash-logo"
-            data-splash-layer="words"
-            data-splash-side="ani"
-            src={TV_SPLASH_ASSET}
-            alt=""
-            decoding="async"
-          />
-          <img
-            className="tv-splash-logo"
-            data-splash-layer="words"
-            data-splash-side="eck"
-            src={TV_SPLASH_ASSET}
-            alt=""
-            decoding="async"
-          />
+          <div className="tv-splash-window" data-splash-window data-splash-side="ani">
+            <img
+              className="tv-splash-logo"
+              data-splash-layer="words"
+              data-splash-side="ani"
+              src={TV_SPLASH_ASSET}
+              alt=""
+              decoding="async"
+            />
+          </div>
+          <div className="tv-splash-window" data-splash-window data-splash-side="eck">
+            <img
+              className="tv-splash-logo"
+              data-splash-layer="words"
+              data-splash-side="eck"
+              src={TV_SPLASH_ASSET}
+              alt=""
+              decoding="async"
+            />
+          </div>
           <img
             className="tv-splash-logo"
             data-splash-layer="mark"

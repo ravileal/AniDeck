@@ -940,8 +940,9 @@
  * whole texture on every frame — the measured source of the "animacao fraca". There is no video and
  * no raster stretched above its own size; the lockup is the SVG the brand front exports.
  *
- * The field below is the **canonical** one. `webos/index.html` paints exactly this value so the
- * handoff from the shell (a document change) cannot flash a different black.
+ * The field below is the **canonical** one: pure black, measured off the GIF (every pixel outside
+ * the lockup is 0,0,0 — no navy halo). `webos/index.html` paints exactly this value so the handoff
+ * from the shell (a document change) cannot flash a different black.
  */
 .tv-splash {
   position: fixed;
@@ -953,7 +954,7 @@
   overflow: hidden;
   pointer-events: none;
   contain: layout paint;
-  background: radial-gradient(78% 68% at 50% 45%, #0b1a2b 0%, #060d16 52%, #03080d 100%);
+  background: #000;
   opacity: 1;
   transition: opacity 420ms ease-in;
 }
@@ -973,7 +974,10 @@
   position: absolute;
   inset: 0;
   will-change: transform;
-  animation: tv-splash-zoom 2900ms cubic-bezier(0.45, 0, 0.25, 1) both;
+  /* The easing is fitted to the reference's height growth beat by beat (49 % of the push at
+     1.5 s, 66 % at 2.0 s, 100 % at 2.9 s); the old curve was already at 76 %/92 % there and
+     measured 3 px too tall mid-splash. */
+  animation: tv-splash-zoom 2900ms cubic-bezier(0.1, 0, 1, 1) both;
 }
 
 /*
@@ -982,6 +986,8 @@
  * `inset: 0; margin: auto` centres it even when it is wider than the frame, which is exactly what
  * this composition is.
  */
+/* No animation of its own: the GIF's push is monotonic (the stage zoom above), and the old
+   breathe scale measured up to +1.1 % of height the reference never reaches. */
 .tv-splash-lockup {
   position: absolute;
   top: 50%;
@@ -989,8 +995,6 @@
   translate: -50% -50%;
   width: min(233.4vh, 131.3vw);
   aspect-ratio: 16 / 9;
-  will-change: transform;
-  animation: tv-splash-breathe 4600ms 1000ms ease-in-out both;
 }
 
 /* One asset, three windows: each layer is the whole SVG, clipped to the slice it may paint. */
@@ -1004,17 +1008,25 @@
 }
 
 /*
- * The windows, as `clip-path` insets of the 1600×900 artwork. «Ani» spans x 310–629, the mark
- * x 694–915 and «eck» x 953–1291, all of it between y 321 and 578; each window takes its slice
- * plus the gap on each side, so no cut lands on a painted edge. The webOS shell carries the same
- * three strings (it cannot import this file) and `TvShellPage.test.tsx` compares them literally.
+ * The word windows are fixed frames clipped to the mark's own edges. Measured off the GIF, the
+ * last visible «Ani» pixel sits on the D's left stem and the first visible «eck» pixel on its
+ * right curve for the whole slide — the words are cut at the mark, they never show through it or
+ * emerge past it. The window does not move; the image inside it does (the animation below).
+ * «Ani» spans artwork x 310–629, the mark x 694–915 and «eck» x 953–1291 (of 1600), y 321–578
+ * (of 900); the side insets keep the outer gap so no cut lands on a painted edge at rest.
  */
-.tv-splash-logo[data-splash-side='ani'] {
-  clip-path: inset(39% 59.5% 38% 18.4%);
+.tv-splash-window {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
 }
 
-.tv-splash-logo[data-splash-side='eck'] {
-  clip-path: inset(39% 18.4% 38% 59.5%);
+.tv-splash-window[data-splash-side='ani'] {
+  clip-path: inset(39% 58.7% 38% 18.4%);
+}
+
+.tv-splash-window[data-splash-side='eck'] {
+  clip-path: inset(39% 18.4% 38% 57.2%);
 }
 
 .tv-splash-logo[data-splash-layer='mark'] {
@@ -1042,36 +1054,50 @@
   z-index: 0;
 }
 
+/*
+ * The deck fans from a pivot at each card's bottom-right corner, tucked along the D's lower-left
+ * edge. What the GIF actually shows of a card is a thin sliver — a wide card rotated about that
+ * pivot swings its top far left and dangles its bottom-left corner below the D (measured, both
+ * wrong) — so each card is drawn at sliver width and the part the mark hides is simply not
+ * painted: cyan ~13 px wide leaning 17° off vertical with its tip at the D's bottom curve, amber
+ * beside it at 13°, magenta a narrower strip at 9° between amber and the D. All three pivots sit
+ * on the D's edge line, staggered up and right as the fan closes.
+ */
 .tv-splash-card {
   position: absolute;
-  top: 35.7%;
-  left: 39.4%;
-  width: 5.4%;
-  height: 25.8%;
-  border-radius: 1.1% / 2%;
-  transform-origin: 100% 50%;
+  width: 2.05%;
+  height: 23%;
+  border-radius: 12% / 2%;
+  transform-origin: 100% 100%;
   will-change: transform, opacity;
-  animation: tv-splash-fan 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  /* Easing fitted to the cyan sliver's measured trajectory in the reference (see test). */
+  animation: tv-splash-fan 900ms cubic-bezier(0.65, 0.9, 0.25, 1) both;
 }
 
 /*
  * Back to front, and staggered the way the GIF opens them: the far card leads. The colours are the
- * ones sampled off the reference's final frame (cyan #31a5bc, amber #f3b242, magenta #d94b77).
+ * medians sampled off the reference's final frame (cyan #48bbe3, amber #eea345, magenta #d94b77).
  */
 .tv-splash-card[data-card='3'] {
-  --fan: -24deg;
+  --fan: -17deg;
+  top: 39.5%;
+  left: 39.95%;
   animation-delay: 1880ms;
-  background: #31a5bc;
+  background: #48bbe3;
 }
 
 .tv-splash-card[data-card='2'] {
-  --fan: -12deg;
+  --fan: -13deg;
+  top: 38.7%;
+  left: 41.75%;
   animation-delay: 1980ms;
-  background: #f3b242;
+  background: #eea345;
 }
 
 .tv-splash-card[data-card='1'] {
-  --fan: -2deg;
+  --fan: -9deg;
+  top: 38.6%;
+  left: 43.85%;
   animation-delay: 2080ms;
   background: #d94b77;
 }
@@ -1086,18 +1112,6 @@
   }
 }
 
-@keyframes tv-splash-breathe {
-  from {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.012);
-  }
-  to {
-    transform: scale(1);
-  }
-}
-
 /*
  * «Ani» slides under the mark and ghosts out: the reference has its left edge walking from 63 px to
  * 221 px of 640 while the letters grow ~10 %, so the slide is 13.3 % of the artwork's width.
@@ -1107,7 +1121,9 @@
     opacity: 1;
     transform: translate3d(0, 0, 0);
   }
-  /* The percentages below are the reference's own left edge, measured frame by frame. */
+  /* The percentages below are the reference's own left edge, measured frame by frame and net of
+     the camera push (the old 82 %→88 % segment slid ~28 px/100 ms where the GIF decelerates
+     through ~20 px/100 ms; the stops from 82 % on are re-measured values). */
   22.7% {
     transform: translate3d(0.4%, 0, 0);
   }
@@ -1115,22 +1131,27 @@
     transform: translate3d(3.1%, 0, 0);
   }
   68% {
-    transform: translate3d(8.7%, 0, 0);
+    transform: translate3d(8.2%, 0, 0);
+  }
+  75% {
+    transform: translate3d(10.9%, 0, 0);
   }
   82% {
-    transform: translate3d(15.5%, 0, 0);
+    transform: translate3d(14.3%, 0, 0);
   }
   88% {
     opacity: 1;
-    transform: translate3d(19.5%, 0, 0);
+    transform: translate3d(17.1%, 0, 0);
   }
+  /* Still fully opaque at 95 % (2.09 s): the reference's edge letters are crisp at 2.0 s and gone
+     by 2.1 s, cut by the D's edge — the fade only closes what the slide has already hidden. */
   95% {
-    opacity: 0;
-    transform: translate3d(23.5%, 0, 0);
+    opacity: 1;
+    transform: translate3d(19.3%, 0, 0);
   }
   to {
     opacity: 0;
-    transform: translate3d(26%, 0, 0);
+    transform: translate3d(20%, 0, 0);
   }
 }
 
@@ -1147,22 +1168,27 @@
     transform: translate3d(-3.1%, 0, 0);
   }
   68% {
-    transform: translate3d(-8.7%, 0, 0);
+    transform: translate3d(-9%, 0, 0);
+  }
+  75% {
+    transform: translate3d(-11.9%, 0, 0);
   }
   82% {
-    transform: translate3d(-15.5%, 0, 0);
+    transform: translate3d(-15.6%, 0, 0);
   }
   88% {
     opacity: 1;
-    transform: translate3d(-21%, 0, 0);
+    transform: translate3d(-18%, 0, 0);
   }
+  /* The «k» is already past the D's right edge by 2.1 s in the reference (its right edge drops
+     423→391 px between 2.0 s and 2.1 s), so the last segment runs faster than the «Ani» mirror. */
   95% {
-    opacity: 0;
-    transform: translate3d(-25.5%, 0, 0);
+    opacity: 1;
+    transform: translate3d(-22.9%, 0, 0);
   }
   to {
     opacity: 0;
-    transform: translate3d(-29%, 0, 0);
+    transform: translate3d(-24%, 0, 0);
   }
 }
 

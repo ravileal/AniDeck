@@ -234,13 +234,20 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     }
     expect(node.querySelectorAll('[data-splash-layer="words"]')).toHaveLength(2);
     expect(node.querySelector('[data-splash-layer="mark"]')).not.toBeNull();
-    // Every window carries its own slice of the artwork, and the slices differ.
+    // Every window carries its own slice of the artwork, and the slices differ. The word windows
+    // are fixed frames (S41): the clip stays on the mark's edges while the image inside slides,
+    // so a letter disappears at the D's edge instead of showing through it or emerging past it.
     const slices = ['ani', 'eck'].map(
-      (side) => declarations(`.tv-splash-logo[data-splash-side='${side}']`)['clip-path'] ?? '',
+      (side) => declarations(`.tv-splash-window[data-splash-side='${side}']`)['clip-path'] ?? '',
     );
     slices.push(declarations(".tv-splash-logo[data-splash-layer='mark']")['clip-path'] ?? '');
     expect(slices.every((slice) => slice.startsWith('inset('))).toBe(true);
     expect(new Set(slices).size).toBe(3);
+    for (const side of ['ani', 'eck']) {
+      const win = node.querySelector(`[data-splash-window][data-splash-side='${side}']`);
+      expect(win, `the '${side}' word rides inside a fixed window`).not.toBeNull();
+      expect(win?.querySelector(`img[data-splash-side='${side}']`)).not.toBeNull();
+    }
     // The deck behind the mark: three cards, painted under the mark's own window.
     expect(node.querySelectorAll('.tv-splash-card')).toHaveLength(3);
     // The screen is the brand: a viewer must never read a word the app itself did not write.
@@ -248,13 +255,7 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
   });
 
   it('animates only transform and opacity: no blur, no mask, no layout property', () => {
-    const entering = [
-      'tv-splash-zoom',
-      'tv-splash-breathe',
-      'tv-splash-words',
-      'tv-splash-words-eck',
-      'tv-splash-fan',
-    ]
+    const entering = ['tv-splash-zoom', 'tv-splash-words', 'tv-splash-words-eck', 'tv-splash-fan']
       .map(keyframes)
       .join('\n');
 
@@ -279,7 +280,9 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
 
     // And the resting rules do not resurrect the blur the entrance no longer animates.
     expect(declarations('.tv-splash-lockup').filter).toBeUndefined();
-    expect(declarations('.tv-splash-lockup')['will-change']).toContain('transform');
+    // S41: no breathe — the GIF's push is monotonic, and the extra scale measured +3 px of height
+    // the reference never reaches at 1.5–2.1 s. The lockup itself carries no animation now.
+    expect(declarations('.tv-splash-lockup').animation).toBeUndefined();
   });
 
   it('covers the whole viewport, keeps the frame above the wall, and honours reduced motion', () => {
@@ -306,7 +309,9 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
   it('paints the same dark field as the webOS shell, verbatim', () => {
     const field = declarations('.tv-splash').background;
     expect(field).toBeDefined();
-    expect(field).toContain('radial-gradient');
+    // S41: the GIF's field is pure black (every pixel outside the lockup measured 0,0,0), so the
+    // splash field is #000 — no navy radial halo around the lockup.
+    expect(field).toBe('#000');
     // The handoff from the shell to the app is a document change: a different field is a flash.
     const strip = (value: string): string => value.replace(/\s+/g, '');
     expect(strip(repoFile('webos/index.html'))).toContain(strip(field ?? ''));
@@ -324,8 +329,11 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
   });
 
   it('pins the GIF beats the choreography was measured against', () => {
-    // The camera push: 135.6 px → 150 px of the mark in a 360 px frame is 1.106.
+    // The camera push: 135.6 px → 150 px of the mark in a 360 px frame is 1.106. The easing is
+    // fitted to the reference's height growth per beat (S41): the old curve reached 76 % of the
+    // push by 1.5 s where the GIF is at ~49 %, which measured +3 px too tall mid-splash.
     expect(keyframes('tv-splash-zoom')).toContain('scale(1.106)');
+    expect(css()).toContain('tv-splash-zoom 2900ms cubic-bezier(0.1, 0, 1, 1)');
     // The wordmark: the reference's own left edge at 0.5 s, 1.0 s, 1.5 s and 1.8 s of the 2.2 s
     // window is 22.7 %, 45.4 %, 68 % and 82 % of it, and those are the steps in the stylesheet.
     for (const stop of ['22.7%', '45.4%', '68%', '82%']) {
@@ -337,6 +345,23 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     for (const delay of delays) {
       expect(css()).toContain(`animation-delay: ${delay}`);
     }
+    // S41: the cards fan from a pivot inside the mark's lower edge, so only a thin sliver of each
+    // card shows left of the D (measured off the GIF's last frame), in the reference's own colours.
+    expect(declarations('.tv-splash-card')['transform-origin']).toBe('100% 100%');
+    // The fan easing is fitted to the cyan sliver's top-left corner trajectory in the reference
+    // (38 % of the turn at +220 ms, 62 % at +320 ms, 84 % at +420 ms — the old curve was at 76 %
+    // already at +220 ms and measured 12 px too far left at the 2.1 s beat).
+    expect(css()).toContain('tv-splash-fan 900ms cubic-bezier(0.65, 0.9, 0.25, 1)');
+    for (const fan of ['--fan: -17deg', '--fan: -13deg', '--fan: -9deg']) {
+      expect(css(), `the deck fan ${fan}`).toContain(fan);
+    }
+    expect(declarations(".tv-splash-card[data-card='3']").background).toBe('#48bbe3');
+    expect(declarations(".tv-splash-card[data-card='2']").background).toBe('#eea345');
+    expect(declarations(".tv-splash-card[data-card='1']").background).toBe('#d94b77');
+    // The words keep full opacity until they have slid under the mark (measured: the reference's
+    // edge letters are still crisp at 2.0 s); the fade only closes the last 5 % of the window.
+    expect(keyframes('tv-splash-words')).toMatch(/95% \{\s*opacity: 1/);
+    expect(keyframes('tv-splash-words-eck')).toMatch(/95% \{\s*opacity: 1/);
     // And the frame lasts exactly the reference's 3.000 s, so the hold lands on its last frame.
     expect(SPLASH_MIN_MS).toBe(3_000);
   });
