@@ -30,5 +30,347 @@
       "value": "#f87171",
       "role": "Destructive and error emphasis for failed actions and alerts"
     }
+  ],
+  "extendedPalette": [
+    {
+      "name": "--tv-abyss",
+      "value": "rgb(3 8 13)",
+      "role": "Darkest TV gradient stop"
+    },
+    {
+      "name": "--tv-abyss-52",
+      "value": "rgb(3 8 13 / 52%)",
+      "role": "Abyss TV gradient stop at 52% alpha"
+    },
+    {
+      "name": "--tv-abyss-74",
+      "value": "rgb(3 8 13 / 74%)",
+      "role": "Abyss TV gradient stop at 74% alpha"
+    },
+    {
+      "name": "--tv-abyss-94",
+      "value": "rgb(3 8 13 / 94%)",
+      "role": "Abyss TV gradient stop at 94% alpha"
+    },
+    {
+      "name": "--tv-accent-18",
+      "value": "rgb(0 201 167 / 18%)",
+      "role": "TV accent tint at 18% alpha"
+    },
+    {
+      "name": "--tv-accent-92",
+      "value": "rgb(0 201 167 / 92%)",
+      "role": "TV accent tint at 92% alpha"
+    },
+    {
+      "name": "--tv-accent-ink",
+      "value": "rgb(4 33 28)",
+      "role": "Dark ink on TV accent fills"
+    },
+    {
+      "name": "--tv-amber-95",
+      "value": "rgb(234 196 118 / 95%)",
+      "role": "TV warning copy tint"
+    },
+    {
+      "name": "--tv-amber-dark-88",
+      "value": "rgb(166 106 0 / 88%)",
+      "role": "TV warning panel fill"
+    },
+    {
+      "name": "--tv-black",
+      "value": "rgb(0 0 0)",
+      "role": "Pure black used by TV scrims, shadows and mask gradients"
+    },
+    {
+      "name": "--tv-black-45",
+      "value": "rgb(0 0 0 / 45%)",
+      "role": "Black TV scrim at 45% alpha"
+    },
+    {
+      "name": "--tv-black-46",
+      "value": "rgb(0 0 0 / 46%)",
+      "role": "Black TV scrim at 46% alpha"
+    },
+    {
+      "name": "--tv-black-55",
+      "value": "rgb(0 0 0 / 55%)",
+      "role": "Black TV scrim at 55% alpha"
+    },
+    {
+      "name": "--tv-black-62",
+      "value": "rgb(0 0 0 / 62%)",
+      "role": "Black TV scrim at 62% alpha"
+    },
+    {
+      "name": "--tv-black-66",
+      "value": "rgb(0 0 0 / 66%)",
+      "role": "Black TV scrim at 66% alpha"
+    },
+    {
+      "name": "--tv-black-72",
+      "value": "rgb(0 0 0 / 72%)",
+      "role": "Black TV scrim at 72% alpha"
+    },
+    {
+      "name": "--tv-blue-14",
+      "value": "rgb(78 161 255 / 14%)",
+      "role": "TV cool information tint"
+    },
+    {
+      "name": "--tv-blue-28",
+      "value": "rgb(99 164 255 / 28%)",
+      "role": "TV cool focus ring tint"
+    },
+    {
+      "name": "--tv-charcoal-62",
+      "value": "rgb(9 11 16 / 62%)",
+      "role": "TV charcoal panel at alpha"
+    },
+    {
+      "name": "--tv-charcoal-74",
+      "value": "rgb(9 11 16 / 74%)",
+      "role": "TV charcoal panel at alpha"
+    },
+    {
+      "name": "--tv-clear",
+      "value": "rgb(0 0 0 / 0%)",
+      "role": "Fully transparent black used by TV mask gradients"
+    },
+    {
+      "name": "--tv-coal-62",
+      "value": "rgb(10 12 16 / 62%)",
+      "role": "TV coal panel at alpha"
+    },
+    {
+      "name": "--tv-coal-84",
+      "value": "rgb(10 12 16 / 84%)",
+      "role": "TV coal panel at alpha"
+    },
+    {
+      "name": "--tv-copy-45",
+      "value": "rgb(232 238 246 / 45%)",
+      "role": "TV primary copy at 45% alpha"
+    },
+    {
+      "name": "--tv-copy-78",
+      "value": "rgb(232 238 246 / 78%)",
+      "role": "TV primary copy at 78% alpha"
+    },
+    {
+      "name": "--tv-copy-82",
+      "value": "rgb(232 238 246 / 82%)",
+      "role": "TV primary copy at 82% alpha"
+    },
+    {
+      "name": "--tv-copy-88",
+      "value": "rgb(232 238 246 / 88%)",
+      "role": "TV primary copy at 88% alpha"
+    },
+    {
+      "name": "--tv-copy-92",
+      "value": "rgb(232 238 246 / 92%)",
+      "role": "TV primary copy at 92% alpha"
+    },
+    {
+      "name": "--tv-copy-cool-86",
+      "value": "rgb(220 228 238 / 86%)",
+      "role": "TV cool copy at 86% alpha"
+    },
+    {
+      "name": "--tv-copy-dim-82",
+      "value": "rgb(200 210 224 / 82%)",
+      "role": "TV dim copy at 82% alpha"
+    },
+    {
+      "name": "--tv-deep-78",
+      "value": "rgb(4 6 10 / 78%)",
+      "role": "TV deepest panel at 78% alpha"
+    },
+    {
+      "name": "--tv-glow",
+      "value": "rgb(18 48 74)",
+      "role": "TV hero radial glow"
+    },
+    {
+      "name": "--tv-green-88",
+      "value": "rgb(38 122 74 / 88%)",
+      "role": "TV success panel fill"
+    },
+    {
+      "name": "--tv-ink-22",
+      "value": "rgb(5 7 11 / 22%)",
+      "role": "Near-black TV backdrop at 22% alpha"
+    },
+    {
+      "name": "--tv-ink-26",
+      "value": "rgb(5 7 11 / 26%)",
+      "role": "Near-black TV backdrop at 26% alpha"
+    },
+    {
+      "name": "--tv-ink-30",
+      "value": "rgb(5 7 11 / 30%)",
+      "role": "Near-black TV backdrop at 30% alpha"
+    },
+    {
+      "name": "--tv-ink-52",
+      "value": "rgb(5 7 11 / 52%)",
+      "role": "Near-black TV backdrop at 52% alpha"
+    },
+    {
+      "name": "--tv-ink-6",
+      "value": "rgb(5 7 11 / 6%)",
+      "role": "Near-black TV backdrop at 6% alpha"
+    },
+    {
+      "name": "--tv-ink-8",
+      "value": "rgb(5 7 11 / 8%)",
+      "role": "Near-black TV backdrop at 8% alpha"
+    },
+    {
+      "name": "--tv-ink-80",
+      "value": "rgb(5 7 11 / 80%)",
+      "role": "Near-black TV backdrop at 80% alpha"
+    },
+    {
+      "name": "--tv-ink-88",
+      "value": "rgb(5 7 11 / 88%)",
+      "role": "Near-black TV backdrop at 88% alpha"
+    },
+    {
+      "name": "--tv-ink-92",
+      "value": "rgb(5 7 11 / 92%)",
+      "role": "Near-black TV backdrop at 92% alpha"
+    },
+    {
+      "name": "--tv-ink-solid",
+      "value": "rgb(4 18 31)",
+      "role": "TV focus foreground ink"
+    },
+    {
+      "name": "--tv-muted-warm-85",
+      "value": "rgb(167 176 190 / 85%)",
+      "role": "TV muted copy at 85% alpha"
+    },
+    {
+      "name": "--tv-navy-88",
+      "value": "rgb(4 10 18 / 88%)",
+      "role": "TV deep navy veil at 88% alpha"
+    },
+    {
+      "name": "--tv-night",
+      "value": "rgb(11 13 18)",
+      "role": "TV series page night background"
+    },
+    {
+      "name": "--tv-night-deep",
+      "value": "rgb(8 17 28)",
+      "role": "TV shell fallback background"
+    },
+    {
+      "name": "--tv-red-16",
+      "value": "rgb(255 107 107 / 16%)",
+      "role": "TV danger tint at 16% alpha"
+    },
+    {
+      "name": "--tv-red-18",
+      "value": "rgb(255 107 107 / 18%)",
+      "role": "TV danger tint at 18% alpha"
+    },
+    {
+      "name": "--tv-red-20",
+      "value": "rgb(255 107 107 / 20%)",
+      "role": "TV danger tint at 20% alpha"
+    },
+    {
+      "name": "--tv-ring-mask",
+      "value": "linear-gradient(var(--tv-black) 0 0) content-box, linear-gradient(var(--tv-black) 0 0)",
+      "role": "Shared two-layer ring mask for the busy orb and progress rings"
+    },
+    {
+      "name": "--tv-rose-92",
+      "value": "rgb(255 184 184 / 92%)",
+      "role": "TV error copy tint"
+    },
+    {
+      "name": "--tv-slate",
+      "value": "rgb(6 16 26)",
+      "role": "TV hero radial mid stop"
+    },
+    {
+      "name": "--tv-slate-96",
+      "value": "rgb(6 14 24 / 96%)",
+      "role": "TV rail surface at 96% alpha"
+    },
+    {
+      "name": "--tv-slate-99",
+      "value": "rgb(6 14 24 / 99%)",
+      "role": "TV rail surface at 99% alpha"
+    },
+    {
+      "name": "--tv-light",
+      "value": "rgb(255 255 255)",
+      "role": "Pure white used by TV translucency overlays and text"
+    },
+    {
+      "name": "--tv-light-10",
+      "value": "rgb(255 255 255 / 10%)",
+      "role": "White TV overlay at 10% alpha"
+    },
+    {
+      "name": "--tv-light-12",
+      "value": "rgb(255 255 255 / 12%)",
+      "role": "White TV overlay at 12% alpha"
+    },
+    {
+      "name": "--tv-light-14",
+      "value": "rgb(255 255 255 / 14%)",
+      "role": "White TV overlay at 14% alpha"
+    },
+    {
+      "name": "--tv-light-16",
+      "value": "rgb(255 255 255 / 16%)",
+      "role": "White TV overlay at 16% alpha"
+    },
+    {
+      "name": "--tv-light-18",
+      "value": "rgb(255 255 255 / 18%)",
+      "role": "White TV overlay at 18% alpha"
+    },
+    {
+      "name": "--tv-light-20",
+      "value": "rgb(255 255 255 / 20%)",
+      "role": "White TV overlay at 20% alpha"
+    },
+    {
+      "name": "--tv-light-22",
+      "value": "rgb(255 255 255 / 22%)",
+      "role": "White TV overlay at 22% alpha"
+    },
+    {
+      "name": "--tv-light-30",
+      "value": "rgb(255 255 255 / 30%)",
+      "role": "White TV overlay at 30% alpha"
+    },
+    {
+      "name": "--tv-light-4",
+      "value": "rgb(255 255 255 / 4%)",
+      "role": "White TV overlay at 4% alpha"
+    },
+    {
+      "name": "--tv-light-6",
+      "value": "rgb(255 255 255 / 6%)",
+      "role": "White TV overlay at 6% alpha"
+    },
+    {
+      "name": "--tv-light-7",
+      "value": "rgb(255 255 255 / 7%)",
+      "role": "White TV overlay at 7% alpha"
+    },
+    {
+      "name": "--tv-light-8",
+      "value": "rgb(255 255 255 / 8%)",
+      "role": "White TV overlay at 8% alpha"
+    }
   ]
 }
