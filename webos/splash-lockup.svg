@@ -7,10 +7,10 @@
       <stop offset="1" stop-color="#0197fd"/>
     </linearGradient>
     <linearGradient id="eckGrad" gradientUnits="userSpaceOnUse" x1="515" y1="200" x2="891" y2="200">
-      <stop offset="0" stop-color="#ff2461"/>
-      <stop offset="0.45" stop-color="#fc3d55"/>
-      <stop offset="0.8" stop-color="#fd5440"/>
-      <stop offset="1" stop-color="#fe6136"/>
+      <stop offset="0" stop-color="#e49040"/>
+      <stop offset="0.45" stop-color="#d75460"/>
+      <stop offset="0.8" stop-color="#b04a78"/>
+      <stop offset="1" stop-color="#914288"/>
     </linearGradient>
     <linearGradient id="dPlay" gradientUnits="userSpaceOnUse" x1="332" y1="216" x2="470" y2="420">
       <stop offset="0" stop-color="#ff7a17"/>
