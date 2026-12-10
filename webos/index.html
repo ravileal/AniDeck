@@ -322,6 +322,13 @@
           return base + route;
         }
 
+        // handlesRelaunch=true: a second tap on the launcher icon arrives here as a `webOSRelaunch`
+        // event instead of a cold start. While the shell is still on screen, hand the TV straight to
+        // the app; after the handoff this document is gone, and the app owns the same event.
+        document.addEventListener('webOSRelaunch', function () {
+          if (base) location.replace(appUrl());
+        });
+
         // The splash is textless by design; only a dead end replaces it, and that is the one place
         // the configured URL and the retry hint are worth showing.
         function showStatus(html) {
