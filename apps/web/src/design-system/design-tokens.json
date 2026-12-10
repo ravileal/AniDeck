@@ -68,6 +68,26 @@
       "role": "Dark ink on TV accent fills"
     },
     {
+      "name": "--tv-brand-from",
+      "value": "#ff4d8d",
+      "role": "Brand gradient start (wordmark, progress, focus glow)"
+    },
+    {
+      "name": "--tv-brand-to",
+      "value": "#ff9a3d",
+      "role": "Brand gradient end (wordmark, progress, focus glow)"
+    },
+    {
+      "name": "--tv-brand-cyan",
+      "value": "#37e0c8",
+      "role": "Brand wordmark prefix tint"
+    },
+    {
+      "name": "--tv-brand-grad",
+      "value": "linear-gradient(90deg, var(--tv-brand-from), var(--tv-brand-to))",
+      "role": "Brand gradient for wordmark, active marker and progress"
+    },
+    {
       "name": "--tv-amber-95",
       "value": "rgb(234 196 118 / 95%)",
       "role": "TV warning copy tint"

@@ -347,3 +347,7 @@ Plano antes de tocar em código. Um escritor nesta worktree, sem commit/push/mer
 ## S14 — Remodelagem TV (biblioteca, lançamentos, série, menu superior)
 
 - [done] Menu superior centralizado sem rail lateral, faixa "Continuar assistindo" full-width com HUD/bolinhas/setas ícone, recentes em cards de episódio 16:9 e biblioteca em carrossel lateral; prints finais v2 aprovados pelo operador e gate visual re-gravado nesta integração.
+
+## S15 — Tema AniDeck na TV (foto do operador)
+
+- [done] S15.1: wordmark AniDeck em gradiente, sublinhado ativo em gradiente, progresso/bolinha ativa e anel de foco do card de episodio em gradiente da marca (tokens --tv-brand-* em theme.css + espelho em design-tokens.json); teste webos splash atualizado para a intencao de f333d3e. Gate e deploy na sequencia.

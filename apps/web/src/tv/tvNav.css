@@ -37,21 +37,23 @@
 
 .tv-topnav-brand {
   display: inline-flex;
-  align-items: center;
-  gap: 12px;
+  align-items: baseline;
   justify-self: start;
-  color: var(--text);
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-size: 30px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.01em;
 }
 
-.tv-topnav-dot {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  border-radius: 999px;
-  background: var(--accent);
+.tv-topnav-brand-ani {
+  color: var(--tv-brand-cyan);
+}
+
+.tv-topnav-brand-deck {
+  background: var(--tv-brand-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 /* --- the group ------------------------------------------------------------- */
@@ -123,7 +125,7 @@
   width: 20px;
   height: 3px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--tv-brand-grad);
   transform: translateX(-50%);
 }
 

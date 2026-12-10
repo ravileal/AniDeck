@@ -30,6 +30,10 @@
   --muted: #9fb4cd;
   --accent: #00c9a7;
   --danger: #f87171;
+  --tv-brand-from: #ff4d8d;
+  --tv-brand-to: #ff9a3d;
+  --tv-brand-cyan: #37e0c8;
+  --tv-brand-grad: linear-gradient(90deg, var(--tv-brand-from), var(--tv-brand-to));
 
   /*
    * TV-only palette (Task 6). Every TV literal now resolves here. Values are written in rgb()

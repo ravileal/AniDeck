@@ -289,7 +289,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--tv-brand-grad);
 }
 
 .tv-shelf .tv-continue-dots {
@@ -308,7 +308,7 @@
 }
 
 .tv-shelf .tv-continue-dot[data-active='true'] {
-  background: var(--accent);
+  background: var(--tv-brand-from);
 }
 
 /* The band's arrows: fixed at the banner's opposite edges, vertically centred, icon only. */
@@ -344,6 +344,31 @@
 .tv-shelf .tv-episode-tile {
   aspect-ratio: 16 / 9;
   gap: 0;
+}
+
+/* The focused episode card wears the brand gradient ring and glow, like the shell's poster ring
+   but in the brand colours the reference print uses. */
+.tv-shelf .tv-episode-tile[data-focused='true'] {
+  box-shadow:
+    0 0 0 3px var(--tv-brand-from),
+    0 0 28px rgb(255 77 141 / 45%),
+    0 0 44px rgb(255 154 61 / 30%);
+}
+
+.tv-shelf .tv-episode-tile[data-focused='true']::before {
+  position: absolute;
+  inset: -3px;
+  z-index: 4;
+  padding: 3px;
+  border-radius: 17px;
+  background: var(--tv-brand-grad);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  content: '';
+  pointer-events: none;
 }
 
 .tv-shelf .tv-episode-still {

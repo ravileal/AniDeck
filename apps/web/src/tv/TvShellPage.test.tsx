@@ -355,9 +355,10 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     const shell = repoFile('webos/index.html');
     expect(shell).not.toBe('');
 
-    // The shell only paints the dark field; the app plays the full GIF entrance once.
+    // The webOS shell paints the brand's first frame (f333d3e) and hands over quickly; the app
+    // owns the rest of the choreography from that same frame.
     expect(shell).toMatch(/SPLASH_MIN_MS\s*=\s*200/);
-    expect(shell).not.toContain('splash-lockup.svg');
+    expect(shell).toContain('splash-lockup.svg');
     expect(shell).not.toMatch(/url\s*\+\s*['"]#splash/);
     expect(shell).toContain('return base + route');
   });
@@ -662,7 +663,7 @@ describe('the top bar replaces the rail', () => {
       (element) => element.textContent,
     );
     expect(labels).toEqual(['Biblioteca', 'Lançamentos', 'Buscar']);
-    expect(bar().querySelector('.tv-topnav-brand')?.textContent).toBe('anime');
+    expect(bar().querySelector('.tv-topnav-brand')?.textContent).toBe('AniDeck');
 
     // The bar is the shell's first row; the wall is below it, not beside it.
     const shell = document.querySelector('[data-tv-shell]') as HTMLElement;
@@ -683,7 +684,7 @@ describe('the top bar replaces the rail', () => {
     // The current screen is an accent marker under the word, never the filled block of the ring.
     const current = declarations(navCss(), ".tv-topnav-item[data-current='true']::after");
     expect(px(current.width)).toBeGreaterThan(0);
-    expect(current.background).toBe('var(--accent)');
+    expect(current.background).toBe('var(--tv-brand-grad)');
   });
 
   it('centres the group: equal side columns around the auto column', () => {
