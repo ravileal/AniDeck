@@ -31,6 +31,83 @@
   --accent: #00c9a7;
   --danger: #f87171;
 
+  /*
+   * TV-only palette (Task 6). Every TV literal now resolves here. Values are written in rgb()
+   * form so the visual meter keeps reading them as off-token painted colours, exactly as the
+   * versioned baseline recorded them; the six app tokens above remain the canonical contract.
+   */
+  --tv-abyss: rgb(3 8 13);
+  --tv-abyss-52: rgb(3 8 13 / 52%);
+  --tv-abyss-74: rgb(3 8 13 / 74%);
+  --tv-abyss-94: rgb(3 8 13 / 94%);
+  --tv-accent-18: rgb(0 201 167 / 18%);
+  --tv-accent-92: rgb(0 201 167 / 92%);
+  --tv-accent-ink: rgb(4 33 28);
+  --tv-amber-95: rgb(234 196 118 / 95%);
+  --tv-amber-dark-88: rgb(166 106 0 / 88%);
+  --tv-black: rgb(0 0 0);
+  --tv-black-45: rgb(0 0 0 / 45%);
+  --tv-black-46: rgb(0 0 0 / 46%);
+  --tv-black-55: rgb(0 0 0 / 55%);
+  --tv-black-62: rgb(0 0 0 / 62%);
+  --tv-black-66: rgb(0 0 0 / 66%);
+  --tv-black-72: rgb(0 0 0 / 72%);
+  --tv-blue-14: rgb(78 161 255 / 14%);
+  --tv-blue-28: rgb(99 164 255 / 28%);
+  --tv-charcoal-62: rgb(9 11 16 / 62%);
+  --tv-charcoal-74: rgb(9 11 16 / 74%);
+  --tv-clear: rgb(0 0 0 / 0%);
+  --tv-coal-62: rgb(10 12 16 / 62%);
+  --tv-coal-84: rgb(10 12 16 / 84%);
+  --tv-copy-45: rgb(232 238 246 / 45%);
+  --tv-copy-78: rgb(232 238 246 / 78%);
+  --tv-copy-82: rgb(232 238 246 / 82%);
+  --tv-copy-88: rgb(232 238 246 / 88%);
+  --tv-copy-92: rgb(232 238 246 / 92%);
+  --tv-copy-cool-86: rgb(220 228 238 / 86%);
+  --tv-copy-dim-82: rgb(200 210 224 / 82%);
+  --tv-deep-78: rgb(4 6 10 / 78%);
+  --tv-glow: rgb(18 48 74);
+  --tv-green-88: rgb(38 122 74 / 88%);
+  --tv-ink-22: rgb(5 7 11 / 22%);
+  --tv-ink-26: rgb(5 7 11 / 26%);
+  --tv-ink-30: rgb(5 7 11 / 30%);
+  --tv-ink-52: rgb(5 7 11 / 52%);
+  --tv-ink-6: rgb(5 7 11 / 6%);
+  --tv-ink-8: rgb(5 7 11 / 8%);
+  --tv-ink-80: rgb(5 7 11 / 80%);
+  --tv-ink-88: rgb(5 7 11 / 88%);
+  --tv-ink-92: rgb(5 7 11 / 92%);
+  --tv-ink-solid: rgb(4 18 31);
+  --tv-muted-warm-85: rgb(167 176 190 / 85%);
+  --tv-navy-88: rgb(4 10 18 / 88%);
+  --tv-night: rgb(11 13 18);
+  --tv-night-deep: rgb(8 17 28);
+  --tv-red-16: rgb(255 107 107 / 16%);
+  --tv-red-18: rgb(255 107 107 / 18%);
+  --tv-red-20: rgb(255 107 107 / 20%);
+  --tv-rose-92: rgb(255 184 184 / 92%);
+  --tv-slate: rgb(6 16 26);
+  --tv-slate-96: rgb(6 14 24 / 96%);
+  --tv-slate-99: rgb(6 14 24 / 99%);
+  --tv-light: rgb(255 255 255);
+  --tv-light-10: rgb(255 255 255 / 10%);
+  --tv-light-12: rgb(255 255 255 / 12%);
+  --tv-light-14: rgb(255 255 255 / 14%);
+  --tv-light-16: rgb(255 255 255 / 16%);
+  --tv-light-18: rgb(255 255 255 / 18%);
+  --tv-light-20: rgb(255 255 255 / 20%);
+  --tv-light-22: rgb(255 255 255 / 22%);
+  --tv-light-30: rgb(255 255 255 / 30%);
+  --tv-light-4: rgb(255 255 255 / 4%);
+  --tv-light-6: rgb(255 255 255 / 6%);
+  --tv-light-7: rgb(255 255 255 / 7%);
+  --tv-light-8: rgb(255 255 255 / 8%);
+
+  /* The ring mask is shared by the busy orb and the progress rings: one definition, no clone. */
+  --tv-ring-mask:
+    linear-gradient(var(--tv-black) 0 0) content-box, linear-gradient(var(--tv-black) 0 0);
+
   /* @ravileal/ui tokens derived from the app palette. */
   --ui-bg: var(--bg);
   --ui-surface: var(--surface);

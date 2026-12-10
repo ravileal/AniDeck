@@ -410,6 +410,12 @@ const accentToken = (): string => {
   return /--accent:\s*([^;]+);/.exec(theme)?.[1]?.trim() ?? '';
 };
 
+/** A TV token as shipped by the theme: the paint is asserted at its single source of truth. */
+const themeToken = (name: string): string => {
+  const theme = THEME_PATH === undefined ? '' : readFileSync(THEME_PATH, 'utf8');
+  return new RegExp(`${name}:\\s*([^;]+);`).exec(theme)?.[1]?.trim() ?? '';
+};
+
 /** The `{ … }` of one top-level rule: `.tv-series-chip[data-focused='true'] { … }`. */
 const cssRule = (selector: string): string => {
   const source = seriesCss();
@@ -3143,8 +3149,11 @@ describe('<TvSeriesPage /> — a arte e os ícones (S2)', () => {
     // Two layers, both gradients: no flat black panel over the art.
     expect((scrim.match(/linear-gradient/g) ?? []).length).toBe(2);
     // The left edge is the dark side (the title and the paragraph), the right one is nearly clear.
-    expect(scrim).toMatch(/rgb\(5 7 11 \/ 9[0-9]%\)/);
-    expect(scrim).toMatch(/rgb\(5 7 11 \/ 6%\)/);
+    // The old literals now live in theme.css; assert both the consumer and the shipped value.
+    expect(scrim).toMatch(/var\(--tv-ink-9[0-9]\)/);
+    expect(scrim).toMatch(/var\(--tv-ink-6\)/);
+    expect(themeToken('--tv-ink-92')).toBe('rgb(5 7 11 / 92%)');
+    expect(themeToken('--tv-ink-6')).toBe('rgb(5 7 11 / 6%)');
   });
 
   /** T86 A6: the queue's ring is the trash ring's technique, and it stops on reduced motion. */
