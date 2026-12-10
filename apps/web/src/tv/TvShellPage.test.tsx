@@ -68,7 +68,7 @@ describe('TvSplash (T46 §4)', () => {
     expect(document.querySelector('[data-tv-splash]')).toBeNull();
   });
 
-  it('never owns the screen for more than a second, even while the listing is slow', () => {
+  it('never owns the screen for more than five seconds, even while the listing is slow', () => {
     vi.useFakeTimers();
     render(<TvSplash ready={false} />);
     expect(document.querySelector('[data-tv-splash]')).not.toBeNull();

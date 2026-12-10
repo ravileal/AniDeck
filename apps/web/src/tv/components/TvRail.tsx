@@ -177,7 +177,7 @@ export function TvSidebar({
     >
       <div className="tv-sidebar-head">
         <span className="tv-sidebar-brand" aria-hidden="true">
-          <span className="tv-sidebar-dot" />
+          <img className="tv-sidebar-logo" src="/brand/anideck-mark.webp" alt="" />
           <span className="tv-sidebar-wordmark">at</span>
         </span>
         <button

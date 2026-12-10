@@ -448,17 +448,16 @@
   opacity: 1;
 }
 
-.tv-sidebar-dot {
-  width: 14px;
-  height: 14px;
+.tv-sidebar-logo {
+  width: 24px;
+  height: 24px;
   flex: none;
-  border-radius: 999px;
-  background: var(--accent);
+  object-fit: contain;
 }
 
-.tv-sidebar-dot {
-  width: 18px;
-  height: 18px;
+.tv-sidebar[data-expanded='true'] .tv-sidebar-logo {
+  width: 28px;
+  height: 28px;
 }
 
 .tv-sidebar-toggle {

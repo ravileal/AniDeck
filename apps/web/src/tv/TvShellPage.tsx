@@ -56,10 +56,10 @@ import { TvStageProvider } from './tvStageProvider';
  */
 
 /** How long the splash stays at minimum, so a fast api does not make it blink. */
-export const SPLASH_MIN_MS = 420;
+export const SPLASH_MIN_MS = 3_000;
 
 /** The hard ceiling: the splash never owns the screen for longer than this. */
-export const SPLASH_MAX_MS = 1_000;
+export const SPLASH_MAX_MS = 5_000;
 
 export { DEFAULT_TV_RAIL_ITEMS, TvSidebar, TV_SIDEBAR_MAX_ITEMS };
 export type { TvRailItem, TvSidebarProps } from './components/TvRail';
