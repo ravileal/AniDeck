@@ -216,29 +216,43 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(splash()).toBeNull();
   });
 
-  it('paints one vector lockup, no text, no alt text, no second source', () => {
+  it('paints one vector asset in three windows, no text, no alt text, no second source', () => {
     render(<TvSplash ready={false} />);
     const node = splash() as HTMLElement;
     const lockup = node.querySelector('[data-tv-splash-stage]');
-    const image = node.querySelector('img');
+    const images = [...node.querySelectorAll('img')];
 
     expect(lockup).not.toBeNull();
-    expect(image).not.toBeNull();
-    expect(image?.getAttribute('src')).toBe('/brand/splash-lockup.svg');
-    expect(image?.getAttribute('alt')).toBe('');
+    // One asset, three windows: «Ani», the mark and «eck». It is what lets the words leave while
+    // the mark stays, without a second file and without inlining the SVG.
+    expect(images).toHaveLength(3);
+    for (const image of images) {
+      expect(image.getAttribute('src')).toBe('/brand/splash-lockup.svg');
+      expect(image.getAttribute('alt')).toBe('');
+      expect(image.hasAttribute('srcset')).toBe(false);
+    }
+    expect(node.querySelectorAll('[data-splash-layer="words"]')).toHaveLength(2);
+    expect(node.querySelector('[data-splash-layer="mark"]')).not.toBeNull();
+    // Every window carries its own slice of the artwork, and the slices differ.
+    const slices = ['ani', 'eck'].map(
+      (side) => declarations(`.tv-splash-logo[data-splash-side='${side}']`)['clip-path'] ?? '',
+    );
+    slices.push(declarations(".tv-splash-logo[data-splash-layer='mark']")['clip-path'] ?? '');
+    expect(slices.every((slice) => slice.startsWith('inset('))).toBe(true);
+    expect(new Set(slices).size).toBe(3);
+    // The deck behind the mark: three cards, painted under the mark's own window.
+    expect(node.querySelectorAll('.tv-splash-card')).toHaveLength(3);
     // The screen is the brand: a viewer must never read a word the app itself did not write.
     expect(node.textContent).toBe('');
-    // And a single asset: a second `srcset` source would let the TV pick a soft frame.
-    expect(node.querySelectorAll('img')).toHaveLength(1);
-    expect(image?.hasAttribute('srcset')).toBe(false);
   });
 
   it('animates only transform and opacity: no blur, no mask, no layout property', () => {
     const entering = [
-      'tv-splash-stage-in',
-      'tv-splash-glow-in',
+      'tv-splash-zoom',
       'tv-splash-breathe',
-      'tv-splash-sweep',
+      'tv-splash-words',
+      'tv-splash-words-eck',
+      'tv-splash-fan',
     ]
       .map(keyframes)
       .join('\n');
@@ -274,14 +288,14 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(rule.overflow).toBe('hidden');
     expect(Number(rule['z-index'])).toBeGreaterThan(0);
 
-    // Reduced motion keeps the brand card, drops the movement.
+    // Reduced motion keeps the brand card, drops the movement: the GIF's first frame, frozen.
     const reduced = css().slice(css().indexOf('@media (prefers-reduced-motion: reduce)'));
     expect(reduced).not.toBe('');
     for (const selector of [
-      '.tv-splash-glow',
       '.tv-splash-stage',
       '.tv-splash-lockup',
-      '.tv-splash-sweep',
+      '.tv-splash-logo',
+      '.tv-splash-card',
     ]) {
       expect(reduced).toContain(selector);
     }
@@ -297,23 +311,116 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(strip(repoFile('webos/index.html'))).toContain(strip(field ?? ''));
   });
 
-  it('gives the webOS shell the same entrance, the same field and the same three seconds', () => {
+  it('keeps the webOS shell on the same three seconds, the same field and the same first frame', () => {
     const shell = repoFile('webos/index.html');
     expect(shell).not.toBe('');
 
     expect(shell).toMatch(/SPLASH_MIN_MS\s*=\s*3000/);
-    for (const name of [
-      'tv-splash-stage-in',
-      'tv-splash-glow-in',
-      'tv-splash-breathe',
-      'tv-splash-sweep',
-    ]) {
-      expect(shell, `the shell needs @keyframes ${name}`).toContain(`@keyframes ${name}`);
-    }
     expect(shell).toContain('prefers-reduced-motion');
+    // The shell paints the GIF's first frame, so it ships the same unclipped lockup.
     expect(shell).toContain('splash-lockup.svg');
     // The shell may not paint a grain, a spinner or a status line over the brand.
     expect(shell).not.toContain('splash-wordmark.webp');
+  });
+
+  /** One declaration of `tv.css`, asserted to appear in the shell's own document verbatim. */
+  const shellCarries =
+    (shell: string) =>
+    (selector: string, property: string): string => {
+      const value = declarations(selector)[property] ?? '';
+      expect(value, `${selector} declares ${property}`).not.toBe('');
+      expect(shell, `the shell carries ${selector}'s ${property}`).toContain(value);
+      return value;
+    };
+
+  it('carries the same three windows in the shell as in tv.css, literally', () => {
+    // The shell is a separate document and cannot import `tv.css`, so the two copies are compared
+    // string by string: a window that changes on one side only is a flash on the handoff.
+    const shell = repoFile('webos/index.html');
+    expect(shell).not.toBe('');
+
+    const expectInBoth = shellCarries(shell);
+    const slices = ['ani', 'eck'].map((side) =>
+      expectInBoth(`.tv-splash-logo[data-splash-side='${side}']`, 'clip-path'),
+    );
+    slices.push(expectInBoth(".tv-splash-logo[data-splash-layer='mark']", 'clip-path'));
+    expect(new Set(slices).size).toBe(3);
+  });
+
+  it('carries the same deck in the shell as in tv.css, literally', () => {
+    const shell = repoFile('webos/index.html');
+    expect(shell).not.toBe('');
+
+    const expectInBoth = shellCarries(shell);
+    for (const card of ['1', '2', '3']) {
+      const selector = `.tv-splash-card[data-card='${card}']`;
+      expectInBoth(selector, 'background');
+      expectInBoth(selector, 'animation-delay');
+      expect(shell).toContain(`--fan: ${declarations(selector)['--fan'] ?? ''}`);
+    }
+  });
+
+  it('carries the same beats in the shell as in tv.css, literally', () => {
+    const shell = repoFile('webos/index.html');
+    expect(shell).not.toBe('');
+
+    for (const name of [
+      'tv-splash-zoom',
+      'tv-splash-breathe',
+      'tv-splash-words',
+      'tv-splash-words-eck',
+      'tv-splash-fan',
+    ]) {
+      const block = keyframes(name);
+      expect(block, `tv.css declares @keyframes ${name}`).not.toBe('');
+      expect(shell, `the shell declares @keyframes ${name}`).toContain(`@keyframes ${name}`);
+      // Every stop of every beat is in the shell too.
+      for (const stop of block.match(/\d+(?:\.\d+)?%/g) ?? []) {
+        expect(shell, `the shell carries ${name}'s ${stop} stop`).toContain(stop);
+      }
+    }
+  });
+
+  it('pins the GIF beats the choreography was measured against', () => {
+    // The camera push: 135.6 px → 150 px of the mark in a 360 px frame is 1.106.
+    expect(keyframes('tv-splash-zoom')).toContain('scale(1.106)');
+    // The wordmark: the reference's own left edge at 0.5 s, 1.0 s, 1.5 s and 1.8 s of the 2.2 s
+    // window is 22.7 %, 45.4 %, 68 % and 82 % of it, and those are the steps in the stylesheet.
+    for (const stop of ['22.7%', '45.4%', '68%', '82%']) {
+      expect(keyframes('tv-splash-words'), `the wordmark step at ${stop}`).toContain(stop);
+      expect(keyframes('tv-splash-words-eck'), `the mirrored step at ${stop}`).toContain(stop);
+    }
+    // The deck opens in the last ~0.8 s: the three cards are staggered 100 ms apart.
+    const delays = ['2080ms', '1980ms', '1880ms'];
+    for (const delay of delays) {
+      expect(css()).toContain(`animation-delay: ${delay}`);
+    }
+    // And the frame lasts exactly the reference's 3.000 s, so the hold lands on its last frame.
+    expect(SPLASH_MIN_MS).toBe(3_000);
+  });
+
+  it('opens on the GIF last frame when the shell handed over, with no replay', () => {
+    // `#splash` means the shell already played the whole frame: the app writes the end state out
+    // and turns every animation off, so the handoff is one still image instead of a second push.
+    const rule = new RegExp("\\.tv-splash\\[data-entry='settled'\\] ([^{]+)\\{([^}]*)\\}", 'g');
+    const rules = [...css().matchAll(rule)].map((match) => [match[1], match[2]] as const);
+    const bodies = (selector: string): string =>
+      rules
+        .filter(([target]) =>
+          (target ?? '')
+            .split(',')
+            .map((name) => name.trim())
+            .some((name) => name === selector || name.endsWith(` ${selector}`)),
+        )
+        .map(([, body]) => body)
+        .join(';');
+
+    expect(bodies('.tv-splash-stage')).toMatch(/transform:\s*scale\(1\.106\)/);
+    expect(bodies(".tv-splash-logo[data-splash-layer='words']")).toMatch(/opacity:\s*0/);
+    expect(bodies('.tv-splash-card')).toMatch(/opacity:\s*1/);
+    // Every layer is switched off: the handoff paints one still frame, not a second push.
+    expect(bodies('.tv-splash-stage')).toMatch(/animation:\s*none/);
+    expect(bodies('.tv-splash-logo')).toMatch(/animation:\s*none/);
   });
 
   it('does not replay the entrance when the app was opened by the webOS shell', () => {

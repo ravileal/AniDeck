@@ -963,83 +963,126 @@
   opacity: 0;
 }
 
-/* Ambient brand light behind the mark: cyan on one side, magenta on the other, never a lamp. */
-.tv-splash-glow {
-  position: absolute;
-  width: min(160vw, 2600px);
-  height: min(160vw, 2600px);
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgb(56 189 248 / 20%) 0%,
-    rgb(244 63 140 / 12%) 46%,
-    transparent 72%
-  );
-  animation: tv-splash-glow-in 2400ms 80ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* The lockup's entrance: a short rise and a 3 % scale, never a blur. */
+/*
+ * The GIF's camera push: 1.000 → 1.106 across the three seconds of the frame, measured off the
+ * reference (the mark goes 135.6 px to 150 px tall in a 360 px frame). The origin is the frame's
+ * centre, which is where the mark sits, so the wordmark slides off around it instead of the whole
+ * card drifting.
+ */
 .tv-splash-stage {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: min(100vw, 2000px);
-  animation: tv-splash-stage-in 1000ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+  animation: tv-splash-zoom 2900ms cubic-bezier(0.45, 0, 0.25, 1) both;
 }
 
-/* A 1.2 % breath for the four seconds the frame is held, so it is alive instead of a still. */
+/*
+ * The artwork's frame: 131.3 % of the frame height, so the lockup is 80.6 % of the frame's width —
+ * the size the GIF opens with (516 of 640 px) and the reason its wordmark reaches the edges.
+ * `inset: 0; margin: auto` centres it even when it is wider than the frame, which is exactly what
+ * this composition is.
+ */
 .tv-splash-lockup {
-  width: 100%;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(233.4vh, 131.3vw);
+  aspect-ratio: 16 / 9;
   will-change: transform;
   animation: tv-splash-breathe 4600ms 1000ms ease-in-out both;
 }
 
+/* One asset, three windows: each layer is the whole SVG, clipped to the slice it may paint. */
 .tv-splash-logo {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  max-width: 100%;
-  height: auto;
-  max-height: 100vh;
+  height: 100%;
   object-fit: contain;
 }
 
-/* A single diagonal band of low light crossing the field once. */
-.tv-splash-sweep {
+/*
+ * The windows, as `clip-path` insets of the 1600×900 artwork. «Ani» spans x 310–629, the mark
+ * x 694–915 and «eck» x 953–1291, all of it between y 321 and 578; each window takes its slice
+ * plus the gap on each side, so no cut lands on a painted edge. The webOS shell carries the same
+ * three strings (it cannot import this file) and `TvShellPage.test.tsx` compares them literally.
+ */
+.tv-splash-logo[data-splash-side='ani'] {
+  clip-path: inset(39% 59.5% 38% 18.4%);
+}
+
+.tv-splash-logo[data-splash-side='eck'] {
+  clip-path: inset(39% 18.4% 38% 59.5%);
+}
+
+.tv-splash-logo[data-splash-layer='mark'] {
+  z-index: 2;
+  clip-path: inset(32% 41% 32% 41%);
+}
+
+.tv-splash-logo[data-splash-layer='words'] {
+  z-index: 1;
+  animation: tv-splash-words 2200ms linear both;
+}
+
+.tv-splash-logo[data-splash-side='eck'] {
+  animation-name: tv-splash-words-eck;
+}
+
+.tv-splash-logo[data-splash-layer='mark'] {
+  z-index: 2;
+}
+
+/* The deck behind the mark; it paints under the words so the fan appears from behind the D. */
+.tv-splash-cards {
   position: absolute;
-  top: -30%;
-  bottom: -30%;
-  left: 0;
-  width: 46%;
-  opacity: 0;
-  background: linear-gradient(90deg, transparent 40%, rgb(255 255 255 / 22%) 50%, transparent 60%);
+  inset: 0;
+  z-index: 0;
+}
+
+.tv-splash-card {
+  position: absolute;
+  top: 35.7%;
+  left: 39.4%;
+  width: 5.4%;
+  height: 25.8%;
+  border-radius: 1.1% / 2%;
+  transform-origin: 100% 50%;
   will-change: transform, opacity;
-  animation: tv-splash-sweep 1500ms 550ms cubic-bezier(0.33, 0, 0.2, 1) both;
+  animation: tv-splash-fan 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-@keyframes tv-splash-glow-in {
-  from {
-    opacity: 0;
-    transform: scale(0.78);
-  }
-  55% {
-    opacity: 1;
-  }
-  to {
-    opacity: 0.72;
-    transform: scale(1.04);
-  }
+/*
+ * Back to front, and staggered the way the GIF opens them: the far card leads. The colours are the
+ * ones sampled off the reference's final frame (cyan #31a5bc, amber #f3b242, magenta #d94b77).
+ */
+.tv-splash-card[data-card='3'] {
+  --fan: -24deg;
+  animation-delay: 1880ms;
+  background: #31a5bc;
 }
 
-@keyframes tv-splash-stage-in {
+.tv-splash-card[data-card='2'] {
+  --fan: -12deg;
+  animation-delay: 1980ms;
+  background: #f3b242;
+}
+
+.tv-splash-card[data-card='1'] {
+  --fan: -2deg;
+  animation-delay: 2080ms;
+  background: #d94b77;
+}
+
+/* The push: the mark grows while the frame stays put, which is what the GIF's camera does. */
+@keyframes tv-splash-zoom {
   from {
-    opacity: 0;
-    transform: translate3d(0, 26px, 0) scale(0.945);
+    transform: scale(1);
   }
   to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: scale(1.106);
   }
 }
 
@@ -1055,70 +1098,135 @@
   }
 }
 
-@keyframes tv-splash-sweep {
+/*
+ * «Ani» slides under the mark and ghosts out: the reference has its left edge walking from 63 px to
+ * 221 px of 640 while the letters grow ~10 %, so the slide is 13.3 % of the artwork's width.
+ */
+@keyframes tv-splash-words {
   from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  /* The percentages below are the reference's own left edge, measured frame by frame. */
+  22.7% {
+    transform: translate3d(0.4%, 0, 0);
+  }
+  45.4% {
+    transform: translate3d(3.1%, 0, 0);
+  }
+  68% {
+    transform: translate3d(8.7%, 0, 0);
+  }
+  82% {
+    transform: translate3d(15.5%, 0, 0);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(19.5%, 0, 0);
+  }
+  95% {
     opacity: 0;
-    transform: translate3d(-120%, 0, 0) skewX(-12deg);
-  }
-  18% {
-    opacity: 1;
-  }
-  72% {
-    opacity: 1;
+    transform: translate3d(23.5%, 0, 0);
   }
   to {
     opacity: 0;
-    transform: translate3d(300%, 0, 0) skewX(-12deg);
+    transform: translate3d(26%, 0, 0);
+  }
+}
+
+/* «eck» mirrors it: the same measured curve, negated. */
+@keyframes tv-splash-words-eck {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  22.7% {
+    transform: translate3d(-0.4%, 0, 0);
+  }
+  45.4% {
+    transform: translate3d(-3.1%, 0, 0);
+  }
+  68% {
+    transform: translate3d(-8.7%, 0, 0);
+  }
+  82% {
+    transform: translate3d(-15.5%, 0, 0);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(-21%, 0, 0);
+  }
+  95% {
+    opacity: 0;
+    transform: translate3d(-25.5%, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-29%, 0, 0);
+  }
+}
+
+@keyframes tv-splash-fan {
+  from {
+    opacity: 0;
+    transform: translate3d(2%, 0, 0) rotate(0deg) scale(0.9);
+  }
+  45% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-1%, 0, 0) rotate(var(--fan)) scale(1);
   }
 }
 
 /*
- * The webOS shell handed over mid-frame (`#splash`): the app starts on the frame the shell left,
- * with no second entrance. The breath continues; the sweep is already spent.
+ * The webOS shell handed over after playing the whole frame (`#splash`): the app opens on the GIF's
+ * last frame — the mark with its deck open, the words already gone — and does not replay a second
+ * of movement over it. Every animation is off and the end state is written out, so the handoff is
+ * one still image, like the shell's last frame.
  */
 .tv-splash[data-entry='settled'] .tv-splash-stage,
-.tv-splash[data-entry='settled'] .tv-splash-glow {
-  opacity: 1;
+.tv-splash[data-entry='settled'] .tv-splash-lockup,
+.tv-splash[data-entry='settled'] .tv-splash-logo,
+.tv-splash[data-entry='settled'] .tv-splash-card {
   animation: none;
 }
 
-.tv-splash[data-entry='settled'] .tv-splash-glow {
-  opacity: 0.72;
+.tv-splash[data-entry='settled'] .tv-splash-stage {
+  transform: scale(1.106);
 }
 
-.tv-splash[data-entry='settled'] .tv-splash-sweep {
+.tv-splash[data-entry='settled'] .tv-splash-logo[data-splash-layer='words'] {
   opacity: 0;
-  animation: none;
+}
+
+.tv-splash[data-entry='settled'] .tv-splash-card {
+  opacity: 1;
+  transform: translate3d(-1%, 0, 0) rotate(var(--fan));
 }
 
 /*
- * Reduced motion: the brand card stays, the movement goes. The fade-out is an opacity transition,
- * not motion, and it is the one thing that keeps the handoff from flashing.
+ * Reduced motion: the brand card stays, the movement goes — and it stays on the GIF's first frame,
+ * the full lockup, because that is the image the shell paints.
  */
 @media (prefers-reduced-motion: reduce) {
-  .tv-splash-glow,
   .tv-splash-stage,
   .tv-splash-lockup,
-  .tv-splash-sweep {
+  .tv-splash-logo,
+  .tv-splash-card {
     animation: none;
   }
 
-  .tv-splash-glow {
-    opacity: 0.72;
+  .tv-splash-stage,
+  .tv-splash-lockup,
+  .tv-splash-logo {
     transform: none;
   }
 
-  .tv-splash-stage {
-    opacity: 1;
-    transform: none;
-  }
-
-  .tv-splash-lockup {
-    transform: none;
-  }
-
-  .tv-splash-sweep {
+  .tv-splash-card {
     opacity: 0;
+    transform: none;
   }
 }
 

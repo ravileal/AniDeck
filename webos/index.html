@@ -18,21 +18,19 @@
       }
 
       /*
-       * The resolving frame. While the shell resolves the URL and probes the host, the screen shows
-       * the same opening frame as the app's `/tv` splash — the AniDeck vector lockup with its CSS
-       * entrance, glow, breath and sweep (`apps/web/src/tv/tv.css`, `tv-splash-*`) — and no words
-       * at all: no status line, no URL. A viewer waiting for the app must not read text that the
-       * app itself never shows.
+       * The resolving frame: the same opening frame as the app's `/tv` splash — the AniDeck lockup
+       * with the choreography measured off `design/source/splash.gif` — and no words at all: no
+       * status line, no URL. A viewer waiting for the app must not read text that the app itself
+       * never shows.
        *
-       * The field below is character-for-character the `.tv-splash` background in the app: the
-       * handoff is a document change, and a different black would flash.
+       * The field below is character-for-character the `.tv-splash` background in the app, and the
+       * three `clip-path` insets, the card colours and the beats are the same strings as `tv.css`:
+       * the handoff is a document change, and a different frame would flash. This document cannot
+       * import the app's stylesheet, so `TvShellPage.test.tsx` compares the two literally.
        */
       #splash {
         position: fixed;
         inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
         overflow: hidden;
         pointer-events: none;
         background: radial-gradient(78% 68% at 50% 45%, #0b1a2b 0%, #060d16 52%, #03080d 100%);
@@ -44,84 +42,95 @@
         display: none;
       }
 
-      #splash .brand-glow {
-        position: absolute;
-        width: min(160vw, 2600px);
-        height: min(160vw, 2600px);
-        border-radius: 50%;
-        background: radial-gradient(
-          closest-side,
-          rgb(56 189 248 / 20%) 0%,
-          rgb(244 63 140 / 12%) 46%,
-          transparent 72%
-        );
-        animation: tv-splash-glow-in 2400ms 80ms cubic-bezier(0.16, 1, 0.3, 1) both;
-      }
-
+      /* The GIF's camera push: 1.000 → 1.106 across the three seconds of the frame. */
       #splash .brand-stage {
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: min(100vw, 2000px);
-        animation: tv-splash-stage-in 1000ms cubic-bezier(0.22, 1, 0.36, 1) both;
-        will-change: transform, opacity;
+        position: absolute;
+        inset: 0;
+        will-change: transform;
+        animation: tv-splash-zoom 2900ms cubic-bezier(0.45, 0, 0.25, 1) both;
       }
 
+      /* The artwork's frame: 131.3 % of the frame height, so the lockup is 80.6 % of its width. */
       #splash .brand-lockup {
-        width: 100%;
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        translate: -50% -50%;
+        width: min(233.4vh, 131.3vw);
+        aspect-ratio: 16 / 9;
         will-change: transform;
         animation: tv-splash-breathe 4600ms 1000ms ease-in-out both;
       }
 
       #splash .brand-logo {
+        position: absolute;
+        inset: 0;
         display: block;
         width: 100%;
-        max-width: 100%;
-        height: auto;
-        max-height: 100vh;
+        height: 100%;
         object-fit: contain;
       }
 
-      #splash .brand-sweep {
+      #splash .brand-logo[data-side='ani'] {
+        z-index: 1;
+        clip-path: inset(39% 59.5% 38% 18.4%);
+        animation: tv-splash-words 2200ms linear both;
+      }
+
+      #splash .brand-logo[data-side='eck'] {
+        z-index: 1;
+        clip-path: inset(39% 18.4% 38% 59.5%);
+        animation: tv-splash-words-eck 2200ms linear both;
+      }
+
+      #splash .brand-logo[data-layer='mark'] {
+        z-index: 2;
+        clip-path: inset(32% 41% 32% 41%);
+      }
+
+      /* The deck behind the mark, painted under the words so the fan appears from behind the D. */
+      #splash .brand-cards {
         position: absolute;
-        top: -30%;
-        bottom: -30%;
-        left: 0;
-        width: 46%;
-        opacity: 0;
-        background: linear-gradient(
-          90deg,
-          transparent 40%,
-          rgb(255 255 255 / 22%) 50%,
-          transparent 60%
-        );
+        inset: 0;
+        z-index: 0;
+      }
+
+      #splash .brand-card {
+        position: absolute;
+        top: 35.7%;
+        left: 39.4%;
+        width: 5.4%;
+        height: 25.8%;
+        border-radius: 1.1% / 2%;
+        transform-origin: 100% 50%;
         will-change: transform, opacity;
-        animation: tv-splash-sweep 1500ms 550ms cubic-bezier(0.33, 0, 0.2, 1) both;
+        animation: tv-splash-fan 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
       }
 
-      @keyframes tv-splash-glow-in {
-        from {
-          opacity: 0;
-          transform: scale(0.78);
-        }
-        55% {
-          opacity: 1;
-        }
-        to {
-          opacity: 0.72;
-          transform: scale(1.04);
-        }
+      #splash .brand-card[data-card='3'] {
+        --fan: -24deg;
+        animation-delay: 1880ms;
+        background: #31a5bc;
       }
 
-      @keyframes tv-splash-stage-in {
+      #splash .brand-card[data-card='2'] {
+        --fan: -12deg;
+        animation-delay: 1980ms;
+        background: #f3b242;
+      }
+
+      #splash .brand-card[data-card='1'] {
+        --fan: -2deg;
+        animation-delay: 2080ms;
+        background: #d94b77;
+      }
+
+      @keyframes tv-splash-zoom {
         from {
-          opacity: 0;
-          transform: translate3d(0, 26px, 0) scale(0.945);
+          transform: scale(1);
         }
         to {
-          opacity: 1;
-          transform: translate3d(0, 0, 0) scale(1);
+          transform: scale(1.106);
         }
       }
 
@@ -137,46 +146,97 @@
         }
       }
 
-      @keyframes tv-splash-sweep {
+      @keyframes tv-splash-words {
         from {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+        }
+        22.7% {
+          transform: translate3d(0.4%, 0, 0);
+        }
+        45.4% {
+          transform: translate3d(3.1%, 0, 0);
+        }
+        68% {
+          transform: translate3d(8.7%, 0, 0);
+        }
+        82% {
+          transform: translate3d(15.5%, 0, 0);
+        }
+        88% {
+          opacity: 1;
+          transform: translate3d(19.5%, 0, 0);
+        }
+        95% {
           opacity: 0;
-          transform: translate3d(-120%, 0, 0) skewX(-12deg);
-        }
-        18% {
-          opacity: 1;
-        }
-        72% {
-          opacity: 1;
+          transform: translate3d(23.5%, 0, 0);
         }
         to {
           opacity: 0;
-          transform: translate3d(300%, 0, 0) skewX(-12deg);
+          transform: translate3d(26%, 0, 0);
+        }
+      }
+
+      @keyframes tv-splash-words-eck {
+        from {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+        }
+        22.7% {
+          transform: translate3d(-0.4%, 0, 0);
+        }
+        45.4% {
+          transform: translate3d(-3.1%, 0, 0);
+        }
+        68% {
+          transform: translate3d(-8.7%, 0, 0);
+        }
+        82% {
+          transform: translate3d(-15.5%, 0, 0);
+        }
+        88% {
+          opacity: 1;
+          transform: translate3d(-21%, 0, 0);
+        }
+        95% {
+          opacity: 0;
+          transform: translate3d(-25.5%, 0, 0);
+        }
+        to {
+          opacity: 0;
+          transform: translate3d(-29%, 0, 0);
+        }
+      }
+
+      @keyframes tv-splash-fan {
+        from {
+          opacity: 0;
+          transform: translate3d(2%, 0, 0) rotate(0deg) scale(0.9);
+        }
+        45% {
+          opacity: 1;
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(-1%, 0, 0) rotate(var(--fan)) scale(1);
         }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #splash .brand-glow,
         #splash .brand-stage,
         #splash .brand-lockup,
-        #splash .brand-sweep {
+        #splash .brand-logo,
+        #splash .brand-card {
           animation: none;
         }
 
-        #splash .brand-glow {
-          opacity: 0.72;
+        #splash .brand-stage,
+        #splash .brand-lockup,
+        #splash .brand-logo {
           transform: none;
         }
 
-        #splash .brand-stage {
-          opacity: 1;
-          transform: none;
-        }
-
-        #splash .brand-lockup {
-          transform: none;
-        }
-
-        #splash .brand-sweep {
+        #splash .brand-card {
           opacity: 0;
         }
       }
@@ -214,13 +274,18 @@
   </head>
   <body>
     <div id="splash" aria-hidden="true">
-      <div class="brand-glow"></div>
       <div class="brand-stage">
         <div class="brand-lockup">
-          <img class="brand-logo" src="splash-lockup.svg" alt="" />
+          <div class="brand-cards">
+            <span class="brand-card" data-card="3"></span>
+            <span class="brand-card" data-card="2"></span>
+            <span class="brand-card" data-card="1"></span>
+          </div>
+          <img class="brand-logo" data-side="ani" src="splash-lockup.svg" alt="" />
+          <img class="brand-logo" data-side="eck" src="splash-lockup.svg" alt="" />
+          <img class="brand-logo" data-layer="mark" src="splash-lockup.svg" alt="" />
         </div>
       </div>
-      <div class="brand-sweep"></div>
     </div>
     <div id="status"></div>
     <script src="config.js"></script>
