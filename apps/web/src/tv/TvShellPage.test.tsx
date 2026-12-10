@@ -289,7 +289,7 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
   });
 
   it('animates only transform and opacity: no blur, no mask, no layout property', () => {
-    const entering = ['tv-splash-zoom', 'tv-splash-words', 'tv-splash-words-eck', 'tv-splash-fan']
+    const entering = ['tv-splash-zoom', 'tv-splash-words', 'tv-splash-words-eck', 'tv-splash-sheet']
       .map(keyframes)
       .join('\n');
 
@@ -379,23 +379,27 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     for (const delay of delays) {
       expect(css()).toContain(`animation-delay: ${delay}`);
     }
-    // The cards fan from a pivot at each card's bottom-right corner, so the deck converges at the
-    // mark's lower left (measured off the GIF's last frame), in the reference's own colours.
-    expect(declarations('.tv-splash-card')['transform-origin']).toBe('100% 100%');
-    // The fan easing is fitted to the cyan sliver's top-left corner trajectory in the reference
-    // (38 % of the turn at +220 ms, 62 % at +320 ms, 84 % at +420 ms — the old curve was at 76 %
-    // already at +220 ms and measured 12 px too far left at the 2.1 s beat).
-    expect(css()).toContain('tv-splash-fan 900ms cubic-bezier(0.65, 0.9, 0.25, 1)');
-    // The angles are the reference's own, measured frame by frame off `splash.gif`: the two back
-    // cards lean hard and the front one is square to the frame. The old rigid −17/−13/−9 fan tilted
-    // the front card's right edge 20 px across the D's 19 px stem (x 257–275 at 640×360), hiding
-    // 13 px of it and leaving the black band that read as a border around the mark.
-    for (const fan of ['--fan: -19deg', '--fan: -4deg', '--fan: 0deg']) {
-      expect(css(), `the deck fan ${fan}`).toContain(fan);
+    // The cards are traced wedges, not rotated rectangles: the operator saw the rotation's square
+    // corner hanging below the deck's foot as a crooked card. The entry is composited only.
+    expect(css()).toContain('tv-splash-sheet 900ms cubic-bezier(0.65, 0.9, 0.25, 1)');
+    for (const [card, fill] of [
+      [
+        '3',
+        'linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 50%)), linear-gradient(180deg, #5bdff3, #345a9a 85%, #2f4e8e)',
+      ],
+      [
+        '2',
+        'linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 50%)), linear-gradient(180deg, #f3b244, #a96432)',
+      ],
+      [
+        '1',
+        'linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 44%)), linear-gradient(180deg, #ee4d78, #7a2f63)',
+      ],
+    ] as const) {
+      const own = declarations(`.tv-splash-card[data-card='${card}']`);
+      expect(own['clip-path'], `card ${card} is a traced polygon`).toMatch(/^polygon\(/);
+      expect(own['background']?.replace(/\s+/g, ' '), `card ${card} fill`).toBe(fill);
     }
-    expect(declarations(".tv-splash-card[data-card='3']").background).toBe('#48bbe3');
-    expect(declarations(".tv-splash-card[data-card='2']").background).toBe('#eea345');
-    expect(declarations(".tv-splash-card[data-card='1']").background).toBe('#d94b77');
     // The words keep full opacity until they have slid under the mark (measured: the reference's
     // edge letters are still crisp at 2.0 s); the fade only closes the last 5 % of the window.
     expect(keyframes('tv-splash-words')).toMatch(/95% \{\s*opacity: 1/);

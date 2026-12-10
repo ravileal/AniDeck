@@ -1104,66 +1104,74 @@
 }
 
 /*
- * The deck is three slivers tucked along the D's left edge, measured frame by frame off the GIF's
- * last frame (640×360, the artwork's own scale). Each one is a card rotated about its bottom-right
- * corner, so the fan converges at the mark's lower left:
+ * The deck is three fanned sheets tucked along the D's left edge, and each one is a measured
+ * polygon — not a rectangle turned by `rotate`. `rotate` was the bug: a rotated rectangle keeps its
+ * four square corners, so one corner always hung below the sheet's foot and the sliver read as a
+ * tilted postcard instead of a page. The reference's sheets are wedges whose top edge leans up
+ * toward the mark and whose two sides converge to the deck's foot.
  *
- * - cyan (−19°, the far card) spans x 197–244, y 142–228 of the frame, 21.7 × 81.4 px;
- * - amber (−4°, the middle card) x 214–239, y 125–197, 20.1 × 70.8 px;
- * - the front card (0°, square to the frame) x 243–257, y 118–232: 7 px of colour, then the 7 px
- *   seam that ends exactly on the D's stem (the stem starts at x 257–259). Stopping there is what
- *   keeps the stem's 19 px whole and leaves no black band tracing the mark.
+ * The polygons are traced per card off frame 30 of `design/source/splash.gif` (640×360, the last
+ * frame of the camera push). Coordinates are % of each card's own box; the box is the wedge's
+ * bounding rectangle in % of the 16:9 lockup. The frame's scale maps exactly onto the lockup —
+ * x 258.5 px is 43.375 % (the D's stem), which is how the trace was calibrated.
  *
- * The angles are the reference's own, not a rigid fan: the two back cards lean hard while the
- * front one is square, which is why the slivers nest instead of reading as loose rectangles.
+ * Traced bounds, in the frame's pixels:
+ * - cyan: x 195–256, y 142–249; top-right tip (214,142), foot (256,249);
+ * - amber: x 214–254, y 124–234; top-right tip (236,124), foot (254,234);
+ * - rose: x 237–257.7, y 113–249; top edge to the stem at (257.7,113), foot (257.7,249).
+ *
+ * The black between the sheets is geometry, not `box-shadow`: each wedge stops where the sheet in
+ * front of it starts, so the gap where that sheet casts its shadow is real empty space with the
+ * black field behind it — the crisp crevice of the launcher icon, instead of a tinted blur.
+ *
+ * The fills are the medians sampled down each sheet in the same frame, so they carry the lockup's
+ * own top-to-bottom fall instead of sitting flat (cyan #5bdff3→#2f4e8e, amber #f3b244→#a96432,
+ * rose #ee4d78→#7a2f63), plus a soft dark band on the front edge — the shadow the reference casts
+ * from the sheet in front (deck-only SSIM against frame 30: 0.684 flat, 0.713 with it).
  */
 .tv-splash-card {
   position: absolute;
-  width: 2.7%;
-  height: 15.6%;
-  border-radius: 12% / 2%;
-  transform-origin: 100% 100%;
-  will-change: transform, opacity;
-  /* Easing fitted to the cyan sliver's measured trajectory in the reference (see test). */
-  animation: tv-splash-fan 900ms cubic-bezier(0.65, 0.9, 0.25, 1) both;
+  will-change: opacity, transform;
+  /* The entry is composited only: the sheets slide out from under the mark and fade in (see
+     `tv-splash-sheet`); nothing here paints outside `opacity`/`transform`. */
+  animation: tv-splash-sheet 900ms cubic-bezier(0.65, 0.9, 0.25, 1) both;
 }
 
-/*
- * Back to front, and staggered the way the GIF opens them: the far card leads. The colours are the
- * medians sampled off the reference's final frame (cyan #48bbe3, amber #eea345, magenta #d94b77).
- * The two front cards cast a hard 3–5 px shadow on their leading edge — the GIF's own shadow
- * between the slivers — and the front card ends on a 7 px seam against the stem, so the deck reads
- * as separated sheets instead of one coloured block.
- */
+/* The far sheet opens first, then the middle, then the one against the mark — 100 ms apart. */
 .tv-splash-card[data-card='3'] {
-  --fan: -19deg;
-  top: 43.5%;
-  left: 39.5%;
+  top: 42.73%;
+  left: 36.55%;
+  width: 6.57%;
+  height: 20.47%;
+  clip-path: polygon(0% 10.3%, 31.1% 0%, 100% 100%, 1.6% 19.6%);
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 50%)),
+    linear-gradient(180deg, #5bdff3, #345a9a 85%, #2f4e8e);
   animation-delay: 1880ms;
-  background: #48bbe3;
 }
 
 .tv-splash-card[data-card='2'] {
-  --fan: -4deg;
-  top: 39.4%;
-  left: 40.1%;
-  width: 2.6%;
-  height: 13.5%;
-  box-shadow: -3px 0 0 #000;
+  top: 39.28%;
+  left: 38.59%;
+  width: 4.31%;
+  height: 21.05%;
+  clip-path: polygon(0% 10%, 55% 0%, 100% 100%, 0% 14.5%);
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 50%)),
+    linear-gradient(180deg, #f3b244, #a96432);
   animation-delay: 1980ms;
-  background: #eea345;
 }
 
 .tv-splash-card[data-card='1'] {
-  --fan: 0deg;
-  top: 38%;
-  left: 41.75%;
-  width: 1.5%;
-  height: 21.8%;
-  border-right: 7px solid #000;
-  box-shadow: -5px 0 0 #000;
+  top: 37.18%;
+  left: 41.07%;
+  width: 2.23%;
+  height: 26.02%;
+  clip-path: polygon(4.5% 5.9%, 100% 0%, 100% 100%, 85.5% 94.1%);
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0%) 72%, rgb(0 0 0 / 44%)),
+    linear-gradient(180deg, #ee4d78, #7a2f63);
   animation-delay: 2080ms;
-  background: #d94b77;
 }
 
 /* The push: the mark grows while the frame stays put, which is what the GIF's camera does. */
@@ -1256,17 +1264,22 @@
   }
 }
 
-@keyframes tv-splash-fan {
+/*
+ * The entry: a sheet slides out from behind the mark (12 % of its own width, measured between
+ * frames 24 and 30) and fades in. Only `transform` and `opacity` — no rotation, because the sheet's
+ * shape is its clip-path and turning it would tilt the traced contour off the mark.
+ */
+@keyframes tv-splash-sheet {
   from {
     opacity: 0;
-    transform: translate3d(2%, 0, 0) rotate(0deg) scale(0.9);
+    transform: translate3d(12%, 0, 0);
   }
   45% {
     opacity: 1;
   }
   to {
     opacity: 1;
-    transform: translate3d(-1%, 0, 0) rotate(var(--fan)) scale(1);
+    transform: translate3d(-1%, 0, 0);
   }
 }
 
@@ -1293,7 +1306,7 @@
 
 .tv-splash[data-entry='settled'] .tv-splash-card {
   opacity: 1;
-  transform: translate3d(-1%, 0, 0) rotate(var(--fan));
+  transform: translate3d(-1%, 0, 0);
 }
 
 /*
