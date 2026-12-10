@@ -312,74 +312,15 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     expect(strip(repoFile('webos/index.html'))).toContain(strip(field ?? ''));
   });
 
-  it('keeps the webOS shell on the same three seconds, the same field and the same first frame', () => {
+  it('hands over quickly so the app owns the single full choreography', () => {
     const shell = repoFile('webos/index.html');
     expect(shell).not.toBe('');
 
-    expect(shell).toMatch(/SPLASH_MIN_MS\s*=\s*3000/);
-    expect(shell).toContain('prefers-reduced-motion');
-    // The shell paints the GIF's first frame, so it ships the same unclipped lockup.
-    expect(shell).toContain('splash-lockup.svg');
-    // The shell may not paint a grain, a spinner or a status line over the brand.
-    expect(shell).not.toContain('splash-wordmark.webp');
-  });
-
-  /** One declaration of `tv.css`, asserted to appear in the shell's own document verbatim. */
-  const shellCarries =
-    (shell: string) =>
-    (selector: string, property: string): string => {
-      const value = declarations(selector)[property] ?? '';
-      expect(value, `${selector} declares ${property}`).not.toBe('');
-      expect(shell, `the shell carries ${selector}'s ${property}`).toContain(value);
-      return value;
-    };
-
-  it('carries the same three windows in the shell as in tv.css, literally', () => {
-    // The shell is a separate document and cannot import `tv.css`, so the two copies are compared
-    // string by string: a window that changes on one side only is a flash on the handoff.
-    const shell = repoFile('webos/index.html');
-    expect(shell).not.toBe('');
-
-    const expectInBoth = shellCarries(shell);
-    const slices = ['ani', 'eck'].map((side) =>
-      expectInBoth(`.tv-splash-logo[data-splash-side='${side}']`, 'clip-path'),
-    );
-    slices.push(expectInBoth(".tv-splash-logo[data-splash-layer='mark']", 'clip-path'));
-    expect(new Set(slices).size).toBe(3);
-  });
-
-  it('carries the same deck in the shell as in tv.css, literally', () => {
-    const shell = repoFile('webos/index.html');
-    expect(shell).not.toBe('');
-
-    const expectInBoth = shellCarries(shell);
-    for (const card of ['1', '2', '3']) {
-      const selector = `.tv-splash-card[data-card='${card}']`;
-      expectInBoth(selector, 'background');
-      expectInBoth(selector, 'animation-delay');
-      expect(shell).toContain(`--fan: ${declarations(selector)['--fan'] ?? ''}`);
-    }
-  });
-
-  it('carries the same beats in the shell as in tv.css, literally', () => {
-    const shell = repoFile('webos/index.html');
-    expect(shell).not.toBe('');
-
-    for (const name of [
-      'tv-splash-zoom',
-      'tv-splash-breathe',
-      'tv-splash-words',
-      'tv-splash-words-eck',
-      'tv-splash-fan',
-    ]) {
-      const block = keyframes(name);
-      expect(block, `tv.css declares @keyframes ${name}`).not.toBe('');
-      expect(shell, `the shell declares @keyframes ${name}`).toContain(`@keyframes ${name}`);
-      // Every stop of every beat is in the shell too.
-      for (const stop of block.match(/\d+(?:\.\d+)?%/g) ?? []) {
-        expect(shell, `the shell carries ${name}'s ${stop} stop`).toContain(stop);
-      }
-    }
+    // The shell only paints the dark field; the app plays the full GIF entrance once.
+    expect(shell).toMatch(/SPLASH_MIN_MS\s*=\s*200/);
+    expect(shell).not.toContain('splash-lockup.svg');
+    expect(shell).not.toMatch(/url\s*\+\s*['"]#splash/);
+    expect(shell).toContain('return base + route');
   });
 
   it('pins the GIF beats the choreography was measured against', () => {

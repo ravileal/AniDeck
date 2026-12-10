@@ -273,20 +273,7 @@
     </style>
   </head>
   <body>
-    <div id="splash" aria-hidden="true">
-      <div class="brand-stage">
-        <div class="brand-lockup">
-          <div class="brand-cards">
-            <span class="brand-card" data-card="3"></span>
-            <span class="brand-card" data-card="2"></span>
-            <span class="brand-card" data-card="1"></span>
-          </div>
-          <img class="brand-logo" data-side="ani" src="splash-lockup.svg" alt="" />
-          <img class="brand-logo" data-side="eck" src="splash-lockup.svg" alt="" />
-          <img class="brand-logo" data-layer="mark" src="splash-lockup.svg" alt="" />
-        </div>
-      </div>
-    </div>
+    <div id="splash" aria-hidden="true"></div>
     <div id="status"></div>
     <script src="config.js"></script>
     <script>
@@ -302,7 +289,7 @@
         var splash = document.getElementById('splash');
         var status = document.getElementById('status');
         var splashStartedAt = Date.now();
-        var SPLASH_MIN_MS = 3000;
+        var SPLASH_MIN_MS = 200;
 
         // Keep the opening frame for at least three seconds: a probe that answers in 40 ms must not
         // flash the brand and hand over before the viewer can read it.
@@ -311,12 +298,10 @@
           setTimeout(fn, remaining);
         }
 
-        // The `#splash` marker tells the app that this shell already held the frame: the app opens
-        // on the same image instead of replaying the entrance (see `SPLASH_CONTINUED_HASH` in
-        // TvShellPage.tsx). A hash, so no route ever sees it.
+        // The shell only paints the dark field: the app owns the single, full GIF choreography.
+        // Passing `#splash` would make the app open on the final frame and show a second splash.
         function appUrl() {
-          var url = base + route;
-          return url.indexOf('#') === -1 ? url + '#splash' : url;
+          return base + route;
         }
 
         // The splash is textless by design; only a dead end replaces it, and that is the one place
