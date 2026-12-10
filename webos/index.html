@@ -19,8 +19,8 @@
 
       /*
        * The resolving frame. While the shell resolves the URL and probes the host, the screen shows
-       * the same opening frame as the app's `/tv` splash — the dark radial field, the brand logo
-       * and the one slow pulse (`apps/web/src/tv/tv.css`, `tv-splash-*`) — and no words at all:
+       * the same opening frame as the app's `/tv` splash — the fullscreen AniDeck video
+       * (`apps/web/src/tv/tv.css`, `tv-splash-*`) — and no words at all:
        * no status line, no URL. A viewer waiting for the app must not read text that the app itself
        * never shows.
        */
@@ -35,11 +35,11 @@
         pointer-events: none;
       }
 
-      #splash .brand-logo {
+      #splash .brand-video {
         display: block;
-        width: clamp(320px, 56vw, 1100px);
-        height: auto;
-        filter: drop-shadow(0 18px 48px rgb(0 0 0 / 45%));
+        width: 100vw;
+        height: 100vh;
+        object-fit: cover;
       }
 
       /* The probe answered: the splash stays up until the browser hands over to the app. */
@@ -90,7 +90,19 @@
     </style>
   </head>
   <body>
-    <div id="splash" aria-hidden="true"><img class="brand-logo" src="splash.webp" alt="" /></div>
+    <div id="splash" aria-hidden="true">
+      <video
+        class="brand-video"
+        autoplay
+        muted
+        loop
+        playsinline
+        preload="auto"
+        poster="splash-poster.webp"
+      >
+        <source src="splash.mp4" type="video/mp4" />
+      </video>
+    </div>
     <div id="status"></div>
     <script src="config.js"></script>
     <script>

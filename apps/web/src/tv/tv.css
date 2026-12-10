@@ -944,22 +944,11 @@
   animation: tv-splash-in 260ms ease-out both;
 }
 
-.tv-splash-mark {
-  font-size: 40px;
-}
-
-.tv-splash-logo {
+.tv-splash-video {
   display: block;
-  width: clamp(320px, 56vw, 1100px);
-  height: auto;
-  filter: drop-shadow(0 18px 48px rgb(0 0 0 / 45%));
-}
-
-.tv-splash-tagline {
-  margin: 0;
-  color: var(--muted);
-  font-size: 22px;
-  letter-spacing: 0.04em;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;
 }
 
 @keyframes tv-splash-in {
@@ -1178,7 +1167,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tv-splash,
-  .tv-splash-mark,
   .tv-series[data-removing='true'] {
     animation: none;
   }

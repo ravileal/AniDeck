@@ -85,7 +85,7 @@ host e carrega a página atual a cada abertura.
 ## A tela de abertura (enquanto o shell resolve)
 
 O shell não escreve texto nenhum enquanto resolve a URL e sonda o host: pinta a mesma linguagem
-visual do splash do `/tv` — campo escuro radial, o logo da marca (`splash.webp`) e o pulso lento —
+visual do splash do `/tv` — o vídeo fullscreen da marca (`splash.mp4`, poster `splash-poster.webp`) —
 e entrega direto para o app. Texto só aparece no beco sem saída, onde ele é diagnóstico: servidor
 configurado mas inalcançável (endereço na tela e nova tentativa a cada 5s) ou nenhum servidor em
 `config.js`. Endereço e dica de retry existem ali e em nenhum outro lugar.
