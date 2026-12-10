@@ -73,7 +73,7 @@ import { useTvStage } from './tvStage';
  * above; OK opens the series (`/tv/series/:id`); Escape/461 clears a query and otherwise does
  * nothing (leaving the app is the platform's call).
  *
- * The page keeps its own scrollport (`.tv-home`, `overflow-y: auto`) because neither the browser nor
+ * The page keeps its own scrollport (`.tv-home`, `overflow-y: hidden`) because neither the browser nor
  * `scrollIntoView` knows about the page's top padding: an element whose `rect.top` is 0 is "visible"
  * to them and completely hidden under it. See `scrollDeltaFor`.
  */

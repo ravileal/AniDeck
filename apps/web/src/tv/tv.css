@@ -75,7 +75,9 @@
   height: 100vh;
   padding: 24px 0 72px;
   overflow-x: hidden;
-  overflow-y: auto;
+  /* No wheel/trackpad scroll and no visible scrollbar on the home: the ring's own pass still
+     moves scrollTop programmatically (an overflow:hidden box remains a scroll container). */
+  overflow-y: hidden;
   overscroll-behavior: contain;
   /* Belt and braces for any native `scrollIntoView` (the ring runs its own pass, see the .tsx):
      the top inset is generous enough that a card never lands under the top edge. */

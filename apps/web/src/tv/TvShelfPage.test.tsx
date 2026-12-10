@@ -1250,11 +1250,12 @@ describe('<TvShelfPage /> — a rolagem que não corta o primeiro cartão', () =
     expect(row.scrollLeft).toBe(0);
   });
 
-  it('a página é dona do próprio scroll e não carrega mais barra de busca', () => {
+  it('a página é dona do próprio scroll (sem roda nem barra) e não carrega mais barra de busca', () => {
     // `scroll-padding` is a property of a scroll container: the page has to *be* one for the native
     // path (and for `scrollIntoView` anywhere else in the bundle) to agree with the ring's pass.
+    // `hidden` keeps it a scroll container for those paths while removing the wheel and the bar.
     const home = cssRule('.tv-home');
-    expect(home).toMatch(/overflow-y: auto/);
+    expect(home).toMatch(/overflow-y: hidden/);
     expect(home).toMatch(/scroll-padding-top: 112px/);
     expect(home).toMatch(/height: 100vh/);
     // T51 §2: the field moved into the rail, so the sheet has no bar to be sticky.
