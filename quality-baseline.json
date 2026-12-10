@@ -4359,7 +4359,7 @@
       "statements": 12
     },
     "apps/web/src/main.tsx": {
-      "lines": 21,
+      "lines": 26,
       "functionLines": 0,
       "complexity": 0,
       "cognitive": 0,
