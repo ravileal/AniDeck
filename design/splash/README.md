@@ -82,6 +82,41 @@ node design/splash/tools/trace-artwork.js /tmp/wordmark-02.png design/splash/too
 | `evidence/lockup-4k-downscaled-1920x1080.png` | 3840×2160 render downscaled to 1920×1080 |
 | `evidence/compare-04-source-vs-vector.png` | `04.jpg` upscaled to 992 px (top, the old look) against the vector at the same size (bottom) |
 
+## Preview on the TV (or on the desktop)
+
+`design/splash/preview.html` is a static page: the real asset, the choreography from `tv.css`
+copied verbatim (snapshot of `96921fe`), no build and no framework. Serve the repository root and
+open it from the TV browser:
+
+```bash
+cd ~/projects/anime-tracker
+python3 -m http.server 8080 --bind 0.0.0.0
+hostname -I | awk '{print $1}'   # the address to type on the TV: http://<that-ip>:8080
+```
+
+Open `http://<that-ip>:8080/design/splash/preview.html` on the TV. The server must run from the
+repository root because the page loads the asset by its real path
+(`../../apps/web/public/brand/splash-lockup.svg`); if the TV cannot reach the host, check that both
+are on the same network and that port 8080 is not blocked by the host firewall.
+
+| Key | Does |
+| --- | --- |
+| `R` or click | replay the entry |
+| `L` | loop on/off (off freezes on the last frame, which is what the splash looks like while it waits) |
+| `B` | background: the real `tv.css` radial gradient, or flat `#07070b` |
+| `F` | fullscreen |
+
+Timeline it reproduces: container in 260 ms → lockup enter 900 ms → shine sweep 500–2900 ms →
+instant unmount at 3000 ms (`SPLASH_MIN_MS`), replay after a 900 ms gap. The shine is masked with
+`mask-image: url(.../splash-lockup.svg)`, i.e. the same vector as the logo; that CSS mask does work
+in Chromium, which is `evidence/preview-css-mask-proof.png` (the sweep painted solid white so the
+mask edges are visible).
+
+| File | What it shows |
+| --- | --- |
+| `evidence/preview-shine-1500ms.png` | the sweep crossing the wordmark at 1.5 s, mid-animation |
+| `evidence/preview-css-mask-proof.png` | the CSS mask following the glyphs exactly (solid white sweep) |
+
 ## Known limits
 
 - The three "page" blades of the standalone mark are **not** in the lockup, because the canonical
