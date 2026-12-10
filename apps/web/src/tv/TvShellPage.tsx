@@ -127,10 +127,10 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
 
   return (
     <div className="tv-splash" data-tv-splash aria-hidden="true">
-      {/* prettier-ignore */}
-      <video className="tv-splash-video" autoPlay muted loop playsInline preload="auto" poster="/brand/splash-poster.webp" aria-hidden="true">
-        <source src="/brand/splash-screen.mp4" type="video/mp4" />
-      </video>
+      <div className="tv-splash-lockup">
+        <img className="tv-splash-logo" src="/brand/splash-wordmark.webp" alt="" />
+        <span className="tv-splash-shine" />
+      </div>
     </div>
   );
 }
