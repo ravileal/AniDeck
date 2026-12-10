@@ -85,10 +85,13 @@ host e carrega a página atual a cada abertura.
 ## A tela de abertura (enquanto o shell resolve)
 
 O shell não escreve texto nenhum enquanto resolve a URL e sonda o host: pinta a mesma linguagem
-visual do splash do `/tv` — o wordmark high-res (`splash-wordmark.webp`) com entrada e shine CSS —
-e entrega direto para o app. Texto só aparece no beco sem saída, onde ele é diagnóstico: servidor
-configurado mas inalcançável (endereço na tela e nova tentativa a cada 5s) ou nenhum servidor em
-`config.js`. Endereço e dica de retry existem ali e em nenhum outro lugar.
+visual do splash do `/tv` — o lockup vetorial (`splash-lockup.svg`, o mesmo arquivo do app) com a
+mesma entrada de palco, o mesmo brilho ambiente e a mesma varredura diagonal de `tv.css` — e entrega
+direto para o app. O endereço leva o marcador `#splash`, que diz ao app que a abertura já foi
+mostrada: ele abre naquele mesmo quadro em vez de repetir a entrada. Texto só aparece no beco sem
+saída, onde ele é diagnóstico: servidor configurado mas inalcançável (endereço na tela e nova
+tentativa a cada 5s) ou nenhum servidor em `config.js`. Endereço e dica de retry existem ali e em
+nenhum outro lugar.
 
 ## Provar que a página nova carregou
 
