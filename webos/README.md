@@ -33,7 +33,7 @@ instalação é decisão de quem está na frente do aparelho.
 O `.ipk` é um pacote **Debian (`ar`)**, não um zip: `unzip -l` não serve. Para ver o conteúdo:
 
 ```bash
-ar p webos/dist/com.ravileal.animetracker_0.1.11_all.ipk data.tar.gz | tar -tzf -
+ar p webos/dist/com.ravileal.animetracker_0.1.12_all.ipk data.tar.gz | tar -tzf -
 ```
 
 O `install.sh` copia só os arquivos do app (sem `install.sh`, `README.md`, `.toolchain/` e `dist/`)
