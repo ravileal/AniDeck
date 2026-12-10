@@ -117,6 +117,15 @@
 
         var splash = document.getElementById('splash');
         var status = document.getElementById('status');
+        var splashStartedAt = Date.now();
+        var SPLASH_MIN_MS = 3000;
+
+        // Keep the opening frame for at least three seconds: a probe that answers in 40 ms must not
+        // flash the brand and hand over before the viewer can read it.
+        function afterSplash(fn) {
+          var remaining = Math.max(0, SPLASH_MIN_MS - (Date.now() - splashStartedAt));
+          setTimeout(fn, remaining);
+        }
 
         // The splash is textless by design; only a dead end replaces it, and that is the one place
         // the configured URL and the retry hint are worth showing.
@@ -185,11 +194,13 @@
             .then(function () {
               beacon(['stage=shell', 'app=animetracker', 'route=' + encodeURIComponent(route)]);
               reportEngine();
-              location.replace(base + route);
+              afterSplash(function () {
+                location.replace(base + route);
+              });
             })
             .catch(function () {
               beacon(['stage=shell', 'app=animetracker', 'result=unreachable']);
-              showFailure();
+              afterSplash(showFailure);
               setTimeout(probe, 5000);
             });
         }
