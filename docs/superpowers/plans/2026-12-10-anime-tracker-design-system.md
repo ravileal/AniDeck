@@ -80,7 +80,7 @@ git commit -m "chore: setup design system worktree and tracker"
 - Create: `docs/design-system/inventory.md`
 
 **Interfaces:**
-- Consumes: `apps/web/src/`, `apps/web/src/styles/theme.css`.
+- Consumes: `apps/web/src/`, `apps/web/src/theme.css`.
 - Produces: JSON com `themeLines`, `appTokens`, `uiVariables`, `tsxTotal`, `tsxProd`, `tsxTest`, `cssFiles`, `cssLines`, `imports`, `importFiles`, `primitives`.
 
 - [ ] **Step 1: Escrever o teste que falha**
@@ -165,7 +165,7 @@ git commit -m "docs(ds): add improvement and evolution proposal"
 - Create: `scripts/design-system/check-tokens.mjs`
 
 **Interfaces:**
-- Consumes: `apps/web/src/styles/theme.css`, `docs/design-system/proposta.md`.
+- Consumes: `apps/web/src/theme.css`, `docs/design-system/proposta.md`.
 - Produces: 6 tokens nomeados `--bg`, `--surface`, `--text`, `--muted`, `--accent`, `--danger` com valores exatos `#0b1422`, `#101c2e`, `#eaf0f8`, `#9fb4cd`, `#00c9a7`, `#f87171`.
 
 - [ ] **Step 1: Escrever o teste que falha**
@@ -238,8 +238,8 @@ git commit -m "docs(ds): add FigCraft design system document and print"
 ### Task 6: Primeira evolução — eliminar cor hardcoded
 
 **Files:**
-- Modify: `apps/web/src/styles/tv.css`
-- Modify: `apps/web/src/styles/tvSeries.css`
+- Modify: `apps/web/src/tv/tv.css`
+- Modify: `apps/web/src/tv/tvSeries.css`
 - Create: `scripts/design-system/test-no-hardcoded-colors.mjs`
 
 **Interfaces:**
@@ -276,7 +276,7 @@ Expected: exit 0, todas as etapas verdes, baseline inalterada.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add apps/web/src/styles/tv.css apps/web/src/styles/tvSeries.css scripts/design-system/test-no-hardcoded-colors.mjs docs/TODO.md
+git add apps/web/src/tv/tv.css apps/web/src/tv/tvSeries.css scripts/design-system/test-no-hardcoded-colors.mjs docs/TODO.md
 git commit -m "refactor(ds): replace hardcoded colors with canonical tokens"
 ```
 
