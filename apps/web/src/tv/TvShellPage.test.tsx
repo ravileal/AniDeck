@@ -379,14 +379,18 @@ describe('the opening frame is a fullscreen animated brand card (S40)', () => {
     for (const delay of delays) {
       expect(css()).toContain(`animation-delay: ${delay}`);
     }
-    // S41: the cards fan from a pivot inside the mark's lower edge, so only a thin sliver of each
-    // card shows left of the D (measured off the GIF's last frame), in the reference's own colours.
+    // The cards fan from a pivot at each card's bottom-right corner, so the deck converges at the
+    // mark's lower left (measured off the GIF's last frame), in the reference's own colours.
     expect(declarations('.tv-splash-card')['transform-origin']).toBe('100% 100%');
     // The fan easing is fitted to the cyan sliver's top-left corner trajectory in the reference
     // (38 % of the turn at +220 ms, 62 % at +320 ms, 84 % at +420 ms — the old curve was at 76 %
     // already at +220 ms and measured 12 px too far left at the 2.1 s beat).
     expect(css()).toContain('tv-splash-fan 900ms cubic-bezier(0.65, 0.9, 0.25, 1)');
-    for (const fan of ['--fan: -17deg', '--fan: -13deg', '--fan: -9deg']) {
+    // The angles are the reference's own, measured frame by frame off `splash.gif`: the two back
+    // cards lean hard and the front one is square to the frame. The old rigid −17/−13/−9 fan tilted
+    // the front card's right edge 20 px across the D's 19 px stem (x 257–275 at 640×360), hiding
+    // 13 px of it and leaving the black band that read as a border around the mark.
+    for (const fan of ['--fan: -19deg', '--fan: -4deg', '--fan: 0deg']) {
       expect(css(), `the deck fan ${fan}`).toContain(fan);
     }
     expect(declarations(".tv-splash-card[data-card='3']").background).toBe('#48bbe3');

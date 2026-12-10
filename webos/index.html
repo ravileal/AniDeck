@@ -95,32 +95,50 @@
         z-index: 0;
       }
 
+      /*
+       * The same three slivers as the app's `tv.css`, measured off the GIF's last frame: the two
+       * back cards lean hard and the front one is square to the frame, each rotating about its
+       * bottom-right corner so the deck converges at the mark's lower left. The front card stops
+       * short of the D's stem instead of tilting across it, and the two front cards carry a hard
+       * dark seam on their leading edge — the shadow between the sheets in the reference.
+       */
       #splash .brand-card {
         position: absolute;
-        top: 35.7%;
-        left: 39.4%;
-        width: 5.4%;
-        height: 25.8%;
-        border-radius: 1.1% / 2%;
-        transform-origin: 100% 50%;
+        width: 2.7%;
+        height: 15.6%;
+        border-radius: 12% / 2%;
+        transform-origin: 100% 100%;
         will-change: transform, opacity;
         animation: tv-splash-fan 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
       }
 
       #splash .brand-card[data-card='3'] {
-        --fan: -24deg;
+        --fan: -19deg;
+        top: 43.5%;
+        left: 39.5%;
         animation-delay: 1880ms;
-        background: #31a5bc;
+        background: #48bbe3;
       }
 
       #splash .brand-card[data-card='2'] {
-        --fan: -12deg;
+        --fan: -4deg;
+        top: 39.4%;
+        left: 40.1%;
+        width: 2.6%;
+        height: 13.5%;
+        box-shadow: -3px 0 0 #000;
         animation-delay: 1980ms;
-        background: #f3b242;
+        background: #eea345;
       }
 
       #splash .brand-card[data-card='1'] {
-        --fan: -2deg;
+        --fan: 0deg;
+        top: 38%;
+        left: 41.75%;
+        width: 1.5%;
+        height: 21.8%;
+        border-right: 7px solid #000;
+        box-shadow: -5px 0 0 #000;
         animation-delay: 2080ms;
         background: #d94b77;
       }

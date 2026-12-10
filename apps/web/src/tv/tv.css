@@ -1104,18 +1104,23 @@
 }
 
 /*
- * The deck fans from a pivot at each card's bottom-right corner, tucked along the D's lower-left
- * edge. What the GIF actually shows of a card is a thin sliver — a wide card rotated about that
- * pivot swings its top far left and dangles its bottom-left corner below the D (measured, both
- * wrong) — so each card is drawn at sliver width and the part the mark hides is simply not
- * painted: cyan ~13 px wide leaning 17° off vertical with its tip at the D's bottom curve, amber
- * beside it at 13°, magenta a narrower strip at 9° between amber and the D. All three pivots sit
- * on the D's edge line, staggered up and right as the fan closes.
+ * The deck is three slivers tucked along the D's left edge, measured frame by frame off the GIF's
+ * last frame (640×360, the artwork's own scale). Each one is a card rotated about its bottom-right
+ * corner, so the fan converges at the mark's lower left:
+ *
+ * - cyan (−19°, the far card) spans x 197–244, y 142–228 of the frame, 21.7 × 81.4 px;
+ * - amber (−4°, the middle card) x 214–239, y 125–197, 20.1 × 70.8 px;
+ * - the front card (0°, square to the frame) x 243–257, y 118–232: 7 px of colour, then the 7 px
+ *   seam that ends exactly on the D's stem (the stem starts at x 257–259). Stopping there is what
+ *   keeps the stem's 19 px whole and leaves no black band tracing the mark.
+ *
+ * The angles are the reference's own, not a rigid fan: the two back cards lean hard while the
+ * front one is square, which is why the slivers nest instead of reading as loose rectangles.
  */
 .tv-splash-card {
   position: absolute;
-  width: 2.05%;
-  height: 23%;
+  width: 2.7%;
+  height: 15.6%;
   border-radius: 12% / 2%;
   transform-origin: 100% 100%;
   will-change: transform, opacity;
@@ -1126,27 +1131,37 @@
 /*
  * Back to front, and staggered the way the GIF opens them: the far card leads. The colours are the
  * medians sampled off the reference's final frame (cyan #48bbe3, amber #eea345, magenta #d94b77).
+ * The two front cards cast a hard 3–5 px shadow on their leading edge — the GIF's own shadow
+ * between the slivers — and the front card ends on a 7 px seam against the stem, so the deck reads
+ * as separated sheets instead of one coloured block.
  */
 .tv-splash-card[data-card='3'] {
-  --fan: -17deg;
-  top: 39.5%;
-  left: 39.95%;
+  --fan: -19deg;
+  top: 43.5%;
+  left: 39.5%;
   animation-delay: 1880ms;
   background: #48bbe3;
 }
 
 .tv-splash-card[data-card='2'] {
-  --fan: -13deg;
-  top: 38.7%;
-  left: 41.75%;
+  --fan: -4deg;
+  top: 39.4%;
+  left: 40.1%;
+  width: 2.6%;
+  height: 13.5%;
+  box-shadow: -3px 0 0 #000;
   animation-delay: 1980ms;
   background: #eea345;
 }
 
 .tv-splash-card[data-card='1'] {
-  --fan: -9deg;
-  top: 38.6%;
-  left: 43.85%;
+  --fan: 0deg;
+  top: 38%;
+  left: 41.75%;
+  width: 1.5%;
+  height: 21.8%;
+  border-right: 7px solid #000;
+  box-shadow: -5px 0 0 #000;
   animation-delay: 2080ms;
   background: #d94b77;
 }
