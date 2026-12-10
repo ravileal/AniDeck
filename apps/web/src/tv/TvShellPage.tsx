@@ -129,7 +129,7 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
     <div className="tv-splash" data-tv-splash aria-hidden="true">
       <div className="tv-splash-mark">
         {/* Decoration, not a title: the logo is a plain image with an empty alt. */}
-        <img className="tv-splash-logo" src="/brand/anideck-stacked.webp" alt="" />
+        <img className="tv-splash-logo" src="/brand/splash-screen.webp" alt="" />
       </div>
       <p className="tv-splash-tagline">sua biblioteca na TV</p>
     </div>

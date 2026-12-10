@@ -9,8 +9,8 @@ webos/
   appinfo.json      # manifesto webOS, id com.ravileal.animetracker, título "Anime Tracker"
   index.html        # shell: ?server= > config.js, splash sem texto, probe no-cors, beacon /__tvdiag, location.replace
   config.js         # ANIME_TRACKER_SERVER + ANIME_TRACKER_TV_ROUTE
-  icon.png          # 80x80
-  largeIcon.png     # 130x130
+  icon-0.1.4.png    # 80x80
+  largeIcon-0.1.4.png # 130x130
   install.sh        # toolchain / package / status (locais) + device / deploy (falam com a TV)
   .toolchain/       # Node 20 pinado + ares-cli 2.4.0 (gerado, ~240 MB, fora do .ipk)
   dist/             # .ipk gerado
@@ -33,7 +33,7 @@ instalação é decisão de quem está na frente do aparelho.
 O `.ipk` é um pacote **Debian (`ar`)**, não um zip: `unzip -l` não serve. Para ver o conteúdo:
 
 ```bash
-ar p webos/dist/com.ravileal.animetracker_0.1.0_all.ipk data.tar.gz | tar -tzf -
+ar p webos/dist/com.ravileal.animetracker_0.1.4_all.ipk data.tar.gz | tar -tzf -
 ```
 
 O `install.sh` copia só os arquivos do app (sem `install.sh`, `README.md`, `.toolchain/` e `dist/`)
