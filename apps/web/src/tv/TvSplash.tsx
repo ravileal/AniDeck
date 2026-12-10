@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 
 /**
- * The opening frame of `/tv` (T46 §4; rebuilt by S40).
+ * The opening frame of `/tv` (T46 §4; rebuilt by S40; choreographed against S41's GIF).
  *
  * `/tv` is the first thing a television shows, so it gets an opening frame of its own: the AniDeck
- * lockup over a dark field, not a spinner for its own sake. Three rules make it behave:
+ * lockup over a dark field, not a spinner for its own sake. Four rules make it behave:
  *
  * - **once per document**, not once per route. `splashShownInDocument` lives for the page load, so
  *   walking `/tv → /tv/series/:id → /tv` does not replay it; a real reload does.
@@ -15,6 +15,17 @@ import type { ReactElement } from 'react';
  *   ring underneath keeps working from the first frame.
  * - **the entrance is composited only** (see `tv-splash-*` in `tv.css`): transform and opacity, no
  *   `filter` and no `mask`, because a TV's GPU cannot repaint a full-screen texture at 60 fps.
+ * - **the movement is the supplied one** (`design/source/splash.gif`): the camera pushes into the
+ *   mark, the two halves of the wordmark slide under it and ghost out, and the three cards of the
+ *   deck fan out to the left in the last ~0.8 s. The beats were measured off the GIF, not invented:
+ *   the whole lockup is 516 px wide at 0.0 s, 465 at 1.1 s, 394 at 1.5 s, 173 at 2.1 s and 197 at
+ *   2.9 s, and the mark itself grows 1 → 1.106 (135.6 → 150 px of a 360 px frame).
+ *
+ * The lockup is **one asset in three windows** instead of three assets: `splash-lockup.svg` paints
+ * the wordmark «Ani», the mark and the wordmark «eck», and each window shows only its slice through
+ * `clip-path`. That is what lets the words leave while the mark stays without a second file, an
+ * inlined SVG or a `<use>`; the same three windows are what the webOS shell can reuse, because it
+ * ships the same asset and cannot inline SVG inside its own document.
  *
  * It is also the **first node** of the shell (T51 §4): whatever status text the screen behind it
  * paints — «Carregando…», an api error — comes after it in document order, which is what the
@@ -87,6 +98,26 @@ export function markTvSplashShown(): void {
   splashShownInDocument = true;
 }
 
+/**
+ * The three windows the one asset is shown through, as `clip-path` insets of the 1600×900 frame.
+ *
+ * The artwork's own geometry decides the numbers: «Ani» spans x 310–629, the mark x 694–915 and
+ * «eck» x 953–1291, all of it between y 321 and 578. Each window takes its slice plus the gap on
+ * each side, so the cut never lands on a painted edge.
+ */
+export const SPLASH_WINDOWS = {
+  ani: 'inset(39% 59.5% 38% 18.4%)',
+  eck: 'inset(39% 18.4% 38% 59.5%)',
+  mark: 'inset(32% 41% 32% 41%)',
+} as const;
+
+/** The deck behind the mark: three cards, back to front, in the order the GIF fans them. */
+export const SPLASH_CARDS = [
+  { id: 3, colour: '#31a5bc' },
+  { id: 2, colour: '#f3b242' },
+  { id: 1, colour: '#d94b77' },
+] as const;
+
 export interface TvSplashProps {
   /** The first listing has answered: the splash may leave (after the minimum display). */
   ready: boolean;
@@ -142,17 +173,55 @@ export function TvSplash({ ready }: TvSplashProps): ReactElement | null {
       aria-hidden="true"
     >
       {/*
-        Three layers, each on the compositor: the ambient brand glow, the lockup itself, and the
-        diagonal light sweep. Nothing here animates `filter`, `mask` or a layout property — those
-        repaint a full-screen texture every frame, which is exactly what a TV cannot do at 60 fps.
+        The frame is one field and one lockup, like the reference: the GIF has no glow, no grain and
+        no sweep, so the splash paints none. Everything that moves is a transform or an opacity.
       */}
-      <div className="tv-splash-glow" />
       <div className="tv-splash-stage" data-tv-splash-stage>
         <div className="tv-splash-lockup">
-          <img className="tv-splash-logo" src={TV_SPLASH_ASSET} alt="" decoding="async" />
+          {/* The deck fans out from behind the mark in the last 0.8 s; it paints under everything. */}
+          <div className="tv-splash-cards" aria-hidden="true">
+            {SPLASH_CARDS.map((card) => (
+              <span
+                key={card.id}
+                className="tv-splash-card"
+                data-card={String(card.id)}
+                style={{ background: card.colour }}
+              />
+            ))}
+          </div>
+          {/*
+            One asset, three windows. The words are painted first so the mark covers them as they
+            slide under it, exactly like the GIF; each window carries its own clip so React never
+            needs to parse the SVG.
+          */}
+          <img
+            className="tv-splash-logo"
+            data-splash-layer="words"
+            data-splash-side="ani"
+            style={{ clipPath: SPLASH_WINDOWS.ani }}
+            src={TV_SPLASH_ASSET}
+            alt=""
+            decoding="async"
+          />
+          <img
+            className="tv-splash-logo"
+            data-splash-layer="words"
+            data-splash-side="eck"
+            style={{ clipPath: SPLASH_WINDOWS.eck }}
+            src={TV_SPLASH_ASSET}
+            alt=""
+            decoding="async"
+          />
+          <img
+            className="tv-splash-logo"
+            data-splash-layer="mark"
+            style={{ clipPath: SPLASH_WINDOWS.mark }}
+            src={TV_SPLASH_ASSET}
+            alt=""
+            decoding="async"
+          />
         </div>
       </div>
-      <div className="tv-splash-sweep" />
     </div>
   );
 }
